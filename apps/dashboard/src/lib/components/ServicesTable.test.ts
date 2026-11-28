@@ -19,6 +19,7 @@ const stack = (name = "media"): Stack =>
     fetched: { rev: "abcdef0123", url: "", at: "", manifest },
     approved: { rev: "abcdef0123", url: "", at: "", manifest },
     update_state: "up_to_date",
+    update_reasons: [],
     commits: [],
     new_grants: [],
     variables_ready: true,

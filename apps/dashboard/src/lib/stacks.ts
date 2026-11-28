@@ -5,6 +5,7 @@
  */
 import type { ServiceInfo, Stack, StackManifest } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
+import { shortRev } from "./format.ts";
 
 export interface Grant {
   kind: string;
@@ -273,13 +274,100 @@ export function nixpkgsLabel(spec: string): string {
 /** A full NixOS/nixpkgs commit, which the daemon accepts as a choice. */
 export const isNixpkgsCommit = (s: string) => /^[0-9a-f]{40}$/.test(s);
 
+/** The stack commit the running generation was built from, if any. */
+export function runningRev(s: Pick<Stack, "generation" | "generations">): string | undefined {
+  return s.generations?.find((g) => g.id === s.generation)?.rev;
+}
+
 /** The nixpkgs commit the stack's running generation was built with, if any. */
-export function runningNixpkgs(s: Stack): string | undefined {
-  return s.generations.find((g) => g.id === s.generation)?.nixpkgs_rev;
+export function runningNixpkgs(s: Pick<Stack, "generation" | "generations">): string | undefined {
+  return s.generations?.find((g) => g.id === s.generation)?.nixpkgs_rev;
 }
 
 /** The update waiting is only a newer nixpkgs: the stack already runs the approved commit. */
 export function nixpkgsOnly(s: Stack): boolean {
-  const g = s.generations.find((g) => g.id === s.generation);
+  const g = s.generations?.find((x) => x.id === s.generation);
   return !!g && !!s.nixpkgs_rev && g.rev === s.approved?.rev && g.nixpkgs_rev !== s.nixpkgs_rev;
+}
+
+export type StackUpdateReason = Stack["update_reasons"][number];
+
+type UpdateReasonInput = Pick<Stack, "update_state" | "generation"> &
+  Partial<Pick<Stack, "update_reasons" | "generations" | "approved" | "fetched" | "nixpkgs_rev">>;
+
+/** Why an update is waiting: uses the daemon's update_reasons when present, else derives from the running generation. */
+export function updateReasons(s: UpdateReasonInput): StackUpdateReason[] {
+  if (s.generation <= 0 || s.update_state === "up_to_date") return [];
+  if (s.update_reasons && s.update_reasons.length > 0) return s.update_reasons;
+  const reasons: StackUpdateReason[] = [];
+  const gen = s.generations?.find((g) => g.id === s.generation);
+  if (s.update_state === "needs_approval" || (gen && s.approved && gen.rev !== s.approved.rev)) {
+    reasons.push("definition");
+  }
+  if (gen && s.nixpkgs_rev && gen.nixpkgs_rev !== s.nixpkgs_rev) {
+    reasons.push("packages");
+  }
+  return reasons;
+}
+
+/** Short chip label for a stack's pending update on cards and headers; null when none waits. */
+export function updateChipLabel(s: UpdateReasonInput): string | null {
+  if (s.generation <= 0 || s.update_state === "up_to_date") return null;
+  if (s.update_state === "needs_approval") return "needs approval";
+  const reasons = updateReasons(s);
+  const hasDef = reasons.includes("definition");
+  const hasPkg = reasons.includes("packages");
+  const hasOwn = reasons.includes("owners");
+  if (hasDef && hasPkg) return "definition + packages";
+  if (hasDef) return "definition update";
+  if (hasPkg) return "package update";
+  if (hasOwn) return "rebuild needed";
+  return "update ready";
+}
+
+/** The NixOS release or channel a stack follows for packages ("NixOS 26.11", "NixOS Unstable", or "NixOS"). */
+export function packageChannelLabel(s: Pick<Stack, "nixpkgs" | "approved" | "fetched">): string {
+  const spec = s.nixpkgs || s.approved?.manifest?.nixpkgs || s.fetched?.manifest?.nixpkgs || "";
+  if (!spec || isNixpkgsCommit(spec)) return "NixOS";
+  return `NixOS ${nixpkgsLabel(spec)}`;
+}
+
+export interface UpdateBanner {
+  heading: string;
+  details: string[];
+  action: "review" | "update" | "rebuild";
+}
+
+/** Heading, revision summary lines and action button for the stack page's update banner. */
+export function updateBanner(s: Stack): UpdateBanner {
+  const reasons = updateReasons(s);
+  const needsApproval = s.update_state === "needs_approval";
+  const hasDef = reasons.includes("definition") || needsApproval;
+  const hasPkg = reasons.includes("packages");
+  const hasOwn = reasons.includes("owners");
+
+  let heading = "Update ready";
+  if (hasDef && hasPkg) heading = "Stack definition + package update";
+  else if (hasDef) heading = "Stack definition update";
+  else if (hasPkg) heading = "Package update";
+  else if (hasOwn) heading = "Rebuild needed";
+
+  const details: string[] = [];
+  if (hasDef) {
+    const from = runningRev(s) ?? s.approved?.rev;
+    const to = needsApproval ? s.fetched.rev : (s.approved?.rev ?? s.fetched.rev);
+    const commits = `${s.commits.length || "new"} commit${s.commits.length === 1 ? "" : "s"}`;
+    const access = needsApproval ? "asks for new access" : removedGrants(s).length > 0 ? "less access" : "no new access";
+    const line = `${shortRev(from)} → ${shortRev(to)} · ${commits} · ${access}`;
+    details.push(hasPkg || hasOwn ? `definition ${line}` : line);
+  }
+  if (hasPkg) {
+    details.push(`${packageChannelLabel(s)} · ${shortRev(runningNixpkgs(s))} → ${shortRev(s.nixpkgs_rev)}`);
+  }
+  if (hasOwn) {
+    details.push("Folder owners changed");
+  }
+
+  const action: UpdateBanner["action"] = needsApproval ? "review" : hasOwn && !hasDef && !hasPkg ? "rebuild" : "update";
+  return { heading, details, action };
 }

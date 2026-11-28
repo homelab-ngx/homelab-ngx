@@ -297,19 +297,19 @@ func TestAChangedOwnerIsAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := svc.Get(ctx, "players")
-	if s.UpdateState != CommitsAvailable {
-		t.Fatalf("state = %s", s.UpdateState)
+	if s.UpdateState != CommitsAvailable || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonOwners}) {
+		t.Fatalf("state = %s reasons = %v", s.UpdateState, s.UpdateReasons)
 	}
 	h.mu.Lock()
 	note := h.problems[updateScope+"players"]
 	h.mu.Unlock()
-	if !strings.Contains(note, "owners of its folders changed") {
+	if !strings.Contains(note, "Stack players needs a rebuild:") || !strings.Contains(note, "owners of its folders changed") {
 		t.Errorf("notification = %q", note)
 	}
 	s = finishedOn(t, svc, "players", svc.Update)
 	flake, _ := os.ReadFile(filepath.Join(svc.host.BuildsDir, "players", "flake.nix"))
-	if s.UpdateState != UpToDate || !strings.Contains(string(flake), `users.groups."media".gid = lib.mkForce 170;`) {
-		t.Errorf("after the update: state=%s\n%s", s.UpdateState, flake)
+	if s.UpdateState != UpToDate || len(s.UpdateReasons) != 0 || !strings.Contains(string(flake), `users.groups."media".gid = lib.mkForce 170;`) {
+		t.Errorf("after the update: state=%s reasons=%v\n%s", s.UpdateState, s.UpdateReasons, flake)
 	}
 }
 

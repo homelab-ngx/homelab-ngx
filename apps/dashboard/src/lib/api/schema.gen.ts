@@ -5013,8 +5013,10 @@ export interface components {
             source: string;
             /** @description A local checkout had uncommitted changes at the last fetch. Only its commits are installed. */
             source_dirty: boolean;
+            /** @description Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build. */
+            update_reasons: ("definition" | "packages" | "owners")[];
             /**
-             * @description needs_approval: the fetched commit asks for new grants. commits_available: the approved commit is not the one running.
+             * @description needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons).
              * @enum {string}
              */
             update_state: "up_to_date" | "commits_available" | "needs_approval";

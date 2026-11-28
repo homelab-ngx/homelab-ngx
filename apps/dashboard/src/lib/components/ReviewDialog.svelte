@@ -3,7 +3,7 @@
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { keys } from "#lib/api/queries.ts";
   import { shortRev } from "#lib/format.ts";
-  import { removedGrants, stackTitle } from "#lib/stacks.ts";
+  import { packageChannelLabel, removedGrants, runningNixpkgs, stackTitle, updateReasons } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
   import Modal from "./Modal.svelte";
 
@@ -58,6 +58,12 @@
         </ul>
         <p class="mt-1.5 text-xs text-muted">Anything not listed stays blocked.</p>
       </section>
+      {#if updateReasons(s).includes("packages")}
+        <section aria-labelledby="review-packages">
+          <h3 id="review-packages" class="label">Package update</h3>
+          <p class="mt-1.5 text-xs">{packageChannelLabel(s)} · {shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</p>
+        </section>
+      {/if}
       {#if !s.variables_ready}
         <p class="rounded-md bg-warn-soft px-3 py-2 text-warn">
           {#if s.variables_key_mismatch}

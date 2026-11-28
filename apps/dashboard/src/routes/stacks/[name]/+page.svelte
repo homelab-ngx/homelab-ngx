@@ -23,16 +23,15 @@
     describeSource,
     health,
     nixpkgsLabel,
-    nixpkgsOnly,
     removedGrants,
     routeLinks,
-    runningNixpkgs,
     servicesOf,
     sourceHref,
     stackIcon,
     stackTitle,
     stateLabel,
     stateTone,
+    updateBanner,
   } from "#lib/stacks.ts";
   import { openShellWindow } from "#lib/shell.ts";
   import { missingVariables } from "#lib/variables.ts";
@@ -173,24 +172,27 @@
           {/if}
         </div>
         {#if s.update_state !== "up_to_date" && s.generation > 0 && !busy(s)}
-          {@const dropped = removedGrants(s).length}
+          {@const banner = updateBanner(s)}
           <div class="border-t border-accent/40 bg-accent-soft px-5 py-2.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p class="min-w-48 flex-1">
-                <span class="font-semibold">Update ready</span>
-                {#if s.update_state === "commits_available" && nixpkgsOnly(s)}
-                  <span class="text-muted">{shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)} · new NixOS packages</span>
-                {:else}
-                  <span class="text-muted">
-                    {shortRev(s.approved?.rev)} → {shortRev(s.fetched.rev)} · {s.commits.length || "new"} commit{s.commits.length === 1 ? "" : "s"} ·
-                    {s.update_state === "needs_approval" ? "asks for new access" : dropped > 0 ? "less access" : "no new access"}
-                  </span>
+              <div class="min-w-48 flex-1">
+                <span class="font-semibold">{banner.heading}</span>
+                {#if banner.details.length === 1}
+                  <span class="text-muted"> {banner.details[0]}</span>
+                {:else if banner.details.length > 1}
+                  <ul class="mt-0.5 text-muted">
+                    {#each banner.details as d (d)}
+                      <li>{d}</li>
+                    {/each}
+                  </ul>
                 {/if}
-              </p>
-              {#if s.update_state === "needs_approval"}
+              </div>
+              {#if banner.action === "review"}
                 <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review…</button>
               {:else}
-                <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready} onclick={() => update.mutate()}>Update</button>
+                <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready} onclick={() => update.mutate()}>
+                  {banner.action === "rebuild" ? "Rebuild" : "Update"}
+                </button>
               {/if}
             </div>
             {#if s.commits.length > 0 && s.update_state === "commits_available"}

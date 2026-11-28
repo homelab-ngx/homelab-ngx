@@ -49,12 +49,28 @@ func ResolveNixpkgs(ctx context.Context, r cmdrunner.Runner, spec string) (strin
 	return "", fmt.Errorf("nixpkgs has no branch %s", spec)
 }
 
+// pendingReasons returns why the stack's running generation g is not what an
+// update would build.
+func pendingReasons(r store.Stack, g store.StackGeneration, needsApproval bool) []StackUpdateReason {
+	reasons := []StackUpdateReason{}
+	if (r.ApprovedRev != "" && g.Rev != r.ApprovedRev) || needsApproval {
+		reasons = append(reasons, UpdateReasonDefinition)
+	}
+	if r.NixpkgsRev != "" && g.NixpkgsRev != r.NixpkgsRev {
+		reasons = append(reasons, UpdateReasonPackages)
+	}
+	if g.HostIds != r.HostIds {
+		reasons = append(reasons, UpdateReasonOwners)
+	}
+	return reasons
+}
+
 // pending reports whether the stack's running generation g is not what an
 // update would build: the approved commit, for a version 7 stack the
 // nixpkgs commit its manifest resolves to now, and for a version 8 stack the
 // ids its folders' owners have now.
 func pending(r store.Stack, g store.StackGeneration) bool {
-	return g.Rev != r.ApprovedRev || (r.NixpkgsRev != "" && g.NixpkgsRev != r.NixpkgsRev) || g.HostIds != r.HostIds
+	return len(pendingReasons(r, g, false)) > 0
 }
 
 // refreshNixpkgs resolves the approved manifest's nixpkgs and stores the

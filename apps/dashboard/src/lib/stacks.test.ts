@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServiceInfo, Stack } from "./api/client.ts";
-import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, health, nixpkgsLabel, nixpkgsOnly, removedGrants, runningNixpkgs, sourceHref, stackTitle, stackTitles, stepOf, validStackName } from "./stacks.ts";
+import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, health, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, stepOf, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -153,6 +153,120 @@ describe("nixpkgsOnly", () => {
     expect(nixpkgsOnly(stack({ generation: 2, generations: [gen], approved, nixpkgs_rev: "y" } as Partial<Stack>))).toBe(true);
     expect(nixpkgsOnly(stack({ generation: 2, generations: [gen], approved, nixpkgs_rev: "x" } as Partial<Stack>))).toBe(false);
     expect(nixpkgsOnly(stack({ generation: 2, generations: [{ ...gen, rev: "b" }], approved, nixpkgs_rev: "y" } as Partial<Stack>))).toBe(false);
+  });
+});
+
+describe("updateReasons, updateChipLabel, and updateBanner", () => {
+  const manifest = { version: 8, name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], storage: [], egress: [], gpu: false, health: { units: [] } };
+  const gen = { id: 2, rev: "aaaaaaa111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" };
+  const revOf = (rev: string): Stack["fetched"] => ({ rev, url: "", at: "", manifest });
+  const approved = revOf("bbbbbbb222");
+  const fetched = revOf("bbbbbbb222");
+
+  it("reads update_reasons, derives fallback when omitted, and clears when up to date", () => {
+    expect(updateReasons(stack({ generation: 0, update_state: "commits_available", update_reasons: ["definition"] }))).toEqual([]);
+    expect(updateReasons(stack({ generation: 2, update_state: "up_to_date", update_reasons: ["definition"] }))).toEqual([]);
+    expect(updateReasons(stack({ generation: 2, update_state: "commits_available", update_reasons: ["owners"] }))).toEqual(["owners"]);
+    expect(
+      updateReasons(stack({ generation: 2, generations: [gen], approved, nixpkgs_rev: "2222222bbb", update_state: "commits_available" })),
+    ).toEqual(["definition", "packages"]);
+  });
+
+  it("formats chip labels per reason", () => {
+    expect(updateChipLabel(stack({ generation: 2, update_state: "up_to_date" }))).toBeNull();
+    expect(updateChipLabel(stack({ generation: 2, update_state: "needs_approval", update_reasons: ["definition", "packages"] }))).toBe("needs approval");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition"] }))).toBe("definition update");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["packages"] }))).toBe("package update");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "packages"] }))).toBe("definition + packages");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["owners"] }))).toBe("rebuild needed");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available" }))).toBe("update ready");
+  });
+
+  it("formats NixOS channel labels and falls back for commits", () => {
+    expect(packageChannelLabel(stack({ nixpkgs: "nixos-26.11", approved }))).toBe("NixOS 26.11");
+    expect(packageChannelLabel(stack({ approved }))).toBe("NixOS Unstable");
+    expect(packageChannelLabel(stack({ nixpkgs: "0".repeat(40), approved }))).toBe("NixOS");
+  });
+
+  it("builds banners using the running generation and distinguishing combined causes", () => {
+    const defOnly = stack({
+      generation: 2,
+      generations: [gen],
+      approved,
+      fetched,
+      commits: [{ rev: "bbbbbbb222", at: "", subject: "bump" }, { rev: "ccccccc333", at: "", subject: "fix" }],
+      update_state: "commits_available",
+      update_reasons: ["definition"],
+    });
+    expect(runningRev(defOnly)).toBe("aaaaaaa111");
+    expect(updateBanner(defOnly)).toEqual({
+      heading: "Stack definition update",
+      details: ["aaaaaaa → bbbbbbb · 2 commits · no new access"],
+      action: "update",
+    });
+
+    const pkgOnly = stack({
+      generation: 2,
+      generations: [gen],
+      approved: revOf("aaaaaaa111"),
+      fetched: revOf("aaaaaaa111"),
+      nixpkgs: "nixos-26.11",
+      nixpkgs_rev: "2222222bbb",
+      update_state: "commits_available",
+      update_reasons: ["packages"],
+    });
+    expect(updateBanner(pkgOnly)).toEqual({
+      heading: "Package update",
+      details: ["NixOS 26.11 · 1111111 → 2222222"],
+      action: "update",
+    });
+
+    const both = stack({
+      generation: 2,
+      generations: [gen],
+      approved,
+      fetched,
+      nixpkgs_rev: "2222222bbb",
+      commits: [{ rev: "bbbbbbb222", at: "", subject: "bump" }],
+      update_state: "commits_available",
+      update_reasons: ["definition", "packages"],
+    });
+    expect(updateBanner(both)).toEqual({
+      heading: "Stack definition + package update",
+      details: ["definition aaaaaaa → bbbbbbb · 1 commit · no new access", "NixOS Unstable · 1111111 → 2222222"],
+      action: "update",
+    });
+
+    const approvalAndPkg = stack({
+      generation: 2,
+      generations: [gen],
+      approved: revOf("aaaaaaa111"),
+      fetched: revOf("ddddddd444"),
+      nixpkgs_rev: "2222222bbb",
+      commits: [{ rev: "ddddddd444", at: "", subject: "new route" }],
+      new_grants: [{ kind: "route", detail: "app.example.com" }],
+      update_state: "needs_approval",
+      update_reasons: ["definition", "packages"],
+    });
+    expect(updateBanner(approvalAndPkg)).toEqual({
+      heading: "Stack definition + package update",
+      details: ["definition aaaaaaa → ddddddd · 1 commit · asks for new access", "NixOS Unstable · 1111111 → 2222222"],
+      action: "review",
+    });
+
+    const ownersOnly = stack({
+      generation: 2,
+      generations: [gen],
+      approved: revOf("aaaaaaa111"),
+      fetched: revOf("aaaaaaa111"),
+      update_state: "commits_available",
+      update_reasons: ["owners"],
+    });
+    expect(updateBanner(ownersOnly)).toEqual({
+      heading: "Rebuild needed",
+      details: ["Folder owners changed"],
+      action: "rebuild",
+    });
   });
 });
 

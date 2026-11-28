@@ -656,9 +656,10 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		NewGrants: []StackGrant{}, IdleGrants: []StackIdleGrant{},
 		Running: s.isRunning(ctx, r.Name), WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
-		Address:     stackAddr(r.Subnet),
-		Operation:   s.operationView(r.Name),
-		UpdateState: UpToDate, Commits: []StackCommit{},
+		Address:       stackAddr(r.Subnet),
+		Operation:     s.operationView(r.Name),
+		UpdateReasons: []StackUpdateReason{},
+		UpdateState:   UpToDate, Commits: []StackCommit{},
 		SourceDirty: readInfo(r).Dirty,
 		Usage:       s.usageOf(r.Name),
 	}
@@ -705,9 +706,12 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 			v.NewGrants = append(v.NewGrants, StackGrant{Kind: StackGrantKind(n.Kind), Detail: n.Detail})
 		}
 	}
+	var runningGen *store.StackGeneration
 	running, behind := "", false
 	for _, g := range gens {
 		if g.ID == r.Generation {
+			copyG := g
+			runningGen = &copyG
 			running, behind = g.Rev, pending(r, g)
 		}
 	}
@@ -717,6 +721,9 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		v.UpdateState = NeedsApproval
 	case r.Generation != 0 && hasApproved && behind:
 		v.UpdateState = CommitsAvailable
+	}
+	if runningGen != nil && v.UpdateState != UpToDate {
+		v.UpdateReasons = pendingReasons(r, *runningGen, v.UpdateState == NeedsApproval)
 	}
 	if running != r.FetchedRev {
 		v.Commits = commitsView(readInfo(r))

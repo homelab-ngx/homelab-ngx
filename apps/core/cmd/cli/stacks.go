@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -905,15 +906,39 @@ func shortRev(rev string) string {
 	return rev
 }
 
-// stackWaiting says what the fetched commit is waiting for, if anything.
+func formatUpdateReasons(reasons []stacks.StackUpdateReason) string {
+	hasDef := slices.Contains(reasons, stacks.UpdateReasonDefinition)
+	hasPkg := slices.Contains(reasons, stacks.UpdateReasonPackages)
+	hasOwn := slices.Contains(reasons, stacks.UpdateReasonOwners)
+	switch {
+	case hasDef && hasPkg:
+		return "stack definition + package update"
+	case hasDef:
+		return "stack definition update"
+	case hasPkg:
+		return "package update"
+	case hasOwn:
+		return "rebuild needed"
+	default:
+		return "update ready"
+	}
+}
+
+// stackWaiting says what the stack is waiting for, if anything.
 func stackWaiting(s stacks.Stack) string {
 	switch {
-	case s.Approved != nil && s.Approved.Rev == s.Fetched.Rev:
-		return "-"
 	case s.Approved == nil:
 		return "first approval"
+	case s.UpdateState == stacks.NeedsApproval || (s.UpdateState == "" && s.Approved.Rev != s.Fetched.Rev):
+		out := fmt.Sprintf("%d new grant(s)", len(s.NewGrants))
+		if slices.Contains(s.UpdateReasons, stacks.UpdateReasonPackages) {
+			out += ", package update"
+		}
+		return out
+	case s.UpdateState == stacks.CommitsAvailable:
+		return formatUpdateReasons(s.UpdateReasons)
 	default:
-		return fmt.Sprintf("%d new grant(s)", len(s.NewGrants))
+		return "-"
 	}
 }
 
@@ -940,6 +965,14 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		fmt.Printf("Nixpkgs:  %s, %s\n", spec, s.NixpkgsRev)
 	}
 	fmt.Printf("State:    %s\n", stackState(s))
+	if s.Generation > 0 && s.UpdateState != "" && s.UpdateState != stacks.UpToDate {
+		switch s.UpdateState {
+		case stacks.NeedsApproval:
+			fmt.Printf("Update:   %s (homelab stacks approve %s %s)\n", stackWaiting(s), s.Name, s.Fetched.Rev)
+		case stacks.CommitsAvailable:
+			fmt.Printf("Update:   %s (homelab stacks update %s)\n", formatUpdateReasons(s.UpdateReasons), s.Name)
+		}
+	}
 	if s.Autostart {
 		fmt.Println("At boot:  starts")
 	} else {

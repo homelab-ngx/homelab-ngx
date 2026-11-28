@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,37 +77,73 @@ func (s *Service) notifyUpdates(ctx context.Context) {
 		key := updateScope + r.Name
 		switch {
 		case r.FetchedRev != r.ApprovedRev:
+			reasons := pendingReasons(r, *g, true)
 			detail := fmt.Sprintf("Commit %s asks for more than was approved.", short(r.FetchedRev))
 			if fetched, err := decode(r.FetchedManifest); err == nil {
-				approved, _, _ := approvedManifest(r)
+				approved, hasApproved, _ := approvedManifest(r)
 				var asks []string
 				for _, n := range NewGrants(approved, fetched) {
 					asks = append(asks, n.Kind+" "+n.Detail)
 				}
 				detail = fmt.Sprintf("Commit %s asks for: %s. Approve it with `homelab stacks approve %s %s`.",
 					short(r.FetchedRev), strings.Join(asks, "; "), r.Name, r.FetchedRev)
+				if slices.Contains(reasons, UpdateReasonPackages) {
+					if spec := nixpkgsSpec(r, approved); hasApproved && spec != "" {
+						detail += fmt.Sprintf(" Packages (%s) also moved to %s.", spec, short(r.NixpkgsRev))
+					} else {
+						detail += fmt.Sprintf(" Packages also moved to %s.", short(r.NixpkgsRev))
+					}
+				}
 				detail += s.waitingValues(r.Name, fetched)
 			}
 			problems = append(problems, notifications.Problem{
-				Key: key, Title: fmt.Sprintf("Stack %s has an update that needs approval", title(r)), Detail: detail,
+				Key: key, Title: fmt.Sprintf("Stack %s has a stack definition update that needs approval", title(r)), Detail: detail,
 				Path: "/stacks/" + r.Name, Event: "stack.updates_available",
 			})
 		case pending(r, *g):
-			detail := fmt.Sprintf("It runs %s; commit %s is approved. Update it with `homelab stacks update %s`.",
-				short(g.Rev), short(r.ApprovedRev), r.Name)
-			if g.Rev == r.ApprovedRev && g.NixpkgsRev != r.NixpkgsRev {
-				detail = fmt.Sprintf("Its nixpkgs moved to %s. Update it with `homelab stacks update %s`.", short(r.NixpkgsRev), r.Name)
-			} else if g.Rev == r.ApprovedRev {
-				detail = fmt.Sprintf("The owners of its folders changed (now %s); it is built with them on its next update: `homelab stacks update %s`.",
-					orNone(r.HostIds), r.Name)
+			reasons := pendingReasons(r, *g, false)
+			hasDef := slices.Contains(reasons, UpdateReasonDefinition)
+			hasPkg := slices.Contains(reasons, UpdateReasonPackages)
+			hasOwn := slices.Contains(reasons, UpdateReasonOwners)
+
+			titleText := fmt.Sprintf("Stack %s has an update", title(r))
+			switch {
+			case hasDef && hasPkg:
+				titleText = fmt.Sprintf("Stack %s has stack definition and package updates", title(r))
+			case hasDef:
+				titleText = fmt.Sprintf("Stack %s has a stack definition update", title(r))
+			case hasPkg:
+				titleText = fmt.Sprintf("Stack %s has a package update", title(r))
+			case hasOwn:
+				titleText = fmt.Sprintf("Stack %s needs a rebuild", title(r))
 			}
-			if approved, _, err := approvedManifest(r); err == nil {
-				if w := s.waitingValues(r.Name, approved); w != "" {
-					detail = fmt.Sprintf("It runs %s; commit %s is approved.%s", short(g.Rev), short(r.ApprovedRev), w)
+
+			approved, hasApproved, appErr := approvedManifest(r)
+			var parts []string
+			if hasDef {
+				parts = append(parts, fmt.Sprintf("Stack definition moved from %s to %s (approved).", short(g.Rev), short(r.ApprovedRev)))
+			}
+			if hasPkg {
+				if spec := nixpkgsSpec(r, approved); hasApproved && spec != "" {
+					parts = append(parts, fmt.Sprintf("Packages (%s) moved from %s to %s.", spec, short(g.NixpkgsRev), short(r.NixpkgsRev)))
+				} else {
+					parts = append(parts, fmt.Sprintf("Packages moved from %s to %s.", short(g.NixpkgsRev), short(r.NixpkgsRev)))
 				}
 			}
+			if hasOwn {
+				parts = append(parts, fmt.Sprintf("The owners of its folders changed (now %s).", orNone(r.HostIds)))
+			}
+			if appErr == nil && hasApproved {
+				if w := s.waitingValues(r.Name, approved); w != "" {
+					parts = append(parts, strings.TrimSpace(w))
+				} else {
+					parts = append(parts, fmt.Sprintf("Update it with `homelab stacks update %s`.", r.Name))
+				}
+			} else {
+				parts = append(parts, fmt.Sprintf("Update it with `homelab stacks update %s`.", r.Name))
+			}
 			problems = append(problems, notifications.Problem{
-				Key: key, Title: fmt.Sprintf("Stack %s has an update", title(r)), Detail: detail,
+				Key: key, Title: titleText, Detail: strings.Join(parts, " "),
 				Path: "/stacks/" + r.Name, Event: "stack.updates_available",
 			})
 		}

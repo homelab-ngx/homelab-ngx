@@ -114,15 +114,16 @@ describe("the demo's API", () => {
   it("approves a stack's new grant, then updates it", async () => {
     const d = demo();
     const before = await d.get<Schema<"Stack">>("/stacks/home");
-    expect([before.update_state, before.new_grants.length]).toEqual(["needs_approval", 1]);
+    expect([before.update_state, before.update_reasons, before.new_grants.length]).toEqual(["needs_approval", ["definition"], 1]);
     await d.post("/stacks/home/approve", { rev: before.fetched.rev });
-    expect((await d.get<Schema<"Stack">>("/stacks/home")).update_state).toBe("commits_available");
+    const afterApprove = await d.get<Schema<"Stack">>("/stacks/home");
+    expect([afterApprove.update_state, afterApprove.update_reasons]).toEqual(["commits_available", ["definition"]]);
 
     expect((await d.post("/stacks/home/update")).status).toBe(202);
     expect((await d.get<Schema<"Stack">>("/stacks/home")).operation?.kind).toBe("update");
     d.wait(7000);
     const after = await d.get<Schema<"Stack">>("/stacks/home");
-    expect([after.operation, after.update_state, after.generation]).toEqual([undefined, "up_to_date", before.generation + 1]);
+    expect([after.operation, after.update_state, after.update_reasons, after.generation]).toEqual([undefined, "up_to_date", [], before.generation + 1]);
     const log = await d.get<Schema<"StackUpdate">[]>("/stack-updates?stack=home");
     expect([log[0]!.kind, log[0]!.result]).toEqual(["update", "healthy"]);
   });

@@ -75,9 +75,14 @@ type Stack struct {
 	// SourceDirty A local checkout had uncommitted changes at the last fetch. Only its commits are installed.
 	SourceDirty bool `json:"source_dirty" doc:"A local checkout had uncommitted changes at the last fetch. Only its commits are installed."`
 
+	// UpdateReasons Why an update is waiting: definition (stack commits),
+	// packages (nixpkgs moved), owners (folder owners changed). Empty when up
+	// to date or before the first build.
+	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,owners" doc:"Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build."`
+
 	// UpdateState `needs_approval`: the fetched commit asks for new grants.
-	// `commits_available`: the approved commit is not the one running.
-	UpdateState StackUpdateState `json:"update_state" enum:"up_to_date,commits_available,needs_approval" doc:"needs_approval: the fetched commit asks for new grants. commits_available: the approved commit is not the one running."`
+	// `commits_available`: an approved update is waiting (see update_reasons).
+	UpdateState StackUpdateState `json:"update_state" enum:"up_to_date,commits_available,needs_approval" doc:"needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons)."`
 
 	// Folders The added folders.
 	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
@@ -107,7 +112,7 @@ type Stack struct {
 }
 
 // StackUpdateState `needs_approval`: the fetched commit asks for new grants.
-// `commits_available`: the approved commit is not the one running.
+// `commits_available`: an approved update is waiting (see update_reasons).
 type StackUpdateState string
 
 // Values of StackUpdateState.
@@ -115,6 +120,16 @@ const (
 	CommitsAvailable StackUpdateState = "commits_available"
 	NeedsApproval    StackUpdateState = "needs_approval"
 	UpToDate         StackUpdateState = "up_to_date"
+)
+
+// StackUpdateReason explains why a stack update is waiting.
+type StackUpdateReason string
+
+// Values of StackUpdateReason.
+const (
+	UpdateReasonDefinition StackUpdateReason = "definition"
+	UpdateReasonPackages   StackUpdateReason = "packages"
+	UpdateReasonOwners     StackUpdateReason = "owners"
 )
 
 // StackAdd is the body of addStack.

@@ -27,6 +27,7 @@ const stack = (name: string, extra: Partial<Stack> = {}, icon?: string, hosts: s
     fetched: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon, hosts) },
     approved: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon, hosts) },
     update_state: "up_to_date",
+    update_reasons: [],
     commits: [],
     new_grants: [],
     variables_ready: true,
@@ -66,10 +67,19 @@ describe("StackGrid", () => {
     expect(within(card("media")).getByText("disabled")).toBeTruthy();
   });
 
-  it("says when an update is ready and when one needs approval", () => {
-    const stacks = [stack("email", { update_state: "commits_available" } as Partial<Stack>), stack("media", { update_state: "needs_approval" } as Partial<Stack>)];
+  it("says what kind of update is waiting and when one needs approval", () => {
+    const stacks = [
+      stack("email", { update_state: "commits_available", update_reasons: ["definition"] } as Partial<Stack>),
+      stack("photos", { update_state: "commits_available", update_reasons: ["packages"] } as Partial<Stack>),
+      stack("arr", { update_state: "commits_available", update_reasons: ["definition", "packages"] } as Partial<Stack>),
+      stack("vault", { update_state: "commits_available", update_reasons: ["owners"] } as Partial<Stack>),
+      stack("media", { update_state: "needs_approval", update_reasons: ["definition"] } as Partial<Stack>),
+    ];
     render(StackGrid, { props: { stacks, services: [], view: "minimal" } });
-    expect(within(card("email")).getByText("update ready")).toBeTruthy();
+    expect(within(card("email")).getByText("definition update")).toBeTruthy();
+    expect(within(card("photos")).getByText("package update")).toBeTruthy();
+    expect(within(card("arr")).getByText("definition + packages")).toBeTruthy();
+    expect(within(card("vault")).getByText("rebuild needed")).toBeTruthy();
     expect(within(card("media")).getByText("needs approval")).toBeTruthy();
   });
 

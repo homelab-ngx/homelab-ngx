@@ -91,22 +91,72 @@ func TestAMovedChannelIsAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := svc.Get(ctx, "immich")
-	if s.UpdateState != CommitsAvailable || s.NixpkgsRev != moved {
-		t.Fatalf("state=%s nixpkgs=%s", s.UpdateState, s.NixpkgsRev)
+	if s.UpdateState != CommitsAvailable || s.NixpkgsRev != moved || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonPackages}) {
+		t.Fatalf("state=%s reasons=%v nixpkgs=%s", s.UpdateState, s.UpdateReasons, s.NixpkgsRev)
 	}
 	h.mu.Lock()
 	note := h.problems[updateScope+"immich"]
 	h.mu.Unlock()
-	if !strings.Contains(note, "nixpkgs moved to "+short(moved)) {
+	if !strings.Contains(note, "Stack immich has a package update:") || !strings.Contains(note, "Packages (nixos-unstable) moved from "+short(fakeNixpkgs("nixos-unstable"))+" to "+short(moved)+".") {
 		t.Errorf("notification = %q", note)
 	}
 
 	s = finished(t, svc, svc.Update)
-	if s.UpdateState != UpToDate || s.Generations[0].NixpkgsRev != moved {
-		t.Errorf("after the update: state=%s generations=%+v", s.UpdateState, s.Generations)
+	if s.UpdateState != UpToDate || len(s.UpdateReasons) != 0 || s.Generations[0].NixpkgsRev != moved {
+		t.Errorf("after the update: state=%s reasons=%v generations=%+v", s.UpdateState, s.UpdateReasons, s.Generations)
 	}
 	if _, err := svc.Update(ctx, "immich"); err == nil {
 		t.Error("an update with nothing new was not refused")
+	}
+}
+
+func TestCombinedDefinitionAndPackageUpdates(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newV7Runtime(t)
+	ctx := context.Background()
+	finished(t, svc, svc.Start)
+
+	moved := strings.Repeat("c", 40)
+	svc.resolveNixpkgs = func(context.Context, string) (string, error) { return moved, nil }
+	fs.set("bbbbbbb2", v7Manifest)
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := svc.Get(ctx, "immich")
+	if s.UpdateState != CommitsAvailable || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition, UpdateReasonPackages}) {
+		t.Fatalf("state=%s reasons=%v", s.UpdateState, s.UpdateReasons)
+	}
+	h.mu.Lock()
+	note := h.problems[updateScope+"immich"]
+	h.mu.Unlock()
+	for _, want := range []string{
+		"Stack immich has stack definition and package updates:",
+		"Stack definition moved from " + short("aaaaaaa1") + " to " + short("bbbbbbb2") + " (approved).",
+		"Packages (nixos-unstable) moved from " + short(fakeNixpkgs("nixos-unstable")) + " to " + short(moved) + ".",
+	} {
+		if !strings.Contains(note, want) {
+			t.Errorf("notification %q lacks %q", note, want)
+		}
+	}
+
+	fs.set("ccccccc3", strings.Replace(v7Manifest, `"routes": [`, `"gpu": true, "routes": [`, 1))
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = svc.Get(ctx, "immich")
+	if s.UpdateState != NeedsApproval || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition, UpdateReasonPackages}) {
+		t.Fatalf("approval state=%s reasons=%v", s.UpdateState, s.UpdateReasons)
+	}
+	h.mu.Lock()
+	note = h.problems[updateScope+"immich"]
+	h.mu.Unlock()
+	for _, want := range []string{
+		"Stack immich has a stack definition update that needs approval:",
+		"Packages (nixos-unstable) also moved to " + short(moved) + ".",
+	} {
+		if !strings.Contains(note, want) {
+			t.Errorf("approval notification %q lacks %q", note, want)
+		}
 	}
 }
 

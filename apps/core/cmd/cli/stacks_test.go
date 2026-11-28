@@ -434,3 +434,104 @@ func TestStackRestartCommand(t *testing.T) {
 		t.Errorf("posted=%v stdout=%q", posted, out)
 	}
 }
+
+func TestStackListAndShowWaitingReasons(t *testing.T) {
+	revA := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":8,"name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	revB := `{"rev":"bbbbbbb2","url":"github:o/r/bbbbbbb2","at":"2026-11-16T21:00:00Z","manifest":{"version":8,"name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	makeStack := func(name string, gen int, approved, fetched string, state stacks.StackUpdateState, reasons []stacks.StackUpdateReason, grants int) stacks.Stack {
+		var s stacks.Stack
+		base := fmt.Sprintf(`{"name":%q,"source":"github:o/%s","created_at":"2026-11-15T21:00:00Z","fetched":%s,"running":true,"want_running":true,"generation":%d,"generations":[{"id":1,"rev":"aaaaaaa1","built_at":"2026-11-15T21:00:00Z","failed":false}],"new_grants":[],"variables_ready":true,"restart_needed":false,"idle_grants":[],"folders":[],"variables":[],"update_state":%q,"update_reasons":[]}`,
+			name, name, fetched, gen, state)
+		if err := json.Unmarshal([]byte(base), &s); err != nil {
+			t.Fatal(err)
+		}
+		if approved != "" {
+			var a stacks.StackRevision
+			if err := json.Unmarshal([]byte(approved), &a); err != nil {
+				t.Fatal(err)
+			}
+			s.Approved = &a
+		}
+		s.UpdateReasons = reasons
+		for i := range grants {
+			s.NewGrants = append(s.NewGrants, stacks.StackGrant{Kind: stacks.StackGrantKindPort, Detail: fmt.Sprintf("%d/tcp", 8000+i)})
+		}
+		return s
+	}
+
+	items := []stacks.Stack{
+		makeStack("up", 1, revA, revA, stacks.UpToDate, []stacks.StackUpdateReason{}, 0),
+		makeStack("fresh", 0, "", revA, stacks.UpToDate, []stacks.StackUpdateReason{}, 0),
+		makeStack("def", 1, revB, revB, stacks.CommitsAvailable, []stacks.StackUpdateReason{stacks.UpdateReasonDefinition}, 0),
+		makeStack("pkg", 1, revA, revA, stacks.CommitsAvailable, []stacks.StackUpdateReason{stacks.UpdateReasonPackages}, 0),
+		makeStack("both", 1, revB, revB, stacks.CommitsAvailable, []stacks.StackUpdateReason{stacks.UpdateReasonDefinition, stacks.UpdateReasonPackages}, 0),
+		makeStack("own", 1, revA, revA, stacks.CommitsAvailable, []stacks.StackUpdateReason{stacks.UpdateReasonOwners}, 0),
+		makeStack("grant", 1, revA, revB, stacks.NeedsApproval, []stacks.StackUpdateReason{stacks.UpdateReasonDefinition}, 2),
+		makeStack("grantpkg", 1, revA, revB, stacks.NeedsApproval, []stacks.StackUpdateReason{stacks.UpdateReasonDefinition, stacks.UpdateReasonPackages}, 1),
+	}
+	byName := map[string]stacks.Stack{}
+	for _, item := range items {
+		byName[item.Name] = item
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/stacks", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(items)
+	})
+	mux.HandleFunc("GET /api/stacks/{name}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(byName[r.PathValue("name")])
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "list") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	rowFor := func(name string) string {
+		for _, line := range lines[1:] {
+			if strings.HasPrefix(line, name+" ") {
+				return line
+			}
+		}
+		t.Fatalf("missing row for %s in:\n%s", name, out)
+		return ""
+	}
+	for name, want := range map[string]string{
+		"up":       "  -  ",
+		"fresh":    "first approval",
+		"def":      "stack definition update",
+		"pkg":      "package update",
+		"both":     "stack definition + package update",
+		"own":      "rebuild needed",
+		"grant":    "2 new grant(s)",
+		"grantpkg": "1 new grant(s), package update",
+	} {
+		if row := rowFor(name); !strings.Contains(row, want) {
+			t.Errorf("%s row %q lacks %q", name, row, want)
+		}
+	}
+
+	for name, want := range map[string]string{
+		"both":     "Update:   stack definition + package update (homelab stacks update both)\n",
+		"own":      "Update:   rebuild needed (homelab stacks update own)\n",
+		"grantpkg": "Update:   1 new grant(s), package update (homelab stacks approve grantpkg bbbbbbb2)\n",
+	} {
+		showOut, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", name) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(showOut, want) {
+			t.Errorf("show %s output lacks %q:\n%s", name, want, showOut)
+		}
+	}
+	upOut, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "up") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(upOut, "Update:") {
+		t.Errorf("show up unexpectedly printed Update:\n%s", upOut)
+	}
+}

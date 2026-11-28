@@ -139,7 +139,10 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	if _, err := svc.CheckUpdates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if p := open()["stack-update:immich"]; !strings.Contains(p, "Stack immich has an update:") || !strings.Contains(p, "homelab stacks update immich") {
+	if s, _ := svc.Get(ctx, "immich"); !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition}) {
+		t.Errorf("approved update reasons = %v", s.UpdateReasons)
+	}
+	if p := open()["stack-update:immich"]; !strings.Contains(p, "Stack immich has a stack definition update:") || !strings.Contains(p, "homelab stacks update immich") {
 		t.Errorf("approved update: %v", open())
 	}
 
@@ -147,7 +150,10 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	if _, err := svc.CheckUpdates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if p := open()["stack-update:immich"]; !strings.Contains(p, "needs approval") || !strings.Contains(p, "192.168.1.102/32 port 1883/tcp") {
+	if s, _ := svc.Get(ctx, "immich"); !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition}) {
+		t.Errorf("approval update reasons = %v", s.UpdateReasons)
+	}
+	if p := open()["stack-update:immich"]; !strings.Contains(p, "has a stack definition update that needs approval") || !strings.Contains(p, "192.168.1.102/32 port 1883/tcp") {
 		t.Errorf("update with new grants: %v", open())
 	}
 

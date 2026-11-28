@@ -237,6 +237,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     want_running: true,
     autostart: true,
     frozen: false,
+    update_reasons: [],
     update_state: "up_to_date",
     usage: { cpu_percent: s.cpu, memory_bytes: Math.round(s.memory) },
     folders: [],
@@ -372,6 +373,7 @@ export function newHost(now: () => number = Date.now): Host {
   // Media has two commits waiting: an update to install.
   const media = stacks.find((s) => s.name === "media")!;
   media.update_state = "commits_available";
+  media.update_reasons = ["definition"];
   media.commits = [
     { rev: rev("media-next"), at: iso(t - 5 * HOUR), subject: "jellyfin 10.11.4" },
     { rev: rev("media-mid"), at: iso(t - 2 * DAY), subject: "hardware decoding: use the render node the host passes in" },
@@ -386,6 +388,7 @@ export function newHost(now: () => number = Date.now): Host {
     ports: [...home.approved!.manifest.ports, { port: 5353, proto: "udp", to: 5353, from: ["$IOT"] }],
   });
   home.update_state = "needs_approval";
+  home.update_reasons = ["definition"];
   home.commits = [{ rev: rev("home-next"), at: iso(t - 26 * HOUR), subject: "mDNS for device discovery" }];
   home.fetched = { ...home.approved!, rev: home.commits[0]!.rev, at: home.commits[0]!.at, manifest: asked };
   home.new_grants = [{ kind: "port", detail: "5353/udp from $IOT" }];
@@ -716,7 +719,9 @@ export function approve(h: Host, name: string, at: string): Stack {
   if (at !== s.fetched.rev) throw new DemoProblem(409, "stale_revision", "The stack has a newer commit. Review it again.");
   s.approved = s.fetched;
   s.new_grants = [];
-  s.update_state = s.generations.some((g) => g.rev === s.fetched.rev) ? "up_to_date" : "commits_available";
+  const upToDate = s.generations.some((g) => g.rev === s.fetched.rev);
+  s.update_state = upToDate ? "up_to_date" : "commits_available";
+  s.update_reasons = upToDate ? [] : ["definition"];
   return s;
 }
 
@@ -749,6 +754,7 @@ export function update(h: Host, name: string): Stack {
     s.generation = next.id;
     s.commits = [];
     s.update_state = s.new_grants.length ? "needs_approval" : "up_to_date";
+    s.update_reasons = s.new_grants.length ? ["definition"] : [];
   });
   return s;
 }

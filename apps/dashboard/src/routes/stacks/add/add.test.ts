@@ -47,6 +47,7 @@ const addedStack = (name: string): Stack =>
     autostart: true,
     frozen: false,
     update_state: "up_to_date",
+    update_reasons: [],
     folders: [],
     variables: [],
     variables_ready: true,

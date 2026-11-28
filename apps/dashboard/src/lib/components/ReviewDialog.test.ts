@@ -51,4 +51,23 @@ describe("ReviewDialog", () => {
     expect(screen.getByRole("link", { name: "Open configuration" }).getAttribute("href")).toBe("/stacks/media/configuration");
     expect((screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("shows a package update section only when packages also moved", () => {
+    const base = stack(true);
+    render(Harness, { props: { client: new QueryClient(), stack: base, onClose: () => {} } });
+    expect(screen.queryByText("Package update")).toBeNull();
+    cleanup();
+
+    const withPackages = {
+      ...base,
+      nixpkgs: "nixos-26.11",
+      nixpkgs_rev: "2222222bbb",
+      generations: [{ id: 2, rev: "111111111111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" }],
+      update_state: "needs_approval",
+      update_reasons: ["definition", "packages"],
+    } as Stack;
+    render(Harness, { props: { client: new QueryClient(), stack: withPackages, onClose: () => {} } });
+    expect(screen.getByText("Package update")).toBeTruthy();
+    expect(screen.getByText("NixOS 26.11 · 1111111 → 2222222")).toBeTruthy();
+  });
 });

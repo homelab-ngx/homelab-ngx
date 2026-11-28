@@ -495,6 +495,13 @@ func (s *Service) updates(ctx context.Context, list []stacks.Stack, stackErr err
 	}
 	for _, st := range list {
 		fmt.Fprintf(&b, "%s: %s", st.Name, st.UpdateState)
+		if len(st.UpdateReasons) > 0 {
+			reasons := make([]string, len(st.UpdateReasons))
+			for i, r := range st.UpdateReasons {
+				reasons[i] = string(r)
+			}
+			fmt.Fprintf(&b, " (%s)", strings.Join(reasons, ", "))
+		}
 		if len(st.Generations) > 0 {
 			fmt.Fprintf(&b, ", running generation built %s", day(st.Generations[0].BuiltAt))
 		}

@@ -6577,8 +6577,20 @@
             "description": "A local checkout had uncommitted changes at the last fetch. Only its commits are installed.",
             "type": "boolean"
           },
+          "update_reasons": {
+            "description": "Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build.",
+            "items": {
+              "enum": [
+                "definition",
+                "packages",
+                "owners"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "update_state": {
-            "description": "needs_approval: the fetched commit asks for new grants. commits_available: the approved commit is not the one running.",
+            "description": "needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons).",
             "enum": [
               "up_to_date",
               "commits_available",
@@ -6631,6 +6643,7 @@
           "restart_needed",
           "source",
           "source_dirty",
+          "update_reasons",
           "update_state",
           "folders",
           "variables",
