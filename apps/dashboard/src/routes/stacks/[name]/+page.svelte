@@ -15,6 +15,7 @@
   import ReviewDialog from "#lib/components/ReviewDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import ServicesTable from "#lib/components/ServicesTable.svelte";
+  import StackNixpkgs from "#lib/components/StackNixpkgs.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import UpdateChip from "#lib/components/UpdateChip.svelte";
@@ -22,7 +23,6 @@
   import {
     describeSource,
     health,
-    nixpkgsLabel,
     removedGrants,
     routeLinks,
     servicesOf,
@@ -298,11 +298,8 @@
         {/if}
         <dt class="text-muted">Branch</dt>
         <dd class="break-words">{src.branch}{#if s.approved} · pinned {shortRev(s.approved.rev)}{/if}</dd>
-        {#if s.nixpkgs}
-          <dt class="text-muted">NixOS</dt>
-          <dd>{nixpkgsLabel(s.nixpkgs)}</dd>
-        {/if}
       </dl>
+      <StackNixpkgs stack={s} />
     </aside>
   </div>
 

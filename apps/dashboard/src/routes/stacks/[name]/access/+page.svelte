@@ -4,7 +4,6 @@
   import { describe } from "#lib/api/client.ts";
   import { busy, busyPoll, fetchDraft, fetchDrafts, fetchStack, idlePoll, keys } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
-  import StackNixpkgs from "#lib/components/StackNixpkgs.svelte";
   import { shortRev, stamp } from "#lib/format.ts";
   import { describeSource, draftOf, grants, sourceHref, stackTitle } from "#lib/stacks.ts";
 
@@ -87,8 +86,6 @@
       <p class="mt-3 text-warn">Uncommitted changes in the folder are not installed.</p>
     {/if}
   </section>
-
-  <div class="mt-4"><StackNixpkgs stack={s} /></div>
 
 {:else}
   <p class="text-muted">Loading…</p>

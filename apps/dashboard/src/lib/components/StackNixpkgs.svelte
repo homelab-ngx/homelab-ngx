@@ -65,8 +65,8 @@
   }
 </script>
 
-<section class="card" aria-label="NixOS version">
-  <Disclosure section label="NixOS version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
+<section aria-label="NixOS version">
+  <Disclosure label="NixOS version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
     {#snippet help()}
       The NixOS packages this stack is built with. Unstable gets new versions first; a numbered release changes less and gets security
       fixes. When the version followed moves on, the stack shows an update. Going back to an older release can break a stack whose
