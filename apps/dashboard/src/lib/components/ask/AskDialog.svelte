@@ -4,6 +4,7 @@
   import { usageLabel } from "#lib/assistant.ts";
   import Modal from "#lib/components/Modal.svelte";
   import AnswerParts from "./AnswerParts.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     /** What is asked about, in a few words: "Caddy logs". */
@@ -15,11 +16,6 @@
 
   const run = new AskRun();
   let question = $state("");
-  let thinkBox = $state<HTMLPreElement>();
-  // The reasoning follows its newest line.
-  $effect(() => {
-    if (run.thinking && thinkBox) thinkBox.scrollTop = thinkBox.scrollHeight;
-  });
   const formId = $props.id();
 
   // The default question goes out as the dialog opens; it stops when it closes.
@@ -46,7 +42,7 @@
       </div>
     {/if}
     {#if run.running && run.thinking && !run.text}
-      <pre bind:this={thinkBox} class="max-h-40 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted italic">{run.thinking}</pre>
+      <pre {@attach followEnd(run.thinking)} class="max-h-40 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted italic">{run.thinking}</pre>
     {/if}
     {#if run.answer}
       <AnswerParts
@@ -56,7 +52,7 @@
         notes={run.answer.notes}
       />
     {:else if run.text}
-      <pre class="max-h-64 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted">{run.text}</pre>
+      <pre {@attach followEnd(run.text)} class="max-h-64 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted">{run.text}</pre>
     {/if}
     {#if run.error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{run.error}</p>

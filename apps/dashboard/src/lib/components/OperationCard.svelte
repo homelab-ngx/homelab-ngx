@@ -10,6 +10,7 @@
   import Pill from "./Pill.svelte";
   import ProgressBar from "./ProgressBar.svelte";
   import Steps from "./Steps.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     stack: Stack;
@@ -57,14 +58,6 @@
   let picked = $state<string | null>(null);
   const pkg = $derived(picked !== null && (picked === "" || packages.includes(picked)) ? picked : running ? "" : failedPackage(log));
   const shown = $derived(logOf(log, pkg));
-
-  // The output follows its end while it grows, unless the operator scrolled up.
-  let pre = $state<HTMLPreElement>();
-  let follow = true;
-  $effect(() => {
-    void shown;
-    if (pre && follow) pre.scrollTop = pre.scrollHeight;
-  });
 
   // The elapsed time moves while the operation runs.
   let now = $state(Date.now());
@@ -154,9 +147,8 @@
         </select>
       {/if}
       <pre
-        bind:this={pre}
         aria-live="off"
-        onscroll={(e) => (follow = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 24)}
+        {@attach followEnd(shown)}
         class="max-h-72 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap">{shown}</pre>
     </Disclosure>
   {/if}

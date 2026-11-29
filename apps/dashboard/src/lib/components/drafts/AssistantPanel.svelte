@@ -6,6 +6,7 @@
   import AnswerParts from "#lib/components/ask/AnswerParts.svelte";
   import Help from "#lib/components/Help.svelte";
   import DiffView from "./DiffView.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     name: string;
@@ -37,8 +38,6 @@
   let kind = $state<AssistKind>("draft");
   let applied = $state(false);
   let lastKind = $state<AssistKind | null>(null);
-  let streamBox = $state<HTMLPreElement>();
-  let thinkBox = $state<HTMLPreElement>();
 
   /** The chosen mode, or drafting once nothing is left to fix. */
   const active = $derived(kind === "fix" && !fixText ? "draft" : kind);
@@ -51,13 +50,6 @@
 
   // A question in flight ends with the page.
   $effect(() => () => run.stop());
-  // The streamed text and reasoning follow their newest line.
-  $effect(() => {
-    if (run.text && streamBox) streamBox.scrollTop = streamBox.scrollHeight;
-  });
-  $effect(() => {
-    if (run.thinking && thinkBox) thinkBox.scrollTop = thinkBox.scrollHeight;
-  });
 
   function askNow() {
     if (!canSend) return;
@@ -154,10 +146,10 @@
       {run.text ? "Writing…" : "Thinking…"}
     </div>
     {#if run.thinking && !run.text}
-      <pre bind:this={thinkBox} class="max-h-32 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted italic">{run.thinking}</pre>
+      <pre {@attach followEnd(run.thinking)} class="max-h-32 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted italic">{run.thinking}</pre>
     {/if}
     {#if run.text}
-      <pre bind:this={streamBox} class="max-h-96 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted">{run.text}</pre>
+      <pre {@attach followEnd(run.text)} class="max-h-96 overflow-auto rounded-md bg-sunken p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted">{run.text}</pre>
     {/if}
   {/if}
 

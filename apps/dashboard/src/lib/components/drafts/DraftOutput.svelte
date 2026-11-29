@@ -3,6 +3,7 @@
   import { segments } from "#lib/ansi.ts";
   import { duration, shortRev } from "#lib/format.ts";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     check?: DraftCheck;
@@ -26,11 +27,6 @@
     interrupted: "interrupted",
   };
 
-  let box = $state<HTMLDivElement>();
-  // While a build runs, the output follows its newest line.
-  $effect(() => {
-    if (build?.result === "running" && build.log && box) box.scrollTop = box.scrollHeight;
-  });
 </script>
 
 <!-- The workbench's bottom panel: what Check and Build said, in one output. -->
@@ -55,7 +51,7 @@
     {/if}
   </div>
 
-  <div bind:this={box} aria-live="polite" class="min-h-0 flex-1 overflow-auto px-3 py-2">
+  <div {@attach followEnd(build?.log)} aria-live="polite" class="min-h-0 flex-1 overflow-auto px-3 py-2">
     {#if !check && !build}
       <p class="text-muted">No output yet.</p>
     {/if}

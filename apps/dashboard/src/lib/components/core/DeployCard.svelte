@@ -8,6 +8,7 @@
   import { duration, shortRev } from "#lib/format.ts";
   import { clock } from "#lib/power.ts";
   import { type CoreDeploy, deployOutcome, deployRows, deployShare, deployTitle } from "./core.ts";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     deploy: CoreDeploy;
@@ -81,7 +82,7 @@
   {/if}
   {#if deploy.log}
     <Disclosure label="Output" class="mt-3">
-      <pre class="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-xs">{deploy.log}</pre>
+      <pre class="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-xs" {@attach followEnd(deploy.log)}>{deploy.log}</pre>
     </Disclosure>
   {/if}
 </section>

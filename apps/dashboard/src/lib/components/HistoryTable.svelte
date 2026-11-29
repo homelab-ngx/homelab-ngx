@@ -9,6 +9,7 @@
   import Disclosure from "./Disclosure.svelte";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     stack: Stack;
@@ -141,7 +142,7 @@
                       </ul>
                     </Disclosure>
                   {/if}
-                  <pre class="max-h-72 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap">{log.data.log || "No log."}</pre>
+                  <pre class="max-h-72 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap" {@attach followEnd(log.data.log)}>{log.data.log || "No log."}</pre>
                 {:else}
                   <p class="text-muted">Loading…</p>
                 {/if}

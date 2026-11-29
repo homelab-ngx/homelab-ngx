@@ -7,6 +7,7 @@
   import { backupKeys, byDestination, ITEM_STATE, RUN_STATE, TRIGGER, type RunDetail, type RunItem } from "#lib/backups.ts";
   import AskButton from "#lib/components/ask/AskButton.svelte";
   import RunProgress from "./RunProgress.svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   interface Props {
     runId: number;
@@ -119,7 +120,7 @@
       {#if logs.error}
         <p class="text-bad">{describe(logs.error)}</p>
       {:else if logs.data}
-        <pre class="max-h-[40vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{logs.data.logs || "No log lines yet."}</pre>
+        <pre class="max-h-[40vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap" {@attach followEnd(logs.data.logs)}>{logs.data.logs || "No log lines yet."}</pre>
       {:else if showLog}
         <p class="text-muted">Loading…</p>
       {/if}

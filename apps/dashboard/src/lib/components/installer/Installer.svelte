@@ -10,6 +10,7 @@
   import DiskMap from "./DiskMap.svelte";
   import Ipv4Fields from "#lib/components/host/Ipv4Fields.svelte";
   import { untrack } from "svelte";
+  import { followEnd } from "#lib/follow.ts";
 
   type InstallerState = Schema<"InstallerState">;
   type Plan = Schema<"InstallPlan">;
@@ -212,13 +213,6 @@
   );
   const progress = $derived(installProgress(st.step, st.phase, st.log));
 
-  /** Keeps a log scrolled to its newest line as lines come in. */
-  function follow(lines: readonly string[]) {
-    return (node: HTMLElement) => {
-      void lines.length;
-      node.scrollTop = node.scrollHeight;
-    };
-  }
 </script>
 
 <main class="mx-auto grid max-w-5xl gap-4 px-4 py-8">
@@ -295,7 +289,7 @@
               </li>
             {/each}
           </ol>
-          <pre class="h-96 overflow-auto rounded-md bg-sunken p-3 text-xs" {@attach follow(st.log)}>{st.log.join("\n")}</pre>
+          <pre class="h-96 overflow-auto rounded-md bg-sunken p-3 text-xs" {@attach followEnd(st.log.length)}>{st.log.join("\n")}</pre>
         </div>
       </Disclosure>
       {#if st.step === "installed"}
@@ -452,7 +446,7 @@
     {#if st.step === "failed"}
       <section role="alert" class="card grid gap-2">
         <p class="text-bad">{st.error}</p>
-        <pre class="max-h-60 overflow-auto rounded-md bg-sunken p-3 text-xs">{st.log.join("\n")}</pre>
+        <pre class="max-h-60 overflow-auto rounded-md bg-sunken p-3 text-xs" {@attach followEnd(st.log.length)}>{st.log.join("\n")}</pre>
       </section>
     {/if}
     <section class="card grid gap-0 overflow-hidden p-0" aria-label="Disk">
