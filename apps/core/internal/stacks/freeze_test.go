@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func TestFreezeKeepsTheStackRunningAndThawLetsItGo(t *testing.T) {
@@ -229,5 +230,39 @@ func TestTheLockKeepsAutostart(t *testing.T) {
 	var back Lock
 	if err := json.Unmarshal(b, &back); err != nil || back.Stacks[0].Autostart == nil || *back.Stacks[0].Autostart {
 		t.Fatalf("round trip: %s", b)
+	}
+}
+
+// At boot the operator can get to a stack before the daemon starts it. The
+// stack is started once that operation is done.
+func TestStartWantedStartsAStackThatWasBusy(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	ctx := context.Background()
+	svc.bootID = func() string { return "boot-1" }
+	o, err := svc.begin("immich", opUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.StartWanted(ctx)
+	h.mu.Lock()
+	running := h.running
+	h.mu.Unlock()
+	if running {
+		t.Fatal("the stack started under a running operation")
+	}
+	svc.finish("immich", o, nil)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.mu.Lock()
+		running = h.running
+		h.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stack did not start once its operation ended")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

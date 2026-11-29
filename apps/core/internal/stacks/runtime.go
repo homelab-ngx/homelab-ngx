@@ -453,14 +453,48 @@ func (s *Service) StartWanted(ctx context.Context) {
 		}
 		o, err := s.begin(r.Name, opStart)
 		if err != nil {
+			// The operator got to the stack first, with an update of a stack
+			// not yet started. That update only builds; start the stack
+			// once it is done, without holding up the stacks after it.
+			go s.startOnceIdle(ctx, r.Name)
 			continue
 		}
-		err = s.start(ctx, o, r.Name)
-		s.finish(r.Name, o, err)
-		if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) {
-			s.notify(ctx, r.Name, "stack.start", "Stack "+r.Name+" did not start", err.Error())
+		s.startWanted(ctx, o, r.Name)
+	}
+}
+
+// startWanted starts a stack for StartWanted and tells the operator when it
+// does not start.
+func (s *Service) startWanted(ctx context.Context, o *operation, name string) {
+	err := s.start(ctx, o, name)
+	s.finish(name, o, err)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) {
+		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err.Error())
+	}
+}
+
+// startOnceIdle waits for the stack's operation to end, then starts the
+// stack if it is still meant to run and that operation did not start it.
+func (s *Service) startOnceIdle(ctx context.Context, name string) {
+	s.mu.Lock()
+	busy := s.ops[name]
+	s.mu.Unlock()
+	if busy != nil {
+		select {
+		case <-busy.done:
+		case <-ctx.Done():
+			return
 		}
 	}
+	r, err := s.row(ctx, name)
+	if err != nil || r.WantRunning == 0 || s.isRunning(ctx, name) {
+		return
+	}
+	o, err := s.begin(name, opStart)
+	if err != nil {
+		return
+	}
+	s.startWanted(ctx, o, name)
 }
 
 func (s *Service) notify(ctx context.Context, name, event, title, body string) {
