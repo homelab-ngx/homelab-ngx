@@ -54,6 +54,13 @@ func (f *fakeStacks) Kill(_ context.Context, name string) error {
 	f.j.add("kill " + name)
 	return nil
 }
+func (f *fakeStacks) KillUnit(_ context.Context, name, unit string) error {
+	f.j.add("kill " + name + " " + unit)
+	if f.gate != nil {
+		close(f.gate)
+	}
+	return nil
+}
 func (f *fakeStacks) Holdup(context.Context, string) (string, string, time.Time, bool) {
 	return f.holdup, "Plex Media Server", f.killAt, f.holdup != ""
 }
@@ -574,6 +581,68 @@ func TestASlowStackNamesTheUnitItWaitsFor(t *testing.T) {
 	if st := r.svc.Status(context.Background()); st.Steps[0].State != StateDone || st.Steps[0].WaitingOn != nil {
 		t.Fatalf("step after the halt %+v", st.Steps[0])
 	}
+}
+
+func TestForceStopKillsTheUnitAStackWaitsFor(t *testing.T) {
+	r := newRig(t)
+	r.stacks.running = []string{"players"}
+	r.stacks.gate = make(chan struct{})
+	r.stacks.holdup = "plex.service"
+	r.stacks.killAt = time.Now().Add(60 * time.Second)
+	r.svc.holdupAfter, r.svc.holdupEvery = 10*time.Millisecond, 10*time.Millisecond
+	ctx := context.Background()
+	if err := r.svc.ForceStop(ctx, "players"); !isCode(err, "not_stopping") {
+		t.Fatalf("force stop before a shutdown: %v", err)
+	}
+	if err := r.svc.Request(ctx, Reboot, false, false); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no holdup reported")
+		}
+		if st := r.svc.Status(ctx); len(st.Steps) == 1 && st.Steps[0].WaitingOn != nil {
+			break
+		}
+	}
+	if err := r.svc.ForceStop(ctx, "nope"); !isCode(err, "stack_not_stopping") {
+		t.Fatalf("force stop of a stack not stopping: %v", err)
+	}
+	if err := r.svc.ForceStop(ctx, "players"); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t)
+	if !slices.Contains(r.j.list(), "kill players plex.service") {
+		t.Fatalf("journal %v", r.j.list())
+	}
+	if st := r.svc.Status(ctx).Steps[0]; st.State != StateFailed || st.Detail != "force stopped" {
+		t.Fatalf("step %+v", st)
+	}
+}
+
+func TestForceStopRefusesAStackNotWaiting(t *testing.T) {
+	r := newRig(t)
+	r.stacks.running = []string{"players"}
+	r.stacks.gate = make(chan struct{})
+	ctx := context.Background()
+	if err := r.svc.Request(ctx, Reboot, false, false); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); r.phase() != PhaseStacks || len(r.svc.Status(ctx).Steps) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the stacks never began stopping")
+		}
+	}
+	if err := r.svc.ForceStop(ctx, "players"); !isCode(err, "not_stopping") {
+		t.Fatalf("force stop with no holdup: %v", err)
+	}
+	close(r.stacks.gate)
+	r.wait(t)
+}
+
+func isCode(err error, code string) bool {
+	var p *httpx.Problem
+	return errors.As(err, &p) && p.Code == code
 }
 
 func TestAQuickStackNamesNothing(t *testing.T) {

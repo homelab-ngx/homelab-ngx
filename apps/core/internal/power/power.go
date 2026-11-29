@@ -39,6 +39,9 @@ type Stacks interface {
 	Frozen(ctx context.Context) []string
 	// Kill ends a frozen stack's processes at once.
 	Kill(ctx context.Context, name string) error
+	// KillUnit ends at once a unit Holdup named, or the whole stack when
+	// the unit is the stack's own.
+	KillUnit(ctx context.Context, name, unit string) error
 	// Holdup names what a halting stack still waits for and when systemd
 	// kills it; ok is false when nothing is known.
 	Holdup(ctx context.Context, name string) (unit, description string, killAt time.Time, ok bool)
@@ -112,6 +115,7 @@ type Service struct {
 	ctx      context.Context // the daemon's lifetime, for the sequence
 	readAt   time.Time       // the last status read
 	downSeen chan struct{}   // closed when a read has reported going_down; nil once closed
+	forced   map[string]bool // the stacks the operator force stopped
 
 	watchWindow time.Duration // a read this recent means a page follows the shutdown
 	lingerMax   time.Duration // the longest the host waits for that page
@@ -333,6 +337,7 @@ func (s *Service) sequence(ctx context.Context, a PowerAction, kill bool) bool {
 	s.mu.Lock()
 	s.st = PowerStatus{Action: a, Phase: phase, StartedAt: &now, Steps: []PowerStep{}}
 	s.downSeen = make(chan struct{})
+	s.forced = map[string]bool{}
 	s.mu.Unlock()
 	s.emitAction(ctx, a, "")
 
@@ -382,7 +387,12 @@ func (s *Service) sequence(ctx context.Context, a PowerAction, kill bool) bool {
 			stop := s.watchHalt(ctx, n)
 			err := s.stacks.Halt(ctx, n)
 			stop()
+			s.mu.Lock()
+			forced := s.forced[n]
+			s.mu.Unlock()
 			switch {
+			case forced:
+				s.set(StepStack, n, StateFailed, "force stopped")
 			case killed[n]:
 				s.set(StepStack, n, StateFailed, "frozen; killed without thawing")
 			case err != nil:
@@ -426,6 +436,7 @@ func (s *Service) sequence(ctx context.Context, a PowerAction, kill bool) bool {
 // holdupAfter, until stop is called.
 func (s *Service) watchHalt(ctx context.Context, name string) (stop func()) {
 	done := make(chan struct{})
+	since := s.now()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -441,7 +452,7 @@ func (s *Service) watchHalt(ctx context.Context, name string) (stop func()) {
 			case <-t.C:
 			}
 			if unit, desc, at, ok := s.stacks.Holdup(ctx, name); ok {
-				s.wait(name, &PowerWait{Unit: unit, Description: desc, killAt: at})
+				s.wait(name, &PowerWait{Unit: unit, Description: desc, killAt: at, since: since})
 			}
 			t.Reset(s.holdupEvery)
 		}
@@ -557,6 +568,47 @@ func (s *Service) emitAction(ctx context.Context, a PowerAction, failMsg string)
 	}
 }
 
+// ForceStop kills what a stack stopping for a shutdown waits for, so the
+// shutdown need not wait for systemd's stop timeout. Only a stack that has
+// named its holdup can be force stopped: the unit killed is that one, or
+// the whole stack when nothing inside it answers. The rest of the stack
+// goes on stopping.
+func (s *Service) ForceStop(ctx context.Context, stack string) error {
+	s.mu.Lock()
+	if s.st.Phase != PhaseStacks {
+		s.mu.Unlock()
+		return httpx.Conflict("not_stopping", "no stacks are stopping now")
+	}
+	var unit string
+	found := false
+	for _, st := range s.st.Steps {
+		if st.Kind == StepStack && st.Name == stack {
+			found = true
+			if st.State == StateWorking && st.WaitingOn != nil {
+				unit = st.WaitingOn.Unit
+			}
+		}
+	}
+	if !found {
+		s.mu.Unlock()
+		return httpx.NotFound("stack_not_stopping", "stack %s is not part of this shutdown", stack)
+	}
+	if unit == "" {
+		s.mu.Unlock()
+		return httpx.Conflict("not_stopping", "stack %s is not waiting on anything to stop", stack)
+	}
+	s.forced[stack] = true
+	s.mu.Unlock()
+	s.log.Warn("force stopping a stack", "stack", stack, "unit", unit)
+	if err := s.stacks.KillUnit(ctx, stack, unit); err != nil {
+		s.mu.Lock()
+		delete(s.forced, stack)
+		s.mu.Unlock()
+		return httpx.Internal("force_stop_failed", "%v", err)
+	}
+	return nil
+}
+
 // Status is the shutdown under way, if any, with what the countdown needs.
 // Each read marks a page as following the shutdown (see linger).
 func (s *Service) Status(ctx context.Context) PowerStatus {
@@ -572,6 +624,7 @@ func (s *Service) Status(ctx context.Context) PowerStatus {
 		if step.WaitingOn != nil {
 			w := *step.WaitingOn
 			w.KillIn = max(0, int(math.Ceil(w.killAt.Sub(s.readAt).Seconds())))
+			w.StoppingFor = max(0, int(s.readAt.Sub(w.since).Seconds()))
 			st.Steps[i].WaitingOn = &w
 		}
 	}

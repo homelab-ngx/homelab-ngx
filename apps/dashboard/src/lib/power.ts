@@ -323,9 +323,18 @@ export function powerRows(steps: PowerStep[], hostGone = false): Row[] {
       ...st,
       bar: st.word === "not seen" ? "unknown" : barOf[st.tone],
       wait: holdup(s, hostGone),
+      force: forceable(s, hostGone) ? s.name : undefined,
       detail: s.detail || undefined,
     };
   });
+}
+
+/** Seconds a stack stops before the page offers to force stop it. */
+export const forceAfter = 15;
+
+/** A stack stopping past forceAfter, while the host still answers, may be force stopped. */
+export function forceable(s: PowerStep, hostGone = false): boolean {
+  return !hostGone && s.kind === "stack" && s.state === "working" && (s.waiting_on?.stopping_for ?? 0) >= forceAfter;
 }
 
 /**

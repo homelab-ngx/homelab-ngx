@@ -6,8 +6,12 @@
 
   interface Props {
     rows: Row[];
+    /** Force stop the stack a row names; rows with `force` offer it. */
+    onforce?: (stack: string) => void;
+    /** The stack being force stopped now. */
+    forcing?: string;
   }
-  let { rows }: Props = $props();
+  let { rows, onforce, forcing }: Props = $props();
 
   const fill: Record<Exclude<Bar, "run">, string> = {
     empty: "w-0 bg-accent",
@@ -25,6 +29,9 @@
         <p class="truncate">{r.name}</p>
         {#if r.wait}<p class="truncate text-xs text-muted tabular-nums">{r.wait.what} · {r.wait.when}</p>{/if}
       </div>
+      {#if r.force && onforce}
+        <button type="button" class="btn btn-sm btn-danger shrink-0" disabled={forcing === r.force} onclick={() => onforce(r.force!)}>Force stop</button>
+      {/if}
       <span class="relative h-1 w-16 shrink-0 overflow-hidden rounded-full bg-sunken sm:w-24" aria-hidden="true">
         {#if r.bar === "run"}
           <span class="absolute inset-y-0 w-2/5 rounded-full bg-accent motion-safe:animate-run motion-reduce:left-0 motion-reduce:w-full motion-reduce:opacity-50"></span>

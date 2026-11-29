@@ -95,11 +95,11 @@ describe("helpers", () => {
 });
 
 describe("holdup", () => {
-  const plex = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", description: "Plex Media Server", kill_in: 58 } };
+  const plex = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", description: "Plex Media Server", kill_in: 58, stopping_for: 5 } };
 
   it("names the unit and counts down to its kill", () => {
     expect(holdup(plex)).toEqual({ what: "Waiting for Plex Media Server (plex.service)", when: "killed in 0:58" });
-    expect(holdup({ ...plex, waiting_on: { unit: "homelab-stack-players.service", kill_in: 0 } })).toEqual({
+    expect(holdup({ ...plex, waiting_on: { unit: "homelab-stack-players.service", kill_in: 0, stopping_for: 90 } })).toEqual({
       what: "Waiting for homelab-stack-players.service",
       when: "killing",
     });
@@ -135,7 +135,7 @@ describe("phaseRows", () => {
   });
 
   it("gives a stack slow to stop a row of its own, with the kill countdown", () => {
-    const slow = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 85 } };
+    const slow = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 85, stopping_for: 5 } };
     const out = phaseRows({ action: "reboot", stage: "stopping", phase: "stopping_stacks", sawReady: false, steps: [...stacks("done", "working"), slow] });
     expect(out[1]).toMatchObject({ name: "players", indent: true, word: "stopping", wait: { when: "killed in 1:25" } });
     expect(out).toHaveLength(5);
@@ -300,8 +300,17 @@ describe("the timer and the rows", () => {
     expect(timer(late, { ...at, downSince: -40_000 })).toEqual({ value: "+0:20", label: "over" });
   });
 
+  it("offers to force stop a stack only once it has stopped for 15 s, while the host answers", () => {
+    const step = { kind: "stack", name: "players", state: "working", waiting_on: { unit: "plex.service", kill_in: 70, stopping_for: 14 } } as const;
+    expect(powerRows([step])[0]!.force).toBeUndefined();
+    const slow = { ...step, waiting_on: { ...step.waiting_on, stopping_for: 15 } };
+    expect(powerRows([slow])[0]!.force).toBe("players");
+    expect(powerRows([slow], true)[0]!.force).toBeUndefined();
+    expect(powerRows([{ ...slow, state: "failed" }])[0]!.force).toBeUndefined();
+  });
+
   it("shows a stack's holdup on its row, and nothing once the host is gone", () => {
-    const step = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 5 } };
+    const step = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 5, stopping_for: 85 } };
     expect(powerRows([step])[0]).toMatchObject({ bar: "run", word: "stopping", wait: { what: "Waiting for plex.service", when: "killed in 0:05" } });
     expect(powerRows([step], true)[0]).toMatchObject({ bar: "unknown", word: "not seen", wait: undefined });
   });

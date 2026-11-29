@@ -137,6 +137,35 @@ func TestKillEndsAFrozenStack(t *testing.T) {
 	}
 }
 
+func TestKillUnitEndsOneUnitOrTheStack(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	ctx := context.Background()
+	h.On("systemctl", "--machine=players", "kill").Reply("")
+	if err := svc.KillUnit(ctx, "players", "plex.service"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.CallsMatching("systemctl", "--machine=players", "kill", "--signal=SIGKILL", "--", "plex.service")) != 1 {
+		t.Error("the unit inside the stack was not killed")
+	}
+	if len(h.CallsMatching("systemctl", "kill", "--signal=SIGKILL", "--", "players.scope")) != 0 {
+		t.Error("the whole stack was killed for one unit")
+	}
+	if err := svc.KillUnit(ctx, "players", unitName("players")); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.CallsMatching("systemctl", "kill", "--signal=SIGKILL", "--", "players.scope")) != 1 {
+		t.Error("the stack's own unit did not kill the stack")
+	}
+	h.On("systemctl", "--machine=media", "kill").Fail("Failed to connect to bus")
+	if err := svc.KillUnit(ctx, "media", "plex.service"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.CallsMatching("systemctl", "kill", "--signal=SIGKILL", "--", "media.scope")) != 1 {
+		t.Error("a stack that does not answer was not killed whole")
+	}
+}
+
 func TestAutostartAppliesOncePerBoot(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newRuntime(t)

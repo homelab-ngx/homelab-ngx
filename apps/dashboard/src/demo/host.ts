@@ -637,7 +637,7 @@ export function power(h: Host, action: "reboot" | "poweroff", force: boolean, th
   stacks.slice(0, -1).forEach((st, n) => later(h, 500 * (n + 1), () => (st.state = "done")));
   const slow = stacks.at(-1);
   if (slow) {
-    for (let k = 0; k < 4; k++) later(h, 2000 + k * 1000, () => (slow.waiting_on = { unit: `${slow.name}.service`, description: "", kill_in: 4 - k }));
+    for (let k = 0; k < 4; k++) later(h, 2000 + k * 1000, () => (slow.waiting_on = { unit: `${slow.name}.service`, description: "", kill_in: 4 - k, stopping_for: 5 + k }));
   }
   const stopped = slow ? 6000 : 1000;
   later(h, stopped, () => {

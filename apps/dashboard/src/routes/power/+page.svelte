@@ -3,7 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, DEMO } from "#lib/api/client.ts";
+  import { api, call, DEMO, describe } from "#lib/api/client.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import type { CoreDeploy } from "#lib/components/core/core.ts";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
@@ -187,6 +187,22 @@
     return () => clearTimeout(t);
   });
 
+  // Force stop: kill what a slow stack waits for, rather than wait for
+  // systemd's timeout.
+  let forcing = $state<string | undefined>();
+  let forceError = $state("");
+  async function forceStop(stack: string) {
+    forcing = stack;
+    forceError = "";
+    try {
+      await call(api.POST("/system/power/force-stop", { body: { stack } }));
+    } catch (e) {
+      forceError = describe(e);
+    } finally {
+      forcing = undefined;
+    }
+  }
+
   const title = $derived(titleOf(view.stage, action, installs && !past));
   const line = $derived(
     {
@@ -247,5 +263,6 @@
 </section>
 
 <section class="card mt-4 py-1.5" aria-label="Steps">
-  <StepBars {rows} />
+  <StepBars {rows} onforce={forceStop} {forcing} />
+  {#if forceError}<p role="alert" class="py-1.5 text-sm text-bad">{forceError}</p>{/if}
 </section>

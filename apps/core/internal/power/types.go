@@ -56,7 +56,9 @@ type PowerWait struct {
 	Unit        string `json:"unit" doc:"The unit inside the stack that has not stopped, or the stack's own unit once nothing inside answers."`
 	Description string `json:"description,omitempty"`
 	KillIn      int    `json:"kill_in" doc:"Seconds until systemd kills it, as of this read."`
+	StoppingFor int    `json:"stopping_for" doc:"Seconds since the stack began stopping, as of this read. The operator may force stop it (forceStopPower)."`
 	killAt      time.Time
+	since       time.Time
 }
 
 // PowerScheduled is a shutdown planned for later (`shutdown -r HH:MM`).
@@ -79,6 +81,11 @@ type PowerStatus struct {
 	// ExpectedSeconds is the countdown a page shows.
 	ExpectedSeconds int             `json:"expected_seconds" doc:"How long the last reboot took, from the shutdown to the daemon answering again; 120 before one was measured."`
 	Scheduled       *PowerScheduled `json:"scheduled,omitempty" doc:"A reboot or poweroff planned for later; it stops the stacks first like any other."`
+}
+
+// PowerForceStop names the stack to force stop.
+type PowerForceStop struct {
+	Stack string `json:"stack" minLength:"1" doc:"A stack stopping for the shutdown that waits on a unit (waiting_on)."`
 }
 
 // PowerRequest asks for a reboot or a poweroff.

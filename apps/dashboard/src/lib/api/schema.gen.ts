@@ -2739,6 +2739,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/power/force-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Force stop a stack the shutdown waits for.
+         * @description Kills the unit a stopping stack waits for (its step's waiting_on), or the whole stack when nothing inside it answers, so the shutdown need not wait for systemd's stop timeout. What the unit held in memory is lost; the rest of the stack goes on stopping. Refused with not_stopping unless the stack is stopping and waits on a unit.
+         */
+        post: operations["forceStopPower"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/power/scheduled": {
         parameters: {
             query?: never;
@@ -4512,6 +4532,10 @@ export interface components {
             /** @description The USB product name; empty for PCI. */
             name: string;
         };
+        PowerForceStop: {
+            /** @description A stack stopping for the shutdown that waits on a unit (waiting_on). */
+            stack: string;
+        };
         PowerIdle: {
             /** Format: double */
             active: number;
@@ -4678,6 +4702,11 @@ export interface components {
              * @description Seconds until systemd kills it, as of this read.
              */
             kill_in: number;
+            /**
+             * Format: int64
+             * @description Seconds since the stack began stopping, as of this read. The operator may force stop it (forceStopPower).
+             */
+            stopping_for: number;
             /** @description The unit inside the stack that has not stopped, or the stack's own unit once nothing inside answers. */
             unit: string;
         };
@@ -17276,6 +17305,106 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    forceStopPower: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PowerForceStop"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerStatus"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -70,6 +70,27 @@ func (s *Service) Halt(ctx context.Context, name string) error {
 	return s.halt(ctx, name)
 }
 
+// KillUnit ends one unit a halting stack waits for at once, for an
+// operator who will not wait for systemd's stop timeout: what it held in
+// memory is lost, and the rest of the stack goes on stopping cleanly. unit is
+// one Holdup named; the stack's own unit, or a unit the stack no longer
+// answers for, kills the whole container.
+func (s *Service) KillUnit(ctx context.Context, name, unit string) error {
+	if unit != unitName(name) {
+		_, err := s.run(ctx, time.Minute, "systemctl", "--machine="+name, "kill", "--signal=SIGKILL", "--", unit)
+		if err == nil {
+			s.log.Warn("unit force stopped for a shutdown", "stack", name, "unit", unit)
+			return nil
+		}
+		s.log.Warn("cannot kill the unit inside the stack; killing the stack", "stack", name, "unit", unit, "error", err)
+	}
+	if _, err := s.run(ctx, time.Minute, "systemctl", "kill", "--signal=SIGKILL", "--", scopeName(name)); err != nil {
+		return fmt.Errorf("kill stack %s: %w", name, err)
+	}
+	s.log.Warn("stack force stopped for a shutdown", "stack", name)
+	return nil
+}
+
 // Holdup names what a halting stack still waits for and when systemd kills
 // it. The unit is the one inside the stack whose stop would end last, or the
 // stack's own unit once nothing inside answers. Two deadlines count: systemd

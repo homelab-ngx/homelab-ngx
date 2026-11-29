@@ -16,6 +16,7 @@ func NewHTTP(s *Service) *HTTP { return &HTTP{svc: s} }
 
 type statusOut struct{ Body PowerStatus }
 type requestIn struct{ Body PowerRequest }
+type forceStopIn struct{ Body PowerForceStop }
 
 // Register adds the power operations: the GET is read scope, the rest
 // operator-only. The stack API has none of them.
@@ -36,6 +37,17 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Errors:        []int{http.StatusBadRequest, http.StatusConflict},
 	}, func(ctx context.Context, in *requestIn) (*statusOut, error) {
 		if err := h.svc.Request(ctx, in.Body.Action, in.Body.Force, in.Body.Thaw); err != nil {
+			return nil, err
+		}
+		return &statusOut{Body: h.svc.Status(ctx)}, nil
+	})
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "forceStopPower", Method: http.MethodPost, Path: "/system/power/force-stop", Tags: tags,
+		Summary:     "Force stop a stack the shutdown waits for.",
+		Description: "Kills the unit a stopping stack waits for (its step's waiting_on), or the whole stack when nothing inside it answers, so the shutdown need not wait for systemd's stop timeout. What the unit held in memory is lost; the rest of the stack goes on stopping. Refused with not_stopping unless the stack is stopping and waits on a unit.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *forceStopIn) (*statusOut, error) {
+		if err := h.svc.ForceStop(ctx, in.Body.Stack); err != nil {
 			return nil, err
 		}
 		return &statusOut{Body: h.svc.Status(ctx)}, nil
