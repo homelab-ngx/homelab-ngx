@@ -18,6 +18,11 @@ type StackUnit struct {
 	Unit string
 	// JournalDir is the stack's persistent journal on the host.
 	JournalDir string
+	// Label is what the picker shows; "" is the name in title case.
+	Label string
+	// Matches are journalctl matches in the host's journal, read in place
+	// of Unit: the log of a stack as a whole.
+	Matches []string
 }
 
 // BackupUnit is the unit a backup's runs are logged under.
@@ -47,6 +52,8 @@ type logUnit struct {
 	Group      LogViewerUnitGroup
 	Unit       string
 	JournalDir string // empty: the host journal
+	// Matches, when set, are journalctl matches read in place of Unit.
+	Matches []string
 }
 
 // logUnits lists every core unit, backup job and stack unit for the Logs page
@@ -95,7 +102,11 @@ func logViewerUnits(snap *config.Snapshot, extraCore []string, backupUnits []Bac
 	stacks := make([]logUnit, 0, len(stackUnits))
 	for _, u := range stackUnits {
 		id := strings.TrimSuffix(u.Name, ".service")
-		stacks = append(stacks, logUnit{ID: id, Label: titleCase(id), Unit: u.Unit, JournalDir: u.JournalDir})
+		label := u.Label
+		if label == "" {
+			label = titleCase(id)
+		}
+		stacks = append(stacks, logUnit{ID: id, Label: label, Unit: u.Unit, JournalDir: u.JournalDir, Matches: u.Matches})
 	}
 	add(LogViewerUnitGroupCore, host(coreNames))
 	add(LogViewerUnitGroupBackup, backups)

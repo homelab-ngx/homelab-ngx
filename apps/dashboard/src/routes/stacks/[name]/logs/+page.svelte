@@ -18,8 +18,6 @@
 <h1 class="sr-only">{name} logs</h1>
 {#if services.error}
   <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(services.error)}</p>
-{:else if services.data && units.length === 0}
-  <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No services listed.</p>
 {:else if services.data}
   {#key name}
     <LogViewer {units} {initial} />

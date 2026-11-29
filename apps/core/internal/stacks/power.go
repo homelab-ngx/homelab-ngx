@@ -10,6 +10,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/journal"
 )
 
 // shuttingDown refuses an operation or a boot while the host reboots or
@@ -67,7 +68,12 @@ func (s *Service) Running(ctx context.Context) ([]string, error) {
 // nothing: the stack still wants to run, so the next boot starts it again.
 // Its routes and firewall rules go with the reboot.
 func (s *Service) Halt(ctx context.Context, name string) error {
-	return s.halt(ctx, name)
+	s.event(name, journal.Info, "stopping for the host's shutdown; it starts again with the host")
+	err := s.halt(ctx, name)
+	if err != nil {
+		s.event(name, journal.Err, "did not stop for the host's shutdown: %v", err)
+	}
+	return err
 }
 
 // KillUnit ends one unit a halting stack waits for at once, for an

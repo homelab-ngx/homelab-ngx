@@ -175,9 +175,12 @@ export function shortName(stack: string, unit: string): string {
 /** The log viewer's id for a service unit: players-plex.service → players-plex. */
 export const logId = (unit: string) => unit.replace(/\.service$/, "");
 
-/** A stack's services as the log viewer lists them. */
+/** The log viewer's id for a stack's own log: its container, and what the daemon did with it. */
+export const stackLogId = (stack: string) => `${stack}.stack`;
+
+/** What the log viewer lists for a stack: its own log first, then its services. */
 export function logUnits(stack: string, services: ServiceInfo[]): { id: string; label: string }[] {
-  return services.map((u) => ({ id: logId(u.name), label: shortName(stack, u.name) }));
+  return [{ id: stackLogId(stack), label: "Stack" }, ...services.map((u) => ({ id: logId(u.name), label: shortName(stack, u.name) }))];
 }
 
 /** What people see a stack called: its label, else its name. */

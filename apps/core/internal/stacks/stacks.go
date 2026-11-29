@@ -112,6 +112,9 @@ type Service struct {
 	diskRecs map[string]diskRecord
 	diskWalk sync.Mutex
 
+	// journal writes a stack's events to the systemd journal; nil writes
+	// none (LogEventsTo sets it).
+	journal func(priority int, message string, fields map[string]string) error
 	// bootID is this boot's id (/proc/sys/kernel/random/boot_id); a seam
 	// for tests. StartWanted applies autostart once per boot.
 	bootID func() string
@@ -157,6 +160,12 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys}
 	}
 	return s
+}
+
+// LogEventsTo makes send the writer of what the daemon does with each
+// stack: journal.Send on a host. Call it before StartWanted.
+func (s *Service) LogEventsTo(send func(priority int, message string, fields map[string]string) error) {
+	s.journal = send
 }
 
 func (s *Service) lookupTree(ctx context.Context, url string, env []string) (string, error) {

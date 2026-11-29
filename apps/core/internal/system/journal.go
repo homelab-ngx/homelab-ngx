@@ -92,7 +92,10 @@ func (s *System) Logs(ctx context.Context, p GetLogsParams) (LogPage, error) {
 // journalArgs builds the journalctl call for one page. It asks for one line
 // more than the page holds, so the caller knows whether more exist.
 func journalArgs(u logUnit, p GetLogsParams, n int) []string {
-	args := []string{"--no-pager", "--quiet", "--output=json", "--unit=" + u.Unit}
+	args := []string{"--no-pager", "--quiet", "--output=json"}
+	if len(u.Matches) == 0 {
+		args = append(args, "--unit="+u.Unit)
+	}
 	if u.JournalDir != "" {
 		args = append(args, "--directory="+u.JournalDir)
 	}
@@ -110,7 +113,9 @@ func journalArgs(u logUnit, p GetLogsParams, n int) []string {
 	default:
 		args = append(args, "--reverse", "--lines="+strconv.Itoa(n+1))
 	}
-	return args
+	// Matches go last, as journalctl's own arguments: "+" between them
+	// reads any of them, and the filters above apply to all.
+	return append(args, u.Matches...)
 }
 
 // parseJournal reads journalctl's JSON output, one entry per line.

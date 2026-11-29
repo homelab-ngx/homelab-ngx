@@ -34,6 +34,7 @@ import (
 	"homelab-ngx.com/core/internal/hostcfg"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/installer"
+	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/llm"
 	logging "homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/metrics"
@@ -163,6 +164,7 @@ func run(configPath string) error {
 	stackHost.IconsDir = filepath.Join(nix.Paths.StateDir, "icons")
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
 	stacksSvc := stacks.New(st, stacks.NewNixSource(r), stackHost, notify, logging.Logger("stacks"))
+	stacksSvc.LogEventsTo(journal.Send)
 	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
 		list, err := stacksSvc.List(ctx)
 		if err != nil {
@@ -553,9 +555,15 @@ func (a logSources) BackupLogUnits(ctx context.Context) []system.BackupUnit {
 
 func (a stackUnits) LogUnits(ctx context.Context) []system.StackUnit {
 	in := a.Service.Units(ctx)
-	out := make([]system.StackUnit, len(in))
-	for i, u := range in {
-		out[i] = system.StackUnit{Name: u.Name, Unit: u.Unit, JournalDir: stacks.JournalDir(u.Stack)}
+	out := make([]system.StackUnit, 0, len(in))
+	for _, u := range in {
+		out = append(out, system.StackUnit{Name: u.Name, Unit: u.Unit, JournalDir: stacks.JournalDir(u.Stack)})
+	}
+	// Each stack's own log: its container on the host and what the daemon
+	// did with it. It is there for a stack that is stopped too.
+	list, _ := a.Service.List(ctx)
+	for _, s := range list {
+		out = append(out, system.StackUnit{Name: stacks.EventLogID(s.Name), Label: s.Name + " (stack)", Matches: stacks.EventLogMatches(s.Name)})
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -43,6 +44,8 @@ var errStartCancelled = errors.New("cancelled by stop")
 // minutes (a build, a boot, a health check), so they run in the background
 // and the API reports the latest one per stack.
 type operation struct {
+	// stack is the stack the operation is on.
+	stack    string
 	kind     string
 	phase    string
 	started  time.Time
@@ -76,7 +79,7 @@ func (s *Service) begin(name, kind string) (*operation, error) {
 	if o := s.ops[name]; o != nil && o.finished.IsZero() {
 		return nil, httpx.Conflict("busy", "stack %q is busy with a %s (%s)", name, o.kind, o.phase)
 	}
-	o := &operation{kind: kind, phase: "starting", started: s.now(), done: make(chan struct{})}
+	o := &operation{stack: name, kind: kind, phase: "starting", started: s.now(), done: make(chan struct{})}
 	s.ops[name] = o
 	return o, nil
 }
@@ -85,7 +88,39 @@ func (s *Service) phase(o *operation, format string, a ...any) {
 	s.mu.Lock()
 	o.phase = fmt.Sprintf(format, a...)
 	o.log.line(s.now().Format("15:04:05 ") + o.phase)
+	phase, check := o.phase, o.check
 	s.mu.Unlock()
+	// A health check holds the slot of an operation without being one.
+	if !check {
+		s.event(o.stack, journal.Info, "%s: %s", o.kind, phase)
+	}
+}
+
+// StackField is the journal field an entry about a stack carries: its name.
+const StackField = "HOMELAB_STACK"
+
+// EventLogID is the Logs page's id for a stack's own log.
+func EventLogID(stack string) string { return stack + ".stack" }
+
+// EventLogMatches are the journalctl matches of a stack's own log in the
+// host's journal: what its container printed, what systemd said of its
+// unit, and the daemon's events.
+func EventLogMatches(stack string) []string {
+	unit := unitName(stack)
+	return []string{"_SYSTEMD_UNIT=" + unit, "+", "UNIT=" + unit, "+", StackField + "=" + stack}
+}
+
+// event writes what the daemon does with a stack to the journal, under the
+// stack's name. The Logs page shows it with the container's own lines, so
+// a stack that is stopped or does not start says why.
+func (s *Service) event(stack string, priority int, format string, a ...any) {
+	if s.journal == nil || stack == "" {
+		return
+	}
+	msg := fmt.Sprintf(format, a...)
+	if err := s.journal(priority, msg, map[string]string{StackField: stack, "SYSLOG_IDENTIFIER": "homelab-stack"}); err != nil {
+		s.log.Debug("stack event not written to the journal", "stack", stack, "event", msg, "error", err)
+	}
 }
 
 func (s *Service) finish(name string, o *operation, err error) {
@@ -111,6 +146,13 @@ func (s *Service) finish(name string, o *operation, err error) {
 	}
 	s.mu.Unlock()
 	close(o.done)
+	if !o.check {
+		if err != nil {
+			s.event(name, journal.Err, "%s failed: %v", o.kind, err)
+		} else {
+			s.event(name, journal.Info, "%s done: %s", o.kind, o.phase)
+		}
+	}
 	if err != nil {
 		s.log.Error("stack operation failed", "stack", name, "operation", o.kind, "phase", o.phase, "error", err)
 	} else {
@@ -456,6 +498,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 			// The operator got to the stack first, with an update of a stack
 			// not yet started. That update only builds; start the stack
 			// once it is done, without holding up the stacks after it.
+			s.event(r.Name, journal.Info, "not started with the host yet: %v; it starts when that is done", err)
 			go s.startOnceIdle(ctx, r.Name)
 			continue
 		}

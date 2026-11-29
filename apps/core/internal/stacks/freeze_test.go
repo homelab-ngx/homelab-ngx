@@ -3,7 +3,11 @@ package stacks
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -264,5 +268,46 @@ func TestStartWantedStartsAStackThatWasBusy(t *testing.T) {
 			t.Fatal("the stack did not start once its operation ended")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// What the daemon does with a stack is written to the journal under the
+// stack's name, for its Logs page. A health check is not written.
+func TestOperationsAreWrittenAsStackEvents(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newRuntime(t)
+	var mu sync.Mutex
+	var got []string
+	svc.LogEventsTo(func(priority int, message string, fields map[string]string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, fmt.Sprintf("%d %s %s", priority, fields[StackField], message))
+		return nil
+	})
+	o, err := svc.begin("immich", opUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.phase(o, "building %s", "abc")
+	svc.finish("immich", o, errors.New("building: boom"))
+	check, err := svc.begin("immich", opStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check.check = true
+	svc.phase(check, "waiting")
+	svc.finish("immich", check, nil)
+	if err := svc.Halt(context.Background(), "immich"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"6 immich update: building abc",
+		"3 immich update failed: building: boom",
+		"6 immich stopping for the host's shutdown; it starts again with the host",
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(got, want) {
+		t.Errorf("events = %q\nwant     %q", got, want)
 	}
 }
