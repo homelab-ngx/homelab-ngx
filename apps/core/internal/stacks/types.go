@@ -212,8 +212,8 @@ type StackOwnNixpkgs struct {
 	// Rev Its nixpkgs commit.
 	Rev string `json:"rev,omitempty" doc:"Its nixpkgs commit; absent when its lock names none."`
 
-	// Version Its NixOS release.
-	Version string `json:"version,omitempty" doc:"Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read."`
+	// Release The NixOS release it is a commit of.
+	Release string `json:"release,omitempty" doc:"The NixOS release it is a commit of, such as 25.11: one on that release's branch and not on unstable. Absent for a commit of unstable, and when that could not be asked."`
 }
 
 // StackGrant One thing a manifest asks of the host.

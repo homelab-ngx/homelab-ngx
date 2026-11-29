@@ -50,15 +50,15 @@ describe("StackNixpkgs", () => {
 
   it("lists the inputs that bring their own nixpkgs", () => {
     const own = [
-      { input: "deemix", rev: "abc1234" + "0".repeat(33), version: "25.11", modified: "2026-02-03T10:00:00Z" },
-      { input: "early", rev: "def5678" + "0".repeat(33), version: "26.11", modified: "2026-06-22T00:43:55Z" },
+      { input: "deemix", rev: "abc1234" + "0".repeat(33), release: "25.11", modified: "2026-02-03T10:00:00Z" },
+      { input: "early", rev: "def5678" + "0".repeat(33), modified: "2026-06-22T00:43:55Z" },
       { input: "tool", modified: "" },
     ];
     const generations = [{ id: 5, rev: "r", built_at: "", failed: false, nixpkgs_rev: running, own_nixpkgs: own }];
     render(Harness, { props: { client: withChannels(), stack: stack({ generations } as Partial<Stack>) } });
     expect(screen.getByText("Pinned in stack definition")).toBeTruthy();
     expect(screen.getByText("deemix: nixpkgs 25.11 (abc1234)")).toBeTruthy();
-    // Numbered 26.11 months before that release: unstable, so its day shows.
+    // Not found to be of a release: its day shows.
     expect(screen.getByText("early: nixpkgs of 2026-06-22 (def5678)")).toBeTruthy();
     expect(screen.getByText("tool: nixpkgs")).toBeTruthy();
   });

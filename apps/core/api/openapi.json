@@ -7737,12 +7737,12 @@
             "format": "date-time",
             "type": "string"
           },
-          "rev": {
-            "description": "Its nixpkgs commit; absent when its lock names none.",
+          "release": {
+            "description": "The NixOS release it is a commit of, such as 25.11: one on that release's branch and not on unstable. Absent for a commit of unstable, and when that could not be asked.",
             "type": "string"
           },
-          "version": {
-            "description": "Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read.",
+          "rev": {
+            "description": "Its nixpkgs commit; absent when its lock names none.",
             "type": "string"
           }
         },

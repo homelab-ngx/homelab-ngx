@@ -112,6 +112,9 @@ type Service struct {
 	diskRecs map[string]diskRecord
 	diskWalk sync.Mutex
 
+	// compareNixpkgs asks how a nixpkgs commit stands to a branch
+	// (githubCompare); a seam for tests, nil asks nothing.
+	compareNixpkgs func(ctx context.Context, base, head string) (string, error)
 	// journal writes a stack's events to the systemd journal; nil writes
 	// none (LogEventsTo sets it).
 	journal func(priority int, message string, fields map[string]string) error
@@ -152,6 +155,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.trees.lookupWithEnv = s.lookupTree
 	s.icons = newIconCache(host.IconsDir, s.trees, log)
 	s.resolveNixpkgs = func(ctx context.Context, spec string) (string, error) { return ResolveNixpkgs(ctx, s.r, spec) }
+	s.compareNixpkgs = githubCompare(host.GitHubTokenFiles)
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)

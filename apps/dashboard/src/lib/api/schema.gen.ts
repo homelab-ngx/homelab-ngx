@@ -5434,10 +5434,10 @@ export interface components {
              * @description When that nixpkgs was last changed.
              */
             modified: string;
+            /** @description The NixOS release it is a commit of, such as 25.11: one on that release's branch and not on unstable. Absent for a commit of unstable, and when that could not be asked. */
+            release?: string;
             /** @description Its nixpkgs commit; absent when its lock names none. */
             rev?: string;
-            /** @description Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read. */
-            version?: string;
         };
         StackPatch: {
             /** @description Accept a nixpkgs older than the one the stack runs. Without it such a choice is refused with nixpkgs_downgrade, since a newer version may already have upgraded the stack's data. */

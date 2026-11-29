@@ -1,7 +1,9 @@
 package stacks
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -69,5 +71,42 @@ func TestOwnNixpkgsLeavesOutWhatFollowsTheChosenOne(t *testing.T) {
 	}
 	if got := lockOf(t, `{"root":"root","nodes":{"root":{}}}`).ownNixpkgs(chosen); len(got) != 0 || got == nil {
 		t.Errorf("a stack without inputs = %#v, want an empty list", got)
+	}
+}
+
+// A commit is of a release when the release's branch has it and master
+// does not: unstable carries the release's number until it branches off.
+func TestReleaseOfAsksTheBranches(t *testing.T) {
+	t.Parallel()
+	const rev = "89570f24e97e614aa34aa9ab1c927b6578a43775"
+	cases := []struct {
+		name            string
+		release, master string
+		err             error
+		version, want   string
+	}{
+		{"on the release branch only", "behind", "diverged", nil, "26.11", "26.11"},
+		{"the branch's newest commit", "identical", "diverged", nil, "26.11", "26.11"},
+		{"unstable, before the branch", "behind", "behind", nil, "26.11", ""},
+		{"not on the branch", "diverged", "behind", nil, "26.11", ""},
+		{"no answer", "", "", errors.New("rate limited"), "26.11", ""},
+		{"no release number", "behind", "diverged", nil, "", ""},
+	}
+	for _, c := range cases {
+		svc := &Service{compareNixpkgs: func(_ context.Context, base, head string) (string, error) {
+			if head != rev {
+				t.Errorf("%s: asked about %q", c.name, head)
+			}
+			if base == "master" {
+				return c.master, c.err
+			}
+			if base != "release-26.11" {
+				t.Errorf("%s: asked about branch %q", c.name, base)
+			}
+			return c.release, c.err
+		}}
+		if got := svc.releaseOf(context.Background(), rev, c.version); got != c.want {
+			t.Errorf("%s: release = %q, want %q", c.name, got, c.want)
+		}
 	}
 }

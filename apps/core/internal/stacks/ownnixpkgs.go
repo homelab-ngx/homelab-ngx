@@ -3,6 +3,10 @@ package stacks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +33,10 @@ type OwnNixpkgs struct {
 	// Version is its NixOS release (lib/.version, such as 25.11; unstable
 	// carries the next release); "" when it could not be read.
 	Version string `json:"version,omitempty"`
+	// Release is the NixOS release it is a commit of, such as 25.11: one
+	// on that release's branch and not on unstable. "" when it is not, or
+	// when that could not be asked.
+	Release string `json:"release,omitempty"`
 	// path is the inputs from the stack down to that nixpkgs.
 	path []string
 }
@@ -165,6 +173,69 @@ func (s *Service) recordOwnNixpkgs(ctx context.Context, g store.StackGeneration,
 	s.storeOwnNixpkgs(ctx, g, sshKey, l)
 }
 
+// releaseRE is a NixOS release number.
+var releaseRE = regexp.MustCompile(`^[0-9]{2}\.[0-9]{2}$`)
+
+// releaseOf is the NixOS release the nixpkgs commit rev is of, or "" when
+// it is of none. version is the number the commit carries (lib/.version),
+// which unstable carries too until the release branches off, so the number
+// alone does not say. The commit is of the release when it is on the
+// release's branch and not on master: what a release branch gets after it
+// branches off is never on master.
+func (s *Service) releaseOf(ctx context.Context, rev, version string) string {
+	if s.compareNixpkgs == nil || !commitRE.MatchString(rev) || !releaseRE.MatchString(version) {
+		return ""
+	}
+	on := func(branch string) (bool, error) {
+		status, err := s.compareNixpkgs(ctx, branch, rev)
+		return status == "behind" || status == "identical", err
+	}
+	onRelease, err := on("release-" + version)
+	if err != nil || !onRelease {
+		return ""
+	}
+	onMaster, err := on("master")
+	if err != nil || onMaster {
+		return ""
+	}
+	return version
+}
+
+// githubCompare asks GitHub how the nixpkgs commit head stands to the
+// branch base: "behind" or "identical" when the branch has it, "ahead" or
+// "diverged" when it does not.
+func githubCompare(tokenFiles []string) func(ctx context.Context, base, head string) (string, error) {
+	client := &http.Client{Timeout: time.Minute}
+	return func(ctx context.Context, base, head string) (string, error) {
+		// One commit a page: only the status is read.
+		u := "https://api.github.com/repos/NixOS/nixpkgs/compare/" + url.PathEscape(base) + "..." + url.PathEscape(head) + "?per_page=1"
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("User-Agent", "homelab-ngx")
+		if tok := githubToken(tokenFiles); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("github compare %s...%s: %s", base, short(head), res.Status)
+		}
+		var out struct {
+			Status string `json:"status"`
+		}
+		if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&out); err != nil {
+			return "", err
+		}
+		return out.Status, nil
+	}
+}
+
 // flakeArchive is where nix keeps a flake's inputs, as nix flake archive
 // prints it.
 type flakeArchive struct {
@@ -206,6 +277,9 @@ func (s *Service) readVersions(ctx context.Context, name, sshKey string, own []O
 func (s *Service) storeOwnNixpkgs(ctx context.Context, g store.StackGeneration, sshKey string, l flakeLock) {
 	own := l.ownNixpkgs(g.NixpkgsRev)
 	s.readVersions(ctx, g.Stack, sshKey, own)
+	for i := range own {
+		own[i].Release = s.releaseOf(ctx, own[i].Rev, own[i].Version)
+	}
 	raw, _ := json.Marshal(own)
 	if err := s.st.Queries().SetStackGenerationOwnNixpkgs(ctx, store.SetStackGenerationOwnNixpkgsParams{
 		Stack: g.Stack, ID: g.ID, OwnNixpkgs: string(raw),
@@ -256,7 +330,7 @@ func ownNixpkgsView(raw string) []StackOwnNixpkgs {
 	}
 	out := make([]StackOwnNixpkgs, 0, len(own))
 	for _, o := range own {
-		out = append(out, StackOwnNixpkgs{Input: o.Input, Rev: o.Rev, Version: o.Version, Modified: time.Unix(o.Modified, 0).UTC()})
+		out = append(out, StackOwnNixpkgs{Input: o.Input, Rev: o.Rev, Release: o.Release, Modified: time.Unix(o.Modified, 0).UTC()})
 	}
 	return out
 }

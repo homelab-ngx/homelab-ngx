@@ -289,15 +289,12 @@ export function runningNixpkgs(s: Pick<Stack, "generation" | "generations">): st
 
 /**
  * How a nixpkgs an input of a stack brings is named: its NixOS release when
- * it is of one, else its day. Unstable carries the number of the next
- * release until that release's month, so a commit numbered 26.11 from
- * before November 2026 is unstable, and its number would read as the release.
+ * the daemon found it to be a commit of one, else its day. The number a
+ * commit carries does not say: unstable carries the next release's.
  */
-export function pinnedNixpkgs(p: { version?: string; modified: string; rev?: string }): string {
-  const m = /^(\d\d)\.(\d\d)$/.exec(p.version ?? "");
+export function pinnedNixpkgs(p: { release?: string; modified: string; rev?: string }): string {
   const at = Date.parse(p.modified);
-  const released = !!m && !Number.isNaN(at) && at >= Date.UTC(2000 + Number(m[1]), Number(m[2]) - 1, 1);
-  const which = released ? ` ${p.version}` : Number.isNaN(at) || at <= 0 ? "" : ` of ${new Date(at).toISOString().slice(0, 10)}`;
+  const which = p.release ? ` ${p.release}` : Number.isNaN(at) || at <= 0 ? "" : ` of ${new Date(at).toISOString().slice(0, 10)}`;
   return `nixpkgs${which}${p.rev ? ` (${shortRev(p.rev)})` : ""}`;
 }
 
