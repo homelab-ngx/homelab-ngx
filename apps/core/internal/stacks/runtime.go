@@ -59,6 +59,8 @@ type operation struct {
 	notified     bool
 	result       string
 	log          attemptLog
+	// nix follows the build while it runs; nil otherwise.
+	nix *nixLog
 	// check: the monitor holds the slot for a health check, not for work
 	// the operator would miss.
 	check bool
@@ -127,6 +129,8 @@ func (s *Service) operationView(name string) *StackOperation {
 	if !o.finished.IsZero() {
 		t := o.finished
 		v.FinishedAt = &t
+	} else if o.nix != nil {
+		v.Build = o.nix.view()
 	}
 	return v
 }

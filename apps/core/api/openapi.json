@@ -6714,6 +6714,87 @@
         ],
         "type": "object"
       },
+      "StackBuildProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "building": {
+            "description": "The packages being built now, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/StackBuildingPackage"
+            },
+            "type": "array"
+          },
+          "built": {
+            "description": "Packages built so far.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fetched": {
+            "description": "Packages fetched so far from a binary cache.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fetched_bytes": {
+            "description": "Bytes of the fetched packages, unpacked.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fetching": {
+            "description": "Packages being fetched now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_build": {
+            "description": "Packages nix plans to build; it can grow while the build runs.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_fetch": {
+            "description": "Packages nix plans to fetch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to_fetch_bytes": {
+            "description": "Bytes of the packages to fetch, unpacked.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "building",
+          "built",
+          "fetched",
+          "fetched_bytes",
+          "fetching",
+          "to_build",
+          "to_fetch",
+          "to_fetch_bytes"
+        ],
+        "type": "object"
+      },
+      "StackBuildingPackage": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The package's name and version.",
+            "type": "string"
+          },
+          "phase": {
+            "description": "The build phase it is in, such as buildPhase; empty before the first.",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "phase",
+          "started_at"
+        ],
+        "type": "object"
+      },
       "StackCommit": {
         "additionalProperties": false,
         "properties": {
@@ -7578,6 +7659,10 @@
       "StackOperation": {
         "additionalProperties": false,
         "properties": {
+          "build": {
+            "$ref": "#/components/schemas/StackBuildProgress",
+            "description": "How far the build is. Only while nix builds."
+          },
           "error": {
             "description": "Why it failed. Absent on success and while it runs.",
             "type": "string"

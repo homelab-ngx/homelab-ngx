@@ -38,6 +38,10 @@ func (e Escalation) String() string {
 	}
 }
 
+// maxLine is the longest line a line handler is given. A structured log
+// carries a whole error, with its trace, on one line.
+const maxLine = 4 << 20
+
 type OutputMode int
 
 const (
@@ -59,6 +63,7 @@ type Builder struct {
 	stdin          io.Reader
 	lineHandler    func(stream, line string)
 	outputMode     OutputMode
+	dropStderr     bool
 	expectExit     []int
 	callerCanceled bool // set by logAndError; logs the failure at DEBUG
 }
@@ -234,6 +239,12 @@ func (b *Builder) WithLineHandler(fn func(stream, line string)) *Builder {
 	return b
 }
 
+// DropStderr keeps stderr out of the result when a line handler reads it.
+func (b *Builder) DropStderr() *Builder {
+	b.dropStderr = true
+	return b
+}
+
 // ExpectExit marks non-zero exit codes that are a normal answer rather than
 // a failure (`systemctl is-active` → 3 for an inactive unit). The command
 // still returns its *Error; only the log line drops to DEBUG.
@@ -366,6 +377,10 @@ func (b *Builder) Run() (Result, error) {
 		go func() {
 			defer wg.Done()
 			scanner := bufio.NewScanner(stdoutPipe)
+			scanner.Buffer(nil, maxLine)
+			// A line past the limit ends the scan; the rest is read and
+			// dropped so the command is not left blocked on a full pipe.
+			defer io.Copy(io.Discard, stdoutPipe) //nolint:errcheck
 			for scanner.Scan() {
 				line := scanner.Text()
 				if b.lineHandler != nil {
@@ -378,10 +393,15 @@ func (b *Builder) Run() (Result, error) {
 		go func() {
 			defer wg.Done()
 			scanner := bufio.NewScanner(stderrPipe)
+			scanner.Buffer(nil, maxLine)
+			defer io.Copy(io.Discard, stderrPipe) //nolint:errcheck
 			for scanner.Scan() {
 				line := scanner.Text()
 				if b.lineHandler != nil {
 					b.lineHandler("stderr", line)
+				}
+				if b.dropStderr {
+					continue
 				}
 				if b.outputMode == OutputCombined {
 					stdoutBuf.WriteString(line + "\n")

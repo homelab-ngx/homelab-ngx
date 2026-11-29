@@ -195,8 +195,9 @@ func (s *Service) logf(o *operation, format string, a ...any) {
 }
 
 // buildLogged builds the output fragment (#attr.path) of the flake
-// reference url, with every output line in the attempt log, and returns its
-// store path.
+// reference url. It reads nix's structured log: the operation shows how far
+// the build is while it runs, and the attempt's log gets the lines nix
+// would have printed, a build's output after its package's name.
 func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fragment string, extra ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
@@ -205,18 +206,47 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 		return "", fmt.Errorf("building: %w", err)
 	}
 	args := []string{"--extra-experimental-features", "nix-command flakes",
-		"build", "--no-link", "--print-out-paths", "--print-build-logs"}
+		"build", "--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
 	args = append(append(args, extra...), "--", ref+fragment)
+	nix := &nixLog{}
+	s.mu.Lock()
+	o.nix = nix
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		o.nix = nil
+		s.mu.Unlock()
+	}()
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nix",
 		Args: args, Env: s.nixEnvFor(sshKey),
-		OnLine: func(_, line string) {
+		// The log is read a line at a time; kept whole it is many megabytes.
+		DropStderr: true,
+		OnLine: func(stream, line string) {
+			ev, ok := parseNixEvent(line)
 			s.mu.Lock()
-			o.log.line(line)
-			s.mu.Unlock()
+			defer s.mu.Unlock()
+			if !ok || stream == "stdout" {
+				o.log.line(line)
+				return
+			}
+			for _, l := range nix.apply(ev, s.now()) {
+				o.log.line(l)
+			}
 		},
 	})
 	if err != nil {
+		// nix's errors are events too; the command's own error has none of them.
+		var ce *cmdrunner.Error
+		if errors.As(err, &ce) && ce.Result.ExitCode > 0 {
+			s.mu.Lock()
+			why := nix.errorText()
+			s.mu.Unlock()
+			if why == "" {
+				why = fmt.Sprintf("nix build failed (exit %d)", ce.Result.ExitCode)
+			}
+			return "", fmt.Errorf("building: %s", why)
+		}
 		return "", fmt.Errorf("building: %w", err)
 	}
 	return buildPath(res.Stdout)

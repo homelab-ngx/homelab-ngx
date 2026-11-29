@@ -472,8 +472,48 @@ const (
 	StackManifestPortsProtoUdp  StackManifestPortsProto  = "udp"
 )
 
+// StackBuildingPackage is a package nix is building now.
+type StackBuildingPackage struct {
+	// Name The package's name and version.
+	Name string `json:"name" doc:"The package's name and version."`
+
+	// Phase The build phase it is in, such as buildPhase; empty before the first.
+	Phase     string    `json:"phase" doc:"The build phase it is in, such as buildPhase; empty before the first."`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// StackBuildProgress is how far the build of a stack is.
+type StackBuildProgress struct {
+	// Building The packages being built now, oldest first.
+	Building []StackBuildingPackage `json:"building" doc:"The packages being built now, oldest first."`
+
+	// Built Packages built so far.
+	Built int `json:"built" doc:"Packages built so far."`
+
+	// Fetched Packages fetched so far from a binary cache.
+	Fetched int `json:"fetched" doc:"Packages fetched so far from a binary cache."`
+
+	// FetchedBytes Bytes of the fetched packages, unpacked.
+	FetchedBytes int64 `json:"fetched_bytes" doc:"Bytes of the fetched packages, unpacked."`
+
+	// Fetching Packages being fetched now.
+	Fetching int `json:"fetching" doc:"Packages being fetched now."`
+
+	// ToBuild Packages nix plans to build; it can grow while the build runs.
+	ToBuild int `json:"to_build" doc:"Packages nix plans to build; it can grow while the build runs."`
+
+	// ToFetch Packages nix plans to fetch.
+	ToFetch int `json:"to_fetch" doc:"Packages nix plans to fetch."`
+
+	// ToFetchBytes Bytes of the packages to fetch, unpacked.
+	ToFetchBytes int64 `json:"to_fetch_bytes" doc:"Bytes of the packages to fetch, unpacked."`
+}
+
 // StackOperation is a stack's running or last background operation.
 type StackOperation struct {
+	// Build How far the build is. Only while nix builds.
+	Build *StackBuildProgress `json:"build,omitempty" doc:"How far the build is. Only while nix builds."`
+
 	// Error Why it failed. Absent on success and while it runs.
 	Error string `json:"error,omitempty" doc:"Why it failed. Absent on success and while it runs."`
 

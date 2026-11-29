@@ -5051,6 +5051,53 @@ export interface components {
             /** @description The fetched commit being approved. */
             rev: string;
         };
+        StackBuildProgress: {
+            /** @description The packages being built now, oldest first. */
+            building: components["schemas"]["StackBuildingPackage"][];
+            /**
+             * Format: int64
+             * @description Packages built so far.
+             */
+            built: number;
+            /**
+             * Format: int64
+             * @description Packages fetched so far from a binary cache.
+             */
+            fetched: number;
+            /**
+             * Format: int64
+             * @description Bytes of the fetched packages, unpacked.
+             */
+            fetched_bytes: number;
+            /**
+             * Format: int64
+             * @description Packages being fetched now.
+             */
+            fetching: number;
+            /**
+             * Format: int64
+             * @description Packages nix plans to build; it can grow while the build runs.
+             */
+            to_build: number;
+            /**
+             * Format: int64
+             * @description Packages nix plans to fetch.
+             */
+            to_fetch: number;
+            /**
+             * Format: int64
+             * @description Bytes of the packages to fetch, unpacked.
+             */
+            to_fetch_bytes: number;
+        };
+        StackBuildingPackage: {
+            /** @description The package's name and version. */
+            name: string;
+            /** @description The build phase it is in, such as buildPhase; empty before the first. */
+            phase: string;
+            /** Format: date-time */
+            started_at: string;
+        };
         StackCommit: {
             /** Format: date-time */
             at: string;
@@ -5332,6 +5379,8 @@ export interface components {
             channels: string[];
         };
         StackOperation: {
+            /** @description How far the build is. Only while nix builds. */
+            build?: components["schemas"]["StackBuildProgress"];
             /** @description Why it failed. Absent on success and while it runs. */
             error?: string;
             /**

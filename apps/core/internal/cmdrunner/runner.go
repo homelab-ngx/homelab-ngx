@@ -24,6 +24,9 @@ type Cmd struct {
 	Output OutputMode
 	// OnLine, when set, receives every stdout/stderr line as it is produced.
 	OnLine func(stream, line string)
+	// DropStderr leaves stderr out of the result: OnLine is its only
+	// reader. For a command whose stderr is too long to keep.
+	DropStderr bool
 	// ExpectExit lists non-zero exit codes logged at DEBUG instead of WARN
 	// (Builder.ExpectExit).
 	ExpectExit []int
@@ -49,6 +52,9 @@ func (OS) Run(ctx context.Context, c Cmd) (Result, error) {
 	}
 	if c.OnLine != nil {
 		b.WithLineHandler(c.OnLine)
+	}
+	if c.DropStderr {
+		b.DropStderr()
 	}
 	if len(c.ExpectExit) > 0 {
 		b.ExpectExit(c.ExpectExit...)

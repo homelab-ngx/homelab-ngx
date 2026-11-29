@@ -54,5 +54,5 @@ export default defineConfig({
     proxy: { "/api": { target: process.env.HOMELAB_URL ?? "https://homelab.example.com", changeOrigin: true, secure: false, ws: true } },
   },
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
-  test: { environment: "jsdom", include: ["src/**/*.test.ts"] },
+  test: { environment: "jsdom", include: ["src/**/*.test.ts"], setupFiles: ["src/test-setup.ts"] },
 });

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -246,5 +247,32 @@ func TestSuccessLogLevelDependsOnDuration(t *testing.T) {
 				t.Errorf("log line missing %s:\n%s", want, buf.String())
 			}
 		})
+	}
+}
+
+// A line handler is given stderr a line at a time; DropStderr keeps it out
+// of the result, and a line longer than a scanner's default is still read.
+func TestDropStderrStillFeedsLineHandler(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var stderr []string
+	res, err := New("api", "awk", `BEGIN { s = sprintf("%200000s", ""); print s > "/dev/stderr"; print "last" > "/dev/stderr"; print "out" }`).
+		WithLineHandler(func(stream, line string) {
+			if stream == "stderr" {
+				mu.Lock()
+				stderr = append(stderr, line)
+				mu.Unlock()
+			}
+		}).
+		DropStderr().
+		Run()
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if len(stderr) != 2 || len(stderr[0]) != 200000 || stderr[1] != "last" {
+		t.Errorf("stderr lines = %d, want a 200000-byte line and \"last\"", len(stderr))
+	}
+	if res.Stderr != "" || strings.TrimSpace(res.Stdout) != "out" {
+		t.Errorf("Stderr = %d bytes, Stdout = %q; want none and \"out\"", len(res.Stderr), res.Stdout)
 	}
 }
