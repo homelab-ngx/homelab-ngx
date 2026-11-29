@@ -65,13 +65,78 @@ export function toCron(s: Schedule): string {
   return s.mode === "daily" ? `${at} *` : `${at} ${s.weekday}`;
 }
 
-/** A schedule in words, its time in the host's clock format. */
+const DESCRIPTORS: Record<string, string> = {
+  "@hourly": "0 * * * *",
+  "@daily": "0 0 * * *",
+  "@midnight": "0 0 * * *",
+  "@weekly": "0 0 * * 0",
+  "@monthly": "0 0 1 * *",
+};
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+};
+
+/** The days a cron weekday field names (lists and ranges of 0-7), Sunday as 0; null if it isn't one. */
+function weekdaySet(field: string): Set<number> | null {
+  const days = new Set<number>();
+  for (const part of field.split(",")) {
+    const m = /^([0-7])(?:-([0-7]))?$/.exec(part);
+    if (!m) return null;
+    const from = Number(m[1]);
+    const to = m[2] === undefined ? from : Number(m[2]);
+    if (to < from) return null;
+    for (let d = from; d <= to; d++) days.add(d % 7);
+  }
+  return days;
+}
+
+/** Weekdays in words, Monday first: "Weekdays", "Weekends", "Mondays" or "Mon, Wed, Fri". */
+function describeDays(days: Set<number>): string {
+  const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const key = sorted.join(",");
+  if (key === "1,2,3,4,5") return "Weekdays";
+  if (key === "6,0") return "Weekends";
+  const names = sorted.map((d) => WEEKDAYS[d] ?? "");
+  return names.length === 1 ? `${names[0]}s` : names.map((n) => n.slice(0, 3)).join(", ");
+}
+
+const num = (field: string, max: number) => (/^\d{1,2}$/.test(field) && Number(field) <= max ? Number(field) : null);
+
+/** A schedule in words, its time in the host's clock format. Covers the common shapes; any other cron is shown as is. */
 export function describeSchedule(cron: string): string {
-  const s = parseSchedule(cron);
+  const raw = cron.trim();
+  const expanded = DESCRIPTORS[raw.toLowerCase()] ?? raw;
+  const s = parseSchedule(expanded);
   if (s.mode === "manual") return "Manual";
   if (s.mode === "daily") return `Daily at ${wallTime(s.time)}`;
   if (s.mode === "weekly") return `${WEEKDAYS[s.weekday]}s at ${wallTime(s.time)}`;
-  return s.cron;
+
+  const f = expanded.split(/\s+/);
+  const [min = "", hour = "", dom = "", month, dow = ""] = f;
+  if (f.length !== 5 || month !== "*") return raw;
+  const minute = num(min, 59);
+  if (minute === null) return raw;
+
+  if (dom === "*" && dow === "*") {
+    if (hour === "*" || hour === "*/1") return minute === 0 ? "Hourly" : `Hourly at :${pad(minute)}`;
+    const every = /^\*\/(\d{1,2})$/.exec(hour);
+    if (every && Number(every[1]) >= 2 && Number(every[1]) <= 23) return `Every ${Number(every[1])} hours`;
+    return raw;
+  }
+
+  const h = num(hour, 23);
+  if (h === null) return raw;
+  const at = wallTime(`${pad(h)}:${pad(minute)}`);
+  const day = num(dom, 31);
+  if (day !== null && day >= 1 && dow === "*") return `Monthly on the ${ordinal(day)} at ${at}`;
+  if (dom !== "*") return raw;
+  const days = weekdaySet(dow);
+  if (!days) return raw;
+  if (days.size === 7) return `Daily at ${at}`;
+  return `${describeDays(days)} at ${at}`;
 }
 
 // ---- restic keep ----
