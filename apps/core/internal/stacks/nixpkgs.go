@@ -239,6 +239,10 @@ func (n NixpkgsRelease) String() string {
 
 // ReadNixpkgsRelease fetches the nixpkgs commit rev (nix keeps it, and the
 // build that follows reads the same copy) and reads its release and date.
+//
+// It runs nix flake prefetch, which always copies the source into the store.
+// nix flake metadata prints the same path without writing it (seen with nix
+// 2.35), so a commit no build had fetched yet could not be read.
 func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (NixpkgsRelease, error) {
 	if !commitRE.MatchString(rev) {
 		return NixpkgsRelease{}, fmt.Errorf("%q is not a nixpkgs commit", rev)
@@ -248,23 +252,26 @@ func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (Ni
 	res, err := r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nix",
 		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "metadata", "--json", "--", "github:NixOS/nixpkgs/" + rev},
+			"flake", "prefetch", "--json", "--", "github:NixOS/nixpkgs/" + rev},
 	})
 	if err != nil {
 		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}
 	var meta struct {
-		LastModified int64  `json:"lastModified"`
-		Path         string `json:"path"`
+		StorePath string `json:"storePath"`
+		Locked    struct {
+			LastModified int64 `json:"lastModified"`
+		} `json:"locked"`
 	}
-	if err := json.Unmarshal([]byte(res.Stdout), &meta); err != nil || !strings.HasPrefix(meta.Path, "/nix/store/") {
+	if err := json.Unmarshal([]byte(res.Stdout), &meta); err != nil ||
+		!strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
 		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: unreadable nix output", short(rev))
 	}
-	v, err := os.ReadFile(filepath.Join(meta.Path, "lib", ".version"))
+	v, err := os.ReadFile(filepath.Join(meta.StorePath, "lib", ".version"))
 	if err != nil {
 		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}
-	return NixpkgsRelease{Version: strings.TrimSpace(string(v)), Modified: time.Unix(meta.LastModified, 0)}, nil
+	return NixpkgsRelease{Version: strings.TrimSpace(string(v)), Modified: time.Unix(meta.Locked.LastModified, 0)}, nil
 }
 
 // olderNixpkgs reports whether a is older than b: an earlier NixOS release,
