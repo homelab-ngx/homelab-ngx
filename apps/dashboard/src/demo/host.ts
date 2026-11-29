@@ -227,6 +227,8 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
       failed: false,
       rev: k === 0 ? approved.rev : rev(s.name + k),
       nixpkgs_rev: rev("nixpkgs" + k),
+      // The media stack packages one app from a flake with a nixpkgs of its own.
+      own_nixpkgs: s.name === "media" ? [{ input: "deemix", rev: rev("deemix-nixpkgs"), version: "25.11", modified: iso(at - 160 * DAY) }] : [],
     })),
     new_grants: [],
     nixpkgs: "nixos-26.05",
@@ -750,7 +752,7 @@ export function update(h: Host, name: string): Stack {
   }
   const next = { id: Math.max(...s.generations.map((g) => g.id)) + 1, rev: s.approved.rev };
   build(h, s, "update", next, () => {
-    s.generations.unshift({ id: next.id, rev: next.rev, built_at: iso(h.now()), failed: false, nixpkgs_rev: s.nixpkgs_rev });
+    s.generations.unshift({ id: next.id, rev: next.rev, built_at: iso(h.now()), failed: false, nixpkgs_rev: s.nixpkgs_rev, own_nixpkgs: s.generations[0]?.own_nixpkgs ?? [] });
     s.generation = next.id;
     s.commits = [];
     s.update_state = s.new_grants.length ? "needs_approval" : "up_to_date";

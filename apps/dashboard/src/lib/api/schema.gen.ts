@@ -5203,6 +5203,8 @@ export interface components {
             id: number;
             /** @description The nixpkgs commit it was built with; absent for a manifest older than version 7. */
             nixpkgs_rev?: string;
+            /** @description The inputs of the stack's flake that bring a nixpkgs of their own: what they package is not from the nixpkgs chosen for the stack. Absent when there are none, and for a generation built before this was recorded. */
+            own_nixpkgs?: components["schemas"]["StackOwnNixpkgs"][];
             /** @description Commit it was built from. */
             rev: string;
         };
@@ -5423,6 +5425,19 @@ export interface components {
             phase: string;
             /** Format: date-time */
             started_at: string;
+        };
+        StackOwnNixpkgs: {
+            /** @description The stack's input that brings it; a/b is the input b of the input a. */
+            input: string;
+            /**
+             * Format: date-time
+             * @description When that nixpkgs was last changed.
+             */
+            modified: string;
+            /** @description Its nixpkgs commit; absent when its lock names none. */
+            rev?: string;
+            /** @description Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read. */
+            version?: string;
         };
         StackPatch: {
             /** @description Accept a nixpkgs older than the one the stack runs. Without it such a choice is refused with nixpkgs_downgrade, since a newer version may already have upgraded the stack's data. */

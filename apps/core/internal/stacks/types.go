@@ -191,11 +191,29 @@ type StackGeneration struct {
 	// Id Generation number of the stack's system profile.
 	Id int `json:"id" doc:"Generation number of the stack's system profile."`
 
+	// OwnNixpkgs The stack's inputs that bring a nixpkgs of their own.
+	OwnNixpkgs []StackOwnNixpkgs `json:"own_nixpkgs,omitempty" doc:"The inputs of the stack's flake that bring a nixpkgs of their own: what they package is not from the nixpkgs chosen for the stack. Absent when there are none, and for a generation built before this was recorded."`
+
 	// NixpkgsRev The nixpkgs commit it was built with (manifest version 7).
 	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit it was built with; absent for a manifest older than version 7."`
 
 	// Rev Commit it was built from.
 	Rev string `json:"rev" doc:"Commit it was built from."`
+}
+
+// StackOwnNixpkgs is an input of a stack's flake with a nixpkgs of its own.
+type StackOwnNixpkgs struct {
+	// Input The stack's input that brings it.
+	Input string `json:"input" doc:"The stack's input that brings it; a/b is the input b of the input a."`
+
+	// Modified When that nixpkgs was last changed.
+	Modified time.Time `json:"modified" doc:"When that nixpkgs was last changed."`
+
+	// Rev Its nixpkgs commit.
+	Rev string `json:"rev,omitempty" doc:"Its nixpkgs commit; absent when its lock names none."`
+
+	// Version Its NixOS release.
+	Version string `json:"version,omitempty" doc:"Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read."`
 }
 
 // StackGrant One thing a manifest asks of the host.

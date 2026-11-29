@@ -161,7 +161,7 @@ func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
 }
 
 const getStackGeneration = `-- name: GetStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids FROM stack_generations WHERE stack = ? AND id = ?
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations WHERE stack = ? AND id = ?
 `
 
 type GetStackGenerationParams struct {
@@ -183,6 +183,7 @@ func (q *Queries) GetStackGeneration(ctx context.Context, arg GetStackGeneration
 		&i.Failed,
 		&i.NixpkgsRev,
 		&i.HostIds,
+		&i.OwnNixpkgs,
 	)
 	return i, err
 }
@@ -279,7 +280,7 @@ func (q *Queries) InterruptStackUpdates(ctx context.Context, now int64) error {
 }
 
 const listStackGenerations = `-- name: ListStackGenerations :many
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids FROM stack_generations WHERE stack = ? ORDER BY id DESC
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations WHERE stack = ? ORDER BY id DESC
 `
 
 func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]StackGeneration, error) {
@@ -302,6 +303,7 @@ func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]Sta
 			&i.Failed,
 			&i.NixpkgsRev,
 			&i.HostIds,
+			&i.OwnNixpkgs,
 		); err != nil {
 			return nil, err
 		}
@@ -449,7 +451,7 @@ func (q *Queries) MarkStackGenerationFailed(ctx context.Context, arg MarkStackGe
 }
 
 const previousStackGeneration = `-- name: PreviousStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids FROM stack_generations
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations
 WHERE stack = ?1 AND id < ?2 AND failed = 0
 ORDER BY id DESC LIMIT 1
 `
@@ -474,6 +476,7 @@ func (q *Queries) PreviousStackGeneration(ctx context.Context, arg PreviousStack
 		&i.Failed,
 		&i.NixpkgsRev,
 		&i.HostIds,
+		&i.OwnNixpkgs,
 	)
 	return i, err
 }
@@ -630,6 +633,21 @@ type SetStackGenerationParams struct {
 
 func (q *Queries) SetStackGeneration(ctx context.Context, arg SetStackGenerationParams) error {
 	_, err := q.db.ExecContext(ctx, setStackGeneration, arg.Generation, arg.Name)
+	return err
+}
+
+const setStackGenerationOwnNixpkgs = `-- name: SetStackGenerationOwnNixpkgs :exec
+UPDATE stack_generations SET own_nixpkgs = ?1 WHERE stack = ?2 AND id = ?3
+`
+
+type SetStackGenerationOwnNixpkgsParams struct {
+	OwnNixpkgs string
+	Stack      string
+	ID         int64
+}
+
+func (q *Queries) SetStackGenerationOwnNixpkgs(ctx context.Context, arg SetStackGenerationOwnNixpkgsParams) error {
+	_, err := q.db.ExecContext(ctx, setStackGenerationOwnNixpkgs, arg.OwnNixpkgs, arg.Stack, arg.ID)
 	return err
 }
 

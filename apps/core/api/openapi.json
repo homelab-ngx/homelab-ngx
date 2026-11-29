@@ -7023,6 +7023,13 @@
             "description": "The nixpkgs commit it was built with; absent for a manifest older than version 7.",
             "type": "string"
           },
+          "own_nixpkgs": {
+            "description": "The inputs of the stack's flake that bring a nixpkgs of their own: what they package is not from the nixpkgs chosen for the stack. Absent when there are none, and for a generation built before this was recorded.",
+            "items": {
+              "$ref": "#/components/schemas/StackOwnNixpkgs"
+            },
+            "type": "array"
+          },
           "rev": {
             "description": "Commit it was built from.",
             "type": "string"
@@ -7715,6 +7722,33 @@
           "kind",
           "phase",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "StackOwnNixpkgs": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "The stack's input that brings it; a/b is the input b of the input a.",
+            "type": "string"
+          },
+          "modified": {
+            "description": "When that nixpkgs was last changed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "rev": {
+            "description": "Its nixpkgs commit; absent when its lock names none.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its NixOS release, such as 25.11; unstable carries the next release. Absent when it could not be read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "modified"
         ],
         "type": "object"
       },

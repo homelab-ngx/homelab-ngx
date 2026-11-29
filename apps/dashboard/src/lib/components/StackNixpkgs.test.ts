@@ -48,6 +48,23 @@ describe("StackNixpkgs", () => {
     }
   });
 
+  it("lists the inputs that bring their own nixpkgs", () => {
+    const own = [
+      { input: "deemix", rev: "abc1234" + "0".repeat(33), version: "25.11", modified: "" },
+      { input: "tool", modified: "" },
+    ];
+    const generations = [{ id: 5, rev: "r", built_at: "", failed: false, nixpkgs_rev: running, own_nixpkgs: own }];
+    render(Harness, { props: { client: withChannels(), stack: stack({ generations } as Partial<Stack>) } });
+    expect(screen.getByText("Pinned in stack definition")).toBeTruthy();
+    expect(screen.getByText("deemix: nixpkgs 25.11 (abc1234)")).toBeTruthy();
+    expect(screen.getByText("tool: nixpkgs")).toBeTruthy();
+  });
+
+  it("shows no pinned group for a stack without such inputs", () => {
+    render(Harness, { props: { client: withChannels(), stack: stack() } });
+    expect(screen.queryByText("Pinned in stack definition")).toBeNull();
+  });
+
   it("asks for consent before going back to an older version", async () => {
     const patch = vi
       .spyOn(api, "PATCH")

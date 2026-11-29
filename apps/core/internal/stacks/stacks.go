@@ -704,6 +704,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	for _, g := range gens {
 		v.Generations = append(v.Generations, StackGeneration{
 			Id: int(g.ID), Rev: g.Rev, BuiltAt: time.UnixMilli(g.BuiltAt), Failed: g.Failed != 0, NixpkgsRev: g.NixpkgsRev,
+			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs),
 		})
 	}
 	if hasApproved {

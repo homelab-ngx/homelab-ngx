@@ -3,6 +3,7 @@
   import { api, call, describe, ProblemError, type Stack } from "#lib/api/client.ts";
   import { fetchChannels, keys } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
+  import Help from "#lib/components/Help.svelte";
   import { shortRev } from "#lib/format.ts";
   import { isNixpkgsCommit, nixpkgsLabel, runningNixpkgs } from "#lib/stacks.ts";
 
@@ -18,6 +19,8 @@
   const channels = createQuery(() => ({ queryKey: keys.channels, queryFn: fetchChannels, staleTime: 3_600_000 }));
   const recommended = $derived(stack.approved?.manifest.nixpkgs ?? "");
   const running = $derived(runningNixpkgs(stack));
+  /** The inputs of the running version that bring a nixpkgs of their own. */
+  const pinned = $derived(stack.generations?.find((g) => g.id === stack.generation)?.own_nixpkgs ?? []);
   const choice = $derived(stack.nixpkgs ?? "");
 
   /** The picker's value: "" (the recommendation), a channel, or COMMIT; null until changed. */
@@ -119,6 +122,21 @@
         <dd>{shortRev(stack.nixpkgs_rev)}</dd>
       {/if}
     </dl>
+    {#if pinned.length > 0}
+      <div class="mt-3">
+        <p class="label">
+          <Help label="Pinned in stack definition">
+            These parts of the stack come from a flake that brings its own nixpkgs, so the version chosen above does not change them. The
+            stack's repo decides this.
+          </Help>
+        </p>
+        <ul class="mt-1">
+          {#each pinned as p (p.input)}
+            <li class="break-words">{p.input}: nixpkgs{p.version ? ` ${p.version}` : ""}{p.rev ? ` (${shortRev(p.rev)})` : ""}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
   {/if}
   </Disclosure>
 </section>

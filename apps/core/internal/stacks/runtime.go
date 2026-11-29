@@ -473,6 +473,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 		s.log.Warn("cannot close interrupted stack attempts", "error", err)
 	}
 	s.applyAutostart(ctx)
+	go s.backfillOwnNixpkgs(ctx)
 	// Before any stack is started or connected; a stack that cannot have
 	// its link to itself fails at its own start (prepare).
 	if err := s.ownLinks(ctx); err != nil {
@@ -629,6 +630,9 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 		// interrupted operation has something to verify or undo.
 		return q.SetStackOpStep(ctx, store.SetStackOpStepParams{Name: r.Name, Step: stepActivating})
 	})
+	if err == nil {
+		s.recordOwnNixpkgs(ctx, g, r.SshKey)
+	}
 	return g, err
 }
 

@@ -60,6 +60,9 @@ ON CONFLICT (stack, id) DO UPDATE SET rev = excluded.rev, url = excluded.url,
     manifest = excluded.manifest, system = excluded.system, built_at = excluded.built_at,
     nixpkgs_rev = excluded.nixpkgs_rev, host_ids = excluded.host_ids, failed = 0;
 
+-- name: SetStackGenerationOwnNixpkgs :exec
+UPDATE stack_generations SET own_nixpkgs = sqlc.arg(own_nixpkgs) WHERE stack = sqlc.arg(stack) AND id = sqlc.arg(id);
+
 -- name: SetStackHostIDs :exec
 UPDATE stacks SET host_ids = sqlc.arg(host_ids) WHERE name = sqlc.arg(name);
 

@@ -261,6 +261,7 @@ type StackGeneration struct {
 	Failed     int64
 	NixpkgsRev string
 	HostIds    string
+	OwnNixpkgs string
 }
 
 type StackID struct {
