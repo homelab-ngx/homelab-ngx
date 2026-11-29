@@ -32,3 +32,14 @@ export function failedPackage(log: string): string {
 
 /** A nix build phase as a word: buildPhase is build. */
 export const phaseLabel = (phase: string) => phase.replace(/Phase$/, "");
+
+/** How many packages the log says nix built and fetched. */
+export function logTotals(log: string): { built: number; fetched: number } {
+  let built = 0;
+  let fetched = 0;
+  for (const l of log.split("\n")) {
+    if (l.startsWith("building '/nix/store/")) built++;
+    else if (l.startsWith("copying path '/nix/store/")) fetched++;
+  }
+  return { built, fetched };
+}

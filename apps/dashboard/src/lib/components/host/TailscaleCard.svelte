@@ -181,7 +181,7 @@
       {#if st.ips.length > 0}<dt class="text-muted">Addresses</dt><dd class="break-words">{st.ips.join(" · ")}</dd>{/if}
       <dt class="text-muted">Key expiry</dt>
       <dd class="truncate">
-        {expiryDate}{#if st.tags && st.tags.length > 0} · tagged: {st.tags.map((t) => t.replace(/^tag:/, "")).join(", ")}{:else if st.user} · {st.user}{/if}
+        {expiryDate}{#if st.tags && st.tags.length > 0}{" · "}tagged: {st.tags.map((t) => t.replace(/^tag:/, "")).join(", ")}{:else if st.user} · {st.user}{/if}
       </dd>
       {#if st.version}<dt class="text-muted">Version</dt><dd>{st.version}</dd>{/if}
       {#if !st.admin_url && st.control_url}<dt class="text-muted">Server</dt><dd class="truncate">{st.control_url}</dd>{/if}

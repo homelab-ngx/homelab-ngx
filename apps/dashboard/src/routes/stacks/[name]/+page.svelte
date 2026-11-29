@@ -52,6 +52,14 @@
     refetchInterval: stack.data && busy(stack.data) ? busyPoll : idlePoll,
   }));
 
+  // The card of an operation this page saw run stays once it is done, so
+  // its outcome can be read. Leaving the page lets it go.
+  let watched = $state("");
+  $effect(() => {
+    const s = stack.data;
+    if (s?.operation && busy(s)) watched = s.operation.started_at;
+  });
+
   // An old link to a service's logs (?logs=<unit>) goes to the Logs tab.
   onMount(() => {
     const unit = page.url.searchParams.get("logs");
@@ -248,7 +256,7 @@
           {/if}
         </div>
       {/if}
-      {#if s.operation && (busy(s) || s.operation.error)}
+      {#if s.operation && (busy(s) || s.operation.error || s.operation.started_at === watched)}
         <OperationCard stack={s} attempt={attempts.data?.[0]} />
       {/if}
 
@@ -296,8 +304,8 @@
           <dt class="text-muted">Address</dt>
           <dd class="break-all">{s.address}</dd>
         {/if}
-        <dt class="text-muted">Branch</dt>
-        <dd class="break-words">{src.branch}{#if s.approved} · pinned {shortRev(s.approved.rev)}{/if}</dd>
+        <dt class="text-muted">Stack repo</dt>
+        <dd class="break-words">{src.branch}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
       </dl>
       <StackNixpkgs stack={s} />
     </aside>

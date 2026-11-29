@@ -8,7 +8,7 @@ import Harness from "./OperationCardHarness.test.svelte";
 const stack = (operation: object): Stack =>
   ({ name: "ha", generation: 5, generations: [], operation: { kind: "update", started_at: new Date().toISOString(), ...operation } }) as unknown as Stack;
 const attempt = (over: Partial<StackUpdate> = {}): StackUpdate =>
-  ({ id: 7, stack: "ha", kind: "update", result: "running", changes: [], ...over }) as unknown as StackUpdate;
+  ({ id: 7, stack: "ha", kind: "update", result: "running", changes: [], started_at: new Date().toISOString(), ...over }) as unknown as StackUpdate;
 
 /** A client that already holds attempt 7 with this log, so nothing is fetched. */
 const withLog = (log: string, over: Partial<StackUpdate> = {}) => {
@@ -60,6 +60,23 @@ describe("OperationCard", () => {
     const log = `other-1.0> fine\nhub-0.8.4> boom\nerror: builder for '/nix/store/${"a".repeat(32)}-hub-0.8.4.drv' failed`;
     render(Harness, { props: { client: withLog(log, failed), stack: stack(op), attempt: attempt(failed) } });
     expect(document.querySelector("pre")?.textContent).toBe("boom");
+  });
+
+  it("shows what a finished update of a stopped stack did", () => {
+    const done = { result: "healthy", started_at: new Date().toISOString() } as Partial<StackUpdate>;
+    const op = { phase: "built generation 2 (9c462a3); the stack is not running", finished_at: new Date().toISOString() };
+    const log = `building '/nix/store/${"a".repeat(32)}-etc.drv'\ncopying path '/nix/store/${"a".repeat(32)}-glibc' from 'https://cache'`;
+    render(Harness, { props: { client: withLog(log, done), stack: stack(op), attempt: attempt(done) } });
+    expect(document.body.textContent).toMatch(/1 built, 1 fetched/);
+    expect(screen.queryByText("Switch")).toBeNull();
+    expect(screen.getByText("Output")).toBeTruthy();
+  });
+
+  it("shows no output of an older attempt after a restart", () => {
+    const old = { result: "healthy", started_at: new Date(Date.now() - 3_600_000).toISOString() } as Partial<StackUpdate>;
+    const op = { kind: "restart", phase: "running generation 2", finished_at: new Date().toISOString() };
+    render(Harness, { props: { client: withLog("x", old), stack: stack(op), attempt: attempt(old) } });
+    expect(document.querySelector("pre")).toBeNull();
   });
 
   it("shows no output for another stack's attempt", () => {

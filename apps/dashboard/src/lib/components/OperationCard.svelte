@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { Stack, StackUpdate } from "#lib/api/client.ts";
   import { busyPoll, fetchUpdate, keys } from "#lib/api/queries.ts";
-  import { failedPackage, logOf, logPackages, phaseLabel } from "#lib/buildlog.ts";
+  import { failedPackage, logOf, logPackages, logTotals, phaseLabel } from "#lib/buildlog.ts";
   import { bytes, duration, shortRev } from "#lib/format.ts";
   import { stackTitle, stepOf, updateSteps } from "#lib/stacks.ts";
   import AskButton from "./ask/AskButton.svelte";
@@ -22,7 +22,10 @@
   const op = $derived(stack.operation!);
   const running = $derived(!op.finished_at);
   const stepped = $derived(op.kind === "start" || op.kind === "update" || op.kind === "rollback");
-  const current = $derived(running ? stepOf(op.phase) : op.error ? stepOf(op.phase) : updateSteps.length);
+  /** An update of a stopped stack ends with the build: nothing is switched to or checked. */
+  const builtOnly = $derived(!running && !op.error && /the stack is not running/.test(op.phase));
+  const steps = $derived(builtOnly ? updateSteps.slice(0, 2) : updateSteps);
+  const current = $derived(running ? stepOf(op.phase) : op.error ? stepOf(op.phase) : steps.length);
   const title = $derived(
     {
       start: stack.generation <= 1 && attempt?.kind === "install" ? "Installing" : "Starting",
@@ -41,7 +44,13 @@
   );
 
   /** The attempt whose output this card shows: the one running, or the one that failed. */
-  const logged = $derived(running ? (attempt?.stack === stack.name && attempt.result === "running" ? attempt : undefined) : failedAttempt);
+  /** The attempt this operation made, once it has ended: the newest one, started with it. */
+  const ended = $derived(
+    !running && attempt?.stack === stack.name && attempt.result !== "running" && Date.parse(attempt.started_at) >= Date.parse(op.started_at) - 1000
+      ? attempt
+      : undefined,
+  );
+  const logged = $derived(running ? (attempt?.stack === stack.name && attempt.result === "running" ? attempt : undefined) : ended);
   const output = createQuery(() => ({
     queryKey: keys.update(logged?.id ?? 0),
     queryFn: () => fetchUpdate(logged!.id),
@@ -55,6 +64,8 @@
 
   /** The package whose output shows: the operator's pick, else the one that failed, else all. */
   const packages = $derived(logPackages(log));
+  /** What the build did in all, for the card of an operation that has ended. */
+  const totals = $derived(logTotals(log));
   let picked = $state<string | null>(null);
   const pkg = $derived(picked !== null && (picked === "" || packages.includes(picked)) ? picked : running ? "" : failedPackage(log));
   const shown = $derived(logOf(log, pkg));
@@ -80,7 +91,7 @@
     {/if}
   </div>
   {#if stepped}
-    <div class="mt-3"><Steps steps={updateSteps} {current} failed={!running && !!op.error} /></div>
+    <div class="mt-3"><Steps {steps} {current} failed={!running && !!op.error} /></div>
   {/if}
   {#if build && planned}
     <div class="mt-4 grid gap-3 tabular-nums sm:grid-cols-2" aria-live="off">
@@ -128,7 +139,9 @@
     {/if}
   {/if}
   {#if !running}
-    <p class="mt-3 text-xs text-muted">{duration(op.started_at, op.finished_at, now)}</p>
+    <p class="mt-3 text-xs text-muted tabular-nums">
+      {duration(op.started_at, op.finished_at, now)}{#if totals.built || totals.fetched}{" · "}{totals.built} built, {totals.fetched} fetched{/if}
+    </p>
   {/if}
   {#if op.error}
     <div class="mt-2 flex items-start gap-2">
