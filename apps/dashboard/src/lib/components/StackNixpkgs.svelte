@@ -65,18 +65,18 @@
   }
 </script>
 
-<section aria-label="NixOS version">
-  <Disclosure label="NixOS version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
+<section aria-label="nixpkgs version">
+  <Disclosure label="nixpkgs version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
     {#snippet help()}
-      The NixOS packages this stack is built with. Unstable gets new versions first; a numbered release changes less and gets security
-      fixes. When the version followed moves on, the stack shows an update. Going back to an older release can break a stack whose
+      The version of nixpkgs, the NixOS package collection, that this stack's packages come from. Unstable gets new versions first; a
+      numbered release changes less and gets security fixes. When the version followed moves on, the stack shows an update. Going back to an older release can break a stack whose
       data a newer version already upgraded, such as a database.
     {/snippet}
   {#if (stack.approved?.manifest.version ?? 0) < 7}
     <p class="mt-2 text-muted">Set by the stack's repo. Choosing a version needs manifest version 7.</p>
   {:else}
     <form class="grid gap-2" onsubmit={save}>
-      <select class="input" aria-label="NixOS version" value={selected} onchange={(e) => (picked = e.currentTarget.value)}>
+      <select class="input" aria-label="nixpkgs version" value={selected} onchange={(e) => (picked = e.currentTarget.value)}>
         <option value="">Stack default ({nixpkgsLabel(recommended)})</option>
         {#each offered as c (c)}
           <option value={c}>{nixpkgsLabel(c)}</option>

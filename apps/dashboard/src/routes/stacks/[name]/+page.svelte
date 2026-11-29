@@ -59,6 +59,13 @@
     const s = stack.data;
     if (s?.operation && busy(s)) watched = s.operation.started_at;
   });
+  // The services are read less often than the stack. When an operation
+  // ends they are read at once, or a stack just started shows its services
+  // as stopped, and itself as degraded, until the next read.
+  const ended = $derived(stack.data?.operation?.finished_at ?? "");
+  $effect(() => {
+    if (ended) void client.invalidateQueries({ queryKey: keys.services });
+  });
 
   // An old link to a service's logs (?logs=<unit>) goes to the Logs tab.
   onMount(() => {
