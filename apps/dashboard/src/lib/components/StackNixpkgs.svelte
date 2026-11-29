@@ -5,7 +5,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import { shortRev } from "#lib/format.ts";
-  import { isNixpkgsCommit, nixpkgsLabel, runningNixpkgs } from "#lib/stacks.ts";
+  import { isNixpkgsCommit, nixpkgsLabel, pinnedNixpkgs, runningNixpkgs } from "#lib/stacks.ts";
 
   interface Props {
     stack: Stack;
@@ -132,7 +132,7 @@
         </p>
         <ul class="mt-1">
           {#each pinned as p (p.input)}
-            <li class="break-words">{p.input}: nixpkgs{p.version ? ` ${p.version}` : ""}{p.rev ? ` (${shortRev(p.rev)})` : ""}</li>
+            <li class="break-words">{p.input}: {pinnedNixpkgs(p)}</li>
           {/each}
         </ul>
       </div>

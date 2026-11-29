@@ -287,6 +287,20 @@ export function runningNixpkgs(s: Pick<Stack, "generation" | "generations">): st
   return s.generations?.find((g) => g.id === s.generation)?.nixpkgs_rev;
 }
 
+/**
+ * How a nixpkgs an input of a stack brings is named: its NixOS release when
+ * it is of one, else its day. Unstable carries the number of the next
+ * release until that release's month, so a commit numbered 26.11 from
+ * before November 2026 is unstable, and its number would read as the release.
+ */
+export function pinnedNixpkgs(p: { version?: string; modified: string; rev?: string }): string {
+  const m = /^(\d\d)\.(\d\d)$/.exec(p.version ?? "");
+  const at = Date.parse(p.modified);
+  const released = !!m && !Number.isNaN(at) && at >= Date.UTC(2000 + Number(m[1]), Number(m[2]) - 1, 1);
+  const which = released ? ` ${p.version}` : Number.isNaN(at) || at <= 0 ? "" : ` of ${new Date(at).toISOString().slice(0, 10)}`;
+  return `nixpkgs${which}${p.rev ? ` (${shortRev(p.rev)})` : ""}`;
+}
+
 /** The update waiting is only a newer nixpkgs: the stack already runs the approved commit. */
 export function nixpkgsOnly(s: Stack): boolean {
   const g = s.generations?.find((x) => x.id === s.generation);
