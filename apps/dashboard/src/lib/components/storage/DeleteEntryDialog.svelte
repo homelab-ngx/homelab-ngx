@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, markStale } from "#lib/api/queries.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import Modal from "#lib/components/Modal.svelte";
@@ -24,7 +25,7 @@
 
   // A folder that holds anything is deleted with all of it, so its name is typed first.
   const inside = createQuery(() => ({
-    queryKey: ["daemon", "storage", "browse", path],
+    queryKey: keys.browse(path),
     queryFn: () => call<Schema<"Listing">>(api.GET("/storage/browse", { params: { query: { path } } })),
     enabled: folder,
     retry: false,
@@ -40,7 +41,7 @@
       onClose();
     },
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: ["daemon", "storage"] }),
+    onSettled: () => markStale(client, "storage"),
   }));
 
   const what = $derived(folder ? "folder" : type === "symlink" ? "link" : "file");

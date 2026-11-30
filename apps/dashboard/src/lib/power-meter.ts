@@ -2,6 +2,7 @@
 import { api, call, type Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
 import { PROFILES, profileLabel, watts, type PowerProfile } from "./power-profile.ts";
+import { keys } from "#lib/api/sync.ts";
 
 export type PowerMeter = Schema<"PowerMeter">;
 export type PowerMeterTest = Schema<"PowerMeterTest">;
@@ -10,10 +11,10 @@ export type ProfilePower = Schema<"MetricsProfilePower">;
 export type ProfileChange = Schema<"MetricsProfileChange">;
 export type CompareRange = "7d" | "30d";
 
-export const powerMeterKey = ["daemon", "system", "power-meter"] as const;
+export const powerMeterKey = keys.powerMeter;
 export const fetchPowerMeter = () => call<PowerMeter>(api.GET("/system/power-meter"));
 
-export const powerProfilesKey = (range: CompareRange, idleOnly: boolean) => ["daemon", "metrics", "power-profiles", range, idleOnly] as const;
+export const powerProfilesKey = (range: CompareRange, idleOnly: boolean) => keys.powerProfilesFor(range, idleOnly);
 export const fetchPowerProfiles = (range: CompareRange, idleOnly: boolean) =>
   call<PowerProfiles>(api.GET("/metrics/power-profiles", { params: { query: { range, idle_only: idleOnly } } }));
 

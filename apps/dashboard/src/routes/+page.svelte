@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
+  import { createQuery, keepPreviousData, useQueryClient } from "@tanstack/svelte-query";
   import { Check, ChevronRight } from "@lucide/svelte";
   import { api, call, describe, type Schema, type ServiceInfo } from "#lib/api/client.ts";
-  import { fetchServices, fetchStacks, idlePoll, keys } from "#lib/api/queries.ts";
+  import { keys, poll, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
   import Chart from "#lib/components/Chart.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
@@ -45,52 +45,53 @@
   });
 
   const history = createQuery(() => ({
-    queryKey: ["daemon", "metrics-history", range],
+    queryKey: keys.metricsHistory(range),
     queryFn: () =>
       call<Schema<"MetricsHistory">>(
         api.GET("/metrics/history", { params: { query: { range: range === "live" ? "24h" : range } } }),
       ),
     enabled: range !== "live",
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
     placeholderData: keepPreviousData,
   }));
-  const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks, refetchInterval: idlePoll }));
-  const services = createQuery(() => ({ queryKey: keys.services, queryFn: fetchServices, refetchInterval: idlePoll }));
+  const client = useQueryClient();
+  const stacks = createQuery(() => stacksQuery());
+  const services = createQuery(() => servicesQuery(client));
   const coreServices = createQuery(() => ({
-    queryKey: ["daemon", "core-services"],
+    queryKey: keys.coreServices,
     queryFn: () => call<ServiceInfo[]>(api.GET("/core-services")),
-    refetchInterval: idlePoll,
+    refetchInterval: poll.normal,
     retry: false,
   }));
   const notifications = createQuery(() => ({
     queryKey: notificationKeys.snapshot,
     queryFn: () => call<Snapshot>(api.GET("/notifications")),
-    refetchInterval: 30_000,
+    refetchInterval: poll.normal,
   }));
   const settingsStatus = createQuery(() => ({
     queryKey: settingsStatusKey,
     queryFn: fetchSettingsStatus,
-    refetchInterval: 30_000,
+    refetchInterval: poll.normal,
   }));
   const storage = createQuery(() => ({
-    queryKey: ["daemon", "storage"],
+    queryKey: keys.storage,
     queryFn: () => call<Schema<"StorageStatus">>(api.GET("/storage")),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
   const hostSettings = createQuery(() => ({
     queryKey: hostKeys.settings,
     queryFn: fetchHostSettings,
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
   const backups = createQuery(() => ({
     queryKey: backupKeys.list,
     queryFn: () => call<Backup[]>(api.GET("/backups")),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
   const coverage = createQuery(() => ({
     queryKey: backupKeys.coverage,
     queryFn: () => call<Coverage>(api.GET("/backup-coverage")),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
 
   const ONBOARDING_KEY = "homelab.onboarding.dismissed";

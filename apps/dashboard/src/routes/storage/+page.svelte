@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
-  import { fetchStacks, keys } from "#lib/api/queries.ts";
+  import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import AddDiskDialog from "#lib/components/storage/AddDiskDialog.svelte";
@@ -25,13 +25,12 @@
   type Subvolume = Schema<"Subvolume">;
   type StorageStatus = Schema<"StorageStatus">;
 
-  const key = ["daemon", "storage"] as const;
   const client = useQueryClient();
   const storage = createQuery(() => ({
-    queryKey: key,
+    queryKey: keys.storage,
     queryFn: () => call<StorageStatus>(api.GET("/storage")),
     // A disk that is leaving a pool is followed closely.
-    refetchInterval: (q) => (q.state.data?.pools.some((p) => running(p.operation)) ? 2_000 : 10_000),
+    refetchInterval: (q) => (q.state.data?.pools.some((p) => running(p.operation)) ? poll.live : poll.normal),
   }));
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
   const title = $derived(stackTitles(stacks.data));
@@ -88,13 +87,13 @@
       name = "";
     },
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: () => markStale(client, "storage"),
   }));
   const measure = createMutation(() => ({
     mutationFn: (paths: string[]) => call(api.POST("/storage/subvolume-usage", { body: { paths } })),
     onMutate: () => (error = ""),
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: () => markStale(client, "storage"),
   }));
 
   /** The pool or partition whose Mount is running, by uuid: its button says so. */

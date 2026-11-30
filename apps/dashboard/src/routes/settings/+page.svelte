@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import TileBadge from "#lib/components/TileBadge.svelte";
   import { fetchSettingsStatus, SECTIONS, settingsStatusKey, tileLabel } from "#lib/settings.ts";
 
   // Without an answer the tiles show no badges; every tile still links to its page.
-  const status = createQuery(() => ({ queryKey: settingsStatusKey, queryFn: fetchSettingsStatus, refetchInterval: 30_000 }));
+  const status = createQuery(() => ({ queryKey: settingsStatusKey, queryFn: fetchSettingsStatus, refetchInterval: poll.normal }));
   const tiles = $derived(status.data?.tiles ?? {});
 
   // A tile spans two rows of its section's grid (icon, name), so icons and

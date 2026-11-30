@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+    import { untrack } from "svelte";
   import { api, call, type Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import { changed, joinList, splitList, type HostSettings } from "#lib/host.ts";

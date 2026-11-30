@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale } from "#lib/api/queries.ts";
   import { untrack } from "svelte";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
@@ -44,7 +45,7 @@
     onMutate: () => (error = ""),
     onSuccess: onClose,
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: ["daemon", "storage"] }),
+    onSettled: () => markStale(client, "storage"),
   }));
 
   function submit(e: SubmitEvent) {

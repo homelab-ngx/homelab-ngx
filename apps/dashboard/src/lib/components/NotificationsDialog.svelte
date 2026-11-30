@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { untrack } from "svelte";
   import { ChevronDown, X } from "@lucide/svelte";
   import { createInfiniteQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -51,7 +52,7 @@
       call<Entry[]>(api.GET("/notifications/log", { params: { query: { before: pageParam, limit: LOG_PAGE } } })),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (page: Entry[]) => (page.length === LOG_PAGE ? page.at(-1)?.id : undefined),
-    refetchInterval: () => (liveNotifications.connected ? false : 30_000),
+    refetchInterval: () => (liveNotifications.connected ? false : poll.normal),
   }));
   const entries = $derived(log.data?.pages.flat() ?? []);
   /** An open problem's newest log entry, which the assistant reads. */

@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { ChevronRight } from "@lucide/svelte";
   import { describe, type Stack, type StackUpdate } from "#lib/api/client.ts";
-  import { busyPoll, fetchUpdate, keys } from "#lib/api/queries.ts";
+  import { fetchUpdate, keys, poll } from "#lib/api/queries.ts";
   import { shortRev, stamp } from "#lib/format.ts";
   import { stackTitle } from "#lib/stacks.ts";
   import AskButton from "./ask/AskButton.svelte";
@@ -28,7 +28,7 @@
     queryKey: keys.update(shown ?? 0),
     queryFn: () => fetchUpdate(shown!),
     enabled: shown !== null,
-    refetchInterval: (q) => (q.state.data?.result === "running" ? busyPoll : false),
+    refetchInterval: (q) => (q.state.data?.result === "running" ? poll.live : false),
   }));
 
   /** Generations and the attempts that built none, newest first. */

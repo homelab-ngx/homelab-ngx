@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import type { Stack, StackUpdate } from "#lib/api/client.ts";
-  import { busyPoll, fetchUpdate, keys } from "#lib/api/queries.ts";
+  import { fetchUpdate, keys, poll } from "#lib/api/queries.ts";
   import { failedPackage, logOf, logPackages, logTotals, phaseLabel } from "#lib/buildlog.ts";
   import { bytes, duration, shortRev } from "#lib/format.ts";
   import { stackTitle, stepOf, updateSteps } from "#lib/stacks.ts";
@@ -55,7 +55,7 @@
     queryKey: keys.update(logged?.id ?? 0),
     queryFn: () => fetchUpdate(logged!.id),
     enabled: !!logged,
-    refetchInterval: running ? busyPoll : false,
+    refetchInterval: running ? poll.live : false,
   }));
   const log = $derived(logged && output.data?.id === logged.id ? (output.data.log ?? "").trimEnd() : "");
   /** How far nix is, while it builds. */

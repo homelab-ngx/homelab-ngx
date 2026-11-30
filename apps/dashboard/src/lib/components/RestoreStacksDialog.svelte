@@ -1,7 +1,7 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { markStale } from "#lib/api/queries.ts";
   import Modal from "#lib/components/Modal.svelte";
 
   type StackRestore = Schema<"StackRestore">;
@@ -77,8 +77,8 @@
       const trimmed = ageKey.trim();
       if (trimmed) body.age_key = trimmed;
       result = await call<StackRestoreResult>(api.POST("/stacks-lock/restore", { body }));
-      void client.invalidateQueries({ queryKey: keys.stacks });
-      void client.invalidateQueries({ queryKey: keys.services });
+      void markStale(client, "stacks");
+      void markStale(client, "services");
     } catch (err) {
       submitError = describe(err);
     } finally {

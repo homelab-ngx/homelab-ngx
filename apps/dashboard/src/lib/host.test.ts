@@ -24,6 +24,7 @@ import {
   type HostSettings,
   type TailscaleStatus,
 } from "./host.ts";
+import { poll } from "#lib/api/sync.ts";
 
 const tsBase = (more: Partial<TailscaleStatus> = {}): TailscaleStatus => ({
   state: "running",
@@ -102,10 +103,10 @@ describe("host settings", () => {
     expect(tailscalePendingMessage(tsBase({ routes: [{ prefix: "192.168.1.0/24", approved: false }], exit_node: "pending" }))).toBe(
       "1 subnet and the exit node wait for approval in the admin console.",
     );
-    expect(tailscaleNeedsPoll(tsBase({ state: "needs-login", auth_url: "https://login.tailscale.com/a/1" }), now)).toBe(2000);
-    expect(tailscaleNeedsPoll(tsBase({ state: "running", auth_url: "https://login.tailscale.com/a/2" }), now)).toBe(2000);
-    expect(tailscaleNeedsPoll(tsBase({ routes: [{ prefix: "192.168.1.0/24", approved: false }] }), now)).toBe(30000);
-    expect(tailscaleNeedsPoll(tsBase({ key_expiry: soon }), now)).toBe(30000);
+    expect(tailscaleNeedsPoll(tsBase({ state: "needs-login", auth_url: "https://login.tailscale.com/a/1" }), now)).toBe(poll.live);
+    expect(tailscaleNeedsPoll(tsBase({ state: "running", auth_url: "https://login.tailscale.com/a/2" }), now)).toBe(poll.live);
+    expect(tailscaleNeedsPoll(tsBase({ routes: [{ prefix: "192.168.1.0/24", approved: false }] }), now)).toBe(poll.normal);
+    expect(tailscaleNeedsPoll(tsBase({ key_expiry: soon }), now)).toBe(poll.normal);
     expect(tailscaleNeedsPoll(tsBase({ key_expiry: later }), now)).toBe(false);
   });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, markStale, poll } from "#lib/api/queries.ts";
   import { goto } from "$app/navigation";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
@@ -34,7 +35,7 @@
     queryKey: hostKeys.tunnelStatus,
     queryFn: fetchTunnelStatus,
     enabled: Boolean(s),
-    refetchInterval: (q: { state: { data?: TunnelStatus } }) => (q.state.data?.state === "starting" ? 2000 : 15_000),
+    refetchInterval: (q: { state: { data?: TunnelStatus } }) => (q.state.data?.state === "starting" ? poll.live : poll.normal),
   }));
 
   const loginQuery = createQuery(() => ({
@@ -43,18 +44,16 @@
       const before = client.getQueryData<Login>(hostKeys.tunnelLogin)?.state;
       const l = await fetchTunnelLogin();
       if (before === "waiting" && l.state === "done") {
-        await client.invalidateQueries({ queryKey: hostKeys.settings, exact: true });
-        await client.invalidateQueries({ queryKey: hostKeys.tunnelStatus, exact: true });
-        await client.invalidateQueries({ queryKey: settingsStatusKey });
+        await markStale(client, "tunnel");
       }
       return l;
     },
-    refetchInterval: (q: { state: { data?: Login } }) => (q.state.data?.state === "waiting" ? 2000 : false),
+    refetchInterval: (q: { state: { data?: Login } }) => (q.state.data?.state === "waiting" ? poll.live : false),
     enabled: Boolean(s) && !readOnly,
   }));
 
   const stacksQuery = createQuery(() => ({
-    queryKey: ["daemon", "stacks"] as const,
+    queryKey: keys.stacks,
     queryFn: () => call<Stack[]>(api.GET("/stacks")),
     enabled: Boolean(s) && !readOnly,
     staleTime: 30_000,
@@ -70,8 +69,7 @@
 
   function onSaved(next: HostSettings) {
     client.setQueryData(hostKeys.settings, next);
-    void client.invalidateQueries({ queryKey: hostKeys.tunnelStatus });
-    void client.invalidateQueries({ queryKey: settingsStatusKey });
+    void markStale(client, "tunnelStatus");
   }
 
   async function toggleEnabled(on: boolean) {
@@ -123,7 +121,7 @@
     try {
       const next = await call<TunnelStatus>(api.POST("/host-settings/tunnel/restart"));
       client.setQueryData(hostKeys.tunnelStatus, next);
-      void client.invalidateQueries({ queryKey: settingsStatusKey });
+      void markStale(client, "settings");
     } catch (e) {
       error = describe(e);
     } finally {
@@ -134,7 +132,7 @@
   async function recheckRoute(hostname: string) {
     const next = await call<TunnelStatus>(api.POST("/host-settings/tunnel/routes/{hostname}/check", { params: { path: { hostname } } }));
     client.setQueryData(hostKeys.tunnelStatus, next);
-    void client.invalidateQueries({ queryKey: settingsStatusKey });
+    void markStale(client, "settings");
   }
 
   async function forget() {

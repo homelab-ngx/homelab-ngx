@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale, poll } from "#lib/api/queries.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import ChannelForm from "#lib/components/ChannelForm.svelte";
@@ -33,7 +34,7 @@
   const snapshot = createQuery(() => ({
     queryKey: notificationKeys.snapshot,
     queryFn: () => call<Snapshot>(api.GET("/notifications")),
-    refetchInterval: () => (liveNotifications.connected ? false : 30_000),
+    refetchInterval: () => (liveNotifications.connected ? false : poll.normal),
   }));
   const failing = $derived(failingOf(snapshot.data));
 
@@ -45,7 +46,7 @@
   const at = (id: number) => ({ params: { path: { id } } });
 
   async function refresh() {
-    await client.invalidateQueries({ queryKey: notificationKeys.snapshot });
+    await markStale(client, "notifications");
   }
   async function act(run: () => Promise<unknown>) {
     actionError = "";

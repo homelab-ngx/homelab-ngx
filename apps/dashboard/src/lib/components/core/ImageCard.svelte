@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale } from "#lib/api/queries.ts";
   import { untrack, type Snippet } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
@@ -45,7 +46,7 @@
     onError: (e: unknown) => (error = describe(e)),
     onSettled: () => {
       checking = false;
-      client.invalidateQueries({ queryKey: ["daemon", "system-updates"] });
+      markStale(client, "systemUpdates");
     },
   }));
 

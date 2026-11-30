@@ -5,7 +5,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchServices, fetchStack, fetchUpdates, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
@@ -39,17 +39,13 @@
   const name = $derived(page.params.name ?? "");
   const client = useQueryClient();
 
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
-  const services = createQuery(() => ({ queryKey: keys.services, queryFn: fetchServices, refetchInterval: idlePoll }));
+  const stack = createQuery(() => stackQuery(name));
+  const services = createQuery(() => servicesQuery(client));
   /** The latest attempt, for the operation card's package changes; the History tab reads the same list. */
   const attempts = createQuery(() => ({
     queryKey: keys.updates(name),
     queryFn: () => fetchUpdates(name, 100),
-    refetchInterval: stack.data && busy(stack.data) ? busyPoll : idlePoll,
+    refetchInterval: stack.data && busy(stack.data) ? poll.live : poll.normal,
   }));
 
   // The card of an operation this page saw run stays once it is done, so
@@ -59,14 +55,6 @@
     const s = stack.data;
     if (s?.operation && busy(s)) watched = s.operation.started_at;
   });
-  // The services are read less often than the stack. When an operation
-  // ends they are read at once, or a stack just started shows its services
-  // as stopped, and itself as degraded, until the next read.
-  const ended = $derived(stack.data?.operation?.finished_at ?? "");
-  $effect(() => {
-    if (ended) void client.invalidateQueries({ queryKey: keys.services });
-  });
-
   // An old link to a service's logs (?logs=<unit>) goes to the Logs tab.
   onMount(() => {
     const unit = page.url.searchParams.get("logs");
@@ -81,12 +69,12 @@
 
   const own = $derived(servicesOf(services.data, name));
 
-  const refresh = () => client.invalidateQueries({ queryKey: keys.all });
+  const refresh = () => markStale(client);
   const op = (fn: () => Promise<Stack>) =>
     createMutation(() => ({
       mutationFn: fn,
       onMutate: () => (error = ""),
-      onSuccess: (s: Stack) => client.setQueryData([...keys.stacks, name], s),
+      onSuccess: (s: Stack) => client.setQueryData(keys.stack(name), s),
       onError: (e: unknown) => (error = describe(e)),
       onSettled: refresh,
     }));
@@ -111,7 +99,7 @@
       // Leave first: this page's own queries would ask for the stack that
       // is gone.
       await goto("/stacks");
-      client.removeQueries({ queryKey: [...keys.stacks, name] });
+      client.removeQueries({ queryKey: keys.stack(name) });
       client.removeQueries({ queryKey: keys.updates(name) });
       await refresh();
     },

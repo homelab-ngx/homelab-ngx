@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busyPoll, fetchDraft, keys } from "#lib/api/queries.ts";
+  import { fetchDraft, keys, poll } from "#lib/api/queries.ts";
   import DraftEditor from "#lib/components/drafts/DraftEditor.svelte";
   import { building } from "#lib/drafts.ts";
 
@@ -11,7 +11,7 @@
   const draft = createQuery(() => ({
     queryKey: keys.draft(name),
     queryFn: () => fetchDraft(name),
-    refetchInterval: (q) => (building(q.state.data) ? busyPoll : false),
+    refetchInterval: (q) => (building(q.state.data) ? poll.live : false),
   }));
   /** An installed draft is edited on its stack's page, in the Source code tab. */
   const installed = $derived(draft.data?.installed_as[0]);

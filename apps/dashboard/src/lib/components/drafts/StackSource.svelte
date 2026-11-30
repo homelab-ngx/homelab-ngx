@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { api, call, describe, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { keys, markStale } from "#lib/api/queries.ts";
   import CodeEditor from "#lib/components/CodeEditor.svelte";
   import ForkStack from "#lib/components/ForkStack.svelte";
   import Modal from "#lib/components/Modal.svelte";
@@ -67,7 +67,7 @@
     buffer = bufferOf(files.files); // kept by the copy now, or handed on above
     confirming = false;
     working = false;
-    await client.invalidateQueries({ queryKey: keys.all });
+    await markStale(client);
   }
 
   let pendingNav = $state<string | null>(null);

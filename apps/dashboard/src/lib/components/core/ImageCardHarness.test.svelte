@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
+    import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
   import type { CoreDeploy, ImageStatus } from "./core.ts";
   import ImageCard from "./ImageCard.svelte";
 

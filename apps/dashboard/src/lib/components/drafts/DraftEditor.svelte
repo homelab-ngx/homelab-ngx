@@ -4,7 +4,7 @@
   import { onDestroy, untrack } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { api, call, describe, ProblemError, type Draft, type DraftCheck, type Stack } from "#lib/api/client.ts";
-  import { fetchAssistant, keys } from "#lib/api/queries.ts";
+  import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
   import CodeEditor from "#lib/components/CodeEditor.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
@@ -98,7 +98,7 @@
 
   function setDraft(d: Draft) {
     client.setQueryData(keys.draft(d.name), d);
-    void client.invalidateQueries({ queryKey: keys.drafts, exact: true });
+    void markStale(client, "drafts");
   }
 
   async function act<T>(kind: typeof working, f: () => Promise<T>): Promise<T | undefined> {
@@ -122,7 +122,7 @@
     message = "";
     setDraft(d);
     // A stack installed from the draft now has the commit as an update.
-    if (d.installed_as.length) void client.invalidateQueries({ queryKey: keys.stacks });
+    if (d.installed_as.length) void markStale(client, "stacks");
   }
 
   async function check() {
@@ -156,7 +156,7 @@
         }
         throw err;
       }
-      await client.invalidateQueries({ queryKey: keys.all });
+      await markStale(client);
       await goto(`/stacks/add?stack=${encodeURIComponent(s.name)}`);
     });
   }
@@ -169,7 +169,7 @@
     if (!ok) return;
     buffer = bufferOf(draft.files); // nothing left to lose
     client.removeQueries({ queryKey: keys.draft(draft.name) });
-    await client.invalidateQueries({ queryKey: keys.drafts });
+    await markStale(client, "drafts");
     await goto("/stacks");
   }
 

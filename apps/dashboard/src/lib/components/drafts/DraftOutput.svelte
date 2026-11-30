@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DraftBuild, DraftCheck } from "#lib/api/client.ts";
+    import type { DraftBuild, DraftCheck } from "#lib/api/client.ts";
   import { segments } from "#lib/ansi.ts";
   import { duration, shortRev } from "#lib/format.ts";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";

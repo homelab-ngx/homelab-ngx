@@ -1,13 +1,14 @@
 /** The power profile: the pure logic behind System Settings › Power profile. */
 import { api, call, type Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
+import { keys } from "#lib/api/sync.ts";
 
 export type PowerProfileStatus = Schema<"PowerProfileStatus">;
 export type PowerProfile = PowerProfileStatus["profile"];
 export type PowerBlocker = Schema<"PowerBlocker">;
 export type PowerTunable = Schema<"PowerTunable">;
 
-export const powerProfileKey = ["daemon", "system", "power-profile"] as const;
+export const powerProfileKey = keys.powerProfile;
 export const fetchPowerProfile = () => call<PowerProfileStatus>(api.GET("/system/power-profile"));
 
 export const PROFILES: { value: PowerProfile; label: string; note: string }[] = [

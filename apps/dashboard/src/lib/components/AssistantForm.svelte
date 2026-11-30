@@ -2,7 +2,7 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import { api, call, describe, type AssistantModels, type AssistantSettings, type AssistantTest } from "#lib/api/client.ts";
-  import { fetchAssistantLimits, keys } from "#lib/api/queries.ts";
+  import { fetchAssistantLimits, keys, markStale } from "#lib/api/queries.ts";
   import { dateTime } from "#lib/format.ts";
   import { CLAUDE_MODELS, LIMIT_WINDOWS, OPENAI_EXAMPLES, usageLabel } from "#lib/assistant.ts";
   import Help from "./Help.svelte";
@@ -118,7 +118,7 @@
         }),
       );
       client.setQueryData(keys.assistant, s);
-      void client.invalidateQueries({ queryKey: keys.assistantLimits });
+      void markStale(client, "assistant");
       apiKey = "";
       saved = "Applied. Not tested yet.";
       test = null;
@@ -135,7 +135,7 @@
     working = "test";
     try {
       test = await call<AssistantTest>(api.POST("/settings/assistant/test"));
-      void client.invalidateQueries({ queryKey: keys.assistantLimits });
+      void markStale(client, "assistant");
     } catch (err) {
       error = describe(err);
     } finally {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale, poll } from "#lib/api/queries.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
   import { describe } from "#lib/api/client.ts";
@@ -29,13 +30,13 @@
     queryKey: hostKeys.settings,
     queryFn: fetchHostSettings,
     // Dynamic DNS reports its first check a moment after it is turned on.
-    refetchInterval: (q: { state: { data?: HostSettings } }) => (q.state.data?.ddns.enabled && !q.state.data.ddns.status ? 3000 : false),
+    refetchInterval: (q: { state: { data?: HostSettings } }) => (q.state.data?.ddns.enabled && !q.state.data.ddns.status ? poll.live : false),
   }));
   const s = $derived(settings.data);
   const readOnly = $derived(s?.managed === "nixos");
   function onSaved(next: HostSettings) {
     client.setQueryData(hostKeys.settings, next);
-    void client.invalidateQueries({ queryKey: settingsStatusKey });
+    void markStale(client, "settings");
   }
 </script>
 

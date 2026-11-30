@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, ProblemError, type Stack } from "#lib/api/client.ts";
-  import { fetchChannels, keys } from "#lib/api/queries.ts";
+  import { fetchChannels, keys, markStale } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import { shortRev } from "#lib/format.ts";
@@ -49,8 +49,8 @@
     try {
       const body = warned && consent ? { nixpkgs: wanted, allow_downgrade: true } : { nixpkgs: wanted };
       const s = await call<Stack>(api.PATCH("/stacks/{name}", { params: { path: { name: stack.name } }, body }));
-      client.setQueryData([...keys.stacks, stack.name], s);
-      void client.invalidateQueries({ queryKey: keys.stacks });
+      client.setQueryData(keys.stack(stack.name), s);
+      void markStale(client, "stacks");
       picked = null;
       commit = "";
       downgrade = null;

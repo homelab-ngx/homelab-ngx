@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, FilePlus } from "@lucide/svelte";
+    import { ChevronDown, ChevronRight, FilePlus } from "@lucide/svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import { fileTree, pathProblem, REQUIRED, type Buffer, type TreeRow } from "#lib/drafts.ts";
 

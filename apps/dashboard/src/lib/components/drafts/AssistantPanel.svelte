@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DraftChange } from "#lib/api/client.ts";
+    import type { DraftChange } from "#lib/api/client.ts";
   import { AssistRun, type AssistKind } from "#lib/assist.svelte.ts";
   import { usageLabel } from "#lib/assistant.ts";
   import { applyProposal, proposedChanges, type Buffer } from "#lib/drafts.ts";

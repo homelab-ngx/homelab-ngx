@@ -2,6 +2,7 @@
 import type { Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
 import { bytes, duration, wallTime } from "./format.ts";
+import { keys } from "#lib/api/sync.ts";
 
 export type Backup = Schema<"Backup">;
 export type Run = Schema<"BackupRun">;
@@ -16,16 +17,7 @@ export type Exclude = Schema<"Exclude">;
 export type Keep = Schema<"Keep">;
 export type SourceInput = Schema<"SourceInput">;
 
-export const backupKeys = {
-  all: ["daemon", "backups"] as const,
-  list: ["daemon", "backups", "list"] as const,
-  coverage: ["daemon", "backups", "coverage"] as const,
-  destinations: ["daemon", "backups", "destinations"] as const,
-  runs: (id: number) => ["daemon", "backups", "runs", id] as const,
-  run: (id: number) => ["daemon", "backups", "run", id] as const,
-  logs: (id: number) => ["daemon", "backups", "logs", id] as const,
-  preview: (id: number) => ["daemon", "backups", "preview", id] as const,
-};
+export const backupKeys = keys.backups;
 
 // ---- schedule ----
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { markStale } from "#lib/api/queries.ts";
   import { shortRev } from "#lib/format.ts";
   import { packageChannelLabel, removedGrants, runningNixpkgs, stackTitle, updateReasons } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
@@ -26,7 +26,7 @@
     onMutate: () => (error = ""),
     onSuccess: () => onClose(),
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => markStale(client),
   }));
 </script>
 

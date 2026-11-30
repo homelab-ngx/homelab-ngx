@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "../api/client.ts";
-import { keys } from "../api/queries.ts";
 import Harness from "./RenameStackHarness.test.svelte";
+import { keys } from "#lib/api/queries.ts";
 
 const stack = (label = ""): Stack => ({ name: "media", label }) as unknown as Stack;
 const answer = (s: Partial<Stack>) => ({ data: { ...stack(), ...s }, response: new Response(null, { status: 200 }) }) as never;
@@ -21,7 +21,7 @@ describe("RenameStack", () => {
       await fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(patch).toHaveBeenCalledWith("/stacks/{name}", { params: { path: { name: "media" } }, body: { label: "Movies & TV" } });
-      expect(client.getQueryData<Stack>([...keys.stacks, "media"])?.label).toBe("Movies & TV");
+      expect(client.getQueryData<Stack>(keys.stack("media"))?.label).toBe("Movies & TV");
     } finally {
       patch.mockRestore();
     }

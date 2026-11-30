@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, reread } from "#lib/api/queries.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { FileOutput, Save } from "@lucide/svelte";
   import { untrack } from "svelte";
@@ -24,10 +25,9 @@
 
   const client = useQueryClient();
   const open = $derived(relativeTo(root, path) ?? path);
-  const fileKey = (p: string) => ["daemon", "storage", "file", p];
 
   const file = createQuery(() => ({
-    queryKey: fileKey(path),
+    queryKey: keys.file(path),
     queryFn: () => call<HostFile>(api.GET("/storage/file", { params: { query: { path } } })),
     retry: false,
     staleTime: Infinity,
@@ -66,7 +66,7 @@
     try {
       const at = dir ? joinPath(root, dir) : root;
       const l = await client.fetchQuery({
-        queryKey: ["daemon", "storage", "browse", at],
+        queryKey: keys.browse(at),
         queryFn: () => call<Schema<"Listing">>(api.GET("/storage/browse", { params: { query: { path: at } } })),
         staleTime: 0,
       });
@@ -91,7 +91,7 @@
   /** Writes content to target and refreshes its folder's listing. */
   async function write(target: string, content: string, opts: { version?: string; create?: boolean }) {
     const saved = await call<HostFile>(api.PUT("/storage/file", { body: { path: target, content, ...opts } }));
-    client.setQueryData(fileKey(saved.path), { ...saved, content });
+    client.setQueryData(keys.file(saved.path), { ...saved, content });
     const dir = parentOf(saved.path);
     const rel = dir === root ? "" : relativeTo(root, dir);
     if (rel !== null) await list(rel);
@@ -123,7 +123,7 @@
   function reload() {
     delete edits[path];
     conflict = false;
-    void client.invalidateQueries({ queryKey: fileKey(path) });
+    void reread(client, keys.file(path));
   }
 
   /** The host path a typed name stands for: absolute, or inside root. */

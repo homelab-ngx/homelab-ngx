@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
+    import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
   import type { Schema } from "../../api/client.ts";
   import PoolBox from "./PoolBox.svelte";
   import SubvolumeProfileDialog from "./SubvolumeProfileDialog.svelte";

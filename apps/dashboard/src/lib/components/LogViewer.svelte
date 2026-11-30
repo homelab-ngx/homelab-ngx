@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, poll } from "#lib/api/queries.ts";
   import { createInfiniteQuery } from "@tanstack/svelte-query";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
@@ -30,7 +31,7 @@
   let { units, initial, boxed = false }: Props = $props();
 
   const PAGE_SIZE = 100;
-  const FOLLOW_MS = 5_000;
+  const FOLLOW_MS = poll.live;
 
   const validLevel = (v: string | null) => (LOG_LEVELS.some((l) => l.id === v) ? v! : "");
 
@@ -78,7 +79,7 @@
 
   const priority = $derived(LOG_LEVELS.find((l) => l.id === level)?.priority);
   const logs = createInfiniteQuery(() => ({
-    queryKey: ["daemon", "logs", unit, search, level],
+    queryKey: keys.logs(unit, search, level),
     queryFn: ({ pageParam }: { pageParam: string }) =>
       call<LogPage>(
         api.GET("/logs", {

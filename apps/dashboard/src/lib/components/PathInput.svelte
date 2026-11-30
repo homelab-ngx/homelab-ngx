@@ -4,6 +4,7 @@
   typed. Picking one descends into it, so the next level shows.
 -->
 <script lang="ts">
+  import { keys } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import type { HTMLInputAttributes } from "svelte/elements";
   import { api, call, type Schema } from "#lib/api/client.ts";
@@ -33,7 +34,7 @@
   /** Only a path gets suggestions: one being typed, or an empty field that lists /. */
   const asPath = $derived(value.startsWith("/") || (listRoot && value === ""));
   const listing = createQuery(() => ({
-    queryKey: ["daemon", "storage", "browse", parts.parent] as const,
+    queryKey: keys.browse(parts.parent),
     queryFn: () => call<Schema<"Listing">>(api.GET("/storage/browse", { params: { query: { path: parts.parent } } })),
     enabled: focused && asPath,
     staleTime: 30_000,

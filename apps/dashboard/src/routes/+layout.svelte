@@ -8,6 +8,7 @@
   import Installer from "#lib/components/installer/Installer.svelte";
   import SignIn from "#lib/components/SignIn.svelte";
   import { api, call, DEMO, type Schema } from "#lib/api/client.ts";
+  import { watchEnds } from "#lib/api/sync.ts";
   import { session } from "#lib/auth.svelte.ts";
 
   let { children }: { children: Snippet } = $props();
@@ -15,6 +16,10 @@
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchIntervalInBackground: false } },
   });
+
+  // When an operation ends, what it changed is read again at once, on
+  // whichever page is open.
+  $effect(() => watchEnds(client));
 
   // One password unlocks the dashboard; until it is given, the sign-in
   // screen is all the page shows.

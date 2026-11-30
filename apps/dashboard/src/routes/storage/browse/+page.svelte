@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "#lib/api/queries.ts";
   import { ArrowDown, ArrowUp, File, Folder, Link2 } from "@lucide/svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
@@ -15,14 +16,14 @@
   const path = $derived(page.url.searchParams.get("path") || "/");
 
   const listing = createQuery(() => ({
-    queryKey: ["daemon", "storage", "browse", path],
+    queryKey: keys.browse(path),
     queryFn: () => call<Listing>(api.GET("/storage/browse", { params: { query: { path } } })),
     retry: false,
   }));
   // The figures come from one slow run per subvolume or stack folder, so they
   // are a query of their own: the list never waits for them.
   const figures = createQuery(() => ({
-    queryKey: ["daemon", "storage", "browse-usage", path],
+    queryKey: keys.browseUsage(path),
     queryFn: () => call<FolderFigures>(api.GET("/storage/browse/usage", { params: { query: { path } } })),
     enabled: !!listing.data?.root,
     staleTime: 60_000,

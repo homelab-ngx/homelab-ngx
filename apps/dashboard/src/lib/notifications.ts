@@ -1,6 +1,7 @@
 /** Notification channels: the pure logic behind the Channels section and its form. */
 import type { Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
+import { keys } from "#lib/api/sync.ts";
 
 export type Channel = Schema<"Channel">;
 export type ChannelInput = Schema<"ChannelInput">;
@@ -25,9 +26,7 @@ const CATEGORY_LABELS: Record<EventCategory, string> = {
   security: "Security",
 };
 
-export const channelKeys = {
-  list: ["daemon", "notifications", "channels"] as const,
-};
+export const channelKeys = { list: keys.notifications.channels };
 
 export const DEFAULT_NTFY = "https://ntfy.sh";
 
@@ -125,10 +124,7 @@ export function channelState(c: Channel, failing: boolean, test: Schema<"Channel
 export type Snapshot = Schema<"NotificationsSnapshot">;
 export type Entry = Schema<"NotificationLogEntry">;
 
-export const notificationKeys = {
-  snapshot: ["daemon", "notifications"] as const,
-  log: ["daemon", "notifications", "log"] as const,
-};
+export const notificationKeys = { snapshot: keys.notifications.snapshot, log: keys.notifications.log };
 
 /** The history's page size. */
 export const LOG_PAGE = 50;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type SecurityAudit } from "#lib/api/client.ts";
-  import { busyPoll, fetchAssistant, idlePoll, keys } from "#lib/api/queries.ts";
+  import { fetchAssistant, keys, markStale, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import AuditProgress from "#lib/components/security/AuditProgress.svelte";
   import AuditReport from "#lib/components/security/AuditReport.svelte";
@@ -15,7 +15,7 @@
   const audits = createQuery(() => ({
     queryKey: securityKeys.audits,
     queryFn: fetchAudits,
-    refetchInterval: (q) => (q.state.data?.some((a) => a.result === "running") ? busyPoll : idlePoll),
+    refetchInterval: (q) => (q.state.data?.some((a) => a.result === "running") ? poll.live : poll.normal),
   }));
   const running = $derived(audits.data?.some((a) => a.result === "running") ?? false);
 
@@ -26,7 +26,7 @@
     queryKey: securityKeys.audit(shownId ?? 0),
     queryFn: () => fetchAudit(shownId!),
     enabled: shownId !== null,
-    refetchInterval: (q) => (q.state.data?.result === "running" ? busyPoll : false),
+    refetchInterval: (q) => (q.state.data?.result === "running" ? poll.live : false),
   }));
   let past = $state(false);
 
@@ -36,7 +36,7 @@
       picked = null;
       client.setQueryData(securityKeys.audit(a.id), a);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: securityKeys.audits }),
+    onSettled: () => markStale(client, "security"),
   }));
   const blocked = $derived(!assistantOn ? "Set up the assistant first." : running ? "An audit is running." : "");
 </script>

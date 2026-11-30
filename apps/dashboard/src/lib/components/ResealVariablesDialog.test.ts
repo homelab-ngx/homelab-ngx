@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "../api/client.ts";
-import { keys } from "../api/queries.ts";
 import Harness from "./ResealVariablesDialogHarness.test.svelte";
+import { keys } from "#lib/api/queries.ts";
 
 const stack = (): Stack =>
   ({
@@ -37,7 +37,7 @@ describe("ResealVariablesDialog", () => {
         params: { path: { name: "media" } },
         body: { age_key: "AGE-SECRET-KEY-1TESTKEY" },
       });
-      expect(client.getQueryData<Stack>([...keys.stacks, "media"])?.variables_ready).toBe(true);
+      expect(client.getQueryData<Stack>(keys.stack("media"))?.variables_ready).toBe(true);
     } finally {
       post.mockRestore();
     }

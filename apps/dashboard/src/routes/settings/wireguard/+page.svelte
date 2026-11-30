@@ -1,5 +1,5 @@
 <script lang="ts">
-  import VpnCard from "#lib/components/host/VpnCard.svelte";
+    import VpnCard from "#lib/components/host/VpnCard.svelte";
   import HostSettingsPage from "#lib/components/host/HostSettingsPage.svelte";
 </script>
 

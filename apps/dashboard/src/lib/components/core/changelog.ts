@@ -1,12 +1,13 @@
 import { api, call, type Schema } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
 import { compareVersions, pendingVersion, runningVersion, updateOf, type ImageStatus } from "./core.ts";
+import { keys } from "#lib/api/sync.ts";
 
 export type ReleaseChange = Schema<"ReleaseChange">;
 export type ReleaseNote = Schema<"ReleaseNote">;
 export type ReleaseChangelog = Schema<"ReleaseChangelog">;
 
-export const changelogKey = ["daemon", "system-updates", "changelog"] as const;
+export const changelogKey = keys.changelog;
 export const fetchChangelog = () => call<ReleaseChangelog>(api.GET("/system-updates/changelog"));
 
 export const SEEN_VERSION_KEY = "homelab.seen_version";

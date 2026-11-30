@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { api, call } from "#lib/api/client.ts";
   import { backupKeys, type RunDetail } from "#lib/backups.ts";
@@ -13,7 +14,7 @@
   const run = createQuery(() => ({
     queryKey: backupKeys.run(runId),
     queryFn: () => call(api.GET("/backup-runs/{run}", { params: { path: { run: runId } } })) as Promise<RunDetail>,
-    refetchInterval: 2_500,
+    refetchInterval: poll.live,
   }));
 </script>
 

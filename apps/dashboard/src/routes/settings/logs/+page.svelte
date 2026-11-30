@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
@@ -12,7 +13,7 @@
   const GROUPS: Record<string, string> = { core: "Core", backup: "Backups" };
 
   const config = createQuery(() => ({
-    queryKey: ["daemon", "log-viewer-config"],
+    queryKey: keys.logViewerConfig,
     queryFn: () => call<LogViewerConfig>(api.GET("/log-viewer-config")),
     staleTime: 60_000,
   }));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale, poll } from "#lib/api/queries.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
@@ -24,20 +25,20 @@
   const readOnly = $derived(h?.managed === "nixos");
   function onHostSaved(next: HostSettings) {
     client.setQueryData(hostKeys.settings, next);
-    void client.invalidateQueries({ queryKey: settingsStatusKey });
+    void markStale(client, "settings");
   }
 
   // The idle figures cover the last minute; reading them again each minute keeps up.
-  const profileStatus = createQuery(() => ({ queryKey: powerProfileKey, queryFn: fetchPowerProfile, refetchInterval: 60_000 }));
+  const profileStatus = createQuery(() => ({ queryKey: powerProfileKey, queryFn: fetchPowerProfile, refetchInterval: poll.slow }));
   const ps = $derived(profileStatus.data);
   const profileSaved = (next: PowerProfileStatus) => {
     client.setQueryData(powerProfileKey, next);
     // A new profile starts new minutes in the comparison.
-    void client.invalidateQueries({ queryKey: ["daemon", "metrics", "power-profiles"] });
+    void markStale(client, "powerProfile");
   };
 
   // The plug reports every few seconds; its reading is live enough at 5 s.
-  const meter = createQuery(() => ({ queryKey: powerMeterKey, queryFn: fetchPowerMeter, refetchInterval: 5_000 }));
+  const meter = createQuery(() => ({ queryKey: powerMeterKey, queryFn: fetchPowerMeter, refetchInterval: poll.live }));
   const m = $derived(meter.data);
   const meterSaved = (next: PowerMeter) => client.setQueryData(powerMeterKey, next);
   async function idleOnly(on: boolean) {
@@ -45,7 +46,7 @@
     meterSaved(await call<PowerMeter>(api.PUT("/system/power-meter", { body: { url: m.url, entity: m.entity, idle_only: on } })));
   }
 
-  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: 30_000 }));
+  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: poll.normal }));
   const scheduled = $derived(power.data?.scheduled);
   let action = $state<PowerAction | null>(null);
   let powerError = $state("");
@@ -53,7 +54,7 @@
     mutationFn: () => call(api.DELETE("/system/power/scheduled")),
     onMutate: () => (powerError = ""),
     onError: (e: unknown) => (powerError = `Cancel: ${describe(e)}`),
-    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: powerKey }), client.invalidateQueries({ queryKey: settingsStatusKey })]),
+    onSettled: () => markStale(client, "power"),
   }));
 </script>
 

@@ -4,12 +4,13 @@
  */
 import { Bell, BrickWall, CircleUser, Clock, Cloud, Globe, Keyboard, KeyRound, Mail, Network, RefreshCw, ScrollText, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Waypoints } from "@lucide/svelte";
 import { api, call, type Schema } from "./api/client.ts";
+import { keys } from "#lib/api/sync.ts";
 
 /** A tile's badge: a tone, a count, both, or neither. */
 export type TileStatus = Schema<"TileStatus">;
 export type TileState = NonNullable<TileStatus["state"]>;
 
-export const settingsStatusKey = ["daemon", "settings", "status"] as const;
+export const settingsStatusKey = keys.settingsStatus;
 export const fetchSettingsStatus = () => call<Schema<"SettingsStatus">>(api.GET("/settings/status"));
 
 type Icon = typeof SlidersHorizontal;

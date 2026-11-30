@@ -2,18 +2,14 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchStack, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, stackQuery } from "#lib/api/queries.ts";
   import ResealVariablesDialog from "#lib/components/ResealVariablesDialog.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
   import { stackTitle } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
 
   const name = $derived(page.params.name ?? "");
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
+  const stack = createQuery(() => stackQuery(name));
   let resealing = $state(false);
 </script>
 

@@ -8,12 +8,13 @@ import { api, call, type Schema } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
 import { deployOutcome, deployStep, stepsOf, type CoreDeploy } from "#lib/components/core/core.ts";
 import type { Bar, Row } from "#lib/steps.ts";
+import { keys } from "#lib/api/sync.ts";
 
 export type PowerStatus = Schema<"PowerStatus">;
 export type PowerStep = Schema<"PowerStep">;
 export type PowerAction = "reboot" | "poweroff";
 
-export const powerKey = ["daemon", "system", "power"] as const;
+export const powerKey = keys.power;
 export const fetchPower = () => call<PowerStatus>(api.GET("/system/power"));
 
 export const actionLabel: Record<PowerAction, string> = { reboot: "Reboot", poweroff: "Shut down" };

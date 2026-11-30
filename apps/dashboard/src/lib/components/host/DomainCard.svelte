@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+    import { untrack } from "svelte";
   import { api, call } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import { changed, dashboardHost, DNS_FIELDS, DNS_LABEL, type DNSProvider, type HostSettings } from "#lib/host.ts";

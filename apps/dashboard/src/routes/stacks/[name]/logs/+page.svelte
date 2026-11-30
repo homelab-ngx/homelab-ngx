@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { fetchServices, idlePoll, keys } from "#lib/api/queries.ts";
+  import { servicesQuery } from "#lib/api/queries.ts";
   import LogViewer from "#lib/components/LogViewer.svelte";
   import { logUnits, servicesOf } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
-  const services = createQuery(() => ({ queryKey: keys.services, queryFn: fetchServices, refetchInterval: idlePoll }));
+  const client = useQueryClient();
+  const services = createQuery(() => servicesQuery(client));
   const units = $derived(logUnits(name, servicesOf(services.data, name)));
   /** The service to show first: ?unit=<log id>, else the first one. */
   const initial = $derived(page.url.searchParams.get("unit") || units[0]?.id || "");

@@ -3,7 +3,7 @@
   import { ArrowLeft, Code, History, Info, ScrollText, Shield, SlidersHorizontal } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
-  import { busy, busyPoll, fetchStack, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, stackQuery } from "#lib/api/queries.ts";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { stackIcon, stackTitle } from "#lib/stacks.ts";
@@ -11,11 +11,7 @@
   let { children }: { children: Snippet } = $props();
 
   const name = $derived(page.params.name ?? "");
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
+  const stack = createQuery(() => stackQuery(name));
 
   const base = $derived(`/stacks/${name}`);
   const tabs = $derived([

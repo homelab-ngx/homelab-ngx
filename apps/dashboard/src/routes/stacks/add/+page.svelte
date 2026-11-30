@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe, ProblemError, type Draft, type Stack } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchStack, fetchUpdates, keys } from "#lib/api/queries.ts";
+  import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
@@ -67,16 +67,16 @@
   );
 
   const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name ?? ""],
+    queryKey: keys.stack(name ?? ""),
     queryFn: () => fetchStack(name!),
     enabled: name !== null,
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : false),
+    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? poll.live : false),
   }));
   const attempts = createQuery(() => ({
     queryKey: keys.updates(name ?? ""),
     queryFn: () => fetchUpdates(name!, 1),
     enabled: installing,
-    refetchInterval: stack.data && busy(stack.data) ? busyPoll : false,
+    refetchInterval: stack.data && busy(stack.data) ? poll.live : false,
   }));
 
   const step = $derived(installing ? 2 : name ? 1 : 0);
@@ -90,7 +90,7 @@
     try {
       const d = await call<Draft>(api.POST("/drafts", { body: { name: n } }));
       client.setQueryData(keys.draft(d.name), d);
-      await client.invalidateQueries({ queryKey: keys.drafts });
+      await markStale(client, "drafts");
       await goto(`/stacks/drafts/${encodeURIComponent(d.name)}`);
     } catch (err) {
       error = describe(err);
@@ -107,8 +107,8 @@
       const s = await call<Stack>(api.POST("/stacks", { body: { source, name: chosenName.trim() || undefined } }));
       privateKey = null;
       name = s.name;
-      client.setQueryData([...keys.stacks, s.name], s);
-      await client.invalidateQueries({ queryKey: keys.stacks });
+      client.setQueryData(keys.stack(s.name), s);
+      await markStale(client, "stacks");
     } catch (err) {
       if (err instanceof ProblemError && err.code === "private_repo" && typeof err.extra.public_key === "string" && err.extra.public_key) {
         privateKey = {
@@ -154,7 +154,7 @@
       await call(api.POST("/stacks/{name}/approve", { ...path, body: { rev: s.fetched.rev } }));
       await call(api.POST("/stacks/{name}/start", path));
       installing = true;
-      await client.invalidateQueries({ queryKey: keys.all });
+      await markStale(client);
     } catch (err) {
       error = describe(err);
     } finally {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import HostSettingsPage from "#lib/components/host/HostSettingsPage.svelte";
+    import HostSettingsPage from "#lib/components/host/HostSettingsPage.svelte";
   import SshCard from "#lib/components/host/SshCard.svelte";
   import StackKeysCard from "#lib/components/host/StackKeysCard.svelte";
 </script>

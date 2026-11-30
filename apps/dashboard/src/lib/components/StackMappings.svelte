@@ -2,7 +2,7 @@
   import Help from "./Help.svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, type Schema, type Stack } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { keys, markStale } from "#lib/api/queries.ts";
   import { stamp } from "#lib/format.ts";
   import { browseHref, trimSlash } from "#lib/storage.ts";
   import {
@@ -77,7 +77,7 @@
   let place = $state("");
   let folder = $state("");
   const storage = createQuery(() => ({
-    queryKey: ["daemon", "storage"] as const,
+    queryKey: keys.storage,
     queryFn: () => call<Schema<"StorageStatus">>(api.GET("/storage")),
     enabled: creating !== null,
   }));
@@ -176,7 +176,7 @@
     delete errors[key];
     try {
       const s = await request();
-      client.setQueryData([...keys.stacks, stack.name], s);
+      client.setQueryData(keys.stack(stack.name), s);
       delete drafts[v.name];
       delete otherText[v.name];
       delete custom[v.name];
@@ -199,7 +199,7 @@
       note = await work();
     } finally {
       pending = false;
-      void client.invalidateQueries({ queryKey: keys.stacks });
+      void markStale(client, "stacks");
     }
   }
 

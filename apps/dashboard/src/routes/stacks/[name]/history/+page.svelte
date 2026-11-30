@@ -2,21 +2,17 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { api, call, describe } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchStack, fetchUpdates, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, fetchUpdates, keys, markStale, poll, stackQuery } from "#lib/api/queries.ts";
   import HistoryTable from "#lib/components/HistoryTable.svelte";
   import { stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
   const client = useQueryClient();
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
+  const stack = createQuery(() => stackQuery(name));
   const attempts = createQuery(() => ({
     queryKey: keys.updates(name),
     queryFn: () => fetchUpdates(name, 100),
-    refetchInterval: stack.data && busy(stack.data) ? busyPoll : idlePoll,
+    refetchInterval: stack.data && busy(stack.data) ? poll.live : poll.normal,
   }));
 
   let error = $state("");
@@ -24,7 +20,7 @@
     mutationFn: (generation: number) => call(api.POST("/stacks/{name}/rollback", { params: { path: { name } }, body: { generation } })),
     onMutate: () => (error = ""),
     onError: (e: unknown) => (error = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => markStale(client),
   }));
 </script>
 

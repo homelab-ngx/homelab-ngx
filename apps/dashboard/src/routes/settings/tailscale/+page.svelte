@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { markStale, reread } from "#lib/api/queries.ts";
   import { ChevronDown } from "@lucide/svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { DropdownMenu } from "bits-ui";
@@ -46,10 +47,7 @@
     try {
       const next = await call<TailscaleStatus>(api.POST("/host-settings/tailscale/login", { body: input }));
       client.setQueryData(hostKeys.tailscale, next);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: hostKeys.settings, exact: true }),
-        client.invalidateQueries({ queryKey: settingsStatusKey }),
-      ]);
+      await markStale(client, "hostSettings");
       return true;
     } catch (e) {
       loginError = describe(e);
@@ -65,7 +63,7 @@
     try {
       const next = await call<TailscaleStatus>(api.POST("/host-settings/tailscale/logout"));
       client.setQueryData(hostKeys.tailscale, next);
-      await client.invalidateQueries({ queryKey: settingsStatusKey });
+      await markStale(client, "settings");
     } catch (e) {
       loginError = describe(e);
     } finally {
@@ -149,7 +147,7 @@
       {...p}
       onSaved={(next) => {
         p.onSaved(next);
-        void client.invalidateQueries({ queryKey: hostKeys.tailscale });
+        void reread(client, hostKeys.tailscale);
       }}
       status={st}
       {loginPending}

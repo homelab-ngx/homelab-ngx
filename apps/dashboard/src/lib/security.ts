@@ -6,11 +6,9 @@ import {
   type SecurityAuditItem,
 } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
+import { keys } from "#lib/api/sync.ts";
 
-export const securityKeys = {
-  audits: ["daemon", "security", "audits"] as const,
-  audit: (id: number) => ["daemon", "security", "audits", id] as const,
-};
+export const securityKeys = keys.security;
 
 export const fetchAudits = () =>
   call<SecurityAuditItem[]>(api.GET("/security/audits"));

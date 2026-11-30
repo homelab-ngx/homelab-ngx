@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { api, call, describe, ProblemError } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
@@ -27,7 +28,7 @@
       }
     },
     enabled: has || previewing,
-    refetchInterval: (q) => (previewing || q.state.data?.result === "running" ? 2_500 : false),
+    refetchInterval: (q) => (previewing || q.state.data?.result === "running" ? poll.live : false),
   }));
   const p = $derived(preview.data ?? null);
   const groups = $derived(byDestination(p?.items ?? []));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import { describe } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
@@ -21,7 +22,7 @@
   const profiles = createQuery(() => ({
     queryKey: powerProfilesKey(range, idleOnly),
     queryFn: () => fetchPowerProfiles(range, idleOnly),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
     placeholderData: keepPreviousData,
   }));
   const rows = $derived(compareRows(profiles.data?.profiles ?? []));

@@ -1,6 +1,7 @@
 /** Host settings (#96): the pure logic behind System Settings › General and › Network. */
 import { api, call, type Schema, type Stack } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
+import { keys, poll } from "#lib/api/sync.ts";
 
 export type HostSettings = Schema<"HostSettings">;
 export type Opening = Schema<"Opening">;
@@ -17,14 +18,7 @@ export type RouteStatus = Schema<"RouteStatus">;
 export type Login = Schema<"Login">;
 export type AddedDevice = Schema<"AddedDevice">;
 
-export const hostKeys = {
-  settings: ["daemon", "host-settings"] as const,
-  tailscale: ["daemon", "host-settings", "tailscale"] as const,
-  tailscalePeers: ["daemon", "host-settings", "tailscale", "peers"] as const,
-  tunnelLogin: ["daemon", "host-settings", "tunnel-login"] as const,
-  tunnelStatus: ["daemon", "host-settings", "tunnel-status"] as const,
-  keyboardLayouts: ["daemon", "host-settings", "keyboard-layouts"] as const,
-};
+export const hostKeys = keys.host;
 
 export const fetchHostSettings = () => call<HostSettings>(api.GET("/host-settings"));
 export const fetchTailscale = () => call<TailscaleStatus>(api.GET("/host-settings/tailscale/status"));
@@ -63,13 +57,13 @@ export function tailscalePendingMessage(st: TailscaleStatus | undefined): string
 }
 
 /** Polling cadence in milliseconds while waiting on login, approvals, or warnings. */
-export function tailscaleNeedsPoll(st: TailscaleStatus | undefined, now = Date.now()): 2000 | 30000 | false {
+export function tailscaleNeedsPoll(st: TailscaleStatus | undefined, now = Date.now()): number | false {
   if (!st) return false;
-  if (st.state === "starting" || !!st.auth_url) return 2000;
-  if (tailscalePending(st).any) return 30000;
+  if (st.state === "starting" || !!st.auth_url) return poll.live;
+  if (tailscalePending(st).any) return poll.normal;
   if (st.state === "running") {
     const days = tailscaleExpiryDays(st, now);
-    if ((days !== null && days <= TAILSCALE_EXPIRY_WARN_DAYS) || (st.health?.length ?? 0) > 0) return 30000;
+    if ((days !== null && days <= TAILSCALE_EXPIRY_WARN_DAYS) || (st.health?.length ?? 0) > 0) return poll.normal;
   }
   return false;
 }

@@ -5,7 +5,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, DEMO } from "#lib/api/client.ts";
-  import { fetchStacks, idlePoll, keys } from "#lib/api/queries.ts";
+  import { poll, stacksQuery } from "#lib/api/queries.ts";
   import { clock } from "#lib/clock.svelte.ts";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
@@ -37,11 +37,11 @@
   const hostname = $derived(host.data?.host.hostname);
   const shortName = $derived(hostname && hostname.length > 16 ? `${hostname.slice(0, 16)}…` : hostname);
 
-  const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks, refetchInterval: idlePoll }));
+  const stacks = createQuery(() => stacksQuery());
 
   // A shutdown started anywhere (the CLI, the power button, an update's
   // reboot) takes every page to the power page.
-  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: idlePoll, retry: false }));
+  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: poll.normal, retry: false }));
   $effect(() => {
     const s = power.data;
     if (!s || !underWay(s) || page.url.pathname === "/power") return;
@@ -63,7 +63,7 @@
   const notes = createQuery(() => ({
     queryKey: notificationKeys.snapshot,
     queryFn: () => call<Snapshot>(api.GET("/notifications")),
-    refetchInterval: () => (liveNotifications.connected ? false : 30_000),
+    refetchInterval: () => (liveNotifications.connected ? false : poll.normal),
   }));
   const problems = $derived(problemCount(notes.data));
   const count = $derived(attention(notes.data));
@@ -71,7 +71,7 @@
   const settingsStatus = createQuery(() => ({
     queryKey: settingsStatusKey,
     queryFn: fetchSettingsStatus,
-    refetchInterval: 30_000,
+    refetchInterval: poll.normal,
   }));
   const settingsTone = $derived(settingsAttentionTone(settingsStatus.data));
   const settingsHint = $derived(settingsTone === "bad" ? "needs attention" : settingsTone === "warn" ? "warning" : settingsTone === "info" ? "update ready" : "");

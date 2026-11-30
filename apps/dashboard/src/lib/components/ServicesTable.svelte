@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
-  import { fetchAssistant, keys } from "#lib/api/queries.ts";
+  import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
   import { bytes, cpu } from "#lib/format.ts";
   import { logId, shortName, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import AskDialog from "./ask/AskDialog.svelte";
@@ -36,7 +36,7 @@
     },
     onMutate: () => (actionError = ""),
     onError: (e) => (actionError = describe(e)),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => markStale(client),
   }));
 
   const mask = createMutation(() => ({
@@ -47,7 +47,7 @@
     onMutate: () => ((actionError = ""), (maskError = "")),
     onSuccess: () => (disabling = null),
     onError: (e, v) => (v.on ? (maskError = describe(e)) : (actionError = describe(e))),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () => markStale(client),
   }));
 
   /** A service's menu: a disabled one can only be enabled again. */

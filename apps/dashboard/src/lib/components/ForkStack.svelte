@@ -2,7 +2,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { markStale } from "#lib/api/queries.ts";
   import Modal from "#lib/components/Modal.svelte";
 
   type Draft = Schema<"Draft">;
@@ -31,7 +31,7 @@
     error = "";
     try {
       const d = await call<Draft>(api.POST("/drafts", { body: { name, from: stack.name } }));
-      void client.invalidateQueries({ queryKey: keys.all });
+      void markStale(client);
       onClose();
       await goto(`/stacks/drafts/${d.name}`);
     } catch (err) {

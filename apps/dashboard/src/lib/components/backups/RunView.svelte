@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { poll } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
@@ -19,7 +20,7 @@
   const run = createQuery(() => ({
     queryKey: backupKeys.run(runId),
     queryFn: () => call(api.GET("/backup-runs/{run}", { params: { path: { run: runId } } })) as Promise<RunDetail>,
-    refetchInterval: (q) => (q.state.data?.result === "running" ? 2_500 : false),
+    refetchInterval: (q) => (q.state.data?.result === "running" ? poll.live : false),
   }));
   const r = $derived(run.data);
   const groups = $derived(byDestination(r?.items ?? []));

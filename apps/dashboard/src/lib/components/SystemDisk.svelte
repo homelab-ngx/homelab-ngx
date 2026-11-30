@@ -1,11 +1,11 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { fetchNixStore, keys } from "#lib/api/queries.ts";
+  import { fetchNixStore, keys, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import { ago, bytes } from "#lib/format.ts";
   import { fullness, systemDisk } from "#lib/storage.ts";
 
-  const store = createQuery(() => ({ queryKey: keys.nixStore, queryFn: fetchNixStore, refetchInterval: 60_000 }));
+  const store = createQuery(() => ({ queryKey: keys.nixStore, queryFn: fetchNixStore, refetchInterval: poll.slow }));
   const disk = $derived(store.data ? systemDisk(store.data) : null);
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
 </script>

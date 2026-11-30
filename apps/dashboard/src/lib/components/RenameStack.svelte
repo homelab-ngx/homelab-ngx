@@ -2,7 +2,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
-  import { keys } from "#lib/api/queries.ts";
+  import { keys, markStale } from "#lib/api/queries.ts";
   import Modal from "#lib/components/Modal.svelte";
   import { MAX_STACK_LABEL } from "#lib/stacks.ts";
 
@@ -26,8 +26,8 @@
     error = "";
     try {
       const s = await call<Stack>(api.PATCH("/stacks/{name}", { params: { path: { name: stack.name } }, body: { label } }));
-      client.setQueryData([...keys.stacks, stack.name], s);
-      void client.invalidateQueries({ queryKey: keys.stacks });
+      client.setQueryData(keys.stack(stack.name), s);
+      void markStale(client, "stacks");
       onClose();
     } catch (e) {
       error = describe(e);

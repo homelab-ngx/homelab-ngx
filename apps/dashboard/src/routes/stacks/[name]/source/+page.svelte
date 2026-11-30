@@ -2,18 +2,14 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchDraft, fetchStack, fetchStackFiles, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, fetchDraft, fetchStackFiles, keys, poll, stackQuery } from "#lib/api/queries.ts";
   import DraftEditor from "#lib/components/drafts/DraftEditor.svelte";
   import StackSource from "#lib/components/drafts/StackSource.svelte";
   import { building, type Buffer } from "#lib/drafts.ts";
   import { draftOf, stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
+  const stack = createQuery(() => stackQuery(name));
 
   /** A stack that runs from a draft is edited here; any other is read from its commit. */
   const draftName = $derived(stack.data ? draftOf(stack.data.source) : null);
@@ -21,7 +17,7 @@
     queryKey: keys.draft(draftName ?? ""),
     queryFn: () => fetchDraft(draftName!),
     enabled: draftName !== null,
-    refetchInterval: (q) => (building(q.state.data) ? busyPoll : false),
+    refetchInterval: (q) => (building(q.state.data) ? poll.live : false),
   }));
   const rev = $derived(stack.data?.approved?.rev ?? stack.data?.fetched?.rev ?? "");
   const files = createQuery(() => ({

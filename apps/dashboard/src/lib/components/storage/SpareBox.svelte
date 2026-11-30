@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LoaderCircle } from "@lucide/svelte";
+    import { LoaderCircle } from "@lucide/svelte";
   import type { Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";

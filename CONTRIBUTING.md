@@ -70,6 +70,11 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
   `src/ui-rules.test.ts` fails when a page grows past its word limits or
   uses a font size, mono or a fold outside the system. Cut the text instead
   of raising a limit. The dashboard is Svelte 5 with runes.
+- **Dashboard data** is kept current by `src/lib/api/sync.ts`. It holds
+  every query key, the three refresh speeds (`poll`) and what each change
+  makes stale. A page calls `markStale(client, "stacks")` after an action.
+  `src/sync-rules.test.ts` fails on a key, an interval or an invalidation
+  written anywhere else.
 - **Dependency hashes.** After changing `go.mod`/`go.sum` or
   `apps/dashboard/package-lock.json`, run
   `scripts/update-hashes.sh daemon|dashboard` to refresh

@@ -11,7 +11,7 @@
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import { ago, bytes, duration, stamp } from "#lib/format.ts";
-  import { fetchStacks, keys } from "#lib/api/queries.ts";
+  import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import {
     backupKeys,
@@ -35,17 +35,17 @@
   const backups = createQuery(() => ({
     queryKey: backupKeys.list,
     queryFn: () => call(api.GET("/backups")) as Promise<Backup[]>,
-    refetchInterval: (q) => (q.state.data?.some(busy) ? 3_000 : 30_000),
+    refetchInterval: (q) => (q.state.data?.some(busy) ? poll.live : poll.normal),
   }));
   const destinations = createQuery(() => ({
     queryKey: backupKeys.destinations,
     queryFn: () => call<Destination[]>(api.GET("/backup-destinations")),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
   const coverage = createQuery(() => ({
     queryKey: backupKeys.coverage,
     queryFn: () => call<Coverage>(api.GET("/backup-coverage")),
-    refetchInterval: 60_000,
+    refetchInterval: poll.slow,
   }));
 
   const list = $derived(backups.data ?? []);
@@ -70,7 +70,7 @@
   let target = $state<number | "new">("new");
   const targetBackup = $derived(list.find((b) => b.id === target) ?? null);
 
-  const refresh = () => client.invalidateQueries({ queryKey: backupKeys.all });
+  const refresh = () => markStale(client, "backups");
 
   /** Runs one change; every change reads the page again. */
   const op = createMutation(() => ({

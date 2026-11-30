@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
-  import { busyPoll, idlePoll } from "#lib/api/queries.ts";
+  import { keys, markStale, poll } from "#lib/api/queries.ts";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import ChangelogCard from "#lib/components/core/ChangelogCard.svelte";
@@ -13,15 +13,10 @@
   import { clockTime, shortRev } from "#lib/format.ts";
   import { fetchPower, powerKey } from "#lib/power.ts";
 
-  const keys = {
-    deploys: ["daemon", "system-updates", "deploys"] as const,
-    image: ["daemon", "system-updates", "image"] as const,
-  };
-
   const deploys = createQuery(() => ({
     queryKey: keys.deploys,
     queryFn: () => call(api.GET("/system-updates/deploys")),
-    refetchInterval: (q) => (q.state.data?.[0]?.result === "running" ? busyPoll : idlePoll),
+    refetchInterval: (q) => (q.state.data?.[0]?.result === "running" ? poll.live : poll.normal),
   }));
   const latest = $derived(deploys.data?.[0]);
   const deploying = $derived(latest?.result === "running");
@@ -32,7 +27,7 @@
     queryKey: keys.image,
     queryFn: () => call(api.GET("/system-updates/image")),
     retry: false,
-    refetchInterval: deploying ? busyPoll : idlePoll,
+    refetchInterval: deploying ? poll.live : poll.normal,
   }));
 
   const changelogQuery = createQuery(() => ({
@@ -88,24 +83,13 @@
   // A reboot set for a time (the install's choice) shows until it happens.
   const client = useQueryClient();
 
-  // Refresh image and changelog immediately when a running operation finishes,
-  // so buttons (Update to…, Reboot…) update without waiting for the idle poll.
-  let wasDeploying = false;
-  $effect(() => {
-    const running = deploying;
-    if (wasDeploying && !running) {
-      void client.invalidateQueries({ queryKey: keys.image });
-      void client.invalidateQueries({ queryKey: changelogKey });
-    }
-    wasDeploying = running;
-  });
-  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: deploying ? busyPoll : idlePoll }));
+  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: deploying ? poll.live : poll.normal }));
   const scheduled = $derived(power.data?.scheduled);
   const cancel = createMutation(() => ({
     mutationFn: () => call(api.DELETE("/system/power/scheduled")),
     onMutate: () => (error = ""),
     onError: (e: unknown) => (error = `Cancel: ${describe(e)}`),
-    onSettled: () => client.invalidateQueries({ queryKey: powerKey }),
+    onSettled: () => markStale(client, "power"),
   }));
 
   // An update restarts the daemon; that is expected, so the page waits and

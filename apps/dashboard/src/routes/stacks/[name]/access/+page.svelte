@@ -2,17 +2,13 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchDraft, fetchDrafts, fetchStack, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, fetchDraft, fetchDrafts, keys, stackQuery } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import { shortRev, stamp } from "#lib/format.ts";
   import { describeSource, draftOf, grants, sourceHref, stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
-  const stack = createQuery(() => ({
-    queryKey: [...keys.stacks, name],
-    queryFn: () => fetchStack(name),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data) ? busyPoll : idlePoll),
-  }));
+  const stack = createQuery(() => stackQuery(name));
   /** The draft a stack runs from, for where a fork came from. */
   const draftName = $derived(stack.data ? draftOf(stack.data.source) : null);
   const draft = createQuery(() => ({

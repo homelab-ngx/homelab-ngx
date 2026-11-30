@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, poll } from "#lib/api/queries.ts";
   import { untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { goto, replaceState } from "$app/navigation";
@@ -88,7 +89,7 @@
   let last = $state<PowerStatus | undefined>();
   let deploy = $state<CoreDeploy | undefined>();
   const read = createQuery(() => ({
-    queryKey: ["daemon", "system", "power", "follow"],
+    queryKey: keys.powerFollow,
     queryFn: async () => {
       const following = installs && !past;
       const [p, d] = await Promise.allSettled([fetchPower(), following ? call(api.GET("/system-updates/deploys")) : Promise.resolve(undefined)]);
@@ -104,7 +105,7 @@
       if (ours) last = s;
       return { reachable: true, status: s };
     },
-    refetchInterval: 1000,
+    refetchInterval: poll.countdown,
     refetchIntervalInBackground: true,
     retry: false,
     gcTime: 0,
@@ -146,7 +147,7 @@
   // already read; and once it is back, the version it came back on.
   const host = createQuery(() => ({ queryKey: hostKeys.settings, queryFn: fetchHostSettings, retry: false, staleTime: Infinity }));
   const image = createQuery(() => ({
-    queryKey: ["daemon", "system-updates", "image"],
+    queryKey: keys.image,
     queryFn: () => call(api.GET("/system-updates/image")),
     enabled: !!to,
     retry: false,
@@ -154,7 +155,7 @@
   }));
   const isBack = $derived(view.stage === "back");
   const after = createQuery(() => ({
-    queryKey: ["daemon", "system-updates", "image", "after", from],
+    queryKey: keys.imageAfter(from),
     queryFn: () => call(api.GET("/system-updates/image")),
     enabled: !!to && isBack,
     retry: false,

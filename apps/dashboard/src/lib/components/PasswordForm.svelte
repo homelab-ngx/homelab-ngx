@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, call, describe } from "#lib/api/client.ts";
+    import { api, call, describe } from "#lib/api/client.ts";
   import { newPasswordProblem } from "#lib/auth.ts";
 
   const id = $props.id();

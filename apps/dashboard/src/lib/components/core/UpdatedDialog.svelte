@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys } from "#lib/api/queries.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
@@ -38,13 +39,13 @@
   let dismissed = $state(false);
 
   const image = createQuery(() => ({
-    queryKey: ["daemon", "system-updates", "image"],
+    queryKey: keys.image,
     queryFn: () => call(api.GET("/system-updates/image")),
     enabled: want !== "",
     retry: false,
   }));
   const version = createQuery(() => ({
-    queryKey: ["daemon", "version"],
+    queryKey: keys.version,
     queryFn: () => call<Schema<"Version">>(api.GET("/version")),
     enabled: want === "",
     staleTime: 60_000,

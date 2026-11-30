@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keys, markStale, poll } from "#lib/api/queries.ts";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import { bytes } from "#lib/format.ts";
@@ -22,7 +23,6 @@
 
   const id = $props.id();
   const queryClient = useQueryClient();
-  const KEY = ["daemon", "installer"] as const;
   // One browser holds the installer at a time: the first to open it, until
   // its page has been closed for ten minutes or another takes it over with
   // the code on the machine's screen. The token is kept for this browser,
@@ -43,15 +43,15 @@
     } catch {
       /* the page still works for this load */
     }
-    void queryClient.invalidateQueries({ queryKey: KEY });
+    void markStale(queryClient, "installer");
   }
   const headers = $derived({ "X-Installer-Token": token });
 
   const query = createQuery(() => ({
-    queryKey: KEY,
+    queryKey: keys.installer,
     queryFn: () => call<InstallerState>(api.GET("/installer", { headers: token ? { "X-Installer-Token": token } : {} })),
     initialData: initial,
-    refetchInterval: (q) => (q.state.data?.step === "installing" ? 1_500 : 10_000),
+    refetchInterval: (q) => (q.state.data?.step === "installing" ? poll.live : poll.normal),
   }));
   const st = $derived(query.data ?? initial);
   // A token the installer does not know (one from before it restarted)
@@ -177,7 +177,7 @@
     error = "";
     try {
       await fn();
-      await queryClient.invalidateQueries({ queryKey: KEY });
+      await markStale(queryClient, "installer");
     } catch (e) {
       error = describe(e);
     } finally {

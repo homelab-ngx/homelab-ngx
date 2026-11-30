@@ -2,7 +2,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { LayoutGrid, Rows3, Search } from "@lucide/svelte";
   import { api, call, describe } from "#lib/api/client.ts";
-  import { busy, busyPoll, fetchDrafts, fetchServices, fetchStacks, idlePoll, keys } from "#lib/api/queries.ts";
+  import { busy, fetchDrafts, keys, markStale, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
   import RestoreStacksDialog from "#lib/components/RestoreStacksDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import StackGrid from "#lib/components/StackGrid.svelte";
@@ -13,12 +13,8 @@
   let restoring = $state(false);
 
   const client = useQueryClient();
-  const stacks = createQuery(() => ({
-    queryKey: keys.stacks,
-    queryFn: fetchStacks,
-    refetchInterval: (q) => (q.state.data?.some(busy) ? busyPoll : idlePoll),
-  }));
-  const services = createQuery(() => ({ queryKey: keys.services, queryFn: fetchServices, refetchInterval: idlePoll }));
+  const stacks = createQuery(() => stacksQuery());
+  const services = createQuery(() => servicesQuery(client));
   const drafts = createQuery(() => ({ queryKey: keys.drafts, queryFn: fetchDrafts }));
   /** Stacks being written in the dashboard that are not installed yet. */
   const unfinished = $derived((drafts.data ?? []).filter((d) => d.installed_as.length === 0));
@@ -50,7 +46,7 @@
   });
 
   let error = $state("");
-  const refresh = () => client.invalidateQueries({ queryKey: keys.all });
+  const refresh = () => markStale(client);
   const check = createMutation(() => ({
     mutationFn: () => call(api.POST("/stacks-check")),
     onMutate: () => (error = ""),
