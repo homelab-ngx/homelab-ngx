@@ -2,6 +2,8 @@
  * The demo's API: what the daemon would answer, from the host in host.ts.
  * `gets` has one entry for every GET the daemon's document describes, typed
  * from it, so the type check fails when the API changes and this did not.
+ * The actions it acts out are typed from the document too: their paths and
+ * what they answer, not yet what they are sent.
  * A change the demo does not act out answers the problem `not_in_demo`.
  */
 import type { paths } from "#lib/api/schema.gen.ts";
@@ -34,6 +36,19 @@ function filesOf(s: Schema<"Stack">) {
 
 type JsonOf<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { "application/json": infer R } } } } } ? R : never;
 type GetPath = { [P in keyof paths]: [JsonOf<P>] extends [never] ? never : P }[keyof paths];
+
+type Method = "post" | "put" | "patch" | "delete";
+type Good = 200 | 201 | 202 | 204;
+/** What the daemon's document says an action answers: each good status, with its body when it has one. */
+type Answer<P extends keyof paths, M extends Method> = paths[P] extends { [K in M]: { responses: infer R } }
+  ? { [S in keyof R & Good]: R[S] extends { content: { "application/json": infer B } } ? { status: S; body: B } : { status: S } }[keyof R & Good]
+  : never;
+/**
+ * The actions of one method the demo acts out. A path must be one the
+ * document has for that method, and its answer one the document allows:
+ * an action renamed, removed or answering differently fails the type check.
+ */
+type Acts<M extends Method> = { [P in keyof paths as [Answer<P, M>] extends [never] ? never : P]?: (h: Host, c: Ctx) => Answer<P, M> };
 
 interface Ctx {
   path: Record<string, string>;
@@ -379,7 +394,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 };
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
-const posts: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknown }> = {
+const posts: Acts<"post"> = {
   "/stacks/{name}/approve": (h, c) => ({ status: 200, body: approve(h, c.path.name!, String(c.body.rev ?? "")) }),
   "/stacks/{name}/update": (h, c) => ({ status: 202, body: update(h, c.path.name!) }),
   "/stacks/{name}/rollback": (h, c) => ({ status: 202, body: rollback(h, c.path.name!, Number(c.body.generation)) }),
@@ -418,7 +433,7 @@ const posts: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknow
 };
 
 /** The puts it acts out: disabling a stack's service. */
-const puts: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknown }> = {
+const puts: Acts<"put"> = {
   "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, true), { status: 204 }),
   "/notification-channels/{id}": (h, c) => {
     const ch = updateNotificationChannel(h, Number(c.path.id), c.body);
@@ -443,12 +458,12 @@ const puts: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknown
 };
 
 /** The patches it acts out: updating a subvolume's storage profile or copy count. */
-const patches: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknown }> = {
+const patches: Acts<"patch"> = {
   "/storage/subvolume": (h, c) => (updateSubvolumeProfile(h, c.body), { status: 204 }),
 };
 
 /** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and enabling a disabled service. */
-const deletes: Record<string, (h: Host, c: Ctx) => { status: number; body?: unknown }> = {
+const deletes: Acts<"delete"> = {
   "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, false), { status: 204 }),
   "/notification-channels/{id}": (h, c) => {
     if (!deleteNotificationChannel(h, Number(c.path.id))) throw missing("channel");
@@ -465,13 +480,13 @@ interface Route {
   run: (h: Host, c: Ctx) => { status: number; body?: unknown };
 }
 
-function compile(table: Record<string, (h: Host, c: Ctx) => unknown>, wrap: (v: unknown) => { status: number; body?: unknown }): Route[] {
+function compile(table: { [path: string]: ((h: Host, c: Ctx) => unknown) | undefined }, wrap: (v: unknown) => { status: number; body?: unknown }): Route[] {
   return Object.entries(table)
     .sort(([a], [b]) => (a.match(/{/g)?.length ?? 0) - (b.match(/{/g)?.length ?? 0) || b.length - a.length)
     .map(([pattern, fn]) => {
       const names: string[] = [];
       const re = new RegExp("^" + pattern.replace(/{(\w+)}/g, (_, n: string) => (names.push(n), "([^/]+)")) + "$");
-      return { re, names, run: (h, c) => wrap(fn(h, c)) };
+      return { re, names, run: (h, c) => wrap(fn!(h, c)) };
     });
 }
 

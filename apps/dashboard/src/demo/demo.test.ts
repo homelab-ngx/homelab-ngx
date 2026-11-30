@@ -120,17 +120,20 @@ describe("the demo's API", () => {
     expect([afterApprove.update_state, afterApprove.update_reasons]).toEqual(["commits_available", ["definition"]]);
 
     expect((await d.post("/stacks/home/update")).status).toBe(202);
-    expect((await d.get<Schema<"Stack">>("/stacks/home")).operation?.kind).toBe("update");
+    const mid = (await d.get<Schema<"Stack">>("/stacks/home")).operation;
+    expect([mid?.kind, mid?.step, mid?.steps]).toEqual(["update", "build", ["fetch", "build", "switch", "health"]]);
     d.wait(7000);
     const after = await d.get<Schema<"Stack">>("/stacks/home");
-    expect([after.operation, after.update_state, after.update_reasons, after.generation]).toEqual([undefined, "up_to_date", [], before.generation + 1]);
+    expect([after.update_state, after.update_reasons, after.generation]).toEqual(["up_to_date", [], before.generation + 1]);
+    // The finished operation stays, as the daemon keeps the last one: the page shows how it ended.
+    expect([after.operation?.kind, !!after.operation?.finished_at, after.operation?.error]).toEqual(["update", true, undefined]);
     const log = await d.get<Schema<"StackUpdate">[]>("/stack-updates?stack=home");
     expect([log[0]!.kind, log[0]!.result]).toEqual(["update", "healthy"]);
   });
 
   it("refuses to approve a commit that is not the fetched one", async () => {
     const r = await demo().post<{ code: string }>("/stacks/home/approve", { rev: "0000" });
-    expect([r.status, r.body.code]).toEqual([409, "stale_revision"]);
+    expect([r.status, r.body.code]).toEqual([409, "stale_rev"]);
   });
 
   it("updates a stack and rolls it back", async () => {
@@ -142,7 +145,7 @@ describe("the demo's API", () => {
     await d.post("/stacks/media/rollback", { generation: before.generation });
     d.wait(4000);
     const after = await d.get<Schema<"Stack">>("/stacks/media");
-    expect([after.generation, after.operation]).toEqual([before.generation, undefined]);
+    expect([after.generation, after.operation?.kind, !!after.operation?.finished_at]).toEqual([before.generation, "rollback", true]);
   });
 
   it("runs a backup and keeps the run", async () => {
@@ -233,10 +236,17 @@ describe("the demo's API", () => {
 
   it("stops and starts a stack and its units", async () => {
     const d = demo();
-    await d.post("/stacks/git/stop");
+    // Both are operations the page follows, as the daemon answers 202 with one.
+    const stop = await d.post<Schema<"Stack">>("/stacks/git/stop");
+    expect([stop.status, stop.body.operation?.kind, stop.body.operation?.finished_at]).toEqual([202, "stop", undefined]);
+    d.wait(500);
     expect((await d.get<Schema<"ServiceInfo">[]>("/services")).find((s) => s.stack === "git")!.active_state).toBe("inactive");
-    await d.post("/stacks/git/start");
-    expect((await d.get<Schema<"Stack">>("/stacks/git")).running).toBe(true);
+    const start = await d.post<Schema<"Stack">>("/stacks/git/start");
+    expect([start.body.operation?.kind, start.body.operation?.steps, start.body.operation?.step]).toEqual(["start", ["start", "health"], "start"]);
+    expect((await d.post("/stacks/git/stop")).status).toBe(409);
+    d.wait(1500);
+    const up = await d.get<Schema<"Stack">>("/stacks/git");
+    expect([up.running, up.operation?.step, !!up.operation?.finished_at]).toEqual([true, "health", true]);
   });
 
   it("restarts a stack as a phased daemon operation", async () => {
@@ -247,7 +257,7 @@ describe("the demo's API", () => {
     d.wait(1500);
     const done = await d.get<Schema<"Stack">>("/stacks/git");
     expect(done.running).toBe(true);
-    expect(done.operation).toBeUndefined();
+    expect([done.operation?.kind, !!done.operation?.finished_at]).toEqual(["restart", true]);
   });
 
   it("marks demo notifications read and persists channel filter edits", async () => {

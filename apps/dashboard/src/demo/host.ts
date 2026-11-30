@@ -687,11 +687,16 @@ export class DemoProblem extends Error {
 
 export function stackOf(h: Host, name: string): Stack {
   const s = h.stacks.find((x) => x.name === name);
-  if (!s) throw new DemoProblem(404, "stack_not_found", `There is no stack ${name}.`);
+  if (!s) throw new DemoProblem(404, "unknown_stack", `no stack named "${name}" is installed`);
   return s;
 }
 
 const busy = (s: Stack) => !!s.operation && !s.operation.finished_at;
+
+/** Ends a stack's operation. It stays on the stack as its last one, as the daemon keeps it. */
+function finish(h: Host, s: Stack, phase: string) {
+  s.operation = { ...s.operation!, phase, finished_at: iso(h.now()) };
+}
 
 function setRunning(h: Host, s: Stack, running: boolean) {
   s.running = running;
@@ -718,7 +723,7 @@ export function maskService(h: Host, unit: string, on: boolean) {
 /** Flow 1: the fetched commit's grants are approved. */
 export function approve(h: Host, name: string, at: string): Stack {
   const s = stackOf(h, name);
-  if (at !== s.fetched.rev) throw new DemoProblem(409, "stale_revision", "The stack has a newer commit. Review it again.");
+  if (at !== s.fetched.rev) throw new DemoProblem(409, "stale_rev", "The stack has a newer commit. Review it again.");
   s.approved = s.fetched;
   s.new_grants = [];
   const upToDate = s.generations.some((g) => g.rev === s.fetched.rev);
@@ -743,7 +748,7 @@ const deployWords: Record<DeployStep, string> = {
 };
 
 function build(h: Host, s: Stack, kind: "update" | "rollback", to: { id: number; rev: string }, done: () => void) {
-  if (busy(s)) throw new DemoProblem(409, "stack_busy", `${s.label} is already changing.`);
+  if (busy(s)) throw new DemoProblem(409, "busy", `stack "${s.name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`);
   const id = Math.max(0, ...h.updates.map((u) => u.id)) + 1;
   const from = s.generation;
   // As the daemon plans them: a stopped stack is built and nothing more.
@@ -754,7 +759,7 @@ function build(h: Host, s: Stack, kind: "update" | "rollback", to: { id: number;
   later(h, kind === "update" ? 3000 : 1000, () => (s.operation = { ...s.operation!, phase: last === "health" ? `waiting for generation ${to.id} to be healthy` : s.operation!.phase, step: last }));
   later(h, kind === "update" ? 6000 : 3000, () => {
     done();
-    s.operation = undefined;
+    finish(h, s, last === "health" ? `running generation ${to.id} (${to.rev.slice(0, 12)})` : kind === "update" ? `built generation ${to.id} (${to.rev.slice(0, 12)}); the stack is not running` : `back on generation ${to.id}; the stack is not running`);
     const u = h.updates.find((x) => x.id === id)!;
     u.result = "healthy";
     u.finished_at = iso(h.now());
@@ -766,7 +771,7 @@ function build(h: Host, s: Stack, kind: "update" | "rollback", to: { id: number;
 export function update(h: Host, name: string): Stack {
   const s = stackOf(h, name);
   if (!s.approved || s.generations.some((g) => g.id === s.generation && g.rev === s.approved!.rev)) {
-    throw new DemoProblem(409, "nothing_to_update", `${s.label} already runs the approved commit.`);
+    throw new DemoProblem(409, "up_to_date", `stack "${s.name}" already runs the approved commit ${s.approved?.rev ?? ""}`);
   }
   const next = { id: Math.max(...s.generations.map((g) => g.id)) + 1, rev: s.approved.rev };
   build(h, s, "update", next, () => {
@@ -797,12 +802,27 @@ export function freezeThaw(h: Host, name: string, frozen: boolean): Stack {
   return s;
 }
 
+/** A start or a stop: an operation the page follows, as the daemon answers 202. */
 export function startStop(h: Host, name: string, running: boolean): Stack {
   const s = stackOf(h, name);
   if (running && s.frozen) throw new DemoProblem(409, "stack_frozen", `stack "${name}" is frozen; thaw it first`);
+  if (busy(s)) throw new DemoProblem(409, "busy", `stack "${name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`);
   s.frozen = false;
   s.want_running = running;
-  setRunning(h, s, running);
+  if (running) {
+    s.operation = { kind: "start", phase: "starting the container", started_at: iso(h.now()), steps: ["start", "health"], step: "start" };
+    later(h, 500, () => {
+      setRunning(h, s, true);
+      s.operation = { ...s.operation!, phase: "waiting for it to be healthy", step: "health" };
+    });
+    later(h, 1500, () => finish(h, s, `running generation ${s.generation}`));
+  } else {
+    s.operation = { kind: "stop", phase: "stopping the container", started_at: iso(h.now()) };
+    later(h, 500, () => {
+      setRunning(h, s, false);
+      finish(h, s, "stopped");
+    });
+  }
   return s;
 }
 
@@ -817,7 +837,7 @@ export function restart(h: Host, name: string): Stack {
     s.operation = { ...s.operation!, phase: "waiting for it to be healthy", steps: ["start", "health"], step: "health" };
   });
   later(h, 1500, () => {
-    s.operation = undefined;
+    finish(h, s, `running generation ${s.generation}`);
     s.restart_needed = false;
   });
   return s;
