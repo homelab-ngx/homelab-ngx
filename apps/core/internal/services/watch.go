@@ -23,11 +23,13 @@ import (
 //     a .path unit (NRestarts never moves for those; the original port-sync
 //     incident). Taking the max keeps a Restart= restart from counting twice.
 //     InvocationID changes are NOT counted for units with a .timer or .socket
-//     in TriggeredBy: those start on a schedule or on demand by design, so a
-//     5-minute timer must not alert. (Limitation: a path-triggered loop on a
-//     unit that also has a timer is only caught through NRestarts.) The
-//     sampling is once a minute, so a loop faster than that counts as one
-//     start per sample, which still crosses the threshold in five minutes.
+//     in TriggeredBy or a non-empty BusName: those start on a schedule or on
+//     demand (socket or D-Bus activation) by design, so a 5-minute timer or
+//     an idle-exiting D-Bus daemon like systemd-timedated must not alert.
+//     (Limitation: a path-triggered loop on a unit that also has a timer or
+//     BusName is only caught through NRestarts.) The sampling is once a minute,
+//     so a loop faster than that counts as one start per sample, which still
+//     crosses the threshold in five minutes.
 //   - unit:<unit> problems (opened by the OnFailure= notifier) resolve once
 //     the unit is active, finished successfully, or no longer exists, so a
 //     transient failure never leaves a stale alert behind.
@@ -178,7 +180,7 @@ func (s *Service) watchChurn(ctx context.Context, open []notifications.ProblemSt
 	s.churn.forgetExcept(live)
 
 	now := s.now()
-	props := s.sd.Props(ctx, units, "Id", "NRestarts", "InvocationID", "TriggeredBy")
+	props := s.sd.Props(ctx, units, "Id", "NRestarts", "InvocationID", "TriggeredBy", "BusName")
 	for _, u := range units {
 		raw, ok := props[u]["NRestarts"]
 		if !ok {
@@ -188,7 +190,7 @@ func (s *Service) watchChurn(ctx context.Context, open []notifications.ProblemSt
 		if err != nil {
 			continue
 		}
-		restarts, observed := s.churn.sample(u, n, props[u]["InvocationID"], !scheduledUnit(props[u]["TriggeredBy"]), now)
+		restarts, observed := s.churn.sample(u, n, props[u]["InvocationID"], !onDemandUnit(props[u]), now)
 		key := churnPrefix + u
 		switch {
 		case restarts >= churnThreshold:
@@ -253,10 +255,14 @@ func unitSettled(p map[string]string) bool {
 	return false
 }
 
-// scheduledUnit reports whether a unit is started by a timer or socket
-// (TriggeredBy lists the activating units), i.e. repeated starts are by design.
-func scheduledUnit(triggeredBy string) bool {
-	for _, t := range strings.Fields(triggeredBy) {
+// onDemandUnit reports whether a unit is started on a schedule or on demand
+// (a timer or socket in TriggeredBy, or a D-Bus-activated service with BusName
+// set), i.e. repeated starts are by design.
+func onDemandUnit(p map[string]string) bool {
+	if strings.TrimSpace(p["BusName"]) != "" {
+		return true
+	}
+	for _, t := range strings.Fields(p["TriggeredBy"]) {
 		if strings.HasSuffix(t, ".timer") || strings.HasSuffix(t, ".socket") {
 			return true
 		}

@@ -101,7 +101,7 @@ func TestHousekeepOpensChurnAtFiveRestartsPerHourAndResolvesAfterAQuietHour(t *t
 
 	restarts := 0
 	h.fake.On("systemctl", "list-units").Reply(unit + " loaded active running d\n")
-	h.fake.On("systemctl", "show", unit, "--property=Id,NRestarts,InvocationID,TriggeredBy").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.fake.On("systemctl", "show", unit, "--property=Id,NRestarts,InvocationID,TriggeredBy,BusName").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		out := fmt.Sprintf("Id=%s\nNRestarts=%d\n\n", unit, restarts)
 		return cmdrunner.Result{Stdout: out, Output: out}, nil
 	})
@@ -209,14 +209,15 @@ type churnProbe struct {
 	unit          string
 	restarts, inv int
 	triggeredBy   string
+	busName       string
 }
 
 func newChurnProbe(t *testing.T, unit, triggeredBy string) *churnProbe {
 	h, _ := watchHarness(t)
 	p := &churnProbe{h: h, unit: unit, triggeredBy: triggeredBy}
 	h.fake.On("systemctl", "list-units").Reply(unit + " loaded inactive dead d\n")
-	h.fake.On("systemctl", "show", unit, "--property=Id,NRestarts,InvocationID,TriggeredBy").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
-		out := fmt.Sprintf("Id=%s\nNRestarts=%d\nInvocationID=inv%d\nTriggeredBy=%s\n\n", unit, p.restarts, p.inv, p.triggeredBy)
+	h.fake.On("systemctl", "show", unit, "--property=Id,NRestarts,InvocationID,TriggeredBy,BusName").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		out := fmt.Sprintf("Id=%s\nNRestarts=%d\nInvocationID=inv%d\nTriggeredBy=%s\nBusName=%s\n\n", unit, p.restarts, p.inv, p.triggeredBy, p.busName)
 		return cmdrunner.Result{Stdout: out, Output: out}, nil
 	})
 	return p
@@ -284,5 +285,25 @@ func TestChurnStillCountsNRestartsOnTimerUnitsAndDoesNotDoubleCount(t *testing.T
 	q.minute(5, 5)
 	if !openKeys(t, q.h)["churn:timed.service"] {
 		t.Fatal("NRestarts growth on a timer unit must still alert")
+	}
+}
+
+func TestChurnIgnoresDBusActivatedUnitsUnlessNRestartsGrows(t *testing.T) {
+	t.Parallel()
+	// Idle-exiting D-Bus daemon (like systemd-timedated): repeated activations
+	// change InvocationID while NRestarts stays 0 and TriggeredBy is empty.
+	p := newChurnProbe(t, "systemd-timedated.service", "")
+	p.busName = "org.freedesktop.timedate1"
+	p.minute(0, 0)
+	for range 10 {
+		p.minute(0, 1)
+	}
+	if openKeys(t, p.h)["churn:systemd-timedated.service"] {
+		t.Fatal("D-Bus-activated on-demand starts must not alert")
+	}
+	// A D-Bus service that crash-loops via Restart= is still caught through NRestarts.
+	p.minute(5, 5)
+	if !openKeys(t, p.h)["churn:systemd-timedated.service"] {
+		t.Fatal("NRestarts growth on a D-Bus unit must still alert")
 	}
 }
