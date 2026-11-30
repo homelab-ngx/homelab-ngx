@@ -7,7 +7,7 @@
   import RowMenu from "#lib/components/RowMenu.svelte";
   import StackGrid from "#lib/components/StackGrid.svelte";
   import { ago } from "#lib/format.ts";
-  import { health, servicesOf, shortName } from "#lib/stacks.ts";
+  import { servicesOf, shortName } from "#lib/stacks.ts";
   import { setStacksView, stacksView } from "#lib/stacksView.svelte.ts";
 
   let restoring = $state(false);
@@ -24,7 +24,7 @@
 
   const summary = $derived.by(() => {
     const svcs = (services.data ?? []).filter((s) => s.stack);
-    const down = list.reduce((n, s) => n + health(s, servicesOf(services.data, s.name)).failed.length, 0);
+    const down = list.reduce((n, s) => n + s.health.failed.length, 0);
     return [
       `${list.length} stack${list.length === 1 ? "" : "s"}`,
       `${svcs.length} service${svcs.length === 1 ? "" : "s"}`,

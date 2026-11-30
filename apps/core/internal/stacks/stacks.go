@@ -677,6 +677,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		Usage:       s.usageOf(r.Name),
 	}
 	v.Frozen = v.Running && s.frozen(ctx, r.Name)
+	v.Health = healthOf(v, s.Units(ctx))
 	vars, folders, varsErr := s.loadBinds(r.Name)
 	if varsErr != nil {
 		// A store that cannot be read shows no values rather than failing

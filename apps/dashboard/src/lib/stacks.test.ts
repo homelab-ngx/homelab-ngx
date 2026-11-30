@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, health, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -42,27 +42,6 @@ describe("folderSource and describeSource", () => {
   });
   it("names the repo and branch of a github source", () => {
     expect(describeSource("github:example/stack-media/dev")).toEqual({ repo: "github.com/example/stack-media", branch: "dev", local: false });
-  });
-});
-
-describe("health", () => {
-  it("marks a stack with a failed service degraded and lists it (AE1)", () => {
-    const svcs = [unit("media-sonarr", "failed"), ...Array.from({ length: 8 }, (_, i) => unit(`media-s${i}`, "active"))];
-    const h = health(stack(), svcs);
-    expect(h.state).toBe("degraded");
-    expect([h.active, h.total]).toEqual([8, 9]);
-    expect(h.failed.map((u) => u.name)).toEqual(["media-sonarr"]);
-  });
-  it("leaves a disabled service out", () => {
-    const h = health(stack(), [unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }]);
-    expect(h.state).toBe("running");
-    expect([h.active, h.total]).toEqual([1, 1]);
-  });
-  it("tells stopped, starting and not installed apart", () => {
-    expect(health(stack({ running: false, want_running: false }), []).state).toBe("stopped");
-    expect(health(stack({ running: false }), []).state).toBe("starting");
-    expect(health(stack({ generation: 0 }), []).state).toBe("not-installed");
-    expect(health(stack({ frozen: true }), []).state).toBe("frozen");
   });
 });
 

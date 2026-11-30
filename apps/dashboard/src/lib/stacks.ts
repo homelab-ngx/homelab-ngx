@@ -60,31 +60,11 @@ export function removedGrants(s: Stack): Grant[] {
   return grants(s.approved?.manifest).filter((g) => !kept.has(g.kind + g.detail) && !(g.mount && mounts.has(g.mount)));
 }
 
-export type StackState = "running" | "frozen" | "degraded" | "stopped" | "starting" | "not-installed";
-
-export interface Health {
-  state: StackState;
-  active: number;
-  total: number;
-  failed: ServiceInfo[];
-}
+export type Health = Stack["health"];
+export type StackState = Health["state"];
 
 export function servicesOf(all: ServiceInfo[] | undefined, stack: string): ServiceInfo[] {
   return (all ?? []).filter((s) => s.stack === stack).sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** A stack's state from its container and its service units. A disabled unit is left out: it is meant to be stopped. */
-export function health(s: Stack, all: ServiceInfo[]): Health {
-  const services = all.filter((u) => !u.masked);
-  const active = services.filter((u) => u.active_state === "active").length;
-  const failed = services.filter((u) => u.active_state === "failed");
-  let state: StackState;
-  if (s.generation === 0) state = "not-installed";
-  else if (!s.running) state = s.want_running ? "starting" : "stopped";
-  else if (s.frozen) state = "frozen";
-  else if (failed.length > 0 || active < services.length) state = "degraded";
-  else state = "running";
-  return { state, active, total: services.length, failed };
 }
 
 /** The https links of a stack's routes. */

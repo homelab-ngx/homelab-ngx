@@ -90,6 +90,39 @@ func (s *Service) Units(ctx context.Context) []Unit {
 	return s.withUsage(slices.Clone(out))
 }
 
+// healthOf is a stack's state from its container and its service units. A
+// disabled unit is left out: it is meant to be stopped.
+func healthOf(v Stack, units []Unit) StackHealth {
+	h := StackHealth{Failed: []string{}}
+	for _, u := range units {
+		if u.Stack != v.Name || u.Masked {
+			continue
+		}
+		h.Total++
+		switch u.ActiveState {
+		case "active":
+			h.Active++
+		case "failed":
+			h.Failed = append(h.Failed, u.Name)
+		}
+	}
+	switch {
+	case v.Generation == 0:
+		h.State = StackNotInstalled
+	case !v.Running && v.WantRunning:
+		h.State = StackStarting
+	case !v.Running:
+		h.State = StackStopped
+	case v.Frozen:
+		h.State = StackFrozen
+	case len(h.Failed) > 0 || h.Active < h.Total:
+		h.State = StackDegraded
+	default:
+		h.State = StackRunning
+	}
+	return h
+}
+
 // withUsage puts each unit's latest CPU and memory, and its last measured
 // disk use, on it.
 func (s *Service) withUsage(us []Unit) []Unit {

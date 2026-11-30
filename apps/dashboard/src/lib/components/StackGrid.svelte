@@ -3,7 +3,7 @@
   import { DropdownMenu } from "bits-ui";
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
   import { bytes, cpu } from "#lib/format.ts";
-  import { health, routeLinks, servicesOf, shortName, stackIcon, stackTitle, stateLabel, stateTone, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
+  import { routeLinks, servicesOf, shortName, stackIcon, stackTitle, stateLabel, stateTone, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import type { StacksView } from "#lib/stacksView.svelte.ts";
   import Pill from "./Pill.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -20,7 +20,7 @@
   const cards = $derived(
     stacks.map((s) => {
       const units = servicesOf(services, s.name);
-      return { stack: s, units, health: health(s, units), links: routeLinks(s.approved?.manifest) };
+      return { stack: s, units, health: s.health, links: routeLinks(s.approved?.manifest) };
     }),
   );
 </script>

@@ -177,6 +177,8 @@ func (s *Service) finish(name string, o *operation, err error) {
 	}
 	s.mu.Lock()
 	o.finished = s.now()
+	// What the units were before the operation says nothing of them now.
+	s.unitsAt = time.Time{}
 	if err != nil {
 		o.err = err.Error()
 	}

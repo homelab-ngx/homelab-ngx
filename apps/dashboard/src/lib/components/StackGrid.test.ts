@@ -22,6 +22,7 @@ const stack = (name: string, extra: Partial<Stack> = {}, icon?: string, hosts: s
     source: "github:o/" + name,
     running: true,
     want_running: true,
+    health: { state: "running", active: 0, total: 0, failed: [] },
     generation: 2,
     generations: [{ id: 2, rev: "abcdef0123", built_at: "", failed: false }],
     fetched: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon, hosts) },
@@ -50,7 +51,7 @@ describe("StackGrid", () => {
   });
 
   it("marks a failed service in the minimal strip and counts it", () => {
-    render(StackGrid, { props: { stacks: [stack("media")], services: [unit("media-plex", "active"), unit("media-sonarr", "failed")], view: "minimal" } });
+    render(StackGrid, { props: { stacks: [stack("media", { health: { state: "degraded", active: 1, total: 2, failed: ["media-sonarr"] } })], services: [unit("media-plex", "active"), unit("media-sonarr", "failed")], view: "minimal" } });
     expect(within(card("media")).getByText(/degraded/i)).toBeTruthy();
     expect(within(card("media")).getByText("1/2")).toBeTruthy();
     expect(within(card("media")).getByText("sonarr: failed")).toBeTruthy();
@@ -60,7 +61,7 @@ describe("StackGrid", () => {
 
   it("leaves a disabled service out of the count and shows it as disabled in detail", () => {
     const services = [unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }];
-    render(StackGrid, { props: { stacks: [stack("media")], services, view: "detailed" } });
+    render(StackGrid, { props: { stacks: [stack("media", { health: { state: "running", active: 1, total: 1, failed: [] } })], services, view: "detailed" } });
     expect(within(card("media")).getByText(/running/i)).toBeTruthy();
     expect(within(card("media")).queryByText("1/2")).toBeNull();
     expect(within(card("media")).getByText("sonarr")).toBeTruthy();

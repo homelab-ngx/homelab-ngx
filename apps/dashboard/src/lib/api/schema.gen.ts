@@ -5032,6 +5032,8 @@ export interface components {
             generation: number;
             /** @description Built generations, newest first. */
             generations: components["schemas"]["StackGeneration"][];
+            /** @description The stack's state, from its container and its services together, read at one moment. */
+            health: components["schemas"]["StackHealth"];
             /** @description Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given. */
             idle_grants: components["schemas"]["StackIdleGrant"][];
             /** @description The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name. */
@@ -5225,6 +5227,25 @@ export interface components {
             detail: string;
             /** @enum {string} */
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "containers" | "api";
+        };
+        StackHealth: {
+            /**
+             * Format: int64
+             * @description How many of its services are active. A disabled service is not counted, here or in total.
+             */
+            active: number;
+            /** @description The services that failed, by the name the host calls them. */
+            failed: string[];
+            /**
+             * @description running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.
+             * @enum {string}
+             */
+            state: "running" | "frozen" | "degraded" | "stopped" | "starting" | "not-installed";
+            /**
+             * Format: int64
+             * @description How many services it has that are not disabled.
+             */
+            total: number;
         };
         StackID: {
             /** Format: int64 */

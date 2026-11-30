@@ -59,6 +59,9 @@ type Stack struct {
 	// Not empty means the fetched commit is waiting for approval.
 	NewGrants []StackGrant `json:"new_grants" doc:"What the fetched manifest asks for beyond the approved grants. Not empty means the fetched commit is waiting for approval."`
 
+	// Health The stack's state, from its container and its services together.
+	Health StackHealth `json:"health" doc:"The stack's state, from its container and its services together, read at one moment."`
+
 	// Operation The running or last start, stop, restart, update or rollback since the daemon started.
 	Operation *StackOperation `json:"operation,omitempty" doc:"The running or last start, stop, restart, update or rollback since the daemon started."`
 
@@ -549,6 +552,35 @@ type StackOperation struct {
 	// Steps The steps this operation goes through, in order.
 	Steps []StackStep `json:"steps,omitempty" enum:"fetch,build,switch,start,health" doc:"The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop."`
 }
+
+// StackHealth is a stack's state and its services' in one answer, so a
+// reader does not have to join the stacks and the services itself.
+type StackHealth struct {
+	// State degraded: the container is up and a service that is not disabled is not active.
+	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,not-installed" doc:"running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read."`
+
+	// Active How many of its services are active.
+	Active int `json:"active" doc:"How many of its services are active. A disabled service is not counted, here or in total."`
+
+	// Total How many services it has that are not disabled.
+	Total int `json:"total" doc:"How many services it has that are not disabled."`
+
+	// Failed The services that failed, by the name the host calls them.
+	Failed []string `json:"failed" doc:"The services that failed, by the name the host calls them."`
+}
+
+// StackHealthState is the state of a StackHealth.
+type StackHealthState string
+
+// Values of StackHealthState.
+const (
+	StackRunning      StackHealthState = "running"
+	StackFrozen       StackHealthState = "frozen"
+	StackDegraded     StackHealthState = "degraded"
+	StackStopped      StackHealthState = "stopped"
+	StackStarting     StackHealthState = "starting"
+	StackNotInstalled StackHealthState = "not-installed"
+)
 
 // StackStep is a step of a StackOperation.
 type StackStep string

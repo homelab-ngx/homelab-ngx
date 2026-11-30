@@ -213,6 +213,8 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
   return {
     name: s.name,
     label: s.label,
+    // Replaced in newHost by a value read from the stack and its services.
+    health: { state: "stopped", active: 0, total: 0, failed: [] },
     address: `10.88.${i + 1}.2`,
     source: `https://git.home.example/stacks/${s.name}`,
     source_dirty: false,
@@ -446,7 +448,7 @@ export function newHost(now: () => number = Date.now): Host {
   ];
   const fastUsed = 1.1 * TB;
 
-  return {
+  const h: Host = {
     now,
     stacks,
     services,
@@ -598,6 +600,8 @@ export function newHost(now: () => number = Date.now): Host {
     downUntil: 0,
     pending: [],
   };
+  withHealth(h);
+  return h;
 }
 
 const REBOOT_SECONDS = 25;
@@ -692,6 +696,24 @@ export function stackOf(h: Host, name: string): Stack {
 }
 
 const busy = (s: Stack) => !!s.operation && !s.operation.finished_at;
+
+/**
+ * A stack's health as the daemon answers it, worked out from the stack and
+ * its services each time it is read, so it is never behind either.
+ */
+function healthOf(h: Host, s: Stack): Stack["health"] {
+  const units = h.services.filter((u) => u.stack === s.name && !u.masked);
+  const active = units.filter((u) => u.active_state === "active").length;
+  const failed = units.filter((u) => u.active_state === "failed").map((u) => u.name);
+  const state =
+    s.generation === 0 ? "not-installed" : !s.running ? (s.want_running ? "starting" : "stopped") : s.frozen ? "frozen" : failed.length > 0 || active < units.length ? "degraded" : "running";
+  return { state, active, total: units.length, failed };
+}
+
+/** Gives each stack its health as a value read when asked for. */
+export function withHealth(h: Host) {
+  for (const s of h.stacks) Object.defineProperty(s, "health", { enumerable: true, configurable: true, get: () => healthOf(h, s) });
+}
 
 /** Ends a stack's operation. It stays on the stack as its last one, as the daemon keeps it. */
 function finish(h: Host, s: Stack, phase: string) {

@@ -22,7 +22,6 @@
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import {
     describeSource,
-    health,
     removedGrants,
     routeLinks,
     servicesOf,
@@ -135,7 +134,7 @@
   {@const src = describeSource(s.source)}
   {@const href = sourceHref(s.source)}
   {@const title = stackTitle(s)}
-  {@const h = health(s, own)}
+  {@const h = s.health}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
   <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">

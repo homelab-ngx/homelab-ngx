@@ -6590,6 +6590,10 @@
             },
             "type": "array"
           },
+          "health": {
+            "$ref": "#/components/schemas/StackHealth",
+            "description": "The stack's state, from its container and its services together, read at one moment."
+          },
           "idle_grants": {
             "description": "Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given.",
             "items": {
@@ -6701,6 +6705,7 @@
           "label",
           "name",
           "new_grants",
+          "health",
           "running",
           "restart_needed",
           "source",
@@ -7109,6 +7114,47 @@
         "required": [
           "detail",
           "kind"
+        ],
+        "type": "object"
+      },
+      "StackHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "How many of its services are active. A disabled service is not counted, here or in total.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "The services that failed, by the name the host calls them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.",
+            "enum": [
+              "running",
+              "frozen",
+              "degraded",
+              "stopped",
+              "starting",
+              "not-installed"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "How many services it has that are not disabled.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "active",
+          "total",
+          "failed"
         ],
         "type": "object"
       },
