@@ -5,16 +5,26 @@ import type { Bar, Row } from "#lib/steps.ts";
 
 export type CoreDeploy = Schema<"CoreDeploy">;
 
-/** The steps each kind of update reports as its phase. */
-export const imageSteps: Record<string, readonly string[]> = {
-  build: ["Fetch", "Build", "Prepare"],
-  download: ["Verify signature", "Download", "Prepare"],
-  "core-update": ["Apply core", "Restart", "Health check"],
-  "image-update": ["Install for next reboot"],
-  install: ["Install for next reboot", "Apply core", "Restart", "Health check"],
+type DeployStep = CoreDeploy["steps"][number];
+
+/** The word for each step the daemon reports. A step it adds has no word here, and the build fails. */
+export const deployStepWord: Record<DeployStep, string> = {
+  fetch: "Fetch",
+  build: "Build",
+  prepare: "Prepare",
+  verify: "Verify signature",
+  download: "Download",
+  install: "Install for next reboot",
+  apply: "Apply core",
+  restart: "Restart",
+  health: "Health check",
 };
 
-export const stepsOf = (d: CoreDeploy): readonly string[] => imageSteps[d.kind] ?? [];
+/** The steps of an install, for the page that waits for one it has not been told of yet. */
+const installSteps: DeployStep[] = ["install", "apply", "restart", "health"];
+
+/** An update's steps, in words. */
+export const stepsOf = (d: CoreDeploy): readonly string[] => d.steps.map((id) => deployStepWord[id]);
 
 /** What an operation is, for its card's title. */
 export function deployTitle(d: CoreDeploy, short: (rev: string) => string): string {
@@ -33,11 +43,8 @@ export function deployTitle(d: CoreDeploy, short: (rev: string) => string): stri
 
 /** The step an update is on, or stopped on. All of them are done once it is healthy. */
 export function deployStep(d: CoreDeploy): number {
-  const steps = stepsOf(d);
-  if (d.result === "healthy") return steps.length;
-  // Going back to the version before happens because the health check failed.
-  if (d.phase === "Roll back" || d.result === "rolled_back") return steps.indexOf("Health check");
-  return Math.max(0, steps.indexOf(d.phase));
+  if (d.result === "healthy") return d.steps.length;
+  return Math.max(0, d.step ? d.steps.indexOf(d.step) : 0);
 }
 
 /**
@@ -45,10 +52,11 @@ export function deployStep(d: CoreDeploy): number {
  * answer, which while an operation runs is its restart.
  */
 export function deployRows(d: CoreDeploy | undefined, away = false): Row[] {
-  const names = d ? stepsOf(d) : imageSteps.install!;
+  const ids = d ? d.steps : installSteps;
+  const names = ids.map((id) => deployStepWord[id]);
   // A daemon that does not answer mid-install is in its restart, whatever
   // step the last answer named.
-  const restart = names.indexOf("Restart");
+  const restart = ids.indexOf("restart");
   const current = Math.max(d ? deployStep(d) : 0, away && restart >= 0 ? restart : 0);
   const failed = !!d && d.result !== "running" && d.result !== "healthy";
   return names.map((name, n) => {
@@ -89,7 +97,7 @@ export function deployShare(d: CoreDeploy, now: number, typical?: number): numbe
 export function deployOutcome(d: CoreDeploy): string {
   switch (d.result) {
     case "running":
-      return d.phase === "Roll back" ? "Going back to the version before" : d.phase;
+      return d.rolling_back ? "Going back to the version before" : d.phase;
     case "healthy":
       return d.phase;
     case "rolled_back":
@@ -165,7 +173,7 @@ export function headline(image: ImageStatus): Headline {
 export function deployNotice(d: CoreDeploy, short: (rev: string) => string, image?: ImageStatus): string {
   switch (d.kind) {
     case "download":
-      if (d.phase.startsWith("Up to date")) {
+      if (d.unchanged) {
         if (image?.pending_reboot) return "No newer release. Reboot to finish.";
         const ready = image ? updateOf(image) : null;
         if (ready) return `${ready.version} is already ready to update.`;
@@ -173,16 +181,16 @@ export function deployNotice(d: CoreDeploy, short: (rev: string) => string, imag
       }
       return d.version ? `Downloaded ${d.version}. Ready to update.` : "Update downloaded.";
     case "build":
-      if (d.phase.startsWith("Already up to date")) {
+      if (d.unchanged) {
         return d.rev ? `Already on main (${short(d.rev)}).` : "Already up to date with main.";
       }
       return d.version ? `Built ${d.version}. Ready to update.` : "Build finished.";
     case "core-update":
-      if (d.phase.startsWith("Already")) return "Dashboard is up to date.";
+      if (d.unchanged) return "Dashboard is up to date.";
       return d.version ? `Updated to ${d.version}.` : "Update finished.";
     case "image-update":
     case "install":
-      if (d.phase.startsWith("Already")) return "Image is up to date.";
+      if (d.unchanged) return "Image is up to date.";
       return d.version ? `Installed ${d.version}. Boots on next reboot.` : "Update installed.";
   }
   return "Done.";

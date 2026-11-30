@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ServiceInfo, Stack } from "./api/client.ts";
-import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, health, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, stepOf, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
+import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, health, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -101,12 +101,19 @@ describe("grants", () => {
   });
 });
 
-describe("stepOf", () => {
-  it("follows the daemon's phases", () => {
-    expect(stepOf("building abcdef012345")).toBe(1);
-    expect(stepOf("switching to generation 4")).toBe(2);
-    expect(stepOf("waiting for generation 4 to be healthy")).toBe(3);
-    expect(stepOf("running generation 4 (abc)")).toBe(4);
+describe("operationSteps", () => {
+  const op = (over: object) => ({ kind: "update", phase: "", started_at: "", steps: ["fetch", "build", "switch", "health"], ...over }) as Schema<"StackOperation">;
+  it("follows the step the daemon names, whatever its phase says", () => {
+    expect(operationSteps(op({ step: "fetch" })).current).toBe(0);
+    expect(operationSteps(op({ step: "switch", phase: "reworded" }))).toEqual({ steps: ["Fetch", "Build", "Switch", "Health check"], current: 2 });
+  });
+  it("shows the steps the daemon lists and no others", () => {
+    expect(operationSteps(op({ steps: ["fetch", "build"], step: "build" })).steps).toEqual(["Fetch", "Build"]);
+    expect(operationSteps(op({ steps: undefined })).steps).toEqual([]);
+  });
+  it("is done once it has ended well, and stays on the step that failed", () => {
+    expect(operationSteps(op({ step: "health", finished_at: "x" })).current).toBe(4);
+    expect(operationSteps(op({ step: "build", finished_at: "x", error: "boom" })).current).toBe(1);
   });
 });
 

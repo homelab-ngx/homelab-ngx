@@ -539,10 +539,33 @@ type StackOperation struct {
 	FinishedAt *time.Time         `json:"finished_at,omitempty" doc:"Absent while it runs."`
 	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback"`
 
-	// Phase What it is doing, or did last.
-	Phase     string    `json:"phase" doc:"What it is doing, or did last."`
+	// Phase What it is doing, or did last, in words. Nothing reads meaning from it.
+	Phase     string    `json:"phase" doc:"What it is doing, or did last, in words. Read step for where it is."`
 	StartedAt time.Time `json:"started_at"`
+
+	// Step The step it is on, or stopped on. Once it has finished without an error, every step is done.
+	Step StackStep `json:"step,omitempty" enum:"fetch,build,switch,start,health" doc:"The step it is on, or stopped on. Once it has finished without an error, every step is done. Absent when it has no steps."`
+
+	// Steps The steps this operation goes through, in order.
+	Steps []StackStep `json:"steps,omitempty" enum:"fetch,build,switch,start,health" doc:"The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop."`
 }
+
+// StackStep is a step of a StackOperation.
+type StackStep string
+
+// Values of StackStep.
+const (
+	// StackStepFetch reads the approved commit and resolves what it is built with.
+	StackStepFetch StackStep = "fetch"
+	// StackStepBuild builds the generation.
+	StackStepBuild StackStep = "build"
+	// StackStepSwitch moves a running stack to the generation.
+	StackStepSwitch StackStep = "switch"
+	// StackStepStart starts the container.
+	StackStepStart StackStep = "start"
+	// StackStepHealth waits for the stack to be healthy.
+	StackStepHealth StackStep = "health"
+)
 
 // StackOperationKind is the kind of a StackOperation.
 type StackOperationKind string

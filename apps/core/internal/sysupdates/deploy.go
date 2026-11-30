@@ -43,13 +43,71 @@ const (
 	DeployInterrupted = "interrupted"
 )
 
+// The steps of an update. The dashboard and the CLI word them; the record's
+// phase carries the words below, for the log and the notifications.
+const (
+	StepFetch    = "fetch"
+	StepBuild    = "build"
+	StepPrepare  = "prepare"
+	StepVerify   = "verify"
+	StepDownload = "download"
+	StepInstall  = "install"
+	StepApply    = "apply"
+	StepRestart  = "restart"
+	StepHealth   = "health"
+)
+
+// deploySteps are the steps each kind of update goes through.
+var deploySteps = map[string][]string{
+	KindBuild:       {StepFetch, StepBuild, StepPrepare},
+	KindDownload:    {StepVerify, StepDownload, StepPrepare},
+	KindCoreUpdate:  {StepApply, StepRestart, StepHealth},
+	KindImageUpdate: {StepInstall},
+	KindInstall:     {StepInstall, StepApply, StepRestart, StepHealth},
+}
+
+var stepWords = map[string]string{
+	StepFetch: "Fetch", StepBuild: "Build", StepPrepare: "Prepare", StepVerify: "Verify signature", StepDownload: "Download",
+	StepInstall: "Install for next reboot", StepApply: "Apply core", StepRestart: "Restart", StepHealth: "Health check",
+}
+
+// withSteps gives a record its steps. One written before records carried
+// them has its phase to go by: a step's words, or "Roll back", which
+// follows a failed health check.
+func withSteps(d CoreDeploy) CoreDeploy {
+	if len(d.Steps) == 0 {
+		d.Steps = slices.Clone(deploySteps[d.Kind])
+	}
+	if d.Steps == nil {
+		d.Steps = []string{}
+	}
+	if d.Step == "" {
+		for step, words := range stepWords {
+			if d.Phase == words && slices.Contains(d.Steps, step) {
+				d.Step = step
+			}
+		}
+		if d.Step == "" && (d.Phase == "Roll back" || d.Result == DeployRolledBack) && slices.Contains(d.Steps, StepHealth) {
+			d.Step = StepHealth
+		}
+		if d.Result == DeployHealthy && (strings.HasPrefix(d.Phase, "Already") || strings.HasPrefix(d.Phase, "Up to date")) {
+			d.Unchanged = true
+		}
+	}
+	return d
+}
+
 // CoreDeploy is one update operation: a build, a download or an install.
 type CoreDeploy struct {
 	Id          int64      `json:"id" doc:"Start time in unix milliseconds."`
 	Kind        string     `json:"kind" enum:"build,download,core-update,image-update,install"`
 	Rev         string     `json:"rev" doc:"The commit of main a build is of; empty until it is fetched, and for every other kind."`
 	Version     string     `json:"version,omitempty" doc:"The image or core version built, downloaded or installed."`
-	Phase       string     `json:"phase" doc:"What it is doing now, or did last."`
+	Phase       string     `json:"phase" doc:"What it is doing now, or did last, in words. Read step for where it is."`
+	Steps       []string   `json:"steps" enum:"fetch,build,prepare,verify,download,install,apply,restart,health" doc:"The steps this kind of operation goes through, in order."`
+	Step        string     `json:"step,omitempty" enum:"fetch,build,prepare,verify,download,install,apply,restart,health" doc:"The step it is on, or stopped on. A healthy operation has done every step. Absent before the first."`
+	Unchanged   bool       `json:"unchanged,omitempty" doc:"It found nothing newer and changed nothing."`
+	RollingBack bool       `json:"rolling_back,omitempty" doc:"The health check failed and it is going back to the version before."`
 	Result      string     `json:"result" enum:"running,healthy,rolled_back,build_failed,failed,interrupted"`
 	Reason      string     `json:"reason" doc:"Why it failed or was rolled back."`
 	FailedUnits []string   `json:"failed_units" doc:"Units that failed during the operation. They do not undo it."`
@@ -93,6 +151,9 @@ func (s deployStore) load() []CoreDeploy {
 	if err := json.Unmarshal(data, &list); err != nil {
 		log.Error("failed to parse the update records", "file", s.path, "error", err)
 		return nil
+	}
+	for i := range list {
+		list[i] = withSteps(list[i])
 	}
 	return list
 }
@@ -150,7 +211,7 @@ func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreD
 		return CoreDeploy{}, ErrDeployRunning
 	}
 	now := m.now()
-	d := CoreDeploy{Id: now.UnixMilli(), Kind: kind, Phase: "Starting", Result: DeployRunning, StartedAt: now, FailedUnits: []string{}}
+	d := CoreDeploy{Id: now.UnixMilli(), Kind: kind, Phase: "Starting", Steps: slices.Clone(deploySteps[kind]), Result: DeployRunning, StartedAt: now, FailedUnits: []string{}}
 	st := m.deploys()
 	if err := st.put(d); err != nil {
 		return CoreDeploy{}, fmt.Errorf("recording the update: %w", err)
@@ -238,6 +299,7 @@ func (m *Module) recordInstant(ctx context.Context, kind, version, phase, result
 		StartedAt:   now,
 		FinishedAt:  &now,
 		FailedUnits: []string{},
+		Steps:       slices.Clone(deploySteps[kind]),
 	}
 	if err := m.deploys().put(d); err != nil {
 		return CoreDeploy{}, fmt.Errorf("recording the update: %w", err)

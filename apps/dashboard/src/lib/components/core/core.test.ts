@@ -16,11 +16,20 @@ import {
   updateOf,
 } from "./core.ts";
 
+const stepsFor: Record<string, CoreDeploy["steps"]> = {
+  build: ["fetch", "build", "prepare"],
+  download: ["verify", "download", "prepare"],
+  "core-update": ["apply", "restart", "health"],
+  "image-update": ["install"],
+  install: ["install", "apply", "restart", "health"],
+};
+
 const d = (over: Partial<CoreDeploy>): CoreDeploy => ({
   id: 1,
   kind: "core-update",
   rev: "",
   phase: "Starting",
+  steps: stepsFor[over.kind ?? "core-update"]!,
   result: "running",
   reason: "",
   failed_units: [],
@@ -31,21 +40,21 @@ const d = (over: Partial<CoreDeploy>): CoreDeploy => ({
 });
 
 describe("deployStep", () => {
-  it("follows the phase while running", () => {
+  it("follows the step the daemon names, whatever its phase says", () => {
     expect(deployStep(d({ phase: "Starting" }))).toBe(0);
-    expect(deployStep(d({ phase: "Restart" }))).toBe(1);
-    expect(deployStep(d({ phase: "Health check" }))).toBe(2);
+    expect(deployStep(d({ step: "restart", phase: "reworded" }))).toBe(1);
+    expect(deployStep(d({ step: "health" }))).toBe(2);
   });
   it("marks every step done once healthy", () => {
-    expect(deployStep(d({ phase: "Health check", result: "healthy" }))).toBe(3);
-    expect(deployStep(d({ kind: "image-update", phase: "Install for next reboot", result: "healthy" }))).toBe(1);
+    expect(deployStep(d({ step: "health", result: "healthy" }))).toBe(3);
+    expect(deployStep(d({ kind: "image-update", step: "install", result: "healthy" }))).toBe(1);
   });
   it("stops on the health check when it went back", () => {
-    expect(deployStep(d({ phase: "Roll back" }))).toBe(2);
-    expect(deployStep(d({ phase: "Roll back", result: "rolled_back" }))).toBe(2);
+    expect(deployStep(d({ step: "health", rolling_back: true }))).toBe(2);
+    expect(deployStep(d({ step: "health", rolling_back: true, result: "rolled_back" }))).toBe(2);
   });
   it("stops on the build when that failed", () => {
-    expect(deployStep(d({ kind: "build", phase: "Build", result: "build_failed" }))).toBe(1);
+    expect(deployStep(d({ kind: "build", step: "build", result: "build_failed" }))).toBe(1);
   });
 });
 
@@ -62,14 +71,14 @@ describe("stepsOf, deployOutcome and deployNotice", () => {
   });
   it("formats a quiet one-line notice for healthy outcomes", () => {
     const short = (rev: string) => rev.slice(0, 7);
-    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.2)", result: "healthy" }), short)).toBe("Image is up to date.");
-    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.3)", result: "healthy" }), short, img({ available: ["0.2.3"] }))).toBe(
+    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.2)", unchanged: true, result: "healthy" }), short)).toBe("Image is up to date.");
+    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.3)", unchanged: true, result: "healthy" }), short, img({ available: ["0.2.3"] }))).toBe(
       "0.2.3 is already ready to update.",
     );
     expect(deployNotice(d({ kind: "download", phase: "Downloaded 0.2.3", version: "0.2.3", result: "healthy" }), short)).toBe(
       "Downloaded 0.2.3. Ready to update.",
     );
-    expect(deployNotice(d({ kind: "build", phase: "Already up to date", rev: "abcdef123456", result: "healthy" }), short)).toBe(
+    expect(deployNotice(d({ kind: "build", phase: "Already up to date", unchanged: true, rev: "abcdef123456", result: "healthy" }), short)).toBe(
       "Already on main (abcdef1).",
     );
     expect(deployNotice(d({ kind: "build", phase: "Prepared 0.2.3", version: "0.2.3", result: "healthy" }), short)).toBe(
@@ -140,7 +149,7 @@ describe("versions on an image host", () => {
 describe("an operation's bars", () => {
   const start = "2026-11-23T10:00:00Z";
   const t0 = Date.parse(start);
-  const build = (over: Partial<CoreDeploy> = {}) => d({ id: 9, kind: "build", phase: "Build", result: "running", started_at: start, finished_at: null, ...over });
+  const build = (over: Partial<CoreDeploy> = {}) => d({ id: 9, kind: "build", step: "build", phase: "Build", result: "running", started_at: start, finished_at: null, ...over });
 
   it("gives each step a row with its own bar", () => {
     expect(deployRows(build()).map((r) => `${r.name}:${r.bar}`)).toEqual(["Fetch:full", "Build:run", "Prepare:empty"]);

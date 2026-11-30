@@ -820,7 +820,12 @@ func runStackOp(c *cli.Context, verb, name string, in any) error {
 		}
 		if op.Phase != phase && !jsonFlag(c) {
 			phase = op.Phase
-			fmt.Fprintf(os.Stderr, "  %s\n", phase)
+			// The step it is on, as "2/4", when the operation has steps.
+			if i := slices.Index(op.Steps, op.Step); i >= 0 {
+				fmt.Fprintf(os.Stderr, "  %d/%d %s\n", i+1, len(op.Steps), phase)
+			} else {
+				fmt.Fprintf(os.Stderr, "  %s\n", phase)
+			}
 		}
 		if op.FinishedAt != nil {
 			break

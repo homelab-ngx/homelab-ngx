@@ -4,7 +4,7 @@
   import { fetchUpdate, keys, poll } from "#lib/api/queries.ts";
   import { failedPackage, logOf, logPackages, logTotals, phaseLabel } from "#lib/buildlog.ts";
   import { bytes, duration, shortRev } from "#lib/format.ts";
-  import { stackTitle, stepOf, updateSteps } from "#lib/stacks.ts";
+  import { operationSteps, stackTitle } from "#lib/stacks.ts";
   import AskButton from "./ask/AskButton.svelte";
   import Disclosure from "./Disclosure.svelte";
   import Pill from "./Pill.svelte";
@@ -21,11 +21,8 @@
 
   const op = $derived(stack.operation!);
   const running = $derived(!op.finished_at);
-  const stepped = $derived(op.kind === "start" || op.kind === "update" || op.kind === "rollback");
-  /** An update of a stopped stack ends with the build: nothing is switched to or checked. */
-  const builtOnly = $derived(!running && !op.error && /the stack is not running/.test(op.phase));
-  const steps = $derived(builtOnly ? updateSteps.slice(0, 2) : updateSteps);
-  const current = $derived(running ? stepOf(op.phase) : op.error ? stepOf(op.phase) : steps.length);
+  /** The steps the daemon says this operation has: an update of a stopped stack ends with the build. */
+  const { steps, current } = $derived(operationSteps(op));
   const title = $derived(
     {
       start: stack.generation <= 1 && attempt?.kind === "install" ? "Installing" : "Starting",
@@ -90,7 +87,7 @@
       <Pill tone="ok">{op.phase}</Pill>
     {/if}
   </div>
-  {#if stepped}
+  {#if steps.length > 0}
     <div class="mt-3"><Steps {steps} {current} failed={!running && !!op.error} /></div>
   {/if}
   {#if build && planned}

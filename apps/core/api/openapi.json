@@ -1481,7 +1481,7 @@
             "type": "string"
           },
           "phase": {
-            "description": "What it is doing now, or did last.",
+            "description": "What it is doing now, or did last, in words. Read step for where it is.",
             "type": "string"
           },
           "reason": {
@@ -1503,9 +1503,50 @@
             "description": "The commit of main a build is of; empty until it is fetched, and for every other kind.",
             "type": "string"
           },
+          "rolling_back": {
+            "description": "The health check failed and it is going back to the version before.",
+            "type": "boolean"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "step": {
+            "description": "The step it is on, or stopped on. A healthy operation has done every step. Absent before the first.",
+            "enum": [
+              "fetch",
+              "build",
+              "prepare",
+              "verify",
+              "download",
+              "install",
+              "apply",
+              "restart",
+              "health"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "description": "The steps this kind of operation goes through, in order.",
+            "items": {
+              "enum": [
+                "fetch",
+                "build",
+                "prepare",
+                "verify",
+                "download",
+                "install",
+                "apply",
+                "restart",
+                "health"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "It found nothing newer and changed nothing.",
+            "type": "boolean"
           },
           "version": {
             "description": "The image or core version built, downloaded or installed.",
@@ -1517,6 +1558,7 @@
           "kind",
           "rev",
           "phase",
+          "steps",
           "result",
           "reason",
           "failed_units",
@@ -7710,12 +7752,37 @@
             "type": "string"
           },
           "phase": {
-            "description": "What it is doing, or did last.",
+            "description": "What it is doing, or did last, in words. Read step for where it is.",
             "type": "string"
           },
           "started_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "step": {
+            "description": "The step it is on, or stopped on. Once it has finished without an error, every step is done. Absent when it has no steps.",
+            "enum": [
+              "fetch",
+              "build",
+              "switch",
+              "start",
+              "health"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "description": "The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop.",
+            "items": {
+              "enum": [
+                "fetch",
+                "build",
+                "switch",
+                "start",
+                "health"
+              ],
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

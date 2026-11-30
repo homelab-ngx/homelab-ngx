@@ -3287,7 +3287,7 @@ export interface components {
             kind: "build" | "download" | "core-update" | "image-update" | "install";
             /** @description The end of the operation's output. */
             log: string;
-            /** @description What it is doing now, or did last. */
+            /** @description What it is doing now, or did last, in words. Read step for where it is. */
             phase: string;
             /** @description Why it failed or was rolled back. */
             reason: string;
@@ -3295,8 +3295,19 @@ export interface components {
             result: "running" | "healthy" | "rolled_back" | "build_failed" | "failed" | "interrupted";
             /** @description The commit of main a build is of; empty until it is fetched, and for every other kind. */
             rev: string;
+            /** @description The health check failed and it is going back to the version before. */
+            rolling_back?: boolean;
             /** Format: date-time */
             started_at: string;
+            /**
+             * @description The step it is on, or stopped on. A healthy operation has done every step. Absent before the first.
+             * @enum {string}
+             */
+            step?: "fetch" | "build" | "prepare" | "verify" | "download" | "install" | "apply" | "restart" | "health";
+            /** @description The steps this kind of operation goes through, in order. */
+            steps: ("fetch" | "build" | "prepare" | "verify" | "download" | "install" | "apply" | "restart" | "health")[];
+            /** @description It found nothing newer and changed nothing. */
+            unchanged?: boolean;
             /** @description The image or core version built, downloaded or installed. */
             version?: string;
         };
@@ -5421,10 +5432,17 @@ export interface components {
             finished_at?: string;
             /** @enum {string} */
             kind: "start" | "stop" | "restart" | "update" | "rollback";
-            /** @description What it is doing, or did last. */
+            /** @description What it is doing, or did last, in words. Read step for where it is. */
             phase: string;
             /** Format: date-time */
             started_at: string;
+            /**
+             * @description The step it is on, or stopped on. Once it has finished without an error, every step is done. Absent when it has no steps.
+             * @enum {string}
+             */
+            step?: "fetch" | "build" | "switch" | "start" | "health";
+            /** @description The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop. */
+            steps?: ("fetch" | "build" | "switch" | "start" | "health")[];
         };
         StackOwnNixpkgs: {
             /** @description The stack's input that brings it; a/b is the input b of the input a. */

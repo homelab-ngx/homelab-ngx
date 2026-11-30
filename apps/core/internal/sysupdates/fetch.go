@@ -344,7 +344,7 @@ func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
 // download fetches the newest release and stages it, if the host has no
 // newer image or core.
 func (x *deployRun) download(ctx context.Context) (string, string) {
-	x.phase("Verify signature")
+	x.step(StepVerify)
 	base := releaseURL()
 	v, err := latestRelease(ctx, base)
 	if err != nil {
@@ -352,7 +352,7 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	}
 	x.d.Version = v
 	if !wantsRelease(v) {
-		x.phase("Up to date: the newest release is " + v)
+		x.unchanged("Up to date: the newest release is " + v)
 		return DeployHealthy, ""
 	}
 
@@ -376,7 +376,7 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 		return DeployFailed, err.Error()
 	}
 
-	x.phase("Download")
+	x.step(StepDownload)
 	// In the update folder: on its file system, so staging is a rename. A
 	// version's folder stays when its download stops, for the next try;
 	// another version's is of no use any more.
@@ -411,7 +411,7 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 		x.logf("%s: %d MB, sum checked", name, n>>20)
 	}
 
-	x.phase("Prepare")
+	x.step(StepPrepare)
 	if err := stageWith(tmp, v, moveFile); err != nil {
 		return DeployFailed, "staging the update: " + err.Error()
 	}

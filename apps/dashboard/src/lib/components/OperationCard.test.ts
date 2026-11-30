@@ -6,7 +6,7 @@ import { keys } from "../api/queries.ts";
 import Harness from "./OperationCardHarness.test.svelte";
 
 const stack = (operation: object): Stack =>
-  ({ name: "ha", generation: 5, generations: [], operation: { kind: "update", started_at: new Date().toISOString(), ...operation } }) as unknown as Stack;
+  ({ name: "ha", generation: 5, generations: [], operation: { kind: "update", started_at: new Date().toISOString(), steps: ["fetch", "build", "switch", "health"], step: "build", ...operation } }) as unknown as Stack;
 const attempt = (over: Partial<StackUpdate> = {}): StackUpdate =>
   ({ id: 7, stack: "ha", kind: "update", result: "running", changes: [], started_at: new Date().toISOString(), ...over }) as unknown as StackUpdate;
 
@@ -64,7 +64,7 @@ describe("OperationCard", () => {
 
   it("shows what a finished update of a stopped stack did", () => {
     const done = { result: "healthy", started_at: new Date().toISOString() } as Partial<StackUpdate>;
-    const op = { phase: "built generation 2 (9c462a3); the stack is not running", finished_at: new Date().toISOString() };
+    const op = { phase: "built generation 2", steps: ["fetch", "build"], finished_at: new Date().toISOString() };
     const log = `building '/nix/store/${"a".repeat(32)}-etc.drv'\ncopying path '/nix/store/${"a".repeat(32)}-glibc' from 'https://cache'`;
     render(Harness, { props: { client: withLog(log, done), stack: stack(op), attempt: attempt(done) } });
     expect(document.body.textContent).toMatch(/1 built, 1 fetched/);
@@ -74,7 +74,7 @@ describe("OperationCard", () => {
 
   it("shows no output of an older attempt after a restart", () => {
     const old = { result: "healthy", started_at: new Date(Date.now() - 3_600_000).toISOString() } as Partial<StackUpdate>;
-    const op = { kind: "restart", phase: "running generation 2", finished_at: new Date().toISOString() };
+    const op = { kind: "restart", phase: "running generation 2", steps: undefined, step: undefined, finished_at: new Date().toISOString() };
     render(Harness, { props: { client: withLog("x", old), stack: stack(op), attempt: attempt(old) } });
     expect(document.querySelector("pre")).toBeNull();
   });

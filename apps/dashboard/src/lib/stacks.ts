@@ -3,7 +3,7 @@
  * its grants in words, and its source in both directions (what the operator
  * types, what the daemon stores).
  */
-import type { ServiceInfo, Stack, StackManifest } from "./api/client";
+import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
 import { shortRev } from "./format.ts";
 
@@ -155,15 +155,25 @@ export function folderSource(path: string): string | null {
   return p.startsWith("/") ? `git+file://${p}` : null;
 }
 
-/** Steps an install or update reports, matched from the daemon's phase text. */
-export const updateSteps = ["Fetch", "Build", "Switch", "Health check"] as const;
+type StackStep = NonNullable<Schema<"StackOperation">["step"]>;
 
-export function stepOf(phase: string): number {
-  if (/^building/.test(phase)) return 1;
-  if (/^(switching|restarting|starting the container)/.test(phase)) return 2;
-  if (/^waiting for/.test(phase)) return 3;
-  if (/^running generation|^built generation|^back on/.test(phase)) return 4;
-  return 0;
+/** The word for each step the daemon reports. A step it adds has no word here, and the build fails. */
+export const stepWord: Record<StackStep, string> = {
+  fetch: "Fetch",
+  build: "Build",
+  switch: "Switch",
+  start: "Start",
+  health: "Health check",
+};
+
+/**
+ * An operation's steps in words, and which one it is on: the index of the
+ * step running or failed, or their count once it has ended well.
+ */
+export function operationSteps(op: Schema<"StackOperation">): { steps: string[]; current: number } {
+  const ids = op.steps ?? [];
+  const done = !!op.finished_at && !op.error;
+  return { steps: ids.map((id) => stepWord[id]), current: done ? ids.length : Math.max(0, op.step ? ids.indexOf(op.step) : 0) };
 }
 
 /** A service's name without its stack prefix: players-plex → plex. */

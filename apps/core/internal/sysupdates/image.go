@@ -372,7 +372,7 @@ func (x *deployRun) cmd(ctx context.Context, timeout time.Duration, env []string
 // build fetches main and builds the image and the core extension from it
 // into the update folder.
 func (x *deployRun) build(ctx context.Context) (string, string) {
-	x.phase("Fetch")
+	x.step(StepFetch)
 	url, err := gitURL(x.o.Source)
 	if err != nil {
 		return DeployFailed, err.Error()
@@ -405,12 +405,12 @@ func (x *deployRun) build(ctx context.Context) (string, string) {
 			if len(short) > 7 {
 				short = short[:7]
 			}
-			x.phase("Already up to date with main (" + short + ")")
+			x.unchanged("Already up to date with main (" + short + ")")
 			return DeployHealthy, ""
 		}
 	}
 
-	x.phase("Build")
+	x.step(StepBuild)
 	out := filepath.Join(imageBuildDir, "out")
 	_ = os.RemoveAll(out)
 	// Run through its shebang: cmdrunner refuses a shell as the command.
@@ -422,7 +422,7 @@ func (x *deployRun) build(ctx context.Context) (string, string) {
 		return DeployBuildFailed, "the build failed: " + err.Error()
 	}
 
-	x.phase("Prepare")
+	x.step(StepPrepare)
 	versions := versionsIn(out, stagedImageRE)
 	if len(versions) == 0 {
 		return DeployBuildFailed, "the build made no image"
@@ -644,24 +644,24 @@ func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 		x.d.Version = v
 		return DeployFailed, fmt.Sprintf("core %s needs image %s or newer, and the host runs %s: install the image and restart", v, min, bootedVersion())
 	}
-	x.phase("Apply core")
+	x.step(StepApply)
 	if out, err := x.cmd(ctx, 10*time.Minute, nil, sysupdateBin, "--component=homelab-core", "--verify=no", "update"); err != nil {
 		return DeployFailed, "sysupdate: " + strings.TrimSpace(lastLines(out, 5))
 	}
 	now := activeCore()
 	x.d.Version = now
 	if now == prev {
-		x.phase("Already the newest core " + now)
+		x.unchanged("Already the newest core " + now)
 		return DeployHealthy, ""
 	}
 	// A unit in its own mount namespace (Caddy) keeps the old /usr until it
 	// restarts; a reload is not enough.
-	x.phase("Restart")
+	x.step(StepRestart)
 	x.restartsFrom = x.restarts(ctx)
 	if _, err := x.cmd(ctx, 2*time.Minute, nil, "systemctl", "restart", "homelab-daemon.service", "caddy.service"); err != nil {
 		x.logf("the restart reported: %v", err)
 	}
-	x.phase("Health check")
+	x.step(StepHealth)
 	why := x.waitHealthy(ctx)
 	if why == "" {
 		// Asked for and healthy: an earlier failure of it is forgotten.
@@ -671,6 +671,9 @@ func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 	if prev == "" {
 		return DeployFailed, why
 	}
+	x.mu.Lock()
+	x.d.RollingBack = true
+	x.mu.Unlock()
 	x.phase("Roll back")
 	markCoreFailed(now, true)
 	if err := os.Remove(coreExtLink); err == nil || errors.Is(err, os.ErrNotExist) {
@@ -735,13 +738,13 @@ func (x *deployRun) install(ctx context.Context) (string, string) {
 // version, "" when the host already has the newest; why says what failed.
 func (x *deployRun) installImage(ctx context.Context) (version, why string) {
 	booted := bootedVersion()
-	x.phase("Install for next reboot")
+	x.step(StepInstall)
 	if out, err := x.cmd(ctx, 30*time.Minute, nil, sysupdateBin, "--verify=no", "update"); err != nil {
 		return "", "sysupdate: " + strings.TrimSpace(lastLines(out, 5))
 	}
 	vs := parseUKIs(ukiNames(), booted)
 	if len(vs) == 0 || compareVersions(vs[0].Version, booted) <= 0 {
-		x.phase("Already the newest image " + booted)
+		x.unchanged("Already the newest image " + booted)
 		return "", ""
 	}
 	x.d.Version = vs[0].Version

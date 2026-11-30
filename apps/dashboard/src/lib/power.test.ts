@@ -206,6 +206,8 @@ const install = (p: Partial<CoreDeploy> = {}): CoreDeploy => ({
   version: "0.5.0",
   rev: "",
   phase: "Install for next reboot",
+  steps: ["install", "apply", "restart", "health"],
+  step: "install",
   reason: "",
   result: "running",
   log: "",
@@ -228,24 +230,24 @@ describe("the request and the install", () => {
     expect(powerView(input({ status: idle, install: { past: false } })).stage).toBe("starting");
     expect(powerView(input({ status: idle, install: { deploy: install(), past: false } })).stage).toBe("installing");
     // The install's restart is not the reboot: no countdown starts.
-    expect(powerView(input({ status: idle, reachable: false, install: { deploy: install({ phase: "Restart" }), past: false } })).stage).toBe("installing");
+    expect(powerView(input({ status: idle, reachable: false, install: { deploy: install({ step: "restart", phase: "Restart" }), past: false } })).stage).toBe("installing");
     expect(powerView(input({ status: idle, install: { deploy: install({ result: "healthy" }), past: false } })).stage).toBe("starting");
   });
 
   it("stops at an install that went back", () => {
-    const v = powerView(input({ install: { deploy: install({ result: "rolled_back", phase: "Roll back" }), past: false } }));
+    const v = powerView(input({ install: { deploy: install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), past: false } }));
     expect([v.stage, v.error]).toEqual(["install_failed", "Didn't come up, so the homelab went back to the version before"]);
   });
 
   it("names the install's steps, the restart included", () => {
     const words = (d: CoreDeploy | undefined, away: boolean) => deployRows(d, away).map((r) => `${r.name}:${r.word}`);
-    expect(words(install({ phase: "Restart" }), true)).toEqual([
+    expect(words(install({ step: "restart", phase: "Restart" }), true)).toEqual([
       "Install for next reboot:done",
       "Apply core:done",
       "Restart:restarting",
       "Health check:waiting",
     ]);
-    expect(words(install({ phase: "Install for next reboot" }), true)).toEqual([
+    expect(words(install({ step: "install" }), true)).toEqual([
       "Install for next reboot:done",
       "Apply core:done",
       "Restart:restarting",
@@ -257,7 +259,7 @@ describe("the request and the install", () => {
       "Restart:done",
       "Health check:done",
     ]);
-    expect(words(install({ result: "rolled_back", phase: "Roll back" }), false)).toEqual([
+    expect(words(install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), false)).toEqual([
       "Install for next reboot:done",
       "Apply core:done",
       "Restart:done",
@@ -272,7 +274,7 @@ describe("the overall bar", () => {
   it("moves forward through every stage", () => {
     const shares = [
       share({ checked: false, status: undefined, reachable: false, install: { past: false } }),
-      share({ install: { deploy: install({ phase: "Restart" }), past: false } }),
+      share({ install: { deploy: install({ step: "restart", phase: "Restart" }), past: false } }),
       share({ install: { deploy: install({ result: "healthy" }), past: true }, status: status({ phase: "stopping_backups", steps: [{ kind: "backup", name: "Nightly", state: "working" }] }) }),
       share({ install: { deploy: install({ result: "healthy" }), past: true }, status: status({ phase: "stopping_stacks", steps: [{ kind: "backup", name: "Nightly", state: "done" }, { kind: "stack", name: "media", state: "working" }] }) }),
       share({ install: { past: true }, status: status({ phase: "unmounting", steps: [{ kind: "backup", name: "Nightly", state: "done" }, { kind: "stack", name: "media", state: "done" }, { kind: "mount", name: "/var/mnt/tank", state: "working" }] }) }),

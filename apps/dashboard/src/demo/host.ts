@@ -502,8 +502,8 @@ export function newHost(now: () => number = Date.now): Host {
       },
     ],
     deploys: [
-      { id: 12, kind: "install", version: "0.2.5", rev: "", phase: "Health check", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY), finished_at: iso(t - 6 * DAY + 2 * MIN) },
-      { id: 11, kind: "download", version: "0.2.5", rev: "", phase: "Prepare", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY - HOUR), finished_at: iso(t - 6 * DAY - HOUR + 4 * MIN) },
+      { id: 12, kind: "install", version: "0.2.5", rev: "", phase: "Health check", steps: ["install", "apply", "restart", "health"], step: "health", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY), finished_at: iso(t - 6 * DAY + 2 * MIN) },
+      { id: 11, kind: "download", version: "0.2.5", rev: "", phase: "Prepare", steps: ["verify", "download", "prepare"], step: "prepare", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY - HOUR), finished_at: iso(t - 6 * DAY - HOUR + 4 * MIN) },
     ],
     storage: {
       pools: [
@@ -727,13 +727,31 @@ export function approve(h: Host, name: string, at: string): Stack {
   return s;
 }
 
+type Step = NonNullable<Schema<"StackOperation">["step"]>;
+type DeployStep = Schema<"CoreDeploy">["steps"][number];
+/** The daemon's words for an update's steps: its phase while it is on one. */
+const deployWords: Record<DeployStep, string> = {
+  fetch: "Fetch",
+  build: "Build",
+  prepare: "Prepare",
+  verify: "Verify signature",
+  download: "Download",
+  install: "Install for next reboot",
+  apply: "Apply core",
+  restart: "Restart",
+  health: "Health check",
+};
+
 function build(h: Host, s: Stack, kind: "update" | "rollback", to: { id: number; rev: string }, done: () => void) {
   if (busy(s)) throw new DemoProblem(409, "stack_busy", `${s.label} is already changing.`);
   const id = Math.max(0, ...h.updates.map((u) => u.id)) + 1;
   const from = s.generation;
-  s.operation = { kind, phase: kind === "update" ? "Building" : "Switching", started_at: iso(h.now()) };
+  // As the daemon plans them: a stopped stack is built and nothing more.
+  const steps: Step[] = kind === "rollback" ? (s.running ? ["switch", "health"] : ["switch"]) : s.running ? ["fetch", "build", "switch", "health"] : ["fetch", "build"];
+  const last = steps.at(-1)!;
+  s.operation = { kind, phase: kind === "update" ? `building ${to.rev.slice(0, 12)}` : `switching to generation ${to.id}`, started_at: iso(h.now()), steps, step: kind === "update" ? "build" : "switch" };
   h.updates.unshift({ id, stack: s.name, kind, result: "running", reason: "", rev: to.rev, from_generation: from, to_generation: to.id, started_at: iso(h.now()), changes: [] });
-  later(h, kind === "update" ? 3000 : 1000, () => (s.operation = { ...s.operation!, phase: "Health check" }));
+  later(h, kind === "update" ? 3000 : 1000, () => (s.operation = { ...s.operation!, phase: last === "health" ? `waiting for generation ${to.id} to be healthy` : s.operation!.phase, step: last }));
   later(h, kind === "update" ? 6000 : 3000, () => {
     done();
     s.operation = undefined;
@@ -796,7 +814,7 @@ export function restart(h: Host, name: string): Stack {
   later(h, 500, () => {
     setRunning(h, s, true);
     s.want_running = true;
-    s.operation = { ...s.operation!, phase: "waiting for it to be healthy" };
+    s.operation = { ...s.operation!, phase: "waiting for it to be healthy", steps: ["start", "health"], step: "health" };
   });
   later(h, 1500, () => {
     s.operation = undefined;
@@ -889,12 +907,12 @@ export function cancelBackup(h: Host, id: number): void {
   b.running = false;
 }
 
-function deploy(h: Host, kind: Schema<"CoreDeploy">["kind"], version: string, phases: string[], done: () => void): Schema<"CoreDeploy"> {
+function deploy(h: Host, kind: Schema<"CoreDeploy">["kind"], version: string, steps: DeployStep[], done: () => void): Schema<"CoreDeploy"> {
   if (h.deploys[0]?.result === "running") throw new DemoProblem(409, "deploy_running", "An update is already running.");
-  const d: Schema<"CoreDeploy"> = { id: (h.deploys[0]?.id ?? 0) + 1, kind, version, rev: "", phase: phases[0]!, reason: "", result: "running", log: "", failed_units: [], started_at: iso(h.now()), finished_at: null };
+  const d: Schema<"CoreDeploy"> = { id: (h.deploys[0]?.id ?? 0) + 1, kind, version, rev: "", phase: deployWords[steps[0]!], steps, step: steps[0]!, reason: "", result: "running", log: "", failed_units: [], started_at: iso(h.now()), finished_at: null };
   h.deploys.unshift(d);
-  phases.slice(1).forEach((p, i) => later(h, (i + 1) * 1500, () => (d.phase = p)));
-  later(h, phases.length * 1500, () => {
+  steps.slice(1).forEach((step, i) => later(h, (i + 1) * 1500, () => Object.assign(d, { step, phase: deployWords[step] })));
+  later(h, steps.length * 1500, () => {
     done();
     d.result = "healthy";
     d.finished_at = iso(h.now());
@@ -916,6 +934,8 @@ export function downloadImage(h: Host): Schema<"CoreDeploy"> {
       version: v,
       rev: "",
       phase: `Up to date: the newest release is ${v}`,
+      unchanged: true,
+      steps: ["verify", "download", "prepare"],
       reason: "",
       result: "healthy",
       log: "",
@@ -926,7 +946,7 @@ export function downloadImage(h: Host): Schema<"CoreDeploy"> {
     h.deploys.unshift(d);
     return d;
   }
-  return deploy(h, "download", v, ["Verify signature", "Download", "Prepare"], () => {
+  return deploy(h, "download", v, ["verify", "download", "prepare"], () => {
     h.image.release.checked_at = iso(h.now());
     h.image.available = [v];
     h.image.core.available = [v];
@@ -941,7 +961,7 @@ export function installImage(h: Host, reboot = ""): Schema<"CoreDeploy"> {
   const v = h.image.available[0];
   if (!v) throw new DemoProblem(409, "nothing_staged", "No downloaded version is waiting.");
   // With a reboot now, the core waits for the new image's boot: no restart first.
-  const d = deploy(h, "install", v, reboot === "now" ? ["Install for next reboot"] : ["Install for next reboot", "Apply core", "Restart", "Health check"], () => {
+  const d = deploy(h, "install", v, reboot === "now" ? ["install"] : ["install", "apply", "restart", "health"], () => {
     h.image.available = [];
     h.image.core = { ...h.image.core, active: v, available: [], installed: [v, ...h.image.core.installed] };
     h.image.installed = [{ version: v, state: "pending", tries_left: 3 }, ...h.image.installed.filter((x) => x.state === "booted")];

@@ -82,7 +82,7 @@ func (x *deployRun) notifyTerminal(ctx context.Context) {
 }
 
 func (x *deployRun) run(ctx context.Context) error {
-	x.d = CoreDeploy{Id: x.o.ID, Kind: x.o.Kind, Result: DeployRunning, StartedAt: x.now(), FailedUnits: []string{}}
+	x.d = CoreDeploy{Id: x.o.ID, Kind: x.o.Kind, Steps: slices.Clone(deploySteps[x.o.Kind]), Result: DeployRunning, StartedAt: x.now(), FailedUnits: []string{}}
 	for _, d := range x.st.load() {
 		if d.Id == x.o.ID {
 			x.d = d
@@ -180,6 +180,22 @@ func (x *deployRun) failedUnits(ctx context.Context) []string {
 	}
 	sort.Strings(units)
 	return units
+}
+
+// step moves the update to one of its steps, and says so in its words.
+func (x *deployRun) step(step string) {
+	x.mu.Lock()
+	x.d.Step = step
+	x.mu.Unlock()
+	x.phase(stepWords[step])
+}
+
+// unchanged ends an update that found nothing newer, in these words.
+func (x *deployRun) unchanged(words string) {
+	x.mu.Lock()
+	x.d.Unchanged = true
+	x.mu.Unlock()
+	x.phase(words)
 }
 
 func (x *deployRun) phase(p string) {

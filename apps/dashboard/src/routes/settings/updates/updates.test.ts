@@ -45,6 +45,7 @@ const deploy = (over: Partial<CoreDeploy>): CoreDeploy => ({
   rev: "",
   version: "0.2.2",
   phase: "Up to date (0.2.2)",
+  steps: ["verify", "download", "prepare"],
   result: "healthy",
   reason: "",
   failed_units: [],
@@ -89,7 +90,7 @@ afterEach(cleanup);
 
 describe("Updates page", () => {
   it("reverts to the normal state after a healthy deploy instead of showing DeployCard", async () => {
-    const restore = mockApi([deploy({ id: 5, kind: "build", phase: "Prepared 0.2.2", result: "healthy" })]);
+    const restore = mockApi([deploy({ id: 5, kind: "build", steps: ["fetch", "build", "prepare"], step: "prepare", phase: "Prepared 0.2.2", result: "healthy" })]);
     try {
       renderPage();
       await vi.waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy());
@@ -102,7 +103,7 @@ describe("Updates page", () => {
   });
 
   it("shows a quiet inline notice without step bars when Check now is up to date", async () => {
-    const instant = deploy({ id: 9, kind: "download", phase: "Up to date (0.2.2)", result: "healthy" });
+    const instant = deploy({ id: 9, kind: "download", phase: "Up to date (0.2.2)", unchanged: true, result: "healthy" });
     const restore = mockApi([], () => instant);
     try {
       renderPage();
@@ -120,7 +121,7 @@ describe("Updates page", () => {
 
   it("shows a dismissible DeployCard for a recent failure", async () => {
     const restore = mockApi([
-      deploy({ id: 12, kind: "build", phase: "Build", result: "build_failed", reason: "build error" }),
+      deploy({ id: 12, kind: "build", steps: ["fetch", "build", "prepare"], step: "build", phase: "Build", result: "build_failed", reason: "build error" }),
     ]);
     try {
       renderPage();

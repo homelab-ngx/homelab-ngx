@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,9 +46,15 @@ var errStartCancelled = errors.New("cancelled by stop")
 // and the API reports the latest one per stack.
 type operation struct {
 	// stack is the stack the operation is on.
-	stack    string
-	kind     string
-	phase    string
+	stack string
+	kind  string
+	phase string
+	// steps are the steps the operation goes through and step the one it
+	// is on: what the API reports of its progress. undoing: it is going
+	// back after a failure, and stays on the step that failed.
+	steps    []StackStep
+	step     StackStep
+	undoing  bool
 	started  time.Time
 	finished time.Time
 	err      string
@@ -94,6 +101,35 @@ func (s *Service) phase(o *operation, format string, a ...any) {
 	if !check {
 		s.event(o.stack, journal.Info, "%s: %s", o.kind, phase)
 	}
+}
+
+// plan sets the steps an operation goes through; it starts on the first.
+// The first plan stands: a start run to finish another operation keeps
+// that operation's steps. replan gives it other steps and keeps its place.
+func (s *Service) plan(o *operation, steps ...StackStep) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(o.steps) > 0 {
+		return
+	}
+	o.steps, o.step = steps, steps[0]
+}
+
+func (s *Service) replan(o *operation, steps ...StackStep) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o.steps = steps
+}
+
+// at moves an operation to one of its steps. A step it does not have is
+// not an error: the same code runs for operations with other steps.
+func (s *Service) at(o *operation, step StackStep) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o.undoing || !slices.Contains(o.steps, step) {
+		return
+	}
+	o.step = step
 }
 
 // StackField is the journal field an entry about a stack carries: its name.
@@ -167,7 +203,7 @@ func (s *Service) operationView(name string) *StackOperation {
 	if o == nil {
 		return nil
 	}
-	v := &StackOperation{Kind: StackOperationKind(o.kind), Phase: o.phase, StartedAt: o.started, Error: o.err}
+	v := &StackOperation{Kind: StackOperationKind(o.kind), Phase: o.phase, StartedAt: o.started, Error: o.err, Step: o.step, Steps: slices.Clone(o.steps)}
 	if !o.finished.IsZero() {
 		t := o.finished
 		v.FinishedAt = &t
@@ -598,6 +634,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 		s.setResult(o, resultBuildFailed)
 		return store.StackGeneration{}, err
 	}
+	s.at(o, StackStepBuild)
 	s.phase(o, "building %s with nixpkgs %s", short(r.ApprovedRev), short(nixpkgsRev))
 	system, hostIDs, err := s.buildWrapped(ctx, o, r, m, nixpkgsRev)
 	if err != nil {
@@ -683,6 +720,11 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		return err
 	}
 	installed := g == nil
+	if installed {
+		s.plan(o, StackStepFetch, StackStepBuild, StackStepStart, StackStepHealth)
+	} else {
+		s.plan(o, StackStepStart, StackStepHealth)
+	}
 	if g == nil {
 		// An install. A plain start of something already built is not
 		// stored: nothing about it needs finishing or undoing.
@@ -713,6 +755,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		return err
 	}
 	if !s.isRunning(ctx, name) {
+		s.at(o, StackStepStart)
 		s.phase(o, "starting the container")
 		if err := s.prepare(ctx, name, subnet); err != nil {
 			return err
@@ -737,6 +780,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	s.mu.Lock()
 	o.cancelWait = wcancel
 	s.mu.Unlock()
+	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for it to be healthy")
 	err = s.waitHealthy(wctx, name, stackAddr(subnet), m.Health)
 	s.mu.Lock()
@@ -812,6 +856,7 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 		}
 	}
 	restart := !sameBoot(booted, next)
+	s.at(o, StackStepSwitch)
 	if !restart {
 		s.phase(o, "switching to generation %d", g.ID)
 		// A switch that fails leaves the system between two generations.
@@ -838,6 +883,7 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	if err := s.connect(ctx, name, r.Subnet, m); err != nil {
 		return err
 	}
+	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for generation %d to be healthy", g.ID)
 	return s.waitHealthy(ctx, name, stackAddr(r.Subnet), m.Health)
 }
@@ -850,6 +896,12 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 	prev, err := s.generation(ctx, r)
 	if err != nil {
 		return err
+	}
+	// A stack that is not running is only built: nothing is switched to.
+	if prev == nil || !s.isRunning(ctx, name) {
+		s.plan(o, StackStepFetch, StackStepBuild)
+	} else {
+		s.plan(o, StackStepFetch, StackStepBuild, StackStepSwitch, StackStepHealth)
 	}
 	if err := s.recordOp(ctx, name, opUpdate, prev); err != nil {
 		return err
@@ -868,6 +920,8 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 	s.attemptBuilt(ctx, o, g.ID, fromSystem, g.System)
 	if prev == nil || !s.isRunning(ctx, name) {
 		s.clearOp(ctx, name)
+		// It may have stopped while it was built.
+		s.replan(o, StackStepFetch, StackStepBuild)
 		s.phase(o, "built generation %d (%s); the stack is not running", g.ID, short(g.Rev))
 		return nil
 	}
@@ -908,6 +962,9 @@ func (s *Service) settle(ctx context.Context, o *operation, r store.Stack, g sto
 func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, prev store.StackGeneration, cause error) error {
 	name := r.Name
 	s.log.Warn("stack update is unhealthy; rolling back", "stack", name, "generation", g.ID, "error", cause)
+	s.mu.Lock()
+	o.undoing = true
+	s.mu.Unlock()
 	back := func() error {
 		failed, err := decode(g.Manifest)
 		if err != nil {
@@ -1062,6 +1119,11 @@ func (s *Service) rollback(ctx context.Context, o *operation, name string, to in
 	prev, err := s.target(ctx, r, to)
 	if err != nil {
 		return err
+	}
+	if s.isRunning(ctx, name) {
+		s.plan(o, StackStepSwitch, StackStepHealth)
+	} else {
+		s.plan(o, StackStepSwitch)
 	}
 	s.startAttempt(ctx, o, name, attemptRollback, prev.Rev, r.Generation)
 	curSystem := ""

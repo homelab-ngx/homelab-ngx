@@ -68,6 +68,8 @@ describe("ImageCard", () => {
       rev: "",
       version: "0.2.2",
       phase: "Up to date (0.2.2)",
+      unchanged: true,
+      steps: ["verify", "download", "prepare"],
       result: "healthy",
       reason: "",
       failed_units: [],
