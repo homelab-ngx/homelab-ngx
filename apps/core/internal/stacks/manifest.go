@@ -353,7 +353,7 @@ func PrivateDomain() string {
 func IsLabel(host string) bool { return labelRE.MatchString(host) }
 
 // builtinNames are the variables the host fills in itself.
-var builtinNames = []string{BuiltinToken, "HOMELAB_API_URL", BuiltinDomain, BuiltinDashboardURL}
+var builtinNames = []string{BuiltinToken, "HOMELAB_API_URL", BuiltinDomain, BuiltinDashboardURL, BuiltinGateway}
 
 // IsBuiltin reports whether name is a variable the host fills in.
 func IsBuiltin(name string) bool { return slices.Contains(builtinNames, name) }

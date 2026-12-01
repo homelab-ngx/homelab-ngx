@@ -360,7 +360,9 @@ func envFile(vars []storedVar, withSecrets bool) string {
 // boots, to its directory under VarsDir.
 func (s *Service) renderVars(ctx context.Context, name string, m Manifest) error {
 	var others []Manifest
+	var subnet string
 	if r, err := s.row(ctx, name); err == nil {
+		subnet = r.Subnet
 		if approved, fetched, err := manifests(r); err == nil {
 			others = []Manifest{approved, fetched}
 		}
@@ -371,7 +373,7 @@ func (s *Service) renderVars(ctx context.Context, name string, m Manifest) error
 	if err != nil {
 		return err
 	}
-	return s.renderVarsLocked(name, m, append(delivered(m, vars, others...), s.builtins(m)...))
+	return s.renderVarsLocked(name, m, append(delivered(m, vars, others...), s.builtins(m, subnet)...))
 }
 
 // renderVarsLocked writes /run/secrets as the stack sees it: a file per
@@ -794,7 +796,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 		if err := s.saveVars(name, vars); err != nil {
 			return fmt.Errorf("storing %s: %w", varName, err)
 		}
-		if err := s.renderVarsLocked(name, running, delivered(running, vars, approved, fetched)); err != nil {
+		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), s.builtins(running, r.Subnet)...)); err != nil {
 			return fmt.Errorf("%s is stored but not delivered to the stack: %w", varName, err)
 		}
 		s.log.Info("stack variable set", "stack", name, "variable", varName, "secret", secret, "read_only", v.ReadOnly)
@@ -866,7 +868,7 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 		if err := s.saveVars(name, vars); err != nil {
 			return fmt.Errorf("removing %s: %w", varName, err)
 		}
-		if err := s.renderVarsLocked(name, running, delivered(running, vars, approved, fetched)); err != nil {
+		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), s.builtins(running, r.Subnet)...)); err != nil {
 			return fmt.Errorf("%s is removed from the store but still delivered to the stack: %w", varName, err)
 		}
 		s.log.Info("stack variable removed", "stack", name, "variable", varName)
@@ -948,11 +950,14 @@ const (
 	BuiltinDomain = "HOMELAB_DOMAIN"
 	// BuiltinDashboardURL is the address of the homelab dashboard.
 	BuiltinDashboardURL = "HOMELAB_DASHBOARD_URL"
+	// BuiltinGateway is the host's address in the stack's subnet (10.99.N.1).
+	BuiltinGateway = "HOMELAB_GATEWAY"
 )
 
 var builtinDescriptions = map[string]string{
 	BuiltinDomain:       "The host's private domain. A route labelled photos is served at photos.<domain>.",
 	BuiltinDashboardURL: "The address of the homelab dashboard.",
+	BuiltinGateway:      "The stack's gateway address on the host.",
 }
 
 func builtinVariable(name string) *httpx.Problem {
@@ -961,7 +966,7 @@ func builtinVariable(name string) *httpx.Problem {
 
 // builtins are the values the host gives a stack booting m, as delivered
 // variables: none before version 8.
-func (s *Service) builtins(m Manifest) []storedVar {
+func (s *Service) builtins(m Manifest, subnet string) []storedVar {
 	if m.Version < 8 {
 		return nil
 	}
@@ -971,6 +976,9 @@ func (s *Service) builtins(m Manifest) []storedVar {
 	}
 	if u := s.hostDashboardURL(); u != "" {
 		out = append(out, storedVar{Name: BuiltinDashboardURL, Value: u})
+	}
+	if g := gatewayAddr(subnet); g != "" {
+		out = append(out, storedVar{Name: BuiltinGateway, Value: g})
 	}
 	return out
 }

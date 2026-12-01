@@ -690,7 +690,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 			v.VariablesError = varsErr.Error()
 		}
 	}
-	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, r.ApiTokenHash != "", s.builtins(fetched), s.hostNets())
+	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets())
 	v.VariablesReady = v.VariablesReady && varsErr == nil
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)

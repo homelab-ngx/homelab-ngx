@@ -159,10 +159,10 @@
       "required": ["name", "kind"],
       "properties": {
         "name": {
-          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN and HOMELAB_DASHBOARD_URL are the host's.",
+          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY are the host's.",
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL"] }
+          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] }
         },
         "kind": {
           "description": "env: a plain value. secret: write-only. path: a host folder bound in at mount. address: IPv4 addresses or CIDRs (and the words lan, vpn and tailnet, which the operator may tick), used by egress and ports as $NAME. With single, one IPv4 address.",

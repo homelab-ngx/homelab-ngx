@@ -86,6 +86,7 @@ func TestV8Refuses(t *testing.T) {
 		{"root owner", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","owner":"root"}]`), "root"},
 		{"bad group", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","group":"Media"}]`), "not a group name"},
 		{"builtin name", base(`,"variables":[{"name":"HOMELAB_DOMAIN","kind":"env"}]`), "filled in by the host"},
+		{"builtin gateway", base(`,"variables":[{"name":"HOMELAB_GATEWAY","kind":"env"}]`), "filled in by the host"},
 		{"lan as egress", base(`,"egress":[{"to":"lan","port":1}]`), "CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -249,21 +250,33 @@ func TestV8StackGetsTheHostsValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"MQTT_HOST=192.168.1.102\n", "HOMELAB_DOMAIN=example.com\n", "HOMELAB_DASHBOARD_URL=https://homelab.example.com\n"} {
+	for _, want := range []string{
+		"MQTT_HOST=192.168.1.102\n",
+		"HOMELAB_DOMAIN=example.com\n",
+		"HOMELAB_DASHBOARD_URL=https://homelab.example.com\n",
+		"HOMELAB_GATEWAY=10.99.0.1\n",
+	} {
 		if !strings.Contains(string(env), want) {
 			t.Errorf("env file lacks %q:\n%s", want, env)
 		}
+	}
+	gw, err := os.ReadFile(filepath.Join(svc.host.VarsDir, "players", BuiltinGateway))
+	if err != nil || string(gw) != "10.99.0.1" {
+		t.Errorf("%s file = %q, err = %v", BuiltinGateway, gw, err)
 	}
 	var builtins []string
 	for _, v := range s.Variables {
 		if v.Builtin {
 			builtins = append(builtins, v.Name)
 		}
+		if v.Name == BuiltinGateway && v.Value != "10.99.0.1" {
+			t.Errorf("%s = %+v", BuiltinGateway, v)
+		}
 		if v.Name == "MEDIA_DIR" && (v.Owner != "jellyfin" || v.Group != "media") {
 			t.Errorf("MEDIA_DIR = %+v", v)
 		}
 	}
-	if !slices.Equal(builtins, []string{BuiltinDomain, BuiltinDashboardURL}) {
+	if !slices.Equal(builtins, []string{BuiltinDomain, BuiltinDashboardURL, BuiltinGateway}) {
 		t.Errorf("builtins = %v", builtins)
 	}
 	mu.Lock()
@@ -282,6 +295,24 @@ func TestV8StackGetsTheHostsValues(t *testing.T) {
 	wantCode(t, err, 422, "invalid_address")
 	_, err = svc.SetVariable(ctx, "players", BuiltinDomain, StackVariableSet{Value: "x.y"})
 	wantCode(t, err, 409, "builtin_variable")
+	_, err = svc.SetVariable(ctx, "players", BuiltinGateway, StackVariableSet{Value: "10.99.0.1"})
+	wantCode(t, err, 409, "builtin_variable")
+	_, err = svc.DeleteVariable(ctx, "players", BuiltinGateway)
+	wantCode(t, err, 409, "builtin_variable")
+
+	// Changing another variable keeps the built-ins delivered.
+	if _, err := svc.SetVariable(ctx, "players", "EXTRA", StackVariableSet{Value: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if gw, err := os.ReadFile(filepath.Join(svc.host.VarsDir, "players", BuiltinGateway)); err != nil || string(gw) != "10.99.0.1" {
+		t.Errorf("after SetVariable, %s file = %q, err = %v", BuiltinGateway, gw, err)
+	}
+	if _, err := svc.DeleteVariable(ctx, "players", "EXTRA"); err != nil {
+		t.Fatal(err)
+	}
+	if gw, err := os.ReadFile(filepath.Join(svc.host.VarsDir, "players", BuiltinGateway)); err != nil || string(gw) != "10.99.0.1" {
+		t.Errorf("after DeleteVariable, %s file = %q, err = %v", BuiltinGateway, gw, err)
+	}
 }
 
 func TestAChangedOwnerIsAnUpdate(t *testing.T) {

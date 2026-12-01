@@ -8146,7 +8146,7 @@
         "additionalProperties": false,
         "properties": {
           "builtin": {
-            "description": "The host fills it in: the API token of a stack with API access, and the domain and dashboard address of a version 8 stack. It cannot be set or removed.",
+            "description": "The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed.",
             "type": "boolean"
           },
           "declared": {

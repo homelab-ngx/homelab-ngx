@@ -5590,7 +5590,7 @@ export interface components {
             queued: string[];
         };
         StackVariable: {
-            /** @description The host fills it in: the API token of a stack with API access, and the domain and dashboard address of a version 8 stack. It cannot be set or removed. */
+            /** @description The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed. */
             builtin?: boolean;
             /** @description A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it. */
             declared: boolean;

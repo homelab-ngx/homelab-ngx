@@ -654,8 +654,8 @@ type StackRevision struct {
 // stack as /run/secrets/<NAME> and, when in_env, as a line of
 // /run/secrets/env; a path is the host directory bound at its mount.
 type StackVariable struct {
-	// Builtin The host fills it in (the API token); it cannot be set or removed.
-	Builtin bool `json:"builtin,omitempty" doc:"The host fills it in: the API token of a stack with API access, and the domain and dashboard address of a version 8 stack. It cannot be set or removed."`
+	// Builtin The host fills it in; it cannot be set or removed.
+	Builtin bool `json:"builtin,omitempty" doc:"The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed."`
 
 	// Declared A manifest (the approved or the fetched one) declares it.
 	Declared bool `json:"declared" doc:"A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it."`

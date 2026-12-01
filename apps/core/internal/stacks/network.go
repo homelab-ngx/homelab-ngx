@@ -51,6 +51,15 @@ func stackAddr(subnet string) string {
 	return ""
 }
 
+// gatewayAddr is the host's address in the stack's subnet, or "" before a
+// subnet is allocated.
+func gatewayAddr(subnet string) string {
+	if h, _, err := addrs(subnet); err == nil {
+		return h.String()
+	}
+	return ""
+}
+
 // ifaceNameLen is how much of a stack's name its host interface keeps: the
 // kernel allows an interface name 15 bytes, and `ve-` takes 3.
 const ifaceNameLen = 12
