@@ -292,7 +292,7 @@ func TestBuildPlan(t *testing.T) {
 	want := []runfile.Folder{
 		{Label: "Server settings: database", Path: dbDir, RemotePath: strings.TrimPrefix(dbDir, "/"), Excludes: []string{"/*.tmp"}},
 		{Label: "Server settings: stack variables and list", Path: stacksDir, RemotePath: strings.TrimPrefix(stacksDir, "/"),
-			Files: []string{"/stacks.lock.json", "/*/variables.age"}},
+			Files: []string{"/stacks.lock.json", "/links.json", "/*/variables.age"}},
 		{Label: h.data, Path: h.data, RemotePath: strings.TrimPrefix(h.data, "/")},
 		{Label: "immich: Library", Path: "/pool/immich", RemotePath: "", Excludes: []string{"**/*.tmp", "/thumbs/**"}, SizeOnly: true},
 		{Label: "immich: Database dumps", Path: filepath.Join(stacksDir, "immich/root/var/backup/postgresql"),

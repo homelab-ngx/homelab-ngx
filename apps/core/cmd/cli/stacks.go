@@ -553,15 +553,15 @@ func stackVarValue(s *stacks.Stack, name string) string {
 	return name
 }
 
-// stackLinkCmd manages the links from one stack to another.
+// stackLinkCmd manages links between installed stacks.
 func stackLinkCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "link",
-		Usage: "Let one stack open connections to another stack and reach it by name",
+		Usage: "Let installed stacks open connections to each other and reach each other by name",
 		Subcommands: []*cli.Command{
 			{
 				Name:      "list",
-				Usage:     "List the stacks this stack is linked to",
+				Usage:     "List the links involving this stack",
 				ArgsUsage: "<stack>",
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 1, "homelab stacks link list <stack>"); err != nil {
@@ -580,101 +580,106 @@ func stackLinkCmd() *cli.Command {
 			},
 			{
 				Name:      "add",
-				Usage:     "Link a stack to another installed stack (one-way, all ports open by the target's firewall; takes effect live)",
+				Usage:     "Link a stack to another installed stack (one-way or --two-way; takes effect live)",
 				ArgsUsage: "<stack> <target>",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "two-way", Usage: "Allow both stacks to reach each other"},
+				},
 				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 2, "homelab stacks link add <stack> <target>"); err != nil {
+					if err := requireArgs(c, 2, "homelab stacks link add [--two-way] <stack> <target>"); err != nil {
 						return err
 					}
 					name, target := c.Args().Get(0), c.Args().Get(1)
-					cur, err := getStack(c, name)
+					twoWay := c.Bool("two-way")
+					s, err := call[stacks.Stack](c.Context, http.MethodPost, stackPath(name, "/links"), stacks.StackLinkAdd{
+						Target: target,
+						TwoWay: twoWay,
+					})
 					if err != nil {
 						return err
 					}
-					targets := linkTargets(cur, "")
-					if !slices.Contains(targets, target) {
-						targets = append(targets, target)
+					msg := fmt.Sprintf("✔ %s can reach %s.", name, target)
+					if twoWay || hasTwoWayLink(s, target) {
+						msg = fmt.Sprintf("✔ %s and %s can reach each other.", name, target)
 					}
-					return setStackLinks(c, name, targets, fmt.Sprintf("✔ %s can reach %s.", name, target))
+					if s != nil && s.RestartNeeded {
+						msg += fmt.Sprintf(" Restart the stack to resolve names: homelab stacks restart %s", name)
+					}
+					return emit(c, s, msg)
 				},
 			},
 			{
 				Name:      "rm",
-				Usage:     "Remove a link from a stack to another stack (takes effect live)",
+				Usage:     "Remove a link between two stacks from either side (takes effect live)",
 				ArgsUsage: "<stack> <target>",
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 2, "homelab stacks link rm <stack> <target>"); err != nil {
 						return err
 					}
 					name, target := c.Args().Get(0), c.Args().Get(1)
-					cur, err := getStack(c, name)
+					s, err := call[stacks.Stack](c.Context, http.MethodDelete, stackPath(name, "/links/"+url.PathEscape(target)), nil)
 					if err != nil {
 						return err
 					}
-					targets := linkTargets(cur, target)
-					if len(targets) == len(cur.Links) {
-						return fmt.Errorf("%s is not linked to %s", name, target)
+					msg := fmt.Sprintf("✔ %s is no longer linked to %s.", name, target)
+					if s != nil && s.RestartNeeded {
+						msg += fmt.Sprintf(" Restart the stack to resolve names: homelab stacks restart %s", name)
 					}
-					return setStackLinks(c, name, targets, fmt.Sprintf("✔ %s is no longer linked to %s.", name, target))
+					return emit(c, s, msg)
 				},
 			},
 		},
 	}
 }
 
-func linkTargets(s stacks.Stack, drop string) []string {
-	out := []string{}
+func hasTwoWayLink(s *stacks.Stack, target string) bool {
+	if s == nil {
+		return false
+	}
 	for _, l := range s.Links {
-		if l.Target != drop {
-			out = append(out, l.Target)
+		if l.Target == target && l.Direction == stacks.StackLinkTwoWay {
+			return true
 		}
 	}
-	return out
+	return false
 }
 
-func setStackLinks(c *cli.Context, name string, targets []string, msg string) error {
-	s, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/links"), stacks.StackLinksSet{Links: targets})
-	if err != nil {
-		return err
+func linkDirArrow(d stacks.StackLinkDirection) string {
+	switch d {
+	case stacks.StackLinkTwoWay:
+		return "↔"
+	case stacks.StackLinkInbound:
+		return "←"
+	default:
+		return "→"
 	}
-	if s != nil && s.RestartNeeded {
-		msg += fmt.Sprintf(" Restart the stack to resolve names: homelab stacks restart %s", name)
-	}
-	return emit(c, s, msg)
 }
 
 func printStackLinks(s stacks.Stack) {
 	if len(s.Links) == 0 {
 		fmt.Println("No added links.")
-	} else {
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "TARGET\tADDRESS\tSTATE\tNOTES")
-		for _, l := range s.Links {
-			addr := l.Address
-			if addr == "" {
-				addr = "-"
-			}
-			state := "stopped"
-			if l.Frozen {
-				state = "frozen"
-			} else if l.Running {
-				state = "running"
-			}
-			notes := ""
-			if l.Idle {
-				notes = "idle: " + l.IdleReason
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", l.Target, addr, state, notes)
-		}
-		_ = w.Flush()
+		return
 	}
-	if len(s.Network.ReachableFrom) > 0 {
-		peers := make([]string, len(s.Network.ReachableFrom))
-		for i, p := range s.Network.ReachableFrom {
-			peers[i] = p.Stack
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "TARGET\tDIRECTION\tADDRESS\tSTATE\tNOTES")
+	for _, l := range s.Links {
+		addr := l.Address
+		if addr == "" {
+			addr = "-"
 		}
-		fmt.Printf("\nReachable from: %s\n", strings.Join(peers, ", "))
+		state := "stopped"
+		if l.Frozen {
+			state = "frozen"
+		} else if l.Running {
+			state = "running"
+		}
+		notes := ""
+		if l.Idle {
+			notes = "idle: " + l.IdleReason
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", l.Target, linkDirArrow(l.Direction), addr, state, notes)
 	}
+	_ = w.Flush()
 }
 
 // stackEgressCmd manages operator-added egress entries on a stack.

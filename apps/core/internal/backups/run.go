@@ -129,7 +129,7 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 			add(runfile.Folder{
 				Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
 				RemotePath: base(s.cfg.StacksDir, "stacks"),
-				Files:      []string{"/stacks.lock.json", "/*/variables.age"},
+				Files:      []string{"/stacks.lock.json", "/links.json", "/*/variables.age"},
 			}, "")
 			if s.cfg.DraftsDir != "" {
 				if _, err := os.Stat(s.cfg.DraftsDir); err == nil {

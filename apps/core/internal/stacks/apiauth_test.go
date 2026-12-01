@@ -121,7 +121,7 @@ func TestStackAPIAuth(t *testing.T) {
 				continue
 			}
 			ops++
-			url := "/api" + strings.NewReplacer("{name}", "nope", "{id}", "999999", "{var}", "KEY").Replace(path)
+			url := "/api" + strings.NewReplacer("{name}", "nope", "{id}", "999999", "{var}", "KEY", "{target}", "other").Replace(path)
 			scope := httpx.OperationScope(o)
 			for _, c := range []struct {
 				who, token, from string
@@ -150,8 +150,8 @@ func TestStackAPIAuth(t *testing.T) {
 			}
 		}
 	}
-	if ops != 35 {
-		t.Errorf("tried %d operations, want the 35 of the stacks package", ops)
+	if ops != 36 {
+		t.Errorf("tried %d operations, want the 36 of the stacks package", ops)
 	}
 
 	tests := []struct {

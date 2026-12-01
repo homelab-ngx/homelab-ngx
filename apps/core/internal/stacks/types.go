@@ -94,9 +94,8 @@ type Stack struct {
 	// operator opened on top of the stack's manifest.
 	AddedEgress []StackEgress `json:"added_egress" doc:"The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval."`
 
-	// Links The added links: installed stacks this stack may open connections
-	// to and reach by name.
-	Links []StackLink `json:"links" doc:"The added links: installed stacks this stack may open connections to and reach by name. They need no approval."`
+	// Links The added links involving this stack (outbound, inbound, or two-way).
+	Links []StackLink `json:"links" doc:"The added links involving this stack (outbound, inbound, or two-way). They need no approval."`
 
 	// Network Resolved network view: what this stack can reach and what reaches
 	// it, computed from the same resolution the firewall uses.
@@ -816,16 +815,25 @@ type StackFoldersSet struct {
 	Folders []StackFolderIn `json:"folders" maxItems:"32" doc:"Every added folder; one left out is no longer bound. A change takes effect at the stack's next restart."`
 }
 
-// StackLink is an added link: another installed stack this stack may open
-// connections to and reach by its installed name.
+// StackLinkDirection is a stack link's direction from one stack's perspective.
+type StackLinkDirection string
+
+const (
+	StackLinkOutbound StackLinkDirection = "outbound"
+	StackLinkInbound  StackLinkDirection = "inbound"
+	StackLinkTwoWay   StackLinkDirection = "two_way"
+)
+
+// StackLink is an added link between this stack and another installed stack.
 type StackLink struct {
-	Target     string    `json:"target" doc:"Installed name of the linked target stack."`
-	Address    string    `json:"address,omitempty" doc:"Target stack's address on its private network; empty until allocated."`
-	Running    bool      `json:"running" doc:"The target stack is running."`
-	Frozen     bool      `json:"frozen,omitempty" doc:"The target stack is frozen."`
-	Idle       bool      `json:"idle,omitempty" doc:"True when the target stack is stopped or frozen."`
-	IdleReason string    `json:"idle_reason,omitempty" doc:"Why the link opens nothing now."`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Target     string             `json:"target" doc:"Installed name of the linked stack."`
+	Direction  StackLinkDirection `json:"direction" enum:"outbound,inbound,two_way" doc:"Direction from this stack's perspective: outbound, inbound, or two_way."`
+	Address    string             `json:"address,omitempty" doc:"Linked stack's address on its private network; empty until allocated."`
+	Running    bool               `json:"running" doc:"The linked stack is running."`
+	Frozen     bool               `json:"frozen,omitempty" doc:"The linked stack is frozen."`
+	Idle       bool               `json:"idle,omitempty" doc:"True when the linked stack is stopped or frozen."`
+	IdleReason string             `json:"idle_reason,omitempty" doc:"Why the link opens nothing now."`
+	UpdatedAt  time.Time          `json:"updated_at"`
 }
 
 // StackLinkPeer is an installed stack that links to this stack.
@@ -836,9 +844,10 @@ type StackLinkPeer struct {
 	Frozen  bool   `json:"frozen,omitempty" doc:"The client stack is frozen."`
 }
 
-// StackLinksSet replaces a stack's added links.
-type StackLinksSet struct {
-	Links []string `json:"links" maxItems:"64" doc:"Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart."`
+// StackLinkAdd adds or upgrades a link between two installed stacks.
+type StackLinkAdd struct {
+	Target string `json:"target" minLength:"1" maxLength:"64" doc:"Installed name of the other stack."`
+	TwoWay bool   `json:"two_way,omitempty" doc:"When true, both stacks may open connections to each other and resolve each other by name."`
 }
 
 // StackEgress is an added egress entry: an outbound destination, port or

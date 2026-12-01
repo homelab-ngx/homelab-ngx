@@ -108,7 +108,7 @@ func TestBaseModuleOwnsHostsAndRefusesExtraHosts(t *testing.T) {
 	}
 }
 
-func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
+func TestAddRemoveLinksLifecycleAndTwoWay(t *testing.T) {
 	t.Parallel()
 	svc, fs, h := newRuntime(t)
 	ctx := context.Background()
@@ -130,30 +130,33 @@ func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
 	finished(t, svc, svc.Start)
 
 	// Refusals.
-	if _, err := svc.SetLinks(ctx, "immich", StackLinksSet{Links: []string{"immich"}}); problemCode(err) != "self_link" {
+	if _, err := svc.AddLink(ctx, "immich", StackLinkAdd{Target: "immich"}); problemCode(err) != "self_link" {
 		t.Errorf("self-link: err = %v, want self_link", err)
 	}
-	if _, err := svc.SetLinks(ctx, "immich", StackLinksSet{Links: []string{"nope"}}); problemCode(err) != "unknown_target" {
+	if _, err := svc.AddLink(ctx, "immich", StackLinkAdd{Target: "nope"}); problemCode(err) != "unknown_target" {
 		t.Errorf("unknown target: err = %v, want unknown_target", err)
 	}
-	if _, err := svc.SetLinks(ctx, "nope", StackLinksSet{Links: []string{"media"}}); problemCode(err) != "unknown_stack" {
+	if _, err := svc.AddLink(ctx, "nope", StackLinkAdd{Target: "media"}); problemCode(err) != "unknown_stack" {
 		t.Errorf("unknown stack: err = %v, want unknown_stack", err)
 	}
+	if _, err := svc.RemoveLink(ctx, "immich", "media"); problemCode(err) != "link_not_found" {
+		t.Errorf("remove missing link: err = %v, want link_not_found", err)
+	}
 
-	// Keep a variable beside the link to verify variables.age preserves both.
+	// Keep a variable beside the link to verify variables.age stays untouched.
 	if _, err := svc.SetVariable(ctx, "immich", "TZ", StackVariableSet{Value: "UTC"}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Link immich -> media. While media is stopped, the link stays and is idle.
+	// Link immich -> media (one-way). While media is stopped, the link stays and is idle.
 	h.mu.Lock()
 	h.running = false
 	h.mu.Unlock()
-	s, err := svc.SetLinks(ctx, "immich", StackLinksSet{Links: []string{"media"}})
+	s, err := svc.AddLink(ctx, "immich", StackLinkAdd{Target: "media"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Links) != 1 || s.Links[0].Target != "media" || !s.Links[0].Idle || s.Links[0].IdleReason != "media is stopped" {
+	if len(s.Links) != 1 || s.Links[0].Target != "media" || s.Links[0].Direction != StackLinkOutbound || !s.Links[0].Idle || s.Links[0].IdleReason != "media is stopped" {
 		t.Errorf("links = %+v", s.Links)
 	}
 	if !slices.ContainsFunc(s.IdleGrants, func(g StackIdleGrant) bool {
@@ -162,8 +165,21 @@ func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
 		t.Errorf("idle grants = %+v", s.IdleGrants)
 	}
 	if v := varByName(t, s, "TZ"); v.Value != "UTC" {
-		t.Errorf("TZ lost after SetLinks: %+v", v)
+		t.Errorf("TZ lost after AddLink: %+v", v)
 	}
+
+	// media sees immich as an inbound link and in ReachableFrom, without an idle grant warning on media.
+	ms, err := svc.Get(ctx, "media")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms.Links) != 1 || ms.Links[0].Target != "immich" || ms.Links[0].Direction != StackLinkInbound {
+		t.Errorf("media links = %+v", ms.Links)
+	}
+	if len(ms.Network.ReachableFrom) != 1 || ms.Network.ReachableFrom[0].Stack != "immich" {
+		t.Errorf("media reachable_from = %+v", ms.Network.ReachableFrom)
+	}
+
 	// When running, the link is active (not idle).
 	h.mu.Lock()
 	h.running = true
@@ -176,16 +192,7 @@ func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
 		t.Errorf("running target should not be idle: %+v", s.Links)
 	}
 
-	// media shows immich in ReachableFrom.
-	ms, err := svc.Get(ctx, "media")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ms.Network.ReachableFrom) != 1 || ms.Network.ReachableFrom[0].Stack != "immich" {
-		t.Errorf("media reachable_from = %+v", ms.Network.ReachableFrom)
-	}
-
-	// Allocate media's subnet and rewrite hosts + rules via SetLinks / refreshLinkedPeers.
+	// Allocate media's subnet and rewrite hosts + rules via refreshLinkedPeers.
 	mediaSubnet, err := svc.ensureSubnet(ctx, "media")
 	if err != nil {
 		t.Fatal(err)
@@ -203,9 +210,58 @@ func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
 		t.Errorf("immich hosts file missing host entry:\n%s", string(hostsData))
 	}
 
-	// Removing media drops the link from immich and removes it from immich's hosts file.
+	// Adding reverse one-way media -> immich upgrades the single record to two-way.
+	ms, err = svc.AddLink(ctx, "media", StackLinkAdd{Target: "immich"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms.Links) != 1 || ms.Links[0].Target != "immich" || ms.Links[0].Direction != StackLinkTwoWay {
+		t.Errorf("media upgraded links = %+v", ms.Links)
+	}
+	s, err = svc.Get(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Links) != 1 || s.Links[0].Target != "media" || s.Links[0].Direction != StackLinkTwoWay {
+		t.Errorf("immich upgraded links = %+v", s.Links)
+	}
+	// Two-way writes both hosts files and opens both directions on the stack node.
+	mediaHosts, err := os.ReadFile(svc.hostsFile("media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mediaHosts), s.Address+" immich\n") {
+		t.Errorf("media hosts file missing immich entry:\n%s", string(mediaHosts))
+	}
+	if recs, err := svc.loadLinkRecords(ctx); err != nil || len(recs) != 1 || recs[0].From != "immich" || recs[0].To != "media" || !recs[0].TwoWay {
+		t.Errorf("canonical links.json records = %+v, err = %v", recs, err)
+	}
+
+	// Removing from the media side drops the shared record and cleans both hosts files.
+	if _, err := svc.RemoveLink(ctx, "media", "immich"); err != nil {
+		t.Fatal(err)
+	}
+	s, err = svc.Get(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Links) != 0 {
+		t.Errorf("immich still has links after RemoveLink from media: %+v", s.Links)
+	}
+	mediaHosts, err = os.ReadFile(svc.hostsFile("media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(mediaHosts), "immich\n") {
+		t.Errorf("media hosts still has immich after RemoveLink:\n%s", string(mediaHosts))
+	}
+
+	// Re-add direct two-way link, then remove media stack: cascade drops link and cleans immich's hosts file.
+	if _, err := svc.AddLink(ctx, "immich", StackLinkAdd{Target: "media", TwoWay: true}); err != nil {
+		t.Fatal(err)
+	}
 	h.mu.Lock()
-	h.running = false // allow media (not running) to be removed; fakeHost tracks one bool
+	h.running = false
 	h.mu.Unlock()
 	if err := svc.Remove(ctx, "media"); err != nil {
 		t.Fatal(err)
@@ -223,6 +279,56 @@ func TestSetLinksLifecycleAndFirewallReload(t *testing.T) {
 	}
 	if strings.Contains(string(hostsData), "media") {
 		t.Errorf("removed stack still in immich hosts file:\n%s", string(hostsData))
+	}
+}
+
+func TestLegacyVariablesLinkMigrationCollapsesMutualPairs(t *testing.T) {
+	t.Parallel()
+	svc, fs, _ := newRuntime(t)
+	ctx := context.Background()
+
+	mediaManifest := `{"version":7,"name":"media","nixpkgs":"nixos-unstable","routes":[{"host":"media.example.com","port":8096}],"health":{"units":["jellyfin.service"]}}`
+	fs.set("mmmmmmm1", mediaManifest)
+	if _, err := svc.Add(ctx, "github:o/media", "media"); err != nil {
+		t.Fatal(err)
+	}
+	notesManifest := `{"version":7,"name":"notes","nixpkgs":"nixos-unstable","routes":[{"host":"notes.example.com","port":8080}],"health":{"units":["notes.service"]}}`
+	fs.set("nnnnnnn1", notesManifest)
+	if _, err := svc.Add(ctx, "github:o/notes", "notes"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed legacy per-stack variables.age links: immich <-> media (mutual) and media -> notes (one-way).
+	now := time.Now().UnixMilli()
+	svc.varsMu.Lock()
+	if err := svc.saveLinks("immich", []storedLink{{Target: "media", UpdatedAt: now}}); err != nil {
+		svc.varsMu.Unlock()
+		t.Fatal(err)
+	}
+	if err := svc.saveLinks("media", []storedLink{
+		{Target: "immich", UpdatedAt: now + 100},
+		{Target: "notes", UpdatedAt: now},
+	}); err != nil {
+		svc.varsMu.Unlock()
+		t.Fatal(err)
+	}
+	svc.varsMu.Unlock()
+
+	recs, err := svc.loadLinkRecords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 {
+		t.Fatalf("migrated records = %+v, want 2", recs)
+	}
+	if recs[0].From != "immich" || recs[0].To != "media" || !recs[0].TwoWay {
+		t.Errorf("expected canonical two-way immich<->media, got %+v", recs[0])
+	}
+	if recs[1].From != "media" || recs[1].To != "notes" || recs[1].TwoWay {
+		t.Errorf("expected one-way media->notes, got %+v", recs[1])
+	}
+	if _, err := os.Stat(svc.linksPath()); err != nil {
+		t.Errorf("links.json was not written on migration: %v", err)
 	}
 }
 
@@ -346,7 +452,7 @@ func TestNetworkView(t *testing.T) {
 	if _, err := svc.Add(ctx, "github:o/notes", "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetLinks(ctx, "immich", StackLinksSet{Links: []string{"media"}}); err != nil {
+	if _, err := svc.AddLink(ctx, "immich", StackLinkAdd{Target: "media"}); err != nil {
 		t.Fatal(err)
 	}
 

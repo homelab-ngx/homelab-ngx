@@ -73,7 +73,8 @@ type Service struct {
 
 	auth apiAuth // the stack listener's callers
 
-	varsMu sync.Mutex // held while a stack's variables are read or written
+	varsMu  sync.Mutex // held while a stack's variables are read or written
+	linksMu sync.Mutex // held while links.json is read or written
 	// statDir checks that a path value is a directory on the host; a seam
 	// for tests.
 	statDir func(path string) error
@@ -680,7 +681,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	v.Frozen = v.Running && s.frozen(ctx, r.Name)
 	v.Health = healthOf(v, s.Units(ctx))
 	stored, varsErr := s.loadStored(r.Name)
-	vars, folders, links, addedEgress := stored.Variables, stored.Folders, stored.Links, stored.Egress
+	vars, folders, addedEgress := stored.Variables, stored.Folders, stored.Egress
 	if varsErr != nil {
 		// A store that cannot be read shows no values rather than failing
 		// the whole view.
@@ -702,9 +703,9 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKind(g.Kind), Detail: g.Detail, Reason: g.Reason})
 		}
 	}
-	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, runningMan, approved, hasApproved, vars, links, addedEgress, varsErr == nil)
+	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, runningMan, approved, hasApproved, vars, addedEgress, varsErr == nil)
 	for _, l := range v.Links {
-		if l.Idle {
+		if l.Idle && l.Direction != StackLinkInbound {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKindLink, Detail: l.Target, Reason: l.IdleReason})
 		}
 	}

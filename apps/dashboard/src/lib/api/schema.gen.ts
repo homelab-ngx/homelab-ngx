@@ -1994,10 +1994,27 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart. */
-        put: operations["setStackLinks"];
-        post?: never;
+        put?: never;
+        /** Allow this stack to reach another stack (one-way or two-way); both firewalls and hosts files update live without a restart. */
+        post: operations["addStackLink"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{name}/links/{target}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove the link between two stacks from either side; both firewalls and hosts files update live without a restart. */
+        delete: operations["removeStackLink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5074,7 +5091,7 @@ export interface components {
             idle_grants: components["schemas"]["StackIdleGrant"][];
             /** @description The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name. */
             label: string;
-            /** @description The added links: installed stacks this stack may open connections to and reach by name. They need no approval. */
+            /** @description The added links involving this stack (outbound, inbound, or two-way). They need no approval. */
             links: components["schemas"]["StackLink"][];
             /** @description The stack's name, chosen at install and fixed after it: its container, its units (<name>-<unit>) and its state are keyed on it. */
             name: string;
@@ -5362,20 +5379,31 @@ export interface components {
             reason: string;
         };
         StackLink: {
-            /** @description Target stack's address on its private network; empty until allocated. */
+            /** @description Linked stack's address on its private network; empty until allocated. */
             address?: string;
-            /** @description The target stack is frozen. */
+            /**
+             * @description Direction from this stack's perspective: outbound, inbound, or two_way.
+             * @enum {string}
+             */
+            direction: "outbound" | "inbound" | "two_way";
+            /** @description The linked stack is frozen. */
             frozen?: boolean;
-            /** @description True when the target stack is stopped or frozen. */
+            /** @description True when the linked stack is stopped or frozen. */
             idle?: boolean;
             /** @description Why the link opens nothing now. */
             idle_reason?: string;
-            /** @description The target stack is running. */
+            /** @description The linked stack is running. */
             running: boolean;
-            /** @description Installed name of the linked target stack. */
+            /** @description Installed name of the linked stack. */
             target: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        StackLinkAdd: {
+            /** @description Installed name of the other stack. */
+            target: string;
+            /** @description When true, both stacks may open connections to each other and resolve each other by name. */
+            two_way?: boolean;
         };
         StackLinkPeer: {
             /** @description Client stack's address on its private network; empty until allocated. */
@@ -5386,10 +5414,6 @@ export interface components {
             running: boolean;
             /** @description Installed name of the stack linking to this one. */
             stack: string;
-        };
-        StackLinksSet: {
-            /** @description Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart. */
-            links: string[];
         };
         StackLock: {
             stacks: components["schemas"]["StackLockEntry"][];
@@ -15056,7 +15080,7 @@ export interface operations {
             };
         };
     };
-    setStackLinks: {
+    addStackLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -15068,9 +15092,53 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StackLinksSet"];
+                "application/json": components["schemas"]["StackLinkAdd"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    removeStackLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+                /** @description Installed name of the linked stack to unlink. */
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

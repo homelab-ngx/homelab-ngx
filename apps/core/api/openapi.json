@@ -6613,7 +6613,7 @@
             "type": "string"
           },
           "links": {
-            "description": "The added links: installed stacks this stack may open connections to and reach by name. They need no approval.",
+            "description": "The added links involving this stack (outbound, inbound, or two-way). They need no approval.",
             "items": {
               "$ref": "#/components/schemas/StackLink"
             },
@@ -7375,15 +7375,24 @@
         "additionalProperties": false,
         "properties": {
           "address": {
-            "description": "Target stack's address on its private network; empty until allocated.",
+            "description": "Linked stack's address on its private network; empty until allocated.",
+            "type": "string"
+          },
+          "direction": {
+            "description": "Direction from this stack's perspective: outbound, inbound, or two_way.",
+            "enum": [
+              "outbound",
+              "inbound",
+              "two_way"
+            ],
             "type": "string"
           },
           "frozen": {
-            "description": "The target stack is frozen.",
+            "description": "The linked stack is frozen.",
             "type": "boolean"
           },
           "idle": {
-            "description": "True when the target stack is stopped or frozen.",
+            "description": "True when the linked stack is stopped or frozen.",
             "type": "boolean"
           },
           "idle_reason": {
@@ -7391,11 +7400,11 @@
             "type": "string"
           },
           "running": {
-            "description": "The target stack is running.",
+            "description": "The linked stack is running.",
             "type": "boolean"
           },
           "target": {
-            "description": "Installed name of the linked target stack.",
+            "description": "Installed name of the linked stack.",
             "type": "string"
           },
           "updated_at": {
@@ -7405,8 +7414,28 @@
         },
         "required": [
           "target",
+          "direction",
           "running",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "StackLinkAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "description": "Installed name of the other stack.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "two_way": {
+            "description": "When true, both stacks may open connections to each other and resolve each other by name.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target"
         ],
         "type": "object"
       },
@@ -7433,23 +7462,6 @@
         "required": [
           "stack",
           "running"
-        ],
-        "type": "object"
-      },
-      "StackLinksSet": {
-        "additionalProperties": false,
-        "properties": {
-          "links": {
-            "description": "Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 64,
-            "type": "array"
-          }
-        },
-        "required": [
-          "links"
         ],
         "type": "object"
       },
@@ -25556,8 +25568,8 @@
       }
     },
     "/stacks/{name}/links": {
-      "put": {
-        "operationId": "setStackLinks",
+      "post": {
+        "operationId": "addStackLink",
         "parameters": [
           {
             "description": "The stack's name, as it was installed.",
@@ -25574,7 +25586,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StackLinksSet"
+                "$ref": "#/components/schemas/StackLinkAdd"
               }
             }
           },
@@ -25630,7 +25642,88 @@
             "description": "Error"
           }
         },
-        "summary": "Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart.",
+        "summary": "Allow this stack to reach another stack (one-way or two-way); both firewalls and hosts files update live without a restart.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/links/{target}": {
+      "delete": {
+        "operationId": "removeStackLink",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Installed name of the linked stack to unlink.",
+            "in": "path",
+            "name": "target",
+            "required": true,
+            "schema": {
+              "description": "Installed name of the linked stack to unlink.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove the link between two stacks from either side; both firewalls and hosts files update live without a restart.",
         "tags": [
           "stacks"
         ]

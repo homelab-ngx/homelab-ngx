@@ -2,8 +2,13 @@ package stacks
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -13,72 +18,224 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-// An added link lets one stack open connections to another installed stack on
-// any port the target's own NixOS firewall opens, and resolves the target's
-// installed name to its address via the daemon-written hosts file. Links are
-// one-way, need no approval, and are stored in the client stack's
-// variables.age alongside its variables and added folders.
+// An added link lets one installed stack open connections to another (one-way
+// or two-way) on any port the target's own NixOS firewall opens, and resolves
+// the peer's installed name via the daemon-written hosts file. Links need no
+// approval and are stored in one shared file (<stateDir>/links.json) with at
+// most one record per pair of stacks.
 
-// maxLinks bounds a stack's added links.
+// LinksFile is the shared link store in the stacks state directory, backed up
+// with Core beside stacks.lock.json.
+const LinksFile = "links.json"
+
+// LinksVersion is the links.json format this daemon writes and reads.
+const LinksVersion = 1
+
+// maxLinks bounds how many added links one stack may participate in.
 const maxLinks = 64
 
-// SetLinks replaces the stack's added links. Self-links and unknown targets
-// are refused. Changes rewrite the stack's hosts file and reload both
-// stacks' nftables tables live without a restart.
-func (s *Service) SetLinks(ctx context.Context, name string, in StackLinksSet) (Stack, error) {
-	r, err := s.row(ctx, name)
-	if err != nil {
-		return Stack{}, err
+// linkRecord is one pair entry in links.json. When TwoWay is true, From < To.
+type linkRecord struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	TwoWay    bool   `json:"two_way,omitempty"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+type linksFile struct {
+	Version int          `json:"version"`
+	Links   []linkRecord `json:"links"`
+}
+
+func (s *Service) linksPath() string { return filepath.Join(s.host.StateDir, LinksFile) }
+
+func canonicalLink(r linkRecord) linkRecord {
+	if r.TwoWay && r.From > r.To {
+		r.From, r.To = r.To, r.From
 	}
-	if len(in.Links) > maxLinks {
-		return Stack{}, httpx.Unprocessable("too_many_links", "a stack takes at most %d added links", maxLinks)
-	}
-	rows, err := s.st.Queries().ListStacks(ctx)
-	if err != nil {
-		return Stack{}, err
-	}
-	installed := make(map[string]store.Stack, len(rows))
-	for _, row := range rows {
-		installed[row.Name] = row
-	}
-	now := s.now().UnixMilli()
-	seen := map[string]bool{}
-	out := make([]storedLink, 0, len(in.Links))
-	for _, target := range in.Links {
-		if target == name {
-			return Stack{}, httpx.Unprocessable("self_link", "stack %q cannot link to itself", name)
+	return r
+}
+
+func linkInvolves(r linkRecord, a, b string) bool {
+	return (r.From == a && r.To == b) || (r.From == b && r.To == a)
+}
+
+func sortLinkRecords(recs []linkRecord) {
+	sort.Slice(recs, func(i, j int) bool {
+		if recs[i].From != recs[j].From {
+			return recs[i].From < recs[j].From
 		}
-		if _, ok := installed[target]; !ok {
-			return Stack{}, httpx.Unprocessable("unknown_target", "no stack named %q is installed", target)
-		}
-		if seen[target] {
+		return recs[i].To < recs[j].To
+	})
+}
+
+func mergeLinkRecord(recs []linkRecord, add linkRecord) []linkRecord {
+	if add.From == "" || add.To == "" || add.From == add.To {
+		return recs
+	}
+	add = canonicalLink(add)
+	for i := range recs {
+		if !linkInvolves(recs[i], add.From, add.To) {
 			continue
 		}
-		seen[target] = true
-		out = append(out, storedLink{Target: target, UpdatedAt: now})
+		if add.UpdatedAt > recs[i].UpdatedAt {
+			recs[i].UpdatedAt = add.UpdatedAt
+		}
+		if add.TwoWay || recs[i].TwoWay || (recs[i].From == add.To && recs[i].To == add.From) {
+			recs[i].TwoWay = true
+			recs[i] = canonicalLink(recs[i])
+		}
+		return recs
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Target < out[j].Target })
+	return append(recs, add)
+}
 
-	var oldTargets []string
-	err = func() error {
-		s.varsMu.Lock()
-		defer s.varsMu.Unlock()
-		old, err := s.loadLinks(name)
+// loadLinkRecords reads all link records, migrating legacy per-stack links
+// from variables.age on first read when links.json does not exist yet.
+func (s *Service) loadLinkRecords(ctx context.Context) ([]linkRecord, error) {
+	s.linksMu.Lock()
+	defer s.linksMu.Unlock()
+	return s.loadLinkRecordsLocked(ctx)
+}
+
+// loadLinkRecordsLocked reads links.json, or migrates legacy variables.age
+// links once if links.json is absent. The caller holds s.linksMu.
+func (s *Service) loadLinkRecordsLocked(ctx context.Context) ([]linkRecord, error) {
+	raw, err := os.ReadFile(s.linksPath())
+	if err == nil {
+		var f linksFile
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return nil, fmt.Errorf("reading %s: %w", LinksFile, err)
+		}
+		out := make([]linkRecord, 0, len(f.Links))
+		for _, r := range f.Links {
+			out = mergeLinkRecord(out, r)
+		}
+		sortLinkRecords(out)
+		return out, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("reading %s: %w", LinksFile, err)
+	}
+
+	// One-time migration from legacy variables.age links.
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var migrated []linkRecord
+	s.varsMu.Lock()
+	for _, row := range rows {
+		legacy, lerr := s.loadLinks(row.Name)
+		if lerr != nil {
+			continue
+		}
+		for _, l := range legacy {
+			migrated = mergeLinkRecord(migrated, linkRecord{
+				From:      row.Name,
+				To:        l.Target,
+				UpdatedAt: l.UpdatedAt,
+			})
+		}
+	}
+	s.varsMu.Unlock()
+	sortLinkRecords(migrated)
+	if len(migrated) > 0 {
+		if serr := s.saveLinkRecordsLocked(migrated); serr != nil {
+			s.log.Warn("migrating legacy stack links to links.json failed", "error", serr)
+		} else {
+			s.log.Info("migrated legacy stack links to links.json", "count", len(migrated))
+		}
+	}
+	return migrated, nil
+}
+
+// saveLinkRecordsLocked writes links.json atomically. The caller holds s.linksMu.
+func (s *Service) saveLinkRecordsLocked(records []linkRecord) error {
+	out := make([]linkRecord, 0, len(records))
+	for _, r := range records {
+		out = mergeLinkRecord(out, r)
+	}
+	sortLinkRecords(out)
+	raw, err := json.MarshalIndent(linksFile{Version: LinksVersion, Links: out}, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if err := mkdirs(0o755, filepath.Dir(s.linksPath())); err != nil {
+		return err
+	}
+	return writeAtomic(s.linksPath(), raw, 0o644)
+}
+
+// AddLink adds a one-way or two-way link between name and in.Target, or
+// upgrades an existing reverse/one-way link to two-way. Changes rewrite
+// affected hosts files and reload both stacks' nftables tables live.
+func (s *Service) AddLink(ctx context.Context, name string, in StackLinkAdd) (Stack, error) {
+	if _, err := s.row(ctx, name); err != nil {
+		return Stack{}, err
+	}
+	target := strings.TrimSpace(in.Target)
+	if target == name {
+		return Stack{}, httpx.Unprocessable("self_link", "stack %q cannot link to itself", name)
+	}
+	if _, err := s.row(ctx, target); err != nil {
+		if problemIs(err, "unknown_stack") {
+			return Stack{}, httpx.Unprocessable("unknown_target", "no stack named %q is installed", target)
+		}
+		return Stack{}, err
+	}
+	now := s.now().UnixMilli()
+
+	err := func() error {
+		s.linksMu.Lock()
+		defer s.linksMu.Unlock()
+		recs, err := s.loadLinkRecordsLocked(ctx)
 		if err != nil {
-			return varsUnreadable(name, err)
+			return fmt.Errorf("reading stack links: %w", err)
 		}
-		for _, was := range old {
-			oldTargets = append(oldTargets, was.Target)
-		}
-		for i, l := range out { // an unchanged link keeps its time
-			for _, was := range old {
-				if was.Target == l.Target {
-					out[i].UpdatedAt = was.UpdatedAt
-				}
+		found := -1
+		nameCount, targetCount := 0, 0
+		for i, r := range recs {
+			if r.From == name || r.To == name {
+				nameCount++
+			}
+			if r.From == target || r.To == target {
+				targetCount++
+			}
+			if linkInvolves(r, name, target) {
+				found = i
 			}
 		}
-		if err := s.saveLinks(name, out); err != nil {
-			return fmt.Errorf("storing the added links: %w", err)
+		if found >= 0 {
+			cur := recs[found]
+			if in.TwoWay {
+				if !cur.TwoWay {
+					cur.TwoWay = true
+					cur.UpdatedAt = now
+					recs[found] = canonicalLink(cur)
+				}
+			} else if !cur.TwoWay && cur.From == target && cur.To == name {
+				cur.TwoWay = true
+				cur.UpdatedAt = now
+				recs[found] = canonicalLink(cur)
+			}
+		} else {
+			if nameCount >= maxLinks {
+				return httpx.Unprocessable("too_many_links", "a stack takes at most %d added links", maxLinks)
+			}
+			if in.TwoWay && targetCount >= maxLinks {
+				return httpx.Unprocessable("too_many_links", "stack %q already has %d added links", target, maxLinks)
+			}
+			recs = append(recs, canonicalLink(linkRecord{
+				From:      name,
+				To:        target,
+				TwoWay:    in.TwoWay,
+				UpdatedAt: now,
+			}))
+		}
+		if err := s.saveLinkRecordsLocked(recs); err != nil {
+			return fmt.Errorf("storing stack links: %w", err)
 		}
 		return nil
 	}()
@@ -86,44 +243,80 @@ func (s *Service) SetLinks(ctx context.Context, name string, in StackLinksSet) (
 		return Stack{}, err
 	}
 
-	newTargets := make([]string, len(out))
-	for i, l := range out {
-		newTargets[i] = l.Target
-	}
-	if err := s.applyLinkChanges(ctx, r, oldTargets, newTargets); err != nil {
+	if err := s.applyLinkPairChanges(ctx, name, target); err != nil {
 		return Stack{}, err
 	}
-	s.log.Info("stack links set", "stack", name, "links", newTargets)
+	s.log.Info("stack link added", "stack", name, "target", target, "two_way", in.TwoWay)
 	return s.Get(ctx, name)
 }
 
-// applyLinkChanges rewrites client's hosts file and reloads the nftables
-// tables of client and every target added or removed, serialised with netMu.
-func (s *Service) applyLinkChanges(ctx context.Context, client store.Stack, oldTargets, newTargets []string) error {
+// RemoveLink removes the link between name and target regardless of direction,
+// rewrites affected hosts files, and reloads both firewalls live.
+func (s *Service) RemoveLink(ctx context.Context, name, target string) (Stack, error) {
+	if _, err := s.row(ctx, name); err != nil {
+		return Stack{}, err
+	}
+	target = strings.TrimSpace(target)
+	err := func() error {
+		s.linksMu.Lock()
+		defer s.linksMu.Unlock()
+		recs, err := s.loadLinkRecordsLocked(ctx)
+		if err != nil {
+			return fmt.Errorf("reading stack links: %w", err)
+		}
+		kept := make([]linkRecord, 0, len(recs))
+		removed := false
+		for _, r := range recs {
+			if linkInvolves(r, name, target) {
+				removed = true
+				continue
+			}
+			kept = append(kept, r)
+		}
+		if !removed {
+			return httpx.NotFound("link_not_found", "%s is not linked to %s", name, target)
+		}
+		if err := s.saveLinkRecordsLocked(kept); err != nil {
+			return fmt.Errorf("storing stack links: %w", err)
+		}
+		return nil
+	}()
+	if err != nil {
+		return Stack{}, err
+	}
+
+	if err := s.applyLinkPairChanges(ctx, name, target); err != nil {
+		return Stack{}, err
+	}
+	s.log.Info("stack link removed", "stack", name, "target", target)
+	return s.Get(ctx, name)
+}
+
+func problemIs(err error, code string) bool {
+	var p *httpx.Problem
+	return errors.As(err, &p) && p.Code == code
+}
+
+// applyLinkPairChanges rewrites the hosts files and reloads the nftables
+// tables of both stacks involved in a link change, serialised with netMu.
+func (s *Service) applyLinkPairChanges(ctx context.Context, a, b string) error {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
-	if client.Subnet != "" {
-		if err := s.writeHostsLocked(ctx, client.Name, client.Subnet); err != nil {
-			return fmt.Errorf("writing the stack's hosts file: %w", err)
+	names := []string{a}
+	if b != "" && b != a {
+		names = append(names, b)
+	}
+	for _, n := range names {
+		r, err := s.st.Queries().GetStack(ctx, n)
+		if err != nil {
+			continue
 		}
-	}
-	if err := s.refreshNetLocked(ctx, client.Name, false); err != nil {
-		return err
-	}
-	changed := map[string]bool{}
-	for _, t := range oldTargets {
-		if !slices.Contains(newTargets, t) {
-			changed[t] = true
+		if r.Subnet != "" {
+			if err := s.writeHostsLocked(ctx, r.Name, r.Subnet); err != nil {
+				return fmt.Errorf("writing %s hosts file: %w", r.Name, err)
+			}
 		}
-	}
-	for _, t := range newTargets {
-		if !slices.Contains(oldTargets, t) {
-			changed[t] = true
-		}
-	}
-	targets := sortedKeys(changed)
-	for _, t := range targets {
-		if err := s.refreshNetLocked(ctx, t, false); err != nil {
+		if err := s.refreshNetLocked(ctx, r.Name, false); err != nil {
 			return err
 		}
 	}
@@ -188,32 +381,26 @@ func (s *Service) linkPeersLocked(ctx context.Context, name string) (linkRules, 
 			stackAddrs[r.Name] = a
 		}
 	}
-	var rules linkRules
-	s.varsMu.Lock()
-	defer s.varsMu.Unlock()
-	if outLinks, err := s.loadLinks(name); err == nil {
-		for _, l := range outLinks {
-			if a, ok := stackAddrs[l.Target]; ok {
-				rules.Out = append(rules.Out, linkPeer{Name: l.Target, Addr: a})
-			}
-		}
+	recs, err := s.loadLinkRecords(ctx)
+	if err != nil {
+		return linkRules{}, err
 	}
-	for _, r := range rows {
-		if r.Name == name {
-			continue
-		}
-		a, ok := stackAddrs[r.Name]
-		if !ok {
-			continue
-		}
-		peerLinks, err := s.loadLinks(r.Name)
-		if err != nil {
-			continue
-		}
-		for _, l := range peerLinks {
-			if l.Target == name {
-				rules.In = append(rules.In, linkPeer{Name: r.Name, Addr: a})
-				break
+	var rules linkRules
+	for _, rec := range recs {
+		switch {
+		case rec.From == name:
+			if a, ok := stackAddrs[rec.To]; ok {
+				rules.Out = append(rules.Out, linkPeer{Name: rec.To, Addr: a})
+				if rec.TwoWay {
+					rules.In = append(rules.In, linkPeer{Name: rec.To, Addr: a})
+				}
+			}
+		case rec.To == name:
+			if a, ok := stackAddrs[rec.From]; ok {
+				rules.In = append(rules.In, linkPeer{Name: rec.From, Addr: a})
+				if rec.TwoWay {
+					rules.Out = append(rules.Out, linkPeer{Name: rec.From, Addr: a})
+				}
 			}
 		}
 	}
@@ -258,50 +445,47 @@ func (s *Service) refreshLinkedPeers(ctx context.Context, name string) {
 	}
 }
 
-// dropLinksTo removes every link targeting target from all other installed
-// stacks, and reloads their hosts files and firewalls. Called after target is
-// removed.
+// dropLinksTo removes every link involving target and reloads affected peers'
+// hosts files and firewalls. Called after target is removed.
 func (s *Service) dropLinksTo(ctx context.Context, target string) {
-	rows, err := s.st.Queries().ListStacks(ctx)
+	affectedSet := map[string]bool{}
+	s.linksMu.Lock()
+	recs, err := s.loadLinkRecordsLocked(ctx)
 	if err != nil {
-		s.log.Warn("listing stacks to drop links to removed stack", "target", target, "error", err)
+		s.linksMu.Unlock()
+		s.log.Warn("reading stack links to drop removed stack", "target", target, "error", err)
 		return
 	}
-	var affected []store.Stack
-	for _, r := range rows {
-		if r.Name == target {
+	kept := make([]linkRecord, 0, len(recs))
+	for _, rec := range recs {
+		if rec.From == target {
+			affectedSet[rec.To] = true
 			continue
 		}
-		changed := false
-		s.varsMu.Lock()
-		links, err := s.loadLinks(r.Name)
-		if err == nil {
-			kept := make([]storedLink, 0, len(links))
-			for _, l := range links {
-				if l.Target == target {
-					changed = true
-					continue
-				}
-				kept = append(kept, l)
-			}
-			if changed {
-				if serr := s.saveLinks(r.Name, kept); serr != nil {
-					s.log.Warn("dropping link to removed stack failed", "stack", r.Name, "target", target, "error", serr)
-					changed = false
-				}
-			}
+		if rec.To == target {
+			affectedSet[rec.From] = true
+			continue
 		}
-		s.varsMu.Unlock()
-		if changed {
-			affected = append(affected, r)
+		kept = append(kept, rec)
+	}
+	if len(affectedSet) > 0 {
+		if serr := s.saveLinkRecordsLocked(kept); serr != nil {
+			s.log.Warn("dropping links to removed stack failed", "target", target, "error", serr)
+			affectedSet = nil
 		}
 	}
-	if len(affected) == 0 {
+	s.linksMu.Unlock()
+	if len(affectedSet) == 0 {
 		return
 	}
+
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
-	for _, r := range affected {
+	for _, peer := range sortedKeys(affectedSet) {
+		r, gerr := s.st.Queries().GetStack(ctx, peer)
+		if gerr != nil {
+			continue
+		}
 		if r.Subnet != "" {
 			if err := s.writeHostsLocked(ctx, r.Name, r.Subnet); err != nil {
 				s.log.Warn("rewriting hosts file after target removed", "stack", r.Name, "target", target, "error", err)
@@ -314,8 +498,8 @@ func (s *Service) dropLinksTo(ctx context.Context, target string) {
 	}
 }
 
-// pruneMissingLinks drops any link in the given stacks whose target is not
-// currently installed. Returns a map of client stack name -> dropped targets.
+// pruneMissingLinks drops any link in links.json referencing a stack that is
+// not currently installed. Returns a map of installed stack -> dropped peers.
 func (s *Service) pruneMissingLinks(ctx context.Context, names []string) map[string][]string {
 	if len(names) == 0 {
 		return nil
@@ -330,30 +514,38 @@ func (s *Service) pruneMissingLinks(ctx context.Context, names []string) map[str
 		installed[r.Name] = true
 	}
 	dropped := map[string][]string{}
-	for _, name := range names {
-		s.varsMu.Lock()
-		links, err := s.loadLinks(name)
-		if err == nil && len(links) > 0 {
-			var kept []storedLink
-			var removed []string
-			for _, l := range links {
-				if l.Target != name && installed[l.Target] {
-					kept = append(kept, l)
-				} else {
-					removed = append(removed, l.Target)
-				}
-			}
-			if len(removed) > 0 {
-				if serr := s.saveLinks(name, kept); serr != nil {
-					s.log.Warn("dropping missing links during restore failed", "stack", name, "error", serr)
-				} else {
-					sort.Strings(removed)
-					dropped[name] = removed
-					s.log.Info("dropped links to missing stacks during restore", "stack", name, "targets", removed)
-				}
-			}
+	s.linksMu.Lock()
+	defer s.linksMu.Unlock()
+	recs, err := s.loadLinkRecordsLocked(ctx)
+	if err != nil {
+		s.log.Warn("reading stack links during restore", "error", err)
+		return nil
+	}
+	kept := make([]linkRecord, 0, len(recs))
+	changed := false
+	for _, rec := range recs {
+		if rec.From != rec.To && installed[rec.From] && installed[rec.To] {
+			kept = append(kept, rec)
+			continue
 		}
-		s.varsMu.Unlock()
+		changed = true
+		if installed[rec.From] && !slices.Contains(dropped[rec.From], rec.To) {
+			dropped[rec.From] = append(dropped[rec.From], rec.To)
+		}
+		if rec.From != rec.To && installed[rec.To] && !slices.Contains(dropped[rec.To], rec.From) {
+			dropped[rec.To] = append(dropped[rec.To], rec.From)
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if serr := s.saveLinkRecordsLocked(kept); serr != nil {
+		s.log.Warn("dropping missing links during restore failed", "error", serr)
+		return nil
+	}
+	for k := range dropped {
+		sort.Strings(dropped[k])
+		s.log.Info("dropped links to missing stacks during restore", "stack", k, "targets", dropped[k])
 	}
 	return dropped
 }
@@ -367,7 +559,6 @@ func (s *Service) linksAndNetworkView(
 	m, approved Manifest,
 	hasApproved bool,
 	vars []storedVar,
-	outLinks []storedLink,
 	addedEgress []storedEgress,
 	varsOK bool,
 ) ([]StackLink, []StackEgress, StackNetwork) {
@@ -406,55 +597,66 @@ func (s *Service) linksAndNetworkView(
 		return false, ""
 	}
 
-	// Outgoing links view.
-	outView := make([]StackLink, 0, len(outLinks))
-	outMap := make(map[string]StackLink, len(outLinks))
-	for _, l := range outLinks {
-		p, ok := peers[l.Target]
+	recs, err := s.loadLinkRecords(ctx)
+	if err != nil {
+		s.log.Warn("reading stack links failed", "stack", r.Name, "error", err)
+		recs = nil
+	}
+
+	linksView := make([]StackLink, 0)
+	outMap := make(map[string]StackLink)
+	inMap := make(map[string]peerState)
+	reachableFrom := []StackLinkPeer{}
+
+	for _, rec := range recs {
+		var peerName string
+		var dir StackLinkDirection
+		switch {
+		case rec.From == r.Name:
+			peerName = rec.To
+			dir = StackLinkOutbound
+			if rec.TwoWay {
+				dir = StackLinkTwoWay
+			}
+		case rec.To == r.Name:
+			peerName = rec.From
+			dir = StackLinkInbound
+			if rec.TwoWay {
+				dir = StackLinkTwoWay
+			}
+		default:
+			continue
+		}
+		p, ok := peers[peerName]
 		if !ok {
 			continue
 		}
 		idle, reason := linkIdle(p)
 		v := StackLink{
-			Target:     l.Target,
+			Target:     peerName,
+			Direction:  dir,
 			Address:    p.addr,
 			Running:    p.running,
 			Frozen:     p.frozen,
 			Idle:       idle,
 			IdleReason: reason,
-			UpdatedAt:  time.UnixMilli(l.UpdatedAt),
+			UpdatedAt:  time.UnixMilli(rec.UpdatedAt),
 		}
-		outView = append(outView, v)
-		outMap[l.Target] = v
-	}
-
-	// Incoming links (stacks linking to r.Name).
-	reachableFrom := []StackLinkPeer{}
-	inMap := map[string]peerState{}
-	s.varsMu.Lock()
-	for _, row := range rows {
-		if row.Name == r.Name {
-			continue
+		linksView = append(linksView, v)
+		if dir == StackLinkOutbound || dir == StackLinkTwoWay {
+			outMap[peerName] = v
 		}
-		pl, err := s.loadLinks(row.Name)
-		if err != nil {
-			continue
-		}
-		for _, l := range pl {
-			if l.Target == r.Name {
-				p := peers[row.Name]
-				inMap[row.Name] = p
-				reachableFrom = append(reachableFrom, StackLinkPeer{
-					Stack:   row.Name,
-					Address: p.addr,
-					Running: p.running,
-					Frozen:  p.frozen,
-				})
-				break
-			}
+		if dir == StackLinkInbound || dir == StackLinkTwoWay {
+			inMap[peerName] = p
+			reachableFrom = append(reachableFrom, StackLinkPeer{
+				Stack:   peerName,
+				Address: p.addr,
+				Running: p.running,
+				Frozen:  p.frozen,
+			})
 		}
 	}
-	s.varsMu.Unlock()
+	sort.Slice(linksView, func(i, j int) bool { return linksView[i].Target < linksView[j].Target })
 	sort.Slice(reachableFrom, func(i, j int) bool { return reachableFrom[i].Stack < reachableFrom[j].Stack })
 
 	nets := s.hostNets()
@@ -816,7 +1018,7 @@ func (s *Service) linksAndNetworkView(
 	}
 
 	egressView := addedEgressView(addedEgress, gw, nets)
-	return outView, egressView, StackNetwork{
+	return linksView, egressView, StackNetwork{
 		Address:       addr,
 		Gateway:       gw,
 		Nodes:         nodes,

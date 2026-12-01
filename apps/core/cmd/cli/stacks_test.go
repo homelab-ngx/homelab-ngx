@@ -537,14 +537,17 @@ func TestStackListAndShowWaitingReasons(t *testing.T) {
 }
 
 func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
-	var saved []string
+	var added []stacks.StackLinkAdd
+	var removed []string
 	current := stacks.Stack{
 		Name:    "arr",
 		Source:  "github:o/arr",
 		Running: true,
 		Address: "10.99.0.2",
 		Links: []stacks.StackLink{
-			{Target: "media", Address: "10.99.1.2", Running: true},
+			{Target: "ha", Direction: stacks.StackLinkInbound, Address: "10.99.2.2", Running: true},
+			{Target: "media", Direction: stacks.StackLinkOutbound, Address: "10.99.1.2", Running: true},
+			{Target: "players", Direction: stacks.StackLinkTwoWay, Address: "10.99.3.2", Running: true},
 		},
 		Network: stacks.StackNetwork{
 			Address: "10.99.0.2",
@@ -582,12 +585,17 @@ func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(current)
 	})
-	mux.HandleFunc("PUT /api/stacks/arr/links", func(w http.ResponseWriter, r *http.Request) {
-		var body stacks.StackLinksSet
+	mux.HandleFunc("POST /api/stacks/arr/links", func(w http.ResponseWriter, r *http.Request) {
+		var body stacks.StackLinkAdd
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		saved = body.Links
+		added = append(added, body)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	mux.HandleFunc("DELETE /api/stacks/arr/links/{target}", func(w http.ResponseWriter, r *http.Request) {
+		removed = append(removed, r.PathValue("target"))
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(current)
 	})
@@ -597,24 +605,34 @@ func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "media") || !strings.Contains(out, "Reachable from: ha") {
-		t.Errorf("link list output:\n%s", out)
+	for _, want := range []string{"DIRECTION", "ha", "←", "media", "→", "players", "↔"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("link list output lacks %q:\n%s", want, out)
+		}
 	}
 
-	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "add", "arr", "players") })
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "add", "arr", "notes") })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved) != 2 || saved[0] != "media" || saved[1] != "players" || !strings.Contains(out, "arr can reach players") {
-		t.Errorf("link add: saved=%v out=%q", saved, out)
+	if len(added) != 1 || added[0].Target != "notes" || added[0].TwoWay || !strings.Contains(out, "arr can reach notes") {
+		t.Errorf("link add one-way: added=%+v out=%q", added, out)
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "add", "--two-way", "arr", "players") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(added) != 2 || added[1].Target != "players" || !added[1].TwoWay || !strings.Contains(out, "arr and players can reach each other") {
+		t.Errorf("link add two-way: added=%+v out=%q", added, out)
 	}
 
 	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "rm", "arr", "media") })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved) != 0 || !strings.Contains(out, "no longer linked to media") {
-		t.Errorf("link rm: saved=%v out=%q", saved, out)
+	if len(removed) != 1 || removed[0] != "media" || !strings.Contains(out, "no longer linked to media") {
+		t.Errorf("link rm: removed=%v out=%q", removed, out)
 	}
 
 	showOut, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "arr") })

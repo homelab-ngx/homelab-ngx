@@ -66,9 +66,14 @@ type foldersSetIn struct {
 	Body StackFoldersSet
 }
 
-type linksSetIn struct {
+type linkAddIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
-	Body StackLinksSet
+	Body StackLinkAdd
+}
+
+type linkRemoveIn struct {
+	Name   string `path:"name" doc:"The stack's name, as it was installed."`
+	Target string `path:"target" doc:"Installed name of the linked stack to unlink."`
 }
 
 type egressSetIn struct {
@@ -334,10 +339,19 @@ func (h *HTTP) Register(a httpx.APIs) {
 			}
 			return &stackBody{Body: s}, nil
 		})
-	httpx.Register(a, httpx.ScopeOperator, op("setStackLinks", http.MethodPut, "/stacks/{name}/links",
-		"Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart.", 0),
-		func(ctx context.Context, in *linksSetIn) (*stackBody, error) {
-			s, err := h.svc.SetLinks(ctx, in.Name, in.Body)
+	httpx.Register(a, httpx.ScopeOperator, op("addStackLink", http.MethodPost, "/stacks/{name}/links",
+		"Allow this stack to reach another stack (one-way or two-way); both firewalls and hosts files update live without a restart.", 0),
+		func(ctx context.Context, in *linkAddIn) (*stackBody, error) {
+			s, err := h.svc.AddLink(ctx, in.Name, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &stackBody{Body: s}, nil
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("removeStackLink", http.MethodDelete, "/stacks/{name}/links/{target}",
+		"Remove the link between two stacks from either side; both firewalls and hosts files update live without a restart.", 0),
+		func(ctx context.Context, in *linkRemoveIn) (*stackBody, error) {
+			s, err := h.svc.RemoveLink(ctx, in.Name, in.Target)
 			if err != nil {
 				return nil, err
 			}
