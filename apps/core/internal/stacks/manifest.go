@@ -284,11 +284,13 @@ type Storage struct {
 
 // Egress opens one destination beyond the default (the internet and Caddy
 // on 443). To is "host", a CIDR, or (version 8) $NAME, an address variable
-// whose value the operator gives.
+// whose value the operator gives. PortEnd is internal-only (for operator-added
+// egress port ranges) and is never read from a manifest.
 type Egress struct {
-	To    string `json:"to"`
-	Port  int    `json:"port"`
-	Proto string `json:"proto"`
+	To      string `json:"to"`
+	Port    int    `json:"port"`
+	PortEnd int    `json:"-"`
+	Proto   string `json:"proto"`
 }
 
 // Port forwards a port on the host's own addresses to a port in the stack,

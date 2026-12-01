@@ -358,8 +358,9 @@ func (s *Service) pruneMissingLinks(ctx context.Context, names []string) map[str
 	return dropped
 }
 
-// linksAndNetworkView builds the stack's added links view and its resolved
-// network view from the same concreteNet resolution the firewall uses.
+// linksAndNetworkView builds the stack's added links view, added egress view
+// and its resolved network view from the same concreteNet resolution the
+// firewall uses.
 func (s *Service) linksAndNetworkView(
 	ctx context.Context,
 	r store.Stack,
@@ -367,8 +368,9 @@ func (s *Service) linksAndNetworkView(
 	hasApproved bool,
 	vars []storedVar,
 	outLinks []storedLink,
+	addedEgress []storedEgress,
 	varsOK bool,
-) ([]StackLink, StackNetwork) {
+) ([]StackLink, []StackEgress, StackNetwork) {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		rows = nil
@@ -674,6 +676,66 @@ func (s *Service) linksAndNetworkView(
 				})
 			}
 		}
+
+		for _, e := range addedEgress {
+			portSpec := FormatPortSpec(e.Port, e.PortEnd, e.Proto)
+			if e.To == EgressHost {
+				hostNode.Outbound = append(hostNode.Outbound, StackNetworkPath{
+					Protocol:  e.Proto,
+					Port:      e.Port,
+					PortEnd:   e.PortEnd,
+					Addresses: gwSlice,
+					Detail:    portSpec,
+					Source:    NetworkSourceAdded,
+				})
+				continue
+			}
+			if cidrs, ok := nets.Word(e.To); ok {
+				var k StackNetworkKind
+				switch e.To {
+				case WordLAN:
+					k = NetworkLAN
+				case WordVPN:
+					k = NetworkVPN
+				case WordTailnet:
+					k = NetworkTailnet
+				default:
+					k = NetworkCustom
+				}
+				n := nodeFor(k)
+				if len(cidrs) == 0 {
+					n.Outbound = append(n.Outbound, StackNetworkPath{
+						Protocol:   e.Proto,
+						Port:       e.Port,
+						PortEnd:    e.PortEnd,
+						Detail:     fmt.Sprintf("%s %s", e.To, portSpec),
+						Source:     NetworkSourceAdded,
+						Idle:       true,
+						IdleReason: nets.why(e.To),
+					})
+				} else {
+					n.Outbound = append(n.Outbound, StackNetworkPath{
+						Protocol:  e.Proto,
+						Port:      e.Port,
+						PortEnd:   e.PortEnd,
+						Addresses: cidrs,
+						Detail:    fmt.Sprintf("%s %s", strings.Join(cidrs, ", "), portSpec),
+						Source:    NetworkSourceAdded,
+					})
+				}
+				continue
+			}
+			cidr := egressCIDR(e.To)
+			n := nodeFor(classifyCIDR(cidr, nets))
+			n.Outbound = append(n.Outbound, StackNetworkPath{
+				Protocol:  e.Proto,
+				Port:      e.Port,
+				PortEnd:   e.PortEnd,
+				Addresses: []string{cidr},
+				Detail:    fmt.Sprintf("%s %s", e.To, portSpec),
+				Source:    NetworkSourceAdded,
+			})
+		}
 	}
 
 	nodes := []StackNetworkNode{internetNode, rpNode, hostNode, lanNode}
@@ -753,7 +815,8 @@ func (s *Service) linksAndNetworkView(
 		})
 	}
 
-	return outView, StackNetwork{
+	egressView := addedEgressView(addedEgress, gw, nets)
+	return outView, egressView, StackNetwork{
 		Address:       addr,
 		Gateway:       gw,
 		Nodes:         nodes,

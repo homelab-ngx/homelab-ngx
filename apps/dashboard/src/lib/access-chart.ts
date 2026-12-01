@@ -112,7 +112,9 @@ function edgeState(paths: StackNetworkPath[]): EdgeState {
 function formatPort(p: StackNetworkPath): string {
   if (p.protocol === "all") return "all ports";
   if (p.protocol === "https" && p.hostname) return p.hostname;
-  if (p.port) return `${p.port}/${p.protocol}`;
+  if (p.port) {
+    return p.port_end && p.port_end > p.port ? `${p.port}-${p.port_end}/${p.protocol}` : `${p.port}/${p.protocol}`;
+  }
   return p.detail.replace(/->/g, "→");
 }
 
@@ -145,6 +147,9 @@ function nodeHref(node: StackNetworkNode): string {
   if (node.kind === "other_stacks") return "#links";
   if (node.kind === "stack") {
     return node.outbound.length > 0 ? "#links" : "#reachable-from";
+  }
+  if (node.kind === "host" || node.kind === "lan" || node.kind === "vpn" || node.kind === "tailnet" || node.kind === "custom") {
+    return "#added-egress";
   }
   return "#grants";
 }

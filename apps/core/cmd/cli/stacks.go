@@ -349,6 +349,7 @@ func stacksCmd() *cli.Command {
 			stackVarCmd(),
 			stackFolderCmd(),
 			stackLinkCmd(),
+			stackEgressCmd(),
 			stackIDsCmd(),
 		},
 	}
@@ -674,6 +675,152 @@ func printStackLinks(s stacks.Stack) {
 		}
 		fmt.Printf("\nReachable from: %s\n", strings.Join(peers, ", "))
 	}
+}
+
+// stackEgressCmd manages operator-added egress entries on a stack.
+func stackEgressCmd() *cli.Command {
+	return &cli.Command{
+		Name:  "egress",
+		Usage: "Open outbound destinations and ports on a stack without changing its manifest",
+		Subcommands: []*cli.Command{
+			{
+				Name:      "list",
+				Usage:     "List a stack's added egress entries",
+				ArgsUsage: "<stack>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 1, "homelab stacks egress list <stack>"); err != nil {
+						return err
+					}
+					s, err := getStack(c, c.Args().First())
+					if err != nil {
+						return err
+					}
+					if jsonFlag(c) {
+						return printJSON(s.AddedEgress)
+					}
+					printStackEgress(s)
+					return nil
+				},
+			},
+			{
+				Name:      "add",
+				Usage:     "Open an outbound destination and port or range (takes effect live)",
+				ArgsUsage: "<stack> <to> <port>[-<port>][/proto]",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 3, "homelab stacks egress add <stack> <to> <port>[-<port>][/proto]"); err != nil {
+						return err
+					}
+					name, rawTo, rawPort := c.Args().Get(0), c.Args().Get(1), c.Args().Get(2)
+					to, err := stacks.ParseEgressTo(rawTo)
+					if err != nil {
+						return err
+					}
+					port, portEnd, proto, err := stacks.ParseEgressPortSpec(rawPort)
+					if err != nil {
+						return err
+					}
+					cur, err := getStack(c, name)
+					if err != nil {
+						return err
+					}
+					entry := stacks.StackEgressIn{
+						To:      to,
+						Port:    port,
+						PortEnd: portEnd,
+						Proto:   stacks.StackManifestEgressProto(proto),
+					}
+					entries := egressInputs(cur, nil)
+					if !slices.Contains(entries, entry) {
+						entries = append(entries, entry)
+					}
+					spec := stacks.FormatPortSpec(port, portEnd, proto)
+					return setStackEgress(c, name, entries, fmt.Sprintf("✔ %s can reach %s %s.", name, to, spec))
+				},
+			},
+			{
+				Name:      "rm",
+				Usage:     "Remove an added egress entry (takes effect live)",
+				ArgsUsage: "<stack> <to> <port>[-<port>][/proto]",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 3, "homelab stacks egress rm <stack> <to> <port>[-<port>][/proto]"); err != nil {
+						return err
+					}
+					name, rawTo, rawPort := c.Args().Get(0), c.Args().Get(1), c.Args().Get(2)
+					to, err := stacks.ParseEgressTo(rawTo)
+					if err != nil {
+						return err
+					}
+					port, portEnd, proto, err := stacks.ParseEgressPortSpec(rawPort)
+					if err != nil {
+						return err
+					}
+					cur, err := getStack(c, name)
+					if err != nil {
+						return err
+					}
+					drop := &stacks.StackEgressIn{
+						To:      to,
+						Port:    port,
+						PortEnd: portEnd,
+						Proto:   stacks.StackManifestEgressProto(proto),
+					}
+					entries := egressInputs(cur, drop)
+					spec := stacks.FormatPortSpec(port, portEnd, proto)
+					if len(entries) == len(cur.AddedEgress) {
+						return fmt.Errorf("%s has no added egress to %s %s", name, to, spec)
+					}
+					return setStackEgress(c, name, entries, fmt.Sprintf("✔ Removed added egress to %s %s from %s.", to, spec, name))
+				},
+			},
+		},
+	}
+}
+
+func egressInputs(s stacks.Stack, drop *stacks.StackEgressIn) []stacks.StackEgressIn {
+	out := make([]stacks.StackEgressIn, 0, len(s.AddedEgress))
+	for _, e := range s.AddedEgress {
+		in := stacks.StackEgressIn{
+			To:      e.To,
+			Port:    e.Port,
+			PortEnd: e.PortEnd,
+			Proto:   e.Proto,
+		}
+		if drop != nil && in == *drop {
+			continue
+		}
+		out = append(out, in)
+	}
+	return out
+}
+
+func setStackEgress(c *cli.Context, name string, entries []stacks.StackEgressIn, msg string) error {
+	s, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/egress"), stacks.StackEgressSet{Egress: entries})
+	if err != nil {
+		return err
+	}
+	return emit(c, s, msg)
+}
+
+func printStackEgress(s stacks.Stack) {
+	if len(s.AddedEgress) == 0 {
+		fmt.Println("No added egress.")
+		return
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "TO\tPORTS\tADDRESSES\tNOTES")
+	for _, e := range s.AddedEgress {
+		ports := stacks.FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))
+		addrs := "-"
+		if len(e.Addresses) > 0 {
+			addrs = strings.Join(e.Addresses, ", ")
+		}
+		notes := ""
+		if e.Idle {
+			notes = "idle: " + e.IdleReason
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.To, ports, addrs, notes)
+	}
+	_ = w.Flush()
 }
 
 // stackIDsCmd lists and pins the host's ids for the names stacks declare.

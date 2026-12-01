@@ -627,3 +627,80 @@ func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestStackEgressCommands(t *testing.T) {
+	var saved []stacks.StackEgressIn
+	current := stacks.Stack{
+		Name:    "arr",
+		Source:  "github:o/arr",
+		Running: true,
+		Address: "10.99.0.2",
+		AddedEgress: []stacks.StackEgress{
+			{To: "host", Port: 25, Proto: "tcp", Addresses: []string{"10.99.0.1"}},
+			{To: "lan", Port: 8000, PortEnd: 8100, Proto: "udp", Addresses: []string{"192.168.1.0/24"}},
+		},
+		Network: stacks.StackNetwork{
+			Address: "10.99.0.2",
+			Gateway: "10.99.0.1",
+			Nodes: []stacks.StackNetworkNode{
+				{
+					Kind:     stacks.NetworkHost,
+					ID:       "host",
+					Label:    "Host",
+					Active:   true,
+					Outbound: []stacks.StackNetworkPath{{Protocol: "tcp", Port: 25, Detail: "25/tcp", Source: stacks.NetworkSourceAdded}},
+				},
+			},
+		},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/stacks/arr", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	mux.HandleFunc("PUT /api/stacks/arr/egress", func(w http.ResponseWriter, r *http.Request) {
+		var body stacks.StackEgressSet
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		saved = body.Egress
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "egress", "list", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"host", "25/tcp", "lan", "8000-8100/udp"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("egress list output lacks %q:\n%s", want, out)
+		}
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "egress", "add", "arr", "192.168.1.20", "445") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 3 || saved[2].To != "192.168.1.20" || saved[2].Port != 445 || saved[2].Proto != "tcp" {
+		t.Errorf("egress add: saved=%+v out=%q", saved, out)
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "egress", "rm", "arr", "lan", "8000-8100/udp") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || saved[0].To != "host" || !strings.Contains(out, "Removed added egress") {
+		t.Errorf("egress rm: saved=%+v out=%q", saved, out)
+	}
+
+	showOut, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(showOut, "25/tcp (added)") {
+		t.Errorf("show output lacks added egress:\n%s", showOut)
+	}
+}

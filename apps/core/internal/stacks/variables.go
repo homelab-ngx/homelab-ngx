@@ -73,11 +73,24 @@ type storedLink struct {
 	UpdatedAt int64 `json:"updated_at"`
 }
 
+// storedEgress is an added egress entry as variables.age holds it: an
+// outbound destination, port or port range, and protocol the operator opens
+// on top of the stack's manifest.
+type storedEgress struct {
+	To      string `json:"to"`
+	Port    int    `json:"port"`
+	PortEnd int    `json:"port_end,omitempty"`
+	Proto   string `json:"proto"`
+	// UpdatedAt is in unix milliseconds.
+	UpdatedAt int64 `json:"updated_at"`
+}
+
 type varsFile struct {
 	Version   int            `json:"version"`
 	Variables []storedVar    `json:"variables"`
 	Folders   []storedFolder `json:"folders,omitempty"`
 	Links     []storedLink   `json:"links,omitempty"`
+	Egress    []storedEgress `json:"egress,omitempty"`
 }
 
 func (s *Service) varsFile(name string) string { return filepath.Join(s.stateDir(name), varsFileName) }
@@ -100,6 +113,12 @@ func (s *Service) loadFolders(name string) ([]storedFolder, error) {
 func (s *Service) loadLinks(name string) ([]storedLink, error) {
 	f, err := s.loadVarsFile(name)
 	return f.Links, err
+}
+
+// loadEgress reads the stack's added egress entries. The caller holds s.varsMu.
+func (s *Service) loadEgress(name string) ([]storedEgress, error) {
+	f, err := s.loadVarsFile(name)
+	return f.Egress, err
 }
 
 // loadBinds reads what the stack's binds come from: its stored variables
@@ -240,7 +259,7 @@ func (s *Service) saveFolders(name string, folders []storedFolder) error {
 	return s.saveVarsFile(name, f)
 }
 
-// saveLinks stores the added links, keeping the variables and folders.
+// saveLinks stores the added links, keeping the variables, folders and egress.
 // The caller holds s.varsMu.
 func (s *Service) saveLinks(name string, links []storedLink) error {
 	f, err := s.loadVarsFile(name)
@@ -251,12 +270,23 @@ func (s *Service) saveLinks(name string, links []storedLink) error {
 	return s.saveVarsFile(name, f)
 }
 
+// saveEgress stores the added egress entries, keeping the variables, folders
+// and links. The caller holds s.varsMu.
+func (s *Service) saveEgress(name string, egress []storedEgress) error {
+	f, err := s.loadVarsFile(name)
+	if err != nil {
+		return err
+	}
+	f.Egress = egress
+	return s.saveVarsFile(name, f)
+}
+
 // saveVarsFile encrypts f to the host's key and replaces the stack's file
 // atomically. The caller holds s.varsMu.
 func (s *Service) saveVarsFile(name string, f varsFile) error {
 	vars := slices.Clone(f.Variables)
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
-	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders, Links: f.Links})
+	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders, Links: f.Links, Egress: f.Egress})
 	if err != nil {
 		return err
 	}

@@ -109,11 +109,13 @@ describe("buildAccessChart", () => {
     expect(byId.get("reverse_proxy")!.inbound).toMatchObject({ state: "open", summary: "home" });
     expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "in")!.label).toBe("home → :8123");
 
-    // LAN: outbound egress + inbound port grant with resolved client addresses
+    // LAN: outbound egress + inbound port grant with resolved client addresses, links to #added-egress
     const lan = byId.get("lan")!;
     expect(lan.outbound.state).toBe("open");
     expect(lan.inbound.state).toBe("open");
+    expect(lan.href).toBe("#added-egress");
     expect(lan.paths.find((p) => p.direction === "in")!.label).toBe("1883/tcp → :1883 · 192.0.2.0/26");
+    expect(byId.get("host")!.href).toBe("#added-egress");
 
     // Outgoing linked stack: green linked tone, added mark, links to #links
     const media = byId.get("stack:media")!;
@@ -266,5 +268,42 @@ describe("buildAccessChart", () => {
     const lines = wrapText("1883/tcp → :1883 · 192.0.2.0/26, 10.99.0.0/24, 198.51.100.0/24", 30);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join(" ")).toBe("1883/tcp → :1883 · 192.0.2.0/26, 10.99.0.0/24, 198.51.100.0/24");
+  });
+
+  it("formats added egress port ranges and marks them added here", () => {
+    const model = buildAccessChart(
+      makeStack({
+        address: "10.99.4.2",
+        gateway: "10.99.4.1",
+        other_stacks: 0,
+        reachable_from: [],
+        nodes: [
+          {
+            kind: "lan",
+            id: "lan",
+            label: "LAN",
+            active: true,
+            addresses: ["192.0.2.0/24"],
+            outbound: [
+              {
+                protocol: "udp",
+                port: 8000,
+                port_end: 8100,
+                addresses: ["192.0.2.50/32"],
+                detail: "192.0.2.50 8000-8100/udp",
+                source: "added",
+              },
+            ],
+            inbound: [],
+          },
+        ],
+      }),
+    );
+
+    const lan = model.nodes[0]!;
+    expect(lan.href).toBe("#added-egress");
+    expect(lan.outbound).toMatchObject({ state: "open", summary: "8000-8100/udp", added: true });
+    expect(lan.paths[0]).toMatchObject({ added: true, label: "192.0.2.50 8000-8100/udp" });
+    expect(lan.ariaLabel).toContain("(added here)");
   });
 });

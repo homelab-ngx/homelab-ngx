@@ -250,6 +250,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     update_state: "up_to_date",
     usage: { cpu_percent: s.cpu, memory_bytes: Math.round(s.memory) },
     folders: [],
+    added_egress: [],
     links: [],
     network: {
       address: `10.88.${i + 1}.2`,
@@ -614,9 +615,13 @@ export function newHost(now: () => number = Date.now): Host {
     pending: [],
   };
   withHealth(h);
-  // Seed initial stack links so the demo shows both outgoing and incoming links on Home and Media.
+  // Seed initial stack links and added egress so the demo shows both on Home and Media.
   setStackLinks(h, "home", ["media"]);
   setStackLinks(h, "downloads", ["home", "media"]);
+  setStackEgress(h, "home", [
+    { to: "host", port: 25, proto: "tcp" },
+    { to: "192.0.2.50", port: 8000, port_end: 8100, proto: "udp" },
+  ]);
   return h;
 }
 
@@ -914,6 +919,75 @@ export function refreshNetworks(h: Host) {
       }
     }
 
+    for (const e of s.added_egress ?? []) {
+      const proto = e.proto ?? "tcp";
+      const portSpec = e.port_end && e.port_end > e.port ? `${e.port}-${e.port_end}/${proto}` : `${e.port}/${proto}`;
+      if (e.to === "host") {
+        e.addresses = gw ? [gw] : undefined;
+        e.idle = false;
+        e.idle_reason = undefined;
+        hostOut.push({
+          protocol: proto,
+          port: e.port,
+          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          addresses: gw ? [gw] : undefined,
+          detail: portSpec,
+          source: "added",
+        });
+      } else if (e.to === "lan") {
+        e.addresses = [...DEMO_LAN];
+        e.idle = false;
+        e.idle_reason = undefined;
+        lan.outbound.push({
+          protocol: proto,
+          port: e.port,
+          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          addresses: [...DEMO_LAN],
+          detail: `${DEMO_LAN.join(", ")} ${portSpec}`,
+          source: "added",
+        });
+      } else if (e.to === "vpn") {
+        e.addresses = [DEMO_VPN];
+        e.idle = false;
+        e.idle_reason = undefined;
+        vpn.outbound.push({
+          protocol: proto,
+          port: e.port,
+          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          addresses: [DEMO_VPN],
+          detail: `${DEMO_VPN} ${portSpec}`,
+          source: "added",
+        });
+      } else if (e.to === "tailnet") {
+        e.addresses = undefined;
+        e.idle = true;
+        e.idle_reason = "the host is not on a tailnet";
+        tailnet.outbound.push({
+          protocol: proto,
+          port: e.port,
+          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          detail: `tailnet ${portSpec}`,
+          source: "added",
+          idle: true,
+          idle_reason: e.idle_reason,
+        });
+        idleGrants.push({ kind: "egress", detail: `tailnet ${portSpec}`, reason: e.idle_reason });
+      } else {
+        const cidr = e.to.includes("/") ? e.to : `${e.to}/32`;
+        e.addresses = [cidr];
+        e.idle = false;
+        e.idle_reason = undefined;
+        nodeFor(classifyDemoCidr(cidr)).outbound.push({
+          protocol: proto,
+          port: e.port,
+          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          addresses: [cidr],
+          detail: `${e.to} ${portSpec}`,
+          source: "added",
+        });
+      }
+    }
+
     nodes.push(lan, vpn);
     if (tailnet.outbound.length > 0 || tailnet.inbound.length > 0) nodes.push(tailnet);
     if (custom.outbound.length > 0 || custom.inbound.length > 0) nodes.push(custom);
@@ -1003,6 +1077,59 @@ export function setStackLinks(h: Host, name: string, targets: string[]): Stack {
       updated_at: prev?.updated_at ?? now,
     };
   });
+  refreshNetworks(h);
+  return s;
+}
+
+const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}(\/(\d{1,2}))?$/;
+
+function parseDemoEgressTo(raw: string): string {
+  const v = raw.trim().toLowerCase();
+  if (v === "lan" || v === "vpn" || v === "tailnet" || v === "host") return v;
+  const m = IPV4_RE.exec(v);
+  if (!m) throw new DemoProblem(422, "invalid_egress", `"${raw}" must be lan, vpn, tailnet, host, an IPv4 address or a CIDR`);
+  const parts = v.split("/")[0]!.split(".").map(Number);
+  if (parts.some((n) => n > 255)) throw new DemoProblem(422, "invalid_egress", `"${raw}" is not a valid IPv4 address`);
+  if (m[3] !== undefined) {
+    const bits = Number(m[3]);
+    if (bits === 0) throw new DemoProblem(422, "invalid_egress", `"${raw}" covers every address`);
+    if (bits > 32) throw new DemoProblem(422, "invalid_egress", `"${raw}" is not a valid IPv4 CIDR`);
+  }
+  return v;
+}
+
+/** Replaces a stack's added egress entries in the demo and updates its network view. */
+export function setStackEgress(h: Host, name: string, rawEntries: Schema<"StackEgressIn">[]): Stack {
+  const s = stackOf(h, name);
+  if (rawEntries.length > 64) throw new DemoProblem(422, "too_many_egress", "a stack takes at most 64 added egress entries");
+  const now = iso(h.now());
+  const seen = new Set<string>();
+  const next: Schema<"StackEgress">[] = [];
+  for (const e of rawEntries) {
+    const to = parseDemoEgressTo(String(e.to ?? ""));
+    const port = Number(e.port);
+    const portEnd = e.port_end ? Number(e.port_end) : 0;
+    const proto = (e.proto || "tcp") as "tcp" | "udp";
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new DemoProblem(422, "invalid_egress", "port must be between 1 and 65535");
+    if (portEnd !== 0 && (!Number.isInteger(portEnd) || portEnd < port || portEnd > 65535)) {
+      throw new DemoProblem(422, "invalid_egress", "port range end must be between start and 65535");
+    }
+    if (proto !== "tcp" && proto !== "udp") throw new DemoProblem(422, "invalid_egress", `protocol "${proto}" must be tcp or udp`);
+    const normEnd = portEnd === port ? 0 : portEnd;
+    const key = `${to}|${port}|${normEnd}|${proto}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const prev = s.added_egress.find((x) => x.to === to && x.port === port && (x.port_end ?? 0) === normEnd && x.proto === proto);
+    next.push({
+      to,
+      port,
+      ...(normEnd ? { port_end: normEnd } : {}),
+      proto,
+      updated_at: prev?.updated_at ?? now,
+    });
+  }
+  next.sort((a, b) => a.to.localeCompare(b.to) || a.port - b.port || (a.port_end ?? 0) - (b.port_end ?? 0) || a.proto.localeCompare(b.proto));
+  s.added_egress = next;
   refreshNetworks(h);
   return s;
 }

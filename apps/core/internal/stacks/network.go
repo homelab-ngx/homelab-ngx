@@ -137,7 +137,12 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 	table, ifc := nftTable(name), HostIface(name)
 	var toHost, toNet []string
 	for _, e := range egress {
-		port := fmt.Sprintf("%s dport %d accept", e.Proto, e.Port)
+		var port string
+		if e.PortEnd > e.Port {
+			port = fmt.Sprintf("%s dport %d-%d accept", e.Proto, e.Port, e.PortEnd)
+		} else {
+			port = fmt.Sprintf("%s dport %d accept", e.Proto, e.Port)
+		}
 		if e.To == EgressHost {
 			toHost = append(toHost, port)
 			continue
@@ -246,15 +251,19 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 		approved, ok, err := approvedManifest(r)
 		api = err == nil && ok && len(approved.API) > 0
 	}
-	egress, ports := m.Egress, m.Ports
+	stored, err := s.loadStored(name)
+	if err != nil {
+		return err
+	}
+	nets := s.hostNets()
+	egress, ports := slices.Clone(m.Egress), m.Ports
 	if m.Version >= 8 {
-		s.varsMu.Lock()
-		vars, err := s.loadVars(name)
-		s.varsMu.Unlock()
-		if err != nil {
-			return err
+		egress, ports = concreteNet(m, stored.Variables, nets)
+	}
+	for _, e := range concreteAddedEgress(stored.Egress, nets) {
+		if !slices.Contains(egress, e) {
+			egress = append(egress, e)
 		}
-		egress, ports = concreteNet(m, vars, s.hostNets())
 	}
 	links, err := s.linkPeersLocked(ctx, name)
 	if err != nil {

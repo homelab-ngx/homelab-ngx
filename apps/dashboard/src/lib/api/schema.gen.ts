@@ -1867,6 +1867,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks/{name}/egress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the operator-added egress entries for a stack; its firewall updates live without a restart. */
+        put: operations["setStackEgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks/{name}/fetch": {
         parameters: {
             query?: never;
@@ -5027,6 +5044,8 @@ export interface components {
             stack?: string;
         };
         Stack: {
+            /** @description The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval. */
+            added_egress: components["schemas"]["StackEgress"][];
             /** @description The stack's address on its private network. Empty until one is allocated. */
             address: string;
             /** @description The commit the runtime may build. Absent until the first approval. */
@@ -5172,6 +5191,56 @@ export interface components {
             /** @description The unit the stack asks to run before its folders are copied; empty for none. */
             prepare: string;
             stack: string;
+        };
+        StackEgress: {
+            /** @description Resolved destination addresses or CIDRs on this host; empty while idle. */
+            addresses?: string[];
+            /** @description True when the destination word stands for a network that is off on this host. */
+            idle?: boolean;
+            /** @description Why an idle entry opens nothing now. */
+            idle_reason?: string;
+            /**
+             * Format: int64
+             * @description Port number, or the start of a port range.
+             */
+            port: number;
+            /**
+             * Format: int64
+             * @description End of a port range (inclusive); absent for a single port.
+             */
+            port_end?: number;
+            /**
+             * @description Protocol: tcp or udp.
+             * @enum {string}
+             */
+            proto: "tcp" | "udp";
+            /** @description Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR. */
+            to: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        StackEgressIn: {
+            /**
+             * Format: int64
+             * @description Port number, or the start of a port range.
+             */
+            port: number;
+            /**
+             * Format: int64
+             * @description End of a port range (inclusive); omit for a single port.
+             */
+            port_end?: number;
+            /**
+             * @description Protocol: tcp or udp.
+             * @enum {string}
+             */
+            proto: "tcp" | "udp";
+            /** @description Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR. */
+            to: string;
+        };
+        StackEgressSet: {
+            /** @description Every added egress entry; one left out is removed. Changes take effect live without a restart. */
+            egress: components["schemas"]["StackEgressIn"][];
         };
         StackFiles: {
             /** @description Every file of the commit, by path, without .git. */
@@ -5537,9 +5606,14 @@ export interface components {
             idle_reason?: string;
             /**
              * Format: int64
-             * @description Port number; absent when all ports are open.
+             * @description Port number, or the start of a port range; absent when all ports are open.
              */
             port?: number;
+            /**
+             * Format: int64
+             * @description End of a port range (inclusive); absent for a single port or all ports.
+             */
+            port_end?: number;
             /**
              * @description Protocol: tcp, udp, https (reverse proxy route), or all.
              * @enum {string}
@@ -14648,6 +14722,52 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["StackApprove"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setStackEgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackEgressSet"];
             };
         };
         responses: {

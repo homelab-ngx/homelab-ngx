@@ -8,7 +8,7 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
-import { addPoolDisk, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackLinks, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
+import { addPoolDisk, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackEgress, setStackLinks, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
 import { history } from "./metrics.ts";
 import { createNotificationChannel, deleteNotificationChannel, listNotificationChannels, listNotificationLog, markNotificationsRead, snapshotOf, updateNotificationChannel } from "./notifications.ts";
 
@@ -438,6 +438,10 @@ const puts: Acts<"put"> = {
   "/stacks/{name}/links": (h, c) => ({
     status: 200,
     body: setStackLinks(h, c.path.name!, Array.isArray(c.body.links) ? c.body.links.map(String) : []),
+  }),
+  "/stacks/{name}/egress": (h, c) => ({
+    status: 200,
+    body: setStackEgress(h, c.path.name!, Array.isArray(c.body.egress) ? (c.body.egress as Schema<"StackEgressIn">[]) : []),
   }),
   "/notification-channels/{id}": (h, c) => {
     const ch = updateNotificationChannel(h, Number(c.path.id), c.body);

@@ -90,6 +90,10 @@ type Stack struct {
 	// Folders The added folders.
 	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
 
+	// AddedEgress The added egress: outbound destinations and ports the
+	// operator opened on top of the stack's manifest.
+	AddedEgress []StackEgress `json:"added_egress" doc:"The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval."`
+
 	// Links The added links: installed stacks this stack may open connections
 	// to and reach by name.
 	Links []StackLink `json:"links" doc:"The added links: installed stacks this stack may open connections to and reach by name. They need no approval."`
@@ -837,6 +841,32 @@ type StackLinksSet struct {
 	Links []string `json:"links" maxItems:"64" doc:"Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart."`
 }
 
+// StackEgress is an added egress entry: an outbound destination, port or
+// port range, and protocol opened by the operator on top of the manifest.
+type StackEgress struct {
+	To         string                   `json:"to" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
+	Port       int                      `json:"port" doc:"Port number, or the start of a port range."`
+	PortEnd    int                      `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port."`
+	Proto      StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
+	Addresses  []string                 `json:"addresses,omitempty" doc:"Resolved destination addresses or CIDRs on this host; empty while idle."`
+	Idle       bool                     `json:"idle,omitempty" doc:"True when the destination word stands for a network that is off on this host."`
+	IdleReason string                   `json:"idle_reason,omitempty" doc:"Why an idle entry opens nothing now."`
+	UpdatedAt  time.Time                `json:"updated_at"`
+}
+
+// StackEgressIn is one added egress entry in StackEgressSet.
+type StackEgressIn struct {
+	To      string                   `json:"to" minLength:"1" maxLength:"64" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
+	Port    int                      `json:"port" minimum:"1" maximum:"65535" doc:"Port number, or the start of a port range."`
+	PortEnd int                      `json:"port_end,omitempty" maximum:"65535" doc:"End of a port range (inclusive); omit for a single port."`
+	Proto   StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
+}
+
+// StackEgressSet replaces a stack's added egress entries.
+type StackEgressSet struct {
+	Egress []StackEgressIn `json:"egress" maxItems:"64" doc:"Every added egress entry; one left out is removed. Changes take effect live without a restart."`
+}
+
 // StackNetworkKind identifies a network node in a stack's network view.
 type StackNetworkKind string
 
@@ -866,7 +896,8 @@ const (
 // StackNetworkPath is one open or idle path between a stack and a network.
 type StackNetworkPath struct {
 	Protocol   string             `json:"protocol" enum:"tcp,udp,https,all" doc:"Protocol: tcp, udp, https (reverse proxy route), or all."`
-	Port       int                `json:"port,omitempty" doc:"Port number; absent when all ports are open."`
+	Port       int                `json:"port,omitempty" doc:"Port number, or the start of a port range; absent when all ports are open."`
+	PortEnd    int                `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port or all ports."`
 	TargetPort int                `json:"target_port,omitempty" doc:"Port inside the stack when forwarding from a host port or reverse proxy route."`
 	Addresses  []string           `json:"addresses,omitempty" doc:"Resolved destination addresses (outbound) or client addresses (inbound)."`
 	Hostname   string             `json:"hostname,omitempty" doc:"Route hostname for reverse proxy inbound paths."`

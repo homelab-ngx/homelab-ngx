@@ -6541,6 +6541,13 @@
       "Stack": {
         "additionalProperties": false,
         "properties": {
+          "added_egress": {
+            "description": "The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval.",
+            "items": {
+              "$ref": "#/components/schemas/StackEgress"
+            },
+            "type": "array"
+          },
           "address": {
             "description": "The stack's address on its private network. Empty until one is allocated.",
             "type": "string"
@@ -6724,6 +6731,7 @@
           "update_reasons",
           "update_state",
           "folders",
+          "added_egress",
           "links",
           "network",
           "variables",
@@ -6917,6 +6925,114 @@
           "stack",
           "prepare",
           "folders"
+        ],
+        "type": "object"
+      },
+      "StackEgress": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Resolved destination addresses or CIDRs on this host; empty while idle.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "idle": {
+            "description": "True when the destination word stands for a network that is off on this host.",
+            "type": "boolean"
+          },
+          "idle_reason": {
+            "description": "Why an idle entry opens nothing now.",
+            "type": "string"
+          },
+          "port": {
+            "description": "Port number, or the start of a port range.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "port_end": {
+            "description": "End of a port range (inclusive); absent for a single port.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "proto": {
+            "description": "Protocol: tcp or udp.",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "description": "Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR.",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "port",
+          "proto",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "StackEgressIn": {
+        "additionalProperties": false,
+        "properties": {
+          "port": {
+            "description": "Port number, or the start of a port range.",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "port_end": {
+            "description": "End of a port range (inclusive); omit for a single port.",
+            "format": "int64",
+            "maximum": 65535,
+            "type": "integer"
+          },
+          "proto": {
+            "description": "Protocol: tcp or udp.",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "description": "Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "port",
+          "proto"
+        ],
+        "type": "object"
+      },
+      "StackEgressSet": {
+        "additionalProperties": false,
+        "properties": {
+          "egress": {
+            "description": "Every added egress entry; one left out is removed. Changes take effect live without a restart.",
+            "items": {
+              "$ref": "#/components/schemas/StackEgressIn"
+            },
+            "maxItems": 64,
+            "type": "array"
+          }
+        },
+        "required": [
+          "egress"
         ],
         "type": "object"
       },
@@ -7984,7 +8100,12 @@
             "type": "string"
           },
           "port": {
-            "description": "Port number; absent when all ports are open.",
+            "description": "Port number, or the start of a port range; absent when all ports are open.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "port_end": {
+            "description": "End of a port range (inclusive); absent for a single port or all ports.",
             "format": "int64",
             "type": "integer"
           },
@@ -24886,6 +25007,87 @@
           }
         },
         "summary": "Approve the fetched commit and every grant its manifest asks for.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/egress": {
+      "put": {
+        "operationId": "setStackEgress",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackEgressSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace the operator-added egress entries for a stack; its firewall updates live without a restart.",
         "tags": [
           "stacks"
         ]

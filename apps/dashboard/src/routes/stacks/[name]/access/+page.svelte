@@ -5,6 +5,7 @@
   import { fetchDraft, fetchDrafts, keys, stackQuery, stacksQuery } from "#lib/api/queries.ts";
   import AccessChart from "#lib/components/AccessChart.svelte";
   import Help from "#lib/components/Help.svelte";
+  import StackEgress from "#lib/components/StackEgress.svelte";
   import StackLinks from "#lib/components/StackLinks.svelte";
   import { shortRev, stamp } from "#lib/format.ts";
   import { describeSource, draftOf, grants, sourceHref, stackTitle } from "#lib/stacks.ts";
@@ -41,6 +42,8 @@
   <AccessChart stack={s} />
 
   <StackLinks stack={s} stacks={allStacks.data ?? []} />
+
+  <StackEgress stack={s} />
 
   <section id="grants" class="card mt-4" aria-labelledby="grants-h">
     <h2 id="grants-h" class="font-semibold">

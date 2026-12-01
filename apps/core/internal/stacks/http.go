@@ -71,6 +71,11 @@ type linksSetIn struct {
 	Body StackLinksSet
 }
 
+type egressSetIn struct {
+	Name string `path:"name" doc:"The stack's name, as it was installed."`
+	Body StackEgressSet
+}
+
 type folderCreateIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 	Var  string `path:"var" doc:"A path variable of the stack."`
@@ -333,6 +338,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart.", 0),
 		func(ctx context.Context, in *linksSetIn) (*stackBody, error) {
 			s, err := h.svc.SetLinks(ctx, in.Name, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &stackBody{Body: s}, nil
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("setStackEgress", http.MethodPut, "/stacks/{name}/egress",
+		"Replace the operator-added egress entries for a stack; its firewall updates live without a restart.", 0),
+		func(ctx context.Context, in *egressSetIn) (*stackBody, error) {
+			s, err := h.svc.SetEgress(ctx, in.Name, in.Body)
 			if err != nil {
 				return nil, err
 			}
