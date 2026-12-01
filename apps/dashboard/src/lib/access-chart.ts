@@ -144,12 +144,9 @@ function formatPathLabel(kind: StackNetworkKind, direction: "out" | "in", p: Sta
 }
 
 function nodeHref(node: StackNetworkNode): string {
-  if (node.kind === "other_stacks") return "#links";
-  if (node.kind === "stack") {
-    return node.outbound.length > 0 ? "#links" : "#reachable-from";
-  }
+  if (node.kind === "other_stacks" || node.kind === "stack") return "#links";
   if (node.kind === "host" || node.kind === "lan" || node.kind === "vpn" || node.kind === "tailnet" || node.kind === "custom") {
-    return "#added-egress";
+    return "#outbound";
   }
   return "#grants";
 }

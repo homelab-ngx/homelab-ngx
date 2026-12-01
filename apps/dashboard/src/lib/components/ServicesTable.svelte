@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { goto } from "$app/navigation";
   import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
   import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
   import { bytes, cpu } from "#lib/format.ts";
@@ -69,6 +70,7 @@
     const last = services.filter((x) => !x.masked).length <= 1;
     return [
       ...items,
+      { label: "Logs", onSelect: () => void goto(`/stacks/${stack.name}/logs?unit=${encodeURIComponent(logId(u.name))}`) },
       { label: "Disable…", danger: true, disabled: last, onSelect: () => ((maskError = ""), (disabling = { title: shortName(stack.name, u.name), unit: u.name })) },
     ];
   }

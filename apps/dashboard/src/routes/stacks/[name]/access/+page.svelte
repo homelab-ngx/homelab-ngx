@@ -2,53 +2,37 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { fetchDraft, fetchDrafts, keys, stackQuery, stacksQuery } from "#lib/api/queries.ts";
+  import { stackQuery, stacksQuery } from "#lib/api/queries.ts";
   import AccessChart from "#lib/components/AccessChart.svelte";
   import Help from "#lib/components/Help.svelte";
   import StackEgress from "#lib/components/StackEgress.svelte";
   import StackLinks from "#lib/components/StackLinks.svelte";
-  import { shortRev, stamp } from "#lib/format.ts";
-  import { describeSource, draftOf, grants, sourceHref, stackTitle } from "#lib/stacks.ts";
+  import { grants, stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
   const stack = createQuery(() => stackQuery(name));
   const allStacks = createQuery(() => stacksQuery());
-  /** The draft a stack runs from, for where a fork came from. */
-  const draftName = $derived(stack.data ? draftOf(stack.data.source) : null);
-  const draft = createQuery(() => ({
-    queryKey: keys.draft(draftName ?? ""),
-    queryFn: () => fetchDraft(draftName!),
-    enabled: draftName !== null,
-  }));
-  /** Drafts forked from this stack. */
-  const drafts = createQuery(() => ({ queryKey: keys.drafts, queryFn: fetchDrafts, enabled: !!stack.data }));
-  const forks = $derived((drafts.data ?? []).filter((d) => stack.data && d.forked_from === stack.data.source));
 </script>
 
-<svelte:head><title>Access · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
-
-{#snippet maybeLink(href: string | null, text: string)}
-  {#if href}<a class="link" {href} target="_blank" rel="noreferrer">{text}</a>{:else}{text}{/if}
-{/snippet}
+<svelte:head><title>Network & grants · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
 
 {#if stack.error}
   <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(stack.error)}</p>
 {:else if stack.data}
   {@const s = stack.data}
-  {@const src = describeSource(s.source)}
-  {@const href = sourceHref(s.source)}
-  <h1 class="sr-only">{stackTitle(s)} access</h1>
+  <h1 class="sr-only">{stackTitle(s)} network and grants</h1>
 
   <AccessChart stack={s} />
 
-  <StackLinks stack={s} stacks={allStacks.data ?? []} />
-
-  <StackEgress stack={s} />
+  <div class="mt-4 grid gap-4 lg:grid-cols-2 lg:items-start">
+    <StackLinks stack={s} stacks={allStacks.data ?? []} />
+    <StackEgress stack={s} />
+  </div>
 
   <section id="grants" class="card mt-4" aria-labelledby="grants-h">
     <h2 id="grants-h" class="font-semibold">
       <Help label="Approved grants">
-        What this stack may reach outside its own container: host folders, web addresses, ports, the GPU. Each was approved here.
+        What this stack may reach outside its own container: host folders, web addresses, outbound destinations, ports, the GPU. Each was approved here.
         Anything not listed is blocked, including the LAN and Tailscale.
       </Help>
     </h2>
@@ -63,36 +47,6 @@
       {/each}
     </ul>
   </section>
-
-  <section class="card mt-4" aria-labelledby="source-h">
-    <h2 id="source-h" class="font-semibold">Source</h2>
-    <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-      <dt class="text-muted">{src.local ? "Folder" : "Repo"}</dt>
-      <dd class="break-all">{@render maybeLink(href.repo, src.repo)}</dd>
-      <dt class="text-muted">Branch</dt>
-      <dd class="break-all">{@render maybeLink(href.branch, src.branch)}</dd>
-      <dt class="text-muted">Pinned</dt>
-      <dd>{s.approved ? `${shortRev(s.approved.rev)} · ${stamp(s.approved.at)}` : "nothing approved"}</dd>
-      {#if draft.data?.forked_from}
-        <dt class="text-muted">Forked from</dt>
-        <dd class="break-all">
-          {@render maybeLink(sourceHref(draft.data.forked_from).repo, describeSource(draft.data.forked_from).repo)} · {shortRev(draft.data.forked_rev ?? "")}
-        </dd>
-      {/if}
-      {#if forks.length}
-        <dt class="text-muted">Copies</dt>
-        <dd>
-          <ul>
-            {#each forks as f (f.name)}<li><a class="link" href="/stacks/drafts/{f.name}">{f.name}</a></li>{/each}
-          </ul>
-        </dd>
-      {/if}
-    </dl>
-    {#if s.source_dirty}
-      <p class="mt-3 text-warn">Uncommitted changes in the folder are not installed.</p>
-    {/if}
-  </section>
-
 {:else}
   <p class="text-muted">Loading…</p>
 {/if}

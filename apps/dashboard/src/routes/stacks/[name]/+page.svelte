@@ -7,6 +7,7 @@
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
+  import HistoryTable from "#lib/components/HistoryTable.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import Pill from "#lib/components/Pill.svelte";
@@ -15,7 +16,6 @@
   import ReviewDialog from "#lib/components/ReviewDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import ServicesTable from "#lib/components/ServicesTable.svelte";
-  import StackNixpkgs from "#lib/components/StackNixpkgs.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import UpdateChip from "#lib/components/UpdateChip.svelte";
@@ -54,16 +54,26 @@
     const s = stack.data;
     if (s?.operation && busy(s)) watched = s.operation.started_at;
   });
-  // An old link to a service's logs (?logs=<unit>) goes to the Logs tab.
+  // An old link to a service's logs (?logs=<unit>) goes to the Logs tab;
+  // ?versions=1 (including redirects from /history) opens the Versions dialog.
   onMount(() => {
     const unit = page.url.searchParams.get("logs");
-    if (unit) goto(`/stacks/${name}/logs?unit=${encodeURIComponent(unit)}`, { replaceState: true });
+    if (unit) {
+      void goto(`/stacks/${name}/logs?unit=${encodeURIComponent(unit)}`, { replaceState: true });
+      return;
+    }
+    if (page.url.searchParams.has("versions")) {
+      versionsOpen = true;
+      void goto(`/stacks/${name}`, { replaceState: true });
+    }
   });
 
   let error = $state("");
+  let rollbackError = $state("");
   let removing = $state(false);
   let renaming = $state(false);
   let resealing = $state(false);
+  let versionsOpen = $state(false);
   let reviewing = $state<Stack | null>(null);
 
   const own = $derived(servicesOf(services.data, name));
@@ -90,6 +100,12 @@
     onError: (e: unknown) => (error = describe(e)),
     onSettled: refresh,
   }));
+  const rollback = createMutation(() => ({
+    mutationFn: (generation: number) => call(api.POST("/stacks/{name}/rollback", { ...path(), body: { generation } })),
+    onMutate: () => (rollbackError = ""),
+    onError: (e: unknown) => (rollbackError = describe(e)),
+    onSettled: refresh,
+  }));
   const remove = createMutation(() => ({
     mutationFn: () => call(api.DELETE("/stacks/{name}", path())),
     onError: (e: unknown) => (error = describe(e)),
@@ -105,12 +121,13 @@
   }));
 
   const working = $derived(
-    start.isPending || stop.isPending || restart.isPending || update.isPending || freeze.isPending || thaw.isPending || (stack.data ? busy(stack.data) : false),
+    start.isPending || stop.isPending || restart.isPending || update.isPending || freeze.isPending || thaw.isPending || rollback.isPending || (stack.data ? busy(stack.data) : false),
   );
 
   /** The Controls card's menu: the rarer actions, Remove last. A fork starts in the Source code tab. */
   function menu() {
     return [
+      { label: "Versions…", onSelect: () => (versionsOpen = true) },
       { label: "Rename…", onSelect: () => (renaming = true) },
       { label: "Remove…", danger: true, disabled: working, onSelect: () => (removing = true) },
     ];
@@ -154,6 +171,7 @@
             <p class="mt-0.5 text-muted">
               {#if s.label}{s.name} ·{/if}
               {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
+              {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
               {#if href.repo}<a class="link" href={href.repo} target="_blank" rel="noreferrer">{src.repo}</a>{:else}{src.repo}{/if}
             </p>
           </div>
@@ -225,7 +243,7 @@
           {:else if s.variables_error}
             {s.variables_error}
           {:else if missing.length}
-            Needs values before it can update: {missing.join(", ")}. <a class="underline" href="/stacks/{name}/configuration">Configuration</a>
+            Needs values before it can update: {missing.join(", ")}. <a class="underline" href="/stacks/{name}/settings">Settings</a>
           {:else}
             The variables could not be read. See the daemon's log.
           {/if}
@@ -301,9 +319,13 @@
         <dt class="text-muted">Stack repo</dt>
         <dd class="break-words">{src.branch}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
       </dl>
-      <StackNixpkgs stack={s} />
     </aside>
   </div>
+
+  <Modal open={versionsOpen} onOpenChange={(o) => (versionsOpen = o)} wide title="{title} versions">
+    {#if rollbackError}<p role="alert" class="mb-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{rollbackError}</p>{/if}
+    <HistoryTable stack={s} attempts={attempts.data ?? []} {working} onRollback={(g) => rollback.mutate(g)} />
+  </Modal>
 
   <Modal open={removing} onOpenChange={(o) => (removing = o)} title="Remove {title}?" description="Data stays on this host.">
     <div class="space-y-3">

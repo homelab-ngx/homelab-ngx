@@ -1,9 +1,9 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { ArrowLeft, Code, History, Info, ScrollText, Shield, SlidersHorizontal } from "@lucide/svelte";
+  import { ArrowLeft, Code, LayoutDashboard, ScrollText, Shield, SlidersHorizontal } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
-  import { busy, stackQuery } from "#lib/api/queries.ts";
+  import { stackQuery } from "#lib/api/queries.ts";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { stackIcon, stackTitle } from "#lib/stacks.ts";
@@ -15,14 +15,13 @@
 
   const base = $derived(`/stacks/${name}`);
   const tabs = $derived([
-    { href: base, label: "Info", Icon: Info },
-    { href: `${base}/configuration`, label: "Configuration", Icon: SlidersHorizontal },
-    { href: `${base}/source`, label: "Source code", Icon: Code },
+    { href: base, label: "Overview", Icon: LayoutDashboard },
     { href: `${base}/logs`, label: "Logs", Icon: ScrollText },
-    { href: `${base}/history`, label: "History", Icon: History },
-    { href: `${base}/access`, label: "Access", Icon: Shield },
+    { href: `${base}/settings`, label: "Settings", Icon: SlidersHorizontal },
+    { href: `${base}/access`, label: "Network & grants", Icon: Shield },
+    { href: `${base}/source`, label: "Source code", Icon: Code, separated: true },
   ]);
-  /** Configuration carries a warn mark while a value is missing. */
+  /** Settings carries a warn mark while a value is missing. */
   const needsValues = $derived(stack.data ? !stack.data.variables_ready : false);
 </script>
 
@@ -37,6 +36,7 @@
   </span>
   {#each tabs as t (t.href)}
     {@const on = page.url.pathname === t.href}
+    {#if t.separated}<span class="my-2 mx-1 shrink-0 border-l border-line" aria-hidden="true"></span>{/if}
     <a
       href={t.href}
       aria-current={on ? "page" : undefined}
@@ -45,7 +45,7 @@
         : 'border-transparent text-muted hover:text-fg'}"
     >
       <t.Icon class="size-4" aria-hidden="true" />{t.label}
-      {#if t.label === "Configuration" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
+      {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
     </a>
   {/each}
 </nav>

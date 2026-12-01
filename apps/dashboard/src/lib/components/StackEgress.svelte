@@ -109,7 +109,7 @@
     };
     portInput = "";
     if (destKind === "custom") customTo = "";
-    void save([...toInputs(entries), entry], `Added egress to ${destLabel(entry.to)} ${formatPort(entry)}.`);
+    void save([...toInputs(entries), entry], `Allowed ${destLabel(entry.to)} ${formatPort(entry)}.`);
   }
 
   function removeEntry(target: Schema<"StackEgress">) {
@@ -125,14 +125,14 @@
           ),
       ),
     );
-    void save(next, `Removed egress to ${destLabel(target.to)} ${formatPort(target)}.`);
+    void save(next, `Removed ${destLabel(target.to)} ${formatPort(target)}.`);
   }
 </script>
 
-<section id="added-egress" class="card mt-4" aria-labelledby="{id}-h">
+<section id="outbound" class="card" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold">
-    <Help label="Added egress">
-      Outbound destinations opened on top of the manifest without changing its repo: a host network, the host, or an IPv4 address or CIDR, with one port or a range. Reloads the firewall live.
+    <Help label="Outbound access">
+      Extra outbound destinations opened here on top of Approved grants: a host network, the host, or an IPv4 address or CIDR, with one port or a range. Reloads the firewall live.
     </Help>
   </h2>
 
@@ -160,7 +160,7 @@
             type="button"
             class="btn btn-sm"
             disabled={pending || unreadable}
-            aria-label="Remove egress to {label} {portSpec}"
+            aria-label="Remove {label} {portSpec}"
             onclick={() => removeEntry(e)}
           >
             Remove
@@ -213,7 +213,7 @@
       <option value="udp">UDP</option>
     </select>
     <button type="submit" class="btn" disabled={pending || unreadable || !canAdd}>
-      {pending ? "Saving…" : "Add egress"}
+      {pending ? "Saving…" : "Allow"}
     </button>
   </form>
 

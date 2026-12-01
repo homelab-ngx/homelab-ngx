@@ -109,13 +109,13 @@ describe("buildAccessChart", () => {
     expect(byId.get("reverse_proxy")!.inbound).toMatchObject({ state: "open", summary: "home" });
     expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "in")!.label).toBe("home → :8123");
 
-    // LAN: outbound egress + inbound port grant with resolved client addresses, links to #added-egress
+    // LAN: outbound + inbound port grant with resolved client addresses, links to #outbound
     const lan = byId.get("lan")!;
     expect(lan.outbound.state).toBe("open");
     expect(lan.inbound.state).toBe("open");
-    expect(lan.href).toBe("#added-egress");
+    expect(lan.href).toBe("#outbound");
     expect(lan.paths.find((p) => p.direction === "in")!.label).toBe("1883/tcp → :1883 · 192.0.2.0/26");
-    expect(byId.get("host")!.href).toBe("#added-egress");
+    expect(byId.get("host")!.href).toBe("#outbound");
 
     // Outgoing linked stack: green linked tone, added mark, links to #links
     const media = byId.get("stack:media")!;
@@ -125,12 +125,12 @@ describe("buildAccessChart", () => {
     expect(media.href).toBe("#links");
     expect(media.subtitle).toBe("media · 10.99.2.2");
 
-    // Incoming-only linked stack: links to #reachable-from
+    // Incoming-only linked stack: links to #links (unified Other stacks list)
     const downloads = byId.get("stack:downloads")!;
     expect(downloads.tone).toBe("linked");
     expect(downloads.outbound.state).toBe("blocked");
     expect(downloads.inbound).toMatchObject({ state: "open", summary: "all ports", added: true });
-    expect(downloads.href).toBe("#reachable-from");
+    expect(downloads.href).toBe("#links");
 
     // Other stacks: blocked tone, label includes ": blocked"
     const other = byId.get("other_stacks")!;
@@ -301,7 +301,7 @@ describe("buildAccessChart", () => {
     );
 
     const lan = model.nodes[0]!;
-    expect(lan.href).toBe("#added-egress");
+    expect(lan.href).toBe("#outbound");
     expect(lan.outbound).toMatchObject({ state: "open", summary: "8000-8100/udp", added: true });
     expect(lan.paths[0]).toMatchObject({ added: true, label: "192.0.2.50 8000-8100/udp" });
     expect(lan.ariaLabel).toContain("(added here)");

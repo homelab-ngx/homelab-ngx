@@ -52,8 +52,8 @@ describe("StackEgress", () => {
     expect(screen.getByText("8000-8100/udp")).toBeTruthy();
     expect(screen.getByText("192.0.2.0/24")).toBeTruthy();
     expect(screen.getByText(/Idle: the host is not on a tailnet/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove egress to Host 25/tcp" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove egress to LAN 8000-8100/udp" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Host 25/tcp" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove LAN 8000-8100/udp" })).toBeTruthy();
   });
 
   it("adds a custom address port range via PUT /stacks/{name}/egress", async () => {
@@ -79,13 +79,13 @@ describe("StackEgress", () => {
       await fireEvent.input(screen.getByLabelText("Custom address or CIDR"), { target: { value: "192.0.2.50" } });
       await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "8000-8100" } });
       await fireEvent.change(screen.getByLabelText("Protocol"), { target: { value: "udp" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add egress" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
 
       expect(put).toHaveBeenCalledWith("/stacks/{name}/egress", {
         params: { path: { name: "home" } },
         body: { egress: [{ to: "192.0.2.50", port: 8000, port_end: 8100, proto: "udp" }] },
       });
-      expect((await screen.findByRole("status")).textContent).toBe("Added egress to 192.0.2.50 8000-8100/udp.");
+      expect((await screen.findByRole("status")).textContent).toBe("Allowed 192.0.2.50 8000-8100/udp.");
     } finally {
       put.mockRestore();
     }
@@ -101,7 +101,7 @@ describe("StackEgress", () => {
         },
       });
       await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "8100-8000" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add egress" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
       expect(put).not.toHaveBeenCalled();
       expect((await screen.findByRole("alert")).textContent).toContain("Port range end must not be before start.");
     } finally {
@@ -126,12 +126,12 @@ describe("StackEgress", () => {
           ]),
         },
       });
-      await fireEvent.click(screen.getByRole("button", { name: "Remove egress to Host 25/tcp" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Remove Host 25/tcp" }));
       expect(put).toHaveBeenCalledWith("/stacks/{name}/egress", {
         params: { path: { name: "home" } },
         body: { egress: [] },
       });
-      expect((await screen.findByRole("status")).textContent).toBe("Removed egress to Host 25/tcp.");
+      expect((await screen.findByRole("status")).textContent).toBe("Removed Host 25/tcp.");
     } finally {
       put.mockRestore();
     }
@@ -152,7 +152,7 @@ describe("StackEgress", () => {
       await fireEvent.change(screen.getByLabelText("Destination"), { target: { value: "custom" } });
       await fireEvent.input(screen.getByLabelText("Custom address or CIDR"), { target: { value: "0.0.0.0/0" } });
       await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "80" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add egress" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
       expect((await screen.findByRole("alert")).textContent).toContain("covers every address");
     } finally {
       put.mockRestore();
@@ -166,6 +166,6 @@ describe("StackEgress", () => {
       },
     });
     expect((screen.getByLabelText("Destination") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Add egress" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -11,11 +11,7 @@ const allStacks = [
   { name: "photos", label: "Photos" },
 ];
 
-const makeStack = (
-  links: Schema<"StackLink">[] = [],
-  reachable_from: Schema<"StackLinkPeer">[] = [],
-  over: Partial<Stack> = {},
-): Stack =>
+const makeStack = (links: Schema<"StackLink">[] = [], over: Partial<Stack> = {}): Stack =>
   ({
     name: "home",
     label: "Home",
@@ -25,7 +21,7 @@ const makeStack = (
       address: "10.99.4.2",
       gateway: "10.99.4.1",
       nodes: [],
-      reachable_from,
+      reachable_from: [],
       other_stacks: 2,
     },
     ...over,
@@ -34,55 +30,58 @@ const makeStack = (
 afterEach(cleanup);
 
 describe("StackLinks", () => {
-  it("lists outgoing links and read-only Reachable from peers", () => {
+  it("lists outbound, inbound, and two-way links in one list with Remove on every row", () => {
     render(Harness, {
       props: {
         client: new QueryClient(),
         stacks: allStacks,
-        stack: makeStack(
-          [
-            {
-              target: "media",
-              address: "10.99.2.2",
-              running: false,
-              frozen: false,
-              idle: true,
-              idle_reason: "media is stopped",
-              updated_at: "2026-12-01T10:00:00Z",
-            },
-          ],
-          [{ stack: "downloads", address: "10.99.5.2", running: true, frozen: false }],
-        ),
+        stack: makeStack([
+          {
+            target: "downloads",
+            direction: "inbound",
+            address: "10.99.5.2",
+            running: true,
+            frozen: false,
+            idle: false,
+            updated_at: "2026-12-01T10:00:00Z",
+          },
+          {
+            target: "media",
+            direction: "outbound",
+            address: "10.99.2.2",
+            running: false,
+            frozen: false,
+            idle: true,
+            idle_reason: "media is stopped",
+            updated_at: "2026-12-01T10:00:00Z",
+          },
+        ]),
       },
     });
 
     expect(screen.getByRole("link", { name: "Media" }).getAttribute("href")).toBe("/stacks/media/access");
+    expect(screen.getByText(/Outbound →/)).toBeTruthy();
     expect(screen.getByText(/Idle: media is stopped/)).toBeTruthy();
     expect(screen.getByText("stopped")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove link to Media" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make Media two-way" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Media" })).toBeTruthy();
 
-    // Reachable from is read-only: links to Downloads, no remove button for it.
     expect(screen.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/stacks/downloads/access");
+    expect(screen.getByText(/Inbound ←/)).toBeTruthy();
     expect(screen.getByText("running")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove link to Downloads" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Downloads two-way" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Downloads" })).toBeTruthy();
 
-    // Picker excludes self ("home") and already-linked ("media").
-    const select = screen.getByLabelText("Stack to link to") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["", "downloads", "photos"]);
+    // Picker excludes self ("home") and already-linked stacks in any direction ("media", "downloads").
+    const select = screen.getByLabelText("Other stack") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "photos"]);
   });
 
-  it("adds a link via PUT /stacks/{name}/links", async () => {
+  it("allows one-way and two-way links via POST /stacks/{name}/links", async () => {
     const updated = makeStack([
       {
-        target: "media",
-        address: "10.99.2.2",
-        running: true,
-        frozen: false,
-        idle: false,
-        updated_at: "2026-12-01T10:00:00Z",
-      },
-      {
         target: "photos",
+        direction: "two_way",
         address: "10.99.1.2",
         running: true,
         frozen: false,
@@ -90,71 +89,7 @@ describe("StackLinks", () => {
         updated_at: "2026-12-01T12:00:00Z",
       },
     ]);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
-    try {
-      render(Harness, {
-        props: {
-          client: new QueryClient(),
-          stacks: allStacks,
-          stack: makeStack([
-            {
-              target: "media",
-              address: "10.99.2.2",
-              running: true,
-              frozen: false,
-              idle: false,
-              updated_at: "2026-12-01T10:00:00Z",
-            },
-          ]),
-        },
-      });
-      await fireEvent.change(screen.getByLabelText("Stack to link to"), { target: { value: "photos" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add link" }));
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/links", {
-        params: { path: { name: "home" } },
-        body: { links: ["media", "photos"] },
-      });
-      expect((await screen.findByRole("status")).textContent).toBe("Linked to Photos.");
-    } finally {
-      put.mockRestore();
-    }
-  });
-
-  it("removes a link via PUT /stacks/{name}/links", async () => {
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: makeStack([]), response: new Response(null, { status: 200 }) } as never);
-    try {
-      render(Harness, {
-        props: {
-          client: new QueryClient(),
-          stacks: allStacks,
-          stack: makeStack([
-            {
-              target: "media",
-              address: "10.99.2.2",
-              running: true,
-              frozen: false,
-              idle: false,
-              updated_at: "2026-12-01T10:00:00Z",
-            },
-          ]),
-        },
-      });
-      await fireEvent.click(screen.getByRole("button", { name: "Remove link to Media" }));
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/links", {
-        params: { path: { name: "home" } },
-        body: { links: [] },
-      });
-      expect((await screen.findByRole("status")).textContent).toBe("Removed link to Media.");
-    } finally {
-      put.mockRestore();
-    }
-  });
-
-  it("shows an error alert when PUT fails and disables controls when variables are unreadable", async () => {
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({
-      error: { code: "unknown_target", detail: 'no stack named "photos" is installed' },
-      response: new Response(null, { status: 422 }),
-    } as never);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
     try {
       render(Harness, {
         props: {
@@ -163,22 +98,113 @@ describe("StackLinks", () => {
           stack: makeStack([]),
         },
       });
-      await fireEvent.change(screen.getByLabelText("Stack to link to"), { target: { value: "photos" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+      await fireEvent.change(screen.getByLabelText("Other stack"), { target: { value: "photos" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Two-way ↔" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+      expect(post).toHaveBeenCalledWith("/stacks/{name}/links", {
+        params: { path: { name: "home" } },
+        body: { target: "photos", two_way: true },
+      });
+      expect((await screen.findByRole("status")).textContent).toBe("Allowed two-way access with Photos.");
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it("upgrades a one-way link to two-way inline via POST /stacks/{name}/links", async () => {
+    const updated = makeStack([
+      {
+        target: "media",
+        direction: "two_way",
+        address: "10.99.2.2",
+        running: true,
+        frozen: false,
+        idle: false,
+        updated_at: "2026-12-01T12:00:00Z",
+      },
+    ]);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, {
+        props: {
+          client: new QueryClient(),
+          stacks: allStacks,
+          stack: makeStack([
+            {
+              target: "media",
+              direction: "outbound",
+              address: "10.99.2.2",
+              running: true,
+              frozen: false,
+              idle: false,
+              updated_at: "2026-12-01T10:00:00Z",
+            },
+          ]),
+        },
+      });
+      await fireEvent.click(screen.getByRole("button", { name: "Make Media two-way" }));
+      expect(post).toHaveBeenCalledWith("/stacks/{name}/links", {
+        params: { path: { name: "home" } },
+        body: { target: "media", two_way: true },
+      });
+      expect((await screen.findByRole("status")).textContent).toBe("Allowed two-way access with Media.");
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it("removes a link via DELETE /stacks/{name}/links/{target}", async () => {
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: makeStack([]), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, {
+        props: {
+          client: new QueryClient(),
+          stacks: allStacks,
+          stack: makeStack([
+            {
+              target: "media",
+              direction: "two_way",
+              address: "10.99.2.2",
+              running: true,
+              frozen: false,
+              idle: false,
+              updated_at: "2026-12-01T10:00:00Z",
+            },
+          ]),
+        },
+      });
+      expect(screen.getByText(/Two-way ↔ · 10\.99\.2\.2/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Make Media two-way" })).toBeNull();
+      await fireEvent.click(screen.getByRole("button", { name: "Remove Media" }));
+      expect(del).toHaveBeenCalledWith("/stacks/{name}/links/{target}", {
+        params: { path: { name: "home", target: "media" } },
+      });
+      expect((await screen.findByRole("status")).textContent).toBe("Removed Media.");
+    } finally {
+      del.mockRestore();
+    }
+  });
+
+  it("shows an error alert when POST fails and stays enabled even when variables.age is unreadable", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      error: { code: "unknown_target", detail: 'no stack named "photos" is installed' },
+      response: new Response(null, { status: 422 }),
+    } as never);
+    try {
+      render(Harness, {
+        props: {
+          client: new QueryClient(),
+          stacks: allStacks,
+          stack: makeStack([], { variables_error: "variables are sealed to another host's age key" }),
+        },
+      });
+      const select = screen.getByLabelText("Other stack") as HTMLSelectElement;
+      expect(select.disabled).toBe(false);
+      await fireEvent.change(select, { target: { value: "photos" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
       expect((await screen.findByRole("alert")).textContent).toContain('no stack named "photos" is installed');
     } finally {
-      put.mockRestore();
+      post.mockRestore();
     }
-
-    cleanup();
-    render(Harness, {
-      props: {
-        client: new QueryClient(),
-        stacks: allStacks,
-        stack: makeStack([], [], { variables_error: "variables are sealed to another host's age key" }),
-      },
-    });
-    expect((screen.getByLabelText("Stack to link to") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Add link" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

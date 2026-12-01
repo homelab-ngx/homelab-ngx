@@ -29,9 +29,17 @@ interface Pending {
   apply: () => void;
 }
 
+export interface DemoLinkRecord {
+  from: string;
+  to: string;
+  two_way: boolean;
+  updated_at: string;
+}
+
 export interface Host {
   now: () => number;
   stacks: Stack[];
+  linkRecords: DemoLinkRecord[];
   services: Schema<"ServiceInfo">[];
   updates: Schema<"StackUpdate">[];
   backups: Backup[];
@@ -613,11 +621,13 @@ export function newHost(now: () => number = Date.now): Host {
     notifications: seedNotifications(t),
     downUntil: 0,
     pending: [],
+    linkRecords: [],
   };
   withHealth(h);
-  // Seed initial stack links and added egress so the demo shows both on Home and Media.
-  setStackLinks(h, "home", ["media"]);
-  setStackLinks(h, "downloads", ["home", "media"]);
+  // Seed initial stack links and outbound access so the demo shows one-way, two-way and outbound rules.
+  addStackLink(h, "home", "media", true);
+  addStackLink(h, "downloads", "home", false);
+  addStackLink(h, "downloads", "media", false);
   setStackEgress(h, "home", [
     { to: "host", port: 25, proto: "tcp" },
     { to: "192.0.2.50", port: 8000, port_end: 8100, proto: "udp" },
@@ -771,37 +781,52 @@ function classifyDemoCidr(cidr: string): "lan" | "vpn" | "custom" {
 /** Recomputes `links`, `idle_grants` and `network` for every demo stack, matching the daemon. */
 export function refreshNetworks(h: Host) {
   const byName = new Map(h.stacks.map((s) => [s.name, s]));
-  const linkTargets = new Map<string, string[]>(h.stacks.map((s) => [s.name, s.links.map((l) => l.target)]));
 
   for (const s of h.stacks) {
     const gw = s.network.gateway || s.address.replace(/\.2$/, ".1");
     const m = s.approved?.manifest ?? s.fetched.manifest;
-    const outTargets = (linkTargets.get(s.name) ?? []).filter((t) => byName.has(t)).sort();
-    const outLinks: Schema<"StackLink">[] = outTargets.map((t) => {
-      const peer = byName.get(t)!;
+    const linksView: Schema<"StackLink">[] = [];
+    const outMap = new Map<string, Schema<"StackLink">>();
+    const reachableFrom: Schema<"StackLinkPeer">[] = [];
+
+    for (const rec of h.linkRecords) {
+      let peerName = "";
+      let direction: Schema<"StackLink">["direction"] = "outbound";
+      if (rec.from === s.name) {
+        peerName = rec.to;
+        direction = rec.two_way ? "two_way" : "outbound";
+      } else if (rec.to === s.name) {
+        peerName = rec.from;
+        direction = rec.two_way ? "two_way" : "inbound";
+      } else {
+        continue;
+      }
+      const peer = byName.get(peerName);
+      if (!peer) continue;
       const idle = !peer.running || peer.frozen;
       const idle_reason = !peer.running ? `${peer.name} is stopped` : peer.frozen ? `${peer.name} is frozen` : "";
-      const prev = s.links.find((l) => l.target === t);
-      return {
-        target: t,
+      const link: Schema<"StackLink"> = {
+        target: peerName,
+        direction,
         address: peer.address,
         running: peer.running,
         frozen: peer.frozen,
         idle,
         idle_reason,
-        updated_at: prev?.updated_at ?? iso(h.now()),
+        updated_at: rec.updated_at,
       };
-    });
-    s.links = outLinks;
-
-    const reachableFrom: Schema<"StackLinkPeer">[] = [];
-    for (const peer of h.stacks) {
-      if (peer.name === s.name) continue;
-      if ((linkTargets.get(peer.name) ?? []).includes(s.name)) {
-        reachableFrom.push({ stack: peer.name, address: peer.address, running: peer.running, frozen: peer.frozen });
+      linksView.push(link);
+      if (direction === "outbound" || direction === "two_way") {
+        outMap.set(peerName, link);
+      }
+      if (direction === "inbound" || direction === "two_way") {
+        reachableFrom.push({ stack: peerName, address: peer.address, running: peer.running, frozen: peer.frozen });
       }
     }
+    linksView.sort((a, b) => a.target.localeCompare(b.target));
     reachableFrom.sort((a, b) => a.stack.localeCompare(b.stack));
+    s.links = linksView;
+    const outLinks = [...outMap.values()];
 
     const nodes: Schema<"StackNetworkNode">[] = [
       {
@@ -1055,28 +1080,35 @@ export function refreshNetworks(h: Host) {
   }
 }
 
-/** Replaces a stack's added links in the demo and updates every stack's network view. */
-export function setStackLinks(h: Host, name: string, targets: string[]): Stack {
+/** Adds or upgrades a one-way/two-way link in the demo and updates every stack's network view. */
+export function addStackLink(h: Host, name: string, rawTarget: string, twoWay: boolean): Stack {
   const s = stackOf(h, name);
-  const unique = [...new Set(targets)];
-  for (const t of unique) {
-    if (t === name) throw new DemoProblem(422, "self_link", `stack "${name}" cannot link to itself`);
-    if (!h.stacks.some((x) => x.name === t)) throw new DemoProblem(422, "unknown_target", `no stack named "${t}" is installed`);
-  }
+  const target = rawTarget.trim();
+  if (target === name) throw new DemoProblem(422, "self_link", `stack "${name}" cannot link to itself`);
+  if (!h.stacks.some((x) => x.name === target)) throw new DemoProblem(422, "unknown_target", `no stack named "${target}" is installed`);
   const now = iso(h.now());
-  s.links = unique.sort().map((t) => {
-    const peer = stackOf(h, t);
-    const prev = s.links.find((l) => l.target === t);
-    return {
-      target: t,
-      address: peer.address,
-      running: peer.running,
-      frozen: peer.frozen,
-      idle: !peer.running || peer.frozen,
-      idle_reason: !peer.running ? `${t} is stopped` : peer.frozen ? `${t} is frozen` : "",
-      updated_at: prev?.updated_at ?? now,
-    };
-  });
+  const existing = h.linkRecords.find((r) => (r.from === name && r.to === target) || (r.from === target && r.to === name));
+  if (existing) {
+    if (twoWay || (!existing.two_way && existing.from === target && existing.to === name)) {
+      existing.two_way = true;
+      if (existing.from > existing.to) [existing.from, existing.to] = [existing.to, existing.from];
+      existing.updated_at = now;
+    }
+  } else {
+    const [from, to] = twoWay && name > target ? [target, name] : [name, target];
+    h.linkRecords.push({ from, to, two_way: twoWay, updated_at: now });
+  }
+  refreshNetworks(h);
+  return s;
+}
+
+/** Removes a link between two stacks from either side in the demo. */
+export function removeStackLink(h: Host, name: string, rawTarget: string): Stack {
+  const s = stackOf(h, name);
+  const target = rawTarget.trim();
+  const idx = h.linkRecords.findIndex((r) => (r.from === name && r.to === target) || (r.from === target && r.to === name));
+  if (idx === -1) throw new DemoProblem(404, "link_not_found", `${name} is not linked to ${target}`);
+  h.linkRecords.splice(idx, 1);
   refreshNetworks(h);
   return s;
 }

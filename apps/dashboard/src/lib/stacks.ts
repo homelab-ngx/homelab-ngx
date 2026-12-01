@@ -38,7 +38,7 @@ export function grants(m: StackManifest | undefined): Grant[] {
     out.push({ kind: "storage", detail, mount: v.mount });
   }
   if (m.gpu) out.push({ kind: "gpu", detail: "/dev/dri" });
-  for (const e of m.egress ?? []) out.push({ kind: "egress", detail: `${addressWords(e.to)} port ${e.port}/${e.proto ?? "tcp"}` });
+  for (const e of m.egress ?? []) out.push({ kind: "outbound", detail: `${addressWords(e.to)} port ${e.port}/${e.proto ?? "tcp"}` });
   for (const p of m.ports ?? [])
     out.push({
       kind: "port",

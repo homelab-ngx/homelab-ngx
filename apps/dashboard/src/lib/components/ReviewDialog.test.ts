@@ -23,8 +23,8 @@ describe("ReviewDialog", () => {
   it("disables Approve and update and links to Configuration until required variables are ready", () => {
     render(Harness, { props: { client: new QueryClient(), stack: stack(false), onClose: () => {} } });
 
-    const link = screen.getByRole("link", { name: "Open configuration" });
-    expect(link.getAttribute("href")).toBe("/stacks/media/configuration");
+    const link = screen.getByRole("link", { name: "Open settings" });
+    expect(link.getAttribute("href")).toBe("/stacks/media/settings");
 
     const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
@@ -48,7 +48,7 @@ describe("ReviewDialog", () => {
 
     expect(screen.getByText(/sealed to another host's key/)).toBeTruthy();
     expect(screen.queryByText(/Needs values first/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open configuration" }).getAttribute("href")).toBe("/stacks/media/configuration");
+    expect(screen.getByRole("link", { name: "Open settings" }).getAttribute("href")).toBe("/stacks/media/settings");
     expect((screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

@@ -73,7 +73,7 @@
           {:else}
             Needs values first: {missingVariables(s).join(", ") || "its variables"}.
           {/if}
-          <a class="underline" href="/stacks/{s.name}/configuration" onclick={onClose}>Open configuration</a>
+          <a class="underline" href="/stacks/{s.name}/settings" onclick={onClose}>Open settings</a>
         </p>
       {/if}
       {#if error}

@@ -8,7 +8,7 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
-import { addPoolDisk, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackEgress, setStackLinks, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
+import { addPoolDisk, addStackLink, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, removeStackLink, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackEgress, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
 import { history } from "./metrics.ts";
 import { createNotificationChannel, deleteNotificationChannel, listNotificationChannels, listNotificationLog, markNotificationsRead, snapshotOf, updateNotificationChannel } from "./notifications.ts";
 
@@ -403,6 +403,10 @@ const posts: Acts<"post"> = {
   "/stacks/{name}/restart": (h, c) => ({ status: 202, body: restart(h, c.path.name!) }),
   "/stacks/{name}/freeze": (h, c) => ({ status: 200, body: freezeThaw(h, c.path.name!, true) }),
   "/stacks/{name}/thaw": (h, c) => ({ status: 200, body: freezeThaw(h, c.path.name!, false) }),
+  "/stacks/{name}/links": (h, c) => ({
+    status: 200,
+    body: addStackLink(h, c.path.name!, String(c.body.target ?? ""), c.body.two_way === true),
+  }),
   "/backups/{id}/run": (h, c) => ({ status: 202, body: runBackup(h, Number(c.path.id)) }),
   "/backups/{id}/preview": (h, c) => (previewBackup(h, Number(c.path.id)), { status: 202 }),
   "/backups/{id}/cancel": (h, c) => (cancelBackup(h, Number(c.path.id)), { status: 204 }),
@@ -435,10 +439,6 @@ const posts: Acts<"post"> = {
 /** The puts it acts out: disabling a stack's service. */
 const puts: Acts<"put"> = {
   "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, true), { status: 204 }),
-  "/stacks/{name}/links": (h, c) => ({
-    status: 200,
-    body: setStackLinks(h, c.path.name!, Array.isArray(c.body.links) ? c.body.links.map(String) : []),
-  }),
   "/stacks/{name}/egress": (h, c) => ({
     status: 200,
     body: setStackEgress(h, c.path.name!, Array.isArray(c.body.egress) ? (c.body.egress as Schema<"StackEgressIn">[]) : []),
@@ -473,6 +473,10 @@ const patches: Acts<"patch"> = {
 /** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and enabling a disabled service. */
 const deletes: Acts<"delete"> = {
   "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, false), { status: 204 }),
+  "/stacks/{name}/links/{target}": (h, c) => ({
+    status: 200,
+    body: removeStackLink(h, c.path.name!, c.path.target!),
+  }),
   "/notification-channels/{id}": (h, c) => {
     if (!deleteNotificationChannel(h, Number(c.path.id))) throw missing("channel");
     return { status: 204 };

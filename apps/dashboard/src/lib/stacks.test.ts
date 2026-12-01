@@ -55,9 +55,9 @@ describe("grants", () => {
   });
   it("words every grant and finds the ones an update drops", () => {
     const m = { version: 2, name: "media", routes: [{ host: "music.example.com", port: 4533 }], storage: [{ host_path: "/pool/music", mount: "/music", read_only: false }], egress: [{ to: "192.168.1.102/32", port: 1883, proto: "tcp" }], gpu: true, containers: true, health: { units: [] } };
-    expect(grants(m as never).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "egress", "containers"]);
+    expect(grants(m as never).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
     const s = stack({ approved: { rev: "a", url: "", at: "", manifest: m as never } });
-    expect(removedGrants(s).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "egress", "containers"]);
+    expect(removedGrants(s).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
   });
   it("words path variables like the daemon and does not drop storage that became one", () => {
     const v4 = { version: 4, name: "media", routes: [], storage: [{ host_path: "/pool/media", mount: "/media", read_only: false }], egress: [], gpu: false, containers: false, health: { units: [] } };

@@ -2,9 +2,10 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busy, stackQuery } from "#lib/api/queries.ts";
+  import { stackQuery } from "#lib/api/queries.ts";
   import ResealVariablesDialog from "#lib/components/ResealVariablesDialog.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
+  import StackNixpkgs from "#lib/components/StackNixpkgs.svelte";
   import { stackTitle } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
 
@@ -13,13 +14,13 @@
   let resealing = $state(false);
 </script>
 
-<svelte:head><title>Configuration · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Settings · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
 
 {#if stack.error}
   <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(stack.error)}</p>
 {:else if stack.data}
   {@const s = stack.data}
-  <h1 class="sr-only">{stackTitle(s)} configuration</h1>
+  <h1 class="sr-only">{stackTitle(s)} settings</h1>
   {#if !s.variables_ready}
     {@const missing = missingVariables(s)}
     <p role="alert" class="mb-4 rounded-md bg-warn-soft px-3 py-2 text-warn">
@@ -36,6 +37,9 @@
     </p>
   {/if}
   <StackMappings stack={s} />
+  <div class="card mt-4">
+    <StackNixpkgs stack={s} />
+  </div>
   {#if resealing}<ResealVariablesDialog stack={s} onClose={() => (resealing = false)} />{/if}
 {:else}
   <p class="text-muted">Loading…</p>

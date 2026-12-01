@@ -82,6 +82,7 @@ describe("ServicesTable", () => {
   it("does not offer to disable the last enabled service", async () => {
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }]);
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for plex" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Logs" })).toBeTruthy();
     expect((await screen.findByRole("menuitem", { name: "Disable…" })).hasAttribute("data-disabled")).toBe(true);
   });
 });

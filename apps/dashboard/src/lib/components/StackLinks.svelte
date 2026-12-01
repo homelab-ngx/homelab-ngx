@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { api, call, describe, type Stack } from "#lib/api/client.ts";
+  import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { stackTitle, stackTitles } from "#lib/stacks.ts";
   import Help from "./Help.svelte";
@@ -8,7 +8,7 @@
 
   interface Props {
     stack: Stack;
-    /** All installed stacks, for the link picker and peer titles. */
+    /** All installed stacks, for the picker and peer titles. */
     stacks: Pick<Stack, "name" | "label">[];
   }
   let { stack, stacks }: Props = $props();
@@ -18,16 +18,15 @@
 
   const titleOf = $derived(stackTitles(stacks));
   const links = $derived(stack.links ?? []);
-  const reachableFrom = $derived(stack.network?.reachable_from ?? []);
   const linkedTargets = $derived(new Set(links.map((l) => l.target)));
   const available = $derived(
     stacks
       .filter((s) => s.name !== stack.name && !linkedTargets.has(s.name))
       .sort((a, b) => stackTitle(a).localeCompare(stackTitle(b))),
   );
-  const unreadable = $derived(Boolean(stack.variables_error));
 
   let selected = $state("");
+  let twoWay = $state(false);
   let pending = $state(false);
   let error = $state("");
   let note = $state("");
@@ -38,15 +37,21 @@
     return { tone: "ok", word: "running" };
   }
 
-  async function save(targets: string[], message: string) {
+  function directionLabel(dir: Schema<"StackLink">["direction"]): string {
+    if (dir === "two_way") return "Two-way ↔";
+    if (dir === "inbound") return "Inbound ←";
+    return "Outbound →";
+  }
+
+  async function allow(target: string, isTwoWay: boolean, message: string) {
     pending = true;
     error = "";
     note = "";
     try {
       const updated = await call<Stack>(
-        api.PUT("/stacks/{name}/links", {
+        api.POST("/stacks/{name}/links", {
           params: { path: { name: stack.name } },
-          body: { links: targets },
+          body: { target, two_way: isTwoWay },
         }),
       );
       client.setQueryData(keys.stack(stack.name), updated);
@@ -59,55 +64,76 @@
     }
   }
 
-  function addLink(e: SubmitEvent) {
-    e.preventDefault();
-    const target = selected;
-    if (!target || unreadable || pending) return;
-    selected = "";
-    void save([...links.map((l) => l.target), target], `Linked to ${titleOf(target)}.`);
+  async function removeLink(target: string) {
+    if (pending) return;
+    pending = true;
+    error = "";
+    note = "";
+    try {
+      const updated = await call<Stack>(
+        api.DELETE("/stacks/{name}/links/{target}", {
+          params: { path: { name: stack.name, target } },
+        }),
+      );
+      client.setQueryData(keys.stack(stack.name), updated);
+      note = `Removed ${titleOf(target)}.`;
+      void markStale(client, "stacks");
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      pending = false;
+    }
   }
 
-  function removeLink(target: string) {
-    if (unreadable || pending) return;
-    void save(
-      links.filter((l) => l.target !== target).map((l) => l.target),
-      `Removed link to ${titleOf(target)}.`,
-    );
+  function onSubmit(e: SubmitEvent) {
+    e.preventDefault();
+    const target = selected;
+    if (!target || pending) return;
+    const isTwoWay = twoWay;
+    selected = "";
+    void allow(target, isTwoWay, isTwoWay ? `Allowed two-way access with ${titleOf(target)}.` : `Allowed access to ${titleOf(target)}.`);
   }
 </script>
 
-<section id="links" class="card mt-4" aria-labelledby="{id}-h">
+<section id="links" class="card" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold">
-    <Help label="Links">
-      One-way stack-to-stack access, by installed name, on every port the target's own firewall opens. Changes reload both firewalls live.
+    <Help label="Other stacks">
+      Stack-to-stack access, one-way or two-way, by installed name, on every port the target's firewall opens. Changes reload both firewalls live.
     </Help>
   </h2>
 
-  <h3 class="label -mx-4 mt-3 border-y border-line bg-sunken px-4 py-1.5">Links to</h3>
   {#if links.length > 0}
-    <ul class="divide-y divide-line">
+    <ul class="mt-2 divide-y divide-line">
       {#each links as l (l.target)}
         {@const st = peerState(l)}
         {@const label = titleOf(l.target)}
+        {@const meta = [directionLabel(l.direction), l.address, l.idle && l.idle_reason ? `Idle: ${l.idle_reason}` : ""].filter(Boolean).join(" · ")}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
           <span class="min-w-0 flex-1">
             <a class="link font-medium" href="/stacks/{l.target}/access">{label}</a>
             {#if label !== l.target}
               <span class="ml-1.5 text-xs text-muted">{l.target}</span>
             {/if}
-            {#if l.address || (l.idle && l.idle_reason)}
-              <span class="block text-xs text-muted">
-                {[l.address, l.idle && l.idle_reason ? `Idle: ${l.idle_reason}` : ""].filter(Boolean).join(" · ")}
-              </span>
-            {/if}
+            <span class="block text-xs text-muted">{meta}</span>
           </span>
           <Pill tone={st.tone}>{st.word}</Pill>
+          {#if l.direction !== "two_way"}
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={pending}
+              aria-label="Make {label} two-way"
+              onclick={() => void allow(l.target, true, `Allowed two-way access with ${label}.`)}
+            >
+              Make two-way
+            </button>
+          {/if}
           <button
             type="button"
             class="btn btn-sm"
-            disabled={pending || unreadable}
-            aria-label="Remove link to {label}"
-            onclick={() => removeLink(l.target)}
+            disabled={pending}
+            aria-label="Remove {label}"
+            onclick={() => void removeLink(l.target)}
           >
             Remove
           </button>
@@ -118,11 +144,11 @@
     <p class="py-2 text-muted">None</p>
   {/if}
 
-  <form class="flex flex-wrap items-center gap-2 border-t border-line pt-3" onsubmit={addLink}>
+  <form class="flex flex-wrap items-center gap-2 border-t border-line pt-3" onsubmit={onSubmit}>
     <select
-      class="input w-auto min-w-0 flex-1 basis-48"
-      aria-label="Stack to link to"
-      disabled={pending || unreadable || available.length === 0}
+      class="input w-auto min-w-0 flex-1 basis-44"
+      aria-label="Other stack"
+      disabled={pending || available.length === 0}
       bind:value={selected}
     >
       <option value="" disabled>{available.length === 0 ? "No other stacks available" : "Choose a stack…"}</option>
@@ -130,8 +156,21 @@
         <option value={s.name}>{stackTitle(s)}{s.label && s.label !== s.name ? ` (${s.name})` : ""}</option>
       {/each}
     </select>
-    <button type="submit" class="btn" disabled={pending || unreadable || !selected}>
-      {pending ? "Saving…" : "Add link"}
+    <span class="flex" role="group" aria-label="Direction">
+      {#each [{ two: false, word: "One-way →" }, { two: true, word: "Two-way ↔" }] as opt, i (opt.word)}
+        <button
+          type="button"
+          class="btn aria-pressed:z-10 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent {i ? '-ml-px rounded-l-none' : 'rounded-r-none'}"
+          aria-pressed={twoWay === opt.two}
+          disabled={pending}
+          onclick={() => (twoWay = opt.two)}
+        >
+          {opt.word}
+        </button>
+      {/each}
+    </span>
+    <button type="submit" class="btn" disabled={pending || !selected}>
+      {pending ? "Saving…" : "Allow"}
     </button>
   </form>
 
@@ -140,29 +179,5 @@
   {/if}
   {#if note}
     <p role="status" class="mt-2 text-muted">{note}</p>
-  {/if}
-
-  <h3 id="reachable-from" class="label -mx-4 mt-4 border-y border-line bg-sunken px-4 py-1.5">Reachable from</h3>
-  {#if reachableFrom.length > 0}
-    <ul class="divide-y divide-line">
-      {#each reachableFrom as peer (peer.stack)}
-        {@const st = peerState(peer)}
-        {@const label = titleOf(peer.stack)}
-        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-          <span class="min-w-0 flex-1">
-            <a class="link font-medium" href="/stacks/{peer.stack}/access">{label}</a>
-            {#if label !== peer.stack}
-              <span class="ml-1.5 text-xs text-muted">{peer.stack}</span>
-            {/if}
-            {#if peer.address}
-              <span class="block text-xs text-muted">{peer.address}</span>
-            {/if}
-          </span>
-          <Pill tone={st.tone}>{st.word}</Pill>
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="py-2 text-muted">None</p>
   {/if}
 </section>
