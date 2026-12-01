@@ -120,10 +120,13 @@ const (
 	// Paths inside a stack.
 	stackProfile = "/nix/var/nix/profiles"
 	stackNetFile = "/run/systemd/network/10-homelab-host0.network"
+	stackNetDir  = "/run/homelab/net"
 	stackVarsDir = "/run/secrets"
 
 	// Files in a stack's state directory on the host.
-	netFileName = "host0.network"
+	netFileName   = "host0.network"
+	netDirName    = "net"
+	hostsFileName = "hosts"
 )
 
 func unitName(name string) string { return "homelab-stack-" + name + ".service" }
@@ -140,6 +143,8 @@ func (s *Service) profile(name string) string    { return filepath.Join(s.profil
 func (s *Service) netFile(name string) string {
 	return filepath.Join(s.stateDir(name), netFileName)
 }
+func (s *Service) netDir(name string) string    { return filepath.Join(s.stateDir(name), netDirName) }
+func (s *Service) hostsFile(name string) string { return filepath.Join(s.netDir(name), hostsFileName) }
 
 func (s *Service) run(ctx context.Context, timeout time.Duration, name string, args ...string) (cmdrunner.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -200,7 +205,11 @@ func withFolders(m Manifest, binds []hostBind, folders []storedFolder) []hostBin
 // claimedMounts are the mounts manifest m binds or the host binds into
 // every stack it boots, each with what claims it.
 func claimedMounts(m Manifest) map[string]string {
-	out := map[string]string{stackVarsDir: "the stack's variables", stackAPIDir: "the stack's API token"}
+	out := map[string]string{
+		stackVarsDir: "the stack's variables",
+		stackAPIDir:  "the stack's API token",
+		stackNetDir:  "the stack's network files",
+	}
 	for _, st := range m.Storage {
 		out[st.Mount] = "its storage at " + st.Mount
 	}
@@ -279,6 +288,7 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"--bind-ro=/nix/store",
 		"--bind-ro="+profileDir+":"+stackProfile,
 		"--bind-ro="+filepath.Join(stateDir, netFileName)+":"+stackNetFile,
+		"--bind-ro="+filepath.Join(stateDir, netDirName)+":"+stackNetDir,
 	)
 	if m.Version >= 4 {
 		a = append(a, "--bind-ro="+varsDir+":"+stackVarsDir+":idmap")
@@ -383,7 +393,10 @@ func (s *Service) prepare(ctx context.Context, name, subnet string) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(s.netFile(name), nf, 0o644)
+	if err := writeFile(s.netFile(name), nf, 0o644); err != nil {
+		return err
+	}
+	return s.writeHosts(ctx, name, subnet)
 }
 
 // mkdirs creates the directories with exactly mode, whatever the daemon's
@@ -496,6 +509,11 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	// A path the approval could not store gets its default stored now, so
 	// the directory booted with is the one kept.
 	s.materializePathsLogged(name, m)
+	// The hosts file and its directory are written on every boot so the
+	// directory bind always exists and holds the current links.
+	if err := s.writeHosts(ctx, name, subnet); err != nil {
+		return fmt.Errorf("writing the stack's hosts file: %w", err)
+	}
 	// The disabled services are written again on every boot too, for the
 	// same reason, and so is a manifest that dropped one of them.
 	if err := s.writeMasks(name, s.stackMasks(ctx, name, m)); err != nil {

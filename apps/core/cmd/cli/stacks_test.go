@@ -535,3 +535,95 @@ func TestStackListAndShowWaitingReasons(t *testing.T) {
 		t.Errorf("show up unexpectedly printed Update:\n%s", upOut)
 	}
 }
+
+func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
+	var saved []string
+	current := stacks.Stack{
+		Name:    "arr",
+		Source:  "github:o/arr",
+		Running: true,
+		Address: "10.99.0.2",
+		Links: []stacks.StackLink{
+			{Target: "media", Address: "10.99.1.2", Running: true},
+		},
+		Network: stacks.StackNetwork{
+			Address: "10.99.0.2",
+			Gateway: "10.99.0.1",
+			Nodes: []stacks.StackNetworkNode{
+				{
+					Kind:     stacks.NetworkInternet,
+					ID:       "internet",
+					Label:    "Internet",
+					Active:   true,
+					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Detail: "IPv4 outbound", Source: stacks.NetworkSourceBuiltin}},
+				},
+				{
+					Kind:     stacks.NetworkStack,
+					ID:       "stack:media",
+					Label:    "Media",
+					Stack:    "media",
+					Active:   true,
+					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Detail: "all ports", Source: stacks.NetworkSourceAdded}},
+				},
+				{
+					Kind:   stacks.NetworkOtherStacks,
+					ID:     "other_stacks",
+					Label:  "2 other stacks",
+					Active: true,
+				},
+			},
+			ReachableFrom: []stacks.StackLinkPeer{{Stack: "ha", Address: "10.99.2.2", Running: true}},
+			OtherStacks:   2,
+		},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/stacks/arr", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	mux.HandleFunc("PUT /api/stacks/arr/links", func(w http.ResponseWriter, r *http.Request) {
+		var body stacks.StackLinksSet
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		saved = body.Links
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "link", "list", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "media") || !strings.Contains(out, "Reachable from: ha") {
+		t.Errorf("link list output:\n%s", out)
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "add", "arr", "players") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 || saved[0] != "media" || saved[1] != "players" || !strings.Contains(out, "arr can reach players") {
+		t.Errorf("link add: saved=%v out=%q", saved, out)
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "stacks", "link", "rm", "arr", "media") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 0 || !strings.Contains(out, "no longer linked to media") {
+		t.Errorf("link rm: saved=%v out=%q", saved, out)
+	}
+
+	showOut, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Network:", "Internet", "Media (media)", "all ports (added)", "2 other stacks", "blocked"} {
+		if !strings.Contains(showOut, want) {
+			t.Errorf("show output lacks %q:\n%s", want, showOut)
+		}
+	}
+}

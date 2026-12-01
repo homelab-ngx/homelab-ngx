@@ -3,7 +3,7 @@
 # daemon builds it together with the stack's nixosModules.default and a
 # module that sets the hostname (the installed stack name) and the time zone
 # (the host's). Also exported as the homelab flake's nixosModules.stack-base.
-{ lib, ... }:
+{ config, lib, ... }:
 {
   # Every service reads /run/secrets/env last: the env values the operator
   # set on the host override the ones the stack's flake gives. systemd lets an
@@ -29,6 +29,16 @@
     networking.useDHCP = false;
     networking.useNetworkd = true;
     services.resolved.enable = true;
+
+    # The host writes the stack's hosts file (localhost, its own name, host,
+    # and each linked stack) into a directory bound at /run/homelab/net.
+    environment.etc.hosts.source = lib.mkForce "/run/homelab/net/hosts";
+    assertions = [
+      {
+        assertion = config.networking.extraHosts == "";
+        message = "/etc/hosts belongs to the host; remove networking.extraHosts from the stack module";
+      }
+    ];
 
     # A stack that keeps state across NixOS releases sets its own.
     system.stateVersion = lib.mkDefault "26.11";

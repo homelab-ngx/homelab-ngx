@@ -30,6 +30,7 @@ Unknown fields are refused. Fields:
 The host's base module already makes the system a container with networking (`boot.isContainer`, systemd-networkd, resolved) and sets the hostname and time zone. The module holds only the stack's own services. Rules:
 
 - Plain NixOS options only. There are no `homelab.*` options.
+- `/etc/hosts` belongs to the host; do not set `networking.extraHosts` (the build refuses it). The host's gateway is reachable by the name `host`, and stacks linked by the operator are reachable by their installed name.
 - Services that Caddy or the health check reach listen on all addresses (`0.0.0.0`), never `127.0.0.1`. The host opens the routes', the health probe's and the ports' targets in the stack's firewall: set no firewall options and no `hardware.graphics`.
 - Keep state under `/var/lib/<service>`; prefer the NixOS module's own state directory.
 - A path variable is used at its `mount`; nothing in the module names a host folder. When a service writes there as its own user, give the variable `"owner"` (and `"group"`) and declare that user and group in the module (`users.users.<name> = { isSystemUser = true; group = "<group>"; };`, `users.groups.<group> = { };`) and run the service as them.

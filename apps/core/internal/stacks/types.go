@@ -90,6 +90,14 @@ type Stack struct {
 	// Folders The added folders.
 	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
 
+	// Links The added links: installed stacks this stack may open connections
+	// to and reach by name.
+	Links []StackLink `json:"links" doc:"The added links: installed stacks this stack may open connections to and reach by name. They need no approval."`
+
+	// Network Resolved network view: what this stack can reach and what reaches
+	// it, computed from the same resolution the firewall uses.
+	Network StackNetwork `json:"network" doc:"Resolved network view: what this stack can reach and what reaches it, computed from the same resolution the firewall uses."`
+
 	// Variables The stack's variables: the ones the approved and fetched
 	// manifests declare first, in manifest order, then the operator's own
 	// by name. A secret's value is never returned.
@@ -232,13 +240,13 @@ func (StackGrant) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema 
 	return s
 }
 
-// StackIdleGrant A port or egress grant that opens nothing on this host now.
+// StackIdleGrant A port, egress or link grant that opens nothing on this host now.
 type StackIdleGrant struct {
 	// Detail The grant, as the operator approved it.
 	Detail string         `json:"detail" doc:"The grant, as the operator approved it."`
-	Kind   StackGrantKind `json:"kind" enum:"egress,port"`
-	// Reason What it waits for: a host setting or a variable's value.
-	Reason string `json:"reason" doc:"What it waits for: a host setting, such as the LAN's subnets, or a variable's value."`
+	Kind   StackGrantKind `json:"kind" enum:"egress,port,link"`
+	// Reason What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen.
+	Reason string `json:"reason" doc:"What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen."`
 }
 
 // StackGrantKind is the kind of a StackGrant.
@@ -248,6 +256,7 @@ type StackGrantKind string
 // and so on; here those names are the manifest's own types.
 const (
 	StackGrantKindAPI        StackGrantKind = GrantAPI
+	StackGrantKindLink       StackGrantKind = "link"
 	StackGrantKindContainers StackGrantKind = GrantContainers
 	StackGrantKindEgress     StackGrantKind = GrantEgress
 	StackGrantKindGpu        StackGrantKind = GrantGPU
@@ -626,6 +635,9 @@ type StackVariablesReseal struct {
 
 // StackRestoreResult says what a restore did with each locked stack.
 type StackRestoreResult struct {
+	// DroppedLinks Links dropped during restore because their target stack is not installed, by client stack.
+	DroppedLinks map[string][]string `json:"dropped_links,omitempty" doc:"Links removed during restore because their target stack is not installed, by client stack."`
+
 	// Resealed Stacks whose variables.age were re-sealed to this host's key.
 	Resealed []string `json:"resealed,omitempty" doc:"Stacks whose variables.age were re-sealed to this host's key."`
 	Restored []string `json:"restored"`
@@ -798,6 +810,92 @@ type StackFolderIn struct {
 // StackFoldersSet replaces a stack's added folders.
 type StackFoldersSet struct {
 	Folders []StackFolderIn `json:"folders" maxItems:"32" doc:"Every added folder; one left out is no longer bound. A change takes effect at the stack's next restart."`
+}
+
+// StackLink is an added link: another installed stack this stack may open
+// connections to and reach by its installed name.
+type StackLink struct {
+	Target     string    `json:"target" doc:"Installed name of the linked target stack."`
+	Address    string    `json:"address,omitempty" doc:"Target stack's address on its private network; empty until allocated."`
+	Running    bool      `json:"running" doc:"The target stack is running."`
+	Frozen     bool      `json:"frozen,omitempty" doc:"The target stack is frozen."`
+	Idle       bool      `json:"idle,omitempty" doc:"True when the target stack is stopped or frozen."`
+	IdleReason string    `json:"idle_reason,omitempty" doc:"Why the link opens nothing now."`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// StackLinkPeer is an installed stack that links to this stack.
+type StackLinkPeer struct {
+	Stack   string `json:"stack" doc:"Installed name of the stack linking to this one."`
+	Address string `json:"address,omitempty" doc:"Client stack's address on its private network; empty until allocated."`
+	Running bool   `json:"running" doc:"The client stack is running."`
+	Frozen  bool   `json:"frozen,omitempty" doc:"The client stack is frozen."`
+}
+
+// StackLinksSet replaces a stack's added links.
+type StackLinksSet struct {
+	Links []string `json:"links" maxItems:"64" doc:"Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart."`
+}
+
+// StackNetworkKind identifies a network node in a stack's network view.
+type StackNetworkKind string
+
+// Values of StackNetworkKind.
+const (
+	NetworkInternet     StackNetworkKind = "internet"
+	NetworkReverseProxy StackNetworkKind = "reverse_proxy"
+	NetworkHost         StackNetworkKind = "host"
+	NetworkLAN          StackNetworkKind = "lan"
+	NetworkVPN          StackNetworkKind = "vpn"
+	NetworkTailnet      StackNetworkKind = "tailnet"
+	NetworkCustom       StackNetworkKind = "custom"
+	NetworkStack        StackNetworkKind = "stack"
+	NetworkOtherStacks  StackNetworkKind = "other_stacks"
+)
+
+// StackNetworkSource says where an open or idle network path came from.
+type StackNetworkSource string
+
+// Values of StackNetworkSource.
+const (
+	NetworkSourceBuiltin  StackNetworkSource = "builtin"
+	NetworkSourceManifest StackNetworkSource = "manifest"
+	NetworkSourceAdded    StackNetworkSource = "added"
+)
+
+// StackNetworkPath is one open or idle path between a stack and a network.
+type StackNetworkPath struct {
+	Protocol   string             `json:"protocol" enum:"tcp,udp,https,all" doc:"Protocol: tcp, udp, https (reverse proxy route), or all."`
+	Port       int                `json:"port,omitempty" doc:"Port number; absent when all ports are open."`
+	TargetPort int                `json:"target_port,omitempty" doc:"Port inside the stack when forwarding from a host port or reverse proxy route."`
+	Addresses  []string           `json:"addresses,omitempty" doc:"Resolved destination addresses (outbound) or client addresses (inbound)."`
+	Hostname   string             `json:"hostname,omitempty" doc:"Route hostname for reverse proxy inbound paths."`
+	Detail     string             `json:"detail" doc:"Short description of the path."`
+	Source     StackNetworkSource `json:"source" enum:"builtin,manifest,added" doc:"Where this path came from: builtin (default), manifest (grant), or added (operator addition)."`
+	Idle       bool               `json:"idle,omitempty" doc:"True when this path currently opens nothing."`
+	IdleReason string             `json:"idle_reason,omitempty" doc:"Why an idle path opens nothing."`
+}
+
+// StackNetworkNode is one network around the stack and its open paths in both directions.
+type StackNetworkNode struct {
+	Kind      StackNetworkKind   `json:"kind" enum:"internet,reverse_proxy,host,lan,vpn,tailnet,custom,stack,other_stacks" doc:"Which network this node represents."`
+	ID        string             `json:"id" doc:"Stable identifier for this node."`
+	Label     string             `json:"label" doc:"Display label for this network."`
+	Stack     string             `json:"stack,omitempty" doc:"Peer stack's installed name when kind is stack."`
+	Active    bool               `json:"active" doc:"Whether this network is active on this host (or running and not frozen, for a stack)."`
+	Addresses []string           `json:"addresses,omitempty" doc:"Resolved addresses or CIDRs for this network."`
+	Outbound  []StackNetworkPath `json:"outbound" doc:"Paths from this stack to this network."`
+	Inbound   []StackNetworkPath `json:"inbound" doc:"Paths from this network to this stack."`
+}
+
+// StackNetwork is what this stack can reach and what reaches it, computed from
+// the same resolution the firewall uses.
+type StackNetwork struct {
+	Address       string             `json:"address" doc:"The stack's own address (10.99.N.2); empty until allocated."`
+	Gateway       string             `json:"gateway" doc:"The host's address on this stack's network (10.99.N.1); empty until allocated."`
+	Nodes         []StackNetworkNode `json:"nodes" doc:"Networks around the stack and the open or idle paths to and from each."`
+	ReachableFrom []StackLinkPeer    `json:"reachable_from" doc:"Installed stacks that link to this stack."`
+	OtherStacks   int                `json:"other_stacks" doc:"Count of installed stacks neither linked to nor linking to this stack."`
 }
 
 // StackUpdate is one install, update or rollback attempt.

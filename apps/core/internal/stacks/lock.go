@@ -174,6 +174,20 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 		s.log.Info("stack restored from the lock", "stack", e.Name, "rev", e.Rev)
 	}
 	s.writeLock(ctx)
+	// Drop any links pointing at stacks that are not installed after the
+	// restore, before starting the restored stacks.
+	var checkLinks []string
+	for _, n := range res.Restored {
+		checkLinks = append(checkLinks, n)
+	}
+	for _, n := range res.Resealed {
+		if !slices.Contains(checkLinks, n) {
+			checkLinks = append(checkLinks, n)
+		}
+	}
+	if dropped := s.pruneMissingLinks(ctx, checkLinks); len(dropped) > 0 {
+		res.DroppedLinks = dropped
+	}
 	for _, name := range toStart {
 		r, err := s.row(ctx, name)
 		if err != nil || r.WantRunning == 0 {

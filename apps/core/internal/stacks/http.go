@@ -66,6 +66,11 @@ type foldersSetIn struct {
 	Body StackFoldersSet
 }
 
+type linksSetIn struct {
+	Name string `path:"name" doc:"The stack's name, as it was installed."`
+	Body StackLinksSet
+}
+
 type folderCreateIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 	Var  string `path:"var" doc:"A path variable of the stack."`
@@ -319,6 +324,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Replace the folders the operator binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
 		func(ctx context.Context, in *foldersSetIn) (*stackBody, error) {
 			s, err := h.svc.SetFolders(ctx, in.Name, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &stackBody{Body: s}, nil
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("setStackLinks", http.MethodPut, "/stacks/{name}/links",
+		"Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart.", 0),
+		func(ctx context.Context, in *linksSetIn) (*stackBody, error) {
+			s, err := h.svc.SetLinks(ctx, in.Name, in.Body)
 			if err != nil {
 				return nil, err
 			}

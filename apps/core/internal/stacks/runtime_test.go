@@ -677,7 +677,7 @@ func TestSecondStackGetsItsOwnSubnet(t *testing.T) {
 
 func TestNftRulesetOfALongNameUsesItsCutInterface(t *testing.T) {
 	t.Parallel()
-	got, err := nftRuleset("plex-jellyfin", "10.99.3.0/24", nil, nil, false)
+	got, err := nftRuleset("plex-jellyfin", "10.99.3.0/24", nil, nil, false, linkRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -694,7 +694,7 @@ func TestNftRulesetDeniesByDefaultAndOpensGrants(t *testing.T) {
 		{"to":"host","port":25},
 		{"to":"192.168.1.10/32","port":53,"proto":"udp"},
 		{"to":"fd00::/64","port":443}]}`)
-	got, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, false)
+	got, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, false, linkRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -735,7 +735,7 @@ table inet homelab_stack_my_app {
 	if strings.Contains(got, "7781") {
 		t.Errorf("the stack listener is open without an api grant")
 	}
-	withAPI, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, true)
+	withAPI, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, true, linkRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +752,7 @@ func TestNftRulesetForwardsGrantedPortsFromNamedClientsOnly(t *testing.T) {
 	m := mustParse(t, `{"version":2,"name":"media","ports":[
 		{"port":32400,"from":["192.168.1.0/24"]},
 		{"port":8555,"to":8556,"proto":"udp","from":["192.168.1.102/32","192.168.1.236/32"]}]}`)
-	got, err := nftRuleset("media", "10.99.1.0/24", m.Egress, m.Ports, false)
+	got, err := nftRuleset("media", "10.99.1.0/24", m.Egress, m.Ports, false, linkRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -771,7 +771,7 @@ func TestNftRulesetForwardsGrantedPortsFromNamedClientsOnly(t *testing.T) {
 			t.Errorf("ruleset lacks\n%s\ngot:\n%s", want, got)
 		}
 	}
-	none, _ := nftRuleset("immich", "10.99.0.0/24", nil, nil, false)
+	none, _ := nftRuleset("immich", "10.99.0.0/24", nil, nil, false, linkRules{})
 	if strings.Contains(none, "prerouting") || strings.Contains(none, "dnat") {
 		t.Errorf("a stack without ports got a forward:\n%s", none)
 	}

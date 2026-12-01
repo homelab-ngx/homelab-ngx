@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -124,6 +125,16 @@ func stacksCmd() *cli.Command {
 					}
 					for _, n := range r.Resealed {
 						fmt.Printf("✔ %s variables re-sealed\n", n)
+					}
+					if len(r.DroppedLinks) > 0 {
+						clients := make([]string, 0, len(r.DroppedLinks))
+						for n := range r.DroppedLinks {
+							clients = append(clients, n)
+						}
+						sort.Strings(clients)
+						for _, n := range clients {
+							fmt.Printf("! %s: dropped links to missing stacks: %s\n", n, strings.Join(r.DroppedLinks[n], ", "))
+						}
 					}
 					for n, why := range r.Skipped {
 						fmt.Printf("✗ %s: %s\n", n, why)
@@ -337,6 +348,7 @@ func stacksCmd() *cli.Command {
 			stackShellCmd(),
 			stackVarCmd(),
 			stackFolderCmd(),
+			stackLinkCmd(),
 			stackIDsCmd(),
 		},
 	}
@@ -538,6 +550,130 @@ func stackVarValue(s *stacks.Stack, name string) string {
 		}
 	}
 	return name
+}
+
+// stackLinkCmd manages the links from one stack to another.
+func stackLinkCmd() *cli.Command {
+	return &cli.Command{
+		Name:  "link",
+		Usage: "Let one stack open connections to another stack and reach it by name",
+		Subcommands: []*cli.Command{
+			{
+				Name:      "list",
+				Usage:     "List the stacks this stack is linked to",
+				ArgsUsage: "<stack>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 1, "homelab stacks link list <stack>"); err != nil {
+						return err
+					}
+					s, err := getStack(c, c.Args().First())
+					if err != nil {
+						return err
+					}
+					if jsonFlag(c) {
+						return printJSON(s.Links)
+					}
+					printStackLinks(s)
+					return nil
+				},
+			},
+			{
+				Name:      "add",
+				Usage:     "Link a stack to another installed stack (one-way, all ports open by the target's firewall; takes effect live)",
+				ArgsUsage: "<stack> <target>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 2, "homelab stacks link add <stack> <target>"); err != nil {
+						return err
+					}
+					name, target := c.Args().Get(0), c.Args().Get(1)
+					cur, err := getStack(c, name)
+					if err != nil {
+						return err
+					}
+					targets := linkTargets(cur, "")
+					if !slices.Contains(targets, target) {
+						targets = append(targets, target)
+					}
+					return setStackLinks(c, name, targets, fmt.Sprintf("✔ %s can reach %s.", name, target))
+				},
+			},
+			{
+				Name:      "rm",
+				Usage:     "Remove a link from a stack to another stack (takes effect live)",
+				ArgsUsage: "<stack> <target>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 2, "homelab stacks link rm <stack> <target>"); err != nil {
+						return err
+					}
+					name, target := c.Args().Get(0), c.Args().Get(1)
+					cur, err := getStack(c, name)
+					if err != nil {
+						return err
+					}
+					targets := linkTargets(cur, target)
+					if len(targets) == len(cur.Links) {
+						return fmt.Errorf("%s is not linked to %s", name, target)
+					}
+					return setStackLinks(c, name, targets, fmt.Sprintf("✔ %s is no longer linked to %s.", name, target))
+				},
+			},
+		},
+	}
+}
+
+func linkTargets(s stacks.Stack, drop string) []string {
+	out := []string{}
+	for _, l := range s.Links {
+		if l.Target != drop {
+			out = append(out, l.Target)
+		}
+	}
+	return out
+}
+
+func setStackLinks(c *cli.Context, name string, targets []string, msg string) error {
+	s, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/links"), stacks.StackLinksSet{Links: targets})
+	if err != nil {
+		return err
+	}
+	if s != nil && s.RestartNeeded {
+		msg += fmt.Sprintf(" Restart the stack to resolve names: homelab stacks restart %s", name)
+	}
+	return emit(c, s, msg)
+}
+
+func printStackLinks(s stacks.Stack) {
+	if len(s.Links) == 0 {
+		fmt.Println("No added links.")
+	} else {
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "TARGET\tADDRESS\tSTATE\tNOTES")
+		for _, l := range s.Links {
+			addr := l.Address
+			if addr == "" {
+				addr = "-"
+			}
+			state := "stopped"
+			if l.Frozen {
+				state = "frozen"
+			} else if l.Running {
+				state = "running"
+			}
+			notes := ""
+			if l.Idle {
+				notes = "idle: " + l.IdleReason
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", l.Target, addr, state, notes)
+		}
+		_ = w.Flush()
+	}
+	if len(s.Network.ReachableFrom) > 0 {
+		peers := make([]string, len(s.Network.ReachableFrom))
+		for i, p := range s.Network.ReachableFrom {
+			peers[i] = p.Stack
+		}
+		fmt.Printf("\nReachable from: %s\n", strings.Join(peers, ", "))
+	}
 }
 
 // stackIDsCmd lists and pins the host's ids for the names stacks declare.
@@ -998,6 +1134,10 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 			fmt.Printf("Fill in the missing values with: homelab stacks var set %s <NAME> --value-stdin\n", s.Name)
 		}
 	}
+	if len(s.Network.Nodes) > 0 {
+		fmt.Println("\nNetwork:")
+		printStackNetwork(s.Network)
+	}
 	if len(s.IdleGrants) > 0 {
 		fmt.Println("\nOpen nothing now:")
 		for _, g := range s.IdleGrants {
@@ -1050,6 +1190,44 @@ func stackHostAddr(stackAddr string) string {
 		return stackAddr[:i] + ".1"
 	}
 	return "the host"
+}
+
+func printStackNetwork(n stacks.StackNetwork) {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	for _, node := range n.Nodes {
+		label := node.Label
+		if node.Kind == stacks.NetworkStack && node.Stack != "" && node.Stack != label {
+			label = fmt.Sprintf("%s (%s)", label, node.Stack)
+		}
+		if len(node.Outbound) == 0 && len(node.Inbound) == 0 {
+			fmt.Fprintf(w, "  %s\tblocked\n", label)
+			continue
+		}
+		var parts []string
+		if len(node.Outbound) > 0 {
+			parts = append(parts, "out: "+formatNetworkPaths(node.Outbound))
+		}
+		if len(node.Inbound) > 0 {
+			parts = append(parts, "in: "+formatNetworkPaths(node.Inbound))
+		}
+		fmt.Fprintf(w, "  %s\t%s\n", label, strings.Join(parts, "  |  "))
+	}
+	_ = w.Flush()
+}
+
+func formatNetworkPaths(paths []stacks.StackNetworkPath) string {
+	parts := make([]string, len(paths))
+	for i, p := range paths {
+		s := p.Detail
+		if p.Source == stacks.NetworkSourceAdded {
+			s += " (added)"
+		}
+		if p.Idle && p.IdleReason != "" {
+			s += fmt.Sprintf(" [idle: %s]", p.IdleReason)
+		}
+		parts[i] = s
+	}
+	return strings.Join(parts, ", ")
 }
 
 // withFlags adds flags to a command.

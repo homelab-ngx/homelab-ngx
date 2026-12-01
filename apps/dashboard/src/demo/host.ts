@@ -245,6 +245,14 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     update_state: "up_to_date",
     usage: { cpu_percent: s.cpu, memory_bytes: Math.round(s.memory) },
     folders: [],
+    links: [],
+    network: {
+      address: `10.88.${i + 1}.2`,
+      gateway: `10.88.${i + 1}.1`,
+      nodes: [],
+      reachable_from: [],
+      other_stacks: 0,
+    },
     variables: s.variables ?? [],
     variables_ready: true,
   };

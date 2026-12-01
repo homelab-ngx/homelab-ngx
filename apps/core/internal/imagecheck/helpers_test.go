@@ -1246,6 +1246,7 @@ func (s *S) stackLongName(pool string) {
 	if !s.test("ip link show dev ve-site") {
 		s.die("site no longer has ve-site")
 	}
+	linked := s.stackLinks("site", name, addr)
 	s.ask("POST", "stacks/"+name+"/stop", nil, "stop refused")
 	if !s.until(2*time.Minute, func() bool {
 		v := s.getJ("stacks/" + name)
@@ -1254,7 +1255,68 @@ func (s *S) stackLongName(pool string) {
 		s.die("%s did not stop", name)
 	}
 	s.ask("DELETE", "stacks/"+name, nil, "removal refused")
+	if linked {
+		if len(list(s.getJ("stacks/site"), "links")) != 0 {
+			s.die("removing %s did not drop site's link to it", name)
+		}
+		if s.test("systemd-run -M site --pipe --wait -q /run/current-system/sw/bin/getent hosts " + name) {
+			s.die("%s still resolves in site after removal", name)
+		}
+		s.ok("stack links: site reaches %s by name without a restart, reverse is refused, unlinked names do not resolve, and removing %s drops the link", name, name)
+	}
 	s.ok("stack %s runs on %s and serves its route; %s is refused, site keeps ve-site", name, ifc, clash)
+}
+
+// stackLinks checks one-way stack links and live name resolution between two
+// running stacks without restarting either container.
+func (s *S) stackLinks(client, target, targetAddr string) bool {
+	s.t.Helper()
+	if !s.has("stack links", s.apiHas("stacks/"+client, func(v any) bool { return hasKey(v, "links") })) {
+		return false
+	}
+	clientV := s.getJ("stacks/" + client)
+	clientAddr := sAt(clientV, "address")
+	clientGw := clientAddr[:strings.LastIndex(clientAddr, ".")] + ".1"
+	clientLeader := s.out("machinectl show " + client + " -p Leader --value")
+	targetLeader := s.out("machinectl show " + target + " -p Leader --value")
+	if clientAddr == "" || clientLeader == "" || targetLeader == "" {
+		s.die("missing address or leader for %s or %s", client, target)
+	}
+	// Before linking: target's name does not resolve and traffic is refused;
+	// "host" resolves to client's gateway.
+	if s.test("systemd-run -M " + client + " --pipe --wait -q /run/current-system/sw/bin/getent hosts " + target) {
+		s.die("unlinked stack %s resolved inside %s", target, client)
+	}
+	if s.test(fmt.Sprintf("nsenter -t %s -n curl -sf --max-time 3 http://%s:8080/ >/dev/null", clientLeader, targetAddr)) {
+		s.die("unlinked %s reached %s:%s", client, target, targetAddr)
+	}
+	if got := s.out("systemd-run -M " + client + " --pipe --wait -q /run/current-system/sw/bin/getent hosts host"); !strings.HasPrefix(got, clientGw+" ") {
+		s.die("host inside %s resolved to %q, want %s", client, got, clientGw)
+	}
+	// Link client -> target live, with no restart.
+	s.put("stacks/"+client+"/links", map[string]any{"links": []string{target}}, "linking stacks refused")
+	// systemd-resolved throttles stat("/etc/hosts") to once every 5s, so poll
+	// briefly after an earlier negative lookup.
+	resolved := ""
+	if !s.until(15*time.Second, func() bool {
+		resolved = s.out("systemd-run -M " + client + " --pipe --wait -q /run/current-system/sw/bin/getent hosts " + target)
+		return strings.HasPrefix(resolved, targetAddr+" ")
+	}) {
+		s.die("%s inside %s resolved to %q without a restart, want %s (hosts: %q)", target, client, resolved, targetAddr,
+			s.out("cat /var/lib/homelab/appdata/stacks/"+client+"/net/hosts"))
+	}
+	body := s.out(fmt.Sprintf("nsenter -t %s -n curl -sf --max-time 5 --resolve %s:8080:%s http://%s:8080/", clientLeader, target, targetAddr, target))
+	if !strings.Contains(body, "image-check") {
+		s.die("%s could not reach http://%s:8080/ after linking: %q", client, target, body)
+	}
+	// One-way: target cannot resolve or reach client.
+	if s.test("systemd-run -M " + target + " --pipe --wait -q /run/current-system/sw/bin/getent hosts " + client) {
+		s.die("reverse: unlinked %s resolved inside %s", client, target)
+	}
+	if s.test(fmt.Sprintf("nsenter -t %s -n curl -sf --max-time 3 http://%s:8080/ >/dev/null", targetLeader, clientAddr)) {
+		s.die("reverse: %s reached %s without a link", target, client)
+	}
+	return true
 }
 
 // stackRace: systemd-networkd reading its configuration again leaves the

@@ -98,13 +98,26 @@ var blockedNets = []string{"10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172
 
 func nftTable(name string) string { return "homelab_stack_" + strings.ReplaceAll(name, "-", "_") }
 
+// linkPeer is another stack this one is linked to (Out) or linked from (In).
+type linkPeer struct {
+	Name string
+	Addr netip.Addr
+}
+
+// linkRules are the stack-to-stack links loaded into one stack's nft table.
+type linkRules struct {
+	Out []linkPeer
+	In  []linkPeer
+}
+
 // nftRuleset is the whole of a stack's firewall as one nft script, replacing
 // any earlier version in a single transaction. A stack reaches the internet
 // and Caddy on the host's port 443; everything else on the host, the private
-// ranges and IPv6 are refused unless an egress grant opens them. Nothing but
-// the host opens a connection into the stack, except the clients a port
-// grant names, whose connections to that port on any of the host's own
-// addresses are forwarded to the stack with their source kept.
+// ranges and IPv6 are refused unless an egress grant or a stack link opens
+// them. Nothing but the host opens a connection into the stack, except the
+// clients a port grant names (whose connections to that port on any of the
+// host's own addresses are forwarded to the stack with their source kept) and
+// stacks linked to this one.
 //
 // With api set (an approved `api` grant), the stack may also reach the
 // stack listener on APIPort, where its token decides the rest.
@@ -112,7 +125,7 @@ func nftTable(name string) string { return "homelab_stack_" + strings.ReplaceAll
 // The host's own firewall trusts `ve-*` interfaces, so these rules are the
 // only filter between a stack and the host. They are loaded before the
 // interface gets its address.
-func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool) (string, error) {
+func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, links linkRules) (string, error) {
 	p, err := netip.ParsePrefix(subnet)
 	if err != nil {
 		return "", fmt.Errorf("stored subnet %q: %w", subnet, err)
@@ -174,11 +187,17 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool) (s
 		line(2, "oifname %q ip saddr { %s } ip daddr %s %s dport %d ct status dnat accept",
 			ifc, strings.Join(f.From, ", "), stack, f.Proto, f.To)
 	}
+	for _, peer := range links.In {
+		line(2, "iifname %q ip saddr %s oifname %q accept", HostIface(peer.Name), peer.Addr, ifc)
+	}
 	line(2, "oifname %q drop", ifc)
 	line(2, "iifname != %q return", ifc)
 	line(2, "ct state established,related accept")
 	for _, r := range toNet {
 		line(2, "%s", r)
+	}
+	for _, peer := range links.Out {
+		line(2, "ip daddr %s accept", peer.Addr)
 	}
 	line(2, "ip daddr { %s } reject with icmpx admin-prohibited", strings.Join(blockedNets, ", "))
 	line(2, "meta nfproto ipv6 reject with icmpx admin-prohibited")
@@ -195,6 +214,11 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool) (s
 	}
 	line(1, "chain postrouting {")
 	line(2, "type nat hook postrouting priority srcnat; policy accept;")
+	// Keep the client stack's own source address when talking to a linked
+	// stack, so the target does not mistake a linked stack for its gateway.
+	for _, peer := range links.Out {
+		line(2, "ip daddr %s return", peer.Addr)
+	}
 	line(2, "ip saddr %s oifname != %q masquerade", p.Masked(), ifc)
 	line(1, "}")
 	line(0, "}")
@@ -232,7 +256,11 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 		}
 		egress, ports = concreteNet(m, vars, s.hostNets())
 	}
-	rules, err := nftRuleset(name, subnet, egress, ports, api)
+	links, err := s.linkPeersLocked(ctx, name)
+	if err != nil {
+		return err
+	}
+	rules, err := nftRuleset(name, subnet, egress, ports, api, links)
 	if err != nil {
 		return err
 	}
@@ -388,6 +416,10 @@ func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
 func (s *Service) refreshNet(ctx context.Context, name string) error {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
+	return s.refreshNetLocked(ctx, name, true)
+}
+
+func (s *Service) refreshNetLocked(ctx context.Context, name string, render bool) error {
 	if !s.isRunning(ctx, name) {
 		return nil
 	}
@@ -402,7 +434,7 @@ func (s *Service) refreshNet(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if m.Version >= 4 {
+	if render && m.Version >= 4 {
 		if err := s.renderVars(ctx, name, m); err != nil {
 			return fmt.Errorf("delivering the stack's variables: %w", err)
 		}

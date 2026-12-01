@@ -499,6 +499,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 		s.log.Warn("stack variables not removed from /run", "stack", name, "error", err)
 	}
 	s.forgetDisk(name)
+	s.dropLinksTo(ctx, name)
 	s.log.Info("stack removed", "stack", name)
 	s.writeLock(ctx)
 	return nil
@@ -678,7 +679,8 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	}
 	v.Frozen = v.Running && s.frozen(ctx, r.Name)
 	v.Health = healthOf(v, s.Units(ctx))
-	vars, folders, varsErr := s.loadBinds(r.Name)
+	stored, varsErr := s.loadStored(r.Name)
+	vars, folders, links := stored.Variables, stored.Folders, stored.Links
 	if varsErr != nil {
 		// A store that cannot be read shows no values rather than failing
 		// the whole view.
@@ -694,9 +696,16 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	v.VariablesReady = v.VariablesReady && varsErr == nil
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)
-	if m, err := s.runningManifest(ctx, r); err == nil && varsErr == nil {
-		for _, g := range idleGrants(m, vars, s.hostNets()) {
+	runningMan, manErr := s.runningManifest(ctx, r)
+	if manErr == nil && varsErr == nil {
+		for _, g := range idleGrants(runningMan, vars, s.hostNets()) {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKind(g.Kind), Detail: g.Detail, Reason: g.Reason})
+		}
+	}
+	v.Links, v.Network = s.linksAndNetworkView(ctx, r, runningMan, approved, hasApproved, vars, links, varsErr == nil)
+	for _, l := range v.Links {
+		if l.Idle {
+			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKindLink, Detail: l.Target, Reason: l.IdleReason})
 		}
 	}
 	gens, err := s.st.Queries().ListStackGenerations(ctx, r.Name)

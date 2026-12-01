@@ -65,10 +65,19 @@ type storedFolder struct {
 	UpdatedAt int64 `json:"updated_at"`
 }
 
+// storedLink is an added link as variables.age holds it: another installed
+// stack this stack may open connections to and reach by name.
+type storedLink struct {
+	Target string `json:"target"`
+	// UpdatedAt is in unix milliseconds.
+	UpdatedAt int64 `json:"updated_at"`
+}
+
 type varsFile struct {
 	Version   int            `json:"version"`
 	Variables []storedVar    `json:"variables"`
 	Folders   []storedFolder `json:"folders,omitempty"`
+	Links     []storedLink   `json:"links,omitempty"`
 }
 
 func (s *Service) varsFile(name string) string { return filepath.Join(s.stateDir(name), varsFileName) }
@@ -87,6 +96,12 @@ func (s *Service) loadFolders(name string) ([]storedFolder, error) {
 	return f.Folders, err
 }
 
+// loadLinks reads the stack's added links. The caller holds s.varsMu.
+func (s *Service) loadLinks(name string) ([]storedLink, error) {
+	f, err := s.loadVarsFile(name)
+	return f.Links, err
+}
+
 // loadBinds reads what the stack's binds come from: its stored variables
 // and its added folders. It takes s.varsMu.
 func (s *Service) loadBinds(name string) ([]storedVar, []storedFolder, error) {
@@ -94,6 +109,14 @@ func (s *Service) loadBinds(name string) ([]storedVar, []storedFolder, error) {
 	defer s.varsMu.Unlock()
 	f, err := s.loadVarsFile(name)
 	return f.Variables, f.Folders, err
+}
+
+// loadStored reads the stack's stored variables, added folders and added
+// links in one decrypt. It takes s.varsMu.
+func (s *Service) loadStored(name string) (varsFile, error) {
+	s.varsMu.Lock()
+	defer s.varsMu.Unlock()
+	return s.loadVarsFile(name)
 }
 
 func (s *Service) loadVarsFile(name string) (varsFile, error) {
@@ -206,8 +229,8 @@ func (s *Service) saveVars(name string, vars []storedVar) error {
 	return s.saveVarsFile(name, f)
 }
 
-// saveFolders stores the added folders, keeping the variables. The caller
-// holds s.varsMu.
+// saveFolders stores the added folders, keeping the variables and links.
+// The caller holds s.varsMu.
 func (s *Service) saveFolders(name string, folders []storedFolder) error {
 	f, err := s.loadVarsFile(name)
 	if err != nil {
@@ -217,12 +240,23 @@ func (s *Service) saveFolders(name string, folders []storedFolder) error {
 	return s.saveVarsFile(name, f)
 }
 
+// saveLinks stores the added links, keeping the variables and folders.
+// The caller holds s.varsMu.
+func (s *Service) saveLinks(name string, links []storedLink) error {
+	f, err := s.loadVarsFile(name)
+	if err != nil {
+		return err
+	}
+	f.Links = links
+	return s.saveVarsFile(name, f)
+}
+
 // saveVarsFile encrypts f to the host's key and replaces the stack's file
 // atomically. The caller holds s.varsMu.
 func (s *Service) saveVarsFile(name string, f varsFile) error {
 	vars := slices.Clone(f.Variables)
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
-	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders})
+	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders, Links: f.Links})
 	if err != nil {
 		return err
 	}

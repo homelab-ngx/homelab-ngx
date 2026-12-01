@@ -1969,6 +1969,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks/{name}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the stacks this stack is linked to; both firewalls and the hosts file update live without a restart. */
+        put: operations["setStackLinks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks/{name}/restart": {
         parameters: {
             query?: never;
@@ -5038,8 +5055,12 @@ export interface components {
             idle_grants: components["schemas"]["StackIdleGrant"][];
             /** @description The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name. */
             label: string;
+            /** @description The added links: installed stacks this stack may open connections to and reach by name. They need no approval. */
+            links: components["schemas"]["StackLink"][];
             /** @description The stack's name, chosen at install and fixed after it: its container, its units (<name>-<unit>) and its state are keyed on it. */
             name: string;
+            /** @description Resolved network view: what this stack can reach and what reaches it, computed from the same resolution the firewall uses. */
+            network: components["schemas"]["StackNetwork"];
             /** @description What the fetched manifest asks for beyond the approved grants. Not empty means the fetched commit is waiting for approval. */
             new_grants: components["schemas"]["StackGrant"][];
             /** @description The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
@@ -5267,9 +5288,39 @@ export interface components {
             /** @description The grant, as the operator approved it. */
             detail: string;
             /** @enum {string} */
-            kind: "egress" | "port";
-            /** @description What it waits for: a host setting, such as the LAN's subnets, or a variable's value. */
+            kind: "egress" | "port" | "link";
+            /** @description What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen. */
             reason: string;
+        };
+        StackLink: {
+            /** @description Target stack's address on its private network; empty until allocated. */
+            address?: string;
+            /** @description The target stack is frozen. */
+            frozen?: boolean;
+            /** @description True when the target stack is stopped or frozen. */
+            idle?: boolean;
+            /** @description Why the link opens nothing now. */
+            idle_reason?: string;
+            /** @description The target stack is running. */
+            running: boolean;
+            /** @description Installed name of the linked target stack. */
+            target: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        StackLinkPeer: {
+            /** @description Client stack's address on its private network; empty until allocated. */
+            address?: string;
+            /** @description The client stack is frozen. */
+            frozen?: boolean;
+            /** @description The client stack is running. */
+            running: boolean;
+            /** @description Installed name of the stack linking to this one. */
+            stack: string;
+        };
+        StackLinksSet: {
+            /** @description Target stack names this stack may open connections to; one left out is removed. Changes take effect live without a restart. */
+            links: string[];
         };
         StackLock: {
             stacks: components["schemas"]["StackLockEntry"][];
@@ -5437,6 +5488,74 @@ export interface components {
              */
             type?: "string" | "number" | "boolean";
         };
+        StackNetwork: {
+            /** @description The stack's own address (10.99.N.2); empty until allocated. */
+            address: string;
+            /** @description The host's address on this stack's network (10.99.N.1); empty until allocated. */
+            gateway: string;
+            /** @description Networks around the stack and the open or idle paths to and from each. */
+            nodes: components["schemas"]["StackNetworkNode"][];
+            /**
+             * Format: int64
+             * @description Count of installed stacks neither linked to nor linking to this stack.
+             */
+            other_stacks: number;
+            /** @description Installed stacks that link to this stack. */
+            reachable_from: components["schemas"]["StackLinkPeer"][];
+        };
+        StackNetworkNode: {
+            /** @description Whether this network is active on this host (or running and not frozen, for a stack). */
+            active: boolean;
+            /** @description Resolved addresses or CIDRs for this network. */
+            addresses?: string[];
+            /** @description Stable identifier for this node. */
+            id: string;
+            /** @description Paths from this network to this stack. */
+            inbound: components["schemas"]["StackNetworkPath"][];
+            /**
+             * @description Which network this node represents.
+             * @enum {string}
+             */
+            kind: "internet" | "reverse_proxy" | "host" | "lan" | "vpn" | "tailnet" | "custom" | "stack" | "other_stacks";
+            /** @description Display label for this network. */
+            label: string;
+            /** @description Paths from this stack to this network. */
+            outbound: components["schemas"]["StackNetworkPath"][];
+            /** @description Peer stack's installed name when kind is stack. */
+            stack?: string;
+        };
+        StackNetworkPath: {
+            /** @description Resolved destination addresses (outbound) or client addresses (inbound). */
+            addresses?: string[];
+            /** @description Short description of the path. */
+            detail: string;
+            /** @description Route hostname for reverse proxy inbound paths. */
+            hostname?: string;
+            /** @description True when this path currently opens nothing. */
+            idle?: boolean;
+            /** @description Why an idle path opens nothing. */
+            idle_reason?: string;
+            /**
+             * Format: int64
+             * @description Port number; absent when all ports are open.
+             */
+            port?: number;
+            /**
+             * @description Protocol: tcp, udp, https (reverse proxy route), or all.
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp" | "https" | "all";
+            /**
+             * @description Where this path came from: builtin (default), manifest (grant), or added (operator addition).
+             * @enum {string}
+             */
+            source: "builtin" | "manifest" | "added";
+            /**
+             * Format: int64
+             * @description Port inside the stack when forwarding from a host port or reverse proxy route.
+             */
+            target_port?: number;
+        };
         StackNixpkgsChannels: {
             /** @description nixos-unstable and the newest NixOS releases, newest first. */
             channels: string[];
@@ -5504,6 +5623,10 @@ export interface components {
             version?: number;
         };
         StackRestoreResult: {
+            /** @description Links removed during restore because their target stack is not installed, by client stack. */
+            dropped_links?: {
+                [key: string]: string[];
+            };
             /** @description Stacks whose variables.age were re-sealed to this host's key. */
             resealed?: string[];
             restored: string[];
@@ -14810,6 +14933,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    setStackLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackLinksSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
         };
     };

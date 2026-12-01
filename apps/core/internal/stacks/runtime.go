@@ -709,7 +709,11 @@ func (s *Service) connect(ctx context.Context, name, subnet string, m Manifest) 
 	if err := s.linkUp(ctx, name, subnet); err != nil {
 		return err
 	}
-	return s.writeRoutes(ctx, name, stackAddr(subnet), m.Routes)
+	if err := s.writeRoutes(ctx, name, stackAddr(subnet), m.Routes); err != nil {
+		return err
+	}
+	s.refreshLinkedPeers(ctx, name)
+	return nil
 }
 
 func (s *Service) start(ctx context.Context, o *operation, name string) error {
