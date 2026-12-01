@@ -1294,7 +1294,14 @@ func (s *S) stackLinks(client, target, targetAddr string) bool {
 		s.die("host inside %s resolved to %q, want %s", client, got, clientGw)
 	}
 	// Link client -> target live, with no restart.
-	s.post("stacks/"+client+"/links", map[string]any{"target": target}, "linking stacks refused")
+	// Releases before 0.6.1 use PUT /stacks/{name}/links instead of POST.
+	if r := s.call(http.MethodPost, "stacks/"+client+"/links", map[string]any{"target": target}); r.Status/100 != 2 {
+		if (r.Status == http.StatusNotFound || r.Status == http.StatusMethodNotAllowed) && s.running != s.r.Latest {
+			s.put("stacks/"+client+"/links", map[string]any{"links": []string{target}}, "linking stacks refused")
+		} else {
+			s.die("linking stacks refused: %s", r)
+		}
+	}
 	// systemd-resolved throttles stat("/etc/hosts") to once every 5s, so poll
 	// briefly after an earlier negative lookup.
 	resolved := ""
