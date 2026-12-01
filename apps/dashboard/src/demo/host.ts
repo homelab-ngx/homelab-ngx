@@ -161,7 +161,10 @@ const SEEDS: StackSeed[] = [
     manifest: {
       routes: [{ host: "home", port: 8123 }],
       ports: [{ port: 1883, proto: "tcp", to: 1883, from: ["$IOT"] }],
-      egress: [{ to: "$HUB", port: 80, proto: "tcp" }],
+      egress: [
+        { to: "$HUB", port: 80, proto: "tcp" },
+        { to: "$REMOTE", port: 8443, proto: "tcp" },
+      ],
       api: ["read"],
       backup: { folders: [{ label: "Configuration", path: "/var/lib/hass" }] },
     },
@@ -169,6 +172,8 @@ const SEEDS: StackSeed[] = [
       { name: "IOT", kind: "address", description: "The devices that may reach MQTT.", declared: true, required: true, secret: false, in_env: false, set: true, source: "stored", value: "vpn,192.0.2.0/26",
         networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] } },
       { name: "HUB", kind: "address", single: true, description: "The Zigbee hub the bridge connects to.", declared: true, required: true, secret: false, in_env: false, set: true, source: "stored", value: "192.0.2.40" },
+      { name: "REMOTE", kind: "address", description: "Off-site relay over Tailscale.", declared: true, required: false, secret: false, in_env: false, set: true, source: "stored", value: "tailnet",
+        networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] } },
     ],
   },
   {
@@ -609,6 +614,9 @@ export function newHost(now: () => number = Date.now): Host {
     pending: [],
   };
   withHealth(h);
+  // Seed initial stack links so the demo shows both outgoing and incoming links on Home and Media.
+  setStackLinks(h, "home", ["media"]);
+  setStackLinks(h, "downloads", ["home", "media"]);
   return h;
 }
 
@@ -721,6 +729,282 @@ function healthOf(h: Host, s: Stack): Stack["health"] {
 /** Gives each stack its health as a value read when asked for. */
 export function withHealth(h: Host) {
   for (const s of h.stacks) Object.defineProperty(s, "health", { enumerable: true, configurable: true, get: () => healthOf(h, s) });
+}
+
+const DEMO_LAN = ["192.0.2.0/24"];
+const DEMO_VPN = "10.99.0.0/24";
+
+function resolveDemoRef(s: Stack, ref: string): { cidrs: string[]; idleKind?: Schema<"StackNetworkNode">["kind"]; idleReason?: string } {
+  if (ref === "lan") return { cidrs: [...DEMO_LAN] };
+  if (!ref.startsWith("$")) return { cidrs: [ref] };
+  const name = ref.slice(1);
+  const v = s.variables.find((x) => x.name === name && x.kind === "address");
+  if (!v || !v.value) return { cidrs: [], idleKind: "custom", idleReason: `${name} has no value` };
+  const parts = v.value.split(",").map((p) => p.trim()).filter(Boolean);
+  const cidrs: string[] = [];
+  let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
+  let idleReason: string | undefined;
+  for (const p of parts) {
+    if (p === "lan") cidrs.push(...DEMO_LAN);
+    else if (p === "vpn") cidrs.push(DEMO_VPN);
+    else if (p === "tailnet") {
+      idleKind = "tailnet";
+      idleReason = `${name} is tailnet, and Tailscale is off`;
+    } else {
+      cidrs.push(p);
+    }
+  }
+  return { cidrs, idleKind, idleReason };
+}
+
+function classifyDemoCidr(cidr: string): "lan" | "vpn" | "custom" {
+  if (cidr.startsWith("192.0.2.")) return "lan";
+  if (cidr.startsWith("10.99.0.")) return "vpn";
+  return "custom";
+}
+
+/** Recomputes `links`, `idle_grants` and `network` for every demo stack, matching the daemon. */
+export function refreshNetworks(h: Host) {
+  const byName = new Map(h.stacks.map((s) => [s.name, s]));
+  const linkTargets = new Map<string, string[]>(h.stacks.map((s) => [s.name, s.links.map((l) => l.target)]));
+
+  for (const s of h.stacks) {
+    const gw = s.network.gateway || s.address.replace(/\.2$/, ".1");
+    const m = s.approved?.manifest ?? s.fetched.manifest;
+    const outTargets = (linkTargets.get(s.name) ?? []).filter((t) => byName.has(t)).sort();
+    const outLinks: Schema<"StackLink">[] = outTargets.map((t) => {
+      const peer = byName.get(t)!;
+      const idle = !peer.running || peer.frozen;
+      const idle_reason = !peer.running ? `${peer.name} is stopped` : peer.frozen ? `${peer.name} is frozen` : "";
+      const prev = s.links.find((l) => l.target === t);
+      return {
+        target: t,
+        address: peer.address,
+        running: peer.running,
+        frozen: peer.frozen,
+        idle,
+        idle_reason,
+        updated_at: prev?.updated_at ?? iso(h.now()),
+      };
+    });
+    s.links = outLinks;
+
+    const reachableFrom: Schema<"StackLinkPeer">[] = [];
+    for (const peer of h.stacks) {
+      if (peer.name === s.name) continue;
+      if ((linkTargets.get(peer.name) ?? []).includes(s.name)) {
+        reachableFrom.push({ stack: peer.name, address: peer.address, running: peer.running, frozen: peer.frozen });
+      }
+    }
+    reachableFrom.sort((a, b) => a.stack.localeCompare(b.stack));
+
+    const nodes: Schema<"StackNetworkNode">[] = [
+      {
+        kind: "internet",
+        id: "internet",
+        label: "Internet",
+        active: true,
+        outbound: [{ protocol: "all", detail: "IPv4 outbound", source: "builtin" }],
+        inbound: [],
+      },
+      {
+        kind: "reverse_proxy",
+        id: "reverse_proxy",
+        label: "Reverse proxy",
+        active: true,
+        outbound: [{ protocol: "tcp", port: 443, addresses: [gw], detail: "443/tcp (Caddy)", source: "builtin" }],
+        inbound: (m.routes ?? []).map((rt) => ({
+          protocol: "https" as const,
+          port: 443,
+          target_port: rt.port,
+          hostname: rt.host,
+          detail: `${rt.host} -> :${rt.port}`,
+          source: "manifest" as const,
+        })),
+      },
+    ];
+
+    const hostOut: Schema<"StackNetworkPath">[] = [];
+    if (m.api?.length) {
+      hostOut.push({ protocol: "tcp", port: 7781, addresses: [gw], detail: `7781/tcp (API: ${m.api.join(", ")})`, source: "manifest" });
+    }
+    for (const e of m.egress ?? []) {
+      if (e.to === "host") {
+        hostOut.push({ protocol: e.proto ?? "tcp", port: e.port, addresses: [gw], detail: `${e.port}/${e.proto ?? "tcp"}`, source: "manifest" });
+      }
+    }
+    nodes.push({ kind: "host", id: "host", label: "Host", active: true, addresses: [gw], outbound: hostOut, inbound: [] });
+
+    const lan: Schema<"StackNetworkNode"> = { kind: "lan", id: "lan", label: "LAN", active: true, addresses: [...DEMO_LAN], outbound: [], inbound: [] };
+    const vpn: Schema<"StackNetworkNode"> = { kind: "vpn", id: "vpn", label: "VPN", active: true, addresses: [DEMO_VPN], outbound: [], inbound: [] };
+    const tailnet: Schema<"StackNetworkNode"> = { kind: "tailnet", id: "tailnet", label: "Tailnet", active: false, outbound: [], inbound: [] };
+    const custom: Schema<"StackNetworkNode"> = { kind: "custom", id: "custom", label: "Other addresses", active: true, outbound: [], inbound: [] };
+    const nodeFor = (k: string) => (k === "lan" ? lan : k === "vpn" ? vpn : k === "tailnet" ? tailnet : custom);
+    const idleGrants: Stack["idle_grants"] = [];
+
+    for (const e of m.egress ?? []) {
+      if (e.to === "host") continue;
+      const proto = e.proto ?? "tcp";
+      const res = resolveDemoRef(s, e.to);
+      if (res.cidrs.length === 0) {
+        const detail = `${e.to} port ${e.port}/${proto}`;
+        nodeFor(res.idleKind ?? "custom").outbound.push({
+          protocol: proto,
+          port: e.port,
+          detail,
+          source: "manifest",
+          idle: true,
+          idle_reason: res.idleReason ?? "no addresses",
+        });
+        idleGrants.push({ kind: "egress", detail, reason: res.idleReason ?? "no addresses" });
+      } else {
+        const grouped: Record<string, string[]> = {};
+        for (const c of res.cidrs) (grouped[classifyDemoCidr(c)] ??= []).push(c);
+        for (const [k, cidrs] of Object.entries(grouped)) {
+          nodeFor(k).outbound.push({
+            protocol: proto,
+            port: e.port,
+            addresses: cidrs,
+            detail: `${cidrs.join(", ")} ${e.port}/${proto}`,
+            source: "manifest",
+          });
+        }
+      }
+    }
+
+    for (const p of m.ports ?? []) {
+      const proto = p.proto ?? "tcp";
+      const to = p.to ?? p.port;
+      const cidrs: string[] = [];
+      let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
+      let idleReason: string | undefined;
+      for (const f of p.from ?? []) {
+        const res = resolveDemoRef(s, f);
+        cidrs.push(...res.cidrs);
+        if (!idleKind && res.idleKind) {
+          idleKind = res.idleKind;
+          idleReason = res.idleReason;
+        }
+      }
+      if (cidrs.length === 0) {
+        const detail = `${p.port}/${proto} -> :${to}`;
+        nodeFor(idleKind ?? "custom").inbound.push({
+          protocol: proto,
+          port: p.port,
+          target_port: to,
+          detail,
+          source: "manifest",
+          idle: true,
+          idle_reason: idleReason ?? "no clients",
+        });
+        idleGrants.push({ kind: "port", detail, reason: idleReason ?? "no clients" });
+      } else {
+        const grouped: Record<string, string[]> = {};
+        for (const c of cidrs) (grouped[classifyDemoCidr(c)] ??= []).push(c);
+        for (const [k, list] of Object.entries(grouped)) {
+          nodeFor(k).inbound.push({
+            protocol: proto,
+            port: p.port,
+            target_port: to,
+            addresses: list,
+            detail: `${p.port}/${proto} -> :${to}`,
+            source: "manifest",
+          });
+        }
+      }
+    }
+
+    nodes.push(lan, vpn);
+    if (tailnet.outbound.length > 0 || tailnet.inbound.length > 0) nodes.push(tailnet);
+    if (custom.outbound.length > 0 || custom.inbound.length > 0) nodes.push(custom);
+
+    const linkedNames = new Set<string>([...outLinks.map((l) => l.target), ...reachableFrom.map((r) => r.stack)]);
+    for (const peerName of [...linkedNames].sort()) {
+      const peer = byName.get(peerName)!;
+      const out = outLinks.find((l) => l.target === peerName);
+      const inn = reachableFrom.find((r) => r.stack === peerName);
+      const sn: Schema<"StackNetworkNode"> = {
+        kind: "stack",
+        id: `stack:${peerName}`,
+        label: peer.label || peer.name,
+        stack: peerName,
+        active: peer.running && !peer.frozen,
+        addresses: peer.address ? [peer.address] : undefined,
+        outbound: [],
+        inbound: [],
+      };
+      if (out) {
+        sn.outbound.push({
+          protocol: "all",
+          addresses: peer.address ? [peer.address] : undefined,
+          detail: "all ports",
+          source: "added",
+          idle: out.idle,
+          idle_reason: out.idle_reason || undefined,
+        });
+      }
+      if (inn) {
+        const idle = !peer.running || peer.frozen;
+        const idle_reason = !peer.running ? `${peer.name} is stopped` : peer.frozen ? `${peer.name} is frozen` : undefined;
+        sn.inbound.push({
+          protocol: "all",
+          addresses: peer.address ? [peer.address] : undefined,
+          detail: "all ports",
+          source: "added",
+          idle,
+          idle_reason,
+        });
+      }
+      nodes.push(sn);
+    }
+
+    const otherStacks = h.stacks.filter((p) => p.name !== s.name && !linkedNames.has(p.name)).length;
+    if (otherStacks > 0) {
+      nodes.push({
+        kind: "other_stacks",
+        id: "other_stacks",
+        label: otherStacks === 1 ? "1 other stack" : `${otherStacks} other stacks`,
+        active: true,
+        outbound: [],
+        inbound: [],
+      });
+    }
+
+    s.idle_grants = idleGrants;
+    s.network = {
+      address: s.address,
+      gateway: gw,
+      nodes,
+      reachable_from: reachableFrom,
+      other_stacks: otherStacks,
+    };
+  }
+}
+
+/** Replaces a stack's added links in the demo and updates every stack's network view. */
+export function setStackLinks(h: Host, name: string, targets: string[]): Stack {
+  const s = stackOf(h, name);
+  const unique = [...new Set(targets)];
+  for (const t of unique) {
+    if (t === name) throw new DemoProblem(422, "self_link", `stack "${name}" cannot link to itself`);
+    if (!h.stacks.some((x) => x.name === t)) throw new DemoProblem(422, "unknown_target", `no stack named "${t}" is installed`);
+  }
+  const now = iso(h.now());
+  s.links = unique.sort().map((t) => {
+    const peer = stackOf(h, t);
+    const prev = s.links.find((l) => l.target === t);
+    return {
+      target: t,
+      address: peer.address,
+      running: peer.running,
+      frozen: peer.frozen,
+      idle: !peer.running || peer.frozen,
+      idle_reason: !peer.running ? `${t} is stopped` : peer.frozen ? `${t} is frozen` : "",
+      updated_at: prev?.updated_at ?? now,
+    };
+  });
+  refreshNetworks(h);
+  return s;
 }
 
 /** Ends a stack's operation. It stays on the stack as its last one, as the daemon keeps it. */

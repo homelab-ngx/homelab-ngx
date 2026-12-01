@@ -2,13 +2,16 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { busy, fetchDraft, fetchDrafts, keys, stackQuery } from "#lib/api/queries.ts";
+  import { fetchDraft, fetchDrafts, keys, stackQuery, stacksQuery } from "#lib/api/queries.ts";
+  import AccessChart from "#lib/components/AccessChart.svelte";
   import Help from "#lib/components/Help.svelte";
+  import StackLinks from "#lib/components/StackLinks.svelte";
   import { shortRev, stamp } from "#lib/format.ts";
   import { describeSource, draftOf, grants, sourceHref, stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
   const stack = createQuery(() => stackQuery(name));
+  const allStacks = createQuery(() => stacksQuery());
   /** The draft a stack runs from, for where a fork came from. */
   const draftName = $derived(stack.data ? draftOf(stack.data.source) : null);
   const draft = createQuery(() => ({
@@ -35,7 +38,11 @@
   {@const href = sourceHref(s.source)}
   <h1 class="sr-only">{stackTitle(s)} access</h1>
 
-  <section class="card" aria-labelledby="grants-h">
+  <AccessChart stack={s} />
+
+  <StackLinks stack={s} stacks={allStacks.data ?? []} />
+
+  <section id="grants" class="card mt-4" aria-labelledby="grants-h">
     <h2 id="grants-h" class="font-semibold">
       <Help label="Approved grants">
         What this stack may reach outside its own container: host folders, web addresses, ports, the GPU. Each was approved here.

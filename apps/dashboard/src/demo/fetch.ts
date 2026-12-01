@@ -8,7 +8,7 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
-import { addPoolDisk, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
+import { addPoolDisk, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackLinks, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
 import { history } from "./metrics.ts";
 import { createNotificationChannel, deleteNotificationChannel, listNotificationChannels, listNotificationLog, markNotificationsRead, snapshotOf, updateNotificationChannel } from "./notifications.ts";
 
@@ -435,6 +435,10 @@ const posts: Acts<"post"> = {
 /** The puts it acts out: disabling a stack's service. */
 const puts: Acts<"put"> = {
   "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, true), { status: 204 }),
+  "/stacks/{name}/links": (h, c) => ({
+    status: 200,
+    body: setStackLinks(h, c.path.name!, Array.isArray(c.body.links) ? c.body.links.map(String) : []),
+  }),
   "/notification-channels/{id}": (h, c) => {
     const ch = updateNotificationChannel(h, Number(c.path.id), c.body);
     if (!ch) throw missing("channel");
