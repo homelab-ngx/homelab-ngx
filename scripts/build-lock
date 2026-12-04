@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# build-lock: run a command under the machine's build lock, so heavy builds
+# and tests run one at a time on one machine. Two `make verify` at once need
+# more memory and cores than a small machine has; with the lock the second
+# waits for the first.
+#   scripts/build-lock <command...>
+#
+# The Makefile runs its heavy targets through it: gen, gen-check, verify,
+# verify-changed, daemon-test, dashboard-test, demo and demo-check. Use it by
+# hand for another heavy command, such as a bare go test.
+#
+# The convention, shared with other repos that use a build lock:
+# - The lock is the file /tmp/build.lock, taken with flock.
+# - A process that holds it exports BUILD_LOCK_HELD=1. A command that sees
+#   that does not take it again, so a locked command can call another without
+#   waiting on itself.
+# - A command that has to wait says so once on stderr, then waits. It never
+#   fails for the wait and never times out by itself.
+# - The holder writes /tmp/build.lock.holder: its pid, its command and its
+#   directory, a line each, so a waiter can name who holds the lock.
+#
+# The lock is this script's alone: the command runs with the lock's descriptor
+# closed, so nothing it leaves behind can keep the lock. However this script
+# ends, killed included, the kernel lets the lock go.
+#
+# Where there is no flock (macOS ships none) the command runs unlocked.
+set -euo pipefail
+lock=/tmp/build.lock
+
+[[ $# -gt 0 ]] || { echo "usage: scripts/build-lock <command...>" >&2; exit 2; }
+
+if [[ "${BUILD_LOCK_HELD:-}" == 1 ]] || ! command -v flock >/dev/null 2>&1; then
+  exec "$@"
+fi
+
+# Who holds it, from the lines the holder wrote beside the lock: its pid, its
+# command and its directory. A pid that is gone was killed, and whoever holds
+# the lock now did not say who it is.
+holder() {
+  local pid="" what="" where=""
+  { read -r pid; read -r what; read -r where; } < "$lock.holder" 2>/dev/null || true
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    echo "$what ($where, pid $pid)"
+  else
+    echo "another command"
+  fi
+}
+
+what="${*//$'\n'/ }"
+exec 9>>"$lock"
+if ! flock -n 9; then
+  echo "build-lock: $what ($PWD) waits for $lock, held by $(holder)" >&2
+  flock 9
+fi
+printf '%s\n' "$$" "$what" "$PWD" > "$lock.holder" 2>/dev/null || true
+
+export BUILD_LOCK_HELD=1
+status=0
+"$@" 9>&- || status=$?
+exit "$status"

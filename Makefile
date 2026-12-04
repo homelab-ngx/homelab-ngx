@@ -13,8 +13,12 @@ $(GOALS): _devshell
 # Command-line variables (PKG=, RUN=, FILE=) reach the inner make via MAKEFLAGS.
 # The inner make is the dev shell's own by name: on macOS $(MAKE) is the xcrun
 # shim, which the shell's Apple SDK points at a make that does not exist.
+# The heavy goals run under the machine's build lock (scripts/build-lock), so
+# they wait for another heavy build on the same machine instead of running
+# beside it. demo-serve stays out: it runs until stopped.
+HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check
 _devshell:
-	@nix develop -c make --no-print-directory $(GOALS)
+	@$(if $(filter $(HEAVY),$(GOALS)),$(CURDIR)/scripts/build-lock )nix develop -c make --no-print-directory $(GOALS)
 
 else
 
