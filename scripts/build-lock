@@ -6,8 +6,10 @@
 #   scripts/build-lock <command...>
 #
 # The Makefile runs its heavy targets through it: gen, gen-check, verify,
-# verify-changed, daemon-test, dashboard-test, demo and demo-check. Use it by
-# hand for another heavy command, such as a bare go test.
+# verify-changed, daemon-test, dashboard-test, demo, demo-check, screenshots,
+# image and image-check. scripts/builder takes it on the build machine, around
+# its checkout and its make. Use it by hand for another heavy command, such as
+# a bare go test.
 #
 # The convention, shared with other repos that use a build lock:
 # - The lock is the file /tmp/build.lock, taken with flock.
@@ -46,7 +48,13 @@ holder() {
   fi
 }
 
+# A caller whose command says little of what it is for names itself in
+# BUILD_LOCK_AS, and the waiting line and the holder's lines say that instead.
 what="${*//$'\n'/ }"
+if [[ -n "${BUILD_LOCK_AS:-}" ]]; then
+  what=${BUILD_LOCK_AS//$'\n'/ }
+  unset BUILD_LOCK_AS
+fi
 exec 9>>"$lock"
 if ! flock -n 9; then
   echo "build-lock: $what ($PWD) waits for $lock, held by $(holder)" >&2

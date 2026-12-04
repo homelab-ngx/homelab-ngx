@@ -16,7 +16,7 @@ $(GOALS): _devshell
 # The heavy goals run under the machine's build lock (scripts/build-lock), so
 # they wait for another heavy build on the same machine instead of running
 # beside it. demo-serve stays out: it runs until stopped.
-HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check
+HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots image image-check
 _devshell:
 	@$(if $(filter $(HEAVY),$(GOALS)),$(CURDIR)/scripts/build-lock )nix develop -c make --no-print-directory $(GOALS)
 

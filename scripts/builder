@@ -61,7 +61,34 @@ git push -q -f "$host:$dir" HEAD:refs/heads/build 'refs/tags/*:refs/tags/*'
 # The Makefile enters the dev shell itself; it only needs make, from nixpkgs
 # when the build machine has none.
 args="$(printf '%q ' "$@") ${HOMELAB_BUILDER_ARGS:-}"
+# On the build machine the run takes its build lock (scripts/build-lock, sent
+# along as text): the checkout and make both run under it, so a second run
+# waits instead of checking out over the first one's tree. The SSH session's
+# process is the run's parent there; when the connection drops, it goes, and
+# the run stops its make and lets the lock go.
+# shellcheck disable=SC2016  # run is the text of a script for the build machine
+run='session=$1; shift
+gone() { ! kill -0 "$session" 2>/dev/null; }
+gone && { echo "builder: the SSH session is gone" >&2; exit 1; }
+git checkout -qf --detach build || exit
+if command -v make >/dev/null; then m=(make); else m=(nix shell nixpkgs#gnumake -c make); fi
+setsid "${m[@]}" "$@" &
+pid=$!
+# Set after the start, so make does not inherit it: a write to a dropped
+# connection must not end this script before it has stopped make.
+trap "" PIPE
+stop() {
+  kill -TERM -- "-$pid" 2>/dev/null || return 0
+  for _ in $(seq 30); do kill -0 -- "-$pid" 2>/dev/null || return 0; sleep 1; done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+}
+trap "stop; exit 143" INT TERM HUP
+while kill -0 "$pid" 2>/dev/null && ! gone; do sleep 2; done
+if gone; then echo "builder: the SSH session is gone, stopping make" >&2; stop; fi
+wait "$pid"'
+lock=$(cat scripts/build-lock)
+as=$(printf %q "scripts/builder $*")
 # Non-interactive SSH on multi-user Nix installs may not source /etc/profile.d,
 # and an image host's Nix has no flakes turned on in its config.
-ssh "$host" "export PATH=\"\$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:\$PATH\" NIX_CONFIG='experimental-features = nix-command flakes'; cd $dir && git checkout -qf --detach build &&
-  if command -v make >/dev/null; then exec make $args; else exec nix shell nixpkgs#gnumake -c make $args; fi"
+ssh "$host" "export PATH=\"\$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:\$PATH\" NIX_CONFIG='experimental-features = nix-command flakes'; cd $dir &&
+  BUILD_LOCK_AS=$as exec bash -c $(printf %q "$lock") build-lock bash -c $(printf %q "$run") run \$PPID $args"
