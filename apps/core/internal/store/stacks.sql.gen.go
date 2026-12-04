@@ -120,7 +120,7 @@ func (q *Queries) FinishStackUpdate(ctx context.Context, arg FinishStackUpdatePa
 }
 
 const getStack = `-- name: GetStack :one
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key FROM stacks WHERE name = ?
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update FROM stacks WHERE name = ?
 `
 
 func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
@@ -156,6 +156,7 @@ func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
 		&i.Autostart,
 		&i.MaskedUnits,
 		&i.SshKey,
+		&i.NotifiedUpdate,
 	)
 	return i, err
 }
@@ -380,7 +381,7 @@ func (q *Queries) ListStackUpdates(ctx context.Context, arg ListStackUpdatesPara
 }
 
 const listStacks = `-- name: ListStacks :many
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key FROM stacks ORDER BY name
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update FROM stacks ORDER BY name
 `
 
 func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
@@ -422,6 +423,7 @@ func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
 			&i.Autostart,
 			&i.MaskedUnits,
 			&i.SshKey,
+			&i.NotifiedUpdate,
 		); err != nil {
 			return nil, err
 		}
@@ -719,6 +721,20 @@ type SetStackNixpkgsChoiceParams struct {
 
 func (q *Queries) SetStackNixpkgsChoice(ctx context.Context, arg SetStackNixpkgsChoiceParams) error {
 	_, err := q.db.ExecContext(ctx, setStackNixpkgsChoice, arg.Nixpkgs, arg.NixpkgsRev, arg.Name)
+	return err
+}
+
+const setStackNotifiedUpdate = `-- name: SetStackNotifiedUpdate :exec
+UPDATE stacks SET notified_update = ?1 WHERE name = ?2
+`
+
+type SetStackNotifiedUpdateParams struct {
+	Sig  string
+	Name string
+}
+
+func (q *Queries) SetStackNotifiedUpdate(ctx context.Context, arg SetStackNotifiedUpdateParams) error {
+	_, err := q.db.ExecContext(ctx, setStackNotifiedUpdate, arg.Sig, arg.Name)
 	return err
 }
 

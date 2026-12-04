@@ -536,7 +536,7 @@ func (m *Module) releaseTick(ctx context.Context) {
 }
 
 // notifyImageRelease tells the operator once that a release is downloaded
-// and ready to install, and closes that once the host runs it.
+// and ready to install, and clears the marker once the host runs it.
 func (m *Module) notifyImageRelease(ctx context.Context) {
 	if m.notify == nil {
 		return
@@ -545,25 +545,23 @@ func (m *Module) notifyImageRelease(ctx context.Context) {
 	defer m.rel.mu.Unlock()
 	st := m.releaseStateLocked()
 	booted := bootedVersion()
-	var current []notifications.Problem
 	switch {
 	case st.Notified != "" && compareVersions(booted, st.Notified) >= 0:
 		st.Notified = ""
 	case st.Latest != "" && st.Latest != st.Notified && compareVersions(st.Latest, booted) > 0 &&
 		slices.Contains(versionsIn(imageUpdates, stagedImageRE), st.Latest):
-		current = []notifications.Problem{{
-			Key:    imageReleaseScope + st.Latest,
-			Title:  "Version " + st.Latest + " is ready to install",
-			Detail: "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
-			Path:   "/settings/updates",
-			Event:  "core.available",
-		}}
+		if _, err := m.notify.Send(ctx, notifications.Message{
+			Severity: notifications.Info,
+			Key:      imageReleaseScope + st.Latest,
+			Title:    "Version " + st.Latest + " is ready to install",
+			Body:     "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
+			Path:     "/settings/updates",
+			Event:    "core.available",
+		}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
+			log.Warn("release notification not sent", "error", err)
+		}
 		st.Notified = st.Latest
 	default:
-		return
-	}
-	if _, err := m.notify.Reconcile(ctx, imageReleaseScope, current); err != nil {
-		log.Warn("release notification not sent", "error", err)
 		return
 	}
 	m.saveReleaseLocked(st)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/notifications"
 )
 
 // v7Manifest is immich as a version 7 stack: its module on the daemon's base.
@@ -94,11 +95,13 @@ func TestAMovedChannelIsAnUpdate(t *testing.T) {
 	if s.UpdateState != CommitsAvailable || s.NixpkgsRev != moved || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonPackages}) {
 		t.Fatalf("state=%s reasons=%v nixpkgs=%s", s.UpdateState, s.UpdateReasons, s.NixpkgsRev)
 	}
-	h.mu.Lock()
-	note := h.problems[updateScope+"immich"]
-	h.mu.Unlock()
-	if !strings.Contains(note, "Stack immich has a package update:") || !strings.Contains(note, "Packages (nixos-unstable) moved from "+short(fakeNixpkgs("nixos-unstable"))+" to "+short(moved)+".") {
-		t.Errorf("notification = %q", note)
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 || notes[0].Severity != notifications.Info || notes[0].Title != "Stack immich has a package update" ||
+		!strings.Contains(notes[0].Body, "Packages (nixos-unstable) moved from "+short(fakeNixpkgs("nixos-unstable"))+" to "+short(moved)+".") {
+		t.Errorf("notifications = %+v", notes)
 	}
 
 	s = finished(t, svc, svc.Update)
@@ -126,16 +129,19 @@ func TestCombinedDefinitionAndPackageUpdates(t *testing.T) {
 	if s.UpdateState != CommitsAvailable || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition, UpdateReasonPackages}) {
 		t.Fatalf("state=%s reasons=%v", s.UpdateState, s.UpdateReasons)
 	}
-	h.mu.Lock()
-	note := h.problems[updateScope+"immich"]
-	h.mu.Unlock()
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 || notes[0].Severity != notifications.Info || notes[0].Title != "Stack immich has stack definition and package updates" {
+		t.Fatalf("notifications = %+v", notes)
+	}
 	for _, want := range []string{
-		"Stack immich has stack definition and package updates:",
 		"Stack definition moved from " + short("aaaaaaa1") + " to " + short("bbbbbbb2") + " (approved).",
 		"Packages (nixos-unstable) moved from " + short(fakeNixpkgs("nixos-unstable")) + " to " + short(moved) + ".",
 	} {
-		if !strings.Contains(note, want) {
-			t.Errorf("notification %q lacks %q", note, want)
+		if !strings.Contains(notes[0].Body, want) {
+			t.Errorf("notification %q lacks %q", notes[0].Body, want)
 		}
 	}
 
@@ -147,16 +153,15 @@ func TestCombinedDefinitionAndPackageUpdates(t *testing.T) {
 	if s.UpdateState != NeedsApproval || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition, UpdateReasonPackages}) {
 		t.Fatalf("approval state=%s reasons=%v", s.UpdateState, s.UpdateReasons)
 	}
-	h.mu.Lock()
-	note = h.problems[updateScope+"immich"]
-	h.mu.Unlock()
-	for _, want := range []string{
-		"Stack immich has a stack definition update that needs approval:",
-		"Packages (nixos-unstable) also moved to " + short(moved) + ".",
-	} {
-		if !strings.Contains(note, want) {
-			t.Errorf("approval notification %q lacks %q", note, want)
-		}
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes = updateNotifications(h)
+	if len(notes) != 2 || notes[1].Severity != notifications.Info || notes[1].Title != "Stack immich has a stack definition update that needs approval" {
+		t.Fatalf("approval notifications = %+v", notes)
+	}
+	if !strings.Contains(notes[1].Body, "Packages (nixos-unstable) also moved to "+short(moved)+".") {
+		t.Errorf("approval notification %q lacks packages clause", notes[1].Body)
 	}
 }
 

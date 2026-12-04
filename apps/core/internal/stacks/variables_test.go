@@ -13,6 +13,7 @@ import (
 	"filippo.io/age"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/notifications"
 )
 
 // hostKey writes a host age key file with a new
@@ -349,11 +350,12 @@ func TestDeclaredSecretsMustHaveValuesBeforeABuild(t *testing.T) {
 		t.Errorf("update all queued %v, %v", q, err)
 	}
 	svc.monitorOnce(ctx, map[string]int{})
-	h.mu.Lock()
-	problem := h.problems[updateScope+"immich"]
-	h.mu.Unlock()
-	if !strings.Contains(problem, "waits for values of NEW_ONE") {
-		t.Errorf("update problem = %q", problem)
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 || notes[0].Severity != notifications.Info || !strings.Contains(notes[0].Body, "waits for values of NEW_ONE") {
+		t.Errorf("update notifications = %+v", notes)
 	}
 }
 

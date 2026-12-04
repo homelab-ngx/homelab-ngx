@@ -64,18 +64,16 @@ func (h *fakeHost) Resolve(_ context.Context, key string) (notifications.Result,
 	return notifications.Result{}, nil
 }
 
-func (h *fakeHost) Reconcile(_ context.Context, scope string, current []notifications.Problem) (notifications.Result, error) {
+func updateNotifications(h *fakeHost) []notifications.Message {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for k := range h.problems {
-		if strings.HasPrefix(k, scope) {
-			delete(h.problems, k)
+	var out []notifications.Message
+	for _, m := range h.sent {
+		if m.Event == "stack.updates_available" {
+			out = append(out, m)
 		}
 	}
-	for _, p := range current {
-		h.problems[p.Key] = p.Title + ": " + p.Detail
-	}
-	return notifications.Result{}, nil
+	return out
 }
 
 func (h *fakeHost) currentSystem() string {

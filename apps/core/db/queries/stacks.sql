@@ -154,3 +154,6 @@ UPDATE stacks SET source = sqlc.arg(source) WHERE name = sqlc.arg(name);
 
 -- name: SetStackSSHKey :exec
 UPDATE stacks SET ssh_key = sqlc.arg(ssh_key) WHERE name = sqlc.arg(name);
+
+-- name: SetStackNotifiedUpdate :exec
+UPDATE stacks SET notified_update = sqlc.arg(sig) WHERE name = sqlc.arg(name);

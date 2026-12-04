@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/agefile"
+	"homelab-ngx.com/core/internal/notifications"
 )
 
 func readLockFile(t *testing.T, svc *Service) Lock {
@@ -119,20 +120,9 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	ctx := context.Background()
 	finished(t, svc, svc.Start)
-	open := func() map[string]string {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		out := map[string]string{}
-		for k, v := range h.problems {
-			if strings.HasPrefix(k, updateScope) {
-				out[k] = v
-			}
-		}
-		return out
-	}
 
-	if _, err := svc.CheckUpdates(ctx); err != nil || len(open()) != 0 {
-		t.Fatalf("up to date: problems %v, %v", open(), err)
+	if _, err := svc.CheckUpdates(ctx); err != nil || len(h.problems) != 0 || len(updateNotifications(h)) != 0 {
+		t.Fatalf("up to date: problems %v, notes %+v, %v", h.problems, updateNotifications(h), err)
 	}
 
 	fs.set("bbbbbbb2", immichManifest) // same grants: approved by the check
@@ -142,8 +132,23 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	if s, _ := svc.Get(ctx, "immich"); !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition}) {
 		t.Errorf("approved update reasons = %v", s.UpdateReasons)
 	}
-	if p := open()["stack-update:immich"]; !strings.Contains(p, "Stack immich has a stack definition update:") || !strings.Contains(p, "homelab stacks update immich") {
-		t.Errorf("approved update: %v", open())
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 || notes[0].Severity != notifications.Info || notes[0].Key != "stack-update:immich" ||
+		notes[0].Path != "/stacks/immich" || notes[0].Title != "Stack immich has a stack definition update" ||
+		!strings.Contains(notes[0].Body, "homelab stacks update immich") {
+		t.Errorf("approved update notifications = %+v", notes)
+	}
+
+	// Repeating CheckUpdates or monitorOnce does not send a duplicate notice.
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc.monitorOnce(ctx, map[string]int{})
+	if got := updateNotifications(h); len(got) != 1 {
+		t.Fatalf("repeated checks sent duplicates: %+v", got)
 	}
 
 	fs.set("ccccccc3", strings.Replace(immichManifest, `"egress": [{"to": "host", "port": 25}]`, `"egress": [{"to": "host", "port": 25}, {"to": "192.168.1.102/32", "port": 1883}]`, 1))
@@ -153,17 +158,162 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	if s, _ := svc.Get(ctx, "immich"); !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDefinition}) {
 		t.Errorf("approval update reasons = %v", s.UpdateReasons)
 	}
-	if p := open()["stack-update:immich"]; !strings.Contains(p, "has a stack definition update that needs approval") || !strings.Contains(p, "192.168.1.102/32 port 1883/tcp") {
-		t.Errorf("update with new grants: %v", open())
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes = updateNotifications(h)
+	if len(notes) != 2 || notes[1].Severity != notifications.Info || notes[1].Key != "stack-update:immich" ||
+		notes[1].Path != "/stacks/immich" || !strings.Contains(notes[1].Title, "has a stack definition update that needs approval") ||
+		!strings.Contains(notes[1].Body, "192.168.1.102/32 port 1883/tcp") {
+		t.Errorf("update with new grants = %+v", notes)
 	}
 
+	// Approving the commit keeps the same signature and does not send another notice.
 	if _, err := svc.Approve(ctx, "immich", "ccccccc3"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc.monitorOnce(ctx, map[string]int{})
+	if got := updateNotifications(h); len(got) != 2 {
+		t.Errorf("after approve notifications = %+v", got)
+	}
+
 	finished(t, svc, svc.Update)
 	svc.monitorOnce(ctx, map[string]int{})
-	if len(open()) != 0 {
-		t.Errorf("after the update: %v", open())
+	if len(h.problems) != 0 || len(updateNotifications(h)) != 2 {
+		t.Errorf("after the update: problems=%v notes=%+v", h.problems, updateNotifications(h))
+	}
+}
+
+type multiSource map[string]Fetched
+
+func (m multiSource) Fetch(_ context.Context, source string) (Fetched, error) {
+	return m[source], nil
+}
+
+func TestCheckGroupsMultipleStackUpdatesAndDedupsNixpkgsChurn(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newServiceOn(t)
+	h.On("systemctl", "--machine=alpha", "is-active").Reply("active\n")
+	h.On("systemctl", "--machine=beta", "is-active").Reply("active\n")
+	ms := multiSource{}
+	svc.src = ms
+	ctx := context.Background()
+
+	alphaManifest := `{
+  "version": 7,
+  "name": "alpha",
+  "nixpkgs": "nixos-unstable",
+  "routes": [{"host": "alpha.example.com", "port": 2283}],
+  "health": {"units": ["alpha.service"]}
+}`
+	betaManifest := `{
+  "version": 7,
+  "name": "beta",
+  "nixpkgs": "nixos-unstable",
+  "routes": [{"host": "beta.example.com", "port": 2284}],
+  "health": {"units": ["beta.service"]}
+}`
+	ms["github:example/stack-alpha"] = Fetched{Rev: "aaaaaaa1", URL: "github:example/stack-alpha/aaaaaaa1", Manifest: []byte(alphaManifest)}
+	ms["github:example/stack-beta"] = Fetched{Rev: "aaaaaaa1", URL: "github:example/stack-beta/aaaaaaa1", Manifest: []byte(betaManifest)}
+
+	for _, s := range []struct{ src, name string }{
+		{"github:example/stack-alpha", "alpha"},
+		{"github:example/stack-beta", "beta"},
+	} {
+		if _, err := svc.Add(ctx, s.src, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Approve(ctx, s.name, "aaaaaaa1"); err != nil {
+			t.Fatal(err)
+		}
+		finishedOn(t, svc, s.name, svc.Start)
+	}
+
+	// Moving nixpkgs notifies once, grouped across both stacks.
+	moved1 := strings.Repeat("b", 40)
+	svc.resolveNixpkgs = func(context.Context, string) (string, error) { return moved1, nil }
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 {
+		t.Fatalf("notifications = %+v, want 1", notes)
+	}
+	if notes[0].Severity != notifications.Info || notes[0].Title != "2 stacks have package updates" ||
+		notes[0].Path != "/stacks" || notes[0].Key != "" {
+		t.Fatalf("grouped notification = %+v", notes[0])
+	}
+	if !strings.Contains(notes[0].Body, "Stack alpha has a package update") || !strings.Contains(notes[0].Body, "Stack beta has a package update") {
+		t.Fatalf("grouped body = %q", notes[0].Body)
+	}
+
+	// Moving nixpkgs again while neither stack updated is deduplicated.
+	moved2 := strings.Repeat("c", 40)
+	svc.resolveNixpkgs = func(context.Context, string) (string, error) { return moved2, nil }
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := updateNotifications(h); len(got) != 1 {
+		t.Fatalf("after second nixpkgs move: %+v, want 1", got)
+	}
+
+	// Updating alpha to generation 2 clears its previous signature, so the next
+	// nixpkgs move notifies for alpha only while beta stays deduplicated on gen 1.
+	ms["github:example/stack-alpha"] = Fetched{Rev: "aaaaaaa2", URL: "github:example/stack-alpha/aaaaaaa2", Manifest: []byte(alphaManifest)}
+	if _, err := svc.Fetch(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	finishedOn(t, svc, "alpha", svc.Update)
+
+	moved3 := strings.Repeat("d", 40)
+	svc.resolveNixpkgs = func(context.Context, string) (string, error) { return moved3, nil }
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	notes = updateNotifications(h)
+	if len(notes) != 2 {
+		t.Fatalf("after updating alpha: %+v, want 2", notes)
+	}
+	if notes[1].Severity != notifications.Info || notes[1].Title != "Stack alpha has a package update" ||
+		notes[1].Path != "/stacks/alpha" || notes[1].Key != "stack-update:alpha" {
+		t.Fatalf("single-stack notification = %+v", notes[1])
+	}
+}
+
+func TestRollbackDoesNotRenotifyAlreadyNotifiedUpdate(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newRuntime(t)
+	ctx := context.Background()
+	finished(t, svc, svc.Start)
+
+	fs.set("bbbbbbb2", immichManifest)
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := updateNotifications(h); len(got) != 1 {
+		t.Fatalf("notifications = %+v, want 1", got)
+	}
+
+	finished(t, svc, svc.Update)
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	finishedOn(t, svc, "immich", func(ctx context.Context, name string) (Stack, error) {
+		return svc.Rollback(ctx, name, 1)
+	})
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc.monitorOnce(ctx, map[string]int{})
+	if got := updateNotifications(h); len(got) != 1 {
+		t.Fatalf("after rollback notifications = %+v, want 1", got)
 	}
 }
 

@@ -25,8 +25,6 @@ type Notifier interface {
 	// of until it is gone.
 	Report(ctx context.Context, p notifications.Problem) (notifications.Result, error)
 	Resolve(ctx context.Context, key string) (notifications.Result, error)
-	// Reconcile sets every open problem under a key prefix at once.
-	Reconcile(ctx context.Context, scope string, current []notifications.Problem) (notifications.Result, error)
 }
 
 // Operation kinds.
@@ -1198,9 +1196,12 @@ const unhealthyAfter = 3
 
 func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 	// Starting and stopping change want_running; the lock follows here, and
-	// a finished update closes its "commits waiting" problem.
+	// pending stack updates send info notices once per state.
 	s.writeLock(ctx)
-	s.notifyUpdates(ctx)
+	if s.checkMu.TryLock() {
+		s.notifyUpdates(ctx)
+		s.checkMu.Unlock()
+	}
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		s.log.Warn("stack monitor cannot list stacks", "error", err)

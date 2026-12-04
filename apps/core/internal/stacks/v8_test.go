@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/notifications"
 )
 
 // The host's private domain for every test in the package. Tests run in
@@ -331,11 +332,13 @@ func TestAChangedOwnerIsAnUpdate(t *testing.T) {
 	if s.UpdateState != CommitsAvailable || !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonOwners}) {
 		t.Fatalf("state = %s reasons = %v", s.UpdateState, s.UpdateReasons)
 	}
-	h.mu.Lock()
-	note := h.problems[updateScope+"players"]
-	h.mu.Unlock()
-	if !strings.Contains(note, "Stack players needs a rebuild:") || !strings.Contains(note, "owners of its folders changed") {
-		t.Errorf("notification = %q", note)
+	if len(h.problems) != 0 {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	notes := updateNotifications(h)
+	if len(notes) != 1 || notes[0].Severity != notifications.Info || notes[0].Title != "Stack players needs a rebuild" ||
+		!strings.Contains(notes[0].Body, "owners of its folders changed") {
+		t.Errorf("notifications = %+v", notes)
 	}
 	s = finishedOn(t, svc, "players", svc.Update)
 	flake, _ := os.ReadFile(filepath.Join(svc.host.BuildsDir, "players", "flake.nix"))

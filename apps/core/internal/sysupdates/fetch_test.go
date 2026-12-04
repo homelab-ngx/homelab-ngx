@@ -255,8 +255,8 @@ func TestAStagedReleaseIsNotifiedOnce(t *testing.T) {
 		t.Fatalf("check = %+v", c)
 	}
 	m.notifyImageRelease(ctx) // not downloaded yet
-	if len(n.calls) != 0 {
-		t.Fatalf("notified before the download: %+v", n.calls)
+	if len(n.calls) != 0 || len(n.sent) != 0 {
+		t.Fatalf("notified before the download: calls=%+v sent=%+v", n.calls, n.sent)
 	}
 	if res, why := downloadRun(t).download(ctx); res != DeployHealthy {
 		t.Fatalf("download: %s", why)
@@ -266,15 +266,25 @@ func TestAStagedReleaseIsNotifiedOnce(t *testing.T) {
 	// A new daemon (after a core update) remembers it told.
 	m2 := &Module{dir: m.dir, image: true, now: time.Now, notify: n}
 	m2.notifyImageRelease(ctx)
-	if len(n.calls) != 1 || len(n.calls[0]) != 1 || n.calls[0][0].Key != "image-release:0.1.0" {
-		t.Fatalf("calls = %+v", n.calls)
+	if len(n.calls) != 0 {
+		t.Fatalf("Reconcile called: %+v", n.calls)
 	}
-	// Once the host runs it, the notification closes.
+	if len(n.sent) != 1 || n.sent[0].Severity != notifications.Info || n.sent[0].Key != "image-release:0.1.0" ||
+		n.sent[0].Event != "core.available" || n.sent[0].Path != "/settings/updates" {
+		t.Fatalf("sent = %+v", n.sent)
+	}
+	// Once the host runs it, the marker clears without emitting a resolved message.
 	_ = os.WriteFile(osRelease, []byte("IMAGE_ID=homelab\nIMAGE_VERSION=0.1.0\n"), 0o644)
 	m2.notifyImageRelease(ctx)
 	m2.notifyImageRelease(ctx)
-	if len(n.calls) != 2 || len(n.calls[1]) != 0 {
-		t.Fatalf("calls = %+v", n.calls)
+	if len(n.calls) != 0 || len(n.sent) != 1 {
+		t.Fatalf("after running: calls=%+v sent=%+v", n.calls, n.sent)
+	}
+	m2.rel.mu.Lock()
+	notified := m2.releaseStateLocked().Notified
+	m2.rel.mu.Unlock()
+	if notified != "" {
+		t.Fatalf("notified marker = %q, want empty", notified)
 	}
 }
 

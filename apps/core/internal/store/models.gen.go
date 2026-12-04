@@ -239,6 +239,7 @@ type Stack struct {
 	Autostart        int64
 	MaskedUnits      string
 	SshKey           string
+	NotifiedUpdate   string
 }
 
 type StackDraft struct {
