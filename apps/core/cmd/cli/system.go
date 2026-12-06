@@ -256,14 +256,31 @@ func profileCmd() *cli.Command {
 			ArgsUsage: "<power-saver|balanced|performance>",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "governor", Usage: "a CPU governor of the driver's, or default for the profile's own"},
+				&cli.StringFlag{Name: "wired-sleep", Usage: "drivers whose wired cards may sleep, comma-separated, or none; kept when left out"},
 			},
 			Action: func(c *cli.Context) error {
 				if c.NArg() != 1 {
 					return fmt.Errorf("usage: homelab system profile set [--governor NAME] <power-saver|balanced|performance>")
 				}
-				in := powerprofile.PowerProfileSettings{Profile: powerprofile.PowerProfile(c.Args().First())}
+				// The PUT replaces the whole setting: keep the wired cards'
+				// drivers unless the flag names them.
+				cur, err := call[powerprofile.PowerProfileStatus](c.Context, http.MethodGet, "/system/power-profile", nil)
+				if err != nil {
+					return err
+				}
+				in := powerprofile.PowerProfileSettings{Profile: powerprofile.PowerProfile(c.Args().First()), WiredSleep: cur.WiredSleep}
 				if g := c.String("governor"); g != "default" {
 					in.Governor = g
+				}
+				if c.IsSet("wired-sleep") {
+					in.WiredSleep = []string{}
+					if w := c.String("wired-sleep"); w != "none" {
+						for _, d := range strings.Split(w, ",") {
+							if d = strings.TrimSpace(d); d != "" {
+								in.WiredSleep = append(in.WiredSleep, d)
+							}
+						}
+					}
 				}
 				st, err := call[powerprofile.PowerProfileStatus](c.Context, http.MethodPut, "/system/power-profile", in)
 				if err != nil {
@@ -359,6 +376,21 @@ func printProfile(st powerprofile.PowerProfileStatus) {
 	}
 	for _, b := range st.Blockers {
 		name := strings.TrimSpace(strings.Join([]string{b.ID, b.Driver, b.Name}, " "))
+		if b.Kind == powerprofile.BlockerWired {
+			fmt.Printf("awake: %s %s (%s); --wired-sleep %s lets it sleep\n", b.Device, name, b.Kind, b.Driver)
+			continue
+		}
 		fmt.Printf("awake: %s %s (%s); %s turns it off\n", b.Device, name, b.Kind, b.Fix)
+	}
+	for _, w := range st.Wired {
+		sleep := "kept awake"
+		if w.Sleep {
+			sleep = "may sleep"
+		}
+		l1 := w.L1
+		if l1 == "" {
+			l1 = "no ASPM"
+		}
+		fmt.Printf("wired: %s %s %s %s, %s, L1 %s, %d rx missed\n", w.Device, w.ID, w.Driver, w.Iface, sleep, l1, w.RxMissed)
 	}
 }

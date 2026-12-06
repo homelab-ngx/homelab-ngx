@@ -5163,7 +5163,8 @@
             "enum": [
               "aspm",
               "runtime_pm",
-              "usb_autosuspend"
+              "usb_autosuspend",
+              "aspm_wired"
             ],
             "type": "string"
           },
@@ -5406,11 +5407,19 @@
               "performance"
             ],
             "type": "string"
+          },
+          "wired_sleep": {
+            "description": "Drivers (as in wired[].driver) whose wired cards may enter PCIe link sleep. Every other wired card keeps it off under every profile.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "profile",
-          "governor"
+          "governor",
+          "wired_sleep"
         ],
         "type": "object"
       },
@@ -5455,6 +5464,19 @@
               "$ref": "#/components/schemas/PowerTunable"
             },
             "type": "array"
+          },
+          "wired": {
+            "items": {
+              "$ref": "#/components/schemas/PowerWiredCard"
+            },
+            "type": "array"
+          },
+          "wired_sleep": {
+            "description": "Drivers (as in wired[].driver) whose wired cards may enter PCIe link sleep. Every other wired card keeps it off under every profile.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5464,8 +5486,10 @@
           "tunables",
           "idle",
           "blockers",
+          "wired",
           "profile",
-          "governor"
+          "governor",
+          "wired_sleep"
         ],
         "type": "object"
       },
@@ -5647,6 +5671,7 @@
               "epp",
               "aspm_policy",
               "aspm_links",
+              "aspm_wired",
               "pci_runtime_pm",
               "usb_autosuspend",
               "sata_alpm",
@@ -5709,6 +5734,47 @@
           "unit",
           "kill_in",
           "stopping_for"
+        ],
+        "type": "object"
+      },
+      "PowerWiredCard": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "The PCI address, as in sysfs.",
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "id": {
+            "description": "vendor:device.",
+            "type": "string"
+          },
+          "iface": {
+            "description": "The network interface; empty when the card has none.",
+            "type": "string"
+          },
+          "l1": {
+            "description": "The link's ASPM L1 now: on, off, or empty when the link has no ASPM control.",
+            "type": "string"
+          },
+          "rx_missed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sleep": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device",
+          "id",
+          "driver",
+          "iface",
+          "sleep",
+          "l1",
+          "rx_missed"
         ],
         "type": "object"
       },
@@ -30041,7 +30107,7 @@
     },
     "/system/power-profile": {
       "get": {
-        "description": "idle covers the last minute (since boot just after the daemon starts). tunables say what the profile wrote on this host and what the kernel refused. blockers are the devices that keep the CPU package out of a deeper state, each with the profile that turns it off.",
+        "description": "idle covers the last minute (since boot just after the daemon starts). tunables say what the profile wrote on this host and what the kernel refused. blockers are the devices that keep the CPU package out of a deeper state, each with the profile that turns it off. wired lists the wired network cards, their link sleep and their rx_missed count.",
         "operationId": "getPowerProfile",
         "responses": {
           "200": {
@@ -30099,7 +30165,7 @@
         ]
       },
       "put": {
-        "description": "Applied at once and again at every start. power-saver turns on ASPM on every PCIe link and USB autosuspend on every device; balanced and performance put back what the host booted with. `409 managed_by_nixos` on a NixOS host.",
+        "description": "Applied at once and again at every start. power-saver turns on ASPM on every PCIe link and USB autosuspend on every device; balanced and performance put back what the host booted with. A wired card keeps PCIe link sleep off under every profile unless its driver is in wired_sleep. `409 managed_by_nixos` on a NixOS host.",
         "operationId": "setPowerProfile",
         "requestBody": {
           "content": {
@@ -30275,7 +30341,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Choose the power profile and the CPU governor.",
+        "summary": "Choose the power profile, the CPU governor and which wired cards may sleep.",
         "tags": [
           "system"
         ]

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -27,6 +28,20 @@ const (
 	sampleEvery = time.Minute
 	sweepEvery  = 5 * time.Minute
 )
+
+// driverName is a kernel driver's name, as in /sys/bus/pci/drivers.
+var driverName = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+
+// normDrivers sorts and dedupes driver names, and never returns nil, so the
+// API shows [] rather than null.
+func normDrivers(ds []string) []string {
+	out := slices.Clone(ds)
+	if out == nil {
+		out = []string{}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
 // Service keeps the power profile applied and reports the host's idle.
 type Service struct {
@@ -50,7 +65,7 @@ type Service struct {
 func New(p Paths, st *store.Store, image bool, log *slog.Logger) *Service {
 	return &Service{
 		paths: p, st: st, image: image, log: log, now: time.Now,
-		ap: newApplier(p), settings: PowerProfileSettings{Profile: Balanced},
+		ap: newApplier(p), settings: PowerProfileSettings{Profile: Balanced, WiredSleep: []string{}},
 	}
 }
 
@@ -103,6 +118,7 @@ func (s *Service) load(ctx context.Context) error {
 			return err
 		}
 		if v.Profile.valid() {
+			v.WiredSleep = normDrivers(v.WiredSleep)
 			s.settings = v
 		}
 	}
@@ -145,7 +161,8 @@ func (s *Service) Status(ctx context.Context) (PowerProfileStatus, error) {
 	return PowerProfileStatus{
 		PowerProfileSettings: s.settings, ReadOnly: !s.image,
 		Driver: s.paths.driver(), Governors: s.paths.governors(),
-		Tunables: report, Idle: idle(base, now), Blockers: s.paths.blockers(),
+		Tunables: report, Idle: idle(base, now), Blockers: s.paths.blockers(s.settings.WiredSleep),
+		Wired: s.paths.wiredCards(s.settings.WiredSleep),
 	}, nil
 }
 
@@ -177,6 +194,12 @@ func (s *Service) Set(ctx context.Context, in PowerProfileSettings) (PowerProfil
 			return PowerProfileStatus{}, fmt.Errorf("%w: governor: one of %v", ErrInvalid, govs)
 		}
 	}
+	for _, d := range in.WiredSleep {
+		if !driverName.MatchString(d) {
+			return PowerProfileStatus{}, fmt.Errorf("%w: wired_sleep: %q is not a driver name", ErrInvalid, d)
+		}
+	}
+	in.WiredSleep = normDrivers(in.WiredSleep)
 	v, err := json.Marshal(in)
 	if err != nil {
 		return PowerProfileStatus{}, err

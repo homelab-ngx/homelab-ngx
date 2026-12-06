@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -134,4 +135,52 @@ func driverOf(dir string) string {
 		return ""
 	}
 	return filepath.Base(l)
+}
+
+// wiredClass is the PCI class of an Ethernet controller; the last byte is
+// the programming interface.
+const wiredClass = "0x0200"
+
+// isWired reports whether a PCI device is a wired network card. Wi-Fi
+// (0x0280) is not.
+func isWired(dir string) bool {
+	c, ok := read(filepath.Join(dir, "class"))
+	return ok && strings.HasPrefix(c, wiredClass)
+}
+
+// ifaceOf is the first network interface of a PCI device, or empty.
+func ifaceOf(dir string) string {
+	for _, n := range glob(filepath.Join(dir, "net", "*")) {
+		return filepath.Base(n)
+	}
+	return ""
+}
+
+// wiredCards are the wired network cards and how their links stand.
+// allowed are the drivers in wired_sleep.
+func (p Paths) wiredCards(allowed []string) []PowerWiredCard {
+	out := []PowerWiredCard{}
+	for _, d := range p.pciDevices() {
+		if !isWired(d) {
+			continue
+		}
+		c := PowerWiredCard{Device: filepath.Base(d), ID: pciID(d), Driver: driverOf(d), Iface: ifaceOf(d)}
+		c.Sleep = slices.Contains(allowed, c.Driver)
+		if v, ok := read(filepath.Join(d, "link", "l1_aspm")); ok {
+			c.L1 = map[string]string{"1": "on", "0": "off"}[v]
+		}
+		if c.Iface != "" {
+			if v, ok := read(filepath.Join(d, "net", c.Iface, "statistics", "rx_missed_errors")); ok {
+				c.RxMissed, _ = strconv.ParseInt(v, 10, 64)
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// heldAwake reports whether a PCI device is a wired card whose driver may
+// not sleep.
+func heldAwake(dir string, allowed []string) bool {
+	return isWired(dir) && !slices.Contains(allowed, driverOf(dir))
 }

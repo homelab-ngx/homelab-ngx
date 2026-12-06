@@ -2775,12 +2775,12 @@ export interface paths {
         };
         /**
          * The power profile, how deep the host idles, and what keeps it awake.
-         * @description idle covers the last minute (since boot just after the daemon starts). tunables say what the profile wrote on this host and what the kernel refused. blockers are the devices that keep the CPU package out of a deeper state, each with the profile that turns it off.
+         * @description idle covers the last minute (since boot just after the daemon starts). tunables say what the profile wrote on this host and what the kernel refused. blockers are the devices that keep the CPU package out of a deeper state, each with the profile that turns it off. wired lists the wired network cards, their link sleep and their rx_missed count.
          */
         get: operations["getPowerProfile"];
         /**
-         * Choose the power profile and the CPU governor.
-         * @description Applied at once and again at every start. power-saver turns on ASPM on every PCIe link and USB autosuspend on every device; balanced and performance put back what the host booted with. `409 managed_by_nixos` on a NixOS host.
+         * Choose the power profile, the CPU governor and which wired cards may sleep.
+         * @description Applied at once and again at every start. power-saver turns on ASPM on every PCIe link and USB autosuspend on every device; balanced and performance put back what the host booted with. A wired card keeps PCIe link sleep off under every profile unless its driver is in wired_sleep. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setPowerProfile"];
         post?: never;
@@ -4590,7 +4590,7 @@ export interface components {
             /** @description vendor:device. */
             id: string;
             /** @enum {string} */
-            kind: "aspm" | "runtime_pm" | "usb_autosuspend";
+            kind: "aspm" | "runtime_pm" | "usb_autosuspend" | "aspm_wired";
             /** @description The USB product name; empty for PCI. */
             name: string;
         };
@@ -4673,6 +4673,8 @@ export interface components {
             governor: string;
             /** @enum {string} */
             profile: "power-saver" | "balanced" | "performance";
+            /** @description Drivers (as in wired[].driver) whose wired cards may enter PCIe link sleep. Every other wired card keeps it off under every profile. */
+            wired_sleep: string[];
         };
         PowerProfileStatus: {
             blockers: components["schemas"]["PowerBlocker"][];
@@ -4685,6 +4687,9 @@ export interface components {
             profile: "power-saver" | "balanced" | "performance";
             read_only: boolean;
             tunables: components["schemas"]["PowerTunable"][];
+            wired: components["schemas"]["PowerWiredCard"][];
+            /** @description Drivers (as in wired[].driver) whose wired cards may enter PCIe link sleep. Every other wired card keeps it off under every profile. */
+            wired_sleep: string[];
         };
         PowerRequest: {
             /** @enum {string} */
@@ -4749,7 +4754,7 @@ export interface components {
              */
             files: number;
             /** @enum {string} */
-            name: "governor" | "epp" | "aspm_policy" | "aspm_links" | "pci_runtime_pm" | "usb_autosuspend" | "sata_alpm" | "nmi_watchdog" | "dirty_writeback";
+            name: "governor" | "epp" | "aspm_policy" | "aspm_links" | "aspm_wired" | "pci_runtime_pm" | "usb_autosuspend" | "sata_alpm" | "nmi_watchdog" | "dirty_writeback";
             /** Format: int64 */
             refused: number;
             /** @enum {string} */
@@ -4771,6 +4776,20 @@ export interface components {
             stopping_for: number;
             /** @description The unit inside the stack that has not stopped, or the stack's own unit once nothing inside answers. */
             unit: string;
+        };
+        PowerWiredCard: {
+            /** @description The PCI address, as in sysfs. */
+            device: string;
+            driver: string;
+            /** @description vendor:device. */
+            id: string;
+            /** @description The network interface; empty when the card has none. */
+            iface: string;
+            /** @description The link's ASPM L1 now: on, off, or empty when the link has no ASPM control. */
+            l1: string;
+            /** Format: int64 */
+            rx_missed: number;
+            sleep: boolean;
         };
         Progress: {
             /**

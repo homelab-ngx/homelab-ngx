@@ -96,21 +96,31 @@ func (p Paths) plan(s PowerProfileSettings) []group {
 	pol := map[PowerProfile]string{PowerSaver: "powersupersave", Performance: "performance"}[prof]
 	add(group{name: "aspm_policy", value: pol, paths: []string{p.ASPMPolicy}})
 
+	// Turning off goes substates first, the reverse of turning on.
+	off := slices.Clone(aspmLinkFiles)
+	slices.Reverse(off)
 	links := group{name: "aspm_links"}
-	order := aspmLinkFiles
+	order := off
 	if prof == PowerSaver {
 		links.value = "1"
-	} else {
-		// Back to boot: substates off before L1, the reverse of turning on.
-		order = slices.Clone(aspmLinkFiles)
-		slices.Reverse(order)
+		order = aspmLinkFiles
 	}
+	// Wired cards whose driver may not sleep keep L1 off under every
+	// profile; the sweep holds it there.
+	wired := group{name: "aspm_wired", value: "0"}
 	for _, d := range p.pciDevices() {
+		if heldAwake(d, s.WiredSleep) {
+			for _, f := range off {
+				wired.paths = append(wired.paths, filepath.Join(d, "link", f))
+			}
+			continue
+		}
 		for _, f := range order {
 			links.paths = append(links.paths, filepath.Join(d, "link", f))
 		}
 	}
 	add(links)
+	add(wired)
 
 	rpm := group{name: "pci_runtime_pm"}
 	if prof != Performance {
@@ -269,7 +279,7 @@ func (a *applier) apply(groups []group) []PowerTunable {
 func describe(name string, err error) string {
 	switch {
 	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
-		if name == "aspm_policy" || name == "aspm_links" {
+		if name == "aspm_policy" || name == "aspm_links" || name == "aspm_wired" {
 			return "not allowed by firmware"
 		}
 		return "not allowed"

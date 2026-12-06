@@ -178,13 +178,16 @@ func clamp(v float64) float64 {
 // blockers are the devices that keep the package awake: a PCIe link with
 // L1 off, a PCI device with runtime PM on, a USB device that never
 // autosuspends.
-func (p Paths) blockers() []PowerBlocker {
+func (p Paths) blockers(wiredSleep []string) []PowerBlocker {
 	out := []PowerBlocker{}
 	for _, d := range p.pciDevices() {
 		dev := PowerBlocker{Device: filepath.Base(d), ID: pciID(d), Driver: driverOf(d)}
 		if v, ok := read(filepath.Join(d, "link", "l1_aspm")); ok && v == "0" {
 			b := dev
 			b.Kind, b.Fix = BlockerASPM, PowerSaver
+			if heldAwake(d, wiredSleep) {
+				b.Kind = BlockerWired
+			}
 			out = append(out, b)
 		}
 		if v, ok := read(filepath.Join(d, "power", "control")); ok && v == "on" {

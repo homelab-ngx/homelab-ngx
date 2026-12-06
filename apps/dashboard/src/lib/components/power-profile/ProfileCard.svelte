@@ -4,7 +4,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import HostCard from "#lib/components/host/HostCard.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { appliedState, PROFILES, TUNABLES, tunableRow, type PowerProfileStatus } from "#lib/power-profile.ts";
+  import { appliedState, PROFILES, sameDrivers, TUNABLES, tunableRow, wiredDrivers, type PowerProfileStatus } from "#lib/power-profile.ts";
 
   interface Props {
     current: PowerProfileStatus;
@@ -15,6 +15,8 @@
   // A draft of the stored choice; the page remounts the card after an Apply.
   let profile = $state(untrack(() => current.profile));
   let governor = $state(untrack(() => current.governor));
+  let wiredSleep = $state(untrack(() => [...current.wired_sleep]));
+  const drivers = $derived(wiredDrivers(current.wired));
   const applied = $derived(appliedState(current));
   const refused = $derived(current.tunables.filter((t) => t.refused > 0).length);
   const set = $derived(current.tunables.filter((t) => t.state === "set").length);
@@ -24,13 +26,14 @@
   anchor="profile"
   title="Profile"
   subtitle="How far the host goes to save power."
-  help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some network cards and USB sticks drop out under it. Balanced keeps the safe savings. Performance holds the CPU at full speed."
+  help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
   readOnly={current.read_only}
-  dirty={profile !== current.profile || governor !== current.governor}
-  apply={async () => onSaved(await call(api.PUT("/system/power-profile", { body: { profile, governor } })))}
+  dirty={profile !== current.profile || governor !== current.governor || !sameDrivers(wiredSleep, current.wired_sleep)}
+  apply={async () => onSaved(await call(api.PUT("/system/power-profile", { body: { profile, governor, wired_sleep: wiredSleep } })))}
   reset={() => {
     profile = current.profile;
     governor = current.governor;
+    wiredSleep = [...current.wired_sleep];
   }}
 >
   {#snippet status()}<Pill tone={applied.tone}>{applied.word}</Pill>{/snippet}
@@ -53,6 +56,17 @@
         {#each current.governors as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </div>
+  {/if}
+  {#if drivers.length}
+    <fieldset class="grid gap-1">
+      <legend class="text-muted">Wired cards that may sleep</legend>
+      {#each drivers as d (d.driver)}
+        <label class="flex cursor-pointer items-baseline gap-2">
+          <input type="checkbox" class="accent-accent" value={d.driver} bind:group={wiredSleep} />
+          <span>{d.driver} <span class="text-xs text-muted">{d.cards}</span></span>
+        </label>
+      {/each}
+    </fieldset>
   {/if}
   {#if current.tunables.length}
     <Disclosure label="Tunables" summary={refused ? `${set} set, ${refused} refused` : `${set} set`}>

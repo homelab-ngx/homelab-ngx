@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -317,7 +318,7 @@ func TestIdleFromTwoSamples(t *testing.T) {
 func TestBlockers(t *testing.T) {
 	h := newFakeHost(t)
 	h.intel()
-	got := h.paths.blockers()
+	got := h.paths.blockers(nil)
 	if len(got) != 3 {
 		t.Fatalf("blockers: %+v", got)
 	}
@@ -355,7 +356,7 @@ func TestServiceSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Profile != PowerSaver || got.Driver != "intel_pstate" || len(got.Tunables) != 9 || len(got.Blockers) != 0 {
+	if got.Profile != PowerSaver || got.Driver != "intel_pstate" || len(got.Tunables) != 10 || len(got.Blockers) != 0 {
 		t.Errorf("status: %+v", got)
 	}
 
@@ -363,5 +364,120 @@ func TestServiceSet(t *testing.T) {
 	again := New(h.paths, st, true, log)
 	if st, err := again.Status(ctx); err != nil || st.Profile != PowerSaver {
 		t.Errorf("reloaded: %+v %v", st.PowerProfileSettings, err)
+	}
+}
+
+// wiredCard adds a wired card with its driver, interface and link at L1 on,
+// as a driver that enables ASPM leaves it.
+func (h *fakeHost) wiredCard(dev, id, driver, iface string, missed int) {
+	h.t.Helper()
+	d := "pci/" + dev + "/"
+	h.write(d+"class", "0x020000")
+	v, p, _ := strings.Cut(id, ":")
+	h.write(d+"vendor", "0x"+v)
+	h.write(d+"device", "0x"+p)
+	for _, f := range aspmLinkFiles {
+		h.write(d+"link/"+f, "1")
+	}
+	h.write(d+"net/"+iface+"/statistics/rx_missed_errors", fmt.Sprint(missed))
+	drv := filepath.Join(h.root, "drivers", driver)
+	if err := os.MkdirAll(drv, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.Symlink(drv, filepath.Join(h.root, "pci", dev, "driver")); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestWiredCardsKeepL1OffUnlessAllowed(t *testing.T) {
+	h := newFakeHost(t)
+	h.intel()
+	h.wiredCard("0000:04:00.0", "10ec:8125", "r8169", "enp4s0", 289)
+	h.wiredCard("0000:05:00.0", "8086:125c", "igc", "enp5s0", 0)
+	h.write("pci/0000:06:00.0/class", "0x028000") // Wi-Fi is not wired
+	for _, f := range aspmLinkFiles {
+		h.write("pci/0000:06:00.0/link/"+f, "0")
+	}
+	a := h.applier()
+	links := func(dev string) string {
+		var v []string
+		for _, f := range aspmLinkFiles {
+			v = append(v, h.get("pci/"+dev+"/link/"+f))
+		}
+		return strings.Join(v, "")
+	}
+
+	// The default: no wired card sleeps, under power saver too.
+	got := h.tunables(a.apply(h.paths.plan(PowerProfileSettings{Profile: PowerSaver})))
+	if links("0000:04:00.0") != "000" || links("0000:05:00.0") != "000" {
+		t.Errorf("wired links: r8169 %s, igc %s", links("0000:04:00.0"), links("0000:05:00.0"))
+	}
+	if links("0000:06:00.0") != "111" || links("0000:03:00.0") != "111" {
+		t.Errorf("other links not on: wifi %s, 03 %s", links("0000:06:00.0"), links("0000:03:00.0"))
+	}
+	if w := got["aspm_wired"]; w.State != StateSet || w.Files != 6 || w.Value != "0" {
+		t.Errorf("aspm_wired: %+v", w)
+	}
+	if l := got["aspm_links"]; l.Files != 6 {
+		t.Errorf("aspm_links: %+v", l)
+	}
+
+	// igc allowed: it follows power saver, r8169 stays off.
+	allow := PowerProfileSettings{Profile: PowerSaver, WiredSleep: []string{"igc"}}
+	a.apply(h.paths.plan(allow))
+	if links("0000:05:00.0") != "111" || links("0000:04:00.0") != "000" {
+		t.Errorf("igc allowed: r8169 %s, igc %s", links("0000:04:00.0"), links("0000:05:00.0"))
+	}
+	// The sweep writes nothing more.
+	n := 0
+	a.write = func(path, value string) error { n++; return fakeWrite(path, value) }
+	a.apply(h.paths.plan(allow))
+	if n != 0 {
+		t.Errorf("sweep wrote %d files", n)
+	}
+	// Balanced puts an allowed card back to boot; r8169 stays off.
+	a.apply(h.paths.plan(PowerProfileSettings{Profile: Balanced, WiredSleep: []string{"igc"}}))
+	if links("0000:05:00.0") != "111" || links("0000:04:00.0") != "000" {
+		t.Errorf("balanced: r8169 %s, igc %s", links("0000:04:00.0"), links("0000:05:00.0"))
+	}
+
+	cards := h.paths.wiredCards([]string{"igc"})
+	if len(cards) != 2 {
+		t.Fatalf("cards: %+v", cards)
+	}
+	if c := cards[0]; c.Driver != "r8169" || c.Iface != "enp4s0" || c.L1 != "off" || c.Sleep || c.RxMissed != 289 || c.ID != "10ec:8125" {
+		t.Errorf("r8169: %+v", c)
+	}
+	if c := cards[1]; c.Driver != "igc" || c.L1 != "on" || !c.Sleep {
+		t.Errorf("igc: %+v", c)
+	}
+
+	var kinds []string
+	for _, b := range h.paths.blockers([]string{"igc"}) {
+		kinds = append(kinds, b.Device+" "+string(b.Kind))
+	}
+	if !slices.Contains(kinds, "0000:04:00.0 aspm_wired") {
+		t.Errorf("blockers: %v", kinds)
+	}
+}
+
+func TestServiceWiredSleep(t *testing.T) {
+	h := newFakeHost(t)
+	h.intel()
+	st, _ := storetest.Open(t)
+	ctx := context.Background()
+	s := New(h.paths, st, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.ap.write = fakeWrite
+	if _, err := s.Set(ctx, PowerProfileSettings{Profile: PowerSaver, WiredSleep: []string{"../x"}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad driver name: %v", err)
+	}
+	got, err := s.Set(ctx, PowerProfileSettings{Profile: PowerSaver, WiredSleep: []string{"r8169", "igc", "igc"}})
+	if err != nil || !slices.Equal(got.WiredSleep, []string{"igc", "r8169"}) {
+		t.Errorf("set: %v %v", got.WiredSleep, err)
+	}
+	// Unset is [], not null, and so is the list of cards.
+	again := New(h.paths, st, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if st, err := again.Set(ctx, PowerProfileSettings{Profile: Balanced}); err != nil || st.WiredSleep == nil || st.Wired == nil {
+		t.Errorf("unset: %+v %v", st, err)
 	}
 }

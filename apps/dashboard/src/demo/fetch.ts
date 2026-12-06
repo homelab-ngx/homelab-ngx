@@ -8,9 +8,50 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
-import { addPoolDisk, addStackLink, approve, createPool, deletePool, DemoProblem, endRemoval, maskService, removePoolDisk, removeStackLink, downloadImage, installImage, iso, newHost, power, powerMeter, powerProfile, powerProfiles, powerStatus, previewBackup, cancelBackup, freezeThaw, restart, rollback, runBackup, setStackEgress, stackOf, startStop, tick, update, updateSubvolumeProfile, type Host } from "./host.ts";
+import {
+  addPoolDisk,
+  addStackLink,
+  approve,
+  createPool,
+  deletePool,
+  DemoProblem,
+  endRemoval,
+  maskService,
+  removePoolDisk,
+  removeStackLink,
+  downloadImage,
+  installImage,
+  iso,
+  newHost,
+  power,
+  powerMeter,
+  powerProfile,
+  powerProfiles,
+  powerStatus,
+  previewBackup,
+  cancelBackup,
+  freezeThaw,
+  restart,
+  rollback,
+  runBackup,
+  setStackEgress,
+  stackOf,
+  startStop,
+  tick,
+  update,
+  updateSubvolumeProfile,
+  type Host,
+} from "./host.ts";
 import { history } from "./metrics.ts";
-import { createNotificationChannel, deleteNotificationChannel, listNotificationChannels, listNotificationLog, markNotificationsRead, snapshotOf, updateNotificationChannel } from "./notifications.ts";
+import {
+  createNotificationChannel,
+  deleteNotificationChannel,
+  listNotificationChannels,
+  listNotificationLog,
+  markNotificationsRead,
+  snapshotOf,
+  updateNotificationChannel,
+} from "./notifications.ts";
 
 /** A stack's files as the demo shows them: its manifest and a short flake. */
 function filesOf(s: Schema<"Stack">) {
@@ -26,29 +67,57 @@ function filesOf(s: Schema<"Stack">) {
     "}",
     "",
   ].join("\n");
-  const file = (path: string, content: string) => ({ path, size: content.length, binary: false, content });
+  const file = (path: string, content: string) => ({
+    path,
+    size: content.length,
+    binary: false,
+    content,
+  });
   return {
     source: s.source,
     rev: s.approved?.rev ?? s.fetched.rev,
-    files: [file("flake.nix", flake), file("homelab-stack.json", manifest), { path: "icon.png", size: 2048, binary: true, content: "" }],
+    files: [
+      file("flake.nix", flake),
+      file("homelab-stack.json", manifest),
+      { path: "icon.png", size: 2048, binary: true, content: "" },
+    ],
   };
 }
 
-type JsonOf<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { "application/json": infer R } } } } } ? R : never;
-type GetPath = { [P in keyof paths]: [JsonOf<P>] extends [never] ? never : P }[keyof paths];
+type JsonOf<P extends keyof paths> = paths[P] extends {
+  get: { responses: { 200: { content: { "application/json": infer R } } } };
+}
+  ? R
+  : never;
+type GetPath = {
+  [P in keyof paths]: [JsonOf<P>] extends [never] ? never : P;
+}[keyof paths];
 
 type Method = "post" | "put" | "patch" | "delete";
 type Good = 200 | 201 | 202 | 204;
 /** What the daemon's document says an action answers: each good status, with its body when it has one. */
-type Answer<P extends keyof paths, M extends Method> = paths[P] extends { [K in M]: { responses: infer R } }
-  ? { [S in keyof R & Good]: R[S] extends { content: { "application/json": infer B } } ? { status: S; body: B } : { status: S } }[keyof R & Good]
+type Answer<P extends keyof paths, M extends Method> = paths[P] extends {
+  [K in M]: { responses: infer R };
+}
+  ? {
+      [S in keyof R & Good]: R[S] extends {
+        content: { "application/json": infer B };
+      }
+        ? { status: S; body: B }
+        : { status: S };
+    }[keyof R & Good]
   : never;
 /**
  * The actions of one method the demo acts out. A path must be one the
  * document has for that method, and its answer one the document allows:
  * an action renamed, removed or answering differently fails the type check.
  */
-type Acts<M extends Method> = { [P in keyof paths as [Answer<P, M>] extends [never] ? never : P]?: (h: Host, c: Ctx) => Answer<P, M> };
+type Acts<M extends Method> = {
+  [P in keyof paths as [Answer<P, M>] extends [never] ? never : P]?: (
+    h: Host,
+    c: Ctx,
+  ) => Answer<P, M>;
+};
 
 interface Ctx {
   path: Record<string, string>;
@@ -60,7 +129,8 @@ const GB = 1e9;
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-const missing = (what: string) => new DemoProblem(404, "not_found", `There is no such ${what}.`);
+const missing = (what: string) =>
+  new DemoProblem(404, "not_found", `There is no such ${what}.`);
 
 function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
   const live = h.runs.find((r) => r.id === id);
@@ -80,7 +150,8 @@ function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
         files: Math.round(r.files / b.sources.length),
         error: r.error,
         note: "",
-        result: r.result === "failure" ? ("failure" as const) : ("success" as const),
+        result:
+          r.result === "failure" ? ("failure" as const) : ("success" as const),
         started_at: r.started_at,
         finished_at: r.finished_at,
       })),
@@ -98,16 +169,29 @@ function coverage(h: Host): Schema<"Coverage"> {
       folders: s.approved!.manifest.backup!.folders!.map((f) => ({
         key: `${s.name}/${f.label}`,
         label: f.label,
-        host_path: f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
-        covered_by: h.backups.filter((b) => b.sources.some((x) => x.stack === s.name && x.label === f.label)).map((b) => b.name),
+        host_path:
+          f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
+        covered_by: h.backups
+          .filter((b) =>
+            b.sources.some((x) => x.stack === s.name && x.label === f.label),
+          )
+          .map((b) => b.name),
         excludes: [],
         problem: "",
       })),
     }));
-  return { stacks, uncovered: stacks.flatMap((s) => s.folders).filter((f) => f.covered_by.length === 0).length };
+  return {
+    stacks,
+    uncovered: stacks
+      .flatMap((s) => s.folders)
+      .filter((f) => f.covered_by.length === 0).length,
+  };
 }
 
-const TREE: Record<string, [name: string, type: "dir" | "file", size: number][]> = {
+const TREE: Record<
+  string,
+  [name: string, type: "dir" | "file", size: number][]
+> = {
   "/": [
     ["documents", "dir", 41 * GB],
     ["media", "dir", 3400 * GB],
@@ -139,9 +223,11 @@ const POOL = "/var/mnt/tank";
 /** A folder's rows: in the pool from the tree, above it the one folder that leads there, as the daemon does. */
 function rowsAt(path: string): (typeof TREE)[string] {
   const p = path.replace(/\/+$/, "") || "/";
-  if (p === POOL || p.startsWith(`${POOL}/`)) return TREE[p.slice(POOL.length) || "/"] ?? [];
+  if (p === POOL || p.startsWith(`${POOL}/`))
+    return TREE[p.slice(POOL.length) || "/"] ?? [];
   const above = p === "/" ? "/" : `${p}/`;
-  if (POOL.startsWith(above)) return [[POOL.slice(above.length).split("/")[0]!, "dir", 0]];
+  if (POOL.startsWith(above))
+    return [[POOL.slice(above.length).split("/")[0]!, "dir", 0]];
   return TREE[p] ?? [];
 }
 
@@ -152,25 +238,49 @@ function listing(h: Host, path: string): Schema<"Listing"> {
     root: "/var/mnt/tank",
     total: rows.length,
     truncated: false,
-    entries: rows.map(([name, type, size], i) => ({ name, type, size: type === "file" ? size : 0, disk_bytes: size, owner: "root", group: "users", mode: type === "dir" ? "drwxr-xr-x" : "-rw-r--r--", modified_at: iso(h.now() - (i + 1) * 3 * DAY) })),
+    entries: rows.map(([name, type, size], i) => ({
+      name,
+      type,
+      size: type === "file" ? size : 0,
+      disk_bytes: size,
+      owner: "root",
+      group: "users",
+      mode: type === "dir" ? "drwxr-xr-x" : "-rw-r--r--",
+      modified_at: iso(h.now() - (i + 1) * 3 * DAY),
+    })),
   };
 }
 
 function logs(h: Host, unit: string, lines: number): Schema<"LogPage"> {
-  const texts = ["Started.", "health check passed", "listening on :8080", "GET /api/health 200 1ms", "scheduled job finished in 412ms", "cache: 184 entries, 0 evicted", "connection from 10.88.0.1 closed"];
+  const texts = [
+    "Started.",
+    "health check passed",
+    "listening on :8080",
+    "GET /api/health 200 1ms",
+    "scheduled job finished in 412ms",
+    "cache: 184 entries, 0 evicted",
+    "connection from 10.88.0.1 closed",
+  ];
   const n = Math.min(lines || 200, 200);
   const now = Math.floor(h.now() / 15_000) * 15_000;
   return {
     more: false,
     entries: Array.from({ length: n }, (_, i) => {
       const t = now - (n - 1 - i) * 15_000;
-      return { cursor: `${unit}-${t}`, time: iso(t), priority: 6, message: texts[(t / 15_000 + unit.length) % texts.length]! };
+      return {
+        cursor: `${unit}-${t}`,
+        time: iso(t),
+        priority: 6,
+        message: texts[(t / 15_000 + unit.length) % texts.length]!,
+      };
     }),
   };
 }
 
 function installer(): Schema<"InstallerState"> {
-  const active = typeof location !== "undefined" && new URLSearchParams(location.search).has("installer");
+  const active =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).has("installer");
   const ok = { ok: true };
   return {
     active,
@@ -181,10 +291,29 @@ function installer(): Schema<"InstallerState"> {
     shared_esp: false,
     log: [],
     min_bytes: 64 * GB,
-    current: { mode: "dhcp", address: "192.0.2.40/24", gateway: "192.0.2.1", dns: ["192.0.2.1"] },
+    current: {
+      mode: "dhcp",
+      address: "192.0.2.40/24",
+      gateway: "192.0.2.1",
+      dns: ["192.0.2.1"],
+    },
     machine: { boot_entries: true, memory: 32 * GB, secure_boot: false },
     disks: [
-      { name: "nvme0n1", path: "/dev/nvme0n1", model: "Samsung SSD 980 500GB", bus: "nvme", size: 500 * GB, removable: false, in_use: false, table: "none", partitions: [], free: [{ start: 1024 ** 2, size: 500 * GB - 1024 ** 2 }], free_total: 500 * GB, erase: ok, beside: ok },
+      {
+        name: "nvme0n1",
+        path: "/dev/nvme0n1",
+        model: "Samsung SSD 980 500GB",
+        bus: "nvme",
+        size: 500 * GB,
+        removable: false,
+        in_use: false,
+        table: "none",
+        partitions: [],
+        free: [{ start: 1024 ** 2, size: 500 * GB - 1024 ** 2 }],
+        free_total: 500 * GB,
+        erase: ok,
+        beside: ok,
+      },
       {
         name: "sda",
         path: "/dev/sda",
@@ -195,8 +324,28 @@ function installer(): Schema<"InstallerState"> {
         in_use: false,
         table: "gpt",
         partitions: [
-          { number: 1, name: "sda1", path: "/dev/sda1", label: "EFI", fs: "vfat", type: "esp", holds: "esp", start: 1024 ** 2, size: 1 * GB },
-          { number: 2, name: "sda2", path: "/dev/sda2", label: "root", fs: "ext4", type: "linux", holds: "linux", start: 1 * GB + 1024 ** 2, size: 600 * GB },
+          {
+            number: 1,
+            name: "sda1",
+            path: "/dev/sda1",
+            label: "EFI",
+            fs: "vfat",
+            type: "esp",
+            holds: "esp",
+            start: 1024 ** 2,
+            size: 1 * GB,
+          },
+          {
+            number: 2,
+            name: "sda2",
+            path: "/dev/sda2",
+            label: "root",
+            fs: "ext4",
+            type: "linux",
+            holds: "linux",
+            start: 1 * GB + 1024 ** 2,
+            size: 600 * GB,
+          },
         ],
         free: [{ start: 601 * GB + 1024 ** 2, size: 399 * GB }],
         free_total: 399 * GB,
@@ -222,17 +371,43 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     const b = h.backups.find((x) => x.id === Number(c.path.id));
     if (!b) throw missing("backup");
     const r = b.recent_runs[0];
-    return { logs: r ? `${r.started_at} ${b.name}: started (${r.trigger})\n${r.finished_at ?? ""} ${b.name}: ${r.result}${r.error ? `: ${r.error}` : ""}\n` : "" };
+    return {
+      logs: r
+        ? `${r.started_at} ${b.name}: started (${r.trigger})\n${r.finished_at ?? ""} ${b.name}: ${r.result}${r.error ? `: ${r.error}` : ""}\n`
+        : "",
+    };
   },
   "/backups/{id}/preview": (h, c) => {
     const p = h.previews[Number(c.path.id)];
-    if (!p) throw new DemoProblem(404, "no_preview", "This backup has no preview.");
+    if (!p)
+      throw new DemoProblem(404, "no_preview", "This backup has no preview.");
     return p;
   },
-  "/backups/{id}/runs": (h, c) => h.backups.find((x) => x.id === Number(c.path.id))?.recent_runs ?? [],
-  "/config": (h) => ({ core_services: ["homelab-daemon.service", "caddy.service"], generation: 42, loaded_at: iso(h.now() - 6 * DAY), pools: h.storage.pools.map((p) => ({ name: p.name, uuid: p.uuid, mountpoint: p.mountdir, auto_mount: p.auto_mount, options: "" })) }),
+  "/backups/{id}/runs": (h, c) =>
+    h.backups.find((x) => x.id === Number(c.path.id))?.recent_runs ?? [],
+  "/config": (h) => ({
+    core_services: ["homelab-daemon.service", "caddy.service"],
+    generation: 42,
+    loaded_at: iso(h.now() - 6 * DAY),
+    pools: h.storage.pools.map((p) => ({
+      name: p.name,
+      uuid: p.uuid,
+      mountpoint: p.mountdir,
+      auto_mount: p.auto_mount,
+      options: "",
+    })),
+  }),
   "/core-services": (h) =>
-    ["homelab-daemon", "caddy", "cloudflared", "tailscaled"].map((name) => ({ name, unit_name: `${name}.service`, description: name, type: "Native" as const, masked: false, active_state: "active", sub_state: "running", started_at: iso(h.now() - 6 * DAY) })),
+    ["homelab-daemon", "caddy", "cloudflared", "tailscaled"].map((name) => ({
+      name,
+      unit_name: `${name}.service`,
+      description: name,
+      type: "Native" as const,
+      masked: false,
+      active_state: "active",
+      sub_state: "running",
+      started_at: iso(h.now() - 6 * DAY),
+    })),
   "/drafts": () => [],
   "/drafts/{name}": () => {
     throw missing("draft");
@@ -240,12 +415,66 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/host-settings": (h) => ({
     managed: "image",
     applied: { at: iso(h.now() - 6 * DAY), errors: [] },
-    host: { hostname: "homelab", timezone: "Europe/Stockholm", ssh_keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoKeyDemoKeyDemoKeyDemoKeyDemoKeyDemoKeyDemo demo@laptop"] },
-    domain: { domain: "home.example", dashboard_label: "homelab", dns_provider: "cloudflare", dns_credentials_set: true, acme_email: "admin@home.example" },
-    network: { lan: ["192.0.2.0/24"], ipv4: { mode: "dhcp", address: "192.0.2.10/24", gateway: "192.0.2.1", dns: ["192.0.2.1"] } },
-    wired: [{ name: "enp3s0", mac: "02:00:5e:00:53:10", addresses: ["192.0.2.10"], subnets: ["192.0.2.0/24"] }],
-    firewall: { openings: [{ port: 22, proto: "tcp", from: ["192.0.2.0/24"], note: "SSH from the LAN" }] },
-    wireguard: { enabled: true, address: "10.99.0.1/24", endpoint: "vpn.home.example:51820", listen_port: 51820, public_key: "DemoDemoDemoDemoDemoDemoDemoDemoDemoDemoDem0=", peers: [{ name: "phone", address: "10.99.0.2/32", public_key: "PhonePhonePhonePhonePhonePhonePhonePhonePho0=" }, { name: "laptop", address: "10.99.0.3/32", public_key: "LaptopLaptopLaptopLaptopLaptopLaptopLaptopL0=" }] },
+    host: {
+      hostname: "homelab",
+      timezone: "Europe/Stockholm",
+      ssh_keys: [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoKeyDemoKeyDemoKeyDemoKeyDemoKeyDemoKeyDemo demo@laptop",
+      ],
+    },
+    domain: {
+      domain: "home.example",
+      dashboard_label: "homelab",
+      dns_provider: "cloudflare",
+      dns_credentials_set: true,
+      acme_email: "admin@home.example",
+    },
+    network: {
+      lan: ["192.0.2.0/24"],
+      ipv4: {
+        mode: "dhcp",
+        address: "192.0.2.10/24",
+        gateway: "192.0.2.1",
+        dns: ["192.0.2.1"],
+      },
+    },
+    wired: [
+      {
+        name: "enp3s0",
+        mac: "02:00:5e:00:53:10",
+        addresses: ["192.0.2.10"],
+        subnets: ["192.0.2.0/24"],
+      },
+    ],
+    firewall: {
+      openings: [
+        {
+          port: 22,
+          proto: "tcp",
+          from: ["192.0.2.0/24"],
+          note: "SSH from the LAN",
+        },
+      ],
+    },
+    wireguard: {
+      enabled: true,
+      address: "10.99.0.1/24",
+      endpoint: "vpn.home.example:51820",
+      listen_port: 51820,
+      public_key: "DemoDemoDemoDemoDemoDemoDemoDemoDemoDemoDem0=",
+      peers: [
+        {
+          name: "phone",
+          address: "10.99.0.2/32",
+          public_key: "PhonePhonePhonePhonePhonePhonePhonePhonePho0=",
+        },
+        {
+          name: "laptop",
+          address: "10.99.0.3/32",
+          public_key: "LaptopLaptopLaptopLaptopLaptopLaptopLaptopL0=",
+        },
+      ],
+    },
     tunnel: {
       enabled: true,
       name: "homelab",
@@ -255,9 +484,31 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       tunnel_id: "00000000-demo-4000-8000-000000000000",
       routes: [{ hostname: "photos.example.net", target: "photos" }],
     },
-    tailscale: { enabled: false, advertise_routes: [], exit_node: false, accept_dns: true, ssh: false, login_server: "" },
-    ddns: { enabled: true, name: "vpn", status: { record: "vpn.home.example", ips: ["203.0.113.7"], at: iso(h.now() - 3 * MIN) } },
-    smtp: { enabled: false, host: "", port: 587, tls: "starttls", username: "", password_set: false },
+    tailscale: {
+      enabled: false,
+      advertise_routes: [],
+      exit_node: false,
+      accept_dns: true,
+      ssh: false,
+      login_server: "",
+    },
+    ddns: {
+      enabled: true,
+      name: "vpn",
+      status: {
+        record: "vpn.home.example",
+        ips: ["203.0.113.7"],
+        at: iso(h.now() - 3 * MIN),
+      },
+    },
+    smtp: {
+      enabled: false,
+      host: "",
+      port: 587,
+      tls: "starttls",
+      username: "",
+      password_set: false,
+    },
     time: { clock: "", ntp: [] },
     time_sync: { synced: true, server: "0.arch.pool.ntp.org" },
     console: { keyboard: "se" },
@@ -311,29 +562,51 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     units: [
       { id: "homelab-daemon.service", label: "Daemon", group: "core" as const },
       { id: "caddy.service", label: "Caddy", group: "core" as const },
-      ...h.services.map((s) => ({ id: s.unit_name, label: `${s.stack}: ${s.name}`, group: "stack" as const })),
+      ...h.services.map((s) => ({
+        id: s.unit_name,
+        label: `${s.stack}: ${s.name}`,
+        group: "stack" as const,
+      })),
     ],
   }),
-  "/logs": (h, c) => logs(h, c.query.get("unit") ?? "", Number(c.query.get("lines"))),
+  "/logs": (h, c) =>
+    logs(h, c.query.get("unit") ?? "", Number(c.query.get("lines"))),
   "/metrics/history": (h, c) => history(h, c.query.get("range") ?? "24h"),
   "/notification-channels": (h) => listNotificationChannels(h),
   "/notifications": (h) => snapshotOf(h),
-  "/notifications/log": (h, c) => listNotificationLog(h, Number(c.query.get("before") ?? 0), Number(c.query.get("limit") ?? 50)),
+  "/notifications/log": (h, c) =>
+    listNotificationLog(
+      h,
+      Number(c.query.get("before") ?? 0),
+      Number(c.query.get("limit") ?? 50),
+    ),
   "/security/audits": () => [],
   "/security/audits/{id}": () => {
     throw missing("audit");
   },
   "/services": (h) => h.services,
-  "/settings/assistant": () => ({ provider: "none", model: "", audit_model: "", base_url: "", key_set: false }),
+  "/settings/assistant": () => ({
+    provider: "none",
+    model: "",
+    audit_model: "",
+    base_url: "",
+    key_set: false,
+  }),
   "/settings/assistant/limits": () => ({ limits: [] }),
   // What the daemon's reporters say about the demo host above.
   "/settings/status": (h, c) => {
     const s = gets["/host-settings"](h, c) as Schema<"HostSettings">;
-    const counted = (state: Schema<"TileStatus">["state"], count: number) => (count ? { state, count } : { state });
+    const counted = (state: Schema<"TileStatus">["state"], count: number) =>
+      count ? { state, count } : { state };
     const tiles: Record<string, Schema<"TileStatus">> = {
       tailscale: { state: s.tailscale.enabled ? "ok" : "off" },
-      wireguard: s.wireguard.enabled ? counted("ok", s.wireguard.peers.length) : { state: "off" },
-      tunnel: s.tunnel.enabled && s.tunnel.credentials_set ? counted("ok", s.tunnel.routes.length) : { state: "off" },
+      wireguard: s.wireguard.enabled
+        ? counted("ok", s.wireguard.peers.length)
+        : { state: "off" },
+      tunnel:
+        s.tunnel.enabled && s.tunnel.credentials_set
+          ? counted("ok", s.tunnel.routes.length)
+          : { state: "off" },
       firewall: { count: s.firewall.openings.length },
       ssh: { count: s.host.ssh_keys?.length ?? 0 },
       notifications: { state: "ok", count: 2 },
@@ -341,12 +614,25 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       assistant: { state: "off" },
       security: { state: "off" },
     };
-    if (h.image.fell_back_from || h.image.core.fell_back_from || h.image.boot_check) tiles.updates = { state: "bad" };
-    else if (h.image.pending_reboot || h.image.available.length || h.image.core.available.length) tiles.updates = { state: "info" };
+    if (
+      h.image.fell_back_from ||
+      h.image.core.fell_back_from ||
+      h.image.boot_check
+    )
+      tiles.updates = { state: "bad" };
+    else if (
+      h.image.pending_reboot ||
+      h.image.available.length ||
+      h.image.core.available.length
+    )
+      tiles.updates = { state: "info" };
     if (h.power.scheduled) tiles.system = { state: "info" };
     return { tiles };
   },
-  "/stack-updates": (h, c) => h.updates.filter((u) => !c.query.get("stack") || u.stack === c.query.get("stack")).slice(0, Number(c.query.get("limit")) || 50),
+  "/stack-updates": (h, c) =>
+    h.updates
+      .filter((u) => !c.query.get("stack") || u.stack === c.query.get("stack"))
+      .slice(0, Number(c.query.get("limit")) || 50),
   "/stack-updates/{id}": (h, c) => {
     const u = h.updates.find((x) => x.id === Number(c.path.id));
     if (!u) throw missing("update");
@@ -355,33 +641,79 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/stacks": (h) => h.stacks,
   "/stacks-lock": (h) => ({
     version: 1,
-    stacks: h.stacks.map((s, i) => ({ name: s.name, label: s.label, manifest: s.approved!.manifest, nixpkgs: s.nixpkgs, nixpkgs_rev: s.nixpkgs_rev, rev: s.approved!.rev, source: s.source, url: s.approved!.url, subnet: `10.88.${i + 1}.0/24`, want_running: s.want_running })),
+    stacks: h.stacks.map((s, i) => ({
+      name: s.name,
+      label: s.label,
+      manifest: s.approved!.manifest,
+      nixpkgs: s.nixpkgs,
+      nixpkgs_rev: s.nixpkgs_rev,
+      rev: s.approved!.rev,
+      source: s.source,
+      url: s.approved!.url,
+      subnet: `10.88.${i + 1}.0/24`,
+      want_running: s.want_running,
+    })),
   }),
   "/stacks-manifest-schema": () => ({}),
   "/stacks-nixpkgs": () => ({ channels: ["nixos-26.05", "nixos-unstable"] }),
   "/stacks-ssh-keys": () => ({
     host: {
-      public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoHostDeployKeyDemoHostDeployKeyDemoHostKey homelab-ngx",
+      public_key:
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoHostDeployKeyDemoHostDeployKeyDemoHostKey homelab-ngx",
       fingerprint: "SHA256:DemoHostKeyFingerprint00000000000000000000000",
     },
     stacks: [],
   }),
-  "/stacks-store": (h) => ({ own_partition: true, collecting: false, total_bytes: 120 * GB, used_bytes: 47 * GB, free_bytes: 73 * GB, freed_bytes: 6 * GB, collected_at: iso(h.now() - DAY), measured_at: iso(h.now() - 10 * MIN) }),
-  "/stacks-ids": () => ({ min: 2000, max: 2099, ids: [{ name: "immich", id: 2000 }, { name: "media", id: 2001 }] }),
+  "/stacks-store": (h) => ({
+    own_partition: true,
+    collecting: false,
+    total_bytes: 120 * GB,
+    used_bytes: 47 * GB,
+    free_bytes: 73 * GB,
+    freed_bytes: 6 * GB,
+    collected_at: iso(h.now() - DAY),
+    measured_at: iso(h.now() - 10 * MIN),
+  }),
+  "/stacks-ids": () => ({
+    min: 2000,
+    max: 2099,
+    ids: [
+      { name: "immich", id: 2000 },
+      { name: "media", id: 2001 },
+    ],
+  }),
   "/stacks/{name}": (h, c) => stackOf(h, c.path.name!),
   "/stacks/{name}/files": (h, c) => filesOf(stackOf(h, c.path.name!)),
   "/storage": (h) => h.storage,
   "/storage/browse": (h, c) => listing(h, c.query.get("path") ?? "/"),
   "/storage/file": (h, c) => {
     const path = c.query.get("path") ?? "";
-    const content = "PAPERLESS_OCR_LANGUAGE=eng\nPAPERLESS_TIME_ZONE=Europe/Berlin\n";
+    const content =
+      "PAPERLESS_OCR_LANGUAGE=eng\nPAPERLESS_TIME_ZONE=Europe/Berlin\n";
     const text = path.endsWith(".conf") || path.endsWith(".txt");
-    return { path, root: POOL, size: text ? content.length : 3 * GB, modified_at: iso(h.now() - 3 * DAY), version: "demo", binary: !text, content: text ? content : undefined };
+    return {
+      path,
+      root: POOL,
+      size: text ? content.length : 3 * GB,
+      modified_at: iso(h.now() - 3 * DAY),
+      version: "demo",
+      binary: !text,
+      content: text ? content : undefined,
+    };
   },
   "/storage/browse/usage": (h, c) => ({
     available: true,
     measured_at: iso(h.now() - 60 * MIN),
-    folders: Object.fromEntries(listing(h, c.query.get("path") ?? "/").entries.map((e) => [e.name, { total: e.disk_bytes, exclusive: Math.round(e.disk_bytes * 0.97), shared: Math.round(e.disk_bytes * 0.03) }])),
+    folders: Object.fromEntries(
+      listing(h, c.query.get("path") ?? "/").entries.map((e) => [
+        e.name,
+        {
+          total: e.disk_bytes,
+          exclusive: Math.round(e.disk_bytes * 0.97),
+          shared: Math.round(e.disk_bytes * 0.03),
+        },
+      ]),
+    ),
   }),
   "/system-updates/changelog": (h) => ({ releases: h.changelog }),
   "/system-updates/deploys": (h) => h.deploys,
@@ -389,59 +721,155 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/system/power": (h) => powerStatus(h),
   "/system/power-profile": (h) => powerProfile(h),
   "/system/power-meter": (h) => powerMeter(h),
-  "/metrics/power-profiles": (h, c) => powerProfiles(h, c.query.get("range") ?? "7d", c.query.get("idle_only") === "true"),
+  "/metrics/power-profiles": (h, c) =>
+    powerProfiles(
+      h,
+      c.query.get("range") ?? "7d",
+      c.query.get("idle_only") === "true",
+    ),
   "/version": (h) => ({ version: h.image.core.active, commit: "demo" }),
 };
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
 const posts: Acts<"post"> = {
-  "/stacks/{name}/approve": (h, c) => ({ status: 200, body: approve(h, c.path.name!, String(c.body.rev ?? "")) }),
-  "/stacks/{name}/update": (h, c) => ({ status: 202, body: update(h, c.path.name!) }),
-  "/stacks/{name}/rollback": (h, c) => ({ status: 202, body: rollback(h, c.path.name!, Number(c.body.generation)) }),
-  "/stacks/{name}/start": (h, c) => ({ status: 202, body: startStop(h, c.path.name!, true) }),
-  "/stacks/{name}/stop": (h, c) => ({ status: 202, body: startStop(h, c.path.name!, false) }),
-  "/stacks/{name}/restart": (h, c) => ({ status: 202, body: restart(h, c.path.name!) }),
-  "/stacks/{name}/freeze": (h, c) => ({ status: 200, body: freezeThaw(h, c.path.name!, true) }),
-  "/stacks/{name}/thaw": (h, c) => ({ status: 200, body: freezeThaw(h, c.path.name!, false) }),
+  "/stacks/{name}/approve": (h, c) => ({
+    status: 200,
+    body: approve(h, c.path.name!, String(c.body.rev ?? "")),
+  }),
+  "/stacks/{name}/update": (h, c) => ({
+    status: 202,
+    body: update(h, c.path.name!),
+  }),
+  "/stacks/{name}/rollback": (h, c) => ({
+    status: 202,
+    body: rollback(h, c.path.name!, Number(c.body.generation)),
+  }),
+  "/stacks/{name}/start": (h, c) => ({
+    status: 202,
+    body: startStop(h, c.path.name!, true),
+  }),
+  "/stacks/{name}/stop": (h, c) => ({
+    status: 202,
+    body: startStop(h, c.path.name!, false),
+  }),
+  "/stacks/{name}/restart": (h, c) => ({
+    status: 202,
+    body: restart(h, c.path.name!),
+  }),
+  "/stacks/{name}/freeze": (h, c) => ({
+    status: 200,
+    body: freezeThaw(h, c.path.name!, true),
+  }),
+  "/stacks/{name}/thaw": (h, c) => ({
+    status: 200,
+    body: freezeThaw(h, c.path.name!, false),
+  }),
   "/stacks/{name}/links": (h, c) => ({
     status: 200,
-    body: addStackLink(h, c.path.name!, String(c.body.target ?? ""), c.body.two_way === true),
+    body: addStackLink(
+      h,
+      c.path.name!,
+      String(c.body.target ?? ""),
+      c.body.two_way === true,
+    ),
   }),
-  "/backups/{id}/run": (h, c) => ({ status: 202, body: runBackup(h, Number(c.path.id)) }),
-  "/backups/{id}/preview": (h, c) => (previewBackup(h, Number(c.path.id)), { status: 202 }),
-  "/backups/{id}/cancel": (h, c) => (cancelBackup(h, Number(c.path.id)), { status: 204 }),
-  "/system-updates/image/download": (h) => ({ status: 202, body: downloadImage(h) }),
-  "/system-updates/image/release": (h, c) => ({ status: 202, body: installImage(h, String(c.body.reboot ?? "")) }),
-  "/system/power": (h, c) => ({ status: 202, body: power(h, c.body.action === "poweroff" ? "poweroff" : "reboot", c.body.force === true, c.body.thaw === true) }),
+  "/backups/{id}/run": (h, c) => ({
+    status: 202,
+    body: runBackup(h, Number(c.path.id)),
+  }),
+  "/backups/{id}/preview": (h, c) => (
+    previewBackup(h, Number(c.path.id)),
+    { status: 202 }
+  ),
+  "/backups/{id}/cancel": (h, c) => (
+    cancelBackup(h, Number(c.path.id)),
+    { status: 204 }
+  ),
+  "/system-updates/image/download": (h) => ({
+    status: 202,
+    body: downloadImage(h),
+  }),
+  "/system-updates/image/release": (h, c) => ({
+    status: 202,
+    body: installImage(h, String(c.body.reboot ?? "")),
+  }),
+  "/system/power": (h, c) => ({
+    status: 202,
+    body: power(
+      h,
+      c.body.action === "poweroff" ? "poweroff" : "reboot",
+      c.body.force === true,
+      c.body.thaw === true,
+    ),
+  }),
   "/host-settings/wireguard/peers": (h, c) => {
     const settings = gets["/host-settings"](h, c) as Schema<"HostSettings">;
-    const peer = { name: String(c.body.name ?? "device"), address: `10.99.0.${settings.wireguard.peers.length + 2}/32`, public_key: "DemoDeviceDemoDeviceDemoDeviceDemoDeviceDem0=" };
+    const peer = {
+      name: String(c.body.name ?? "device"),
+      address: `10.99.0.${settings.wireguard.peers.length + 2}/32`,
+      public_key: "DemoDeviceDemoDeviceDemoDeviceDemoDeviceDem0=",
+    };
     settings.wireguard.peers.push(peer);
     const config = `[Interface]\nPrivateKey = DemoPrivateKeyDemoPrivateKeyDemoPrivateKey0=\nAddress = ${peer.address}\n\n[Peer]\nPublicKey = ${settings.wireguard.public_key}\nEndpoint = ${settings.wireguard.endpoint}\nAllowedIPs = 10.99.0.0/24\nPersistentKeepalive = 25\n`;
     return { status: 200, body: { settings, config } };
   },
   "/storage/pools": (h, c) => ({ status: 201, body: createPool(h, c.body) }),
-  "/storage/pools/{uuid}/disks": (h, c) => (addPoolDisk(h, c.path.uuid!, c.body), { status: 204 }),
+  "/storage/pools/{uuid}/disks": (h, c) => (
+    addPoolDisk(h, c.path.uuid!, c.body),
+    { status: 204 }
+  ),
   "/system/power-meter/test": (h, c) => {
     const entity = String(c.body.entity ?? "");
-    if (entity !== "sensor.server_plug_power") return { status: 200, body: { ok: false, code: "entity_not_found", error: `Home Assistant has no ${entity}`, watts: null } };
-    return { status: 200, body: { ok: true, name: "Server plug Power", watts: powerMeter(h).watts ?? 23.4 } };
+    if (entity !== "sensor.server_plug_power")
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          code: "entity_not_found",
+          error: `Home Assistant has no ${entity}`,
+          watts: null,
+        },
+      };
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        name: "Server plug Power",
+        watts: powerMeter(h).watts ?? 23.4,
+      },
+    };
   },
-  "/notifications/read": (h, c) => ({ status: 200, body: markNotificationsRead(h, Number(c.body.up_to ?? 0)) }),
-  "/notification-channels": (h, c) => ({ status: 201, body: createNotificationChannel(h, c.body) }),
+  "/notifications/read": (h, c) => ({
+    status: 200,
+    body: markNotificationsRead(h, Number(c.body.up_to ?? 0)),
+  }),
+  "/notification-channels": (h, c) => ({
+    status: 201,
+    body: createNotificationChannel(h, c.body),
+  }),
   "/notification-channels/{id}/test": (h, c) => {
     const id = Number(c.path.id);
-    if (!listNotificationChannels(h).some((ch) => ch.id === id)) throw missing("channel");
+    if (!listNotificationChannels(h).some((ch) => ch.id === id))
+      throw missing("channel");
     return { status: 200, body: { ok: true } };
   },
 };
 
 /** The puts it acts out: disabling a stack's service. */
 const puts: Acts<"put"> = {
-  "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, true), { status: 204 }),
+  "/services/{unit}/mask": (h, c) => (
+    maskService(h, c.path.unit!, true),
+    { status: 204 }
+  ),
   "/stacks/{name}/egress": (h, c) => ({
     status: 200,
-    body: setStackEgress(h, c.path.name!, Array.isArray(c.body.egress) ? (c.body.egress as Schema<"StackEgressIn">[]) : []),
+    body: setStackEgress(
+      h,
+      c.path.name!,
+      Array.isArray(c.body.egress)
+        ? (c.body.egress as Schema<"StackEgressIn">[])
+        : [],
+    ),
   }),
   "/notification-channels/{id}": (h, c) => {
     const ch = updateNotificationChannel(h, Number(c.path.id), c.body);
@@ -450,40 +878,83 @@ const puts: Acts<"put"> = {
   },
   "/system/power-profile": (h, c) => {
     const p = String(c.body.profile);
-    if (p !== "power-saver" && p !== "balanced" && p !== "performance") throw new DemoProblem(400, "invalid_setting", "profile: power-saver, balanced or performance");
-    h.profile = { profile: p, governor: String(c.body.governor ?? "") };
+    if (p !== "power-saver" && p !== "balanced" && p !== "performance")
+      throw new DemoProblem(
+        400,
+        "invalid_setting",
+        "profile: power-saver, balanced or performance",
+      );
+    const wired = Array.isArray(c.body.wired_sleep)
+      ? [...new Set(c.body.wired_sleep.map(String))].sort()
+      : h.profile.wired_sleep;
+    h.profile = {
+      profile: p,
+      governor: String(c.body.governor ?? ""),
+      wired_sleep: wired,
+    };
     return { status: 200, body: powerProfile(h) };
   },
   "/system/power-meter": (h, c) => {
     const url = String(c.body.url ?? "").trim();
     const entity = String(c.body.entity ?? "").trim();
     const token = c.body.token === undefined ? undefined : String(c.body.token);
-    const has = url === "" ? false : token === undefined ? h.meter.has_token : token !== "";
-    if (url !== "" && !has) throw new DemoProblem(422, "token_required", "a long-lived access token from Home Assistant is needed");
-    h.meter = { url, entity, has_token: has, idle_only: c.body.idle_only === true };
+    const has =
+      url === ""
+        ? false
+        : token === undefined
+          ? h.meter.has_token
+          : token !== "";
+    if (url !== "" && !has)
+      throw new DemoProblem(
+        422,
+        "token_required",
+        "a long-lived access token from Home Assistant is needed",
+      );
+    h.meter = {
+      url,
+      entity,
+      has_token: has,
+      idle_only: c.body.idle_only === true,
+    };
     return { status: 200, body: powerMeter(h) };
   },
 };
 
 /** The patches it acts out: updating a subvolume's storage profile or copy count. */
 const patches: Acts<"patch"> = {
-  "/storage/subvolume": (h, c) => (updateSubvolumeProfile(h, c.body), { status: 204 }),
+  "/storage/subvolume": (h, c) => (
+    updateSubvolumeProfile(h, c.body),
+    { status: 204 }
+  ),
 };
 
 /** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and enabling a disabled service. */
 const deletes: Acts<"delete"> = {
-  "/services/{unit}/mask": (h, c) => (maskService(h, c.path.unit!, false), { status: 204 }),
+  "/services/{unit}/mask": (h, c) => (
+    maskService(h, c.path.unit!, false),
+    { status: 204 }
+  ),
   "/stacks/{name}/links/{target}": (h, c) => ({
     status: 200,
     body: removeStackLink(h, c.path.name!, c.path.target!),
   }),
   "/notification-channels/{id}": (h, c) => {
-    if (!deleteNotificationChannel(h, Number(c.path.id))) throw missing("channel");
+    if (!deleteNotificationChannel(h, Number(c.path.id)))
+      throw missing("channel");
     return { status: 204 };
   },
-  "/storage/pools/{uuid}": (h, c) => (deletePool(h, c.path.uuid!, c.query.get("confirm")), { status: 204 }),
-  "/storage/pools/{uuid}/disks": (h, c) => ({ status: 202, body: removePoolDisk(h, c.path.uuid!, c.query.get("disk") ?? "") }),
-  "/storage/pools/{uuid}/operation": (h, c) => (endRemoval(h, c.path.uuid!), { status: 204 }),
+  "/storage/pools/{uuid}": (h, c) => (
+    deletePool(h, c.path.uuid!, c.query.get("confirm")),
+    { status: 204 }
+  ),
+  "/storage/pools/{uuid}/disks": (h, c) => ({
+    status: 202,
+    body: removePoolDisk(h, c.path.uuid!, c.query.get("disk") ?? ""),
+  }),
+  "/storage/pools/{uuid}/operation": (h, c) => (
+    endRemoval(h, c.path.uuid!),
+    { status: 204 }
+  ),
 };
 
 interface Route {
@@ -492,24 +963,56 @@ interface Route {
   run: (h: Host, c: Ctx) => { status: number; body?: unknown };
 }
 
-function compile(table: { [path: string]: ((h: Host, c: Ctx) => unknown) | undefined }, wrap: (v: unknown) => { status: number; body?: unknown }): Route[] {
+function compile(
+  table: { [path: string]: ((h: Host, c: Ctx) => unknown) | undefined },
+  wrap: (v: unknown) => { status: number; body?: unknown },
+): Route[] {
   return Object.entries(table)
-    .sort(([a], [b]) => (a.match(/{/g)?.length ?? 0) - (b.match(/{/g)?.length ?? 0) || b.length - a.length)
+    .sort(
+      ([a], [b]) =>
+        (a.match(/{/g)?.length ?? 0) - (b.match(/{/g)?.length ?? 0) ||
+        b.length - a.length,
+    )
     .map(([pattern, fn]) => {
       const names: string[] = [];
-      const re = new RegExp("^" + pattern.replace(/{(\w+)}/g, (_, n: string) => (names.push(n), "([^/]+)")) + "$");
+      const re = new RegExp(
+        "^" +
+          pattern.replace(
+            /{(\w+)}/g,
+            (_, n: string) => (names.push(n), "([^/]+)"),
+          ) +
+          "$",
+      );
       return { re, names, run: (h, c) => wrap(fn!(h, c)) };
     });
 }
 
 const getRoutes = compile(gets, (body) => ({ status: 200, body }));
-const postRoutes = compile(posts, (v) => v as { status: number; body?: unknown });
+const postRoutes = compile(
+  posts,
+  (v) => v as { status: number; body?: unknown },
+);
 const putRoutes = compile(puts, (v) => v as { status: number; body?: unknown });
-const patchRoutes = compile(patches, (v) => v as { status: number; body?: unknown });
-const deleteRoutes = compile(deletes, (v) => v as { status: number; body?: unknown });
+const patchRoutes = compile(
+  patches,
+  (v) => v as { status: number; body?: unknown },
+);
+const deleteRoutes = compile(
+  deletes,
+  (v) => v as { status: number; body?: unknown },
+);
 
-const json = (status: number, body: unknown, type = "application/json") => new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
-const problem = (status: number, code: string, detail: string) => json(status, { type: "about:blank", title: detail, status, code, detail }, "application/problem+json");
+const json = (status: number, body: unknown, type = "application/json") =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": type },
+  });
+const problem = (status: number, code: string, detail: string) =>
+  json(
+    status,
+    { type: "about:blank", title: detail, status, code, detail },
+    "application/problem+json",
+  );
 
 /** A fetch that answers from a demo host. */
 export function demoFetchFor(h: Host) {
@@ -520,29 +1023,41 @@ export function demoFetchFor(h: Host) {
     tick(h);
     // A host that reboots answers nothing, as a browser sees it.
     if (h.now() < h.downUntil) throw new TypeError("Failed to fetch");
-    const routes =
-      get
-        ? getRoutes
-        : input.method === "POST"
-          ? postRoutes
-          : input.method === "PUT"
-            ? putRoutes
-            : input.method === "PATCH"
-              ? patchRoutes
-              : input.method === "DELETE"
-                ? deleteRoutes
-                : [];
+    const routes = get
+      ? getRoutes
+      : input.method === "POST"
+        ? postRoutes
+        : input.method === "PUT"
+          ? putRoutes
+          : input.method === "PATCH"
+            ? patchRoutes
+            : input.method === "DELETE"
+              ? deleteRoutes
+              : [];
     for (const r of routes) {
       const m = r.re.exec(path);
       if (!m) continue;
-      const ctx: Ctx = { path: Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1]!)])), query: url.searchParams, body: {} };
-      if (!get) ctx.body = (await input.json().catch(() => ({}))) as Record<string, unknown>;
+      const ctx: Ctx = {
+        path: Object.fromEntries(
+          r.names.map((n, i) => [n, decodeURIComponent(m[i + 1]!)]),
+        ),
+        query: url.searchParams,
+        body: {},
+      };
+      if (!get)
+        ctx.body = (await input.json().catch(() => ({}))) as Record<
+          string,
+          unknown
+        >;
       try {
         const out = r.run(h, ctx);
         // A copy: the page must not hold the host's own objects.
-        return out.body === undefined ? new Response(null, { status: out.status }) : json(out.status, out.body);
+        return out.body === undefined
+          ? new Response(null, { status: out.status })
+          : json(out.status, out.body);
       } catch (e) {
-        if (e instanceof DemoProblem) return problem(e.status, e.code, e.message);
+        if (e instanceof DemoProblem)
+          return problem(e.status, e.code, e.message);
         throw e;
       }
     }

@@ -8,7 +8,10 @@
  * addresses are from the documentation ranges.
  */
 import type { Schema } from "#lib/api/client.ts";
-import { seedNotifications, type DemoNotificationsState } from "./notifications.ts";
+import {
+  seedNotifications,
+  type DemoNotificationsState,
+} from "./notifications.ts";
 
 type Stack = Schema<"Stack">;
 type Manifest = Schema<"StackManifest">;
@@ -53,7 +56,12 @@ export interface Host {
   storage: Schema<"StorageStatus">;
   power: Schema<"PowerStatus">;
   profile: Schema<"PowerProfileSettings">;
-  meter: { url: string; entity: string; has_token: boolean; idle_only: boolean };
+  meter: {
+    url: string;
+    entity: string;
+    has_token: boolean;
+    idle_only: boolean;
+  };
   notifications: DemoNotificationsState;
   /** Until when the host is down (ms): every request fails, as when it reboots. */
   downUntil: number;
@@ -61,7 +69,9 @@ export interface Host {
 }
 
 const rev = (seed: string) =>
-  Array.from({ length: 40 }, (_, i) => ((seed.charCodeAt(i % seed.length) * (i + 7)) % 16).toString(16)).join("");
+  Array.from({ length: 40 }, (_, i) =>
+    ((seed.charCodeAt(i % seed.length) * (i + 7)) % 16).toString(16),
+  ).join("");
 
 function manifest(name: string, m: Partial<Manifest>): Manifest {
   return {
@@ -90,7 +100,11 @@ interface StackSeed {
   variables?: Schema<"StackVariable">[];
 }
 
-const pathVar = (name: string, value: string, description: string): Schema<"StackVariable"> => ({
+const pathVar = (
+  name: string,
+  value: string,
+  description: string,
+): Schema<"StackVariable"> => ({
   name,
   kind: "path",
   description,
@@ -104,7 +118,10 @@ const pathVar = (name: string, value: string, description: string): Schema<"Stac
   mount: `/data/${name.toLowerCase()}`,
 });
 
-const secretVar = (name: string, description: string): Schema<"StackVariable"> => ({
+const secretVar = (
+  name: string,
+  description: string,
+): Schema<"StackVariable"> => ({
   name,
   kind: "secret",
   description,
@@ -127,10 +144,26 @@ const SEEDS: StackSeed[] = [
     manifest: {
       routes: [{ host: "photos", port: 2283, max_body: "50G" }],
       gpu: true,
-      backup: { prepare: "immich-dump", folders: [{ label: "Library", variable: "LIBRARY" }, { label: "Database dump", path: "/var/backup" }] },
-      health: { units: ["immich"], http: { path: "/api/server/ping", port: 2283 } },
+      backup: {
+        prepare: "immich-dump",
+        folders: [
+          { label: "Library", variable: "LIBRARY" },
+          { label: "Database dump", path: "/var/backup" },
+        ],
+      },
+      health: {
+        units: ["immich"],
+        http: { path: "/api/server/ping", port: 2283 },
+      },
     },
-    variables: [pathVar("LIBRARY", "/var/mnt/tank/photos", "Where the photo library is kept."), secretVar("DB_PASSWORD", "The database's password.")],
+    variables: [
+      pathVar(
+        "LIBRARY",
+        "/var/mnt/tank/photos",
+        "Where the photo library is kept.",
+      ),
+      secretVar("DB_PASSWORD", "The database's password."),
+    ],
   },
   {
     name: "media",
@@ -144,7 +177,9 @@ const SEEDS: StackSeed[] = [
       gpu: true,
       health: { units: ["jellyfin"], http: { path: "/health", port: 8096 } },
     },
-    variables: [pathVar("MEDIA", "/var/mnt/tank/media", "Films, series and music.")],
+    variables: [
+      pathVar("MEDIA", "/var/mnt/tank/media", "Films, series and music."),
+    ],
   },
   {
     name: "documents",
@@ -157,7 +192,14 @@ const SEEDS: StackSeed[] = [
       routes: [{ host: "documents", port: 8000 }],
       backup: { folders: [{ label: "Documents", variable: "DOCUMENTS" }] },
     },
-    variables: [pathVar("DOCUMENTS", "/var/mnt/tank/documents", "Scanned and archived documents."), secretVar("SECRET_KEY", "Signs sessions.")],
+    variables: [
+      pathVar(
+        "DOCUMENTS",
+        "/var/mnt/tank/documents",
+        "Scanned and archived documents.",
+      ),
+      secretVar("SECRET_KEY", "Signs sessions."),
+    ],
   },
   {
     name: "home",
@@ -177,11 +219,45 @@ const SEEDS: StackSeed[] = [
       backup: { folders: [{ label: "Configuration", path: "/var/lib/hass" }] },
     },
     variables: [
-      { name: "IOT", kind: "address", description: "The devices that may reach MQTT.", declared: true, required: true, secret: false, in_env: false, set: true, source: "stored", value: "vpn,192.0.2.0/26",
-        networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] } },
-      { name: "HUB", kind: "address", single: true, description: "The Zigbee hub the bridge connects to.", declared: true, required: true, secret: false, in_env: false, set: true, source: "stored", value: "192.0.2.40" },
-      { name: "REMOTE", kind: "address", description: "Off-site relay over Tailscale.", declared: true, required: false, secret: false, in_env: false, set: true, source: "stored", value: "tailnet",
-        networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] } },
+      {
+        name: "IOT",
+        kind: "address",
+        description: "The devices that may reach MQTT.",
+        declared: true,
+        required: true,
+        secret: false,
+        in_env: false,
+        set: true,
+        source: "stored",
+        value: "vpn,192.0.2.0/26",
+        networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] },
+      },
+      {
+        name: "HUB",
+        kind: "address",
+        single: true,
+        description: "The Zigbee hub the bridge connects to.",
+        declared: true,
+        required: true,
+        secret: false,
+        in_env: false,
+        set: true,
+        source: "stored",
+        value: "192.0.2.40",
+      },
+      {
+        name: "REMOTE",
+        kind: "address",
+        description: "Off-site relay over Tailscale.",
+        declared: true,
+        required: false,
+        secret: false,
+        in_env: false,
+        set: true,
+        source: "stored",
+        value: "tailnet",
+        networks: { lan: ["192.0.2.0/24"], vpn: ["10.99.0.0/24"], tailnet: [] },
+      },
     ],
   },
   {
@@ -198,7 +274,9 @@ const SEEDS: StackSeed[] = [
       ],
       egress: [{ to: "0.0.0.0/0", port: 443, proto: "tcp" }],
     },
-    variables: [pathVar("MEDIA", "/var/mnt/tank/media", "Where finished downloads go.")],
+    variables: [
+      pathVar("MEDIA", "/var/mnt/tank/media", "Where finished downloads go."),
+    ],
   },
   {
     name: "git",
@@ -210,19 +288,27 @@ const SEEDS: StackSeed[] = [
     manifest: {
       routes: [{ host: "git", port: 3000 }],
       ports: [{ port: 2222, proto: "tcp", to: 22, from: ["192.0.2.0/24"] }],
-      backup: { folders: [{ label: "Repositories", path: "/var/lib/forgejo" }] },
+      backup: {
+        folders: [{ label: "Repositories", path: "/var/lib/forgejo" }],
+      },
     },
   },
 ];
 
-const share = (k: number, n: number) => (n === 1 ? 1 : k === 0 ? 0.64 : 0.36 / (n - 1));
+const share = (k: number, n: number) =>
+  n === 1 ? 1 : k === 0 ? 0.64 : 0.36 / (n - 1);
 
 export const iso = (t: number) => new Date(t).toISOString();
 
 function seedStack(s: StackSeed, i: number, now: number): Stack {
   const m = manifest(s.name, s.manifest);
   const at = now - (i + 2) * 3 * DAY;
-  const approved = { at: iso(at), manifest: m, rev: rev(s.name), url: `https://git.home.example/stacks/${s.name}` };
+  const approved = {
+    at: iso(at),
+    manifest: m,
+    rev: rev(s.name),
+    url: `https://git.home.example/stacks/${s.name}`,
+  };
   return {
     name: s.name,
     label: s.label,
@@ -236,15 +322,26 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     fetched: approved,
     commits: [],
     generation: s.generation,
-    generations: [0, 1, 2].filter((k) => s.generation - k > 0).map((k) => ({
-      id: s.generation - k,
-      built_at: iso(at - k * 9 * DAY),
-      failed: false,
-      rev: k === 0 ? approved.rev : rev(s.name + k),
-      nixpkgs_rev: rev("nixpkgs" + k),
-      // The media stack packages one app from a flake with a nixpkgs of its own.
-      own_nixpkgs: s.name === "media" ? [{ input: "deemix", rev: rev("deemix-nixpkgs"), modified: iso(at - 160 * DAY) }] : [],
-    })),
+    generations: [0, 1, 2]
+      .filter((k) => s.generation - k > 0)
+      .map((k) => ({
+        id: s.generation - k,
+        built_at: iso(at - k * 9 * DAY),
+        failed: false,
+        rev: k === 0 ? approved.rev : rev(s.name + k),
+        nixpkgs_rev: rev("nixpkgs" + k),
+        // The media stack packages one app from a flake with a nixpkgs of its own.
+        own_nixpkgs:
+          s.name === "media"
+            ? [
+                {
+                  input: "deemix",
+                  rev: rev("deemix-nixpkgs"),
+                  modified: iso(at - 160 * DAY),
+                },
+              ]
+            : [],
+      })),
     new_grants: [],
     nixpkgs: "nixos-26.05",
     nixpkgs_rev: rev("nixpkgs0"),
@@ -272,7 +369,15 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
   };
 }
 
-function disk(name: string, model: string, size: number, label: string, health: Partial<Schema<"DiskHealth">>, now: number, used?: number): Disk {
+function disk(
+  name: string,
+  model: string,
+  size: number,
+  label: string,
+  health: Partial<Schema<"DiskHealth">>,
+  now: number,
+  used?: number,
+): Disk {
   return {
     name,
     path: `/dev/${name}`,
@@ -290,19 +395,45 @@ function disk(name: string, model: string, size: number, label: string, health: 
     kind: label.startsWith("ssd") ? "ssd" : "hdd",
     contents: "",
     state: "rw",
-    ...(used !== undefined ? { usage: { size_bytes: size, used_bytes: used, used_percent: Math.round((used / size) * 100) } } : {}),
-    health: { bad_sectors: 0, checked_at: iso(now - 20 * MIN), passed: true, power_on_hours: 11200, temperature_c: 34, ...health },
+    ...(used !== undefined
+      ? {
+          usage: {
+            size_bytes: size,
+            used_bytes: used,
+            used_percent: Math.round((used / size) * 100),
+          },
+        }
+      : {}),
+    health: {
+      bad_sectors: 0,
+      checked_at: iso(now - 20 * MIN),
+      passed: true,
+      power_on_hours: 11200,
+      temperature_c: 34,
+      ...health,
+    },
   };
 }
 
-function run(id: number, b: { id: number; name: string }, startedAgo: number, took: number, bytes: number, now: number, result: BackupRun["result"] = "success"): BackupRun {
+function run(
+  id: number,
+  b: { id: number; name: string },
+  startedAgo: number,
+  took: number,
+  bytes: number,
+  now: number,
+  result: BackupRun["result"] = "success",
+): BackupRun {
   return {
     id,
     backup_id: b.id,
     backup_name: b.name,
     bytes,
     files: Math.round(bytes / (3.2 * 1024 ** 2)),
-    error: result === "failure" ? "the destination did not answer: dial tcp: i/o timeout" : "",
+    error:
+      result === "failure"
+        ? "the destination did not answer: dial tcp: i/o timeout"
+        : "",
     started_at: iso(now - startedAgo),
     finished_at: iso(now - startedAgo + took),
     result,
@@ -310,7 +441,10 @@ function run(id: number, b: { id: number; name: string }, startedAgo: number, to
   };
 }
 
-function seedBackups(now: number): { backups: Backup[]; destinations: Schema<"Destination">[] } {
+function seedBackups(now: number): {
+  backups: Backup[];
+  destinations: Schema<"Destination">[];
+} {
   const keep = { daily: 7, weekly: 4, monthly: 12, yearly: 2 };
   const destinations: Schema<"Destination">[] = [
     {
@@ -320,7 +454,10 @@ function seedBackups(now: number): { backups: Backup[]; destinations: Schema<"De
       keep,
       delete_removed: false,
       password_confirmed: true,
-      restic: { repository: "s3:s3.eu-central-003.example/home-backup", env_names: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"] },
+      restic: {
+        repository: "s3:s3.eu-central-003.example/home-backup",
+        env_names: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
+      },
       used_by: ["Photos", "Documents and git"],
       created_at: iso(now - 110 * DAY),
       updated_at: iso(now - 30 * DAY),
@@ -342,7 +479,11 @@ function seedBackups(now: number): { backups: Backup[]; destinations: Schema<"De
     const d = destinations.find((x) => x.id === id)!;
     return { id: d.id, kind: d.kind, name: d.name, ready: true };
   };
-  const source = (stack: string, label: string, path: string): Schema<"Source"> => ({
+  const source = (
+    stack: string,
+    label: string,
+    path: string,
+  ): Schema<"Source"> => ({
     kind: "stack",
     stack,
     folder: label.toLowerCase().replaceAll(" ", "-"),
@@ -355,8 +496,27 @@ function seedBackups(now: number): { backups: Backup[]; destinations: Schema<"De
     declared_excludes: [],
     excludes: [],
   });
-  const make = (id: number, name: string, schedule: string, dests: number[], sources: Schema<"Source">[], bytes: number, lastAgo: number, failed = false): Backup => {
-    const recent = [0, 1, 2, 3, 4].map((k) => run(id * 100 - k, { id, name }, lastAgo + k * DAY, (6 + k) * MIN, bytes, now, failed && k === 0 ? "failure" : "success"));
+  const make = (
+    id: number,
+    name: string,
+    schedule: string,
+    dests: number[],
+    sources: Schema<"Source">[],
+    bytes: number,
+    lastAgo: number,
+    failed = false,
+  ): Backup => {
+    const recent = [0, 1, 2, 3, 4].map((k) =>
+      run(
+        id * 100 - k,
+        { id, name },
+        lastAgo + k * DAY,
+        (6 + k) * MIN,
+        bytes,
+        now,
+        failed && k === 0 ? "failure" : "success",
+      ),
+    );
     return {
       id,
       name,
@@ -379,14 +539,54 @@ function seedBackups(now: number): { backups: Backup[]; destinations: Schema<"De
       updated_at: iso(now - 12 * DAY),
     };
   };
-  const core: Schema<"Source"> = { ...source("", "Core", "/var/lib/homelab"), kind: "core" };
+  const core: Schema<"Source"> = {
+    ...source("", "Core", "/var/lib/homelab"),
+    kind: "core",
+  };
   return {
     destinations,
     backups: [
-      make(1, "Photos", "0 2 * * *", [1, 2], [source("photos", "Library", "/var/mnt/tank/photos"), source("photos", "Database dump", "/var/backup")], 2.4 * GB, 9 * HOUR),
-      make(2, "Documents and git", "30 2 * * *", [1], [source("documents", "Documents", "/var/mnt/tank/documents"), source("git", "Repositories", "/var/lib/forgejo")], 310 * 1024 ** 2, 8.5 * HOUR),
+      make(
+        1,
+        "Photos",
+        "0 2 * * *",
+        [1, 2],
+        [
+          source("photos", "Library", "/var/mnt/tank/photos"),
+          source("photos", "Database dump", "/var/backup"),
+        ],
+        2.4 * GB,
+        9 * HOUR,
+      ),
+      make(
+        2,
+        "Documents and git",
+        "30 2 * * *",
+        [1],
+        [
+          source("documents", "Documents", "/var/mnt/tank/documents"),
+          source("git", "Repositories", "/var/lib/forgejo"),
+        ],
+        310 * 1024 ** 2,
+        8.5 * HOUR,
+      ),
       make(3, "Core", "0 3 * * *", [2], [core], 48 * 1024 ** 2, 8 * HOUR),
-      make(4, "Media, weekly", "0 4 * * 0", [2], [{ ...source("media", "Media", "/var/mnt/tank/media"), kind: "path", stack: "" }], 38 * GB, 3 * DAY, true),
+      make(
+        4,
+        "Media, weekly",
+        "0 4 * * 0",
+        [2],
+        [
+          {
+            ...source("media", "Media", "/var/mnt/tank/media"),
+            kind: "path",
+            stack: "",
+          },
+        ],
+        38 * GB,
+        3 * DAY,
+        true,
+      ),
     ],
   };
 }
@@ -401,26 +601,53 @@ export function newHost(now: () => number = Date.now): Host {
   media.update_state = "commits_available";
   media.update_reasons = ["definition"];
   media.commits = [
-    { rev: rev("media-next"), at: iso(t - 5 * HOUR), subject: "jellyfin 10.11.4" },
-    { rev: rev("media-mid"), at: iso(t - 2 * DAY), subject: "hardware decoding: use the render node the host passes in" },
+    {
+      rev: rev("media-next"),
+      at: iso(t - 5 * HOUR),
+      subject: "jellyfin 10.11.4",
+    },
+    {
+      rev: rev("media-mid"),
+      at: iso(t - 2 * DAY),
+      subject: "hardware decoding: use the render node the host passes in",
+    },
   ];
-  media.fetched = { ...media.approved!, rev: media.commits[0]!.rev, at: media.commits[0]!.at };
+  media.fetched = {
+    ...media.approved!,
+    rev: media.commits[0]!.rev,
+    at: media.commits[0]!.at,
+  };
   media.approved = media.fetched;
 
   // Home's newest commit asks for one more port: a grant to approve.
   const home = stacks.find((s) => s.name === "home")!;
   const asked = manifest("home", {
     ...home.approved!.manifest,
-    ports: [...home.approved!.manifest.ports, { port: 5353, proto: "udp", to: 5353, from: ["$IOT"] }],
+    ports: [
+      ...home.approved!.manifest.ports,
+      { port: 5353, proto: "udp", to: 5353, from: ["$IOT"] },
+    ],
   });
   home.update_state = "needs_approval";
   home.update_reasons = ["definition"];
-  home.commits = [{ rev: rev("home-next"), at: iso(t - 26 * HOUR), subject: "mDNS for device discovery" }];
-  home.fetched = { ...home.approved!, rev: home.commits[0]!.rev, at: home.commits[0]!.at, manifest: asked };
+  home.commits = [
+    {
+      rev: rev("home-next"),
+      at: iso(t - 26 * HOUR),
+      subject: "mDNS for device discovery",
+    },
+  ];
+  home.fetched = {
+    ...home.approved!,
+    rev: home.commits[0]!.rev,
+    at: home.commits[0]!.at,
+    manifest: asked,
+  };
   home.new_grants = [{ kind: "port", detail: "5353/udp from $IOT" }];
 
   // The operator disabled one of Downloads' services.
-  const disabled = (stack: string, u: string) => stack === "downloads" && u === "prowlarr";
+  const disabled = (stack: string, u: string) =>
+    stack === "downloads" && u === "prowlarr";
   const services = SEEDS.flatMap((s, i) =>
     s.units.map((u, k) => ({
       name: u,
@@ -431,9 +658,18 @@ export function newHost(now: () => number = Date.now): Host {
       masked: disabled(s.name, u),
       active_state: disabled(s.name, u) ? "inactive" : "active",
       sub_state: disabled(s.name, u) ? "dead" : "running",
-      started_at: disabled(s.name, u) ? null : iso(t - (i + 2) * 3 * DAY + k * 4000),
+      started_at: disabled(s.name, u)
+        ? null
+        : iso(t - (i + 2) * 3 * DAY + k * 4000),
       // The first unit is the service itself; the rest are its helpers.
-      ...(disabled(s.name, u) ? {} : { usage: { cpu_percent: +(s.cpu * share(k, s.units.length)).toFixed(1), memory_bytes: Math.round(s.memory * share(k, s.units.length)) } }),
+      ...(disabled(s.name, u)
+        ? {}
+        : {
+            usage: {
+              cpu_percent: +(s.cpu * share(k, s.units.length)).toFixed(1),
+              memory_bytes: Math.round(s.memory * share(k, s.units.length)),
+            },
+          }),
     })),
   );
 
@@ -449,24 +685,74 @@ export function newHost(now: () => number = Date.now): Host {
       to_generation: g.id,
       started_at: iso(Date.parse(g.built_at) - 3 * MIN),
       finished_at: g.built_at,
-      changes: k === 0 ? [{ kind: "upgrade" as const, name: s.name, from: "1.4.2", to: "1.5.0" }] : [],
+      changes:
+        k === 0
+          ? [
+              {
+                kind: "upgrade" as const,
+                name: s.name,
+                from: "1.4.2",
+                to: "1.5.0",
+              },
+            ]
+          : [],
     })),
   );
 
   const { backups, destinations } = seedBackups(t);
 
   const disks = [
-    disk("sda", "WDC WD120EFBX", 12 * TB, "hdd.a", { power_on_hours: 18400, temperature_c: 36 }, t, 3.8 * TB),
-    disk("sdb", "ST8000VN004", 8 * TB, "hdd.b", { power_on_hours: 31700, temperature_c: 39, bad_sectors: 8 }, t, 2.5 * TB),
-    disk("nvme1n1", "Samsung SSD 990 PRO 1TB", 1 * TB, "ssd.a", { power_on_hours: 6100, temperature_c: 44 }, t, 920 * GB),
+    disk(
+      "sda",
+      "WDC WD120EFBX",
+      12 * TB,
+      "hdd.a",
+      { power_on_hours: 18400, temperature_c: 36 },
+      t,
+      3.8 * TB,
+    ),
+    disk(
+      "sdb",
+      "ST8000VN004",
+      8 * TB,
+      "hdd.b",
+      { power_on_hours: 31700, temperature_c: 39, bad_sectors: 8 },
+      t,
+      2.5 * TB,
+    ),
+    disk(
+      "nvme1n1",
+      "Samsung SSD 990 PRO 1TB",
+      1 * TB,
+      "ssd.a",
+      { power_on_hours: 6100, temperature_c: 44 },
+      t,
+      920 * GB,
+    ),
   ];
   // Raw figures: with two copies of each file, half of this is usable.
   const used = 9.6 * TB;
   const total = 21 * TB;
   // A second pool of two fast disks, mirrored, for databases and app data.
   const fast = [
-    disk("nvme2n1", "WD Black SN850X 2TB", 2 * TB, "nvme.a", { power_on_hours: 4200, temperature_c: 47 }, t, 550 * GB),
-    disk("nvme3n1", "WD Black SN850X 2TB", 2 * TB, "nvme.b", { power_on_hours: 4200, temperature_c: 46 }, t, 550 * GB),
+    disk(
+      "nvme2n1",
+      "WD Black SN850X 2TB",
+      2 * TB,
+      "nvme.a",
+      { power_on_hours: 4200, temperature_c: 47 },
+      t,
+      550 * GB,
+    ),
+    disk(
+      "nvme3n1",
+      "WD Black SN850X 2TB",
+      2 * TB,
+      "nvme.b",
+      { power_on_hours: 4200, temperature_c: 46 },
+      t,
+      550 * GB,
+    ),
   ];
   const fastUsed = 1.1 * TB;
 
@@ -490,16 +776,29 @@ export function newHost(now: () => number = Date.now): Host {
         { version: "0.2.2", state: "good" },
       ],
       core: { active: "0.2.5", available: [], installed: ["0.2.5", "0.2.2"] },
-      release: { latest: "0.2.6", url: "https://dl.homelab-ngx.com", checked_at: iso(t - 7 * HOUR) },
+      release: {
+        latest: "0.2.6",
+        url: "https://dl.homelab-ngx.com",
+        checked_at: iso(t - 7 * HOUR),
+      },
     },
     changelog: [
       {
         version: "0.2.6",
         date: "2026-11-26",
         changes: [
-          { area: "host", text: "add outbound SMTP relay and SMART disk health checks" },
-          { area: "stacks", text: "fetch private repositories with a host SSH deploy key" },
-          { area: "dashboard", text: "show short changelogs after an upgrade and under Updates" },
+          {
+            area: "host",
+            text: "add outbound SMTP relay and SMART disk health checks",
+          },
+          {
+            area: "stacks",
+            text: "fetch private repositories with a host SSH deploy key",
+          },
+          {
+            area: "dashboard",
+            text: "show short changelogs after an upgrade and under Updates",
+          },
         ],
         url: "https://github.com/homelab-ngx/homelab-ngx/releases/tag/v0.2.6",
       },
@@ -507,8 +806,14 @@ export function newHost(now: () => number = Date.now): Host {
         version: "0.2.5",
         date: "2026-11-24",
         changes: [
-          { area: "backups", text: "preview a backup run without copying data" },
-          { area: "daemon", text: "stop running backups cleanly before unmounting pools" },
+          {
+            area: "backups",
+            text: "preview a backup run without copying data",
+          },
+          {
+            area: "daemon",
+            text: "stop running backups cleanly before unmounting pools",
+          },
           { area: "image", text: "verify root verity errors during boot" },
         ],
         url: "https://github.com/homelab-ngx/homelab-ngx/releases/tag/v0.2.5",
@@ -517,17 +822,54 @@ export function newHost(now: () => number = Date.now): Host {
         version: "0.2.2",
         date: "2026-11-19",
         changes: [
-          { area: "dashboard", text: "follow an update and reboot step by step on the power screen" },
-          { area: "host", text: "configure clock format, NTP servers, and console keyboard" },
-          { area: "storage", text: "open and edit files from the storage browser" },
+          {
+            area: "dashboard",
+            text: "follow an update and reboot step by step on the power screen",
+          },
+          {
+            area: "host",
+            text: "configure clock format, NTP servers, and console keyboard",
+          },
+          {
+            area: "storage",
+            text: "open and edit files from the storage browser",
+          },
         ],
         more: 4,
         url: "https://github.com/homelab-ngx/homelab-ngx/releases/tag/v0.2.2",
       },
     ],
     deploys: [
-      { id: 12, kind: "install", version: "0.2.5", rev: "", phase: "Health check", steps: ["install", "apply", "restart", "health"], step: "health", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY), finished_at: iso(t - 6 * DAY + 2 * MIN) },
-      { id: 11, kind: "download", version: "0.2.5", rev: "", phase: "Prepare", steps: ["verify", "download", "prepare"], step: "prepare", reason: "", result: "healthy", log: "", failed_units: [], started_at: iso(t - 6 * DAY - HOUR), finished_at: iso(t - 6 * DAY - HOUR + 4 * MIN) },
+      {
+        id: 12,
+        kind: "install",
+        version: "0.2.5",
+        rev: "",
+        phase: "Health check",
+        steps: ["install", "apply", "restart", "health"],
+        step: "health",
+        reason: "",
+        result: "healthy",
+        log: "",
+        failed_units: [],
+        started_at: iso(t - 6 * DAY),
+        finished_at: iso(t - 6 * DAY + 2 * MIN),
+      },
+      {
+        id: 11,
+        kind: "download",
+        version: "0.2.5",
+        rev: "",
+        phase: "Prepare",
+        steps: ["verify", "download", "prepare"],
+        step: "prepare",
+        reason: "",
+        result: "healthy",
+        log: "",
+        failed_units: [],
+        started_at: iso(t - 6 * DAY - HOUR),
+        finished_at: iso(t - 6 * DAY - HOUR + 4 * MIN),
+      },
     ],
     storage: {
       pools: [
@@ -570,20 +912,91 @@ export function newHost(now: () => number = Date.now): Host {
           background_target: "",
           metadata_target: "",
           disks: fast,
-          usage: { total_bytes: 4 * TB, used_bytes: fastUsed, available_bytes: 4 * TB - fastUsed, used_percent: (fastUsed / (4 * TB)) * 100 },
+          usage: {
+            total_bytes: 4 * TB,
+            used_bytes: fastUsed,
+            available_bytes: 4 * TB - fastUsed,
+            used_percent: (fastUsed / (4 * TB)) * 100,
+          },
         },
       ],
       subvolumes: [
-        { id: "256", path: "/var/mnt/tank/photos", used_bytes: 1.1 * TB, measured_at: iso(t - HOUR), profile: "cached" },
-        { id: "257", path: "/var/mnt/tank/media", used_bytes: 3.4 * TB, measured_at: iso(t - HOUR), profile: "cold" },
-        { id: "258", path: "/var/mnt/tank/documents", used_bytes: 41 * GB, measured_at: iso(t - HOUR), profile: "hot" },
-        { id: "259", path: "/var/mnt/tank/scratch", used_bytes: 220 * GB, measured_at: iso(t - HOUR), profile: "cached", data_replicas: 1 },
-        { id: "256", path: "/var/mnt/apps/databases", used_bytes: 310 * GB, measured_at: iso(t - HOUR) },
-        { id: "257", path: "/var/mnt/apps/appdata", used_bytes: 180 * GB, measured_at: iso(t - HOUR) },
+        {
+          id: "256",
+          path: "/var/mnt/tank/photos",
+          used_bytes: 1.1 * TB,
+          measured_at: iso(t - HOUR),
+          profile: "cached",
+        },
+        {
+          id: "257",
+          path: "/var/mnt/tank/media",
+          used_bytes: 3.4 * TB,
+          measured_at: iso(t - HOUR),
+          profile: "cold",
+        },
+        {
+          id: "258",
+          path: "/var/mnt/tank/documents",
+          used_bytes: 41 * GB,
+          measured_at: iso(t - HOUR),
+          profile: "hot",
+        },
+        {
+          id: "259",
+          path: "/var/mnt/tank/scratch",
+          used_bytes: 220 * GB,
+          measured_at: iso(t - HOUR),
+          profile: "cached",
+          data_replicas: 1,
+        },
+        {
+          id: "256",
+          path: "/var/mnt/apps/databases",
+          used_bytes: 310 * GB,
+          measured_at: iso(t - HOUR),
+        },
+        {
+          id: "257",
+          path: "/var/mnt/apps/appdata",
+          used_bytes: 180 * GB,
+          measured_at: iso(t - HOUR),
+        },
       ],
       unassigned: [
-        { ...disk("sdc", "ST8000VN004", 8 * TB, "", { power_on_hours: 120, temperature_c: 31 }, t), fstype: "", label: "", state: "", data_target: "", metadata_target: "" },
-        { ...disk("sdd", "Crucial MX500 500GB", 500 * GB, "", { power_on_hours: 9800, temperature_c: 33 }, t), kind: "ssd", fstype: "", label: "", state: "", data_target: "", metadata_target: "", has_children: true, contents: "2 partitions" },
+        {
+          ...disk(
+            "sdc",
+            "ST8000VN004",
+            8 * TB,
+            "",
+            { power_on_hours: 120, temperature_c: 31 },
+            t,
+          ),
+          fstype: "",
+          label: "",
+          state: "",
+          data_target: "",
+          metadata_target: "",
+        },
+        {
+          ...disk(
+            "sdd",
+            "Crucial MX500 500GB",
+            500 * GB,
+            "",
+            { power_on_hours: 9800, temperature_c: 33 },
+            t,
+          ),
+          kind: "ssd",
+          fstype: "",
+          label: "",
+          state: "",
+          data_target: "",
+          metadata_target: "",
+          has_children: true,
+          contents: "2 partitions",
+        },
       ],
       partitions: [
         {
@@ -616,8 +1029,13 @@ export function newHost(now: () => number = Date.now): Host {
       ],
     },
     power: idlePower("demo-boot-1"),
-    profile: { profile: "balanced", governor: "" },
-    meter: { url: "http://homeassistant.local:8123", entity: "sensor.server_plug_power", has_token: true, idle_only: false },
+    profile: { profile: "balanced", governor: "", wired_sleep: [] },
+    meter: {
+      url: "http://homeassistant.local:8123",
+      entity: "sensor.server_plug_power",
+      has_token: true,
+      idle_only: false,
+    },
     notifications: seedNotifications(t),
     downUntil: 0,
     pending: [],
@@ -637,11 +1055,24 @@ export function newHost(now: () => number = Date.now): Host {
 
 const REBOOT_SECONDS = 25;
 
-const idlePower = (boot: string): Schema<"PowerStatus"> => ({ phase: "idle", steps: [], busy: [], frozen: [], boot_id: boot, expected_seconds: REBOOT_SECONDS });
+const idlePower = (boot: string): Schema<"PowerStatus"> => ({
+  phase: "idle",
+  steps: [],
+  busy: [],
+  frozen: [],
+  boot_id: boot,
+  expected_seconds: REBOOT_SECONDS,
+});
 
 /** The power status as the daemon reports it: the frozen stacks are read now. */
 export function powerStatus(h: Host): Schema<"PowerStatus"> {
-  return { ...h.power, frozen: h.power.phase === "idle" ? h.stacks.filter((s) => s.frozen).map((s) => s.name) : [] };
+  return {
+    ...h.power,
+    frozen:
+      h.power.phase === "idle"
+        ? h.stacks.filter((s) => s.frozen).map((s) => s.name)
+        : [],
+  };
 }
 
 /**
@@ -649,21 +1080,51 @@ export function powerStatus(h: Host): Schema<"PowerStatus"> {
  * the pools and partitions unmount, then the host is gone. A reboot comes
  * back from a new boot; a poweroff stays off until the page is reloaded.
  */
-export function power(h: Host, action: "reboot" | "poweroff", force: boolean, thaw = false) {
-  if (h.power.phase !== "idle") throw new DemoProblem(409, "shutting_down", "The host is already shutting down.");
-  const working = h.stacks.filter(busy).map((s) => `stack ${s.name}: ${s.operation!.kind} (${s.operation!.phase})`);
-  if (working.length > 0 && !force) throw new DemoProblem(409, "busy", `${working.join(", ")} would be interrupted; force to ${action} anyway`);
+export function power(
+  h: Host,
+  action: "reboot" | "poweroff",
+  force: boolean,
+  thaw = false,
+) {
+  if (h.power.phase !== "idle")
+    throw new DemoProblem(
+      409,
+      "shutting_down",
+      "The host is already shutting down.",
+    );
+  const working = h.stacks
+    .filter(busy)
+    .map(
+      (s) => `stack ${s.name}: ${s.operation!.kind} (${s.operation!.phase})`,
+    );
+  if (working.length > 0 && !force)
+    throw new DemoProblem(
+      409,
+      "busy",
+      `${working.join(", ")} would be interrupted; force to ${action} anyway`,
+    );
   const frozen = h.stacks.filter((s) => s.frozen).map((s) => s.name);
   if (frozen.length > 0 && !force && !thaw)
-    throw new DemoProblem(409, "stacks_frozen", `frozen stacks lose what they hold: ${frozen.join(", ")}; thaw them first, or force to ${action} without thawing`);
+    throw new DemoProblem(
+      409,
+      "stacks_frozen",
+      `frozen stacks lose what they hold: ${frozen.join(", ")}; thaw them first, or force to ${action} without thawing`,
+    );
   for (const s of h.stacks) s.frozen = false;
-  const mounts = [...h.storage.pools.map((p) => p.mountdir), ...h.storage.partitions.filter((p) => p.state === "mounted").map((p) => p.mountdir)];
+  const mounts = [
+    ...h.storage.pools.map((p) => p.mountdir),
+    ...h.storage.partitions
+      .filter((p) => p.state === "mounted")
+      .map((p) => p.mountdir),
+  ];
   h.power = {
     ...h.power,
     action,
     phase: "stopping_stacks",
     started_at: iso(h.now()),
-    steps: h.stacks.filter((s) => s.running).map((s) => ({ kind: "stack", name: s.name, state: "working" })),
+    steps: h.stacks
+      .filter((s) => s.running)
+      .map((s) => ({ kind: "stack", name: s.name, state: "working" })),
   };
   const set = (kind: "stack" | "mount", state: "working" | "done") => {
     for (const st of h.power.steps) if (st.kind === kind) st.state = state;
@@ -671,17 +1132,36 @@ export function power(h: Host, action: "reboot" | "poweroff", force: boolean, th
   // The stacks stop one after another; the last is slow, so the page shows
   // what it waits for and when it is killed.
   const stacks = h.power.steps.filter((st) => st.kind === "stack");
-  stacks.slice(0, -1).forEach((st, n) => later(h, 500 * (n + 1), () => (st.state = "done")));
+  stacks
+    .slice(0, -1)
+    .forEach((st, n) => later(h, 500 * (n + 1), () => (st.state = "done")));
   const slow = stacks.at(-1);
   if (slow) {
-    for (let k = 0; k < 4; k++) later(h, 2000 + k * 1000, () => (slow.waiting_on = { unit: `${slow.name}.service`, description: "", kill_in: 4 - k, stopping_for: 5 + k }));
+    for (let k = 0; k < 4; k++)
+      later(
+        h,
+        2000 + k * 1000,
+        () =>
+          (slow.waiting_on = {
+            unit: `${slow.name}.service`,
+            description: "",
+            kill_in: 4 - k,
+            stopping_for: 5 + k,
+          }),
+      );
   }
   const stopped = slow ? 6000 : 1000;
   later(h, stopped, () => {
     if (slow) slow.waiting_on = undefined;
     set("stack", "done");
     h.power.phase = "unmounting";
-    h.power.steps.push(...mounts.map((m) => ({ kind: "mount" as const, name: m, state: "working" as const })));
+    h.power.steps.push(
+      ...mounts.map((m) => ({
+        kind: "mount" as const,
+        name: m,
+        state: "working" as const,
+      })),
+    );
   });
   later(h, stopped + 2000, () => {
     set("mount", "done");
@@ -708,7 +1188,8 @@ export function tick(h: Host) {
   for (const p of due) p.apply();
 }
 
-const later = (h: Host, ms: number, apply: () => void) => h.pending.push({ at: h.now() + ms, apply });
+const later = (h: Host, ms: number, apply: () => void) =>
+  h.pending.push({ at: h.now() + ms, apply });
 
 export class DemoProblem extends Error {
   constructor(
@@ -722,7 +1203,12 @@ export class DemoProblem extends Error {
 
 export function stackOf(h: Host, name: string): Stack {
   const s = h.stacks.find((x) => x.name === name);
-  if (!s) throw new DemoProblem(404, "unknown_stack", `no stack named "${name}" is installed`);
+  if (!s)
+    throw new DemoProblem(
+      404,
+      "unknown_stack",
+      `no stack named "${name}" is installed`,
+    );
   return s;
 }
 
@@ -735,27 +1221,59 @@ const busy = (s: Stack) => !!s.operation && !s.operation.finished_at;
 function healthOf(h: Host, s: Stack): Stack["health"] {
   const units = h.services.filter((u) => u.stack === s.name && !u.masked);
   const active = units.filter((u) => u.active_state === "active").length;
-  const failed = units.filter((u) => u.active_state === "failed").map((u) => u.name);
+  const failed = units
+    .filter((u) => u.active_state === "failed")
+    .map((u) => u.name);
   const state =
-    s.generation === 0 ? "not-installed" : !s.running ? (s.want_running ? "starting" : "stopped") : s.frozen ? "frozen" : failed.length > 0 || active < units.length ? "degraded" : "running";
+    s.generation === 0
+      ? "not-installed"
+      : !s.running
+        ? s.want_running
+          ? "starting"
+          : "stopped"
+        : s.frozen
+          ? "frozen"
+          : failed.length > 0 || active < units.length
+            ? "degraded"
+            : "running";
   return { state, active, total: units.length, failed };
 }
 
 /** Gives each stack its health as a value read when asked for. */
 export function withHealth(h: Host) {
-  for (const s of h.stacks) Object.defineProperty(s, "health", { enumerable: true, configurable: true, get: () => healthOf(h, s) });
+  for (const s of h.stacks)
+    Object.defineProperty(s, "health", {
+      enumerable: true,
+      configurable: true,
+      get: () => healthOf(h, s),
+    });
 }
 
 const DEMO_LAN = ["192.0.2.0/24"];
 const DEMO_VPN = "10.99.0.0/24";
 
-function resolveDemoRef(s: Stack, ref: string): { cidrs: string[]; idleKind?: Schema<"StackNetworkNode">["kind"]; idleReason?: string } {
+function resolveDemoRef(
+  s: Stack,
+  ref: string,
+): {
+  cidrs: string[];
+  idleKind?: Schema<"StackNetworkNode">["kind"];
+  idleReason?: string;
+} {
   if (ref === "lan") return { cidrs: [...DEMO_LAN] };
   if (!ref.startsWith("$")) return { cidrs: [ref] };
   const name = ref.slice(1);
   const v = s.variables.find((x) => x.name === name && x.kind === "address");
-  if (!v || !v.value) return { cidrs: [], idleKind: "custom", idleReason: `${name} has no value` };
-  const parts = v.value.split(",").map((p) => p.trim()).filter(Boolean);
+  if (!v || !v.value)
+    return {
+      cidrs: [],
+      idleKind: "custom",
+      idleReason: `${name} has no value`,
+    };
+  const parts = v.value
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
   const cidrs: string[] = [];
   let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
   let idleReason: string | undefined;
@@ -804,7 +1322,11 @@ export function refreshNetworks(h: Host) {
       const peer = byName.get(peerName);
       if (!peer) continue;
       const idle = !peer.running || peer.frozen;
-      const idle_reason = !peer.running ? `${peer.name} is stopped` : peer.frozen ? `${peer.name} is frozen` : "";
+      const idle_reason = !peer.running
+        ? `${peer.name} is stopped`
+        : peer.frozen
+          ? `${peer.name} is frozen`
+          : "";
       const link: Schema<"StackLink"> = {
         target: peerName,
         direction,
@@ -820,7 +1342,12 @@ export function refreshNetworks(h: Host) {
         outMap.set(peerName, link);
       }
       if (direction === "inbound" || direction === "two_way") {
-        reachableFrom.push({ stack: peerName, address: peer.address, running: peer.running, frozen: peer.frozen });
+        reachableFrom.push({
+          stack: peerName,
+          address: peer.address,
+          running: peer.running,
+          frozen: peer.frozen,
+        });
       }
     }
     linksView.sort((a, b) => a.target.localeCompare(b.target));
@@ -834,7 +1361,9 @@ export function refreshNetworks(h: Host) {
         id: "internet",
         label: "Internet",
         active: true,
-        outbound: [{ protocol: "all", detail: "IPv4 outbound", source: "builtin" }],
+        outbound: [
+          { protocol: "all", detail: "IPv4 outbound", source: "builtin" },
+        ],
         inbound: [],
       },
       {
@@ -842,7 +1371,15 @@ export function refreshNetworks(h: Host) {
         id: "reverse_proxy",
         label: "Reverse proxy",
         active: true,
-        outbound: [{ protocol: "tcp", port: 443, addresses: [gw], detail: "443/tcp (Caddy)", source: "builtin" }],
+        outbound: [
+          {
+            protocol: "tcp",
+            port: 443,
+            addresses: [gw],
+            detail: "443/tcp (Caddy)",
+            source: "builtin",
+          },
+        ],
         inbound: (m.routes ?? []).map((rt) => ({
           protocol: "https" as const,
           port: 443,
@@ -856,20 +1393,77 @@ export function refreshNetworks(h: Host) {
 
     const hostOut: Schema<"StackNetworkPath">[] = [];
     if (m.api?.length) {
-      hostOut.push({ protocol: "tcp", port: 7781, addresses: [gw], detail: `7781/tcp (API: ${m.api.join(", ")})`, source: "manifest" });
+      hostOut.push({
+        protocol: "tcp",
+        port: 7781,
+        addresses: [gw],
+        detail: `7781/tcp (API: ${m.api.join(", ")})`,
+        source: "manifest",
+      });
     }
     for (const e of m.egress ?? []) {
       if (e.to === "host") {
-        hostOut.push({ protocol: e.proto ?? "tcp", port: e.port, addresses: [gw], detail: `${e.port}/${e.proto ?? "tcp"}`, source: "manifest" });
+        hostOut.push({
+          protocol: e.proto ?? "tcp",
+          port: e.port,
+          addresses: [gw],
+          detail: `${e.port}/${e.proto ?? "tcp"}`,
+          source: "manifest",
+        });
       }
     }
-    nodes.push({ kind: "host", id: "host", label: "Host", active: true, addresses: [gw], outbound: hostOut, inbound: [] });
+    nodes.push({
+      kind: "host",
+      id: "host",
+      label: "Host",
+      active: true,
+      addresses: [gw],
+      outbound: hostOut,
+      inbound: [],
+    });
 
-    const lan: Schema<"StackNetworkNode"> = { kind: "lan", id: "lan", label: "LAN", active: true, addresses: [...DEMO_LAN], outbound: [], inbound: [] };
-    const vpn: Schema<"StackNetworkNode"> = { kind: "vpn", id: "vpn", label: "VPN", active: true, addresses: [DEMO_VPN], outbound: [], inbound: [] };
-    const tailnet: Schema<"StackNetworkNode"> = { kind: "tailnet", id: "tailnet", label: "Tailnet", active: false, outbound: [], inbound: [] };
-    const custom: Schema<"StackNetworkNode"> = { kind: "custom", id: "custom", label: "Other addresses", active: true, outbound: [], inbound: [] };
-    const nodeFor = (k: string) => (k === "lan" ? lan : k === "vpn" ? vpn : k === "tailnet" ? tailnet : custom);
+    const lan: Schema<"StackNetworkNode"> = {
+      kind: "lan",
+      id: "lan",
+      label: "LAN",
+      active: true,
+      addresses: [...DEMO_LAN],
+      outbound: [],
+      inbound: [],
+    };
+    const vpn: Schema<"StackNetworkNode"> = {
+      kind: "vpn",
+      id: "vpn",
+      label: "VPN",
+      active: true,
+      addresses: [DEMO_VPN],
+      outbound: [],
+      inbound: [],
+    };
+    const tailnet: Schema<"StackNetworkNode"> = {
+      kind: "tailnet",
+      id: "tailnet",
+      label: "Tailnet",
+      active: false,
+      outbound: [],
+      inbound: [],
+    };
+    const custom: Schema<"StackNetworkNode"> = {
+      kind: "custom",
+      id: "custom",
+      label: "Other addresses",
+      active: true,
+      outbound: [],
+      inbound: [],
+    };
+    const nodeFor = (k: string) =>
+      k === "lan"
+        ? lan
+        : k === "vpn"
+          ? vpn
+          : k === "tailnet"
+            ? tailnet
+            : custom;
     const idleGrants: Stack["idle_grants"] = [];
 
     for (const e of m.egress ?? []) {
@@ -886,10 +1480,15 @@ export function refreshNetworks(h: Host) {
           idle: true,
           idle_reason: res.idleReason ?? "no addresses",
         });
-        idleGrants.push({ kind: "egress", detail, reason: res.idleReason ?? "no addresses" });
+        idleGrants.push({
+          kind: "egress",
+          detail,
+          reason: res.idleReason ?? "no addresses",
+        });
       } else {
         const grouped: Record<string, string[]> = {};
-        for (const c of res.cidrs) (grouped[classifyDemoCidr(c)] ??= []).push(c);
+        for (const c of res.cidrs)
+          (grouped[classifyDemoCidr(c)] ??= []).push(c);
         for (const [k, cidrs] of Object.entries(grouped)) {
           nodeFor(k).outbound.push({
             protocol: proto,
@@ -927,7 +1526,11 @@ export function refreshNetworks(h: Host) {
           idle: true,
           idle_reason: idleReason ?? "no clients",
         });
-        idleGrants.push({ kind: "port", detail, reason: idleReason ?? "no clients" });
+        idleGrants.push({
+          kind: "port",
+          detail,
+          reason: idleReason ?? "no clients",
+        });
       } else {
         const grouped: Record<string, string[]> = {};
         for (const c of cidrs) (grouped[classifyDemoCidr(c)] ??= []).push(c);
@@ -946,7 +1549,10 @@ export function refreshNetworks(h: Host) {
 
     for (const e of s.added_egress ?? []) {
       const proto = e.proto ?? "tcp";
-      const portSpec = e.port_end && e.port_end > e.port ? `${e.port}-${e.port_end}/${proto}` : `${e.port}/${proto}`;
+      const portSpec =
+        e.port_end && e.port_end > e.port
+          ? `${e.port}-${e.port_end}/${proto}`
+          : `${e.port}/${proto}`;
       if (e.to === "host") {
         e.addresses = gw ? [gw] : undefined;
         e.idle = false;
@@ -954,7 +1560,9 @@ export function refreshNetworks(h: Host) {
         hostOut.push({
           protocol: proto,
           port: e.port,
-          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          ...(e.port_end && e.port_end > e.port
+            ? { port_end: e.port_end }
+            : {}),
           addresses: gw ? [gw] : undefined,
           detail: portSpec,
           source: "added",
@@ -966,7 +1574,9 @@ export function refreshNetworks(h: Host) {
         lan.outbound.push({
           protocol: proto,
           port: e.port,
-          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          ...(e.port_end && e.port_end > e.port
+            ? { port_end: e.port_end }
+            : {}),
           addresses: [...DEMO_LAN],
           detail: `${DEMO_LAN.join(", ")} ${portSpec}`,
           source: "added",
@@ -978,7 +1588,9 @@ export function refreshNetworks(h: Host) {
         vpn.outbound.push({
           protocol: proto,
           port: e.port,
-          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          ...(e.port_end && e.port_end > e.port
+            ? { port_end: e.port_end }
+            : {}),
           addresses: [DEMO_VPN],
           detail: `${DEMO_VPN} ${portSpec}`,
           source: "added",
@@ -990,13 +1602,19 @@ export function refreshNetworks(h: Host) {
         tailnet.outbound.push({
           protocol: proto,
           port: e.port,
-          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          ...(e.port_end && e.port_end > e.port
+            ? { port_end: e.port_end }
+            : {}),
           detail: `tailnet ${portSpec}`,
           source: "added",
           idle: true,
           idle_reason: e.idle_reason,
         });
-        idleGrants.push({ kind: "egress", detail: `tailnet ${portSpec}`, reason: e.idle_reason });
+        idleGrants.push({
+          kind: "egress",
+          detail: `tailnet ${portSpec}`,
+          reason: e.idle_reason,
+        });
       } else {
         const cidr = e.to.includes("/") ? e.to : `${e.to}/32`;
         e.addresses = [cidr];
@@ -1005,7 +1623,9 @@ export function refreshNetworks(h: Host) {
         nodeFor(classifyDemoCidr(cidr)).outbound.push({
           protocol: proto,
           port: e.port,
-          ...(e.port_end && e.port_end > e.port ? { port_end: e.port_end } : {}),
+          ...(e.port_end && e.port_end > e.port
+            ? { port_end: e.port_end }
+            : {}),
           addresses: [cidr],
           detail: `${e.to} ${portSpec}`,
           source: "added",
@@ -1014,10 +1634,15 @@ export function refreshNetworks(h: Host) {
     }
 
     nodes.push(lan, vpn);
-    if (tailnet.outbound.length > 0 || tailnet.inbound.length > 0) nodes.push(tailnet);
-    if (custom.outbound.length > 0 || custom.inbound.length > 0) nodes.push(custom);
+    if (tailnet.outbound.length > 0 || tailnet.inbound.length > 0)
+      nodes.push(tailnet);
+    if (custom.outbound.length > 0 || custom.inbound.length > 0)
+      nodes.push(custom);
 
-    const linkedNames = new Set<string>([...outLinks.map((l) => l.target), ...reachableFrom.map((r) => r.stack)]);
+    const linkedNames = new Set<string>([
+      ...outLinks.map((l) => l.target),
+      ...reachableFrom.map((r) => r.stack),
+    ]);
     for (const peerName of [...linkedNames].sort()) {
       const peer = byName.get(peerName)!;
       const out = outLinks.find((l) => l.target === peerName);
@@ -1044,7 +1669,11 @@ export function refreshNetworks(h: Host) {
       }
       if (inn) {
         const idle = !peer.running || peer.frozen;
-        const idle_reason = !peer.running ? `${peer.name} is stopped` : peer.frozen ? `${peer.name} is frozen` : undefined;
+        const idle_reason = !peer.running
+          ? `${peer.name} is stopped`
+          : peer.frozen
+            ? `${peer.name} is frozen`
+            : undefined;
         sn.inbound.push({
           protocol: "all",
           addresses: peer.address ? [peer.address] : undefined,
@@ -1057,12 +1686,15 @@ export function refreshNetworks(h: Host) {
       nodes.push(sn);
     }
 
-    const otherStacks = h.stacks.filter((p) => p.name !== s.name && !linkedNames.has(p.name)).length;
+    const otherStacks = h.stacks.filter(
+      (p) => p.name !== s.name && !linkedNames.has(p.name),
+    ).length;
     if (otherStacks > 0) {
       nodes.push({
         kind: "other_stacks",
         id: "other_stacks",
-        label: otherStacks === 1 ? "1 other stack" : `${otherStacks} other stacks`,
+        label:
+          otherStacks === 1 ? "1 other stack" : `${otherStacks} other stacks`,
         active: true,
         outbound: [],
         inbound: [],
@@ -1081,21 +1713,45 @@ export function refreshNetworks(h: Host) {
 }
 
 /** Adds or upgrades a one-way/two-way link in the demo and updates every stack's network view. */
-export function addStackLink(h: Host, name: string, rawTarget: string, twoWay: boolean): Stack {
+export function addStackLink(
+  h: Host,
+  name: string,
+  rawTarget: string,
+  twoWay: boolean,
+): Stack {
   const s = stackOf(h, name);
   const target = rawTarget.trim();
-  if (target === name) throw new DemoProblem(422, "self_link", `stack "${name}" cannot link to itself`);
-  if (!h.stacks.some((x) => x.name === target)) throw new DemoProblem(422, "unknown_target", `no stack named "${target}" is installed`);
+  if (target === name)
+    throw new DemoProblem(
+      422,
+      "self_link",
+      `stack "${name}" cannot link to itself`,
+    );
+  if (!h.stacks.some((x) => x.name === target))
+    throw new DemoProblem(
+      422,
+      "unknown_target",
+      `no stack named "${target}" is installed`,
+    );
   const now = iso(h.now());
-  const existing = h.linkRecords.find((r) => (r.from === name && r.to === target) || (r.from === target && r.to === name));
+  const existing = h.linkRecords.find(
+    (r) =>
+      (r.from === name && r.to === target) ||
+      (r.from === target && r.to === name),
+  );
   if (existing) {
-    if (twoWay || (!existing.two_way && existing.from === target && existing.to === name)) {
+    if (
+      twoWay ||
+      (!existing.two_way && existing.from === target && existing.to === name)
+    ) {
       existing.two_way = true;
-      if (existing.from > existing.to) [existing.from, existing.to] = [existing.to, existing.from];
+      if (existing.from > existing.to)
+        [existing.from, existing.to] = [existing.to, existing.from];
       existing.updated_at = now;
     }
   } else {
-    const [from, to] = twoWay && name > target ? [target, name] : [name, target];
+    const [from, to] =
+      twoWay && name > target ? [target, name] : [name, target];
     h.linkRecords.push({ from, to, two_way: twoWay, updated_at: now });
   }
   refreshNetworks(h);
@@ -1103,11 +1759,24 @@ export function addStackLink(h: Host, name: string, rawTarget: string, twoWay: b
 }
 
 /** Removes a link between two stacks from either side in the demo. */
-export function removeStackLink(h: Host, name: string, rawTarget: string): Stack {
+export function removeStackLink(
+  h: Host,
+  name: string,
+  rawTarget: string,
+): Stack {
   const s = stackOf(h, name);
   const target = rawTarget.trim();
-  const idx = h.linkRecords.findIndex((r) => (r.from === name && r.to === target) || (r.from === target && r.to === name));
-  if (idx === -1) throw new DemoProblem(404, "link_not_found", `${name} is not linked to ${target}`);
+  const idx = h.linkRecords.findIndex(
+    (r) =>
+      (r.from === name && r.to === target) ||
+      (r.from === target && r.to === name),
+  );
+  if (idx === -1)
+    throw new DemoProblem(
+      404,
+      "link_not_found",
+      `${name} is not linked to ${target}`,
+    );
   h.linkRecords.splice(idx, 1);
   refreshNetworks(h);
   return s;
@@ -1119,21 +1788,50 @@ function parseDemoEgressTo(raw: string): string {
   const v = raw.trim().toLowerCase();
   if (v === "lan" || v === "vpn" || v === "tailnet" || v === "host") return v;
   const m = IPV4_RE.exec(v);
-  if (!m) throw new DemoProblem(422, "invalid_egress", `"${raw}" must be lan, vpn, tailnet, host, an IPv4 address or a CIDR`);
+  if (!m)
+    throw new DemoProblem(
+      422,
+      "invalid_egress",
+      `"${raw}" must be lan, vpn, tailnet, host, an IPv4 address or a CIDR`,
+    );
   const parts = v.split("/")[0]!.split(".").map(Number);
-  if (parts.some((n) => n > 255)) throw new DemoProblem(422, "invalid_egress", `"${raw}" is not a valid IPv4 address`);
+  if (parts.some((n) => n > 255))
+    throw new DemoProblem(
+      422,
+      "invalid_egress",
+      `"${raw}" is not a valid IPv4 address`,
+    );
   if (m[3] !== undefined) {
     const bits = Number(m[3]);
-    if (bits === 0) throw new DemoProblem(422, "invalid_egress", `"${raw}" covers every address`);
-    if (bits > 32) throw new DemoProblem(422, "invalid_egress", `"${raw}" is not a valid IPv4 CIDR`);
+    if (bits === 0)
+      throw new DemoProblem(
+        422,
+        "invalid_egress",
+        `"${raw}" covers every address`,
+      );
+    if (bits > 32)
+      throw new DemoProblem(
+        422,
+        "invalid_egress",
+        `"${raw}" is not a valid IPv4 CIDR`,
+      );
   }
   return v;
 }
 
 /** Replaces a stack's added egress entries in the demo and updates its network view. */
-export function setStackEgress(h: Host, name: string, rawEntries: Schema<"StackEgressIn">[]): Stack {
+export function setStackEgress(
+  h: Host,
+  name: string,
+  rawEntries: Schema<"StackEgressIn">[],
+): Stack {
   const s = stackOf(h, name);
-  if (rawEntries.length > 64) throw new DemoProblem(422, "too_many_egress", "a stack takes at most 64 added egress entries");
+  if (rawEntries.length > 64)
+    throw new DemoProblem(
+      422,
+      "too_many_egress",
+      "a stack takes at most 64 added egress entries",
+    );
   const now = iso(h.now());
   const seen = new Set<string>();
   const next: Schema<"StackEgress">[] = [];
@@ -1142,16 +1840,39 @@ export function setStackEgress(h: Host, name: string, rawEntries: Schema<"StackE
     const port = Number(e.port);
     const portEnd = e.port_end ? Number(e.port_end) : 0;
     const proto = (e.proto || "tcp") as "tcp" | "udp";
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new DemoProblem(422, "invalid_egress", "port must be between 1 and 65535");
-    if (portEnd !== 0 && (!Number.isInteger(portEnd) || portEnd < port || portEnd > 65535)) {
-      throw new DemoProblem(422, "invalid_egress", "port range end must be between start and 65535");
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+      throw new DemoProblem(
+        422,
+        "invalid_egress",
+        "port must be between 1 and 65535",
+      );
+    if (
+      portEnd !== 0 &&
+      (!Number.isInteger(portEnd) || portEnd < port || portEnd > 65535)
+    ) {
+      throw new DemoProblem(
+        422,
+        "invalid_egress",
+        "port range end must be between start and 65535",
+      );
     }
-    if (proto !== "tcp" && proto !== "udp") throw new DemoProblem(422, "invalid_egress", `protocol "${proto}" must be tcp or udp`);
+    if (proto !== "tcp" && proto !== "udp")
+      throw new DemoProblem(
+        422,
+        "invalid_egress",
+        `protocol "${proto}" must be tcp or udp`,
+      );
     const normEnd = portEnd === port ? 0 : portEnd;
     const key = `${to}|${port}|${normEnd}|${proto}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const prev = s.added_egress.find((x) => x.to === to && x.port === port && (x.port_end ?? 0) === normEnd && x.proto === proto);
+    const prev = s.added_egress.find(
+      (x) =>
+        x.to === to &&
+        x.port === port &&
+        (x.port_end ?? 0) === normEnd &&
+        x.proto === proto,
+    );
     next.push({
       to,
       port,
@@ -1160,7 +1881,13 @@ export function setStackEgress(h: Host, name: string, rawEntries: Schema<"StackE
       updated_at: prev?.updated_at ?? now,
     });
   }
-  next.sort((a, b) => a.to.localeCompare(b.to) || a.port - b.port || (a.port_end ?? 0) - (b.port_end ?? 0) || a.proto.localeCompare(b.proto));
+  next.sort(
+    (a, b) =>
+      a.to.localeCompare(b.to) ||
+      a.port - b.port ||
+      (a.port_end ?? 0) - (b.port_end ?? 0) ||
+      a.proto.localeCompare(b.proto),
+  );
   s.added_egress = next;
   refreshNetworks(h);
   return s;
@@ -1182,13 +1909,32 @@ function setRunning(h: Host, s: Stack, running: boolean) {
 
 /** A stack's service disabled (stopped now, kept stopped) or enabled again (not started). */
 export function maskService(h: Host, unit: string, on: boolean) {
-  const u = h.services.find((x) => x.unit_name === unit || x.unit_name === `${unit}.service`);
-  if (!u?.stack) throw new DemoProblem(404, "unknown_unit", `No stack has a service unit named "${unit}".`);
-  if (on && !u.masked && h.services.filter((x) => x.stack === u.stack && !x.masked).length <= 1)
-    throw new DemoProblem(409, "last_unit", `${unit} is the last enabled service of stack "${u.stack}"; stop the stack instead.`);
+  const u = h.services.find(
+    (x) => x.unit_name === unit || x.unit_name === `${unit}.service`,
+  );
+  if (!u?.stack)
+    throw new DemoProblem(
+      404,
+      "unknown_unit",
+      `No stack has a service unit named "${unit}".`,
+    );
+  if (
+    on &&
+    !u.masked &&
+    h.services.filter((x) => x.stack === u.stack && !x.masked).length <= 1
+  )
+    throw new DemoProblem(
+      409,
+      "last_unit",
+      `${unit} is the last enabled service of stack "${u.stack}"; stop the stack instead.`,
+    );
   u.masked = on;
   if (on) {
-    Object.assign(u, { active_state: "inactive", sub_state: "dead", started_at: null });
+    Object.assign(u, {
+      active_state: "inactive",
+      sub_state: "dead",
+      started_at: null,
+    });
     delete u.usage;
   }
 }
@@ -1196,7 +1942,12 @@ export function maskService(h: Host, unit: string, on: boolean) {
 /** Flow 1: the fetched commit's grants are approved. */
 export function approve(h: Host, name: string, at: string): Stack {
   const s = stackOf(h, name);
-  if (at !== s.fetched.rev) throw new DemoProblem(409, "stale_rev", "The stack has a newer commit. Review it again.");
+  if (at !== s.fetched.rev)
+    throw new DemoProblem(
+      409,
+      "stale_rev",
+      "The stack has a newer commit. Review it again.",
+    );
   s.approved = s.fetched;
   s.new_grants = [];
   const upToDate = s.generations.some((g) => g.rev === s.fetched.rev);
@@ -1220,35 +1971,120 @@ const deployWords: Record<DeployStep, string> = {
   health: "Health check",
 };
 
-function build(h: Host, s: Stack, kind: "update" | "rollback", to: { id: number; rev: string }, done: () => void) {
-  if (busy(s)) throw new DemoProblem(409, "busy", `stack "${s.name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`);
+function build(
+  h: Host,
+  s: Stack,
+  kind: "update" | "rollback",
+  to: { id: number; rev: string },
+  done: () => void,
+) {
+  if (busy(s))
+    throw new DemoProblem(
+      409,
+      "busy",
+      `stack "${s.name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`,
+    );
   const id = Math.max(0, ...h.updates.map((u) => u.id)) + 1;
   const from = s.generation;
   // As the daemon plans them: a stopped stack is built and nothing more.
-  const steps: Step[] = kind === "rollback" ? (s.running ? ["switch", "health"] : ["switch"]) : s.running ? ["fetch", "build", "switch", "health"] : ["fetch", "build"];
+  const steps: Step[] =
+    kind === "rollback"
+      ? s.running
+        ? ["switch", "health"]
+        : ["switch"]
+      : s.running
+        ? ["fetch", "build", "switch", "health"]
+        : ["fetch", "build"];
   const last = steps.at(-1)!;
-  s.operation = { kind, phase: kind === "update" ? `building ${to.rev.slice(0, 12)}` : `switching to generation ${to.id}`, started_at: iso(h.now()), steps, step: kind === "update" ? "build" : "switch" };
-  h.updates.unshift({ id, stack: s.name, kind, result: "running", reason: "", rev: to.rev, from_generation: from, to_generation: to.id, started_at: iso(h.now()), changes: [] });
-  later(h, kind === "update" ? 3000 : 1000, () => (s.operation = { ...s.operation!, phase: last === "health" ? `waiting for generation ${to.id} to be healthy` : s.operation!.phase, step: last }));
+  s.operation = {
+    kind,
+    phase:
+      kind === "update"
+        ? `building ${to.rev.slice(0, 12)}`
+        : `switching to generation ${to.id}`,
+    started_at: iso(h.now()),
+    steps,
+    step: kind === "update" ? "build" : "switch",
+  };
+  h.updates.unshift({
+    id,
+    stack: s.name,
+    kind,
+    result: "running",
+    reason: "",
+    rev: to.rev,
+    from_generation: from,
+    to_generation: to.id,
+    started_at: iso(h.now()),
+    changes: [],
+  });
+  later(
+    h,
+    kind === "update" ? 3000 : 1000,
+    () =>
+      (s.operation = {
+        ...s.operation!,
+        phase:
+          last === "health"
+            ? `waiting for generation ${to.id} to be healthy`
+            : s.operation!.phase,
+        step: last,
+      }),
+  );
   later(h, kind === "update" ? 6000 : 3000, () => {
     done();
-    finish(h, s, last === "health" ? `running generation ${to.id} (${to.rev.slice(0, 12)})` : kind === "update" ? `built generation ${to.id} (${to.rev.slice(0, 12)}); the stack is not running` : `back on generation ${to.id}; the stack is not running`);
+    finish(
+      h,
+      s,
+      last === "health"
+        ? `running generation ${to.id} (${to.rev.slice(0, 12)})`
+        : kind === "update"
+          ? `built generation ${to.id} (${to.rev.slice(0, 12)}); the stack is not running`
+          : `back on generation ${to.id}; the stack is not running`,
+    );
     const u = h.updates.find((x) => x.id === id)!;
     u.result = "healthy";
     u.finished_at = iso(h.now());
-    if (kind === "update") u.changes = [{ kind: "upgrade", name: s.name, from: "the version before", to: s.commits[0]?.subject ?? "the approved commit" }];
+    if (kind === "update")
+      u.changes = [
+        {
+          kind: "upgrade",
+          name: s.name,
+          from: "the version before",
+          to: s.commits[0]?.subject ?? "the approved commit",
+        },
+      ];
   });
 }
 
 /** Flow 2: the approved commit is built and switched to. */
 export function update(h: Host, name: string): Stack {
   const s = stackOf(h, name);
-  if (!s.approved || s.generations.some((g) => g.id === s.generation && g.rev === s.approved!.rev)) {
-    throw new DemoProblem(409, "up_to_date", `stack "${s.name}" already runs the approved commit ${s.approved?.rev ?? ""}`);
+  if (
+    !s.approved ||
+    s.generations.some(
+      (g) => g.id === s.generation && g.rev === s.approved!.rev,
+    )
+  ) {
+    throw new DemoProblem(
+      409,
+      "up_to_date",
+      `stack "${s.name}" already runs the approved commit ${s.approved?.rev ?? ""}`,
+    );
   }
-  const next = { id: Math.max(...s.generations.map((g) => g.id)) + 1, rev: s.approved.rev };
+  const next = {
+    id: Math.max(...s.generations.map((g) => g.id)) + 1,
+    rev: s.approved.rev,
+  };
   build(h, s, "update", next, () => {
-    s.generations.unshift({ id: next.id, rev: next.rev, built_at: iso(h.now()), failed: false, nixpkgs_rev: s.nixpkgs_rev, own_nixpkgs: s.generations[0]?.own_nixpkgs ?? [] });
+    s.generations.unshift({
+      id: next.id,
+      rev: next.rev,
+      built_at: iso(h.now()),
+      failed: false,
+      nixpkgs_rev: s.nixpkgs_rev,
+      own_nixpkgs: s.generations[0]?.own_nixpkgs ?? [],
+    });
     s.generation = next.id;
     s.commits = [];
     s.update_state = s.new_grants.length ? "needs_approval" : "up_to_date";
@@ -1261,7 +2097,12 @@ export function update(h: Host, name: string): Stack {
 export function rollback(h: Host, name: string, generation: number): Stack {
   const s = stackOf(h, name);
   const g = s.generations.find((x) => x.id === generation);
-  if (!g || g.id === s.generation) throw new DemoProblem(422, "no_such_generation", `${s.label} has no other version ${generation}.`);
+  if (!g || g.id === s.generation)
+    throw new DemoProblem(
+      422,
+      "no_such_generation",
+      `${s.label} has no other version ${generation}.`,
+    );
   build(h, s, "rollback", g, () => (s.generation = g.id));
   return s;
 }
@@ -1269,7 +2110,12 @@ export function rollback(h: Host, name: string, generation: number): Stack {
 /** Freeze or thaw a running stack. */
 export function freezeThaw(h: Host, name: string, frozen: boolean): Stack {
   const s = stackOf(h, name);
-  if (!s.running) throw new DemoProblem(409, "stack_not_running", `stack "${name}" is not running`);
+  if (!s.running)
+    throw new DemoProblem(
+      409,
+      "stack_not_running",
+      `stack "${name}" is not running`,
+    );
   if (busy(s)) throw new DemoProblem(409, "busy", `stack "${name}" is busy`);
   s.frozen = frozen;
   return s;
@@ -1278,19 +2124,43 @@ export function freezeThaw(h: Host, name: string, frozen: boolean): Stack {
 /** A start or a stop: an operation the page follows, as the daemon answers 202. */
 export function startStop(h: Host, name: string, running: boolean): Stack {
   const s = stackOf(h, name);
-  if (running && s.frozen) throw new DemoProblem(409, "stack_frozen", `stack "${name}" is frozen; thaw it first`);
-  if (busy(s)) throw new DemoProblem(409, "busy", `stack "${name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`);
+  if (running && s.frozen)
+    throw new DemoProblem(
+      409,
+      "stack_frozen",
+      `stack "${name}" is frozen; thaw it first`,
+    );
+  if (busy(s))
+    throw new DemoProblem(
+      409,
+      "busy",
+      `stack "${name}" is busy with a ${s.operation!.kind} (${s.operation!.phase})`,
+    );
   s.frozen = false;
   s.want_running = running;
   if (running) {
-    s.operation = { kind: "start", phase: "starting the container", started_at: iso(h.now()), steps: ["start", "health"], step: "start" };
+    s.operation = {
+      kind: "start",
+      phase: "starting the container",
+      started_at: iso(h.now()),
+      steps: ["start", "health"],
+      step: "start",
+    };
     later(h, 500, () => {
       setRunning(h, s, true);
-      s.operation = { ...s.operation!, phase: "waiting for it to be healthy", step: "health" };
+      s.operation = {
+        ...s.operation!,
+        phase: "waiting for it to be healthy",
+        step: "health",
+      };
     });
     later(h, 1500, () => finish(h, s, `running generation ${s.generation}`));
   } else {
-    s.operation = { kind: "stop", phase: "stopping the container", started_at: iso(h.now()) };
+    s.operation = {
+      kind: "stop",
+      phase: "stopping the container",
+      started_at: iso(h.now()),
+    };
     later(h, 500, () => {
       setRunning(h, s, false);
       finish(h, s, "stopped");
@@ -1301,13 +2171,27 @@ export function startStop(h: Host, name: string, running: boolean): Stack {
 
 export function restart(h: Host, name: string): Stack {
   const s = stackOf(h, name);
-  if (s.frozen) throw new DemoProblem(409, "stack_frozen", `stack "${name}" is frozen; thaw it first`);
+  if (s.frozen)
+    throw new DemoProblem(
+      409,
+      "stack_frozen",
+      `stack "${name}" is frozen; thaw it first`,
+    );
   if (busy(s)) throw new DemoProblem(409, "busy", `stack "${name}" is busy`);
-  s.operation = { kind: "restart", phase: "stopping the container", started_at: iso(h.now()) };
+  s.operation = {
+    kind: "restart",
+    phase: "stopping the container",
+    started_at: iso(h.now()),
+  };
   later(h, 500, () => {
     setRunning(h, s, true);
     s.want_running = true;
-    s.operation = { ...s.operation!, phase: "waiting for it to be healthy", steps: ["start", "health"], step: "health" };
+    s.operation = {
+      ...s.operation!,
+      phase: "waiting for it to be healthy",
+      steps: ["start", "health"],
+      step: "health",
+    };
   });
   later(h, 1500, () => {
     finish(h, s, `running generation ${s.generation}`);
@@ -1319,15 +2203,54 @@ export function restart(h: Host, name: string): Stack {
 /** Flow 3: a backup runs, and its run is in the history. */
 export function runBackup(h: Host, id: number): { run_id: number } {
   const b = h.backups.find((x) => x.id === id);
-  if (!b) throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
-  if (b.running || b.previewing) throw new DemoProblem(409, "backup_running", `${b.name} is already running.`);
-  const runId = Math.max(...h.backups.flatMap((x) => x.recent_runs.map((r) => r.id)), 0) + 1;
+  if (!b)
+    throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
+  if (b.running || b.previewing)
+    throw new DemoProblem(
+      409,
+      "backup_running",
+      `${b.name} is already running.`,
+    );
+  const runId =
+    Math.max(...h.backups.flatMap((x) => x.recent_runs.map((r) => r.id)), 0) +
+    1;
   const size = b.recent_runs[0]?.bytes ?? 100 * 1024 ** 2;
-  const r: BackupRun = { id: runId, backup_id: b.id, backup_name: b.name, bytes: 0, files: 0, error: "", started_at: iso(h.now()), finished_at: null, result: "running", trigger: "manual" };
+  const r: BackupRun = {
+    id: runId,
+    backup_id: b.id,
+    backup_name: b.name,
+    bytes: 0,
+    files: 0,
+    error: "",
+    started_at: iso(h.now()),
+    finished_at: null,
+    result: "running",
+    trigger: "manual",
+  };
   const detail: Schema<"BackupRunDetail"> = {
     ...r,
-    progress: { bytes_done: 0, bytes_total: size, files_done: 0, files_total: Math.round(size / (3.2 * 1024 ** 2)), destination: b.destinations[0]?.name ?? "", folder: b.sources[0]?.label ?? "", speed: 0 },
-    items: b.sources.map((s) => ({ kind: "folder" as const, label: s.label, path: s.host_path, destination: b.destinations[0]?.name ?? "", bytes: 0, files: 0, error: "", note: "", result: "pending" as const, started_at: null, finished_at: null })),
+    progress: {
+      bytes_done: 0,
+      bytes_total: size,
+      files_done: 0,
+      files_total: Math.round(size / (3.2 * 1024 ** 2)),
+      destination: b.destinations[0]?.name ?? "",
+      folder: b.sources[0]?.label ?? "",
+      speed: 0,
+    },
+    items: b.sources.map((s) => ({
+      kind: "folder" as const,
+      label: s.label,
+      path: s.host_path,
+      destination: b.destinations[0]?.name ?? "",
+      bytes: 0,
+      files: 0,
+      error: "",
+      note: "",
+      result: "pending" as const,
+      started_at: null,
+      finished_at: null,
+    })),
   };
   b.running = true;
   b.last_run = r;
@@ -1335,7 +2258,11 @@ export function runBackup(h: Host, id: number): { run_id: number } {
   h.runs.unshift(detail);
   later(h, 4000, () => {
     if (r.result !== "running") return;
-    detail.progress = { ...(detail.progress as Schema<"BackupProgress">), bytes_done: Math.round(size * 0.6), speed: 42 * 1024 ** 2 };
+    detail.progress = {
+      ...(detail.progress as Schema<"BackupProgress">),
+      bytes_done: Math.round(size * 0.6),
+      speed: 42 * 1024 ** 2,
+    };
     detail.bytes = r.bytes = Math.round(size * 0.6);
   });
   delete h.previews[id];
@@ -1343,9 +2270,20 @@ export function runBackup(h: Host, id: number): { run_id: number } {
   later(h, 8000, () => {
     if (r.result !== "running") return; // stopped meanwhile
     const end = iso(h.now());
-    Object.assign(r, { bytes: size, files: Math.round(size / (3.2 * 1024 ** 2)), finished_at: end, result: "success" });
+    Object.assign(r, {
+      bytes: size,
+      files: Math.round(size / (3.2 * 1024 ** 2)),
+      finished_at: end,
+      result: "success",
+    });
     Object.assign(detail, r, { progress: null });
-    detail.items = detail.items.map((i) => ({ ...i, result: "success" as const, bytes: Math.round(size / detail.items.length), finished_at: end, started_at: r.started_at }));
+    detail.items = detail.items.map((i) => ({
+      ...i,
+      result: "success" as const,
+      bytes: Math.round(size / detail.items.length),
+      finished_at: end,
+      started_at: r.started_at,
+    }));
     b.running = false;
     b.last_success = end;
   });
@@ -1355,27 +2293,71 @@ export function runBackup(h: Host, id: number): { run_id: number } {
 /** A preview: what the next run would do, made up from the backup's sources. */
 export function previewBackup(h: Host, id: number): void {
   const b = h.backups.find((x) => x.id === id);
-  if (!b) throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
-  if (b.running || b.previewing) throw new DemoProblem(409, "already_running", `${b.name} is already running.`);
+  if (!b)
+    throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
+  if (b.running || b.previewing)
+    throw new DemoProblem(
+      409,
+      "already_running",
+      `${b.name} is already running.`,
+    );
   const dest = b.destinations.find((d) => d.kind !== "restic");
-  if (!dest) throw new DemoProblem(409, "nothing_to_preview", `${b.name} copies to restic only.`);
-  const item = (s: Schema<"Source">, done: boolean): Schema<"BackupPreviewItem"> => ({
-    kind: "folder", destination: dest.name, label: s.label, path: s.host_path, error: "", note: "", errors: 0, deletes: false,
+  if (!dest)
+    throw new DemoProblem(
+      409,
+      "nothing_to_preview",
+      `${b.name} copies to restic only.`,
+    );
+  const item = (
+    s: Schema<"Source">,
+    done: boolean,
+  ): Schema<"BackupPreviewItem"> => ({
+    kind: "folder",
+    destination: dest.name,
+    label: s.label,
+    path: s.host_path,
+    error: "",
+    note: "",
+    errors: 0,
+    deletes: false,
     result: done ? "success" : "pending",
-    new: done ? 12 : 0, new_bytes: done ? 48 * 1024 ** 2 : 0, changed: done ? 3 : 0, changed_bytes: done ? 2 * 1024 ** 2 : 0,
-    unchanged: done ? 1840 : 0, extra: done ? 2 : 0,
-    new_sample: done ? ["2026/11/IMG_2041.jpg", "2026/11/IMG_2042.jpg"] : [], changed_sample: done ? ["index.db"] : [], extra_sample: done ? ["old/export.zip"] : [],
+    new: done ? 12 : 0,
+    new_bytes: done ? 48 * 1024 ** 2 : 0,
+    changed: done ? 3 : 0,
+    changed_bytes: done ? 2 * 1024 ** 2 : 0,
+    unchanged: done ? 1840 : 0,
+    extra: done ? 2 : 0,
+    new_sample: done ? ["2026/11/IMG_2041.jpg", "2026/11/IMG_2042.jpg"] : [],
+    changed_sample: done ? ["index.db"] : [],
+    extra_sample: done ? ["old/export.zip"] : [],
   });
   const p: Schema<"BackupPreview"> = {
-    backup_id: id, started_at: iso(h.now()), finished_at: null, result: "running", error: "",
+    backup_id: id,
+    started_at: iso(h.now()),
+    finished_at: null,
+    result: "running",
+    error: "",
     items: b.sources.map((s) => item(s, false)),
-    progress: { destination: dest.name, folder: b.sources[0]?.label ?? "", files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, speed: 0 },
+    progress: {
+      destination: dest.name,
+      folder: b.sources[0]?.label ?? "",
+      files_done: 0,
+      files_total: 0,
+      bytes_done: 0,
+      bytes_total: 0,
+      speed: 0,
+    },
   };
   h.previews[id] = p;
   b.previewing = b.has_preview = true;
   later(h, 4000, () => {
     if (h.previews[id] !== p || p.result !== "running") return;
-    Object.assign(p, { result: "success", finished_at: iso(h.now()), progress: null, items: b.sources.map((s) => item(s, true)) });
+    Object.assign(p, {
+      result: "success",
+      finished_at: iso(h.now()),
+      progress: null,
+      items: b.sources.map((s) => item(s, true)),
+    });
     b.previewing = false;
   });
 }
@@ -1383,28 +2365,74 @@ export function previewBackup(h: Host, id: number): void {
 /** Stops the backup's run or preview in flight. */
 export function cancelBackup(h: Host, id: number): void {
   const b = h.backups.find((x) => x.id === id);
-  if (!b) throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
+  if (!b)
+    throw new DemoProblem(404, "backup_not_found", "There is no such backup.");
   const end = iso(h.now());
   const p = h.previews[id];
   if (b.previewing && p) {
-    Object.assign(p, { result: "cancelled", error: "the preview was stopped", finished_at: end, progress: null });
+    Object.assign(p, {
+      result: "cancelled",
+      error: "the preview was stopped",
+      finished_at: end,
+      progress: null,
+    });
     b.previewing = false;
     return;
   }
   const r = b.last_run;
   const detail = h.runs.find((x) => x.id === r?.id);
-  if (!b.running || !r || !detail) throw new DemoProblem(409, "not_running", `${b.name} is not running.`);
-  Object.assign(r, { result: "cancelled", error: "the run was stopped", finished_at: end });
+  if (!b.running || !r || !detail)
+    throw new DemoProblem(409, "not_running", `${b.name} is not running.`);
+  Object.assign(r, {
+    result: "cancelled",
+    error: "the run was stopped",
+    finished_at: end,
+  });
   Object.assign(detail, r, { progress: null });
-  detail.items = detail.items.map((i) => ({ ...i, result: "cancelled" as const, finished_at: end }));
+  detail.items = detail.items.map((i) => ({
+    ...i,
+    result: "cancelled" as const,
+    finished_at: end,
+  }));
   b.running = false;
 }
 
-function deploy(h: Host, kind: Schema<"CoreDeploy">["kind"], version: string, steps: DeployStep[], done: () => void): Schema<"CoreDeploy"> {
-  if (h.deploys[0]?.result === "running") throw new DemoProblem(409, "deploy_running", "An update is already running.");
-  const d: Schema<"CoreDeploy"> = { id: (h.deploys[0]?.id ?? 0) + 1, kind, version, rev: "", phase: deployWords[steps[0]!], steps, step: steps[0]!, reason: "", result: "running", log: "", failed_units: [], started_at: iso(h.now()), finished_at: null };
+function deploy(
+  h: Host,
+  kind: Schema<"CoreDeploy">["kind"],
+  version: string,
+  steps: DeployStep[],
+  done: () => void,
+): Schema<"CoreDeploy"> {
+  if (h.deploys[0]?.result === "running")
+    throw new DemoProblem(
+      409,
+      "deploy_running",
+      "An update is already running.",
+    );
+  const d: Schema<"CoreDeploy"> = {
+    id: (h.deploys[0]?.id ?? 0) + 1,
+    kind,
+    version,
+    rev: "",
+    phase: deployWords[steps[0]!],
+    steps,
+    step: steps[0]!,
+    reason: "",
+    result: "running",
+    log: "",
+    failed_units: [],
+    started_at: iso(h.now()),
+    finished_at: null,
+  };
   h.deploys.unshift(d);
-  steps.slice(1).forEach((step, i) => later(h, (i + 1) * 1500, () => Object.assign(d, { step, phase: deployWords[step] })));
+  steps
+    .slice(1)
+    .forEach((step, i) =>
+      later(h, (i + 1) * 1500, () =>
+        Object.assign(d, { step, phase: deployWords[step] }),
+      ),
+    );
   later(h, steps.length * 1500, () => {
     done();
     d.result = "healthy";
@@ -1416,10 +2444,17 @@ function deploy(h: Host, kind: Schema<"CoreDeploy">["kind"], version: string, st
 /** Flow 4, first half: the newest release is downloaded and prepared. */
 export function downloadImage(h: Host): Schema<"CoreDeploy"> {
   const v = h.image.release.latest;
-  const have = h.image.installed.some((x) => x.version === v) || h.image.available.includes(v);
+  const have =
+    h.image.installed.some((x) => x.version === v) ||
+    h.image.available.includes(v);
   h.image.release.checked_at = iso(h.now());
   if (have) {
-    if (h.deploys[0]?.result === "running") throw new DemoProblem(409, "deploy_running", "An update is already running.");
+    if (h.deploys[0]?.result === "running")
+      throw new DemoProblem(
+        409,
+        "deploy_running",
+        "An update is already running.",
+      );
     const now = iso(h.now());
     const d: Schema<"CoreDeploy"> = {
       id: (h.deploys[0]?.id ?? 0) + 1,
@@ -1452,18 +2487,37 @@ export function downloadImage(h: Host): Schema<"CoreDeploy"> {
  */
 export function installImage(h: Host, reboot = ""): Schema<"CoreDeploy"> {
   const v = h.image.available[0];
-  if (!v) throw new DemoProblem(409, "nothing_staged", "No downloaded version is waiting.");
+  if (!v)
+    throw new DemoProblem(
+      409,
+      "nothing_staged",
+      "No downloaded version is waiting.",
+    );
   // With a reboot now, the core waits for the new image's boot: no restart first.
-  const d = deploy(h, "install", v, reboot === "now" ? ["install"] : ["install", "apply", "restart", "health"], () => {
-    h.image.available = [];
-    h.image.core = { ...h.image.core, active: v, available: [], installed: [v, ...h.image.core.installed] };
-    h.image.installed = [{ version: v, state: "pending", tries_left: 3 }, ...h.image.installed.filter((x) => x.state === "booted")];
-    h.image.default = v;
-    h.image.pending_reboot = true;
-    if (reboot !== "now") return;
-    d.phase = `Installed ${v}; rebooting`;
-    later(h, 500, () => power(h, "reboot", true, true));
-  });
+  const d = deploy(
+    h,
+    "install",
+    v,
+    reboot === "now" ? ["install"] : ["install", "apply", "restart", "health"],
+    () => {
+      h.image.available = [];
+      h.image.core = {
+        ...h.image.core,
+        active: v,
+        available: [],
+        installed: [v, ...h.image.core.installed],
+      };
+      h.image.installed = [
+        { version: v, state: "pending", tries_left: 3 },
+        ...h.image.installed.filter((x) => x.state === "booted"),
+      ];
+      h.image.default = v;
+      h.image.pending_reboot = true;
+      if (reboot !== "now") return;
+      d.phase = `Installed ${v}; rebooting`;
+      later(h, 500, () => power(h, "reboot", true, true));
+    },
+  );
   // Otherwise the new core restarts the daemon: for a moment nothing answers.
   if (reboot !== "now") {
     const restart = h.now() + 1500;
@@ -1476,7 +2530,11 @@ export function installImage(h: Host, reboot = ""): Schema<"CoreDeploy"> {
 export function reboot(h: Host) {
   const next = h.image.installed.find((x) => x.state === "pending");
   if (!next) return;
-  h.image.installed = h.image.installed.map((x) => (x === next ? { version: x.version, state: "booted" } : { version: x.version, state: "good" }));
+  h.image.installed = h.image.installed.map((x) =>
+    x === next
+      ? { version: x.version, state: "booted" }
+      : { version: x.version, state: "good" },
+  );
   h.image.booted = next.version;
   h.image.pending_reboot = false;
 }
@@ -1488,15 +2546,35 @@ type Pool = Schema<"Pool">;
 function poolOf(h: Host, uuid: string): Pool {
   const p = h.storage.pools.find((x) => x.uuid === uuid);
   if (!p) throw new DemoProblem(404, "unknown_pool", "There is no such pool.");
-  if (p.operation && !p.operation.finished_at) throw new DemoProblem(409, "busy", "A disk is being removed from the pool.");
+  if (p.operation && !p.operation.finished_at)
+    throw new DemoProblem(
+      409,
+      "busy",
+      "A disk is being removed from the pool.",
+    );
   return p;
 }
 
 /** Takes a spare disk out of the list, erased; a disk with contents needs the pool's name. */
-function takeSpare(h: Host, path: string, name: string, confirm: unknown): Disk {
+function takeSpare(
+  h: Host,
+  path: string,
+  name: string,
+  confirm: unknown,
+): Disk {
   const d = h.storage.unassigned.find((x) => x.path === path);
-  if (!d) throw new DemoProblem(409, "disk_not_eligible", `${path} cannot go into a pool.`);
-  if (d.contents && confirm !== name) throw new DemoProblem(422, "confirm", `${path} holds ${d.contents}; it is erased only with the pool's name.`);
+  if (!d)
+    throw new DemoProblem(
+      409,
+      "disk_not_eligible",
+      `${path} cannot go into a pool.`,
+    );
+  if (d.contents && confirm !== name)
+    throw new DemoProblem(
+      422,
+      "confirm",
+      `${path} holds ${d.contents}; it is erased only with the pool's name.`,
+    );
   return d;
 }
 
@@ -1506,13 +2584,29 @@ function tier(p: Pool) {
   const both = new Set(p.disks.map((d) => d.kind)).size === 2;
   for (const d of p.disks) {
     if (!d.bcachefs_label) {
-      count[d.kind] = (count[d.kind] ?? p.disks.filter((o) => o.kind === d.kind && o.bcachefs_label).length) + 1;
+      count[d.kind] =
+        (count[d.kind] ??
+          p.disks.filter((o) => o.kind === d.kind && o.bcachefs_label).length) +
+        1;
       d.bcachefs_label = `${d.kind}.${d.kind}${count[d.kind]}`;
     }
-    Object.assign(d, { fstype: "bcachefs", label: p.label, state: "rw", contents: "", has_children: false, data_target: both ? (d.kind === "ssd" ? "foreground" : "background") : "", metadata_target: both && d.kind === "ssd" ? "foreground" : "" });
+    Object.assign(d, {
+      fstype: "bcachefs",
+      label: p.label,
+      state: "rw",
+      contents: "",
+      has_children: false,
+      data_target: both ? (d.kind === "ssd" ? "foreground" : "background") : "",
+      metadata_target: both && d.kind === "ssd" ? "foreground" : "",
+    });
   }
   const ssd = both ? "ssd" : "";
-  Object.assign(p, { foreground_target: ssd, promote_target: ssd, metadata_target: ssd, background_target: both ? "hdd" : "" });
+  Object.assign(p, {
+    foreground_target: ssd,
+    promote_target: ssd,
+    metadata_target: ssd,
+    background_target: both ? "hdd" : "",
+  });
 }
 
 const rawSize = (p: Pool) => p.disks.reduce((n, d) => n + d.size, 0);
@@ -1521,25 +2615,68 @@ export function createPool(h: Host, body: Record<string, unknown>): Pool {
   const name = String(body.name ?? "");
   const paths = (body.disks as string[] | undefined) ?? [];
   const copies = Number(body.copies ?? 1);
-  if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name)) throw new DemoProblem(400, "invalid_name", "A pool's name has lowercase letters, digits and dashes.");
-  if (h.storage.pools.some((p) => p.mount_name === name) || h.storage.partitions.some((p) => p.state === "mounted" && p.mount_name === name)) {
+  if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name))
+    throw new DemoProblem(
+      400,
+      "invalid_name",
+      "A pool's name has lowercase letters, digits and dashes.",
+    );
+  if (
+    h.storage.pools.some((p) => p.mount_name === name) ||
+    h.storage.partitions.some(
+      (p) => p.state === "mounted" && p.mount_name === name,
+    )
+  ) {
     throw new DemoProblem(409, "name_taken", "Another pool has that name.");
   }
-  if (paths.length === 0 || copies > paths.length) throw new DemoProblem(409, "too_few_disks", `${copies} copies need ${copies} disks.`);
+  if (paths.length === 0 || copies > paths.length)
+    throw new DemoProblem(
+      409,
+      "too_few_disks",
+      `${copies} copies need ${copies} disks.`,
+    );
   const disks = paths.map((path) => takeSpare(h, path, name, body.confirm));
-  h.storage.unassigned = h.storage.unassigned.filter((d) => !paths.includes(d.path));
+  h.storage.unassigned = h.storage.unassigned.filter(
+    (d) => !paths.includes(d.path),
+  );
   const p: Pool = {
-    name, label: name, uuid: `0d5e7a10-demo-4000-8000-${String(h.now()).padStart(12, "0").slice(-12)}`, state: "mounted", mountdir: `/var/mnt/${name}`, mount_name: name,
-    auto_mount: true, data_replicas: copies, metadata_replicas: copies, foreground_target: "", promote_target: "", background_target: "", metadata_target: "",
-    disks, usage: { total_bytes: 0, used_bytes: 0, available_bytes: 0, used_percent: 0 },
+    name,
+    label: name,
+    uuid: `0d5e7a10-demo-4000-8000-${String(h.now()).padStart(12, "0").slice(-12)}`,
+    state: "mounted",
+    mountdir: `/var/mnt/${name}`,
+    mount_name: name,
+    auto_mount: true,
+    data_replicas: copies,
+    metadata_replicas: copies,
+    foreground_target: "",
+    promote_target: "",
+    background_target: "",
+    metadata_target: "",
+    disks,
+    usage: {
+      total_bytes: 0,
+      used_bytes: 0,
+      available_bytes: 0,
+      used_percent: 0,
+    },
   };
   tier(p);
-  p.usage = { total_bytes: rawSize(p), used_bytes: 0, available_bytes: rawSize(p), used_percent: 0 };
+  p.usage = {
+    total_bytes: rawSize(p),
+    used_bytes: 0,
+    available_bytes: rawSize(p),
+    used_percent: 0,
+  };
   h.storage.pools.push(p);
   return p;
 }
 
-export function addPoolDisk(h: Host, uuid: string, body: Record<string, unknown>) {
+export function addPoolDisk(
+  h: Host,
+  uuid: string,
+  body: Record<string, unknown>,
+) {
   const p = poolOf(h, uuid);
   const d = takeSpare(h, String(body.disk ?? ""), p.name, body.confirm);
   h.storage.unassigned = h.storage.unassigned.filter((x) => x.path !== d.path);
@@ -1557,12 +2694,32 @@ export function addPoolDisk(h: Host, uuid: string, body: Record<string, unknown>
 export function removePoolDisk(h: Host, uuid: string, path: string): Pool {
   const p = poolOf(h, uuid);
   const d = p.disks.find((x) => x.path === path);
-  if (!d) throw new DemoProblem(404, "unknown_disk", "The pool has no such disk.");
+  if (!d)
+    throw new DemoProblem(404, "unknown_disk", "The pool has no such disk.");
   const copies = Math.max(p.data_replicas, p.metadata_replicas, 1);
-  if (p.disks.length - 1 < copies) throw new DemoProblem(409, "too_few_disks", `The pool keeps ${copies} copies and would have ${p.disks.length - 1} disks.`);
-  if (!p.disks.some((o) => o !== d && o.kind === d.kind) && p.background_target) throw new DemoProblem(409, "last_of_role", `It is the pool's only ${d.kind} disk.`);
-  const total = Math.round(((p.usage?.used_bytes ?? 0) * d.size) / Math.max(rawSize(p), 1));
-  const op: Schema<"PoolOperation"> = { kind: "remove", disk: path, phase: "moving", started_at: iso(h.now()), total_bytes: total, left_bytes: total };
+  if (p.disks.length - 1 < copies)
+    throw new DemoProblem(
+      409,
+      "too_few_disks",
+      `The pool keeps ${copies} copies and would have ${p.disks.length - 1} disks.`,
+    );
+  if (!p.disks.some((o) => o !== d && o.kind === d.kind) && p.background_target)
+    throw new DemoProblem(
+      409,
+      "last_of_role",
+      `It is the pool's only ${d.kind} disk.`,
+    );
+  const total = Math.round(
+    ((p.usage?.used_bytes ?? 0) * d.size) / Math.max(rawSize(p), 1),
+  );
+  const op: Schema<"PoolOperation"> = {
+    kind: "remove",
+    disk: path,
+    phase: "moving",
+    started_at: iso(h.now()),
+    total_bytes: total,
+    left_bytes: total,
+  };
   p.operation = op;
   d.state = "evacuating";
   for (let i = 1; i <= 3; i++) {
@@ -1572,14 +2729,28 @@ export function removePoolDisk(h: Host, uuid: string, path: string): Pool {
   }
   later(h, 12_000, () => {
     if (p.operation !== op) return;
-    Object.assign(op, { phase: "done", left_bytes: 0, finished_at: iso(h.now()) });
+    Object.assign(op, {
+      phase: "done",
+      left_bytes: 0,
+      finished_at: iso(h.now()),
+    });
     p.disks = p.disks.filter((x) => x !== d);
     if (p.usage) {
       p.usage.total_bytes -= d.size;
       p.usage.available_bytes = p.usage.total_bytes - p.usage.used_bytes;
-      p.usage.used_percent = (p.usage.used_bytes / Math.max(p.usage.total_bytes, 1)) * 100;
+      p.usage.used_percent =
+        (p.usage.used_bytes / Math.max(p.usage.total_bytes, 1)) * 100;
     }
-    h.storage.unassigned.push({ ...d, fstype: "", label: "", bcachefs_label: "", state: "", contents: "", data_target: "", metadata_target: "" });
+    h.storage.unassigned.push({
+      ...d,
+      fstype: "",
+      label: "",
+      bcachefs_label: "",
+      state: "",
+      contents: "",
+      data_target: "",
+      metadata_target: "",
+    });
   });
   return p;
 }
@@ -1587,7 +2758,8 @@ export function removePoolDisk(h: Host, uuid: string, path: string): Pool {
 /** Stops a removal, or clears one that ended. */
 export function endRemoval(h: Host, uuid: string) {
   const p = h.storage.pools.find((x) => x.uuid === uuid);
-  if (!p?.operation) throw new DemoProblem(404, "unknown_pool", "No removal runs on that pool.");
+  if (!p?.operation)
+    throw new DemoProblem(404, "unknown_pool", "No removal runs on that pool.");
   const d = p.disks.find((x) => x.path === p.operation!.disk);
   if (d) d.state = "rw";
   p.operation = undefined;
@@ -1595,37 +2767,94 @@ export function endRemoval(h: Host, uuid: string) {
 
 export function deletePool(h: Host, uuid: string, confirm: string | null) {
   const p = poolOf(h, uuid);
-  if (confirm !== p.name) throw new DemoProblem(422, "confirm", `Send the pool's name, ${p.name}; every disk in it is erased.`);
-  const users = h.stacks.filter((s) => (s.variables ?? []).some((v) => v.kind === "path" && `${v.value}/`.startsWith(`${p.mountdir}/`)));
-  if (users.length > 0) throw new DemoProblem(409, "pool_in_use", `The pool is in use by ${users.map((s) => `the stack ${s.name}`).join(", ")}.`);
+  if (confirm !== p.name)
+    throw new DemoProblem(
+      422,
+      "confirm",
+      `Send the pool's name, ${p.name}; every disk in it is erased.`,
+    );
+  const users = h.stacks.filter((s) =>
+    (s.variables ?? []).some(
+      (v) => v.kind === "path" && `${v.value}/`.startsWith(`${p.mountdir}/`),
+    ),
+  );
+  if (users.length > 0)
+    throw new DemoProblem(
+      409,
+      "pool_in_use",
+      `The pool is in use by ${users.map((s) => `the stack ${s.name}`).join(", ")}.`,
+    );
   h.storage.pools = h.storage.pools.filter((x) => x !== p);
-  h.storage.subvolumes = h.storage.subvolumes.filter((s) => !s.path.startsWith(`${p.mountdir}/`));
-  h.storage.unassigned.push(...p.disks.map((d) => ({ ...d, fstype: "", label: "", bcachefs_label: "", state: "", contents: "", data_target: "", metadata_target: "" })));
+  h.storage.subvolumes = h.storage.subvolumes.filter(
+    (s) => !s.path.startsWith(`${p.mountdir}/`),
+  );
+  h.storage.unassigned.push(
+    ...p.disks.map((d) => ({
+      ...d,
+      fstype: "",
+      label: "",
+      bcachefs_label: "",
+      state: "",
+      contents: "",
+      data_target: "",
+      metadata_target: "",
+    })),
+  );
 }
 
 export function updateSubvolumeProfile(h: Host, body: Record<string, unknown>) {
   const path = String(body.path ?? "");
   const profile = body.profile === undefined ? undefined : String(body.profile);
   const copies = body.copies === undefined ? undefined : Number(body.copies);
-  if (profile === undefined && copies === undefined) throw new DemoProblem(400, "invalid_profile", "choose a placement profile or copy count");
-  if (profile !== undefined && profile !== "hot" && profile !== "cached" && profile !== "cold") {
+  if (profile === undefined && copies === undefined)
+    throw new DemoProblem(
+      400,
+      "invalid_profile",
+      "choose a placement profile or copy count",
+    );
+  if (
+    profile !== undefined &&
+    profile !== "hot" &&
+    profile !== "cached" &&
+    profile !== "cold"
+  ) {
     throw new DemoProblem(400, "invalid_profile", `invalid profile ${profile}`);
   }
-  if (copies !== undefined && (!Number.isInteger(copies) || copies < 0 || copies > 3)) {
+  if (
+    copies !== undefined &&
+    (!Number.isInteger(copies) || copies < 0 || copies > 3)
+  ) {
     throw new DemoProblem(400, "invalid_profile", "copies must be 0..3");
   }
-  const pool = h.storage.pools.find((p) => p.state === "mounted" && p.mountdir && path.startsWith(`${p.mountdir}/`));
+  const pool = h.storage.pools.find(
+    (p) =>
+      p.state === "mounted" && p.mountdir && path.startsWith(`${p.mountdir}/`),
+  );
   const sv = pool && h.storage.subvolumes.find((s) => s.path === path);
-  if (!pool || !sv) throw new DemoProblem(404, "unknown_subvolume", `no such subvolume: ${path}`);
+  if (!pool || !sv)
+    throw new DemoProblem(
+      404,
+      "unknown_subvolume",
+      `no such subvolume: ${path}`,
+    );
   if (profile !== undefined) {
     const fast = pool.foreground_target || pool.promote_target;
     if (!fast || !pool.background_target || fast === pool.background_target) {
-      throw new DemoProblem(409, "pool_not_tiered", "this pool does not have separate SSD and HDD tiers");
+      throw new DemoProblem(
+        409,
+        "pool_not_tiered",
+        "this pool does not have separate SSD and HDD tiers",
+      );
     }
     sv.profile = profile;
   }
   if (copies !== undefined) {
-    if (copies > pool.disks.length) throw new DemoProblem(409, "too_few_disks", `the pool has ${pool.disks.length} disks`);
+    if (copies > pool.disks.length)
+      throw new DemoProblem(
+        409,
+        "too_few_disks",
+        `the pool has ${pool.disks.length} disks`,
+      );
     const poolCopies = Math.max(1, pool.data_replicas || 1);
     if (copies === 0 || copies === poolCopies) delete sv.data_replicas;
     else sv.data_replicas = copies;
@@ -1634,27 +2863,113 @@ export function updateSubvolumeProfile(h: Host, body: Record<string, unknown>) {
 
 /** The power profile on the demo's Ryzen: amd-pstate-epp, no package states, a Realtek NIC and a UPS on USB. */
 export function powerProfile(h: Host): Schema<"PowerProfileStatus"> {
-  const { profile, governor } = h.profile;
+  const { profile, governor, wired_sleep } = h.profile;
   const saver = profile === "power-saver";
+  // Two wired cards: the realtek drops packets while its link sleeps.
+  const wired: Schema<"PowerWiredCard">[] = [
+    {
+      device: "0000:05:00.0",
+      id: "10ec:8125",
+      driver: "r8169",
+      iface: "enp5s0",
+      sleep: false,
+      l1: "off",
+      rx_missed: 0,
+    },
+    {
+      device: "0000:06:00.0",
+      id: "8086:125c",
+      driver: "igc",
+      iface: "enp6s0",
+      sleep: false,
+      l1: "off",
+      rx_missed: 0,
+    },
+  ].map((c) => {
+    const sleep = wired_sleep.includes(c.driver);
+    const on = sleep && saver;
+    return {
+      ...c,
+      sleep,
+      l1: on ? "on" : "off",
+      rx_missed: on && c.driver === "r8169" ? 1842 : 0,
+    };
+  });
   const perf = profile === "performance";
   const gov = governor || (perf ? "performance" : "powersave");
-  const t = (name: Schema<"PowerTunable">["name"], files: number, value: string, detail = ""): Schema<"PowerTunable"> => ({
-    name, files, value, detail, refused: 0, state: value ? "set" : "boot",
+  const t = (
+    name: Schema<"PowerTunable">["name"],
+    files: number,
+    value: string,
+    detail = "",
+  ): Schema<"PowerTunable"> => ({
+    name,
+    files,
+    value,
+    detail,
+    refused: 0,
+    state: value ? "set" : "boot",
   });
   const blockers: Schema<"PowerBlocker">[] = [];
-  if (!saver) {
-    blockers.push({ kind: "aspm", device: "0000:05:00.0", id: "10ec:8125", driver: "r8169", name: "", fix: "power-saver" });
-    blockers.push({ kind: "usb_autosuspend", device: "1-4", id: "051d:0002", driver: "usbhid", name: "Back-UPS ES 700", fix: "power-saver" });
+  for (const c of wired) {
+    if (c.l1 === "off")
+      blockers.push({
+        kind: c.sleep ? "aspm" : "aspm_wired",
+        device: c.device,
+        id: c.id,
+        driver: c.driver,
+        name: "",
+        fix: "power-saver",
+      });
   }
-  if (perf) blockers.push({ kind: "runtime_pm", device: "0000:05:00.0", id: "10ec:8125", driver: "r8169", name: "", fix: "balanced" });
+  if (!saver) {
+    blockers.push({
+      kind: "usb_autosuspend",
+      device: "1-4",
+      id: "051d:0002",
+      driver: "usbhid",
+      name: "Back-UPS ES 700",
+      fix: "power-saver",
+    });
+  }
+  if (perf)
+    blockers.push({
+      kind: "runtime_pm",
+      device: "0000:05:00.0",
+      id: "10ec:8125",
+      driver: "r8169",
+      name: "",
+      fix: "balanced",
+    });
   const deep = saver ? 0.86 : perf ? 0.55 : 0.78;
   return {
-    profile, governor, read_only: false, driver: "amd-pstate-epp", governors: ["performance", "powersave"],
+    profile,
+    governor,
+    read_only: false,
+    driver: "amd-pstate-epp",
+    governors: ["performance", "powersave"],
     tunables: [
       t("governor", 16, gov),
-      t("epp", 16, gov === "powersave" ? { "power-saver": "power", balanced: "balance_performance", performance: "performance" }[profile] : "", gov === "powersave" ? "" : `set by the ${gov} governor`),
+      t(
+        "epp",
+        16,
+        gov === "powersave"
+          ? {
+              "power-saver": "power",
+              balanced: "balance_performance",
+              performance: "performance",
+            }[profile]
+          : "",
+        gov === "powersave" ? "" : `set by the ${gov} governor`,
+      ),
       t("aspm_policy", 1, saver ? "powersupersave" : perf ? "performance" : ""),
       t("aspm_links", 6, saver ? "1" : ""),
+      {
+        ...t("aspm_wired", 3 * wired.filter((c) => !c.sleep).length, "0"),
+        ...(wired.every((c) => c.sleep)
+          ? { state: "unsupported" as const }
+          : {}),
+      },
       t("pci_runtime_pm", 24, perf ? "" : "auto"),
       t("usb_autosuspend", 5, saver ? "auto" : ""),
       t("sata_alpm", 6, perf ? "max_performance" : "med_power_with_dipm"),
@@ -1674,13 +2989,17 @@ export function powerProfile(h: Host): Schema<"PowerProfileStatus"> {
       watts: saver ? 6.8 : perf ? 14.2 : 8.9,
     },
     blockers,
+    wired,
+    wired_sleep,
   };
 }
 
 /** The demo's smart plug in Home Assistant, reading what the profile draws. */
 export function powerMeter(h: Host): Schema<"PowerMeter"> {
   const on = h.meter.url !== "" && h.meter.has_token;
-  const watts = { "power-saver": 19.6, balanced: 23.4, performance: 31.2 }[h.profile.profile];
+  const watts = { "power-saver": 19.6, balanced: 23.4, performance: 31.2 }[
+    h.profile.profile
+  ];
   return {
     ...h.meter,
     state: on ? "connected" : "off",
@@ -1692,11 +3011,19 @@ export function powerMeter(h: Host): Schema<"PowerMeter"> {
 }
 
 /** A week of balanced with a day of power saver, as the comparison reads it. */
-export function powerProfiles(h: Host, range: string, idleOnly: boolean): Schema<"MetricsPowerProfiles"> {
+export function powerProfiles(
+  h: Host,
+  range: string,
+  idleOnly: boolean,
+): Schema<"MetricsPowerProfiles"> {
   const days = range === "30d" ? 30 : range === "7d" ? 7 : 1;
   const wall = h.meter.url !== "" && h.meter.has_token;
   const row = (profile: string, minutes: number, w: number, cpu: number) => ({
-    profile, minutes, wall_minutes: wall ? minutes : 0, wall: wall ? w : null, cpu,
+    profile,
+    minutes,
+    wall_minutes: wall ? minutes : 0,
+    wall: wall ? w : null,
+    cpu,
   });
   const saver = Math.min(days, 1) * 1440;
   const k = idleOnly ? 0.8 : 1;
@@ -1704,8 +3031,18 @@ export function powerProfiles(h: Host, range: string, idleOnly: boolean): Schema
     range: range as Schema<"MetricsPowerProfiles">["range"],
     idle_only: idleOnly,
     profiles: [
-      row("balanced", Math.round((days * 1440 - saver) * k), idleOnly ? 22.1 : 24.3, idleOnly ? 7.9 : 9.4),
-      row("power-saver", Math.round(saver * k), idleOnly ? 18.4 : 19.9, idleOnly ? 6.1 : 6.9),
+      row(
+        "balanced",
+        Math.round((days * 1440 - saver) * k),
+        idleOnly ? 22.1 : 24.3,
+        idleOnly ? 7.9 : 9.4,
+      ),
+      row(
+        "power-saver",
+        Math.round(saver * k),
+        idleOnly ? 18.4 : 19.9,
+        idleOnly ? 6.1 : 6.9,
+      ),
     ].filter((r) => r.minutes > 0),
   };
 }

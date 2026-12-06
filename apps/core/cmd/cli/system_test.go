@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -125,6 +126,10 @@ func TestStepText(t *testing.T) {
 func TestProfileSetSendsTheProfileAndGovernor(t *testing.T) {
 	var asked []powerprofile.PowerProfileSettings
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/system/power-profile", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"profile":"balanced","governor":"","wired_sleep":["igc"],"read_only":false,"driver":"","governors":[],"tunables":[],"idle":{"window_seconds":60,"active":0.1,"cpu_states":[],"package_states":[],"deepest":"","watts":null},"blockers":[],"wired":[]}`)
+	})
 	mux.HandleFunc("PUT /api/system/power-profile", func(w http.ResponseWriter, r *http.Request) {
 		var in powerprofile.PowerProfileSettings
 		_ = json.NewDecoder(r.Body).Decode(&in)
@@ -139,9 +144,20 @@ func TestProfileSetSendsTheProfileAndGovernor(t *testing.T) {
 	if err := runApp(t, "system", "profile", "set", "--governor", "default", "balanced"); err != nil {
 		t.Fatal(err)
 	}
-	if len(asked) != 2 || asked[0].Profile != powerprofile.PowerSaver || asked[0].Governor != "performance" ||
+	if err := runApp(t, "system", "profile", "set", "--wired-sleep", "r8169, igc", "balanced"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runApp(t, "system", "profile", "set", "--wired-sleep", "none", "balanced"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 4 || asked[0].Profile != powerprofile.PowerSaver || asked[0].Governor != "performance" ||
 		asked[1].Profile != powerprofile.Balanced || asked[1].Governor != "" {
 		t.Fatalf("asked %+v", asked)
+	}
+	// Left out, the drivers are kept; named, they replace the list.
+	if !slices.Equal(asked[0].WiredSleep, []string{"igc"}) || !slices.Equal(asked[2].WiredSleep, []string{"r8169", "igc"}) ||
+		asked[3].WiredSleep == nil || len(asked[3].WiredSleep) != 0 {
+		t.Fatalf("wired_sleep %+v", asked)
 	}
 	if err := runApp(t, "system", "profile", "set"); err == nil {
 		t.Fatal("set without a profile went ahead")

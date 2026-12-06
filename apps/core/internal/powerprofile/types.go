@@ -39,6 +39,10 @@ type PowerProfileSettings struct {
 	// Governor overrides the profile's CPU governor; empty keeps the
 	// profile's.
 	Governor string `json:"governor" doc:"A name from governors, or empty for the profile's own."`
+	// WiredSleep are the drivers whose wired cards may enter PCIe link
+	// sleep. Every other wired card keeps it off under every profile: some
+	// drop received packets while their link is in L1.
+	WiredSleep []string `json:"wired_sleep" doc:"Drivers (as in wired[].driver) whose wired cards may enter PCIe link sleep. Every other wired card keeps it off under every profile."`
 }
 
 // TunableState is how a tunable stands after the last apply.
@@ -67,7 +71,7 @@ func (PowerTunableState) Schema(huma.Registry) *huma.Schema {
 // Tunable is one kind of setting the profile writes, over all the files it
 // covers (every CPU policy, every PCI device...).
 type PowerTunable struct {
-	Name  string            `json:"name" enum:"governor,epp,aspm_policy,aspm_links,pci_runtime_pm,usb_autosuspend,sata_alpm,nmi_watchdog,dirty_writeback"`
+	Name  string            `json:"name" enum:"governor,epp,aspm_policy,aspm_links,aspm_wired,pci_runtime_pm,usb_autosuspend,sata_alpm,nmi_watchdog,dirty_writeback"`
 	Value string            `json:"value" doc:"The value written, or empty when the profile leaves the boot value."`
 	State PowerTunableState `json:"state"`
 	Files int               `json:"files" doc:"How many files the tunable covers on this host."`
@@ -110,11 +114,14 @@ const (
 	BlockerRuntimePM PowerBlockerKind = "runtime_pm"
 	// BlockerUSB: the USB device never autosuspends.
 	BlockerUSB PowerBlockerKind = "usb_autosuspend"
+	// BlockerWired: a wired card's link is kept out of L1, since its driver
+	// is not in WiredSleep.
+	BlockerWired PowerBlockerKind = "aspm_wired"
 )
 
 // Schema documents BlockerKind as its enum.
 func (PowerBlockerKind) Schema(huma.Registry) *huma.Schema {
-	return &huma.Schema{Type: "string", Enum: []any{string(BlockerASPM), string(BlockerRuntimePM), string(BlockerUSB)}}
+	return &huma.Schema{Type: "string", Enum: []any{string(BlockerASPM), string(BlockerRuntimePM), string(BlockerUSB), string(BlockerWired)}}
 }
 
 // Blocker is a device that keeps the package out of a deeper state.
@@ -124,8 +131,24 @@ type PowerBlocker struct {
 	ID     string           `json:"id" doc:"vendor:device."`
 	Driver string           `json:"driver"`
 	Name   string           `json:"name" doc:"The USB product name; empty for PCI."`
-	// Fix is the profile that turns it off.
+	// Fix is the profile that turns it off; for aspm_wired, the profile
+	// that lets the card sleep once its driver is in wired_sleep.
 	Fix PowerProfile `json:"fix"`
+}
+
+// WiredCard is a wired network card (PCI class 0x0200) and how its link
+// stands.
+type PowerWiredCard struct {
+	Device string `json:"device" doc:"The PCI address, as in sysfs."`
+	ID     string `json:"id" doc:"vendor:device."`
+	Driver string `json:"driver"`
+	Iface  string `json:"iface" doc:"The network interface; empty when the card has none."`
+	// Sleep: the driver is in wired_sleep, so the card follows the profile.
+	Sleep bool   `json:"sleep"`
+	L1    string `json:"l1" doc:"The link's ASPM L1 now: on, off, or empty when the link has no ASPM control."`
+	// RxMissed counts packets the card dropped for want of a free receive
+	// buffer since boot; a card that wakes too slowly from L1 shows here.
+	RxMissed int64 `json:"rx_missed"`
 }
 
 // Status is the profile in effect and what it does on this host.
@@ -134,9 +157,10 @@ type PowerProfileStatus struct {
 	// ReadOnly: the host is not on the image, so nothing is written.
 	ReadOnly bool `json:"read_only"`
 	// Driver is the cpufreq driver; empty without CPU frequency scaling.
-	Driver    string         `json:"driver"`
-	Governors []string       `json:"governors"`
-	Tunables  []PowerTunable `json:"tunables"`
-	Idle      PowerIdle      `json:"idle"`
-	Blockers  []PowerBlocker `json:"blockers"`
+	Driver    string           `json:"driver"`
+	Governors []string         `json:"governors"`
+	Tunables  []PowerTunable   `json:"tunables"`
+	Idle      PowerIdle        `json:"idle"`
+	Blockers  []PowerBlocker   `json:"blockers"`
+	Wired     []PowerWiredCard `json:"wired"`
 }
