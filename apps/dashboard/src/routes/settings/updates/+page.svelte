@@ -4,6 +4,7 @@
   import { keys, markStale, poll } from "#lib/api/queries.ts";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
+  import Switch from "#lib/components/Switch.svelte";
   import ChangelogCard from "#lib/components/core/ChangelogCard.svelte";
   import { changelogKey, fetchChangelog } from "#lib/components/core/changelog.ts";
   import DeployCard from "#lib/components/core/DeployCard.svelte";
@@ -92,6 +93,17 @@
     onSettled: () => markStale(client, "power"),
   }));
 
+  const stackSettings = createQuery(() => ({
+    queryKey: keys.stackSettings,
+    queryFn: () => call(api.GET("/stacks-settings")),
+  }));
+  const setQuiet = createMutation(() => ({
+    mutationFn: (on: boolean) => call(api.PUT("/stacks-settings", { body: { quiet_updates: on ? "dependencies" : "off" } })),
+    onMutate: () => (error = ""),
+    onSuccess: (v) => client.setQueryData(keys.stackSettings, v),
+    onError: (e: unknown) => (error = `Quiet updates: ${describe(e)}`),
+  }));
+
   // An update restarts the daemon; that is expected, so the page waits and
   // does not report an error.
   const away = $derived(deploying && (!!image.error || !!deploys.error));
@@ -145,6 +157,22 @@
     </ImageCard>
   {:else if image.error && !deploying}
     <p class="mt-5 text-muted">{describe(image.error)}</p>
+  {/if}
+
+  {#if stackSettings.data}
+    <section class="card mt-5" aria-labelledby="stacks-h">
+      <h2 id="stacks-h" class="font-semibold">Stacks</h2>
+      <div class="mt-3 flex items-center justify-between gap-3">
+        <span>Quiet dependency updates</span>
+        <Switch
+          checked={stackSettings.data.quiet_updates === "dependencies"}
+          label="Quiet dependency updates"
+          disabled={setQuiet.isPending}
+          onChange={(on) => setQuiet.mutate(on)}
+        />
+      </div>
+      <p class="mt-1.5 text-xs text-muted">At night, weekly at most. App updates always wait.</p>
+    </section>
   {/if}
 </div>
 

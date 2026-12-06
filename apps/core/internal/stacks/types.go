@@ -79,9 +79,21 @@ type Stack struct {
 	SourceDirty bool `json:"source_dirty" doc:"A local checkout had uncommitted changes at the last fetch. Only its commits are installed."`
 
 	// UpdateReasons Why an update is waiting: definition (stack commits),
-	// packages (nixpkgs moved), owners (folder owners changed). Empty when up
-	// to date or before the first build.
-	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,owners" doc:"Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build."`
+	// app (nixpkgs moved and a named app's version changes), dependencies
+	// (nixpkgs moved and no named app's version changes), packages (nixpkgs
+	// moved, for a stack that names no app or whose versions are not known),
+	// owners (folder owners changed). Empty when up to date or before the
+	// first build.
+	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,app,dependencies,owners" doc:"Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build."`
+
+	// AppUpdates The named apps whose version an update changes.
+	AppUpdates []StackAppUpdate `json:"app_updates" doc:"The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does."`
+
+	// DependenciesSince When the dependency-only update began to wait.
+	DependenciesSince *time.Time `json:"dependencies_since,omitempty" doc:"When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits."`
+
+	// QuietUpdates Whether dependency-only updates are applied without asking.
+	QuietUpdates StackQuietUpdates `json:"quiet_updates" enum:"default,on,off" doc:"Whether the stack's dependency-only updates are applied without asking, at night and at most once a week, while it runs: on, off, or default to follow the host's setting (stacks-settings)."`
 
 	// UpdateState `needs_approval`: the fetched commit asks for new grants.
 	// `commits_available`: an approved update is waiting (see update_reasons).
@@ -141,10 +153,39 @@ type StackUpdateReason string
 
 // Values of StackUpdateReason.
 const (
-	UpdateReasonDefinition StackUpdateReason = "definition"
-	UpdateReasonPackages   StackUpdateReason = "packages"
-	UpdateReasonOwners     StackUpdateReason = "owners"
+	UpdateReasonDefinition   StackUpdateReason = "definition"
+	UpdateReasonPackages     StackUpdateReason = "packages"
+	UpdateReasonApp          StackUpdateReason = "app"
+	UpdateReasonDependencies StackUpdateReason = "dependencies"
+	UpdateReasonOwners       StackUpdateReason = "owners"
 )
+
+// StackAppUpdate is one named app whose version an update changes.
+type StackAppUpdate struct {
+	// Package The nixpkgs attribute, as the manifest names it.
+	Package string `json:"package" doc:"The nixpkgs attribute, as the manifest names it."`
+	// From The version the running generation has.
+	From string `json:"from" doc:"The version the running generation has."`
+	// To The version an update builds.
+	To string `json:"to" doc:"The version an update builds."`
+}
+
+// StackQuietUpdates is a stack's choice for applying dependency-only
+// updates without asking.
+type StackQuietUpdates string
+
+// Values of StackQuietUpdates.
+const (
+	QuietDefault StackQuietUpdates = "default"
+	QuietOn      StackQuietUpdates = "on"
+	QuietOff     StackQuietUpdates = "off"
+)
+
+// StackSettings is the host's settings for every stack.
+type StackSettings struct {
+	// QuietUpdates What is applied without asking.
+	QuietUpdates string `json:"quiet_updates" enum:"off,dependencies" doc:"What is applied without asking. off: nothing. dependencies: a running stack's dependency-only update (update_reasons is just dependencies) is applied at night, at most once a week per stack and one stack at a time. A stack's own quiet_updates overrides it. An app version change is never applied without asking."`
+}
 
 // StackAdd is the body of addStack.
 type StackAdd struct {
@@ -162,6 +203,9 @@ type StackAdd struct {
 type StackPatch struct {
 	// Autostart Start the stack after the host boots.
 	Autostart *bool `json:"autostart,omitempty" doc:"Start the stack after the host boots. Takes effect at the next boot."`
+
+	// QuietUpdates Apply dependency-only updates without asking.
+	QuietUpdates *StackQuietUpdates `json:"quiet_updates,omitempty" enum:"default,on,off" doc:"Apply the stack's dependency-only updates without asking: on, off, or default to follow the host's setting."`
 
 	// Label The name the dashboard shows for the stack. Empty clears it.
 	Label *string `json:"label,omitempty" maxLength:"40" doc:"The name the dashboard shows for the stack: up to 40 characters. Empty clears it, and the stack's name is shown."`
@@ -213,6 +257,9 @@ type StackGeneration struct {
 
 	// Rev Commit it was built from.
 	Rev string `json:"rev" doc:"Commit it was built from."`
+
+	// AppVersions The versions of the apps the manifest names.
+	AppVersions map[string]string `json:"app_versions,omitempty" doc:"The versions of the apps the manifest names (services[].package) in the nixpkgs it was built with, by attribute. Absent when it names none or they could not be read."`
 }
 
 // StackOwnNixpkgs is an input of a stack's flake with a nixpkgs of its own.
@@ -287,7 +334,10 @@ type StackLockEntry struct {
 
 	// Label The name the dashboard shows for the stack. Absent: its name.
 	Label string `json:"label,omitempty" doc:"The name the dashboard shows for the stack. Absent: its name."`
-	Name  string `json:"name"`
+
+	// QuietUpdates The stack's choice for dependency-only updates. Absent: default.
+	QuietUpdates string `json:"quiet_updates,omitempty" doc:"Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting."`
+	Name         string `json:"name"`
 
 	// Nixpkgs The operator's choice of nixpkgs. Absent: the manifest's.
 	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose. Absent: the one the manifest recommends."`
@@ -373,6 +423,9 @@ type StackManifestService struct {
 
 	// Unit The service's unit inside the stack, such as plex.service.
 	Unit string `json:"unit" doc:"The service's unit inside the stack, such as plex.service."`
+
+	// Package The nixpkgs attribute the service's app is (version 13).
+	Package string `json:"package,omitempty" doc:"The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update."`
 }
 
 // StackManifestBackup is a manifest's backup section.

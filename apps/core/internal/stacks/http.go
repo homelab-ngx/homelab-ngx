@@ -28,6 +28,7 @@ type nameIn struct {
 type addIn struct{ Body StackAdd }
 
 type channelsBody struct{ Body StackNixpkgsChannels }
+type settingsBody struct{ Body StackSettings }
 type schemaBody struct{ Body json.RawMessage }
 
 type patchIn struct {
@@ -219,7 +220,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return iconAnswer(ic), nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("patchStack", http.MethodPatch, "/stacks/{name}",
-		"Change what the operator sets on a stack: its label, whether it starts after the host boots, the nixpkgs a version 7 stack is built with, and the source it is fetched from.", 0),
+		"Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from.", 0),
 		func(ctx context.Context, in *patchIn) (*stackBody, error) {
 			s, err := h.svc.Get(ctx, in.Name)
 			if err == nil && in.Body.Source != nil {
@@ -231,6 +232,9 @@ func (h *HTTP) Register(a httpx.APIs) {
 			if err == nil && in.Body.Autostart != nil {
 				s, err = h.svc.SetAutostart(ctx, in.Name, *in.Body.Autostart)
 			}
+			if err == nil && in.Body.QuietUpdates != nil {
+				s, err = h.svc.SetQuietUpdates(ctx, in.Name, *in.Body.QuietUpdates)
+			}
 			if err == nil && in.Body.Nixpkgs != nil {
 				s, err = h.svc.SetNixpkgs(ctx, in.Name, *in.Body.Nixpkgs, in.Body.AllowDowngrade)
 			}
@@ -238,6 +242,24 @@ func (h *HTTP) Register(a httpx.APIs) {
 				return nil, err
 			}
 			return &stackBody{Body: s}, nil
+		})
+	httpx.Register(a, httpx.ScopeRead, op("getStackSettings", http.MethodGet, "/stacks-settings",
+		"The host's settings for every stack: what is applied without asking.", 0),
+		func(ctx context.Context, _ *struct{}) (*settingsBody, error) {
+			v, err := h.svc.Settings(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &settingsBody{Body: v}, nil
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("setStackSettings", http.MethodPut, "/stacks-settings",
+		"Change the host's settings for every stack. A stack's own quiet_updates overrides quiet_updates here.", 0),
+		func(ctx context.Context, in *struct{ Body StackSettings }) (*settingsBody, error) {
+			v, err := h.svc.SetSettings(ctx, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &settingsBody{Body: v}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("listNixpkgsChannels", http.MethodGet, "/stacks-nixpkgs",
 		"The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases.", 0),
@@ -254,7 +276,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &nixStoreBody{Body: h.svc.NixStore(ctx)}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getManifestSchema", http.MethodGet, "/stacks-manifest-schema",
-		"The JSON Schema of homelab-stack.json, version 12, for editors. Check and an install stay the authority.", 0),
+		"The JSON Schema of homelab-stack.json, version 13, for editors. Check and an install stay the authority.", 0),
 		func(context.Context, *struct{}) (*schemaBody, error) {
 			return &schemaBody{Body: json.RawMessage(ManifestSchema)}, nil
 		})

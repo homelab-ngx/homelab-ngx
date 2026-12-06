@@ -357,6 +357,7 @@ func run(configPath string) error {
 			return nil
 		})
 		g.Go(func() error { stacksSvc.RunChecks(gctx); return nil })
+		g.Go(func() error { stacksSvc.RunQuietUpdates(gctx); return nil })
 		g.Go(func() error { stacksSvc.WatchStore(gctx); return nil })
 		g.Go(func() error { stacksSvc.WatchDisk(gctx); return nil })
 		// Disk health and folder sizes; folders are only listed once mounted.

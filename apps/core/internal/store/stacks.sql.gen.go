@@ -120,7 +120,7 @@ func (q *Queries) FinishStackUpdate(ctx context.Context, arg FinishStackUpdatePa
 }
 
 const getStack = `-- name: GetStack :one
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update FROM stacks WHERE name = ?
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since FROM stacks WHERE name = ?
 `
 
 func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
@@ -157,12 +157,16 @@ func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
 		&i.MaskedUnits,
 		&i.SshKey,
 		&i.NotifiedUpdate,
+		&i.AppVersions,
+		&i.QuietUpdates,
+		&i.QuietAppliedAt,
+		&i.DependenciesSince,
 	)
 	return i, err
 }
 
 const getStackGeneration = `-- name: GetStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations WHERE stack = ? AND id = ?
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations WHERE stack = ? AND id = ?
 `
 
 type GetStackGenerationParams struct {
@@ -185,6 +189,7 @@ func (q *Queries) GetStackGeneration(ctx context.Context, arg GetStackGeneration
 		&i.NixpkgsRev,
 		&i.HostIds,
 		&i.OwnNixpkgs,
+		&i.AppVersions,
 	)
 	return i, err
 }
@@ -281,7 +286,7 @@ func (q *Queries) InterruptStackUpdates(ctx context.Context, now int64) error {
 }
 
 const listStackGenerations = `-- name: ListStackGenerations :many
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations WHERE stack = ? ORDER BY id DESC
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations WHERE stack = ? ORDER BY id DESC
 `
 
 func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]StackGeneration, error) {
@@ -305,6 +310,7 @@ func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]Sta
 			&i.NixpkgsRev,
 			&i.HostIds,
 			&i.OwnNixpkgs,
+			&i.AppVersions,
 		); err != nil {
 			return nil, err
 		}
@@ -381,7 +387,7 @@ func (q *Queries) ListStackUpdates(ctx context.Context, arg ListStackUpdatesPara
 }
 
 const listStacks = `-- name: ListStacks :many
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update FROM stacks ORDER BY name
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since FROM stacks ORDER BY name
 `
 
 func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
@@ -424,6 +430,10 @@ func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
 			&i.MaskedUnits,
 			&i.SshKey,
 			&i.NotifiedUpdate,
+			&i.AppVersions,
+			&i.QuietUpdates,
+			&i.QuietAppliedAt,
+			&i.DependenciesSince,
 		); err != nil {
 			return nil, err
 		}
@@ -453,7 +463,7 @@ func (q *Queries) MarkStackGenerationFailed(ctx context.Context, arg MarkStackGe
 }
 
 const previousStackGeneration = `-- name: PreviousStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs FROM stack_generations
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations
 WHERE stack = ?1 AND id < ?2 AND failed = 0
 ORDER BY id DESC LIMIT 1
 `
@@ -479,32 +489,34 @@ func (q *Queries) PreviousStackGeneration(ctx context.Context, arg PreviousStack
 		&i.NixpkgsRev,
 		&i.HostIds,
 		&i.OwnNixpkgs,
+		&i.AppVersions,
 	)
 	return i, err
 }
 
 const restoreStack = `-- name: RestoreStack :exec
 INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at,
-    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, ssh_key)
+    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, ssh_key, quiet_updates)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?3,
-    ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+    ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 `
 
 type RestoreStackParams struct {
-	Name        string
-	Source      string
-	Now         int64
-	Rev         string
-	Url         string
-	Manifest    string
-	WantRunning int64
-	Autostart   int64
-	Subnet      string
-	Label       string
-	NixpkgsRev  string
-	Nixpkgs     string
-	MaskedUnits string
-	SshKey      string
+	Name         string
+	Source       string
+	Now          int64
+	Rev          string
+	Url          string
+	Manifest     string
+	WantRunning  int64
+	Autostart    int64
+	Subnet       string
+	Label        string
+	NixpkgsRev   string
+	Nixpkgs      string
+	MaskedUnits  string
+	SshKey       string
+	QuietUpdates string
 }
 
 // Puts a stack back from the lock: its approved commit is also the fetched
@@ -525,6 +537,7 @@ func (q *Queries) RestoreStack(ctx context.Context, arg RestoreStackParams) erro
 		arg.Nixpkgs,
 		arg.MaskedUnits,
 		arg.SshKey,
+		arg.QuietUpdates,
 	)
 	return err
 }
@@ -540,6 +553,20 @@ type SetStackAPITokenHashParams struct {
 
 func (q *Queries) SetStackAPITokenHash(ctx context.Context, arg SetStackAPITokenHashParams) error {
 	_, err := q.db.ExecContext(ctx, setStackAPITokenHash, arg.Hash, arg.Name)
+	return err
+}
+
+const setStackAppVersions = `-- name: SetStackAppVersions :exec
+UPDATE stacks SET app_versions = ?1 WHERE name = ?2
+`
+
+type SetStackAppVersionsParams struct {
+	AppVersions string
+	Name        string
+}
+
+func (q *Queries) SetStackAppVersions(ctx context.Context, arg SetStackAppVersionsParams) error {
+	_, err := q.db.ExecContext(ctx, setStackAppVersions, arg.AppVersions, arg.Name)
 	return err
 }
 
@@ -582,6 +609,20 @@ type SetStackBootedVarsParams struct {
 
 func (q *Queries) SetStackBootedVars(ctx context.Context, arg SetStackBootedVarsParams) error {
 	_, err := q.db.ExecContext(ctx, setStackBootedVars, arg.Digest, arg.Name)
+	return err
+}
+
+const setStackDependenciesSince = `-- name: SetStackDependenciesSince :exec
+UPDATE stacks SET dependencies_since = ?1 WHERE name = ?2
+`
+
+type SetStackDependenciesSinceParams struct {
+	Since int64
+	Name  string
+}
+
+func (q *Queries) SetStackDependenciesSince(ctx context.Context, arg SetStackDependenciesSinceParams) error {
+	_, err := q.db.ExecContext(ctx, setStackDependenciesSince, arg.Since, arg.Name)
 	return err
 }
 
@@ -635,6 +676,21 @@ type SetStackGenerationParams struct {
 
 func (q *Queries) SetStackGeneration(ctx context.Context, arg SetStackGenerationParams) error {
 	_, err := q.db.ExecContext(ctx, setStackGeneration, arg.Generation, arg.Name)
+	return err
+}
+
+const setStackGenerationAppVersions = `-- name: SetStackGenerationAppVersions :exec
+UPDATE stack_generations SET app_versions = ?1 WHERE stack = ?2 AND id = ?3
+`
+
+type SetStackGenerationAppVersionsParams struct {
+	AppVersions string
+	Stack       string
+	ID          int64
+}
+
+func (q *Queries) SetStackGenerationAppVersions(ctx context.Context, arg SetStackGenerationAppVersionsParams) error {
+	_, err := q.db.ExecContext(ctx, setStackGenerationAppVersions, arg.AppVersions, arg.Stack, arg.ID)
 	return err
 }
 
@@ -773,6 +829,34 @@ type SetStackOpStepParams struct {
 
 func (q *Queries) SetStackOpStep(ctx context.Context, arg SetStackOpStepParams) error {
 	_, err := q.db.ExecContext(ctx, setStackOpStep, arg.Step, arg.Name)
+	return err
+}
+
+const setStackQuietAppliedAt = `-- name: SetStackQuietAppliedAt :exec
+UPDATE stacks SET quiet_applied_at = ?1 WHERE name = ?2
+`
+
+type SetStackQuietAppliedAtParams struct {
+	At   int64
+	Name string
+}
+
+func (q *Queries) SetStackQuietAppliedAt(ctx context.Context, arg SetStackQuietAppliedAtParams) error {
+	_, err := q.db.ExecContext(ctx, setStackQuietAppliedAt, arg.At, arg.Name)
+	return err
+}
+
+const setStackQuietUpdates = `-- name: SetStackQuietUpdates :exec
+UPDATE stacks SET quiet_updates = ?1 WHERE name = ?2
+`
+
+type SetStackQuietUpdatesParams struct {
+	QuietUpdates string
+	Name         string
+}
+
+func (q *Queries) SetStackQuietUpdates(ctx context.Context, arg SetStackQuietUpdatesParams) error {
+	_, err := q.db.ExecContext(ctx, setStackQuietUpdates, arg.QuietUpdates, arg.Name)
 	return err
 }
 

@@ -150,8 +150,8 @@ func TestStackAPIAuth(t *testing.T) {
 			}
 		}
 	}
-	if ops != 36 {
-		t.Errorf("tried %d operations, want the 36 of the stacks package", ops)
+	if ops != 38 {
+		t.Errorf("tried %d operations, want the 38 of the stacks package", ops)
 	}
 
 	tests := []struct {

@@ -331,11 +331,16 @@ export function updateChipLabel(s: UpdateReasonInput): string | null {
   const reasons = updateReasons(s);
   const hasDef = reasons.includes("definition");
   const hasPkg = reasons.includes("packages");
+  const hasApp = reasons.includes("app");
+  const hasDeps = reasons.includes("dependencies");
   const hasOwn = reasons.includes("owners");
+  if (hasDef && hasApp) return "definition + app";
   if (hasDef && hasPkg) return "definition + packages";
   if (hasDef) return "definition update";
+  if (hasApp) return "app update";
   if (hasPkg) return "package update";
   if (hasOwn) return "rebuild needed";
+  if (hasDeps) return "dependencies";
   return "update ready";
 }
 
@@ -357,12 +362,17 @@ export function updateBanner(s: Stack): UpdateBanner {
   const reasons = updateReasons(s);
   const needsApproval = s.update_state === "needs_approval";
   const hasDef = reasons.includes("definition") || needsApproval;
-  const hasPkg = reasons.includes("packages");
+  const hasApp = reasons.includes("app");
+  const hasDeps = reasons.includes("dependencies");
+  const hasPkg = reasons.includes("packages") || hasApp || hasDeps;
   const hasOwn = reasons.includes("owners");
 
   let heading = "Update ready";
-  if (hasDef && hasPkg) heading = "Stack definition + package update";
+  if (hasDef && hasApp) heading = "Stack definition + app update";
+  else if (hasDef && hasPkg) heading = "Stack definition + package update";
   else if (hasDef) heading = "Stack definition update";
+  else if (hasApp) heading = "App update";
+  else if (hasDeps) heading = "Dependency update";
   else if (hasPkg) heading = "Package update";
   else if (hasOwn) heading = "Rebuild needed";
 
@@ -375,9 +385,11 @@ export function updateBanner(s: Stack): UpdateBanner {
     const line = `${shortRev(from)} → ${shortRev(to)} · ${commits} · ${access}`;
     details.push(hasPkg || hasOwn ? `definition ${line}` : line);
   }
+  for (const a of s.app_updates ?? []) details.push(`${a.package} ${a.from} → ${a.to}`);
   if (hasPkg) {
     details.push(`${packageChannelLabel(s)} · ${shortRev(runningNixpkgs(s))} → ${shortRev(s.nixpkgs_rev)}`);
   }
+  if (hasDeps && !hasApp) details.push("No named app changes version");
   if (hasOwn) {
     details.push("Folder owners changed");
   }

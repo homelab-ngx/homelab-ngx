@@ -89,6 +89,11 @@ type Service struct {
 	// resolveNixpkgs is the commit a manifest's nixpkgs names now; a seam
 	// for tests, which have no network.
 	resolveNixpkgs func(ctx context.Context, spec string) (string, error)
+	// evalAppVersions evaluates a stack's system and reads its named apps'
+	// versions (evalStackVersions); a seam for tests. evalMu is held while
+	// one runs, so they run one at a time.
+	evalAppVersions func(ctx context.Context, r store.Stack, url, nixpkgsRev string, m Manifest, pkgs []string) (map[string]string, error)
+	evalMu          sync.Mutex
 	// nixpkgsRelease reads a nixpkgs commit's release and date; a seam for
 	// tests, which have no network.
 	nixpkgsRelease func(ctx context.Context, rev string) (NixpkgsRelease, error)
@@ -166,6 +171,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.resolveNixpkgs = func(ctx context.Context, spec string) (string, error) { return ResolveNixpkgs(ctx, s.r, spec) }
 	s.compareNixpkgs = githubCompare(host.GitHubTokenFiles)
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
+	s.evalAppVersions = s.evalStackVersions
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)
 	}
@@ -695,8 +701,10 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		Operation:     s.operationView(r.Name),
 		UpdateReasons: []StackUpdateReason{},
 		UpdateState:   UpToDate, Commits: []StackCommit{},
-		SourceDirty: readInfo(r).Dirty,
-		Usage:       s.usageOf(r.Name),
+		SourceDirty:  readInfo(r).Dirty,
+		Usage:        s.usageOf(r.Name),
+		AppUpdates:   []StackAppUpdate{},
+		QuietUpdates: quietView(r.QuietUpdates),
 	}
 	v.Frozen = v.Running && s.frozen(ctx, r.Name)
 	v.Health = healthOf(v, s.Units(ctx))
@@ -748,7 +756,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	for _, g := range gens {
 		v.Generations = append(v.Generations, StackGeneration{
 			Id: int(g.ID), Rev: g.Rev, BuiltAt: time.UnixMilli(g.BuiltAt), Failed: g.Failed != 0, NixpkgsRev: g.NixpkgsRev,
-			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs),
+			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs), AppVersions: appVersionsView(g),
 		})
 	}
 	if hasApproved {
@@ -778,6 +786,13 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	}
 	if runningGen != nil && v.UpdateState != UpToDate {
 		v.UpdateReasons = pendingReasons(r, *runningGen, v.UpdateState == NeedsApproval)
+		if slices.Contains(v.UpdateReasons, UpdateReasonApp) {
+			v.AppUpdates, _ = appChanges(r, *runningGen)
+		}
+		if slices.Contains(v.UpdateReasons, UpdateReasonDependencies) && r.DependenciesSince != 0 {
+			t := time.UnixMilli(r.DependenciesSince)
+			v.DependenciesSince = &t
+		}
 	}
 	if running != r.FetchedRev {
 		v.Commits = commitsView(readInfo(r))

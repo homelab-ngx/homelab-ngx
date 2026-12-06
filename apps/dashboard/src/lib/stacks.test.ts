@@ -175,6 +175,31 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
     expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "packages"] }))).toBe("definition + packages");
     expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["owners"] }))).toBe("rebuild needed");
     expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available" }))).toBe("update ready");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["app"] }))).toBe("app update");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "app"] }))).toBe("definition + app");
+    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["dependencies"] }))).toBe("dependencies");
+  });
+
+  it("names the app versions an update brings, and a dependency-only one", () => {
+    const base = {
+      generation: 2,
+      generations: [gen],
+      approved: revOf("aaaaaaa111"),
+      fetched: revOf("aaaaaaa111"),
+      nixpkgs: "nixos-26.11",
+      nixpkgs_rev: "2222222bbb",
+      update_state: "commits_available" as const,
+    };
+    expect(updateBanner(stack({ ...base, update_reasons: ["app"], app_updates: [{ package: "mealie", from: "3.31", to: "3.32" }] }))).toEqual({
+      heading: "App update",
+      details: ["mealie 3.31 → 3.32", "NixOS 26.11 · 1111111 → 2222222"],
+      action: "update",
+    });
+    expect(updateBanner(stack({ ...base, update_reasons: ["dependencies"] }))).toEqual({
+      heading: "Dependency update",
+      details: ["NixOS 26.11 · 1111111 → 2222222", "No named app changes version"],
+      action: "update",
+    });
   });
 
   it("formats NixOS channel labels and falls back for commits", () => {

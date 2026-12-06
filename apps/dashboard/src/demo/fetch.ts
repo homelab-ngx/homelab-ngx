@@ -655,6 +655,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     })),
   }),
   "/stacks-manifest-schema": () => ({}),
+  "/stacks-settings": () => ({ quiet_updates: "off" }),
   "/stacks-nixpkgs": () => ({ channels: ["nixos-26.05", "nixos-unstable"] }),
   "/stacks-ssh-keys": () => ({
     host: {

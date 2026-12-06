@@ -1,0 +1,319 @@
+package stacks
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/store"
+)
+
+// A stack's nixpkgs channel moves about daily, and most moves change
+// nothing the operator would notice: a library, a rebuild. A manifest
+// (version 13) names what its apps are (services[].package). When the
+// channel moves, the scheduled update check evaluates the stack's own
+// system at the new commit, the same wrapper flake the build uses, and
+// reads each named app's version from it, so the stack's overlays and
+// overrides count. It evaluates only: nothing is built or substituted.
+// That is a whole NixOS evaluation, so it runs once per stack commit and
+// nixpkgs commit, one stack at a time, and only on the check's schedule.
+// A build stores the versions of what it built on the generation.
+// Comparing the two tells an app update (a version changes) from a
+// dependency-only one (none does), which is not notified and may be
+// applied without asking (quiet.go).
+//
+// A package is read from the evaluated system: "config.<option path>" from
+// its config, such as config.services.mealie.package; anything else from
+// its pkgs, such as mealie or python3Packages.example.
+
+// packageRE is an attribute path of up to eight names. No quotes or
+// interpolation, so a path can be written into a Nix string as it is.
+var packageRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$`)
+
+// appEvalTimeout bounds one evaluation: it may fetch nixpkgs's source first.
+const appEvalTimeout = 10 * time.Minute
+
+// appPackages are the packages m's services name, each once, in order.
+func (m Manifest) appPackages() []string {
+	var out []string
+	for _, s := range m.Services {
+		if s.Package != "" && !slices.Contains(out, s.Package) {
+			out = append(out, s.Package)
+		}
+	}
+	return out
+}
+
+// appVersions is what is stored in app_versions: the named apps' versions
+// in the system of one stack commit and nixpkgs commit. A version is ""
+// when it could not be read; Error says why the whole evaluation failed,
+// which is not tried again for the same commits.
+type appVersions struct {
+	Rev        string            `json:"rev"`
+	NixpkgsRev string            `json:"nixpkgs_rev"`
+	Versions   map[string]string `json:"versions"`
+	Error      string            `json:"error,omitempty"`
+}
+
+func readAppVersions(s string) appVersions {
+	var a appVersions
+	if s != "" {
+		_ = json.Unmarshal([]byte(s), &a)
+	}
+	return a
+}
+
+func (a appVersions) encode() string {
+	b, _ := json.Marshal(a)
+	return string(b)
+}
+
+// covers reports whether a was read for the commits rev and nixpkgsRev,
+// for every package of pkgs.
+func (a appVersions) covers(rev, nixpkgsRev string, pkgs []string) bool {
+	if a.Rev != rev || a.NixpkgsRev != nixpkgsRev {
+		return false
+	}
+	for _, p := range pkgs {
+		if _, ok := a.Versions[p]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// versionsExpr is the Nix function nix eval applies to the stack's
+// nixosSystem: it returns each package's version, or null.
+func versionsExpr(pkgs []string) string {
+	names := make([]string, len(pkgs))
+	for i, p := range pkgs {
+		names[i] = strconv.Quote(p)
+	}
+	return `sys: let
+  lib = sys.pkgs.lib;
+  get = path: let
+    names = lib.splitString "." path;
+    fromConfig = builtins.head names == "config";
+    root = if fromConfig then sys.config else sys.pkgs;
+    rest = if fromConfig then builtins.tail names else names;
+    r = builtins.tryEval (let
+      v = lib.attrByPath rest null root;
+      ver = if !(builtins.isAttrs v) then null
+        else if (v.version or "") != "" then v.version
+        else if v ? name then (builtins.parseDrvName v.name).version
+        else null;
+    in if builtins.isString ver && ver != "" then ver else null);
+  in if r.success then r.value else null;
+in builtins.listToAttrs (map (n: { name = n; value = get n; }) [ ` + strings.Join(names, " ") + ` ])`
+}
+
+// evalStackVersions evaluates r's system as the build would with the stack
+// commit at url (manifest m) and the nixpkgs commit nixpkgsRev, and reads
+// the version of each package of pkgs. Its wrapper is written beside the
+// build's, so a build is never disturbed. Import from derivation is off: an
+// evaluation that would have to build fails instead.
+func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nixpkgsRev string, m Manifest, pkgs []string) (map[string]string, error) {
+	if s.host.BuildsDir == "" {
+		return nil, errors.New("no directory for stack builds is configured")
+	}
+	for _, p := range pkgs {
+		if !packageRE.MatchString(p) {
+			return nil, fmt.Errorf("%q is not an attribute path", p)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, appEvalTimeout)
+	defer cancel()
+	ref, err := s.buildRef(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	host, _, err := s.hostModule(r.Name, m)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.host.BuildsDir, ".versions", r.Name)
+	w := Wrapper{Name: r.Name, Ref: ref, NixpkgsRev: nixpkgsRev, TimeZone: s.timeZone(), Host: host}
+	if err := w.Write(dir); err != nil {
+		return nil, err
+	}
+	res, err := s.r.Run(ctx, cmdrunner.Cmd{
+		Module: "stacks", Name: "nix",
+		Args: []string{"--extra-experimental-features", "nix-command flakes",
+			"eval", "--json", "--no-write-lock-file", "--option", "allow-import-from-derivation", "false",
+			"--apply", versionsExpr(pkgs), "--", "path:" + dir + "#nixosConfigurations.stack"},
+		Env: s.nixEnvFor(r.SshKey),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var got map[string]*string
+	if err := json.Unmarshal([]byte(res.Stdout), &got); err != nil {
+		return nil, errors.New("unreadable nix output")
+	}
+	out := make(map[string]string, len(pkgs))
+	for _, p := range pkgs {
+		out[p] = ""
+		if v := got[p]; v != nil {
+			out[p] = *v
+		}
+	}
+	return out, nil
+}
+
+// readStackVersions is one evaluation as it is stored: its versions, or
+// every package at "" and the error. Evaluations run one at a time.
+func (s *Service) readStackVersions(ctx context.Context, r store.Stack, rev, url, nixpkgsRev string, m Manifest, pkgs []string) appVersions {
+	s.evalMu.Lock()
+	defer s.evalMu.Unlock()
+	start := s.now()
+	a := appVersions{Rev: rev, NixpkgsRev: nixpkgsRev, Versions: map[string]string{}}
+	v, err := s.evalAppVersions(ctx, r, url, nixpkgsRev, m, pkgs)
+	if err != nil {
+		s.log.Warn("stack app versions not read", "stack", r.Name, "rev", short(rev), "nixpkgs", short(nixpkgsRev), "error", err)
+		a.Error = err.Error()
+		for _, p := range pkgs {
+			a.Versions[p] = ""
+		}
+		return a
+	}
+	for _, p := range pkgs {
+		a.Versions[p] = v[p]
+		if v[p] == "" {
+			s.log.Warn("stack app has no version", "stack", r.Name, "package", p, "nixpkgs", short(nixpkgsRev))
+		}
+	}
+	s.log.Info("stack app versions read", "stack", r.Name, "nixpkgs", short(nixpkgsRev), "versions", a.Versions, "took", s.now().Sub(start))
+	return a
+}
+
+// refreshAppVersions reads the named apps' versions for what an update of
+// the stack would build now, and for its running generation when that has
+// none (one built before they were read). Each pair of commits is read
+// once, a failure included: the update is then told as a package update,
+// as for a stack that names no app.
+func (s *Service) refreshAppVersions(ctx context.Context, name string) {
+	r, err := s.row(ctx, name)
+	if err != nil {
+		return
+	}
+	m, ok, err := approvedManifest(r)
+	if err != nil || !ok || m.Version < MinBuildVersion {
+		return
+	}
+	pkgs := m.appPackages()
+	if len(pkgs) == 0 || r.NixpkgsRev == "" {
+		if r.AppVersions != "" {
+			_ = s.st.Queries().SetStackAppVersions(ctx, store.SetStackAppVersionsParams{Name: name, AppVersions: ""})
+		}
+		return
+	}
+	g, err := s.generation(ctx, r)
+	if err != nil || g == nil {
+		return // nothing runs to compare with
+	}
+	if !readAppVersions(g.AppVersions).covers(g.Rev, g.NixpkgsRev, pkgs) && g.NixpkgsRev != "" {
+		gm, err := decode(g.Manifest)
+		if err == nil {
+			a := s.readStackVersions(ctx, r, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs)
+			s.storeGenerationVersions(ctx, *g, a)
+		}
+	}
+	if !pendingNixpkgs(r, *g) || readAppVersions(r.AppVersions).covers(r.ApprovedRev, r.NixpkgsRev, pkgs) {
+		return
+	}
+	a := s.readStackVersions(ctx, r, r.ApprovedRev, r.ApprovedUrl, r.NixpkgsRev, m, pkgs)
+	if err := s.st.Queries().SetStackAppVersions(ctx, store.SetStackAppVersionsParams{Name: name, AppVersions: a.encode()}); err != nil {
+		s.log.Warn("stack app versions not stored", "stack", name, "error", err)
+	}
+}
+
+// pendingNixpkgs reports whether an update of r would build with another
+// nixpkgs commit than its running generation g.
+func pendingNixpkgs(r store.Stack, g store.StackGeneration) bool {
+	return r.NixpkgsRev != "" && g.NixpkgsRev != r.NixpkgsRev
+}
+
+func (s *Service) storeGenerationVersions(ctx context.Context, g store.StackGeneration, a appVersions) {
+	if err := s.st.Queries().SetStackGenerationAppVersions(ctx, store.SetStackGenerationAppVersionsParams{
+		Stack: g.Stack, ID: g.ID, AppVersions: a.encode(),
+	}); err != nil {
+		s.log.Warn("generation app versions not stored", "stack", g.Stack, "generation", g.ID, "error", err)
+	}
+}
+
+// builtAppVersions gives a new generation g of r the versions the update
+// check read for the same commits; one it has none for gets them at the
+// next scheduled check.
+func (s *Service) builtAppVersions(ctx context.Context, r store.Stack, g store.StackGeneration, pkgs []string) {
+	if a := readAppVersions(r.AppVersions); len(pkgs) > 0 && a.covers(g.Rev, g.NixpkgsRev, pkgs) {
+		s.storeGenerationVersions(ctx, g, a)
+	}
+}
+
+// appCompare is how far the named apps' versions of an update can be told.
+type appCompare int
+
+const (
+	// appUnknown: no app is named, or a version could not be read.
+	appUnknown appCompare = iota
+	// appPending: apps are named and the versions of the waiting commits
+	// are not read yet; the next scheduled check reads them.
+	appPending
+	// appKnown: every named app's version is known on both sides.
+	appKnown
+)
+
+// appChanges compares the named apps' versions an update of r would build
+// with those of its running generation g.
+func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCompare) {
+	m, has, err := approvedManifest(r)
+	if err != nil || !has {
+		return nil, appUnknown
+	}
+	pkgs := m.appPackages()
+	if len(pkgs) == 0 {
+		return nil, appUnknown
+	}
+	now, then := readAppVersions(r.AppVersions), readAppVersions(g.AppVersions)
+	if !now.covers(r.ApprovedRev, r.NixpkgsRev, pkgs) || !then.covers(g.Rev, g.NixpkgsRev, pkgs) {
+		return nil, appPending
+	}
+	var changes []StackAppUpdate
+	for _, p := range pkgs {
+		from, to := then.Versions[p], now.Versions[p]
+		if from == "" || to == "" {
+			return nil, appUnknown
+		}
+		if from != to {
+			changes = append(changes, StackAppUpdate{Package: p, From: from, To: to})
+		}
+	}
+	return changes, appKnown
+}
+
+// appChangeText is changes as the operator reads them, such as
+// "mealie 3.31 → 3.32".
+func appChangeText(changes []StackAppUpdate) string {
+	parts := make([]string, len(changes))
+	for i, c := range changes {
+		parts[i] = fmt.Sprintf("%s %s → %s", c.Package, c.From, c.To)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// appVersionsView is g's app versions for the API; nil when none are known.
+func appVersionsView(g store.StackGeneration) map[string]string {
+	a := readAppVersions(g.AppVersions)
+	if a.Rev != g.Rev || a.NixpkgsRev != g.NixpkgsRev || a.Error != "" || len(a.Versions) == 0 {
+		return nil
+	}
+	return a.Versions
+}

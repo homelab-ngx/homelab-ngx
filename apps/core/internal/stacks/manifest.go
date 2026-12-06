@@ -29,8 +29,8 @@ const ManifestFile = "homelab-stack.json"
 // from the host; version 9 adds the icons of the stack and its services, and
 // a hint for the folders the operator adds; version 10 adds address variables
 // that take a single address; version 11 adds discovery; version 12 adds
-// discovery protocols.
-const ManifestVersion = 12
+// discovery protocols; version 13 adds the nixpkgs package of a service.
+const ManifestVersion = 13
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
 // manifests still parse, since stored generations carry them.
@@ -118,6 +118,12 @@ type ServiceMeta struct {
 	Unit string `json:"unit"`
 	// Icon is the service's icon, in the same forms as Manifest.Icon.
 	Icon string `json:"icon"`
+	// Package (version 13) is the nixpkgs attribute the service's app is,
+	// such as mealie or python3Packages.example. The update check reads its
+	// version at each nixpkgs commit (appversions.go), so a moved channel
+	// that changes no named app is told apart from one that does. Not a
+	// grant. Empty: not named.
+	Package string `json:"package,omitempty"`
 }
 
 // Backup is a version 6 manifest's backup section.

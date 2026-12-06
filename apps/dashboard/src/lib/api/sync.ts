@@ -14,6 +14,7 @@ export const keys = {
   all: ["daemon"] as const,
 
   stacks: ["daemon", "stacks"] as const,
+  stackSettings: ["daemon", "stacks-settings"] as const,
   stack: (name: string) => ["daemon", "stacks", name] as const,
   sshKeys: ["daemon", "stacks", "ssh-keys"] as const,
   manifestSchema: ["daemon", "stacks", "manifest-schema"] as const,

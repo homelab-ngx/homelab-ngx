@@ -337,6 +337,29 @@ func stacksCmd() *cli.Command {
 					return printStack(c, *s)
 				},
 			},
+			{
+				Name:      "quiet-updates",
+				Usage:     "Set whether a stack's dependency-only updates are applied without asking, at night and at most weekly",
+				ArgsUsage: "<name> on|off|default",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 2, "homelab stacks quiet-updates <name> on|off|default"); err != nil {
+						return err
+					}
+					v := stacks.StackQuietUpdates(c.Args().Get(1))
+					switch v {
+					case stacks.QuietOn, stacks.QuietOff, stacks.QuietDefault:
+					default:
+						return fmt.Errorf("quiet-updates is on, off or default, not %q", v)
+					}
+					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
+						stacks.StackPatch{QuietUpdates: &v})
+					if err != nil {
+						return err
+					}
+					return printStack(c, *s)
+				},
+			},
+			stackSettingsCmd(),
 			stackOpCmd("update", "Build the approved commit and switch the stack to it; an unhealthy result is rolled back", nil),
 			withFlags(stackOpCmd("rollback", "Switch a stack back to an earlier generation (the one before the current one by default)",
 				func(c *cli.Context) any {
@@ -1202,14 +1225,22 @@ func shortRev(rev string) string {
 func formatUpdateReasons(reasons []stacks.StackUpdateReason) string {
 	hasDef := slices.Contains(reasons, stacks.UpdateReasonDefinition)
 	hasPkg := slices.Contains(reasons, stacks.UpdateReasonPackages)
+	hasApp := slices.Contains(reasons, stacks.UpdateReasonApp)
+	hasDeps := slices.Contains(reasons, stacks.UpdateReasonDependencies)
 	hasOwn := slices.Contains(reasons, stacks.UpdateReasonOwners)
 	switch {
+	case hasDef && hasApp:
+		return "stack definition + app update"
 	case hasDef && hasPkg:
 		return "stack definition + package update"
 	case hasDef:
 		return "stack definition update"
+	case hasApp:
+		return "app update"
 	case hasPkg:
 		return "package update"
+	case hasDeps:
+		return "dependencies"
 	case hasOwn:
 		return "rebuild needed"
 	default:
@@ -1265,7 +1296,14 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		case stacks.CommitsAvailable:
 			fmt.Printf("Update:   %s (homelab stacks update %s)\n", formatUpdateReasons(s.UpdateReasons), s.Name)
 		}
+		for _, a := range s.AppUpdates {
+			fmt.Printf("          %s %s → %s\n", a.Package, a.From, a.To)
+		}
+		if s.DependenciesSince != nil {
+			fmt.Printf("          dependencies waiting since %s\n", s.DependenciesSince.Local().Format("2006-01-02"))
+		}
 	}
+	fmt.Printf("Quiet:    %s\n", quietWords(s.QuietUpdates))
 	if s.Autostart {
 		fmt.Println("At boot:  starts")
 	} else {
@@ -1386,4 +1424,52 @@ func formatNetworkPaths(paths []stacks.StackNetworkPath) string {
 func withFlags(c *cli.Command, flags ...cli.Flag) *cli.Command {
 	c.Flags = append(c.Flags, flags...)
 	return c
+}
+
+// quietWords says what a stack's quiet_updates does.
+func quietWords(v stacks.StackQuietUpdates) string {
+	switch v {
+	case stacks.QuietOn:
+		return "dependency-only updates are applied at night"
+	case stacks.QuietOff:
+		return "every update waits for you"
+	}
+	return "the host's setting (homelab stacks settings)"
+}
+
+// stackSettingsCmd is `homelab stacks settings`: the host's settings for
+// every stack.
+func stackSettingsCmd() *cli.Command {
+	show := func(c *cli.Context, v *stacks.StackSettings) error {
+		if jsonFlag(c) {
+			return printJSON(v)
+		}
+		fmt.Printf("Quiet updates: %s\n", v.QuietUpdates)
+		return nil
+	}
+	return &cli.Command{
+		Name:      "settings",
+		Usage:     "Show or change the host's settings for every stack",
+		ArgsUsage: "[quiet-updates off|dependencies]",
+		Description: "quiet-updates dependencies applies a running stack's dependency-only update at night, at most once a week per stack " +
+			"and one stack at a time; an app version change always waits. A stack's own setting (homelab stacks quiet-updates) overrides it.",
+		Action: func(c *cli.Context) error {
+			if c.NArg() == 0 {
+				v, err := call[stacks.StackSettings](c.Context, http.MethodGet, "/stacks-settings", nil)
+				if err != nil {
+					return err
+				}
+				return show(c, v)
+			}
+			if c.NArg() != 2 || c.Args().First() != "quiet-updates" {
+				return fmt.Errorf("usage: homelab stacks settings [quiet-updates off|dependencies]")
+			}
+			v, err := call[stacks.StackSettings](c.Context, http.MethodPut, "/stacks-settings",
+				stacks.StackSettings{QuietUpdates: c.Args().Get(1)})
+			if err != nil {
+				return err
+			}
+			return show(c, v)
+		},
+	}
 }

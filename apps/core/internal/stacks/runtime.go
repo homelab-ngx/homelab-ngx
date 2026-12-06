@@ -72,6 +72,9 @@ type operation struct {
 	// check: the monitor holds the slot for a health check, not for work
 	// the operator would miss.
 	check bool
+	// quiet: an update applied without asking (quiet.go); its success is
+	// not notified.
+	quiet bool
 }
 
 // begin registers an operation on the stack, or refuses when one is running.
@@ -336,6 +339,11 @@ func (s *Service) Stop(ctx context.Context, name string) (Stack, error) {
 // Update builds the approved commit and switches the stack to it. An
 // unhealthy result is rolled back.
 func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
+	return s.updateWith(ctx, name, false)
+}
+
+// updateWith is Update; quiet marks an update applied without asking.
+func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
 	return s.launch(ctx, name, opUpdate, func(r store.Stack) error {
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
@@ -352,7 +360,12 @@ func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
 			return httpx.Conflict("up_to_date", "stack %q already runs the approved commit %s", name, r.ApprovedRev)
 		}
 		return nil
-	}, func(ctx context.Context, o *operation) error { return s.update(ctx, o, name) })
+	}, func(ctx context.Context, o *operation) error {
+		s.mu.Lock()
+		o.quiet = quiet
+		s.mu.Unlock()
+		return s.update(ctx, o, name)
+	})
 }
 
 // Rollback switches the stack to generation to, or to the generation before
@@ -457,7 +470,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 			if bg.Err() != nil {
 				return
 			}
-			s.updateAndWait(bg, name)
+			s.updateAndWait(bg, name, false)
 		}
 	}()
 	return queued, nil
@@ -465,10 +478,10 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 
 // updateAndWait starts an update of one stack and waits for it to end. A
 // stack the monitor is checking is busy for a moment, so a refusal for that
-// is tried again.
-func (s *Service) updateAndWait(ctx context.Context, name string) {
+// is tried again. quiet: it is applied without asking.
+func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
 	for try := 0; ; try++ {
-		_, err := s.Update(ctx, name)
+		_, err := s.updateWith(ctx, name, quiet)
 		var p *httpx.Problem
 		if errors.As(err, &p) && p.Code == "busy" && try < 30 {
 			select {
@@ -660,6 +673,10 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 		if err := q.SetStackHostIDs(ctx, store.SetStackHostIDsParams{Name: r.Name, HostIds: g.HostIds}); err != nil {
 			return err
 		}
+		// What waited is built; the next check starts the count again.
+		if err := q.SetStackDependenciesSince(ctx, store.SetStackDependenciesSinceParams{Name: r.Name, Since: 0}); err != nil {
+			return err
+		}
 		if err := q.SetStackGeneration(ctx, store.SetStackGenerationParams{Name: r.Name, Generation: id}); err != nil {
 			return err
 		}
@@ -669,6 +686,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	})
 	if err == nil {
 		s.recordOwnNixpkgs(ctx, g, r.SshKey)
+		s.builtAppVersions(ctx, r, g, m.appPackages())
 	}
 	return g, err
 }

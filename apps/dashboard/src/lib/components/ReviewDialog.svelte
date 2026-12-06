@@ -58,7 +58,7 @@
         </ul>
         <p class="mt-1.5 text-xs text-muted">Anything not listed stays blocked.</p>
       </section>
-      {#if updateReasons(s).includes("packages")}
+      {#if updateReasons(s).some((r) => r === "packages" || r === "app" || r === "dependencies")}
         <section aria-labelledby="review-packages">
           <h3 id="review-packages" class="label">Package update</h3>
           <p class="mt-1.5 text-xs">{packageChannelLabel(s)} · {shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</p>

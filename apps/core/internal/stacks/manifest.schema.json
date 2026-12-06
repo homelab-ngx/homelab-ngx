@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "homelab-stack.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 12: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 13: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
     "version": {
-      "description": "The manifest format. Write 12.",
-      "const": 12
+      "description": "The manifest format. Write 13.",
+      "const": 13
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
@@ -143,7 +143,8 @@
       "required": ["unit", "icon"],
       "properties": {
         "unit": { "description": "The service's unit inside the stack, such as plex.service.", "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
-        "icon": { "description": "The service's icon.", "$ref": "#/definitions/icon" }
+        "icon": { "description": "The service's icon.", "$ref": "#/definitions/icon" },
+        "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,3}$" }
       }
     },
     "portNumber": { "type": "integer", "minimum": 1, "maximum": 65535 },

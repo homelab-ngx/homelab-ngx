@@ -6618,6 +6618,13 @@
             "description": "The stack's address on its private network. Empty until one is allocated.",
             "type": "string"
           },
+          "app_updates": {
+            "description": "The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does.",
+            "items": {
+              "$ref": "#/components/schemas/StackAppUpdate"
+            },
+            "type": "array"
+          },
           "approved": {
             "$ref": "#/components/schemas/StackRevision",
             "description": "The commit the runtime may build. Absent until the first approval."
@@ -6634,6 +6641,11 @@
             "type": "array"
           },
           "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dependencies_since": {
+            "description": "When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.",
             "format": "date-time",
             "type": "string"
           },
@@ -6712,6 +6724,15 @@
             "$ref": "#/components/schemas/StackOperation",
             "description": "The running or last start, stop, restart, update or rollback since the daemon started."
           },
+          "quiet_updates": {
+            "description": "Whether the stack's dependency-only updates are applied without asking, at night and at most once a week, while it runs: on, off, or default to follow the host's setting (stacks-settings).",
+            "enum": [
+              "default",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "restart_needed": {
             "description": "What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own.",
             "type": "boolean"
@@ -6728,11 +6749,13 @@
             "type": "boolean"
           },
           "update_reasons": {
-            "description": "Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build.",
+            "description": "Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build.",
             "items": {
               "enum": [
                 "definition",
                 "packages",
+                "app",
+                "dependencies",
                 "owners"
               ],
               "type": "string"
@@ -6795,6 +6818,8 @@
           "source",
           "source_dirty",
           "update_reasons",
+          "app_updates",
+          "quiet_updates",
           "update_state",
           "folders",
           "added_egress",
@@ -6852,6 +6877,29 @@
           "lan",
           "vpn",
           "tailnet"
+        ],
+        "type": "object"
+      },
+      "StackAppUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The version the running generation has.",
+            "type": "string"
+          },
+          "package": {
+            "description": "The nixpkgs attribute, as the manifest names it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "The version an update builds.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "from",
+          "to"
         ],
         "type": "object"
       },
@@ -7248,6 +7296,13 @@
       "StackGeneration": {
         "additionalProperties": false,
         "properties": {
+          "app_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The versions of the apps the manifest names (services[].package) in the nixpkgs it was built with, by attribute. Absent when it names none or they could not be read.",
+            "type": "object"
+          },
           "built_at": {
             "format": "date-time",
             "type": "string"
@@ -7576,6 +7631,10 @@
           },
           "nixpkgs_rev": {
             "description": "The nixpkgs commit a version 7 stack builds with, so a restore rebuilds the same system.",
+            "type": "string"
+          },
+          "quiet_updates": {
+            "description": "Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting.",
             "type": "string"
           },
           "rev": {
@@ -7972,6 +8031,10 @@
         "properties": {
           "icon": {
             "description": "The service's icon, in the same forms as the stack's.",
+            "type": "string"
+          },
+          "package": {
+            "description": "The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update.",
             "type": "string"
           },
           "unit": {
@@ -8378,6 +8441,15 @@
             "description": "The nixpkgs a version 7 stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update.",
             "type": "string"
           },
+          "quiet_updates": {
+            "description": "Apply the stack's dependency-only updates without asking: on, off, or default to follow the host's setting.",
+            "enum": [
+              "default",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "source": {
             "description": "Move the stack to another source, such as github:owner/repo, and fetch it there. The running generation, the variables and the data stay. The commit found is approved by itself when its manifest asks for nothing new, and waits as an update otherwise. When the fetch fails the stack keeps its source.",
             "type": "string"
@@ -8534,6 +8606,23 @@
         "required": [
           "host",
           "stacks"
+        ],
+        "type": "object"
+      },
+      "StackSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "quiet_updates": {
+            "description": "What is applied without asking. off: nothing. dependencies: a running stack's dependency-only update (update_reasons is just dependencies) is applied at night, at most once a week per stack and one stack at a time. A stack's own quiet_updates overrides it. An app version change is never applied without asking.",
+            "enum": [
+              "off",
+              "dependencies"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "quiet_updates"
         ],
         "type": "object"
       },
@@ -24584,7 +24673,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 12, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json, version 13, for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]
@@ -24644,6 +24733,132 @@
           }
         },
         "summary": "The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks-settings": {
+      "get": {
+        "operationId": "getStackSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The host's settings for every stack: what is applied without asking.",
+        "tags": [
+          "stacks"
+        ]
+      },
+      "put": {
+        "operationId": "setStackSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the host's settings for every stack. A stack's own quiet_updates overrides quiet_updates here.",
         "tags": [
           "stacks"
         ]
@@ -25032,7 +25247,7 @@
             "description": "Error"
           }
         },
-        "summary": "Change what the operator sets on a stack: its label, whether it starts after the host boots, the nixpkgs a version 7 stack is built with, and the source it is fetched from.",
+        "summary": "Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from.",
         "tags": [
           "stacks"
         ]

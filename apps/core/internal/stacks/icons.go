@@ -102,6 +102,14 @@ func (m Manifest) validateIcons() error {
 		if err := validIcon(s.Icon); err != nil {
 			return fmt.Errorf("%s.icon: %w", f, err)
 		}
+		if s.Package != "" {
+			if m.Version < 13 {
+				return fmt.Errorf("version: %s.package needs version 13", f)
+			}
+			if !packageRE.MatchString(s.Package) {
+				return fmt.Errorf("%s.package: %q is not a nixpkgs attribute, such as mealie or python3Packages.example", f, s.Package)
+			}
+		}
 	}
 	return nil
 }

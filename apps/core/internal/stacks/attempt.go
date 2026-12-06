@@ -115,7 +115,7 @@ func (s *Service) attemptBuilt(ctx context.Context, o *operation, to int64, from
 // shutting down leaves it running; the next one marks it interrupted.
 func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 	s.mu.Lock()
-	id, stack, kind, result, notified, log := o.attempt, o.attemptStack, o.attemptKind, o.result, o.notified, o.log.String()
+	id, stack, kind, result, notified, quiet, log := o.attempt, o.attemptStack, o.attemptKind, o.result, o.notified, o.quiet, o.log.String()
 	s.mu.Unlock()
 	if id == 0 || ctx.Err() != nil {
 		return
@@ -134,7 +134,9 @@ func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 	}); ferr != nil {
 		s.log.Warn("stack attempt not finished", "attempt", id, "error", ferr)
 	}
-	if !notified && result != resultRolledBack {
+	// A quiet update that went well is what the operator chose not to
+	// hear of; one that failed is told like any other.
+	if !notified && result != resultRolledBack && !(quiet && result == resultHealthy) {
 		s.notifyAttempt(ctx, stack, kind, result, reason)
 	}
 }

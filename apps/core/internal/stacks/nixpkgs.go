@@ -57,7 +57,17 @@ func pendingReasons(r store.Stack, g store.StackGeneration, needsApproval bool) 
 		reasons = append(reasons, UpdateReasonDefinition)
 	}
 	if r.NixpkgsRev != "" && g.NixpkgsRev != r.NixpkgsRev {
-		reasons = append(reasons, UpdateReasonPackages)
+		// A stack that names its apps says whether one of them changes
+		// version (appversions.go); one that does not, or whose versions
+		// are not read, has a package update as before.
+		switch changes, c := appChanges(r, g); {
+		case c != appKnown:
+			reasons = append(reasons, UpdateReasonPackages)
+		case len(changes) > 0:
+			reasons = append(reasons, UpdateReasonApp)
+		default:
+			reasons = append(reasons, UpdateReasonDependencies)
+		}
 	}
 	if g.HostIds != r.HostIds {
 		reasons = append(reasons, UpdateReasonOwners)

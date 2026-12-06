@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 12, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json, version 13, for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;
@@ -1773,6 +1773,24 @@ export interface paths {
         /** The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases. */
         get: operations["listNixpkgsChannels"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The host's settings for every stack: what is applied without asking. */
+        get: operations["getStackSettings"];
+        /** Change the host's settings for every stack. A stack's own quiet_updates overrides quiet_updates here. */
+        put: operations["setStackSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1846,7 +1864,7 @@ export interface paths {
         delete: operations["removeStack"];
         options?: never;
         head?: never;
-        /** Change what the operator sets on a stack: its label, whether it starts after the host boots, the nixpkgs a version 7 stack is built with, and the source it is fetched from. */
+        /** Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from. */
         patch: operations["patchStack"];
         trace?: never;
     };
@@ -5084,6 +5102,8 @@ export interface components {
             added_egress: components["schemas"]["StackEgress"][];
             /** @description The stack's address on its private network. Empty until one is allocated. */
             address: string;
+            /** @description The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does. */
+            app_updates: components["schemas"]["StackAppUpdate"][];
             /** @description The commit the runtime may build. Absent until the first approval. */
             approved?: components["schemas"]["StackRevision"];
             /** @description The stack starts after the host boots. Off, it stays stopped until it is started. A restart of the daemon alone changes nothing. */
@@ -5092,6 +5112,11 @@ export interface components {
             commits: components["schemas"]["StackCommit"][];
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.
+             */
+            dependencies_since?: string;
             fetched: components["schemas"]["StackRevision"];
             /** @description The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval. */
             folders: components["schemas"]["StackFolder"][];
@@ -5124,6 +5149,11 @@ export interface components {
             nixpkgs_rev?: string;
             /** @description The running or last start, stop, restart, update or rollback since the daemon started. */
             operation?: components["schemas"]["StackOperation"];
+            /**
+             * @description Whether the stack's dependency-only updates are applied without asking, at night and at most once a week, while it runs: on, off, or default to follow the host's setting (stacks-settings).
+             * @enum {string}
+             */
+            quiet_updates: "default" | "on" | "off";
             /** @description What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own. */
             restart_needed: boolean;
             /** @description The stack's container is up. */
@@ -5131,8 +5161,8 @@ export interface components {
             source: string;
             /** @description A local checkout had uncommitted changes at the last fetch. Only its commits are installed. */
             source_dirty: boolean;
-            /** @description Why an update is waiting: definition (stack commits), packages (nixpkgs moved), owners (folder owners changed). Empty when up to date or before the first build. */
-            update_reasons: ("definition" | "packages" | "owners")[];
+            /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */
+            update_reasons: ("definition" | "packages" | "app" | "dependencies" | "owners")[];
             /**
              * @description needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons).
              * @enum {string}
@@ -5164,6 +5194,14 @@ export interface components {
             tailnet: string[];
             /** @description The WireGuard VPN's subnet; empty while the VPN is off. */
             vpn: string[];
+        };
+        StackAppUpdate: {
+            /** @description The version the running generation has. */
+            from: string;
+            /** @description The nixpkgs attribute, as the manifest names it. */
+            package: string;
+            /** @description The version an update builds. */
+            to: string;
         };
         StackApprove: {
             /** @description The fetched commit being approved. */
@@ -5331,6 +5369,10 @@ export interface components {
             folders: components["schemas"]["StackFolderIn"][];
         };
         StackGeneration: {
+            /** @description The versions of the apps the manifest names (services[].package) in the nixpkgs it was built with, by attribute. Absent when it names none or they could not be read. */
+            app_versions?: {
+                [key: string]: string;
+            };
             /** Format: date-time */
             built_at: string;
             /** @description It was unhealthy after an update and rolled back from. */
@@ -5450,6 +5492,8 @@ export interface components {
             nixpkgs?: string;
             /** @description The nixpkgs commit a version 7 stack builds with, so a restore rebuilds the same system. */
             nixpkgs_rev?: string;
+            /** @description Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting. */
+            quiet_updates?: string;
             /** @description Approved commit. */
             rev: string;
             source: string;
@@ -5581,6 +5625,8 @@ export interface components {
         StackManifestService: {
             /** @description The service's icon, in the same forms as the stack's. */
             icon: string;
+            /** @description The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update. */
+            package?: string;
             /** @description The service's unit inside the stack, such as plex.service. */
             unit: string;
         };
@@ -5737,6 +5783,11 @@ export interface components {
             label?: string;
             /** @description The nixpkgs a version 7 stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update. */
             nixpkgs?: string;
+            /**
+             * @description Apply the stack's dependency-only updates without asking: on, off, or default to follow the host's setting.
+             * @enum {string}
+             */
+            quiet_updates?: "default" | "on" | "off";
             /** @description Move the stack to another source, such as github:owner/repo, and fetch it there. The running generation, the variables and the data stay. The commit found is approved by itself when its manifest asks for nothing new, and waits as an update otherwise. When the fetch fails the stack keeps its source. */
             source?: string;
         };
@@ -5800,6 +5851,13 @@ export interface components {
             host: components["schemas"]["StackSSHKey"];
             /** @description Dedicated deploy keys created for second or subsequent private GitHub repositories. */
             stacks: components["schemas"]["StackSSHKey"][];
+        };
+        StackSettings: {
+            /**
+             * @description What is applied without asking. off: nothing. dependencies: a running stack's dependency-only update (update_reasons is just dependencies) is applied at night, at most once a week per stack and one stack at a time. A stack's own quiet_updates overrides it. An app version change is never applied without asking.
+             * @enum {string}
+             */
+            quiet_updates: "off" | "dependencies";
         };
         StackStop: {
             /** @description Cancel a start that is waiting for health before stopping the stack. */
@@ -14498,6 +14556,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StackNixpkgsChannels"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getStackSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setStackSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackSettings"];
                 };
             };
             /** @description Error */

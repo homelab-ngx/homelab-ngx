@@ -100,6 +100,12 @@
     onError: (e: unknown) => (error = describe(e)),
     onSettled: refresh,
   }));
+  const quiet = createMutation(() => ({
+    mutationFn: (v: Stack["quiet_updates"]) => call(api.PATCH("/stacks/{name}", { ...path(), body: { quiet_updates: v } })),
+    onMutate: () => (error = ""),
+    onError: (e: unknown) => (error = describe(e)),
+    onSettled: refresh,
+  }));
   const rollback = createMutation(() => ({
     mutationFn: (generation: number) => call(api.POST("/stacks/{name}/rollback", { ...path(), body: { generation } })),
     onMutate: () => (rollbackError = ""),
@@ -304,6 +310,20 @@
         <div class="flex items-center justify-between gap-3">
           <span>Start at boot</span>
           <Switch checked={s.autostart} label="Start at boot" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <label for="quiet-updates" title="Dependency-only updates, at night, at most weekly">Quiet updates</label>
+          <select
+            id="quiet-updates"
+            class="input w-auto"
+            disabled={quiet.isPending}
+            value={s.quiet_updates}
+            onchange={(e) => quiet.mutate(e.currentTarget.value as Stack["quiet_updates"])}
+          >
+            <option value="default">Host setting</option>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
         </div>
       </div>
 

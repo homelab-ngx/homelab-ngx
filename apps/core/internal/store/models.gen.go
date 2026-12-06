@@ -210,36 +210,40 @@ type SecurityAuditChunk struct {
 }
 
 type Stack struct {
-	Name             string
-	Source           string
-	CreatedAt        int64
-	FetchedRev       string
-	FetchedUrl       string
-	FetchedManifest  string
-	FetchedAt        int64
-	ApprovedRev      string
-	ApprovedUrl      string
-	ApprovedManifest string
-	ApprovedAt       int64
-	Generation       int64
-	WantRunning      int64
-	Subnet           string
-	OpKind           string
-	OpStep           string
-	OpPrev           string
-	OpStartedAt      int64
-	FetchedInfo      string
-	ApiTokenHash     string
-	BootedArgs       string
-	Label            string
-	NixpkgsRev       string
-	Nixpkgs          string
-	BootedVars       string
-	HostIds          string
-	Autostart        int64
-	MaskedUnits      string
-	SshKey           string
-	NotifiedUpdate   string
+	Name              string
+	Source            string
+	CreatedAt         int64
+	FetchedRev        string
+	FetchedUrl        string
+	FetchedManifest   string
+	FetchedAt         int64
+	ApprovedRev       string
+	ApprovedUrl       string
+	ApprovedManifest  string
+	ApprovedAt        int64
+	Generation        int64
+	WantRunning       int64
+	Subnet            string
+	OpKind            string
+	OpStep            string
+	OpPrev            string
+	OpStartedAt       int64
+	FetchedInfo       string
+	ApiTokenHash      string
+	BootedArgs        string
+	Label             string
+	NixpkgsRev        string
+	Nixpkgs           string
+	BootedVars        string
+	HostIds           string
+	Autostart         int64
+	MaskedUnits       string
+	SshKey            string
+	NotifiedUpdate    string
+	AppVersions       string
+	QuietUpdates      string
+	QuietAppliedAt    int64
+	DependenciesSince int64
 }
 
 type StackDraft struct {
@@ -252,17 +256,18 @@ type StackDraft struct {
 }
 
 type StackGeneration struct {
-	Stack      string
-	ID         int64
-	Rev        string
-	Url        string
-	Manifest   string
-	System     string
-	BuiltAt    int64
-	Failed     int64
-	NixpkgsRev string
-	HostIds    string
-	OwnNixpkgs string
+	Stack       string
+	ID          int64
+	Rev         string
+	Url         string
+	Manifest    string
+	System      string
+	BuiltAt     int64
+	Failed      int64
+	NixpkgsRev  string
+	HostIds     string
+	OwnNixpkgs  string
+	AppVersions string
 }
 
 type StackID struct {
