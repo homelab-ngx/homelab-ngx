@@ -7639,7 +7639,7 @@
             "type": "boolean"
           },
           "discovery": {
-            "description": "UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11).",
+            "description": "How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12).",
             "items": {
               "$ref": "#/components/schemas/StackManifestDiscovery"
             },
@@ -7817,14 +7817,20 @@
         "additionalProperties": false,
         "properties": {
           "port": {
-            "description": "The UDP port, the same on the LAN and in the stack.",
+            "description": "The UDP port of a broadcast grant, the same on the LAN and in the stack.",
             "format": "int64",
             "type": "integer"
+          },
+          "protocol": {
+            "description": "The multicast discovery protocol of a protocol grant (version 12).",
+            "enum": [
+              "ssdp",
+              "wsd",
+              "gdm"
+            ],
+            "type": "string"
           }
         },
-        "required": [
-          "port"
-        ],
         "type": "object"
       },
       "StackManifestEgress": {
@@ -24578,7 +24584,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 11, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json, version 12, for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]

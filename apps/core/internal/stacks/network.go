@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/mcast"
 )
 
 // Every stack gets one /24 out of 10.99.0.0/16: the host is .1 on the veth
@@ -111,15 +112,30 @@ type linkRules struct {
 	In  []linkPeer
 }
 
-// discoveryRules are a stack's discovery ports and the LAN subnets whose
-// broadcasts on them are relayed (discovery.go). Without both there are no
-// discovery rules.
+// discoveryRules are a stack's discovery ports and protocols, and the LAN
+// subnets whose broadcasts and multicast on them are relayed (discovery.go,
+// mcast.go). Without the LAN there are no discovery rules.
 type discoveryRules struct {
-	Ports []int
-	LAN   []string
+	Ports     []int
+	Protocols []string
+	LAN       []string
 }
 
-func (d discoveryRules) on() bool { return len(d.Ports) > 0 && len(d.LAN) > 0 }
+func (d discoveryRules) on() bool    { return len(d.Ports) > 0 && len(d.LAN) > 0 }
+func (d discoveryRules) mcast() bool { return len(d.Protocols) > 0 && len(d.LAN) > 0 }
+
+// groups are the protocols' groups as an nft set of address . port.
+func (d discoveryRules) groups() string {
+	var g []string
+	for _, p := range d.Protocols {
+		pr := mcast.Protocols[p]
+		e := fmt.Sprintf("%s . %d", pr.Group.Addr(), pr.Group.Port())
+		if !slices.Contains(g, e) {
+			g = append(g, e)
+		}
+	}
+	return "{ " + strings.Join(g, ", ") + " }"
+}
 
 // nftRuleset is the whole of a stack's firewall as one nft script, replacing
 // any earlier version in a single transaction. A stack reaches the internet
@@ -139,6 +155,10 @@ func (d discoveryRules) on() bool { return len(d.Ports) > 0 && len(d.LAN) > 0 }
 // the host's own address with RelayMark is forwarded to the stack, so the
 // stack's reply is that flow's answer; what the relay writes straight to
 // the stack is not tracked, so the stack cannot answer it beyond its grants.
+//
+// With discovery protocols, the LAN's multicast to their groups is marked
+// for the daemon's tunnel, and the stack may send frames to the tunnel's
+// port on the host.
 //
 // The host's own firewall trusts `ve-*` interfaces, so these rules are the
 // only filter between a stack and the host. They are loaded before the
@@ -201,6 +221,9 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 	if disc.on() {
 		line(2, "fib daddr type broadcast udp dport %s accept", nftSet(disc.Ports))
 	}
+	if disc.mcast() {
+		line(2, "ip saddr %s fib daddr type local udp dport %d accept", stack, mcast.TunnelPort)
+	}
 	for _, r := range toHost {
 		line(2, "%s", r)
 	}
@@ -238,12 +261,20 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 		}
 		line(1, "}")
 	}
-	if disc.on() {
+	if disc.on() || disc.mcast() {
 		line(1, "chain discovery_in {")
 		line(2, "type filter hook prerouting priority filter; policy accept;")
-		line(2, "iifname != \"ve-*\" ip saddr { %s } fib daddr type { local, broadcast } udp dport %s meta mark set 0x%x",
-			strings.Join(disc.LAN, ", "), nftSet(disc.Ports), RelayMark)
+		if disc.on() {
+			line(2, "iifname != \"ve-*\" ip saddr { %s } fib daddr type { local, broadcast } udp dport %s meta mark set 0x%x",
+				strings.Join(disc.LAN, ", "), nftSet(disc.Ports), RelayMark)
+		}
+		if disc.mcast() {
+			line(2, "iifname != \"ve-*\" ip saddr { %s } ip daddr . udp dport %s meta mark set 0x%x",
+				strings.Join(disc.LAN, ", "), disc.groups(), RelayMark)
+		}
 		line(1, "}")
+	}
+	if disc.on() {
 		line(1, "chain discovery_untracked {")
 		line(2, "type filter hook output priority raw; policy accept;")
 		line(2, "meta mark 0x%x ip daddr %s notrack", RelayMark, stack)
@@ -317,10 +348,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if err != nil {
 		return err
 	}
-	disc := discoveryRules{LAN: nets.LAN}
-	for _, d := range m.Discovery {
-		disc.Ports = append(disc.Ports, d.Port)
-	}
+	disc := discoveryRules{LAN: nets.LAN, Ports: m.discoveryPorts(), Protocols: m.discoveryProtocols()}
 	rules, err := nftRuleset(name, subnet, egress, ports, api, links, disc)
 	if err != nil {
 		return err
@@ -334,6 +362,20 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 		_, addr, _ := addrs(subnet)
 		pfx, _ := netip.ParsePrefix(subnet)
 		s.relay.set(relayStack{Name: name, Iface: HostIface(name), Addr: addr, Net: pfx.Masked(), Ports: disc.Ports}, nets.LAN)
+	}
+	if s.tunnel != nil {
+		if slices.ContainsFunc(disc.Protocols, func(p string) bool { return mcast.Protocols[p].LANAddress }) {
+			// The relay's dummy interface (stack-base.nix) needs the module,
+			// and a stack cannot load one from its user namespace.
+			if _, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "stacks", Name: "modprobe", Args: []string{"dummy"}}); err != nil {
+				s.log.Warn("loading the dummy interface module", "stack", name, "error", err)
+			}
+		}
+		host, addr, _ := addrs(subnet)
+		s.tunnel.set(mcastStack{
+			Name: name, Iface: HostIface(name), Host: host, Addr: addr, Protocols: disc.Protocols,
+			ConfigPath: filepath.Join(s.netDir(name), mcast.ConfigFile),
+		}, nets.LAN)
 	}
 	return nil
 }
@@ -609,6 +651,9 @@ func (s *Service) removeRules(ctx context.Context, name string) error {
 	defer s.netMu.Unlock()
 	if s.relay != nil {
 		s.relay.drop(name)
+	}
+	if s.tunnel != nil {
+		s.tunnel.drop(name)
 	}
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nft", Args: []string{"destroy", "table", "inet", nftTable(name)},

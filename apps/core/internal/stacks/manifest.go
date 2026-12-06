@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"homelab-ngx.com/core/internal/mcast"
 	"homelab-ngx.com/core/internal/storage"
 	"net/netip"
 	"path"
@@ -27,8 +28,9 @@ const ManifestFile = "homelab-stack.json"
 // clients can name, the owner and group of a path, and the GPU and firewall
 // from the host; version 9 adds the icons of the stack and its services, and
 // a hint for the folders the operator adds; version 10 adds address variables
-// that take a single address; version 11 adds discovery.
-const ManifestVersion = 11
+// that take a single address; version 11 adds discovery; version 12 adds
+// discovery protocols.
+const ManifestVersion = 12
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
 // manifests still parse, since stored generations carry them.
@@ -308,11 +310,37 @@ type Port struct {
 	From  []string `json:"from"`
 }
 
-// Discovery is a UDP port whose IPv4 broadcasts the host relays both ways
-// between its LAN and the stack, for local discovery such as Syncthing's
-// (21027). Broadcast has no TCP, so there is no protocol to give.
+// Discovery is one way LAN devices find the stack. Port (version 11) is a
+// UDP port whose IPv4 broadcasts the host relays both ways between its LAN
+// and the stack, for local discovery such as Syncthing's (21027). Protocol
+// (version 12) is a multicast discovery protocol (mcast.Protocols) the host
+// tunnels to the stack's relay, which puts the host's LAN address in place
+// of the stack's own (mcast.go). An entry has one or the other.
 type Discovery struct {
-	Port int `json:"port"`
+	Port     int    `json:"port,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
+}
+
+// discoveryPorts are m's broadcast ports.
+func (m Manifest) discoveryPorts() []int {
+	var out []int
+	for _, d := range m.Discovery {
+		if d.Protocol == "" {
+			out = append(out, d.Port)
+		}
+	}
+	return out
+}
+
+// discoveryProtocols are m's multicast discovery protocols.
+func (m Manifest) discoveryProtocols() []string {
+	var out []string
+	for _, d := range m.Discovery {
+		if d.Protocol != "" {
+			out = append(out, d.Protocol)
+		}
+	}
+	return out
 }
 
 // discoveryDenied are ports whose broadcasts are the host's own network:
@@ -703,6 +731,22 @@ func (m Manifest) Validate() error {
 		return errors.New("version: discovery needs version 11")
 	}
 	for i, d := range m.Discovery {
+		if d.Protocol != "" {
+			f := fmt.Sprintf("discovery[%d]", i)
+			switch {
+			case m.Version < 12:
+				return fmt.Errorf("version: %s.protocol needs version 12", f)
+			case d.Port != 0:
+				return fmt.Errorf("%s: give a port or a protocol, not both", f)
+			}
+			if _, ok := mcast.Protocols[d.Protocol]; !ok {
+				return fmt.Errorf("%s.protocol: %q is not one of %s", f, d.Protocol, strings.Join(mcast.ProtocolNames(), ", "))
+			}
+			if slices.Contains(m.Discovery[:i], d) {
+				return fmt.Errorf("%s.protocol: %s is listed twice", f, d.Protocol)
+			}
+			continue
+		}
 		f := fmt.Sprintf("discovery[%d].port", i)
 		if err := validPort(d.Port); err != nil {
 			return fmt.Errorf("%s: %w", f, err)
@@ -1151,6 +1195,13 @@ func (e Egress) detail() string {
 }
 
 func (d Discovery) detail() string {
+	if p, ok := mcast.Protocols[d.Protocol]; ok {
+		what := "searches and announcements"
+		if p.Announces == nil {
+			what = "searches"
+		}
+		return fmt.Sprintf("%s %s on %s between the host's LAN and the stack", p.Title, what, p.Group)
+	}
 	return fmt.Sprintf("UDP broadcasts on port %d between the host's LAN and the stack", d.Port)
 }
 

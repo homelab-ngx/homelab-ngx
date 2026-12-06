@@ -422,12 +422,15 @@ func Ruleset(s Snapshot) string {
 		`iifname "lo" accept`,
 		`iifname "ve-*" accept`,
 		"meta l4proto { icmp, ipv6-icmp } accept",
+		// The router's membership queries, so the groups the stacks'
+		// discovery protocols join stay joined on snooping switches.
+		"meta l4proto igmp accept",
 		"udp sport 67 udp dport 68 accept",
 		"udp dport 546 accept",
 		// mDNS: the host answers as <hostname>.local on the LAN.
 		"udp dport 5353 accept",
-		// A stack's discovery ports: its own table marks the LAN packets
-		// the daemon's discovery relay may get.
+		// A stack's discovery ports and protocols: its own table marks the
+		// LAN packets the daemon's discovery relay and tunnel may get.
 		fmt.Sprintf("meta mark 0x%x accept", RelayMark),
 		"tcp dport { 22, 80, 443 } accept",
 	} {

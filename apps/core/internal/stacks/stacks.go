@@ -76,6 +76,9 @@ type Service struct {
 	// relay carries the discovery ports' broadcasts (discovery.go); nil
 	// relays nothing, as in tests.
 	relay *discoveryRelay
+	// tunnel carries the discovery protocols' multicast (mcast.go); nil
+	// without Host.Relay.
+	tunnel *mcastTunnel
 
 	varsMu  sync.Mutex // held while a stack's variables are read or written
 	linksMu sync.Mutex // held while links.json is read or written
@@ -168,6 +171,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	}
 	if host.Relay {
 		s.relay = newDiscoveryRelay(log)
+		s.tunnel = newMcastTunnel(log)
 	}
 	if host.MirrorsDir != "" {
 		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys}
@@ -457,7 +461,9 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 			}
 		}
 		for _, d := range m.Discovery {
-			if slices.Contains(other.Discovery, d) {
+			// Many stacks may share a protocol: each gets the LAN's
+			// searches and answers for itself.
+			if d.Protocol == "" && slices.Contains(other.Discovery, d) {
 				return httpx.Conflict("discovery_taken", "broadcasts on UDP port %d are already relayed to stack %q", d.Port, r.Name)
 			}
 		}

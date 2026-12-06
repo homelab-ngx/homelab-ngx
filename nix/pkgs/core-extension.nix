@@ -1,8 +1,8 @@
 # The core system extension (`homelab-core`) for the image host (#95): the
-# daemon, CLI and backup runner, the dashboard, Caddy with its DNS modules,
-# bcdu, and the units and config in image/core. systemd-sysext merges it over
-# the image's /usr, so everything in it is static: it needs nothing from the
-# image but the extension level. The image itself is built with mkosi
+# daemon, CLI and backup runner, the relay bound into stacks, the dashboard,
+# Caddy with its DNS modules, bcdu, and the units and config in image/core.
+# systemd-sysext merges it over the image's /usr, so everything in it is
+# static: it needs nothing from the image but the extension level. The image itself is built with mkosi
 # (image/, `make image`).
 {
   pkgs,
@@ -147,7 +147,8 @@ pkgs.runCommand "homelab-core-extension"
   ''
     root=$TMPDIR/root
     mkdir -p $root/usr/bin $root/usr/share/homelab $root/usr/lib/extension-release.d
-    for b in ${daemonStatic}/bin/homelab-daemon ${daemonStatic}/bin/homelab ${runner}/bin/homelab-backup-runner \
+    for b in ${daemonStatic}/bin/homelab-daemon ${daemonStatic}/bin/homelab ${daemonStatic}/bin/homelab-stack-relay \
+             ${runner}/bin/homelab-backup-runner \
              ${caddy}/bin/caddy ${bcdu}/bin/bcdu; do
       # A dynamic binary would need the store at run time.
       if ! file -L "$b" | grep -qE 'statically linked|static-pie linked'; then echo "not static: $b" >&2; exit 1; fi

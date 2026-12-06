@@ -94,10 +94,12 @@ let
       subPackages = [
         "cmd/daemon"
         "cmd/cli"
+        "cmd/stack-relay"
       ];
       postInstall = ''
         mv $out/bin/daemon $out/bin/homelab-daemon
         mv $out/bin/cli $out/bin/homelab
+        mv $out/bin/stack-relay $out/bin/homelab-stack-relay
       '';
       meta = {
         description = "Homelab service orchestrator daemon + CLI";

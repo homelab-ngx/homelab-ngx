@@ -57,6 +57,11 @@ describe("grants", () => {
     const m = { version: 11, name: "sync", routes: [], discovery: [{ port: 21027 }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "UDP broadcasts on port 21027 between the LAN and the stack" }]);
   });
+
+  it("words a discovery protocol", () => {
+    const m = { version: 12, name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
+    expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "SSDP (DLNA, UPnP) searches and announcements between the LAN and the stack" }]);
+  });
   it("words every grant and finds the ones an update drops", () => {
     const m = { version: 2, name: "media", routes: [{ host: "music.example.com", port: 4533 }], storage: [{ host_path: "/pool/music", mount: "/music", read_only: false }], egress: [{ to: "192.168.1.102/32", port: 1883, proto: "tcp" }], gpu: true, containers: true, health: { units: [] } };
     expect(grants(m as never).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);

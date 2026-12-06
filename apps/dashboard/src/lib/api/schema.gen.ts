@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 11, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json, version 12, for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;
@@ -5470,7 +5470,7 @@ export interface components {
             backup?: components["schemas"]["StackManifestBackup"];
             /** @description The stack may run podman (version 2). */
             containers: boolean;
-            /** @description UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11). */
+            /** @description How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12). */
             discovery?: components["schemas"]["StackManifestDiscovery"][];
             egress: components["schemas"]["StackManifestEgress"][];
             gpu: boolean;
@@ -5525,9 +5525,14 @@ export interface components {
         StackManifestDiscovery: {
             /**
              * Format: int64
-             * @description The UDP port, the same on the LAN and in the stack.
+             * @description The UDP port of a broadcast grant, the same on the LAN and in the stack.
              */
-            port: number;
+            port?: number;
+            /**
+             * @description The multicast discovery protocol of a protocol grant (version 12).
+             * @enum {string}
+             */
+            protocol?: "ssdp" | "wsd" | "gdm";
         };
         StackManifestEgress: {
             /** Format: int64 */

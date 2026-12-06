@@ -3,7 +3,12 @@
 # daemon builds it together with the stack's nixosModules.default and a
 # module that sets the hostname (the installed stack name) and the time zone
 # (the host's). Also exported as the homelab flake's nixosModules.stack-base.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   # Every service reads /run/secrets/env last: the env values the operator
   # set on the host override the ones the stack's flake gives. systemd lets an
@@ -39,6 +44,28 @@
         message = "/etc/hosts belongs to the host; remove networking.extraHosts from the stack module";
       }
     ];
+
+    # A stack with discovery protocols gets the host's relay binary bound
+    # at /run/homelab/stack-relay and its config in /run/homelab/net
+    # (relay.json). The relay brings LAN searches into the stack and its
+    # answers and announcements out. With SSDP it gives the stack the
+    # host's LAN address on a dummy interface, homelab-lan, before the
+    # stack's services start.
+    systemd.services.homelab-stack-relay = {
+      description = "Relay the LAN's discovery multicast for this stack";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "network.target" ];
+      wants = [ "network.target" ];
+      unitConfig.ConditionPathExists = "/run/homelab/stack-relay";
+      serviceConfig = {
+        ExecStart = "/run/homelab/stack-relay -config /run/homelab/net/relay.json -ip ${pkgs.iproute2}/bin/ip";
+        # Ready once the dummy interface is set up, or at once without one.
+        Type = "notify";
+        TimeoutStartSec = 15;
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
 
     # A stack that keeps state across NixOS releases sets its own.
     system.stateVersion = lib.mkDefault "26.11";

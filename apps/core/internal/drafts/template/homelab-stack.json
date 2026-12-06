@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "name": "NAME",
   "nixpkgs": "nixos-unstable",
   "routes": [{ "host": "NAME", "port": 8080 }],

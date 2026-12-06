@@ -2,6 +2,8 @@ package stacks
 
 import (
 	"fmt"
+
+	"homelab-ngx.com/core/internal/mcast"
 	"os"
 	"slices"
 	"strings"
@@ -79,8 +81,16 @@ func BuildHostModule(m Manifest, paths map[string]string, stat func(string) (uin
 			tcp[p.To] = true
 		}
 	}
-	for _, d := range m.Discovery {
-		udp[d.Port] = true
+	for _, p := range m.discoveryPorts() {
+		udp[p] = true
+	}
+	// The relay's tunnel, and the groups' ports, where the relay's
+	// re-emitted searches reach the stack's services.
+	if ps := m.discoveryProtocols(); len(ps) > 0 {
+		udp[mcast.TunnelPort] = true
+		for _, p := range ps {
+			udp[int(mcast.Protocols[p].Group.Port())] = true
+		}
 	}
 	h.TCP, h.UDP = sortedInts(tcp), sortedInts(udp)
 	if m.GPU && len(gpu.Packages) > 0 {

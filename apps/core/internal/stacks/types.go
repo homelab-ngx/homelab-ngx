@@ -338,8 +338,8 @@ type StackManifest struct {
 	// Backup What the stack recommends backing up (version 6).
 	Backup *StackManifestBackup `json:"backup,omitempty" doc:"What the stack recommends backing up, and the unit that prepares it (version 6)."`
 
-	// Discovery UDP ports whose broadcasts the host relays between its LAN and the stack (version 11).
-	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11)."`
+	// Discovery How LAN devices find the stack: broadcast ports (version 11) and multicast protocols (version 12).
+	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12)."`
 
 	// Ports Host ports forwarded to the stack for the named clients (version 2).
 	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients (version 2)."`
@@ -462,8 +462,10 @@ type StackManifestHealthHttp struct {
 
 // StackManifestDiscovery is a discovery grant.
 type StackManifestDiscovery struct {
-	// Port The UDP port.
-	Port int `json:"port" doc:"The UDP port, the same on the LAN and in the stack."`
+	// Port The UDP port of a broadcast grant.
+	Port int `json:"port,omitempty" doc:"The UDP port of a broadcast grant, the same on the LAN and in the stack."`
+	// Protocol The multicast discovery protocol of a protocol grant (version 12).
+	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant (version 12)."`
 }
 
 // StackManifestPort is a port grant.

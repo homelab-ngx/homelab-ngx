@@ -87,6 +87,12 @@ jq -r --arg project "$project_url" '
       | "Network: out to \(.to | addr) on port \(.port)/\(.proto // "tcp")." ]
     + [ (.ports // [])[]
       | "Port: \(.port)/\(.proto // "tcp") on the host to port \(.to // .port) in the stack, from \([.from[] | addr] | join(", "))." ]
+    + [ (.discovery // [])[]
+      | if .protocol == "ssdp" then "Discovery: SSDP (DLNA, UPnP) searches and announcements between the LAN of the host and the stack."
+        elif .protocol == "wsd" then "Discovery: WS-Discovery searches and announcements, for the Windows network, between the LAN of the host and the stack."
+        elif .protocol == "gdm" then "Discovery: Plex GDM searches between the LAN of the host and the stack."
+        elif .protocol then "Discovery: \(.protocol | code) between the LAN of the host and the stack."
+        else "Discovery: UDP broadcasts on port \(.port) between the LAN of the host and the stack." end ]
     + (if .containers then ["Containers: Podman runs in the stack."] else [] end)
     + [ (.api // [])[]
       | if . == "read" then "API: the stack reads the state of the host from the daemon."

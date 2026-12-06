@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "homelab-stack.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 11: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 12: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
     "version": {
-      "description": "The manifest format. Write 11.",
-      "const": 11
+      "description": "The manifest format. Write 12.",
+      "const": 12
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
@@ -64,14 +64,15 @@
       "items": { "$ref": "#/definitions/port" }
     },
     "discovery": {
-      "description": "UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery such as Syncthing's (21027). LAN devices see the host as the sender. Protocols that put the stack's own address in the payload (SSDP, mDNS, WS-Discovery) still don't work. One stack per host may relay a port.",
+      "description": "How LAN devices find the stack. {\"port\": N}: the host relays IPv4 broadcasts on UDP port N both ways between its LAN and the stack, for discovery such as Syncthing's (21027); one stack per host may relay a port. {\"protocol\": P}: the host carries multicast protocol P (ssdp for DLNA and UPnP, wsd for the Windows network, gdm for Plex) to and from the stack's relay, which puts the host's LAN address in place of the stack's; the port a payload names needs a ports grant on the same number. mDNS is not relayed.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["port"],
+        "oneOf": [{ "required": ["port"] }, { "required": ["protocol"] }],
         "properties": {
-          "port": { "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [53, 67, 68] } }] }
+          "port": { "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [53, 67, 68] } }] },
+          "protocol": { "enum": ["ssdp", "wsd", "gdm"] }
         }
       }
     },

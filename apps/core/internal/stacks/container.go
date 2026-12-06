@@ -84,9 +84,13 @@ type Host struct {
 	// IconsDir keeps the icons fetched from the dashboard-icons set, one
 	// file per name. Empty: they are fetched each time they are asked for.
 	IconsDir string
-	// Relay runs the discovery relay (discovery.go). False: discovery
-	// ports get their rules but nothing listens.
+	// Relay runs the discovery relay (discovery.go) and the multicast
+	// tunnel (mcast.go). False: discovery ports and protocols get their
+	// rules but nothing listens.
 	Relay bool
+	// StackRelay is the relay binary bound into a stack with discovery
+	// protocols (cmd/stack-relay). Empty: none is bound.
+	StackRelay string
 }
 
 // GPU is the host's graphics stack as a version 8 stack gets it with the GPU
@@ -107,6 +111,7 @@ func DefaultHost(r cmdrunner.Runner) Host {
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: "/var/lib/sops-age/keys.txt",
 		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units", Relay: true,
+		StackRelay: "/usr/bin/homelab-stack-relay",
 	}
 }
 
@@ -125,6 +130,9 @@ const (
 	stackNetFile = "/run/systemd/network/10-homelab-host0.network"
 	stackNetDir  = "/run/homelab/net"
 	stackVarsDir = "/run/secrets"
+	// stackRelayBin is where the relay binary is bound in a stack with
+	// discovery protocols; stack-base.nix runs it from there.
+	stackRelayBin = "/run/homelab/stack-relay"
 
 	// Files in a stack's state directory on the host.
 	netFileName   = "host0.network"
@@ -352,7 +360,19 @@ func (s *Service) bootArgs(ctx context.Context, name string, m Manifest) ([]stri
 	if s.host.UnitsDir != "" && len(s.stackMasks(ctx, name, m)) > 0 {
 		unitsDir = s.unitsDir(name)
 	}
-	return nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, m, binds), nil
+	a := nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, m, binds)
+	if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
+		a = withStackRelay(a, s.host.StackRelay)
+	}
+	return a, nil
+}
+
+// withStackRelay binds the relay binary into the stack, where the base
+// module's homelab-stack-relay unit runs it (stack-base.nix). The stack
+// keeps the binary it booted with until its restart, past a core update.
+func withStackRelay(args []string, bin string) []string {
+	last := len(args) - 1
+	return append(slices.Clone(args[:last]), "--bind-ro="+bin+":"+stackRelayBin, args[last])
 }
 
 // bootedArgs are the arguments the stack's container was last booted with,
