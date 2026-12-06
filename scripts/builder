@@ -2,7 +2,12 @@
 # builder: run a make target on the build machine instead of this host.
 # Wakes it (via wake command or Wake-on-LAN) when it does not answer, puts this
 # checkout's HEAD in its own checkout (uncommitted changes stay here) and runs
-# make there:
+# make there. HEAD goes as refs/builder/<sha>, and the run checks out that SHA
+# only once it holds the build lock, then deletes the ref: runs from other
+# checkouts that push while this one waits cannot change what it builds (a run
+# stopped before it gets the lock leaves its ref, which a later run of that
+# commit deletes). The checkout itself is shared, so image/out keeps earlier
+# runs' output:
 #   scripts/builder image VERSION=1
 #   scripts/builder image-check BUILD=1 KEEP=1
 #   scripts/builder daemon-test PKG=./internal/x
@@ -57,7 +62,8 @@ cd "$(git rev-parse --show-toplevel)"
 [ -z "$(git status --porcelain)" ] || echo "builder: uncommitted changes are not sent, only HEAD $(git rev-parse --short HEAD)" >&2
 ssh "$host" "git init -q $dir"
 # The tags go too: image/build.sh versions a build above the newest release.
-git push -q -f "$host:$dir" HEAD:refs/heads/build 'refs/tags/*:refs/tags/*'
+sha=$(git rev-parse HEAD)
+git push -q -f "$host:$dir" "$sha:refs/builder/$sha" 'refs/tags/*:refs/tags/*'
 # The Makefile enters the dev shell itself; it only needs make, from nixpkgs
 # when the build machine has none.
 args="$(printf '%q ' "$@") ${HOMELAB_BUILDER_ARGS:-}"
@@ -67,10 +73,15 @@ args="$(printf '%q ' "$@") ${HOMELAB_BUILDER_ARGS:-}"
 # process is the run's parent there; when the connection drops, it goes, and
 # the run stops its make and lets the lock go.
 # shellcheck disable=SC2016  # run is the text of a script for the build machine
-run='session=$1; shift
+run='session=$1 sha=$2; shift 2
 gone() { ! kill -0 "$session" 2>/dev/null; }
 gone && { echo "builder: the SSH session is gone" >&2; exit 1; }
-git checkout -qf --detach build || exit
+git checkout -qf --detach "$sha" || exit
+head=$(git rev-parse HEAD)
+[ "$head" = "$sha" ] || { echo "builder: checked out $head, not $sha" >&2; exit 1; }
+git update-ref -d "refs/builder/$sha"
+git update-ref -d refs/heads/build 2>/dev/null || true # left by older clients
+echo "builder: building ${sha:0:12}"
 if command -v make >/dev/null; then m=(make); else m=(nix shell nixpkgs#gnumake -c make); fi
 setsid "${m[@]}" "$@" &
 pid=$!
@@ -91,4 +102,4 @@ as=$(printf %q "scripts/builder $*")
 # Non-interactive SSH on multi-user Nix installs may not source /etc/profile.d,
 # and an image host's Nix has no flakes turned on in its config.
 ssh "$host" "export PATH=\"\$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:\$PATH\" NIX_CONFIG='experimental-features = nix-command flakes'; cd $dir &&
-  BUILD_LOCK_AS=$as exec bash -c $(printf %q "$lock") build-lock bash -c $(printf %q "$run") run \$PPID $args"
+  BUILD_LOCK_AS=$as exec bash -c $(printf %q "$lock") build-lock bash -c $(printf %q "$run") run \$PPID $sha $args"
