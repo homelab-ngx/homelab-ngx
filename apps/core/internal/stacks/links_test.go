@@ -19,7 +19,7 @@ func TestNftRulesetWithLinks(t *testing.T) {
 	// to B so B sees A's address rather than B's gateway.
 	rulesA, err := nftRuleset("arr", "10.99.0.0/24", nil, nil, false, linkRules{
 		Out: []linkPeer{{Name: "media", Addr: bAddr}},
-	})
+	}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestNftRulesetWithLinks(t *testing.T) {
 	// dropping inbound traffic, and does not open outbound to A.
 	rulesB, err := nftRuleset("media", "10.99.1.0/24", nil, nil, false, linkRules{
 		In: []linkPeer{{Name: "arr", Addr: aAddr}},
-	})
+	}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestNftRulesetWithLinks(t *testing.T) {
 	}
 
 	// Without links, neither stack opens to the other.
-	plain, err := nftRuleset("arr", "10.99.0.0/24", nil, nil, false, linkRules{})
+	plain, err := nftRuleset("arr", "10.99.0.0/24", nil, nil, false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}

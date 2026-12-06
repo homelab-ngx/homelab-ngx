@@ -79,6 +79,9 @@ func BuildHostModule(m Manifest, paths map[string]string, stat func(string) (uin
 			tcp[p.To] = true
 		}
 	}
+	for _, d := range m.Discovery {
+		udp[d.Port] = true
+	}
 	h.TCP, h.UDP = sortedInts(tcp), sortedInts(udp)
 	if m.GPU && len(gpu.Packages) > 0 {
 		g := gpu

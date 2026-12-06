@@ -403,6 +403,10 @@ func (a *ImageApplier) setHostname(name string) error {
 
 // ── firewall ─────────────────────────────────────────────────────────────
 
+// RelayMark is stacks.RelayMark, which this package cannot import: the mark
+// a stack's table puts on the LAN packets its discovery relay takes.
+const RelayMark = 0xd15
+
 // Ruleset is the host's nftables table: SSH, HTTP and HTTPS, ICMP, DHCP,
 // the VPN's port, Tailscale's and the openings come in, and answers to the
 // host's own traffic; the rest is dropped. The stacks' interfaces (ve-*)
@@ -422,6 +426,9 @@ func Ruleset(s Snapshot) string {
 		"udp dport 546 accept",
 		// mDNS: the host answers as <hostname>.local on the LAN.
 		"udp dport 5353 accept",
+		// A stack's discovery ports: its own table marks the LAN packets
+		// the daemon's discovery relay may get.
+		fmt.Sprintf("meta mark 0x%x accept", RelayMark),
 		"tcp dport { 22, 80, 443 } accept",
 	} {
 		fmt.Fprintf(&b, "\t\t%s\n", r)

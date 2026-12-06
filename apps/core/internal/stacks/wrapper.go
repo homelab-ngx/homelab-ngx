@@ -46,7 +46,7 @@ type HostModule struct {
 	// Users and Groups map a name in the stack to the host id it takes.
 	Users, Groups map[string]uint32
 	// TCP and UDP are the ports the stack's firewall opens: the routes',
-	// the health probe's and the port grants' targets.
+	// the health probe's, the port grants' targets and the discovery ports.
 	TCP, UDP []int
 	// GPU is set with the GPU grant.
 	GPU *GPU

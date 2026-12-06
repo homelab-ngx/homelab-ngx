@@ -27,8 +27,8 @@ const ManifestFile = "homelab-stack.json"
 // clients can name, the owner and group of a path, and the GPU and firewall
 // from the host; version 9 adds the icons of the stack and its services, and
 // a hint for the folders the operator adds; version 10 adds address variables
-// that take a single address.
-const ManifestVersion = 10
+// that take a single address; version 11 adds discovery.
+const ManifestVersion = 11
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
 // manifests still parse, since stored generations carry them.
@@ -86,6 +86,10 @@ type Manifest struct {
 	// Services (version 9) describe the stack's services, each by its unit
 	// inside the stack. Not a grant. Absent when there are none.
 	Services []ServiceMeta `json:"services,omitempty"`
+	// Discovery (version 11) is the UDP ports whose broadcasts the host
+	// relays between its LAN and the stack (discovery.go). A grant. Absent
+	// when there are none.
+	Discovery []Discovery `json:"discovery,omitempty"`
 	// AddedFolders (version 9) tells the dashboard what the folders the
 	// operator adds are to the stack, such as shares, and where they go.
 	// A hint, not a grant: the daemon checks added folders as before.
@@ -304,6 +308,17 @@ type Port struct {
 	From  []string `json:"from"`
 }
 
+// Discovery is a UDP port whose IPv4 broadcasts the host relays both ways
+// between its LAN and the stack, for local discovery such as Syncthing's
+// (21027). Broadcast has no TCP, so there is no protocol to give.
+type Discovery struct {
+	Port int `json:"port"`
+}
+
+// discoveryDenied are ports whose broadcasts are the host's own network:
+// DNS and DHCP.
+var discoveryDenied = map[int]bool{53: true, 67: true, 68: true}
+
 // Health decides whether a generation is kept after a switch.
 type Health struct {
 	// Units must all be active.
@@ -481,6 +496,9 @@ func (m *Manifest) normalize() {
 	}
 	if len(m.Services) == 0 {
 		m.Services = nil
+	}
+	if len(m.Discovery) == 0 {
+		m.Discovery = nil
 	}
 	if b := m.Backup; b != nil {
 		if b.Prepare == "" && len(b.Folders) == 0 {
@@ -679,6 +697,21 @@ func (m Manifest) Validate() error {
 			if pr.Bits() == 0 {
 				return fmt.Errorf("%s.from[%d]: %q covers every address", f, j, c)
 			}
+		}
+	}
+	if m.Version < 11 && len(m.Discovery) > 0 {
+		return errors.New("version: discovery needs version 11")
+	}
+	for i, d := range m.Discovery {
+		f := fmt.Sprintf("discovery[%d].port", i)
+		if err := validPort(d.Port); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		if discoveryDenied[d.Port] {
+			return fmt.Errorf("%s: %d belongs to the host", f, d.Port)
+		}
+		if slices.Contains(m.Discovery[:i], d) {
+			return fmt.Errorf("%s: %d is listed twice", f, d.Port)
 		}
 	}
 	for i, u := range m.Health.Units {
@@ -1054,6 +1087,7 @@ const (
 	GrantPort       = "port"
 	GrantContainers = "containers"
 	GrantAPI        = "api"
+	GrantDiscovery  = "discovery"
 )
 
 // Grant is one thing a manifest asks of the host, in a form the operator
@@ -1088,6 +1122,9 @@ func (m Manifest) Grants() []Grant {
 	for _, p := range m.Ports {
 		out = append(out, Grant{GrantPort, p.detail()})
 	}
+	for _, d := range m.Discovery {
+		out = append(out, Grant{GrantDiscovery, d.detail()})
+	}
 	if m.Containers {
 		out = append(out, Grant{GrantContainers, "podman (system calls bpf, add_key, keyctl)"})
 	}
@@ -1111,6 +1148,10 @@ func (v Variable) grantDetail() string {
 
 func (e Egress) detail() string {
 	return fmt.Sprintf("%s port %d/%s", addrDetail(e.To), e.Port, e.Proto)
+}
+
+func (d Discovery) detail() string {
+	return fmt.Sprintf("UDP broadcasts on port %d between the host's LAN and the stack", d.Port)
 }
 
 func (p Port) detail() string {
@@ -1197,6 +1238,11 @@ func NewGrants(approved, next Manifest) []Grant {
 	}
 	for _, p := range next.Ports {
 		if g := take(); !portAllowed(approved.Ports, p) {
+			out = append(out, g)
+		}
+	}
+	for _, d := range next.Discovery {
+		if g := take(); !slices.Contains(approved.Discovery, d) {
 			out = append(out, g)
 		}
 	}

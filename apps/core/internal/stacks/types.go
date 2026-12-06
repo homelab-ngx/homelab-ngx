@@ -234,7 +234,7 @@ type StackOwnNixpkgs struct {
 type StackGrant struct {
 	// Detail What is asked, for the operator to read.
 	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
-	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,containers,api"`
+	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,containers,api"`
 }
 
 // TransformSchema documents the schema.
@@ -243,11 +243,11 @@ func (StackGrant) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema 
 	return s
 }
 
-// StackIdleGrant A port, egress or link grant that opens nothing on this host now.
+// StackIdleGrant A port, egress, discovery or link grant that opens nothing on this host now.
 type StackIdleGrant struct {
 	// Detail The grant, as the operator approved it.
 	Detail string         `json:"detail" doc:"The grant, as the operator approved it."`
-	Kind   StackGrantKind `json:"kind" enum:"egress,port,link"`
+	Kind   StackGrantKind `json:"kind" enum:"egress,port,discovery,link"`
 	// Reason What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen.
 	Reason string `json:"reason" doc:"What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen."`
 }
@@ -264,6 +264,7 @@ const (
 	StackGrantKindEgress     StackGrantKind = GrantEgress
 	StackGrantKindGpu        StackGrantKind = GrantGPU
 	StackGrantKindPort       StackGrantKind = GrantPort
+	StackGrantKindDiscovery  StackGrantKind = GrantDiscovery
 	StackGrantKindRoute      StackGrantKind = GrantRoute
 	StackGrantKindStorage    StackGrantKind = GrantStorage
 )
@@ -336,6 +337,9 @@ type StackManifest struct {
 
 	// Backup What the stack recommends backing up (version 6).
 	Backup *StackManifestBackup `json:"backup,omitempty" doc:"What the stack recommends backing up, and the unit that prepares it (version 6)."`
+
+	// Discovery UDP ports whose broadcasts the host relays between its LAN and the stack (version 11).
+	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11)."`
 
 	// Ports Host ports forwarded to the stack for the named clients (version 2).
 	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients (version 2)."`
@@ -454,6 +458,12 @@ type StackManifestHealth struct {
 type StackManifestHealthHttp struct {
 	Path string `json:"path"`
 	Port int    `json:"port"`
+}
+
+// StackManifestDiscovery is a discovery grant.
+type StackManifestDiscovery struct {
+	// Port The UDP port.
+	Port int `json:"port" doc:"The UDP port, the same on the LAN and in the stack."`
 }
 
 // StackManifestPort is a port grant.

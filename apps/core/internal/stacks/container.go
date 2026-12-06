@@ -84,6 +84,9 @@ type Host struct {
 	// IconsDir keeps the icons fetched from the dashboard-icons set, one
 	// file per name. Empty: they are fetched each time they are asked for.
 	IconsDir string
+	// Relay runs the discovery relay (discovery.go). False: discovery
+	// ports get their rules but nothing listens.
+	Relay bool
 }
 
 // GPU is the host's graphics stack as a version 8 stack gets it with the GPU
@@ -103,7 +106,7 @@ func DefaultHost(r cmdrunner.Runner) Host {
 		StoreDir:   "/nix/store", StoreFile: "/var/lib/homelab-daemon/nix-store.json",
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: "/var/lib/sops-age/keys.txt",
-		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units",
+		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units", Relay: true,
 	}
 }
 

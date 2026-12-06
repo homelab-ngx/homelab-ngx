@@ -134,7 +134,7 @@ func TestConcreteNet(t *testing.T) {
 	if _, ports := concreteNet(m, vars, Nets{}); len(ports) != 1 || ports[0].Port != 32400 {
 		t.Errorf("ports without a LAN = %+v", ports)
 	}
-	rules, err := nftRuleset("players", "10.99.3.0/24", egress, ports, false, linkRules{})
+	rules, err := nftRuleset("players", "10.99.3.0/24", egress, ports, false, linkRules{}, discoveryRules{})
 	if err != nil || !strings.Contains(rules, "ip daddr 192.168.1.102/32 tcp dport 1883 accept") {
 		t.Errorf("rules = %s, %v", rules, err)
 	}

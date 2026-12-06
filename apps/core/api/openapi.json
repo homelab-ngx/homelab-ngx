@@ -7234,6 +7234,7 @@
               "gpu",
               "egress",
               "port",
+              "discovery",
               "containers",
               "api"
             ],
@@ -7355,6 +7356,7 @@
             "enum": [
               "egress",
               "port",
+              "discovery",
               "link"
             ],
             "type": "string"
@@ -7570,6 +7572,13 @@
             "description": "The stack may run podman (version 2).",
             "type": "boolean"
           },
+          "discovery": {
+            "description": "UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11).",
+            "items": {
+              "$ref": "#/components/schemas/StackManifestDiscovery"
+            },
+            "type": "array"
+          },
           "egress": {
             "items": {
               "$ref": "#/components/schemas/StackManifestEgress"
@@ -7735,6 +7744,20 @@
         },
         "required": [
           "label"
+        ],
+        "type": "object"
+      },
+      "StackManifestDiscovery": {
+        "additionalProperties": false,
+        "properties": {
+          "port": {
+            "description": "The UDP port, the same on the LAN and in the stack.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port"
         ],
         "type": "object"
       },
@@ -24489,7 +24512,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 10, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json, version 11, for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]

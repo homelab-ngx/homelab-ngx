@@ -28,7 +28,7 @@ func TestNftRulesetWithAddedEgress(t *testing.T) {
 	}
 
 	resolved := concreteAddedEgress(added, nets)
-	rules, err := nftRuleset("arr", "10.99.0.0/24", resolved, nil, false, linkRules{})
+	rules, err := nftRuleset("arr", "10.99.0.0/24", resolved, nil, false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}

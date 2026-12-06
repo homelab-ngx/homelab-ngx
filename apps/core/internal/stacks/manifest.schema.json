@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "homelab-stack.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 10: what the stack asks of the host. Each route, path, egress, port, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 11: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
     "version": {
-      "description": "The manifest format. Write 10.",
-      "const": 10
+      "description": "The manifest format. Write 11.",
+      "const": 11
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
@@ -62,6 +62,18 @@
       "description": "Ports on the host forwarded into the stack, for protocols Caddy cannot carry (RTSP, a game server, a media server's direct connections).",
       "type": "array",
       "items": { "$ref": "#/definitions/port" }
+    },
+    "discovery": {
+      "description": "UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery such as Syncthing's (21027). LAN devices see the host as the sender. Protocols that put the stack's own address in the payload (SSDP, mDNS, WS-Discovery) still don't work. One stack per host may relay a port.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["port"],
+        "properties": {
+          "port": { "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [53, 67, 68] } }] }
+        }
+      }
     },
     "gpu": {
       "description": "The host's GPU devices and drivers in the stack.",

@@ -73,6 +73,10 @@ type Service struct {
 
 	auth apiAuth // the stack listener's callers
 
+	// relay carries the discovery ports' broadcasts (discovery.go); nil
+	// relays nothing, as in tests.
+	relay *discoveryRelay
+
 	varsMu  sync.Mutex // held while a stack's variables are read or written
 	linksMu sync.Mutex // held while links.json is read or written
 	checkMu sync.Mutex // serializes CheckUpdates and notifyUpdates
@@ -161,6 +165,9 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)
+	}
+	if host.Relay {
+		s.relay = newDiscoveryRelay(log)
 	}
 	if host.MirrorsDir != "" {
 		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys}
@@ -427,9 +434,10 @@ func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) 
 }
 
 // portClash refuses a manifest that forwards a host port another stack's
-// approved manifest already forwards: only one of them could get it.
+// approved manifest already forwards: only one of them could get it. The
+// same goes for a discovery port, since the LAN's answers go to one stack.
 func (s *Service) portClash(ctx context.Context, name string, m Manifest) error {
-	if len(m.Ports) == 0 {
+	if len(m.Ports) == 0 && len(m.Discovery) == 0 {
 		return nil
 	}
 	rows, err := s.st.Queries().ListStacks(ctx)
@@ -446,6 +454,11 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 				if p.Port == o.Port && p.Proto == o.Proto {
 					return httpx.Conflict("port_taken", "host port %d/%s is already forwarded to stack %q", p.Port, p.Proto, r.Name)
 				}
+			}
+		}
+		for _, d := range m.Discovery {
+			if slices.Contains(other.Discovery, d) {
+				return httpx.Conflict("discovery_taken", "broadcasts on UDP port %d are already relayed to stack %q", d.Port, r.Name)
 			}
 		}
 	}

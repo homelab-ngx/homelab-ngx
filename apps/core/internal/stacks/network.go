@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
@@ -110,6 +111,16 @@ type linkRules struct {
 	In  []linkPeer
 }
 
+// discoveryRules are a stack's discovery ports and the LAN subnets whose
+// broadcasts on them are relayed (discovery.go). Without both there are no
+// discovery rules.
+type discoveryRules struct {
+	Ports []int
+	LAN   []string
+}
+
+func (d discoveryRules) on() bool { return len(d.Ports) > 0 && len(d.LAN) > 0 }
+
 // nftRuleset is the whole of a stack's firewall as one nft script, replacing
 // any earlier version in a single transaction. A stack reaches the internet
 // and Caddy on the host's port 443; everything else on the host, the private
@@ -122,10 +133,17 @@ type linkRules struct {
 // With api set (an approved `api` grant), the stack may also reach the
 // stack listener on APIPort, where its token decides the rest.
 //
+// With discovery ports, the daemon's relay gets the stack's broadcasts on
+// them and the LAN's packets to the host on them (marked RelayMark, which
+// the host's table lets in). A relayed LAN broadcast the relay writes to
+// the host's own address with RelayMark is forwarded to the stack, so the
+// stack's reply is that flow's answer; what the relay writes straight to
+// the stack is not tracked, so the stack cannot answer it beyond its grants.
+//
 // The host's own firewall trusts `ve-*` interfaces, so these rules are the
 // only filter between a stack and the host. They are loaded before the
 // interface gets its address.
-func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, links linkRules) (string, error) {
+func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, links linkRules, disc discoveryRules) (string, error) {
 	p, err := netip.ParsePrefix(subnet)
 	if err != nil {
 		return "", fmt.Errorf("stored subnet %q: %w", subnet, err)
@@ -180,6 +198,9 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 	if api {
 		line(2, "tcp dport %d accept", APIPort)
 	}
+	if disc.on() {
+		line(2, "fib daddr type broadcast udp dport %s accept", nftSet(disc.Ports))
+	}
 	for _, r := range toHost {
 		line(2, "%s", r)
 	}
@@ -217,6 +238,21 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 		}
 		line(1, "}")
 	}
+	if disc.on() {
+		line(1, "chain discovery_in {")
+		line(2, "type filter hook prerouting priority filter; policy accept;")
+		line(2, "iifname != \"ve-*\" ip saddr { %s } fib daddr type { local, broadcast } udp dport %s meta mark set 0x%x",
+			strings.Join(disc.LAN, ", "), nftSet(disc.Ports), RelayMark)
+		line(1, "}")
+		line(1, "chain discovery_untracked {")
+		line(2, "type filter hook output priority raw; policy accept;")
+		line(2, "meta mark 0x%x ip daddr %s notrack", RelayMark, stack)
+		line(1, "}")
+		line(1, "chain discovery_out {")
+		line(2, "type nat hook output priority dstnat; policy accept;")
+		line(2, "meta mark 0x%x ip daddr != %s udp dport %s dnat ip to %s", RelayMark, stack, nftSet(disc.Ports), stack)
+		line(1, "}")
+	}
 	line(1, "chain postrouting {")
 	line(2, "type nat hook postrouting priority srcnat; policy accept;")
 	// Keep the client stack's own source address when talking to a linked
@@ -228,6 +264,18 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 	line(1, "}")
 	line(0, "}")
 	return b.String(), nil
+}
+
+// nftSet is ports as an nft set, or the one port alone.
+func nftSet(ports []int) string {
+	if len(ports) == 1 {
+		return strconv.Itoa(ports[0])
+	}
+	s := make([]string, len(ports))
+	for i, p := range ports {
+		s[i] = strconv.Itoa(p)
+	}
+	return "{ " + strings.Join(s, ", ") + " }"
 }
 
 // applyRules loads the stack's firewall for generation manifest m. The
@@ -269,7 +317,11 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if err != nil {
 		return err
 	}
-	rules, err := nftRuleset(name, subnet, egress, ports, api, links)
+	disc := discoveryRules{LAN: nets.LAN}
+	for _, d := range m.Discovery {
+		disc.Ports = append(disc.Ports, d.Port)
+	}
+	rules, err := nftRuleset(name, subnet, egress, ports, api, links, disc)
 	if err != nil {
 		return err
 	}
@@ -277,6 +329,11 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 		Module: "stacks", Name: "nft", Args: []string{"-f", "-"}, Stdin: strings.NewReader(rules),
 	}); err != nil {
 		return fmt.Errorf("loading the firewall rules: %w", err)
+	}
+	if s.relay != nil {
+		_, addr, _ := addrs(subnet)
+		pfx, _ := netip.ParsePrefix(subnet)
+		s.relay.set(relayStack{Name: name, Iface: HostIface(name), Addr: addr, Net: pfx.Masked(), Ports: disc.Ports}, nets.LAN)
 	}
 	return nil
 }
@@ -413,6 +470,11 @@ func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
 			out = append(out, IdleGrant{Grant{GrantPort, p.detail()}, why})
 		}
 	}
+	for _, d := range m.Discovery {
+		if why, ok := idle([]string{FromLAN}); ok {
+			out = append(out, IdleGrant{Grant{GrantDiscovery, d.detail()}, why})
+		}
+	}
 	return out
 }
 
@@ -545,6 +607,9 @@ func (s *Service) linkUp(ctx context.Context, name, subnet string, expect ...int
 func (s *Service) removeRules(ctx context.Context, name string) error {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
+	if s.relay != nil {
+		s.relay.drop(name)
+	}
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nft", Args: []string{"destroy", "table", "inet", nftTable(name)},
 	}); err != nil {

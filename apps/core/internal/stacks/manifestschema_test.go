@@ -36,6 +36,7 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 		{BackupDir{}, backupFolder, nil},
 		{BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"], nil},
 		{AddedFoldersHint{}, props(root)["added_folders"], nil},
+		{Discovery{}, props(root)["discovery"].(map[string]any)["items"], nil},
 	}
 	for _, c := range cases {
 		rt := reflect.TypeOf(c.typ)

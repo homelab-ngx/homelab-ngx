@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 10, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json, version 11, for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;
@@ -5333,7 +5333,7 @@ export interface components {
             /** @description What is asked, for the operator to read. */
             detail: string;
             /** @enum {string} */
-            kind: "route" | "storage" | "gpu" | "egress" | "port" | "containers" | "api";
+            kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "containers" | "api";
         };
         StackHealth: {
             /**
@@ -5374,7 +5374,7 @@ export interface components {
             /** @description The grant, as the operator approved it. */
             detail: string;
             /** @enum {string} */
-            kind: "egress" | "port" | "link";
+            kind: "egress" | "port" | "discovery" | "link";
             /** @description What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen. */
             reason: string;
         };
@@ -5451,6 +5451,8 @@ export interface components {
             backup?: components["schemas"]["StackManifestBackup"];
             /** @description The stack may run podman (version 2). */
             containers: boolean;
+            /** @description UDP ports whose IPv4 broadcasts the host relays both ways between its LAN and the stack, for local discovery (version 11). */
+            discovery?: components["schemas"]["StackManifestDiscovery"][];
             egress: components["schemas"]["StackManifestEgress"][];
             gpu: boolean;
             health: components["schemas"]["StackManifestHealth"];
@@ -5500,6 +5502,13 @@ export interface components {
             path?: string;
             /** @description A path variable whose host directory is the folder. */
             variable?: string;
+        };
+        StackManifestDiscovery: {
+            /**
+             * Format: int64
+             * @description The UDP port, the same on the LAN and in the stack.
+             */
+            port: number;
         };
         StackManifestEgress: {
             /** Format: int64 */

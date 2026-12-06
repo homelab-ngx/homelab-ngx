@@ -44,6 +44,7 @@ export function grants(m: StackManifest | undefined): Grant[] {
       kind: "port",
       detail: `host port ${p.port}/${p.proto ?? "tcp"} from ${(p.from ?? []).map(addressWords).join(", ")} to stack port ${p.to ?? p.port}`,
     });
+  for (const d of m.discovery ?? []) out.push({ kind: "discovery", detail: `UDP broadcasts on port ${d.port} between the LAN and the stack` });
   if (m.containers) out.push({ kind: "containers", detail: "podman" });
   return out;
 }
