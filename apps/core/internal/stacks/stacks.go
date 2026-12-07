@@ -424,7 +424,7 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 		return Stack{}, err
 	}
 	if autoApproved {
-		s.materializePathsLogged(name, m)
+		s.materializePathsLogged(name, filterManifest(m, storedDeclined(r)))
 	}
 	// A channel moves without a commit to the repo: look it up on every
 	// fetch, which the update check runs.
@@ -441,14 +441,16 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 	return s.Get(ctx, name)
 }
 
-// Approve approves the fetched commit rev and everything its manifest asks
-// for, keeping any stored disabled services as they are.
+// Approve approves the fetched commit rev, keeping any stored disabled
+// services and declined grants as they are.
 func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) {
 	return s.ApproveStack(ctx, name, StackApprove{Rev: rev})
 }
 
 // ApproveStack approves the fetched commit in req.Rev and, when req.Disabled
-// is present, sets the stack's disabled services in the same transaction.
+// or req.Declined is present, sets the stack's disabled services and declined
+// grants in the same transaction. When req.Declined is absent, stored declined
+// grants carry over except for any grant newly requested by the fetched commit.
 func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprove) (Stack, error) {
 	r, err := s.row(ctx, name)
 	if err != nil {
@@ -462,7 +464,39 @@ func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprov
 		return Stack{}, httpx.Conflict("stale_rev",
 			"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
 	}
-	if err := s.portClash(ctx, name, fetched); err != nil {
+	approved, hasApproved, err := approvedManifest(r)
+	if err != nil {
+		return Stack{}, err
+	}
+	prevDeclined := storedDeclined(r)
+	nextDeclined := slices.Clone(prevDeclined)
+	updateDeclined := false
+	if req.Declined != nil {
+		validManifests := []Manifest{fetched}
+		if hasApproved {
+			validManifests = append(validManifests, approved)
+		}
+		if r.Generation != 0 {
+			if runningMan, rerr := s.runningManifest(ctx, r); rerr == nil {
+				validManifests = append(validManifests, runningMan)
+			}
+		}
+		nextDeclined, err = validateDeclined(*req.Declined, name, validManifests...)
+		if err != nil {
+			return Stack{}, err
+		}
+		updateDeclined = true
+	} else if hasApproved && len(nextDeclined) > 0 {
+		newKeys := map[string]bool{}
+		for _, g := range NewGrants(approved, fetched) {
+			newKeys[g.Key] = true
+		}
+		if len(newKeys) > 0 {
+			nextDeclined = slices.DeleteFunc(nextDeclined, func(k string) bool { return newKeys[k] })
+			updateDeclined = len(nextDeclined) != len(prevDeclined)
+		}
+	}
+	if err := s.portClash(ctx, name, filterManifest(fetched, nextDeclined)); err != nil {
 		return Stack{}, err
 	}
 	var nextDisabled []string
@@ -500,9 +534,10 @@ func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprov
 			}
 		}
 	}
+	now := s.now().UnixMilli()
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
 		n, err := q.ApproveStackFetched(ctx, store.ApproveStackFetchedParams{
-			Name: name, Rev: req.Rev, Now: s.now().UnixMilli(),
+			Name: name, Rev: req.Rev, Now: now,
 		})
 		if err != nil {
 			return err
@@ -514,6 +549,13 @@ func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprov
 		if req.Disabled != nil {
 			if err := q.SetStackMaskedUnits(ctx, store.SetStackMaskedUnitsParams{
 				Name: name, MaskedUnits: encodeMasks(nextDisabled),
+			}); err != nil {
+				return err
+			}
+		}
+		if updateDeclined {
+			if err := q.SetStackDeclinedGrants(ctx, store.SetStackDeclinedGrantsParams{
+				Name: name, DeclinedGrants: encodeDeclined(nextDeclined),
 			}); err != nil {
 				return err
 			}
@@ -539,10 +581,16 @@ func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprov
 	s.log.Info("stack approved", "stack", name, "rev", req.Rev)
 	// Approving a path with a default chooses that directory; it stays the
 	// stack's when a later commit changes the default.
-	s.materializePathsLogged(name, fetched)
+	s.materializePathsLogged(name, filterManifest(fetched, nextDeclined))
 	s.syncAPITokenLogged(ctx, name)
 	s.refreshNixpkgs(ctx, name)
 	s.refreshHostIDs(ctx, name)
+	if updateDeclined {
+		r.DeclinedGrants = encodeDeclined(nextDeclined)
+		if err := s.applyLiveGrants(ctx, r, prevDeclined, nextDeclined); err != nil {
+			s.log.Warn("stack live grants not refreshed after approve", "stack", name, "error", err)
+		}
+	}
 	s.writeLock(ctx)
 	return s.Get(ctx, name)
 }
@@ -564,6 +612,7 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 		if err != nil || !ok || r.Name == name {
 			continue
 		}
+		other = filterManifest(other, storedDeclined(r))
 		for _, p := range m.Ports {
 			for _, o := range other.Ports {
 				if p.Port == o.Port && p.Proto == o.Proto {
@@ -810,6 +859,8 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
+	declined := storedDeclined(r)
+	runningMan, manErr := s.runningManifest(ctx, r)
 	isRunning, isFrozen := l.state(ctx, r.Name)
 	activeMan := fetched
 	if hasApproved {
@@ -822,6 +873,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
 		DisabledServices: disabledSvcs,
+		DeclinedGrants:   liveDeclined(declined, runningMan, approved, fetched),
 		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
 		NewGrants:        []StackGrant{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
 		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
@@ -850,17 +902,18 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 			v.VariablesError = varsErr.Error()
 		}
 	}
-	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets())
+	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets())
 	v.VariablesReady = v.VariablesReady && varsErr == nil
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)
-	runningMan, manErr := s.runningManifest(ctx, r)
+	effRunning := filterManifest(runningMan, declined)
+	effApproved := filterManifest(approved, declined)
 	if manErr == nil && varsErr == nil {
-		for _, g := range idleGrants(runningMan, vars, s.hostNets()) {
+		for _, g := range idleGrants(effRunning, vars, s.hostNets()) {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKind(g.Kind), Detail: g.Detail, Reason: g.Reason})
 		}
 	}
-	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, rows, l, runningMan, approved, hasApproved, vars, addedEgress, varsErr == nil)
+	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, rows, l, effRunning, effApproved, hasApproved, vars, addedEgress, varsErr == nil)
 	for _, l := range v.Links {
 		if l.Idle && l.Direction != StackLinkInbound {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKindLink, Detail: l.Target, Reason: l.IdleReason})
@@ -894,7 +947,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	}
 	if r.FetchedRev != r.ApprovedRev {
 		for _, n := range NewGrants(approved, fetched) {
-			v.NewGrants = append(v.NewGrants, StackGrant{Key: n.Key, Kind: StackGrantKind(n.Kind), Detail: n.Detail})
+			v.NewGrants = append(v.NewGrants, toStackGrant(n))
 		}
 		for _, svc := range NewServices(approved, fetched) {
 			v.NewServices = append(v.NewServices, manifestServiceView(svc))
@@ -946,6 +999,7 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 	if booted == nil {
 		return false
 	}
+	declined := storedDeclined(r)
 	for _, g := range gens {
 		if g.ID != r.Generation {
 			continue
@@ -954,11 +1008,16 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		if err != nil {
 			return false
 		}
-		binds, err := hostBinds(m, vars, folders)
+		eff := filterManifest(m, declined)
+		binds, err := hostBinds(eff, vars, folders)
 		if err != nil {
 			return false
 		}
-		return !sameBoot(booted, nspawnArgs(r.Name, s.stateDir(r.Name), s.profileDir(r.Name), s.varsDir(r.Name), "", m, binds))
+		want := nspawnArgs(r.Name, s.stateDir(r.Name), s.profileDir(r.Name), s.varsDir(r.Name), "", eff, binds)
+		if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
+			want = withStackRelay(want, s.host.StackRelay)
+		}
+		return !sameBoot(booted, want)
 	}
 	return false
 }
@@ -972,7 +1031,7 @@ func revision(rev, url string, m Manifest, at int64) StackRevision {
 	}
 	var grants []StackGrant
 	for _, g := range m.Grants() {
-		grants = append(grants, StackGrant{Key: g.Key, Kind: StackGrantKind(g.Kind), Detail: g.Detail})
+		grants = append(grants, toStackGrant(g))
 	}
 	var svcs []StackManifestService
 	for _, s := range m.ResolvedServices() {

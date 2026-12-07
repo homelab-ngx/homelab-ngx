@@ -116,11 +116,14 @@ func sortedInts(set map[int]bool) []int {
 	return out
 }
 
-// pathValues are the host directories m's path variables resolve to with
-// the stored values vars, by name.
-func pathValues(m Manifest, vars []storedVar) map[string]string {
+// pathValues are the host directories m's non-declined path variables resolve
+// to with the stored values vars, by name.
+func pathValues(m Manifest, vars []storedVar, declined []string) map[string]string {
 	out := map[string]string{}
 	for _, d := range m.pathVars() {
+		if slices.Contains(declined, d.grantKey()) {
+			continue
+		}
 		if value, src := resolve(d, vars); src != SourceUnset {
 			out[d.Name] = value
 		}
@@ -130,7 +133,7 @@ func pathValues(m Manifest, vars []storedVar) map[string]string {
 
 // hostModule is BuildHostModule for an installed stack, from its stored
 // values and the host's settings.
-func (s *Service) hostModule(name string, m Manifest) (*HostModule, string, error) {
+func (s *Service) hostModule(name string, m Manifest, declined []string) (*HostModule, string, error) {
 	if m.Version < 8 {
 		return nil, "", nil
 	}
@@ -140,5 +143,5 @@ func (s *Service) hostModule(name string, m Manifest) (*HostModule, string, erro
 	if err != nil {
 		return nil, "", err
 	}
-	return BuildHostModule(m, pathValues(m, vars), s.statOwner, s.host.GPU)
+	return BuildHostModule(m, pathValues(m, vars, declined), s.statOwner, s.host.GPU)
 }

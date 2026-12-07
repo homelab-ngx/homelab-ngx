@@ -39,20 +39,21 @@ type Lock struct {
 // are locked: one that was never approved has nothing to restore beyond its
 // source, and is added again.
 type LockedStack struct {
-	Name         string          `json:"name"`
-	Autostart    *bool           `json:"autostart,omitempty"`
-	Label        string          `json:"label,omitempty"`
-	QuietUpdates string          `json:"quiet_updates,omitempty"`
-	MaskedUnits  []string        `json:"masked_units,omitempty"`
-	NixpkgsRev   string          `json:"nixpkgs_rev,omitempty"`
-	Nixpkgs      string          `json:"nixpkgs,omitempty"`
-	Source       string          `json:"source"`
-	SSHKey       string          `json:"ssh_key,omitempty"`
-	Rev          string          `json:"rev"`
-	URL          string          `json:"url"`
-	Manifest     json.RawMessage `json:"manifest"`
-	Subnet       string          `json:"subnet"`
-	WantRunning  bool            `json:"want_running"`
+	Name           string          `json:"name"`
+	Autostart      *bool           `json:"autostart,omitempty"`
+	Label          string          `json:"label,omitempty"`
+	QuietUpdates   string          `json:"quiet_updates,omitempty"`
+	MaskedUnits    []string        `json:"masked_units,omitempty"`
+	DeclinedGrants []string        `json:"declined_grants,omitempty"`
+	NixpkgsRev     string          `json:"nixpkgs_rev,omitempty"`
+	Nixpkgs        string          `json:"nixpkgs,omitempty"`
+	Source         string          `json:"source"`
+	SSHKey         string          `json:"ssh_key,omitempty"`
+	Rev            string          `json:"rev"`
+	URL            string          `json:"url"`
+	Manifest       json.RawMessage `json:"manifest"`
+	Subnet         string          `json:"subnet"`
+	WantRunning    bool            `json:"want_running"`
 }
 
 func (s *Service) lockPath() string { return filepath.Join(s.host.StateDir, LockFile) }
@@ -71,7 +72,7 @@ func (s *Service) CurrentLock(ctx context.Context) (Lock, error) {
 		l.Stacks = append(l.Stacks, LockedStack{
 			Name: r.Name, Label: r.Label, NixpkgsRev: r.NixpkgsRev, Nixpkgs: r.Nixpkgs, Source: r.Source, SSHKey: r.SshKey, Rev: r.ApprovedRev, URL: r.ApprovedUrl,
 			Manifest: json.RawMessage(r.ApprovedManifest), Subnet: r.Subnet, WantRunning: r.WantRunning != 0,
-			Autostart: new(r.Autostart != 0), MaskedUnits: storedMasks(r), QuietUpdates: r.QuietUpdates,
+			Autostart: new(r.Autostart != 0), MaskedUnits: storedMasks(r), DeclinedGrants: storedDeclined(r), QuietUpdates: r.QuietUpdates,
 		})
 	}
 	return l, nil
@@ -232,7 +233,9 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if _, err := s.st.Queries().GetStack(ctx, e.Name); err == nil {
 		return false, errors.New("already installed")
 	}
-	if err := s.portClash(ctx, e.Name, m); err != nil {
+	declined := liveDeclined(e.DeclinedGrants, m)
+	eff := filterManifest(m, declined)
+	if err := s.portClash(ctx, e.Name, eff); err != nil {
 		return false, err
 	}
 	var resealed bool
@@ -270,7 +273,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		return q.RestoreStack(ctx, store.RestoreStackParams{
 			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
 			Rev: e.Rev, Url: e.URL, Manifest: encode(m), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
-			MaskedUnits: encodeMasks(disabledServicesFor(e.MaskedUnits, m)), SshKey: e.SSHKey,
+			MaskedUnits: encodeMasks(disabledServicesFor(e.MaskedUnits, m)), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
 			QuietUpdates: quietLocked(e.QuietUpdates),
 		})
 	})
@@ -281,7 +284,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	s.syncAPITokenLogged(ctx, e.Name)
 	// The restore approves the locked manifest again. Paths kept in the
 	// restored variables.age stay as they are.
-	s.materializePathsLogged(e.Name, m)
+	s.materializePathsLogged(e.Name, eff)
 	return resealed, nil
 }
 

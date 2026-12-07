@@ -244,6 +244,7 @@ type Stack struct {
 	QuietUpdates      string
 	QuietAppliedAt    int64
 	DependenciesSince int64
+	DeclinedGrants    string
 }
 
 type StackDraft struct {

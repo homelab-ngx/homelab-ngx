@@ -31,6 +31,7 @@ const stack = (name: string, extra: Partial<Stack> = {}, icon?: string, hosts: s
     update_reasons: [],
     commits: [],
     new_grants: [],
+    declined_grants: [],
     variables_ready: true,
     restart_needed: false,
     idle_grants: [],

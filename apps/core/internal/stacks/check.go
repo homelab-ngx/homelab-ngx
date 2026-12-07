@@ -283,7 +283,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 					detail += fmt.Sprintf(" Packages also moved to %s.", short(r.NixpkgsRev))
 				}
 			}
-			detail += s.waitingValues(r.Name, fetched)
+			detail += s.waitingValues(r.Name, fetched, storedDeclined(r))
 		}
 		return stackUpdateNotice{
 			stack:         r.Name,
@@ -355,7 +355,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		parts = append(parts, fmt.Sprintf("The owners of its folders changed (now %s).", orNone(r.HostIds)))
 	}
 	if appErr == nil && hasApproved {
-		if w := s.waitingValues(r.Name, approved); w != "" {
+		if w := s.waitingValues(r.Name, approved, storedDeclined(r)); w != "" {
 			parts = append(parts, strings.TrimSpace(w))
 		} else {
 			parts = append(parts, fmt.Sprintf("Update it with `homelab stacks update %s`.", r.Name))
@@ -430,8 +430,8 @@ func allOnlyReason(notices []stackUpdateNotice, want StackUpdateReason) bool {
 
 // waitingValues says which variables m requires that still need a value, as
 // a sentence to append to a notice's detail; "" when none do.
-func (s *Service) waitingValues(name string, m Manifest) string {
-	missing, err := s.missingValues(name, m)
+func (s *Service) waitingValues(name string, m Manifest, declined []string) string {
+	missing, err := s.missingValues(name, m, declined)
 	if err != nil || len(missing) == 0 {
 		return ""
 	}

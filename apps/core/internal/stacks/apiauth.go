@@ -80,7 +80,8 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if !ok || len(approved.API) == 0 {
+	effApproved := filterManifest(approved, storedDeclined(r))
+	if !ok || len(effApproved.API) == 0 {
 		return s.dropAPIToken(ctx, name, r.ApiTokenHash != "")
 	}
 	subnet, err := s.ensureSubnet(ctx, name)
@@ -112,7 +113,7 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err := s.st.Queries().SetStackAPITokenHash(ctx, store.SetStackAPITokenHashParams{Name: name, Hash: hashToken(token)}); err != nil {
 		return err
 	}
-	s.log.Info("stack API token issued", "stack", name, "scopes", strings.Join(approved.API, ","))
+	s.log.Info("stack API token issued", "stack", name, "scopes", strings.Join(effApproved.API, ","))
 	return nil
 }
 
@@ -203,14 +204,15 @@ func (s *Service) apiCallers(ctx context.Context) ([]apiCaller, error) {
 			continue
 		}
 		m, ok, err := approvedManifest(r)
-		if err != nil || !ok || len(m.API) == 0 {
+		eff := filterManifest(m, storedDeclined(r))
+		if err != nil || !ok || len(eff.API) == 0 {
 			continue
 		}
 		_, addr, err := addrs(r.Subnet)
 		if err != nil {
 			continue
 		}
-		out = append(out, apiCaller{name: r.Name, addr: addr, hash: []byte(r.ApiTokenHash), scopes: m.API})
+		out = append(out, apiCaller{name: r.Name, addr: addr, hash: []byte(r.ApiTokenHash), scopes: eff.API})
 	}
 	s.auth.callers, s.auth.valid = out, true
 	return out, nil

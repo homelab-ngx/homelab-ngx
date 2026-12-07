@@ -22,6 +22,7 @@ const stack = (name = "media"): Stack =>
     update_reasons: [],
     commits: [],
     new_grants: [],
+    declined_grants: [],
     variables_ready: true,
     restart_needed: false,
     idle_grants: [],

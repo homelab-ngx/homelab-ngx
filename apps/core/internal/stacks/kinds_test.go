@@ -139,7 +139,7 @@ func TestOnlyRequiredVariablesGateABuild(t *testing.T) {
 		{"all required stored", []storedVar{{Name: "KEY", Value: "k"}, {Name: "HOST", Value: "h"}, {Name: "DATA", Value: "/pool/data"}}, nil},
 		{"a bad stored path", []storedVar{{Name: "KEY", Value: "k"}, {Name: "HOST", Value: "h"}, {Name: "DATA", Value: "/tmp/x"}}, []string{"DATA"}},
 	} {
-		if got := missingIn(m, tc.vars); !slices.Equal(got, tc.missing) {
+		if got := missingIn(m, tc.vars, nil); !slices.Equal(got, tc.missing) {
 			t.Errorf("%s: missing = %v, want %v", tc.name, got, tc.missing)
 		}
 	}

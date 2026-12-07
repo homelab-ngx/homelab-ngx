@@ -1250,6 +1250,18 @@ type Grant struct {
 	Detail string `json:"detail"`
 }
 
+// MayFail reports whether declining this grant (storage, GPU or containers)
+// may keep the stack from starting.
+func (g Grant) MayFail() bool {
+	return g.Kind == GrantStorage || g.Kind == GrantGPU || g.Kind == GrantContainers
+}
+
+// RequiresRestart reports whether changing this grant after install takes
+// effect at the next restart rather than live.
+func (g Grant) RequiresRestart() bool {
+	return g.Kind == GrantStorage || g.Kind == GrantGPU || g.Kind == GrantContainers || g.Kind == GrantAPI
+}
+
 func (r Route) grantKey() string    { return "route:" + r.Host }
 func (s Storage) grantKey() string  { return "storage:" + s.HostPath }
 func (v Variable) grantKey() string { return "storage:" + v.Name }

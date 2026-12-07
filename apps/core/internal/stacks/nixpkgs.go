@@ -152,7 +152,7 @@ func (s *Service) buildWrapped(ctx context.Context, o *operation, r store.Stack,
 	if err != nil {
 		return "", "", fmt.Errorf("building: %w", err)
 	}
-	host, ids, err := s.hostModule(r.Name, m)
+	host, ids, err := s.hostModule(r.Name, m, storedDeclined(r))
 	if err != nil {
 		return "", "", fmt.Errorf("building: %w", err)
 	}
@@ -177,7 +177,7 @@ func (s *Service) refreshHostIDs(ctx context.Context, name string) {
 	if err != nil || !ok {
 		return
 	}
-	_, ids, err := s.hostModule(name, m)
+	_, ids, err := s.hostModule(name, m, storedDeclined(r))
 	if err != nil {
 		s.log.Warn("stack folder owners not read", "stack", name, "error", err)
 		return

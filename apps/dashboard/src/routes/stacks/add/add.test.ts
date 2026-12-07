@@ -40,6 +40,7 @@ const addedStack = (name: string): Stack =>
     generation: 0,
     generations: [],
     new_grants: [],
+    declined_grants: [],
     restart_needed: false,
     idle_grants: [],
     running: false,

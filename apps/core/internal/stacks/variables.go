@@ -561,10 +561,14 @@ func (s *Service) misfitGate(name string, m Manifest) error {
 	return nil
 }
 
-// missingIn lists the required variables of m that resolve to no value.
-func missingIn(m Manifest, vars []storedVar) []string {
+// missingIn lists the required variables of m that resolve to no value,
+// excluding path variables whose storage grant is declined.
+func missingIn(m Manifest, vars []storedVar, declined []string) []string {
 	var missing []string
 	for _, d := range m.Vars() {
+		if d.Kind == VarPath && slices.Contains(declined, d.grantKey()) {
+			continue
+		}
 		if _, src := resolve(d, vars); d.Required && src == SourceUnset {
 			missing = append(missing, d.Name)
 		}
@@ -573,7 +577,7 @@ func missingIn(m Manifest, vars []storedVar) []string {
 }
 
 // missingValues lists the required variables m declares that have no value.
-func (s *Service) missingValues(name string, m Manifest) ([]string, error) {
+func (s *Service) missingValues(name string, m Manifest, declined []string) ([]string, error) {
 	if len(m.Vars()) == 0 {
 		return nil, nil
 	}
@@ -583,7 +587,7 @@ func (s *Service) missingValues(name string, m Manifest) ([]string, error) {
 	if err != nil {
 		return nil, varsUnreadable(name, err)
 	}
-	return missingIn(m, vars), nil
+	return missingIn(m, vars, declined), nil
 }
 
 // variablesGate refuses to build the approved commit while a variable its
@@ -596,7 +600,7 @@ func (s *Service) variablesGate(r store.Stack) error {
 	if err := s.misfitGate(r.Name, m); err != nil {
 		return err
 	}
-	missing, err := s.missingValues(r.Name, m)
+	missing, err := s.missingValues(r.Name, m, storedDeclined(r))
 	if err != nil {
 		return err
 	}
@@ -648,10 +652,10 @@ func (s *Service) materializePathsLogged(name string, m Manifest) {
 }
 
 // variablesView is the stack's variables as the API shows them, and whether
-// every variable the fetched manifest requires has a value. Declared ones
-// take their kind and description from the fetched manifest when it declares
-// them, else from the approved one.
-func variablesView(vars []storedVar, approved, fetched Manifest, tokenSet bool, builtins []storedVar, nets Nets) ([]StackVariable, bool) {
+// every variable the fetched manifest requires has a value (excluding
+// declined path grants). Declared ones take their kind and description from
+// the fetched manifest when it declares them, else from the approved one.
+func variablesView(vars []storedVar, approved, fetched Manifest, declined []string, tokenSet bool, builtins []storedVar, nets Nets) ([]StackVariable, bool) {
 	stored := map[string]storedVar{}
 	for _, v := range vars {
 		stored[v.Name] = v
@@ -740,7 +744,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, tokenSet bool, 
 		}
 		out = append(out, sv)
 	}
-	return out, len(missingIn(fetched, vars)) == 0
+	return out, len(missingIn(fetched, vars, declined)) == 0
 }
 
 func badVariableName(n string) *httpx.Problem {

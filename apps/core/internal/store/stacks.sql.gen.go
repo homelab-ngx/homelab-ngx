@@ -120,7 +120,7 @@ func (q *Queries) FinishStackUpdate(ctx context.Context, arg FinishStackUpdatePa
 }
 
 const getStack = `-- name: GetStack :one
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since FROM stacks WHERE name = ?
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants FROM stacks WHERE name = ?
 `
 
 func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
@@ -161,6 +161,7 @@ func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
 		&i.QuietUpdates,
 		&i.QuietAppliedAt,
 		&i.DependenciesSince,
+		&i.DeclinedGrants,
 	)
 	return i, err
 }
@@ -387,7 +388,7 @@ func (q *Queries) ListStackUpdates(ctx context.Context, arg ListStackUpdatesPara
 }
 
 const listStacks = `-- name: ListStacks :many
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since FROM stacks ORDER BY name
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants FROM stacks ORDER BY name
 `
 
 func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
@@ -434,6 +435,7 @@ func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
 			&i.QuietUpdates,
 			&i.QuietAppliedAt,
 			&i.DependenciesSince,
+			&i.DeclinedGrants,
 		); err != nil {
 			return nil, err
 		}
@@ -496,27 +498,28 @@ func (q *Queries) PreviousStackGeneration(ctx context.Context, arg PreviousStack
 
 const restoreStack = `-- name: RestoreStack :exec
 INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at,
-    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, ssh_key, quiet_updates)
+    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?3,
-    ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+    ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
 `
 
 type RestoreStackParams struct {
-	Name         string
-	Source       string
-	Now          int64
-	Rev          string
-	Url          string
-	Manifest     string
-	WantRunning  int64
-	Autostart    int64
-	Subnet       string
-	Label        string
-	NixpkgsRev   string
-	Nixpkgs      string
-	MaskedUnits  string
-	SshKey       string
-	QuietUpdates string
+	Name           string
+	Source         string
+	Now            int64
+	Rev            string
+	Url            string
+	Manifest       string
+	WantRunning    int64
+	Autostart      int64
+	Subnet         string
+	Label          string
+	NixpkgsRev     string
+	Nixpkgs        string
+	MaskedUnits    string
+	DeclinedGrants string
+	SshKey         string
+	QuietUpdates   string
 }
 
 // Puts a stack back from the lock: its approved commit is also the fetched
@@ -536,6 +539,7 @@ func (q *Queries) RestoreStack(ctx context.Context, arg RestoreStackParams) erro
 		arg.NixpkgsRev,
 		arg.Nixpkgs,
 		arg.MaskedUnits,
+		arg.DeclinedGrants,
 		arg.SshKey,
 		arg.QuietUpdates,
 	)
@@ -609,6 +613,20 @@ type SetStackBootedVarsParams struct {
 
 func (q *Queries) SetStackBootedVars(ctx context.Context, arg SetStackBootedVarsParams) error {
 	_, err := q.db.ExecContext(ctx, setStackBootedVars, arg.Digest, arg.Name)
+	return err
+}
+
+const setStackDeclinedGrants = `-- name: SetStackDeclinedGrants :exec
+UPDATE stacks SET declined_grants = ?1 WHERE name = ?2
+`
+
+type SetStackDeclinedGrantsParams struct {
+	DeclinedGrants string
+	Name           string
+}
+
+func (q *Queries) SetStackDeclinedGrants(ctx context.Context, arg SetStackDeclinedGrantsParams) error {
+	_, err := q.db.ExecContext(ctx, setStackDeclinedGrants, arg.DeclinedGrants, arg.Name)
 	return err
 }
 

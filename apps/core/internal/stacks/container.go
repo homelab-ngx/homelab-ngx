@@ -352,7 +352,8 @@ func (s *Service) bootArgs(ctx context.Context, name string, m Manifest) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	binds, err := hostBinds(m, vars, folders)
+	eff := filterManifest(m, s.stackDeclined(ctx, name))
+	binds, err := hostBinds(eff, vars, folders)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +361,7 @@ func (s *Service) bootArgs(ctx context.Context, name string, m Manifest) ([]stri
 	if s.host.UnitsDir != "" && len(s.stackMasks(ctx, name, m)) > 0 {
 		unitsDir = s.unitsDir(name)
 	}
-	a := nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, m, binds)
+	a := nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, eff, binds)
 	if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
 		a = withStackRelay(a, s.host.StackRelay)
 	}
@@ -513,11 +514,12 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 		Module: "stacks", Name: "systemctl", Args: []string{"reset-failed", unitName(name)}, ExpectExit: []int{1},
 	})
 	// The token file is written again when it went missing; the directory
-	// is bound whenever the generation asks for the API, token or not.
+	// is bound whenever the generation asks for an approved API scope.
 	if err := s.syncAPIToken(ctx, name); err != nil {
 		return fmt.Errorf("issuing the stack's API token: %w", err)
 	}
-	if len(m.API) > 0 {
+	eff := filterManifest(m, s.stackDeclined(ctx, name))
+	if len(eff.API) > 0 {
 		if err := mkdirs(0o700, s.apiEnvDir(name)); err != nil {
 			return err
 		}
@@ -531,7 +533,7 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	}
 	// A path the approval could not store gets its default stored now, so
 	// the directory booted with is the one kept.
-	s.materializePathsLogged(name, m)
+	s.materializePathsLogged(name, eff)
 	// The hosts file and its directory are written on every boot so the
 	// directory bind always exists and holds the current links.
 	if err := s.writeHosts(ctx, name, subnet); err != nil {

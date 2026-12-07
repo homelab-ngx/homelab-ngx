@@ -46,6 +46,11 @@ type servicesSetIn struct {
 	Body StackServicesSet
 }
 
+type grantsSetIn struct {
+	Name string `path:"name" doc:"The stack's name, as it was installed."`
+	Body StackGrantsSet
+}
+
 type rollbackIn struct {
 	Name string         `path:"name" doc:"The stack's name, as it was installed."`
 	Body *StackRollback `required:"false"`
@@ -294,7 +299,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Read the newest commit and its manifest from the stack's source.", 0),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Fetch(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("approveStack", http.MethodPost, "/stacks/{name}/approve",
-		"Approve the fetched commit and every grant its manifest asks for, optionally setting disabled services in the same transaction.", 0),
+		"Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction.", 0),
 		func(ctx context.Context, in *approveIn) (*stackBody, error) {
 			s, err := h.svc.ApproveStack(ctx, in.Name, in.Body)
 			if err != nil {
@@ -306,6 +311,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit).", 0),
 		func(ctx context.Context, in *servicesSetIn) (*stackBody, error) {
 			s, err := h.svc.SetServices(ctx, in.Name, in.Body.Disabled)
+			if err != nil {
+				return nil, err
+			}
+			return &stackBody{Body: s}, nil
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("setStackGrants", http.MethodPut, "/stacks/{name}/grants",
+		"Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart.", 0),
+		func(ctx context.Context, in *grantsSetIn) (*stackBody, error) {
+			s, err := h.svc.SetGrants(ctx, in.Name, in.Body)
 			if err != nil {
 				return nil, err
 			}

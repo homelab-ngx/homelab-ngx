@@ -33,6 +33,9 @@ type Stack struct {
 
 	Fetched StackRevision `json:"fetched"`
 
+	// DeclinedGrants Stable keys of grants the operator declined.
+	DeclinedGrants []string `json:"declined_grants" doc:"Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates."`
+
 	// Frozen The stack's processes are frozen where they are: they keep
 	// their memory and use no CPU until it is thawed.
 	Frozen bool `json:"frozen" doc:"The stack's processes are frozen where they are: they keep their memory and use no CPU, and its addresses do not answer until it is thawed. A reboot loses what they held. Running stays true."`
@@ -256,12 +259,23 @@ type StackApprove struct {
 	// Disabled Services (by main unit) to disable with this approval.
 	// Absent keeps the stored disabled services; an empty list enables all services.
 	Disabled *[]string `json:"disabled,omitempty" doc:"Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services."`
+
+	// Declined Stable grant keys to decline with this approval. Absent keeps
+	// the stored declined set; an empty list approves every grant.
+	Declined *[]string `json:"declined,omitempty" doc:"Stable grant keys to decline with this approval. Absent keeps the stored declined set; an empty list approves every grant."`
 }
 
 // StackServicesSet is the body of setStackServices.
 type StackServicesSet struct {
 	// Disabled Services (by main unit) to disable. An empty list enables all services.
 	Disabled []string `json:"disabled" doc:"Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services."`
+}
+
+// StackGrantsSet is the body of setStackGrants.
+type StackGrantsSet struct {
+	// Declined Stable grant keys to decline. Any grant of the stack not listed
+	// here is approved.
+	Declined []string `json:"declined" doc:"Stable grant keys to decline. Any grant of the stack not listed here is approved."`
 }
 
 // StackCommit is one commit of a stack's source.
@@ -316,6 +330,10 @@ type StackGrant struct {
 	// Detail What is asked, for the operator to read.
 	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
 	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	// MayFail Declining this grant may keep the stack from starting.
+	MayFail bool `json:"may_fail,omitempty" doc:"True for storage, GPU and containers grants: declining one may keep the stack from starting."`
+	// RequiresRestart Changing this grant after install applies at the next restart.
+	RequiresRestart bool `json:"requires_restart,omitempty" doc:"True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live."`
 }
 
 // TransformSchema documents the schema.
@@ -362,6 +380,9 @@ type StackLock struct {
 type StackLockEntry struct {
 	// Autostart The stack starts after the host boots, and after a restore.
 	Autostart *bool `json:"autostart,omitempty" doc:"The stack starts after the host boots, and after a restore. Absent (a lock written before autostart existed): want_running decides."`
+
+	// DeclinedGrants Stable keys of grants the operator declined.
+	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the operator declined."`
 
 	// Manifest The validated `homelab-stack.json` of a commit, with defaults filled
 	// in. The system built is its `nixosModules.default` on the daemon's base module; manifests older than version 7 still parse but are not built.

@@ -1877,7 +1877,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve the fetched commit and every grant its manifest asks for, optionally setting disabled services in the same transaction. */
+        /** Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction. */
         post: operations["approveStack"];
         delete?: never;
         options?: never;
@@ -1981,6 +1981,23 @@ export interface paths {
         put?: never;
         /** Freeze a running stack: its processes stop where they are and keep their memory, and its addresses stop answering until it is thawed. A reboot loses what they held. Refused with stack_not_running, and with busy while an operation runs. */
         post: operations["freezeStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{name}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart. */
+        put: operations["setStackGrants"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5133,6 +5150,8 @@ export interface components {
             commits: components["schemas"]["StackCommit"][];
             /** Format: date-time */
             created_at: string;
+            /** @description Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates. */
+            declined_grants: string[];
             /**
              * Format: date-time
              * @description When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.
@@ -5237,6 +5256,8 @@ export interface components {
             version: string;
         };
         StackApprove: {
+            /** @description Stable grant keys to decline with this approval. Absent keeps the stored declined set; an empty list approves every grant. */
+            declined?: string[];
             /** @description Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services. */
             disabled?: string[];
             /** @description The fetched commit being approved. */
@@ -5432,6 +5453,14 @@ export interface components {
             key: string;
             /** @enum {string} */
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
+            /** @description True for storage, GPU and containers grants: declining one may keep the stack from starting. */
+            may_fail?: boolean;
+            /** @description True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live. */
+            requires_restart?: boolean;
+        };
+        StackGrantsSet: {
+            /** @description Stable grant keys to decline. Any grant of the stack not listed here is approved. */
+            declined: string[];
         };
         StackHealth: {
             /**
@@ -5521,6 +5550,8 @@ export interface components {
         StackLockEntry: {
             /** @description The stack starts after the host boots, and after a restore. Absent (a lock written before autostart existed): want_running decides. */
             autostart?: boolean;
+            /** @description Stable keys of grants the operator declined. */
+            declined_grants?: string[];
             /** @description The name the dashboard shows for the stack. Absent: its name. */
             label?: string;
             manifest: components["schemas"]["StackManifest"];
@@ -15251,6 +15282,52 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setStackGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackGrantsSet"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

@@ -56,6 +56,9 @@ UPDATE stack_generations SET app_versions = sqlc.arg(app_versions) WHERE stack =
 -- name: SetStackMaskedUnits :exec
 UPDATE stacks SET masked_units = sqlc.arg(masked_units) WHERE name = sqlc.arg(name);
 
+-- name: SetStackDeclinedGrants :exec
+UPDATE stacks SET declined_grants = sqlc.arg(declined_grants) WHERE name = sqlc.arg(name);
+
 -- At a new boot each stack wants to run when it starts at boot.
 -- name: ApplyStackAutostart :exec
 UPDATE stacks SET want_running = autostart;
@@ -116,9 +119,9 @@ UPDATE stacks SET op_kind = '', op_step = '', op_prev = '', op_started_at = 0 WH
 -- one, and the subnet it had is kept.
 -- name: RestoreStack :exec
 INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at,
-    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, ssh_key, quiet_updates)
+    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
 VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now),
-    sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now), sqlc.arg(want_running), sqlc.arg(autostart), sqlc.arg(subnet), sqlc.arg(label), sqlc.arg(nixpkgs_rev), sqlc.arg(nixpkgs), sqlc.arg(masked_units), sqlc.arg(ssh_key), sqlc.arg(quiet_updates));
+    sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now), sqlc.arg(want_running), sqlc.arg(autostart), sqlc.arg(subnet), sqlc.arg(label), sqlc.arg(nixpkgs_rev), sqlc.arg(nixpkgs), sqlc.arg(masked_units), sqlc.arg(declined_grants), sqlc.arg(ssh_key), sqlc.arg(quiet_updates));
 
 -- name: SetStackFetchedInfo :exec
 UPDATE stacks SET fetched_info = sqlc.arg(info) WHERE name = sqlc.arg(name);

@@ -330,23 +330,26 @@ func (s *Service) applyRules(ctx context.Context, name, subnet string, m Manifes
 // applyRulesLocked is applyRules; the caller holds s.netMu, so the host's
 // networks it reads are not older than the last rules loaded.
 func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m Manifest) error {
-	api := len(m.API) > 0
+	r, err := s.row(ctx, name)
+	if err != nil {
+		return err
+	}
+	declined := storedDeclined(r)
+	eff := filterManifest(m, declined)
+	api := len(eff.API) > 0
 	if api {
-		r, err := s.row(ctx, name)
-		if err != nil {
-			return err
-		}
 		approved, ok, err := approvedManifest(r)
-		api = err == nil && ok && len(approved.API) > 0
+		effApproved := filterManifest(approved, declined)
+		api = err == nil && ok && len(effApproved.API) > 0
 	}
 	stored, err := s.loadStored(name)
 	if err != nil {
 		return err
 	}
 	nets := s.hostNets()
-	egress, ports := slices.Clone(m.Egress), m.Ports
-	if m.Version >= 8 {
-		egress, ports = concreteNet(m, stored.Variables, nets)
+	egress, ports := slices.Clone(eff.Egress), eff.Ports
+	if eff.Version >= 8 {
+		egress, ports = concreteNet(eff, stored.Variables, nets)
 	}
 	for _, e := range concreteAddedEgress(stored.Egress, nets) {
 		if !slices.Contains(egress, e) {
@@ -357,7 +360,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if err != nil {
 		return err
 	}
-	disc := discoveryRules{LAN: nets.LAN, Ports: m.discoveryPorts(), Protocols: m.discoveryProtocols(), Reset6: m.reset6()}
+	disc := discoveryRules{LAN: nets.LAN, Ports: eff.discoveryPorts(), Protocols: eff.discoveryProtocols(), Reset6: eff.reset6()}
 	rules, err := nftRuleset(name, subnet, egress, ports, api, links, disc)
 	if err != nil {
 		return err
@@ -389,7 +392,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if s.announcer != nil {
 		var services []announceService
 		if len(nets.LAN) > 0 {
-			services = announceServices(name, m, stored.Variables)
+			services = announceServices(name, eff, stored.Variables)
 		}
 		s.announcer.set(name, HostIface(name), services)
 	}

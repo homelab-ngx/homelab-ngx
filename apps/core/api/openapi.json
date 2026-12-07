@@ -6656,6 +6656,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "declined_grants": {
+            "description": "Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "dependencies_since": {
             "description": "When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.",
             "format": "date-time",
@@ -6832,6 +6839,7 @@
           "created_at",
           "disabled_services",
           "fetched",
+          "declined_grants",
           "frozen",
           "generation",
           "generations",
@@ -6957,6 +6965,13 @@
       "StackApprove": {
         "additionalProperties": false,
         "properties": {
+          "declined": {
+            "description": "Stable grant keys to decline with this approval. Absent keeps the stored declined set; an empty list approves every grant.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "disabled": {
             "description": "Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services.",
             "items": {
@@ -7423,12 +7438,36 @@
               "api"
             ],
             "type": "string"
+          },
+          "may_fail": {
+            "description": "True for storage, GPU and containers grants: declining one may keep the stack from starting.",
+            "type": "boolean"
+          },
+          "requires_restart": {
+            "description": "True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live.",
+            "type": "boolean"
           }
         },
         "required": [
           "key",
           "detail",
           "kind"
+        ],
+        "type": "object"
+      },
+      "StackGrantsSet": {
+        "additionalProperties": false,
+        "properties": {
+          "declined": {
+            "description": "Stable grant keys to decline. Any grant of the stack not listed here is approved.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "declined"
         ],
         "type": "object"
       },
@@ -7679,6 +7718,13 @@
           "autostart": {
             "description": "The stack starts after the host boots, and after a restore. Absent (a lock written before autostart existed): want_running decides.",
             "type": "boolean"
+          },
+          "declined_grants": {
+            "description": "Stable keys of grants the operator declined.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "label": {
             "description": "The name the dashboard shows for the stack. Absent: its name.",
@@ -25484,7 +25530,7 @@
             "description": "Error"
           }
         },
-        "summary": "Approve the fetched commit and every grant its manifest asks for, optionally setting disabled services in the same transaction.",
+        "summary": "Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction.",
         "tags": [
           "stacks"
         ]
@@ -25931,6 +25977,87 @@
           }
         },
         "summary": "Freeze a running stack: its processes stop where they are and keep their memory, and its addresses stop answering until it is thawed. A reboot loses what they held. Refused with stack_not_running, and with busy while an operation runs.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/grants": {
+      "put": {
+        "operationId": "setStackGrants",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackGrantsSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart.",
         "tags": [
           "stacks"
         ]
