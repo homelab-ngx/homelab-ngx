@@ -1,0 +1,28 @@
+{
+  "version": 7,
+  "name": "immich",
+  "nixpkgs": "nixos-unstable",
+  "routes": [
+    { "host": "immich.example.com", "port": 2283, "max_body": "50GB" }
+  ],
+  "variables": [
+    { "name": "PHOTOS", "kind": "path", "description": "Photo library", "required": true, "default": "/pool/immich", "mount": "/pool/immich" },
+    { "name": "LOG_LEVEL", "kind": "env", "description": "Log verbosity", "type": "string", "enum": ["info", "debug"] },
+    { "name": "DB_PASSWORD", "kind": "secret", "description": "Database password", "required": true }
+  ],
+  "gpu": true,
+  "egress": [
+    { "to": "host", "port": 25 }
+  ],
+  "backup": {
+    "prepare": "immich-dump.service",
+    "folders": [
+      { "label": "Immich database dumps", "path": "/var/backup/postgresql" },
+      { "label": "Photos", "variable": "PHOTOS", "exclude": [{ "pattern": "/thumbs/**", "reason": "Thumbnails regenerate." }] }
+    ]
+  },
+  "health": {
+    "units": ["immich-server.service", "postgresql.service"],
+    "http": { "port": 2283, "path": "/api/server/ping" }
+  }
+}

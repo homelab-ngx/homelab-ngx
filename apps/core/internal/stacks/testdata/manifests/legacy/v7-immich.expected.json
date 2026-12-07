@@ -1,0 +1,65 @@
+{
+  "version": 7,
+  "name": "immich",
+  "grants": [
+    {
+      "key": "route:immich.example.com",
+      "kind": "route",
+      "detail": "immich.example.com"
+    },
+    {
+      "key": "storage:PHOTOS",
+      "kind": "storage",
+      "detail": "PHOTOS: /pool/immich (default) at /pool/immich, read-write"
+    },
+    {
+      "key": "gpu",
+      "kind": "gpu",
+      "detail": "/dev/dri"
+    },
+    {
+      "key": "egress:host:25/tcp",
+      "kind": "egress",
+      "detail": "host port 25/tcp"
+    }
+  ],
+  "services": [
+    {
+      "unit": "immich-server.service"
+    },
+    {
+      "unit": "postgresql.service"
+    }
+  ],
+  "health_units": [
+    "immich-server.service",
+    "postgresql.service"
+  ],
+  "variables": [
+    {
+      "name": "PHOTOS",
+      "kind": "path",
+      "required": true,
+      "default": "/pool/immich",
+      "mount": "/pool/immich"
+    },
+    {
+      "name": "LOG_LEVEL",
+      "kind": "env",
+      "type": "string",
+      "enum": [
+        "info",
+        "debug"
+      ]
+    },
+    {
+      "name": "DB_PASSWORD",
+      "kind": "secret",
+      "required": true
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/backup/postgresql",
+    "PHOTOS"
+  ]
+}

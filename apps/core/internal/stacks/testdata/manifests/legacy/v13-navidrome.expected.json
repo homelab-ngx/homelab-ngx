@@ -1,0 +1,49 @@
+{
+  "version": 13,
+  "name": "navidrome",
+  "grants": [
+    {
+      "key": "route:music.example.com",
+      "kind": "route",
+      "detail": "music.example.com"
+    },
+    {
+      "key": "route:deemix.example.com",
+      "kind": "route",
+      "detail": "deemix.example.com"
+    },
+    {
+      "key": "storage:MUSIC_DIR",
+      "kind": "storage",
+      "detail": "MUSIC_DIR at /pool/media/library/music, read-write, host path chosen by you"
+    }
+  ],
+  "services": [
+    {
+      "unit": "navidrome.service",
+      "icon": "navidrome",
+      "package": "config.services.navidrome.package"
+    },
+    {
+      "unit": "deemix.service",
+      "icon": "deemix"
+    }
+  ],
+  "health_units": [
+    "navidrome.service",
+    "deemix.service"
+  ],
+  "variables": [
+    {
+      "name": "MUSIC_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/library/music",
+      "group": "media"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/lib/navidrome",
+    "/var/lib/deemix"
+  ]
+}

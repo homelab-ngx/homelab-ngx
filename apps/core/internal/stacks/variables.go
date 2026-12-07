@@ -221,7 +221,7 @@ func (s *Service) ResealVariables(ctx context.Context, name, ageKey string) (Sta
 		return Stack{}, err
 	}
 	if resealed {
-		if running, err := s.runningManifest(ctx, r); err == nil && running.Version > 0 {
+		if running, err := s.runningManifest(ctx, r); err == nil && running.Present {
 			_ = s.renderVars(ctx, name, running)
 		}
 		s.refreshHostIDs(ctx, name)
@@ -406,7 +406,7 @@ func resolveAddresses(m Manifest, vars []storedVar, nets Nets) []storedVar {
 // stack booting m. From version 7 the env file overrides the environment of
 // every service in the stack, so it holds env values only; a secret stays
 // its own file.
-func secretsInEnv(m Manifest) bool { return m.Version < 7 }
+func secretsInEnv(m Manifest) bool { return m.SecretsInEnv }
 
 // envFile is /run/secrets/env: the env-safe variables, one per line, and
 // the secrets among them only when withSecrets.
@@ -1036,7 +1036,7 @@ func builtinVariable(name string) *httpx.Problem {
 // builtins are the values the host gives a stack booting m, as delivered
 // variables: none before version 8.
 func (s *Service) builtins(m Manifest, subnet string) []storedVar {
-	if m.Version < 8 {
+	if !m.HasHostBuiltins {
 		return nil
 	}
 	var out []storedVar

@@ -1,0 +1,42 @@
+{
+  "version": 13,
+  "name": "audiobookshelf",
+  "nixpkgs": "nixos-unstable",
+  "icon": "audiobookshelf",
+  "routes": [{ "host": "audiobooks", "port": 13378, "max_body": "10GB" }],
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "description": "Your audiobooks and podcasts. Add each folder in it as a library in Audiobookshelf. Its group becomes the stack's media group, which Audiobookshelf runs as.",
+      "required": true,
+      "mount": "/media",
+      "group": "media"
+    }
+  ],
+  "backup": {
+    "prepare": "audiobookshelf-dump.service",
+    "folders": [
+      { "label": "Database copy", "path": "/var/backup/audiobookshelf" },
+      {
+        "label": "Audiobookshelf data",
+        "path": "/var/lib/audiobookshelf",
+        "exclude": [
+          { "pattern": "/config/absdatabase.sqlite*", "reason": "The live database. The database copy covers it." },
+          { "pattern": "/metadata/backups/**", "reason": "Audiobookshelf's own backups. The database copy covers them." },
+          { "pattern": "/metadata/cache/**", "reason": "Resized covers and other files it makes again." },
+          { "pattern": "/metadata/streams/**", "reason": "Transcodes for playback in progress." },
+          { "pattern": "/metadata/tmp/**", "reason": "Temporary files." },
+          { "pattern": "/metadata/logs/**", "reason": "Log files." }
+        ]
+      }
+    ]
+  },
+  "health": {
+    "units": ["audiobookshelf.service"],
+    "http": { "port": 13378, "path": "/healthcheck" }
+  },
+  "services": [
+    { "unit": "audiobookshelf.service", "icon": "audiobookshelf", "package": "config.services.audiobookshelf.package" }
+  ]
+}

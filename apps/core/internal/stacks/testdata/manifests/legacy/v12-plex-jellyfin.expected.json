@@ -1,0 +1,89 @@
+{
+  "version": 12,
+  "name": "players",
+  "grants": [
+    {
+      "key": "route:plex.example.com",
+      "kind": "route",
+      "detail": "plex.example.com"
+    },
+    {
+      "key": "route:jellyfin.example.com",
+      "kind": "route",
+      "detail": "jellyfin.example.com"
+    },
+    {
+      "key": "route:watchstate.example.com",
+      "kind": "route",
+      "detail": "watchstate.example.com"
+    },
+    {
+      "key": "storage:MEDIA_DIR",
+      "kind": "storage",
+      "detail": "MEDIA_DIR at /pool/media, read-write, host path chosen by you"
+    },
+    {
+      "key": "gpu",
+      "kind": "gpu",
+      "detail": "/dev/dri"
+    },
+    {
+      "key": "port:32400/tcp",
+      "kind": "port",
+      "detail": "host port 32400/tcp from the host's LAN to stack port 32400"
+    },
+    {
+      "key": "port:32469/tcp",
+      "kind": "port",
+      "detail": "host port 32469/tcp from the host's LAN to stack port 32469"
+    },
+    {
+      "key": "discovery:gdm",
+      "kind": "discovery",
+      "detail": "Plex GDM searches on 239.0.0.250:32414 between the host's LAN and the stack"
+    },
+    {
+      "key": "discovery:ssdp",
+      "kind": "discovery",
+      "detail": "SSDP (DLNA, UPnP) searches and announcements on 239.255.255.250:1900 between the host's LAN and the stack"
+    },
+    {
+      "key": "containers",
+      "kind": "containers",
+      "detail": "podman (system calls bpf, add_key, keyctl)"
+    }
+  ],
+  "services": [
+    {
+      "unit": "plex.service",
+      "icon": "plex"
+    },
+    {
+      "unit": "jellyfin.service",
+      "icon": "jellyfin"
+    },
+    {
+      "unit": "podman-watchstate.service",
+      "icon": "icons/watchstate.png"
+    }
+  ],
+  "health_units": [
+    "plex.service",
+    "jellyfin.service",
+    "podman-watchstate.service"
+  ],
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media",
+      "group": "media"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/lib/plex",
+    "/var/lib/jellyfin",
+    "/var/lib/watchstate"
+  ]
+}

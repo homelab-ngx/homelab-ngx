@@ -107,7 +107,7 @@ func (c *iconCache) iconWithEnv(ctx context.Context, m Manifest, url, unit strin
 	if unit != "" {
 		ref = ""
 		for _, s := range m.Services {
-			if s.Unit == unit || (m.Version >= 14 && slices.Contains(s.Units, unit)) {
+			if s.Unit == unit || slices.Contains(s.Units, unit) {
 				ref = s.Icon
 				break
 			}

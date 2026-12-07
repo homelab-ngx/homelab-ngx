@@ -1,0 +1,34 @@
+{
+  "version": 13,
+  "name": "dashy",
+  "nixpkgs": "nixos-unstable",
+  "icon": "dashy",
+  "routes": [{ "host": "dashy", "port": 4000 }],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with OIDC_CLIENT_ID to sign in through the provider. Unset, the page is open to anyone who reaches it.",
+      "required": false
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Dashy. Dashy is a public client, so there is no secret.", "required": false },
+    {
+      "name": "OIDC_ADMIN_GROUP",
+      "kind": "env",
+      "description": "With OIDC on, the group (from the groups claim) whose members may save changes in Dashy's editor.",
+      "required": false
+    }
+  ],
+  "backup": {
+    "folders": [
+      { "label": "Dashy config", "path": "/var/lib/private/dashy" }
+    ]
+  },
+  "health": {
+    "units": ["dashy.service"],
+    "http": { "port": 4000, "path": "/healthz" }
+  },
+  "services": [
+    { "unit": "dashy.service", "icon": "dashy", "package": "dashy-ui" }
+  ]
+}

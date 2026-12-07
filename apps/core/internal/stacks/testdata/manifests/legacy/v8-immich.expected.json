@@ -1,0 +1,51 @@
+{
+  "version": 8,
+  "name": "immich",
+  "grants": [
+    {
+      "key": "route:immich.example.com",
+      "kind": "route",
+      "detail": "immich.example.com"
+    },
+    {
+      "key": "storage:IMMICH_DATA_DIR",
+      "kind": "storage",
+      "detail": "IMMICH_DATA_DIR at /pool/immich, read-write, host path chosen by you"
+    },
+    {
+      "key": "gpu",
+      "kind": "gpu",
+      "detail": "/dev/dri"
+    }
+  ],
+  "services": [
+    {
+      "unit": "immich-server.service"
+    },
+    {
+      "unit": "immich-machine-learning.service"
+    },
+    {
+      "unit": "postgresql.service"
+    }
+  ],
+  "health_units": [
+    "immich-server.service",
+    "immich-machine-learning.service",
+    "postgresql.service"
+  ],
+  "variables": [
+    {
+      "name": "IMMICH_DATA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/immich",
+      "owner": "immich",
+      "group": "immich"
+    }
+  ],
+  "backup_folder_keys": [
+    "IMMICH_DATA_DIR",
+    "/var/backup/postgresql"
+  ]
+}

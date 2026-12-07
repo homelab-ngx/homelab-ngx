@@ -1,0 +1,35 @@
+{
+  "version": 13,
+  "name": "homepage",
+  "nixpkgs": "nixos-unstable",
+  "icon": "homepage",
+  "routes": [{ "host": "home", "port": 8082 }],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with the two below to sign in through the provider.",
+      "required": false
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Homepage.", "required": false },
+    { "name": "OIDC_CLIENT_SECRET", "kind": "secret", "description": "The client secret the provider gave Homepage.", "required": false },
+    {
+      "name": "SIGN_IN_PASSWORD",
+      "kind": "secret",
+      "description": "A password to open the page, when you use no OIDC provider. Unset, with no OIDC either, the page is open to anyone who reaches it.",
+      "required": false
+    }
+  ],
+  "backup": {
+    "folders": [
+      { "label": "Homepage config", "path": "/var/lib/private/homepage-dashboard" }
+    ]
+  },
+  "health": {
+    "units": ["homepage-dashboard.service"],
+    "http": { "port": 8082, "path": "/api/healthcheck" }
+  },
+  "services": [
+    { "unit": "homepage-dashboard.service", "icon": "homepage", "package": "config.services.homepage-dashboard.package" }
+  ]
+}

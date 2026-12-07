@@ -1,0 +1,38 @@
+{
+  "version": 13,
+  "name": "dashy",
+  "grants": [
+    {
+      "key": "route:dashy.example.com",
+      "kind": "route",
+      "detail": "dashy.example.com"
+    }
+  ],
+  "services": [
+    {
+      "unit": "dashy.service",
+      "icon": "dashy",
+      "package": "dashy-ui"
+    }
+  ],
+  "health_units": [
+    "dashy.service"
+  ],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_ADMIN_GROUP",
+      "kind": "env"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/lib/private/dashy"
+  ]
+}

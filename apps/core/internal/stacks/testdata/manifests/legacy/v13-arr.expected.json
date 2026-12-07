@@ -1,0 +1,129 @@
+{
+  "version": 13,
+  "name": "arr",
+  "grants": [
+    {
+      "key": "route:sonarr.example.com",
+      "kind": "route",
+      "detail": "sonarr.example.com"
+    },
+    {
+      "key": "route:radarr.example.com",
+      "kind": "route",
+      "detail": "radarr.example.com"
+    },
+    {
+      "key": "route:lidarr.example.com",
+      "kind": "route",
+      "detail": "lidarr.example.com"
+    },
+    {
+      "key": "route:prowlarr.example.com",
+      "kind": "route",
+      "detail": "prowlarr.example.com"
+    },
+    {
+      "key": "route:seerr.example.com",
+      "kind": "route",
+      "detail": "seerr.example.com"
+    },
+    {
+      "key": "route:maintainerr.example.com",
+      "kind": "route",
+      "detail": "maintainerr.example.com"
+    },
+    {
+      "key": "route:bazarr.example.com",
+      "kind": "route",
+      "detail": "bazarr.example.com"
+    },
+    {
+      "key": "route:sabnzbd.example.com",
+      "kind": "route",
+      "detail": "sabnzbd.example.com"
+    },
+    {
+      "key": "storage:MEDIA_DIR",
+      "kind": "storage",
+      "detail": "MEDIA_DIR at /pool/media, read-write, host path chosen by you"
+    }
+  ],
+  "services": [
+    {
+      "unit": "sonarr.service",
+      "icon": "sonarr",
+      "package": "config.services.sonarr.package"
+    },
+    {
+      "unit": "radarr.service",
+      "icon": "radarr",
+      "package": "config.services.radarr.package"
+    },
+    {
+      "unit": "lidarr.service",
+      "icon": "lidarr",
+      "package": "config.services.lidarr.package"
+    },
+    {
+      "unit": "prowlarr.service",
+      "icon": "prowlarr",
+      "package": "config.services.prowlarr.package"
+    },
+    {
+      "unit": "postgresql.service",
+      "icon": "postgresql"
+    },
+    {
+      "unit": "seerr.service",
+      "icon": "seerr",
+      "package": "config.services.seerr.package"
+    },
+    {
+      "unit": "maintainerr.service",
+      "icon": "maintainerr",
+      "package": "maintainerr"
+    },
+    {
+      "unit": "bazarr.service",
+      "icon": "bazarr",
+      "package": "config.services.bazarr.package"
+    },
+    {
+      "unit": "sabnzbd.service",
+      "icon": "sabnzbd",
+      "package": "config.services.sabnzbd.package"
+    }
+  ],
+  "health_units": [
+    "sonarr.service",
+    "radarr.service",
+    "lidarr.service",
+    "prowlarr.service",
+    "postgresql.service",
+    "seerr.service",
+    "maintainerr.service",
+    "bazarr.service",
+    "sabnzbd.service"
+  ],
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media",
+      "group": "media"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/backup/postgresql",
+    "/var/lib/sonarr",
+    "/var/lib/radarr",
+    "/var/lib/lidarr",
+    "/var/lib/prowlarr",
+    "/var/lib/seerr",
+    "/var/backup/maintainerr",
+    "/var/lib/maintainerr",
+    "/var/lib/bazarr",
+    "/var/lib/sabnzbd"
+  ]
+}

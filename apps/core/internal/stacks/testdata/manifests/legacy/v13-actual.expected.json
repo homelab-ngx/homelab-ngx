@@ -1,0 +1,39 @@
+{
+  "version": 13,
+  "name": "actual",
+  "grants": [
+    {
+      "key": "route:budget.example.com",
+      "kind": "route",
+      "detail": "budget.example.com"
+    }
+  ],
+  "services": [
+    {
+      "unit": "actual.service",
+      "icon": "actual-budget",
+      "package": "config.services.actual.package"
+    }
+  ],
+  "health_units": [
+    "actual.service"
+  ],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_SECRET",
+      "kind": "secret"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/backup/actual",
+    "/var/lib/private/actual"
+  ]
+}

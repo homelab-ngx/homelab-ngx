@@ -1,0 +1,30 @@
+{
+  "version": 13,
+  "name": "heimdall",
+  "grants": [
+    {
+      "key": "route:heimdall.example.com",
+      "kind": "route",
+      "detail": "heimdall.example.com"
+    }
+  ],
+  "services": [
+    {
+      "unit": "phpfpm-heimdall.service",
+      "icon": "heimdall"
+    },
+    {
+      "unit": "nginx.service",
+      "icon": "nginx"
+    }
+  ],
+  "health_units": [
+    "phpfpm-heimdall.service",
+    "nginx.service"
+  ],
+  "variables": [],
+  "backup_folder_keys": [
+    "/var/backup/heimdall",
+    "/var/lib/heimdall"
+  ]
+}

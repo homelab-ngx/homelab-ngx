@@ -28,14 +28,14 @@ func FormatManifest(data []byte) ([]byte, error) {
 	if _, err := ParseManifest(data); err != nil {
 		return nil, err
 	}
-	var m Manifest
+	var l legacyManifest
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
+	if err := dec.Decode(&l); err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
 	}
 	var buf bytes.Buffer
-	writeNode(&buf, manifestNode(m), 0, 0, false, true)
+	writeNode(&buf, manifestNode(l.toManifest()), 0, 0, false, true)
 	buf.WriteByte('\n')
 	return buf.Bytes(), nil
 }

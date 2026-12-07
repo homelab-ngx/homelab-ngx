@@ -1,0 +1,15 @@
+{
+  "version": 11,
+  "name": "sync",
+  "nixpkgs": "nixos-unstable",
+  "ports": [
+    { "port": 22000, "from": ["lan"] },
+    { "port": 22000, "proto": "udp", "from": ["lan"] }
+  ],
+  "discovery": [
+    { "port": 21027 }
+  ],
+  "health": {
+    "units": ["syncthing.service"]
+  }
+}

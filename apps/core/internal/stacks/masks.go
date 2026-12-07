@@ -767,7 +767,7 @@ func (s *Service) unitMasked(ctx context.Context, stack, unit string) bool {
 	if err != nil {
 		return false
 	}
-	if m, err := s.runningManifest(ctx, r); err == nil && m.Version > 0 {
+	if m, err := s.runningManifest(ctx, r); err == nil && m.Present {
 		return slices.Contains(liveMasks(r, m), unit)
 	}
 	return slices.Contains(storedMasks(r), unit)

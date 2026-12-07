@@ -634,7 +634,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if err != nil {
 		return store.StackGeneration{}, err
 	}
-	if m.Version < MinBuildVersion {
+	if !m.Buildable {
 		s.setResult(o, resultBuildFailed)
 		return store.StackGeneration{}, httpx.Conflict("manifest_too_old",
 			"stack %q is approved at manifest version %d; stacks are built from version %d on, so fetch and approve a newer commit", r.Name, m.Version, MinBuildVersion)
@@ -873,7 +873,7 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	// version 7 the env file carries no secrets), and a switch in place
 	// boots nothing that would render it: render it for the generation
 	// activated, before its services start.
-	if m.Version >= 4 {
+	if m.HasSecretsBind {
 		if err := s.renderVars(ctx, name, m); err != nil {
 			return fmt.Errorf("delivering the stack's variables: %w", err)
 		}

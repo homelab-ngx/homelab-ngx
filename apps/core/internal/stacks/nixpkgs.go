@@ -97,7 +97,7 @@ func (s *Service) refreshNixpkgs(ctx context.Context, name string) {
 		return
 	}
 	want := ""
-	if ok && m.Version >= 7 {
+	if ok && m.HasNixpkgs {
 		spec := nixpkgsSpec(r, m)
 		if want, err = s.resolveNixpkgs(ctx, spec); err != nil {
 			s.log.Warn("stack nixpkgs not looked up", "stack", name, "nixpkgs", spec, "error", err)
@@ -206,7 +206,7 @@ func (s *Service) SetNixpkgs(ctx context.Context, name, spec string, allowDowngr
 	if err != nil {
 		return Stack{}, err
 	}
-	if !ok || m.Version < 7 {
+	if !ok || !m.HasNixpkgs {
 		return Stack{}, httpx.Conflict("needs_version_7",
 			"stack %q builds with the nixpkgs its repo pins; choosing one needs manifest version 7", name)
 	}

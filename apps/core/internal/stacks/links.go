@@ -794,7 +794,7 @@ func (s *Service) linksAndNetworkView(
 				continue
 			}
 			resolved := netRef(m, vars, nets, e.To)
-			if m.Version < 8 {
+			if !m.ResolvesAddresses {
 				resolved = []string{e.To}
 			}
 			if len(resolved) == 0 {
@@ -831,7 +831,7 @@ func (s *Service) linksAndNetworkView(
 
 		for _, p := range m.Ports {
 			var resolved []string
-			if m.Version < 8 {
+			if !m.ResolvesAddresses {
 				resolved = slices.Clone(p.From)
 			} else {
 				for _, c := range p.From {

@@ -210,7 +210,9 @@ func TestV7EnvFileHoldsNoSecrets(t *testing.T) {
 	if got := envFile(vars, true); !strings.Contains(got, "DB_PASSWORD=hunter2") {
 		t.Errorf("v6 env file = %q", got)
 	}
-	if secretsInEnv(Manifest{Version: 7}) || !secretsInEnv(Manifest{Version: 6}) {
+	v7 := mustParse(t, `{"version":7,"name":"a","nixpkgs":"nixos-unstable"}`)
+	v6 := mustParse(t, `{"version":6,"name":"a"}`)
+	if secretsInEnv(v7) || !secretsInEnv(v6) {
 		t.Error("secretsInEnv by version")
 	}
 }

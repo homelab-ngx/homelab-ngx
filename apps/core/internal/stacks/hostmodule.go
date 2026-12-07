@@ -30,7 +30,7 @@ func statOwner(path string) (uid, gid uint32, err error) {
 // which a generation records: when the ids change, the stack has to be built
 // again. Below version 8 there is no module.
 func BuildHostModule(m Manifest, paths map[string]string, stat func(string) (uint32, uint32, error), gpu GPU) (h *HostModule, ids string, err error) {
-	if m.Version < 8 {
+	if !m.HasHostModule {
 		return nil, "", nil
 	}
 	h = &HostModule{Users: map[string]uint32{}, Groups: map[string]uint32{}}
@@ -134,7 +134,7 @@ func pathValues(m Manifest, vars []storedVar, declined []string) map[string]stri
 // hostModule is BuildHostModule for an installed stack, from its stored
 // values and the host's settings.
 func (s *Service) hostModule(name string, m Manifest, declined []string) (*HostModule, string, error) {
-	if m.Version < 8 {
+	if !m.HasHostModule {
 		return nil, "", nil
 	}
 	s.varsMu.Lock()

@@ -25,20 +25,20 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 		node   any
 		legacy []string
 	}{
-		{Manifest{}, root, []string{"storage", "secrets"}},
-		{Route{}, defs["route"], nil},
-		{Variable{}, defs["variable"], nil},
-		{Egress{}, defs["egress"], nil},
-		{Port{}, defs["port"], nil},
-		{Health{}, health, nil},
-		{HTTPProbe{}, props(health)["http"], nil},
-		{Backup{}, props(root)["backup"], nil},
-		{BackupDir{}, backupFolder, nil},
-		{BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"], nil},
-		{AddedFoldersHint{}, props(root)["added_folders"], nil},
-		{Discovery{}, props(root)["discovery"].(map[string]any)["items"], nil},
-		{Announce{}, props(root)["announce"].(map[string]any)["items"], nil},
-		{ServiceMeta{}, defs["service"], nil},
+		{legacyManifest{}, root, []string{"storage", "secrets"}},
+		{legacyRoute{}, defs["route"], nil},
+		{legacyVariable{}, defs["variable"], nil},
+		{legacyEgress{}, defs["egress"], nil},
+		{legacyPort{}, defs["port"], nil},
+		{legacyHealth{}, health, nil},
+		{legacyHTTPProbe{}, props(health)["http"], nil},
+		{legacyBackup{}, props(root)["backup"], nil},
+		{legacyBackupDir{}, backupFolder, nil},
+		{legacyBackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"], nil},
+		{legacyAddedFoldersHint{}, props(root)["added_folders"], nil},
+		{legacyDiscovery{}, props(root)["discovery"].(map[string]any)["items"], nil},
+		{legacyAnnounce{}, props(root)["announce"].(map[string]any)["items"], nil},
+		{legacyServiceMeta{}, defs["service"], nil},
 	}
 	for _, c := range cases {
 		rt := reflect.TypeOf(c.typ)

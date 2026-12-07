@@ -1,0 +1,93 @@
+{
+  "version": 13,
+  "name": "frigate",
+  "grants": [
+    {
+      "key": "route:frigate.example.com",
+      "kind": "route",
+      "detail": "frigate.example.com"
+    },
+    {
+      "key": "storage:RECORDINGS_DIR",
+      "kind": "storage",
+      "detail": "RECORDINGS_DIR at /var/lib/frigate/media, read-write, host path chosen by you"
+    },
+    {
+      "key": "gpu",
+      "kind": "gpu",
+      "detail": "/dev/dri"
+    },
+    {
+      "key": "egress:$CAMERAS:554/tcp",
+      "kind": "egress",
+      "detail": "CAMERAS (the addresses you give) port 554/tcp"
+    },
+    {
+      "key": "egress:$MQTT_HOST:1883/tcp",
+      "kind": "egress",
+      "detail": "MQTT_HOST (the addresses you give) port 1883/tcp"
+    },
+    {
+      "key": "port:1984/tcp",
+      "kind": "port",
+      "detail": "host port 1984/tcp from GO2RTC_CLIENTS (the addresses you give) to stack port 1984"
+    },
+    {
+      "key": "port:8554/tcp",
+      "kind": "port",
+      "detail": "host port 8554/tcp from GO2RTC_CLIENTS (the addresses you give) to stack port 8554"
+    },
+    {
+      "key": "port:8555/tcp",
+      "kind": "port",
+      "detail": "host port 8555/tcp from the host's LAN to stack port 8555"
+    },
+    {
+      "key": "port:8555/udp",
+      "kind": "port",
+      "detail": "host port 8555/udp from the host's LAN to stack port 8555"
+    },
+    {
+      "key": "containers",
+      "kind": "containers",
+      "detail": "podman (system calls bpf, add_key, keyctl)"
+    }
+  ],
+  "services": [
+    {
+      "unit": "podman-frigate.service",
+      "icon": "frigate"
+    }
+  ],
+  "health_units": [
+    "podman-frigate.service"
+  ],
+  "variables": [
+    {
+      "name": "RECORDINGS_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/var/lib/frigate/media"
+    },
+    {
+      "name": "CAMERAS",
+      "kind": "address",
+      "required": true
+    },
+    {
+      "name": "MQTT_HOST",
+      "kind": "address"
+    },
+    {
+      "name": "FRIGATE_MQTT_PASSWORD",
+      "kind": "secret"
+    },
+    {
+      "name": "GO2RTC_CLIENTS",
+      "kind": "address"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/lib/frigate/config"
+  ]
+}

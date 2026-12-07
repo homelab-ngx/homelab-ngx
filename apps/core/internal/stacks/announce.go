@@ -44,10 +44,10 @@ import (
 // Port the host port a LAN port grant forwards, and TXT its text record as
 // key=value strings.
 type Announce struct {
-	Name string   `json:"name,omitempty"`
-	Type string   `json:"type"`
-	Port int      `json:"port,omitempty"`
-	TXT  []string `json:"txt,omitempty"`
+	Name string
+	Type string
+	Port int
+	TXT  []string
 }
 
 var announceTypeRE = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
@@ -114,71 +114,6 @@ func (a Announce) proto() string { return a.Type[strings.LastIndexByte(a.Type, '
 
 func plainText(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
-func (m Manifest) validAnnounce() error {
-	if len(m.Announce) > 0 && m.Version < 14 {
-		return fmt.Errorf("version: announce needs version 14")
-	}
-	for i, a := range m.Announce {
-		f := fmt.Sprintf("announce[%d]", i)
-		if !announceTypeRE.MatchString(a.Type) {
-			return fmt.Errorf("%s.type: %q must be _name._tcp or _name._udp, such as _smb._tcp", f, a.Type)
-		}
-		if v, ok := a.nameVar(); ok {
-			d, declared := m.Variable(v)
-			switch {
-			case m.Version < 15:
-				return fmt.Errorf("version: %s.name as a variable needs version 15", f)
-			case !declared || d.Kind != VarEnv || (d.Type != "" && d.Type != TypeString):
-				return fmt.Errorf("%s.name: %s must be a declared env variable of type string", f, a.Name)
-			}
-		} else if a.Name != "" && (len(a.Name) > announceNameMax || !plainText(a.Name)) {
-			return fmt.Errorf("%s.name: at most %d bytes of text without control characters", f, announceNameMax)
-		}
-		if announceMeta[a.Type] {
-			if a.Port != 0 {
-				return fmt.Errorf("%s.port: %s describes another service and takes no port", f, a.Type)
-			}
-		} else {
-			if err := validPort(a.Port); err != nil {
-				return fmt.Errorf("%s.port: %w", f, err)
-			}
-			if !slices.ContainsFunc(m.Ports, func(p Port) bool {
-				return p.Port == a.Port && p.Proto == a.proto() && slices.Contains(p.From, FromLAN)
-			}) {
-				return fmt.Errorf("%s.port: announcing port %d needs a ports grant from lan on host port %d/%s", f, a.Port, a.Port, a.proto())
-			}
-		}
-		keys, total := map[string]bool{}, 0
-		for j, t := range a.TXT {
-			g := fmt.Sprintf("%s.txt[%d]", f, j)
-			key, _, _ := strings.Cut(t, "=")
-			switch {
-			case key == "":
-				return fmt.Errorf("%s: %q needs a key before any =", g, t)
-			case len(t) > announceTXTMax:
-				return fmt.Errorf("%s: at most %d bytes", g, announceTXTMax)
-			case strings.ContainsFunc(key, func(r rune) bool { return r < 0x20 || r > 0x7e }):
-				return fmt.Errorf("%s: the key %q must be printable ASCII", g, key)
-			case !plainText(t):
-				return fmt.Errorf("%s: no control characters", g)
-			case keys[strings.ToLower(key)]:
-				return fmt.Errorf("%s: the key %q is given twice", g, key)
-			}
-			keys[strings.ToLower(key)] = true
-			total += len(t) + 1
-		}
-		if total > announceTXTTotal {
-			return fmt.Errorf("%s.txt: at most %d bytes in all", f, announceTXTTotal)
-		}
-		for _, b := range m.Announce[:i] {
-			if b.Name == a.Name && b.Type == a.Type {
-				return fmt.Errorf("%s: %s as %s is listed twice", f, a.instance("the stack's name"), a.Type)
-			}
-		}
-	}
-	return nil
 }
 
 // announceClash refuses an entry another stack's approved manifest already

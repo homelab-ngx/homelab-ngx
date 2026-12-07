@@ -189,7 +189,7 @@ func TestBuildHostModule(t *testing.T) {
 		t.Errorf("two gids: %v", err)
 	}
 	// Below version 8 nothing is added, so the wrapper stays as it was.
-	if h, _, _ := BuildHostModule(Manifest{Version: 7}, nil, stat, gpu); h != nil {
+	if h, _, _ := BuildHostModule(mustParse(t, `{"version":7,"name":"a","nixpkgs":"nixos-unstable"}`), nil, stat, gpu); h != nil {
 		t.Errorf("a version 7 stack got %+v", h)
 	}
 }

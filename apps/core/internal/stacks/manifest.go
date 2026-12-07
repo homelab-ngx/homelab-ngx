@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"homelab-ngx.com/core/internal/mcast"
-	"homelab-ngx.com/core/internal/storage"
 	"net/netip"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"homelab-ngx.com/core/internal/mcast"
+	"homelab-ngx.com/core/internal/storage"
 )
 
 // ManifestFile is the manifest's path in a stack repo.
@@ -42,113 +43,128 @@ const MinBuildVersion = 7
 // FlakeFile is the flake a version 7 repo exposes its module in.
 const FlakeFile = "flake.nix"
 
-// Manifest is what a stack repo declares about itself and asks of the host.
-// Routes, storage, path variables, GPU, egress, ports, containers and API
-// scopes are grants the operator approves; the health check, secrets, env
-// variables and the backup section are not. The
-// system to build is not a choice: up to version 6 the repo's flake must
-// expose nixosConfigurations.<Name>; from version 7 it exposes
-// nixosModules.default, which the daemon builds on its base module with the
-// nixpkgs of Nixpkgs. Name is the repo's own name: it suggests the name a
-// stack is installed under, which the operator may choose instead.
+// Manifest is the daemon's model of what a stack repo declares about itself
+// and asks of the host. File-format readers (manifest_legacy.go for versions
+// 1 to 15) decode, validate and fill this model, including the named format
+// facts below; nothing outside the readers compares Version.
+//
+// Routes, storage, path variables, GPU, egress, ports, containers, discovery,
+// announce and API scopes are grants the operator approves; the health check,
+// secrets, env variables, icons, services and the backup section are not.
+// Name is the repo's own name: it suggests the name a stack is installed
+// under, which the operator may choose instead.
 type Manifest struct {
-	Version int    `json:"version"`
-	Name    string `json:"name"`
-	// Nixpkgs (version 7) is the nixpkgs the repo recommends: a channel
+	Version int
+	Name    string
+	// Nixpkgs is the nixpkgs the repo recommends: a channel
 	// (nixos-unstable, nixos-YY.MM) or a NixOS/nixpkgs commit.
-	Nixpkgs string    `json:"nixpkgs,omitempty"`
-	Routes  []Route   `json:"routes"`
-	Storage []Storage `json:"storage"`
-	GPU     bool      `json:"gpu"`
-	Egress  []Egress  `json:"egress"`
-	Ports   []Port    `json:"ports"`
+	Nixpkgs string
+	Routes  []Route
+	Storage []Storage
+	GPU     bool
+	Egress  []Egress
+	Ports   []Port
 	// Containers lets the stack run podman, which needs the bpf, add_key
 	// and keyctl system calls nspawn refuses by default.
-	Containers bool   `json:"containers"`
-	Health     Health `json:"health"`
+	Containers bool
+	Health     Health
 	// API is the daemon API scopes (APIRead, APIControl) the stack may call
-	// on the stack listener with its token. Absent when it has none, so a
-	// manifest without it encodes as it did before version 3.
-	API []string `json:"api,omitempty"`
-	// Secrets are the stack variables the stack needs a value for. The
-	// operator fills them in on the host; a build waits until every one has
-	// a value. Not a grant: they ask nothing of the host. Absent when there
-	// are none, so a manifest without them encodes as it did before
-	// version 4.
-	Secrets []Secret `json:"secrets,omitempty"`
-	// Variables (version 5) are the values the stack gets from the host:
-	// env and secret values it reads at /run/secrets, and paths, host
-	// directories the operator picks that are bound at their mount. They
-	// replace secrets and storage. Absent when there are none.
-	Variables []Variable `json:"variables,omitempty"`
-	// Backup (version 6) is what the stack recommends backing up and the
-	// unit that prepares it. Not a grant: nothing is backed up until the
-	// operator adds a folder to a backup. Absent when there is none.
-	Backup *Backup `json:"backup,omitempty"`
-	// Icon (version 9) is the stack's icon, for the dashboard: an https
-	// URL, a file in the repo or a slug (IconKind). Not a grant.
-	Icon string `json:"icon,omitempty"`
-	// Services (version 9) describe the stack's services, each by its unit
-	// inside the stack. Not a grant. Absent when there are none.
-	Services []ServiceMeta `json:"services,omitempty"`
-	// AppsPinned (version 13) says the stack's apps come from its own
-	// definition, such as a container image pinned by digest or a package
-	// in the repo, so a moved nixpkgs brings only dependencies
-	// (appversions.go). Not a grant. Refused beside a service's package.
-	AppsPinned bool `json:"apps_pinned,omitempty"`
-	// Discovery (version 11) is the UDP ports whose broadcasts the host
-	// relays between its LAN and the stack (discovery.go). A grant. Absent
-	// when there are none.
-	Discovery []Discovery `json:"discovery,omitempty"`
-	// Announce (version 14) is the DNS-SD services the host announces by
-	// mDNS on its LAN for the stack (announce.go). A grant. Absent when
-	// there are none.
-	Announce []Announce `json:"announce,omitempty"`
-	// AddedFolders (version 9) tells the dashboard what the folders the
-	// operator adds are to the stack, such as shares, and where they go.
-	// A hint, not a grant: the daemon checks added folders as before.
-	AddedFolders *AddedFoldersHint `json:"added_folders,omitempty"`
+	// on the stack listener with its token.
+	API []string
+	// Secrets are the version 4 secret declarations. Not a grant.
+	Secrets []Secret
+	// Variables are the values the stack gets from the host: env, secret,
+	// path and address variables.
+	Variables []Variable
+	// Backup is what the stack recommends backing up and the unit that
+	// prepares it. Not a grant.
+	Backup *Backup
+	// Icon is the stack's icon, for the dashboard: an https URL, a file in
+	// the repo or a slug (IconKind). Not a grant.
+	Icon string
+	// Services describe the stack's services, each by its unit inside the
+	// stack. Not a grant.
+	Services []ServiceMeta
+	// AppsPinned says the stack's apps come from its own definition, such
+	// as a container image pinned by digest or a package in the repo, so a
+	// moved nixpkgs brings only dependencies (appversions.go). Not a grant.
+	AppsPinned bool
+	// Discovery is the UDP broadcast ports and multicast protocols the host
+	// relays between its LAN and the stack (discovery.go, mcast.go). A grant.
+	Discovery []Discovery
+	// Announce is the DNS-SD services the host announces by mDNS on its LAN
+	// for the stack (announce.go). A grant.
+	Announce []Announce
+	// AddedFolders tells the dashboard what the folders the operator adds
+	// are to the stack, such as shares, and where they go. A hint, not a
+	// grant.
+	AddedFolders *AddedFoldersHint
+
+	// Named facts set by the manifest reader. Code outside the readers
+	// checks these instead of comparing Version.
+	//
+	// Present is true for every manifest returned by a reader and false for
+	// the zero Manifest.
+	Present bool
+	// HasSecretsBind reports whether /run/secrets is rendered and bound
+	// into the container.
+	HasSecretsBind bool
+	// SecretsInEnv reports whether /run/secrets/env includes secret values
+	// alongside env values. When false, /run/secrets/env holds env values
+	// only and secrets stay in their own files.
+	SecretsInEnv bool
+	// Buildable reports whether this manifest format can be built as a new
+	// generation on the daemon's base module.
+	Buildable bool
+	// HasNixpkgs reports whether the stack builds with a daemon-managed
+	// nixpkgs (from Nixpkgs or the operator's choice) rather than a pin
+	// inside the repo's flake.
+	HasNixpkgs bool
+	// HasHostModule reports whether the build wrapper includes the daemon's
+	// host module (folder owner IDs, firewall ports and host GPU drivers).
+	HasHostModule bool
+	// ResolvesAddresses reports whether egress destinations and port
+	// clients may name "lan" or $VAR address variables resolved against the
+	// host's networks and stored variables.
+	ResolvesAddresses bool
+	// HasHostBuiltins reports whether the host delivers HOMELAB_DOMAIN,
+	// HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY into /run/secrets/env.
+	HasHostBuiltins bool
 }
 
-// AddedFoldersHint is a version 9 manifest's hint for added folders: each
-// one is named, and mounted at Under/<name>.
+// AddedFoldersHint is a manifest's hint for added folders: each one is named,
+// and mounted at Under/<name>.
 type AddedFoldersHint struct {
 	// Under is the directory in the stack the named folders are mounted in.
-	Under string `json:"under"`
+	Under string
 	// Label is what the stack calls them, such as "Shares".
-	Label string `json:"label"`
+	Label string
 	// Description says what the stack does with them.
-	Description string `json:"description,omitempty"`
+	Description string
 	// ReadOnly is the default for a new folder; the operator may change it.
-	ReadOnly bool `json:"read_only"`
+	ReadOnly bool
 }
 
-// ServiceMeta is what a manifest says about one of its services. From
-// version 9 it carries an icon (required before version 14); version 13
-// adds package; version 14 adds label, units, needs and required, all
-// optional.
+// ServiceMeta is what a manifest says about one of its services.
 type ServiceMeta struct {
 	// Unit is the service's main unit inside the stack, such as plex.service.
-	Unit string `json:"unit"`
+	Unit string
 	// Icon is the service's icon, in the same forms as Manifest.Icon.
-	// Required before version 14; optional from version 14.
-	Icon string `json:"icon,omitempty"`
-	// Package (version 13) is the nixpkgs attribute the service's app is,
-	// such as mealie or python3Packages.example. The update check reads its
-	// version at each nixpkgs commit (appversions.go), so a moved channel
-	// that changes no named app is told apart from one that does. Not a
-	// grant. Empty: not named.
-	Package string `json:"package,omitempty"`
-	// Label (version 14) is the name shown for the service, such as "Deluge".
-	Label string `json:"label,omitempty"`
-	// Units (version 14) are other units switched together with Unit,
-	// including helper units (.service, .timer, .path, .socket).
-	Units []string `json:"units,omitempty"`
-	// Needs (version 14) are other services (by main unit) this service
-	// cannot work without.
-	Needs []string `json:"needs,omitempty"`
-	// Required (version 14) marks a service the operator cannot disable.
-	Required bool `json:"required,omitempty"`
+	Icon string
+	// Package is the nixpkgs attribute the service's app is, such as mealie
+	// or python3Packages.example. The update check reads its version at
+	// each nixpkgs commit (appversions.go). Not a grant. Empty: not named.
+	Package string
+	// Label is the name shown for the service, such as "Deluge".
+	Label string
+	// Units are other units switched together with Unit, including helper
+	// units (.service, .timer, .path, .socket).
+	Units []string
+	// Needs are other services (by main unit) this service cannot work
+	// without.
+	Needs []string
+	// Required marks a service the operator cannot disable.
+	Required bool
 }
 
 // AllUnits returns the service's main unit followed by any units switched
@@ -161,19 +177,15 @@ func (s ServiceMeta) AllUnits() []string {
 
 // ResolvedServices returns every service of m in health.units order: each
 // health unit is covered by its declared ServiceMeta, or stands as a service
-// of its own when no service names it. From version 14 a health unit listed
-// in another service's Units belongs to that service rather than standing on
-// its own. Before version 14 every health unit is its own ungrouped,
-// optional service.
+// of its own when no service names it. A health unit listed in another
+// service's Units belongs to that service rather than standing on its own.
 func (m Manifest) ResolvedServices() []ServiceMeta {
 	byUnit := make(map[string]ServiceMeta, len(m.Services))
 	grouped := map[string]bool{}
 	for _, s := range m.Services {
 		byUnit[s.Unit] = s
-		if m.Version >= 14 {
-			for _, u := range s.Units {
-				grouped[u] = true
-			}
+		for _, u := range s.Units {
+			grouped[u] = true
 		}
 	}
 	out := make([]ServiceMeta, 0, len(m.Health.Units))
@@ -182,14 +194,15 @@ func (m Manifest) ResolvedServices() []ServiceMeta {
 			continue
 		}
 		if s, ok := byUnit[u]; ok {
-			cp := ServiceMeta{Unit: s.Unit, Icon: s.Icon, Package: s.Package}
-			if m.Version >= 14 {
-				cp.Label = s.Label
-				cp.Units = slices.Clone(s.Units)
-				cp.Needs = slices.Clone(s.Needs)
-				cp.Required = s.Required
-			}
-			out = append(out, cp)
+			out = append(out, ServiceMeta{
+				Unit:     s.Unit,
+				Icon:     s.Icon,
+				Package:  s.Package,
+				Label:    s.Label,
+				Units:    slices.Clone(s.Units),
+				Needs:    slices.Clone(s.Needs),
+				Required: s.Required,
+			})
 		} else {
 			out = append(out, ServiceMeta{Unit: u})
 		}
@@ -198,7 +211,7 @@ func (m Manifest) ResolvedServices() []ServiceMeta {
 }
 
 // ServiceFor returns the resolved service that owns unit (either as its main
-// Unit or, from version 14, in its Units).
+// Unit or in its Units).
 func (m Manifest) ServiceFor(unit string) (ServiceMeta, bool) {
 	for _, s := range m.ResolvedServices() {
 		if s.Unit == unit || slices.Contains(s.Units, unit) {
@@ -208,22 +221,22 @@ func (m Manifest) ServiceFor(unit string) (ServiceMeta, bool) {
 	return ServiceMeta{}, false
 }
 
-// Backup is a version 6 manifest's backup section.
+// Backup is a manifest's backup section.
 type Backup struct {
 	// Prepare is a oneshot unit inside the stack (its dump job) that is
 	// started and waited for before the stack's folders are copied.
-	Prepare string `json:"prepare,omitempty"`
+	Prepare string
 	// Folders are the directories worth backing up.
-	Folders []BackupDir `json:"folders,omitempty"`
+	Folders []BackupDir
 }
 
 // BackupDir is one recommended folder: a path inside the stack, or the host
 // directory of one of its path variables.
 type BackupDir struct {
-	Label    string         `json:"label"`
-	Path     string         `json:"path,omitempty"`
-	Variable string         `json:"variable,omitempty"`
-	Exclude  []BackupIgnore `json:"exclude,omitempty"`
+	Label    string
+	Path     string
+	Variable string
+	Exclude  []BackupIgnore
 }
 
 // Key names the folder within its stack: its path, or its variable's name.
@@ -238,8 +251,8 @@ func (d BackupDir) Key() string {
 
 // BackupIgnore is a pattern left out of a recommended folder, and why.
 type BackupIgnore struct {
-	Pattern string `json:"pattern"`
-	Reason  string `json:"reason"`
+	Pattern string
+	Reason  string
 }
 
 // BackupDirs are the recommended folders m declares.
@@ -253,8 +266,8 @@ func (m Manifest) BackupDirs() []BackupDir {
 // Secret is one secret a version 4 manifest declares by name. The value
 // never comes from the repo.
 type Secret struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string
+	Description string
 }
 
 // Variable kinds.
@@ -265,43 +278,43 @@ const (
 	VarSecret = "secret"
 	// VarPath is a host directory bound into the stack at Mount.
 	VarPath = "path"
-	// VarAddress (version 8) is a list of IPv4 addresses, CIDRs and the
-	// words lan, vpn and tailnet (Nets) the operator gives: an egress
-	// destination or the clients of a port grant that name it ($NAME) take
-	// their addresses from it, and the stack reads it like an env value,
-	// with the words as CIDRs.
+	// VarAddress is a list of IPv4 addresses, CIDRs and the words lan, vpn
+	// and tailnet (Nets) the operator gives: an egress destination or the
+	// clients of a port grant that name it ($NAME) take their addresses
+	// from it, and the stack reads it like an env value, with the words as
+	// CIDRs.
 	VarAddress = "address"
 )
 
-// Variable is one value a version 5 manifest declares. Its value never comes
-// from the repo; a default is what an env or path variable resolves to while
-// the operator has stored none.
+// Variable is one value a manifest declares. Its value never comes from the
+// repo; a default is what an env (pre-version 7) or path variable resolves
+// to while the operator has stored none.
 type Variable struct {
-	Name        string  `json:"name"`
-	Kind        string  `json:"kind"`
-	Description string  `json:"description"`
-	Required    bool    `json:"required"`
-	Default     *string `json:"default,omitempty"`
+	Name        string
+	Kind        string
+	Description string
+	Required    bool
+	Default     *string
 	// Mount and ReadOnly are a path's bind inside the stack.
-	Mount    string `json:"mount,omitempty"`
-	ReadOnly bool   `json:"read_only,omitempty"`
-	// Type (version 7, env only) is what the value is, for the dashboard's
-	// input: string, number or boolean. Values are not checked against it.
-	Type string `json:"type,omitempty"`
-	// Enum (version 7, env only) lists the values allowed; a value outside
-	// it is refused.
-	Enum []string `json:"enum,omitempty"`
-	// Owner and Group (version 8, path only) name a user and a group of the
-	// stack that take the uid and gid of the host directory, so the stack
-	// pins no host ids. The stack declares the user or group itself.
-	Owner string `json:"owner,omitempty"`
-	Group string `json:"group,omitempty"`
-	// Single (version 10, address only) is whether the value is one IPv4
-	// address: no CIDR, no network word and no list.
-	Single bool `json:"single,omitempty"`
+	Mount    string
+	ReadOnly bool
+	// Type (env only) is what the value is, for the dashboard's input:
+	// string, number or boolean. Values are not checked against it.
+	Type string
+	// Enum (env only) lists the values allowed; a value outside it is
+	// refused.
+	Enum []string
+	// Owner and Group (path only) name a user and a group of the stack that
+	// take the uid and gid of the host directory, so the stack pins no host
+	// ids. The stack declares the user or group itself.
+	Owner string
+	Group string
+	// Single (address only) is whether the value is one IPv4 address: no
+	// CIDR, no network word and no list.
+	Single bool
 }
 
-// Types of an env variable (version 7).
+// Types of an env variable.
 const (
 	TypeString  = "string"
 	TypeNumber  = "number"
@@ -334,6 +347,14 @@ func (m Manifest) Variable(name string) (Variable, bool) {
 	return Variable{}, false
 }
 
+// addressVar checks that name is an address variable m declares.
+func (m Manifest) addressVar(name string) error {
+	if v, ok := m.Variable(name); !ok || v.Kind != VarAddress {
+		return fmt.Errorf("$%s is not an address variable this manifest declares", name)
+	}
+	return nil
+}
+
 // pathVars are m's path variables, in manifest order.
 func (m Manifest) pathVars() []Variable {
 	var out []Variable
@@ -357,56 +378,56 @@ const (
 // HasAPI reports whether the manifest grants scope.
 func (m Manifest) HasAPI(scope string) bool { return slices.Contains(m.API, scope) }
 
-// Route publishes one hostname through Caddy to a port in the stack. From
-// version 8 Host may be a single label, which the host serves under its
-// private domain (SetPrivateDomain): "immich" is immich.<domain>.
+// Route publishes one hostname through Caddy to a port in the stack. Host
+// may be a single label, which the host serves under its private domain
+// (SetPrivateDomain): "immich" is immich.<domain>.
 type Route struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Host string
+	Port int
 	// MaxBody raises Caddy's request body limit, e.g. "50GB". Empty keeps
 	// the default.
-	MaxBody string `json:"max_body,omitempty"`
+	MaxBody string
 }
 
 // Storage binds a host path into the stack. The stack's root has full
 // control of a writable path.
 type Storage struct {
-	HostPath string `json:"host_path"`
-	Mount    string `json:"mount"`
-	ReadOnly bool   `json:"read_only"`
+	HostPath string
+	Mount    string
+	ReadOnly bool
 }
 
 // Egress opens one destination beyond the default (the internet and Caddy
-// on 443). To is "host", a CIDR, or (version 8) $NAME, an address variable
-// whose value the operator gives. PortEnd is internal-only (for operator-added
-// egress port ranges) and is never read from a manifest.
+// on 443). To is "host", a CIDR, or $NAME, an address variable whose value
+// the operator gives. PortEnd is internal-only (for operator-added egress
+// port ranges) and is never read from a manifest.
 type Egress struct {
-	To      string `json:"to"`
-	Port    int    `json:"port"`
-	PortEnd int    `json:"-"`
-	Proto   string `json:"proto"`
+	To      string
+	Port    int
+	PortEnd int
+	Proto   string
 }
 
 // Port forwards a port on the host's own addresses to a port in the stack,
-// for clients in From only: CIDRs and, from version 8, "lan" (the host's
-// LAN) and $NAME (an address variable). It is for protocols Caddy cannot carry, such as
-// Plex's direct connections or RTSP.
+// for clients in From only: CIDRs, "lan" (the host's LAN) and $NAME (an
+// address variable). It is for protocols Caddy cannot carry, such as Plex's
+// direct connections or RTSP.
 type Port struct {
-	Port  int      `json:"port"`
-	To    int      `json:"to"`
-	Proto string   `json:"proto"`
-	From  []string `json:"from"`
+	Port  int
+	To    int
+	Proto string
+	From  []string
 }
 
-// Discovery is one way LAN devices find the stack. Port (version 11) is a
-// UDP port whose IPv4 broadcasts the host relays both ways between its LAN
-// and the stack, for local discovery such as Syncthing's (21027). Protocol
-// (version 12) is a multicast discovery protocol (mcast.Protocols) the host
-// tunnels to the stack's relay, which puts the host's LAN address in place
-// of the stack's own (mcast.go). An entry has one or the other.
+// Discovery is one way LAN devices find the stack. Port is a UDP port whose
+// IPv4 broadcasts the host relays both ways between its LAN and the stack,
+// for local discovery such as Syncthing's (21027). Protocol is a multicast
+// discovery protocol (mcast.Protocols) the host tunnels to the stack's
+// relay, which puts the host's LAN address in place of the stack's own
+// (mcast.go). An entry has one or the other.
 type Discovery struct {
-	Port     int    `json:"port,omitempty"`
-	Protocol string `json:"protocol,omitempty"`
+	Port     int
+	Protocol string
 }
 
 // discoveryPorts are m's broadcast ports.
@@ -438,14 +459,14 @@ var discoveryDenied = map[int]bool{53: true, 67: true, 68: true}
 // Health decides whether a generation is kept after a switch.
 type Health struct {
 	// Units must all be active.
-	Units []string   `json:"units"`
-	HTTP  *HTTPProbe `json:"http,omitempty"`
+	Units []string
+	HTTP  *HTTPProbe
 }
 
 // HTTPProbe must answer 2xx on the stack's address.
 type HTTPProbe struct {
-	Port int    `json:"port"`
-	Path string `json:"path"`
+	Port int
+	Path string
 }
 
 // EgressHost is the Egress.To value for the host itself.
@@ -454,17 +475,17 @@ const EgressHost = "host"
 // FromLAN is the Port.From value for the host's LAN.
 const FromLAN = "lan"
 
-// varRef is the address variable a version 8 egress destination or port
-// client names ($NAME), if it names one.
+// varRef is the address variable an egress destination or port client names
+// ($NAME), if it names one.
 func varRef(s string) (string, bool) {
 	n, ok := strings.CutPrefix(s, "$")
 	return n, ok && ValidVariableName(n)
 }
 
-// privateDomain is the host's private domain, under which a version 8
-// route label is served. The daemon sets it once at startup; without it a
-// label stays a label, which is fine for reading a manifest (the CLI) but
-// not for serving one.
+// privateDomain is the host's private domain, under which a route label is
+// served. The daemon sets it once at startup; without it a label stays a
+// label, which is fine for reading a manifest (the CLI) but not for serving
+// one.
 var privateDomain atomic.Pointer[string]
 
 // SetPrivateDomain sets the domain route labels are served under.
@@ -481,7 +502,7 @@ func PrivateDomain() string {
 	return ""
 }
 
-// IsLabel reports whether a route host is a version 8 label, not a full
+// IsLabel reports whether a route host is a single label, not a full
 // hostname.
 func IsLabel(host string) bool { return labelRE.MatchString(host) }
 
@@ -506,10 +527,21 @@ var (
 	// A stack variable's name is also a file name, a URL segment and an
 	// environment variable.
 	varNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+	// A nixpkgs channel a manifest may name.
+	channelRE = regexp.MustCompile(`^nixos-(unstable|[0-9]{2}\.[0-9]{2})$`)
+	// A full git commit.
+	commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // maxSecretDescription bounds a declared variable's description.
 const maxSecretDescription = 300
+
+// maxBackupLabel bounds a recommended folder's label and an exclude's reason
+// and pattern.
+const maxBackupLabel = 300
+
+// maxAddedLabel bounds the added folders hint's label, a heading.
+const maxAddedLabel = 40
 
 // StacksStateDir holds every stack's container root and stored variables:
 // appdata/stacks under the host's cache directory (SetCacheDir).
@@ -557,552 +589,192 @@ func ValidName(s string) bool { return nameRE.MatchString(s) }
 // characters of A-Z, 0-9 and '_', starting with a letter.
 func ValidVariableName(s string) bool { return varNameRE.MatchString(s) }
 
-// ParseManifest decodes and validates a manifest. Unknown fields are an
-// error: a field this daemon does not know could be a grant it would
-// otherwise skip without asking.
-func ParseManifest(data []byte) (Manifest, error) {
-	var m Manifest
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		return Manifest{}, fmt.Errorf("decode: %w", err)
-	}
-	if dec.More() {
-		return Manifest{}, errors.New("decode: trailing data after the manifest")
-	}
-	m.normalize()
-	if err := m.Validate(); err != nil {
-		return Manifest{}, err
-	}
-	return m, nil
-}
-
-// normalize fills defaults so two manifests that mean the same compare equal
-// and encode without nulls.
-func (m *Manifest) normalize() {
-	if m.Routes == nil {
-		m.Routes = []Route{}
-	}
-	if domain := PrivateDomain(); m.Version >= 8 && domain != "" {
-		for i := range m.Routes {
-			if IsLabel(m.Routes[i].Host) {
-				m.Routes[i].Host += "." + domain
-			}
-		}
-	}
-	if m.Storage == nil {
-		m.Storage = []Storage{}
-	}
-	if m.Egress == nil {
-		m.Egress = []Egress{}
-	}
-	if m.Ports == nil {
-		m.Ports = []Port{}
-	}
-	if m.Health.Units == nil {
-		m.Health.Units = []string{}
-	}
-	if len(m.API) == 0 {
-		m.API = nil
-	}
-	if len(m.Secrets) == 0 {
-		m.Secrets = nil
-	}
-	if len(m.Variables) == 0 {
-		m.Variables = nil
-	}
-	if len(m.Services) == 0 {
-		m.Services = nil
-	} else {
-		for i := range m.Services {
-			if len(m.Services[i].Units) == 0 {
-				m.Services[i].Units = nil
-			}
-			if len(m.Services[i].Needs) == 0 {
-				m.Services[i].Needs = nil
-			}
-		}
-	}
-	if len(m.Discovery) == 0 {
-		m.Discovery = nil
-	}
-	if len(m.Announce) == 0 {
-		m.Announce = nil
-	}
-	if b := m.Backup; b != nil {
-		if b.Prepare == "" && len(b.Folders) == 0 {
-			m.Backup = nil
-		} else {
-			if len(b.Folders) == 0 {
-				b.Folders = nil
-			}
-			for i := range b.Folders {
-				if len(b.Folders[i].Exclude) == 0 {
-					b.Folders[i].Exclude = nil
-				}
-			}
-		}
-	}
-	for i := range m.Ports {
-		p := &m.Ports[i]
-		if p.To == 0 {
-			p.To = p.Port
-		}
-		if p.Proto == "" {
-			p.Proto = "tcp"
-		}
-		if p.From == nil {
-			p.From = []string{}
-		}
-		for j, c := range p.From {
-			if pr, err := netip.ParsePrefix(c); err == nil {
-				p.From[j] = pr.Masked().String()
-			}
-		}
-	}
-	for i := range m.Egress {
-		if m.Egress[i].Proto == "" {
-			m.Egress[i].Proto = "tcp"
-		}
-		if p, err := netip.ParsePrefix(m.Egress[i].To); err == nil {
-			m.Egress[i].To = p.Masked().String()
-		}
-	}
-}
-
-// Validate checks every field. The first problem is returned, prefixed with
-// the field it is in.
-func (m Manifest) Validate() error {
-	if m.Version < 1 || m.Version > ManifestVersion {
-		return fmt.Errorf("version: %d is not supported (this daemon reads versions 1 to %d)", m.Version, ManifestVersion)
-	}
-	if m.Version < 2 && (len(m.Ports) > 0 || m.Containers) {
-		return errors.New("version: ports and containers need version 2")
-	}
-	if m.Version < 3 && len(m.API) > 0 {
-		return errors.New("version: api needs version 3")
-	}
-	for i, a := range m.API {
-		if a != APIRead && a != APIControl {
-			return fmt.Errorf("api[%d]: %q must be %q or %q", i, a, APIRead, APIControl)
-		}
-		if slices.Contains(m.API[:i], a) {
-			return fmt.Errorf("api[%d]: %q is listed twice", i, a)
-		}
-	}
-	if m.Version < 4 && len(m.Secrets) > 0 {
-		return errors.New("version: secrets need version 4")
-	}
-	for i, sec := range m.Secrets {
-		if !ValidVariableName(sec.Name) {
-			return fmt.Errorf("secrets[%d].name: %q must be 1-64 characters of A-Z, 0-9 and '_', starting with a letter", i, sec.Name)
-		}
-		if slices.ContainsFunc(m.Secrets[:i], func(o Secret) bool { return o.Name == sec.Name }) {
-			return fmt.Errorf("secrets[%d].name: %q is listed twice", i, sec.Name)
-		}
-		if len(sec.Description) > maxSecretDescription {
-			return fmt.Errorf("secrets[%d].description: longer than %d bytes", i, maxSecretDescription)
-		}
-	}
-	if err := m.validateVariables(); err != nil {
-		return err
-	}
-	if err := m.validateBackup(); err != nil {
-		return err
-	}
-	if err := m.validateNixpkgs(); err != nil {
-		return err
-	}
-	if err := m.validateIcons(); err != nil {
-		return err
-	}
-	if err := m.validateAddedFolders(); err != nil {
-		return err
-	}
-	if !ValidName(m.Name) {
-		return fmt.Errorf("name: %q must be 1-32 characters of a-z, 0-9 and '-', starting with a letter", m.Name)
-	}
-	seenHost := map[string]bool{}
-	for i, r := range m.Routes {
-		f := fmt.Sprintf("routes[%d]", i)
-		label := m.Version >= 8 && IsLabel(r.Host)
-		if !label && (!hostRE.MatchString(r.Host) || len(r.Host) > 253) {
-			if m.Version >= 8 {
-				return fmt.Errorf("%s.host: %q is not a lower-case label such as \"photos\" or a hostname", f, r.Host)
-			}
-			return fmt.Errorf("%s.host: %q is not a lower-case hostname", f, r.Host)
-		}
-		if seenHost[r.Host] {
-			return fmt.Errorf("%s.host: %q is listed twice", f, r.Host)
-		}
-		seenHost[r.Host] = true
-		if err := validPort(r.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if r.MaxBody != "" && !maxBodyRE.MatchString(r.MaxBody) {
-			return fmt.Errorf("%s.max_body: %q must look like 500MB or 50GB", f, r.MaxBody)
-		}
-	}
-	seenMount := map[string]bool{}
-	for i, s := range m.Storage {
-		f := fmt.Sprintf("storage[%d]", i)
-		if err := validHostPath(s.HostPath); err != nil {
-			return fmt.Errorf("%s.host_path: %w", f, err)
-		}
-		if err := validMount(s.Mount); err != nil {
-			return fmt.Errorf("%s.mount: %w", f, err)
-		}
-		if seenMount[s.Mount] {
-			return fmt.Errorf("%s.mount: %q is used twice", f, s.Mount)
-		}
-		seenMount[s.Mount] = true
-	}
-	for i, e := range m.Egress {
-		f := fmt.Sprintf("egress[%d]", i)
-		if n, ok := varRef(e.To); ok && m.Version >= 8 {
-			if err := m.addressVar(n); err != nil {
-				return fmt.Errorf("%s.to: %w", f, err)
-			}
-		} else if e.To != EgressHost {
-			p, err := netip.ParsePrefix(e.To)
-			if err != nil {
-				return fmt.Errorf("%s.to: %q must be \"host\" or a CIDR such as 10.0.0.5/32", f, e.To)
-			}
-			if p.Bits() == 0 {
-				return fmt.Errorf("%s.to: %q covers every address", f, e.To)
-			}
-		}
-		if err := validPort(e.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if e.Proto != "tcp" && e.Proto != "udp" {
-			return fmt.Errorf("%s.proto: %q must be tcp or udp", f, e.Proto)
-		}
-	}
-	type portKey struct {
-		port  int
-		proto string
-	}
-	seenPort := map[portKey]bool{}
-	for i, p := range m.Ports {
-		f := fmt.Sprintf("ports[%d]", i)
-		if err := validPort(p.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if portDenied[p.Port] {
-			return fmt.Errorf("%s.port: %d belongs to the host", f, p.Port)
-		}
-		if err := validPort(p.To); err != nil {
-			return fmt.Errorf("%s.to: %w", f, err)
-		}
-		if p.Proto != "tcp" && p.Proto != "udp" {
-			return fmt.Errorf("%s.proto: %q must be tcp or udp", f, p.Proto)
-		}
-		k := portKey{p.Port, p.Proto}
-		if seenPort[k] {
-			return fmt.Errorf("%s: %d/%s is listed twice", f, p.Port, p.Proto)
-		}
-		seenPort[k] = true
-		if len(p.From) == 0 {
-			return fmt.Errorf("%s.from: name the clients, such as 192.168.1.0/24", f)
-		}
-		for j, c := range p.From {
-			if m.Version >= 8 && c == FromLAN {
-				continue
-			}
-			if n, ok := varRef(c); ok && m.Version >= 8 {
-				if err := m.addressVar(n); err != nil {
-					return fmt.Errorf("%s.from[%d]: %w", f, j, err)
-				}
-				continue
-			}
-			if slices.Contains(p.From[:j], c) {
-				return fmt.Errorf("%s.from[%d]: %q is listed twice", f, j, c)
-			}
-			pr, err := netip.ParsePrefix(c)
-			if err != nil || !pr.Addr().Is4() {
-				return fmt.Errorf("%s.from[%d]: %q must be an IPv4 CIDR such as 192.168.1.0/24", f, j, c)
-			}
-			if pr.Bits() == 0 {
-				return fmt.Errorf("%s.from[%d]: %q covers every address", f, j, c)
-			}
-		}
-	}
-	if m.Version < 11 && len(m.Discovery) > 0 {
-		return errors.New("version: discovery needs version 11")
-	}
-	for i, d := range m.Discovery {
-		if d.Protocol != "" {
-			f := fmt.Sprintf("discovery[%d]", i)
-			switch {
-			case m.Version < 12:
-				return fmt.Errorf("version: %s.protocol needs version 12", f)
-			case d.Port != 0:
-				return fmt.Errorf("%s: give a port or a protocol, not both", f)
-			}
-			if _, ok := mcast.Protocols[d.Protocol]; !ok {
-				return fmt.Errorf("%s.protocol: %q is not one of %s", f, d.Protocol, strings.Join(mcast.ProtocolNames(), ", "))
-			}
-			if slices.Contains(m.Discovery[:i], d) {
-				return fmt.Errorf("%s.protocol: %s is listed twice", f, d.Protocol)
-			}
-			continue
-		}
-		f := fmt.Sprintf("discovery[%d].port", i)
-		if err := validPort(d.Port); err != nil {
-			return fmt.Errorf("%s: %w", f, err)
-		}
-		if discoveryDenied[d.Port] {
-			return fmt.Errorf("%s: %d belongs to the host", f, d.Port)
-		}
-		if slices.Contains(m.Discovery[:i], d) {
-			return fmt.Errorf("%s: %d is listed twice", f, d.Port)
-		}
-	}
-	if err := m.validAnnounce(); err != nil {
-		return err
-	}
-	for i, u := range m.Health.Units {
-		if !unitRE.MatchString(u) {
-			return fmt.Errorf("health.units[%d]: %q is not a .service unit name", i, u)
-		}
-	}
-	if err := hostUnitsClash(m.Name, m); err != nil {
-		return err
-	}
-	if err := m.validateServiceGraph(); err != nil {
-		return err
-	}
-	if h := m.Health.HTTP; h != nil {
-		if err := validPort(h.Port); err != nil {
-			return fmt.Errorf("health.http.port: %w", err)
-		}
-		if !strings.HasPrefix(h.Path, "/") || strings.ContainsAny(h.Path, " \t\r\n") {
-			return fmt.Errorf("health.http.path: %q must start with / and contain no whitespace", h.Path)
-		}
-	}
-	return nil
-}
-
-// validateVariables checks variables, and that version 5 declares secrets
-// and host binds only as variables.
-func (m Manifest) validateVariables() error {
-	if m.Version < 5 && len(m.Variables) > 0 {
-		return errors.New("version: variables need version 5")
-	}
-	if m.Version >= 5 && len(m.Secrets) > 0 {
-		return errors.New("secrets: version 5 declares a secret as a variable of kind \"secret\"")
-	}
-	if m.Version >= 5 && len(m.Storage) > 0 {
-		return errors.New("storage: version 5 declares a host directory as a variable of kind \"path\"")
-	}
-	for i, v := range m.Variables {
-		f := fmt.Sprintf("variables[%d]", i)
-		if !ValidVariableName(v.Name) {
-			return fmt.Errorf("%s.name: %q must be 1-64 characters of A-Z, 0-9 and '_', starting with a letter", f, v.Name)
-		}
-		if slices.ContainsFunc(m.Variables[:i], func(o Variable) bool { return o.Name == v.Name }) {
-			return fmt.Errorf("%s.name: %q is listed twice", f, v.Name)
-		}
-		if len(v.Description) > maxSecretDescription {
-			return fmt.Errorf("%s.description: longer than %d bytes", f, maxSecretDescription)
-		}
-		switch v.Kind {
-		case VarEnv, VarSecret, VarPath:
-		case VarAddress:
-			if m.Version < 8 {
-				return fmt.Errorf("version: %s.kind %q needs version 8", f, v.Kind)
-			}
-			if v.Default != nil {
-				return fmt.Errorf("%s.default: an address is the operator's; it has no default", f)
-			}
-		default:
-			return fmt.Errorf("%s.kind: %q must be %q, %q, %q or %q", f, v.Kind, VarEnv, VarSecret, VarPath, VarAddress)
-		}
-		if m.Version >= 8 && IsBuiltin(v.Name) {
-			return fmt.Errorf("%s.name: %s is filled in by the host", f, v.Name)
-		}
-		if v.Owner != "" || v.Group != "" {
-			switch {
-			case m.Version < 8:
-				return fmt.Errorf("version: %s.owner and group need version 8", f)
-			case v.Kind != VarPath:
-				return fmt.Errorf("%s: owner and group are only for a path", f)
-			case v.Owner != "" && !accountRE.MatchString(v.Owner):
-				return fmt.Errorf("%s.owner: %q is not a user name", f, v.Owner)
-			case v.Group != "" && !accountRE.MatchString(v.Group):
-				return fmt.Errorf("%s.group: %q is not a group name", f, v.Group)
-			case v.Owner == "root" || v.Group == "root":
-				return fmt.Errorf("%s: root cannot take a host directory's ids", f)
-			}
-		}
-		if v.Single {
-			switch {
-			case m.Version < 10:
-				return fmt.Errorf("version: %s.single needs version 10", f)
-			case v.Kind != VarAddress:
-				return fmt.Errorf("%s: single is only for an address", f)
-			}
-		}
-		if v.Kind != VarPath && (v.Mount != "" || v.ReadOnly) {
-			return fmt.Errorf("%s: mount and read_only are only for a path", f)
-		}
-		if err := m.validateEnvShape(f, v); err != nil {
-			return err
-		}
-		if d := v.Default; d != nil {
-			switch {
-			case v.Kind == VarSecret:
-				return fmt.Errorf("%s.default: a secret has no default", f)
-			case *d == "":
-				return fmt.Errorf("%s.default: empty; leave it out for no default", f)
-			case len(*d) > maxVarValue:
-				return fmt.Errorf("%s.default: longer than %d bytes", f, maxVarValue)
-			case v.Kind == VarPath:
-				if err := validHostPath(*d); err != nil {
-					return fmt.Errorf("%s.default: %w", f, err)
-				}
-			}
-		}
-		if v.Kind == VarPath {
-			if v.Mount == "" {
-				return fmt.Errorf("%s.mount: a path needs the mount point inside the stack", f)
-			}
-			if err := validMount(v.Mount); err != nil {
-				return fmt.Errorf("%s.mount: %w", f, err)
-			}
-			if slices.ContainsFunc(m.Variables[:i], func(o Variable) bool { return o.Kind == VarPath && o.Mount == v.Mount }) {
-				return fmt.Errorf("%s.mount: %q is used twice", f, v.Mount)
-			}
-		}
-	}
-	return nil
-}
-
-// addressVar checks that name is an address variable m declares.
-func (m Manifest) addressVar(name string) error {
-	if v, ok := m.Variable(name); !ok || v.Kind != VarAddress {
-		return fmt.Errorf("$%s is not an address variable this manifest declares", name)
-	}
-	return nil
-}
-
-// validateEnvShape checks a variable's version 7 fields: an env variable has
-// no default (the stack's flake holds it) and may have a type and allowed
-// values.
-func (m Manifest) validateEnvShape(f string, v Variable) error {
-	if m.Version < 7 {
-		if v.Type != "" || len(v.Enum) > 0 {
-			return fmt.Errorf("version: %s.type and enum need version 7", f)
-		}
-		return nil
-	}
-	if v.Kind != VarEnv && (v.Type != "" || len(v.Enum) > 0) {
-		return fmt.Errorf("%s: type and enum are only for an env variable", f)
-	}
-	if v.Kind == VarEnv && v.Default != nil {
-		return fmt.Errorf("%s.default: from version 7 an env variable's default is the value the stack's flake sets", f)
-	}
-	switch v.Type {
-	case "", TypeString, TypeNumber, TypeBoolean:
-	default:
-		return fmt.Errorf("%s.type: %q must be %q, %q or %q", f, v.Type, TypeString, TypeNumber, TypeBoolean)
-	}
-	if len(v.Enum) > maxEnum {
-		return fmt.Errorf("%s.enum: more than %d values", f, maxEnum)
-	}
-	for i, e := range v.Enum {
-		if e == "" || len(e) > maxVarValue {
-			return fmt.Errorf("%s.enum[%d]: must be 1-%d bytes", f, i, maxVarValue)
-		}
-		if slices.Contains(v.Enum[:i], e) {
-			return fmt.Errorf("%s.enum[%d]: %q is listed twice", f, i, e)
-		}
-	}
-	return nil
-}
-
-// A nixpkgs channel a version 7 manifest may name.
-var channelRE = regexp.MustCompile(`^nixos-(unstable|[0-9]{2}\.[0-9]{2})$`)
-
-// commitRE is a full git commit.
-var commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
 // ValidNixpkgs reports whether s names a nixpkgs: a channel or a commit.
 func ValidNixpkgs(s string) bool { return channelRE.MatchString(s) || commitRE.MatchString(s) }
 
-// validateNixpkgs checks the version 7 nixpkgs field.
-func (m Manifest) validateNixpkgs() error {
-	if m.Version < 7 {
-		if m.Nixpkgs != "" {
-			return errors.New("version: nixpkgs needs version 7")
-		}
-		return nil
+// peekManifestVersion reads the version field from a JSON manifest without
+// rejecting format-specific fields, so ParseManifest can pick the reader for
+// that version.
+func peekManifestVersion(data []byte) (int, error) {
+	var head struct {
+		Version int `json:"version"`
 	}
-	if !ValidNixpkgs(m.Nixpkgs) {
-		return fmt.Errorf("nixpkgs: %q must be nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit", m.Nixpkgs)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&head); err != nil {
+		return 0, fmt.Errorf("decode: %w", err)
 	}
-	return nil
+	if dec.More() {
+		return 0, errors.New("decode: trailing data after the manifest")
+	}
+	return head.Version, nil
 }
 
-// maxBackupLabel bounds a recommended folder's label and an exclude's reason
-// and pattern.
-const maxBackupLabel = 300
+// ParseManifest picks the reader for data's version, decodes and validates
+// it, and returns the daemon's Manifest model. Unknown fields are an error:
+// a field this daemon does not know could be a grant it would otherwise
+// skip without asking.
+func ParseManifest(data []byte) (Manifest, error) {
+	version, err := peekManifestVersion(data)
+	if err != nil {
+		return Manifest{}, err
+	}
+	switch {
+	case version >= 1 && version <= legacyManifestMaxVersion:
+		return parseLegacyManifest(data)
+	default:
+		return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads versions 1 to %d)", version, ManifestVersion)
+	}
+}
 
-// validateBackup checks the backup section.
-func (m Manifest) validateBackup() error {
-	b := m.Backup
-	if b == nil {
-		return nil
+// encodeManifest serializes m in the wire shape of its version, so stored
+// manifests in SQLite and stacks.lock.json keep the format they were
+// decoded from.
+func encodeManifest(m Manifest) (string, error) {
+	switch {
+	case m.Version >= 1 && m.Version <= legacyManifestMaxVersion:
+		return encodeLegacyManifest(m)
+	default:
+		return "", fmt.Errorf("manifest version %d cannot be encoded", m.Version)
 	}
-	if m.Version < 6 {
-		return errors.New("version: backup needs version 6")
+}
+
+// manifestToAPI converts the daemon's Manifest model to the API's
+// StackManifest view.
+func manifestToAPI(m Manifest) StackManifest {
+	routes := make([]StackManifestRoute, len(m.Routes))
+	for i, r := range m.Routes {
+		routes[i] = StackManifestRoute{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody}
 	}
-	if b.Prepare != "" && !unitRE.MatchString(b.Prepare) {
-		return fmt.Errorf("backup.prepare: %q is not a .service unit name", b.Prepare)
+	stor := make([]StackManifestStorage, len(m.Storage))
+	for i, s := range m.Storage {
+		stor[i] = StackManifestStorage{HostPath: s.HostPath, Mount: s.Mount, ReadOnly: s.ReadOnly}
 	}
-	for i, d := range b.Folders {
-		f := fmt.Sprintf("backup.folders[%d]", i)
-		if strings.TrimSpace(d.Label) == "" {
-			return fmt.Errorf("%s.label: a folder needs a label", f)
+	egress := make([]StackManifestEgress, len(m.Egress))
+	for i, e := range m.Egress {
+		egress[i] = StackManifestEgress{To: e.To, Port: e.Port, Proto: StackManifestEgressProto(e.Proto)}
+	}
+	ports := make([]StackManifestPort, len(m.Ports))
+	for i, p := range m.Ports {
+		from := slices.Clone(p.From)
+		if from == nil {
+			from = []string{}
 		}
-		if len(d.Label) > maxBackupLabel || strings.ContainsAny(d.Label, "\n\x00") {
-			return fmt.Errorf("%s.label: must be one line of at most %d bytes", f, maxBackupLabel)
-		}
-		switch {
-		case d.Path != "" && d.Variable != "":
-			return fmt.Errorf("%s: give path or variable, not both", f)
-		case d.Path == "" && d.Variable == "":
-			return fmt.Errorf("%s: needs a path inside the stack or the variable of a host path", f)
-		case d.Path != "":
-			if err := cleanAbs(d.Path); err != nil {
-				return fmt.Errorf("%s.path: %w", f, err)
-			}
-			if d.Path == "/" {
-				return fmt.Errorf("%s.path: \"/\" is the whole stack; name the directory that holds the data", f)
-			}
-		default:
-			if v, ok := m.Variable(d.Variable); !ok || v.Kind != VarPath {
-				return fmt.Errorf("%s.variable: %q is not a path variable this manifest declares", f, d.Variable)
-			}
-		}
-		if slices.ContainsFunc(b.Folders[:i], func(o BackupDir) bool { return o.Key() == d.Key() }) {
-			return fmt.Errorf("%s: %q is listed twice", f, d.Key())
-		}
-		for j, x := range d.Exclude {
-			xf := fmt.Sprintf("%s.exclude[%d]", f, j)
-			if err := ValidBackupPattern(x.Pattern); err != nil {
-				return fmt.Errorf("%s.pattern: %w", xf, err)
-			}
-			if strings.TrimSpace(x.Reason) == "" {
-				return fmt.Errorf("%s.reason: say why %q is left out", xf, x.Pattern)
-			}
-			if len(x.Reason) > maxBackupLabel || strings.ContainsAny(x.Reason, "\n\x00") {
-				return fmt.Errorf("%s.reason: must be one line of at most %d bytes", xf, maxBackupLabel)
-			}
+		ports[i] = StackManifestPort{Port: p.Port, To: p.To, Proto: StackManifestPortsProto(p.Proto), From: from}
+	}
+	healthUnits := slices.Clone(m.Health.Units)
+	if healthUnits == nil {
+		healthUnits = []string{}
+	}
+	var healthHTTP *StackManifestHealthHttp
+	if m.Health.HTTP != nil {
+		healthHTTP = &StackManifestHealthHttp{Port: m.Health.HTTP.Port, Path: m.Health.HTTP.Path}
+	}
+	var api []string
+	if len(m.API) > 0 {
+		api = slices.Clone(m.API)
+	}
+	var secrets []StackManifestSecret
+	if len(m.Secrets) > 0 {
+		secrets = make([]StackManifestSecret, len(m.Secrets))
+		for i, s := range m.Secrets {
+			secrets[i] = StackManifestSecret{Name: s.Name, Description: s.Description}
 		}
 	}
-	return nil
+	var vars []StackManifestVariable
+	if len(m.Variables) > 0 {
+		vars = make([]StackManifestVariable, len(m.Variables))
+		for i, v := range m.Variables {
+			var def *string
+			if v.Default != nil {
+				d := *v.Default
+				def = &d
+			}
+			vars[i] = StackManifestVariable{
+				Name:        v.Name,
+				Kind:        StackVariableKind(v.Kind),
+				Description: v.Description,
+				Required:    v.Required,
+				Default:     def,
+				Mount:       v.Mount,
+				ReadOnly:    v.ReadOnly,
+				Type:        v.Type,
+				Enum:        slices.Clone(v.Enum),
+				Owner:       v.Owner,
+				Group:       v.Group,
+				Single:      v.Single,
+			}
+		}
+	}
+	var backup *StackManifestBackup
+	if m.Backup != nil && (m.Backup.Prepare != "" || len(m.Backup.Folders) > 0) {
+		var folders []StackManifestBackupFolder
+		if len(m.Backup.Folders) > 0 {
+			folders = make([]StackManifestBackupFolder, len(m.Backup.Folders))
+			for i, f := range m.Backup.Folders {
+				var ex []StackManifestBackupExclude
+				if len(f.Exclude) > 0 {
+					ex = make([]StackManifestBackupExclude, len(f.Exclude))
+					for j, x := range f.Exclude {
+						ex[j] = StackManifestBackupExclude{Pattern: x.Pattern, Reason: x.Reason}
+					}
+				}
+				folders[i] = StackManifestBackupFolder{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
+			}
+		}
+		backup = &StackManifestBackup{Prepare: m.Backup.Prepare, Folders: folders}
+	}
+	var services []StackManifestService
+	if len(m.Services) > 0 {
+		services = make([]StackManifestService, len(m.Services))
+		for i, s := range m.Services {
+			services[i] = manifestServiceView(s)
+		}
+	}
+	var discovery []StackManifestDiscovery
+	if len(m.Discovery) > 0 {
+		discovery = make([]StackManifestDiscovery, len(m.Discovery))
+		for i, d := range m.Discovery {
+			discovery[i] = StackManifestDiscovery{Port: d.Port, Protocol: d.Protocol}
+		}
+	}
+	var announce []StackManifestAnnounce
+	if len(m.Announce) > 0 {
+		announce = make([]StackManifestAnnounce, len(m.Announce))
+		for i, a := range m.Announce {
+			announce[i] = StackManifestAnnounce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT)}
+		}
+	}
+	var addedFolders *StackManifestAddedFolders
+	if m.AddedFolders != nil {
+		addedFolders = &StackManifestAddedFolders{
+			Under:       m.AddedFolders.Under,
+			Label:       m.AddedFolders.Label,
+			Description: m.AddedFolders.Description,
+			ReadOnly:    m.AddedFolders.ReadOnly,
+		}
+	}
+	return StackManifest{
+		Version:      m.Version,
+		Name:         m.Name,
+		Nixpkgs:      m.Nixpkgs,
+		Routes:       routes,
+		Storage:      stor,
+		Gpu:          m.GPU,
+		Egress:       egress,
+		Ports:        ports,
+		Containers:   m.Containers,
+		Health:       StackManifestHealth{Units: healthUnits, Http: healthHTTP},
+		Api:          api,
+		Secrets:      secrets,
+		Variables:    vars,
+		Backup:       backup,
+		Icon:         m.Icon,
+		Services:     services,
+		AppsPinned:   m.AppsPinned,
+		Discovery:    discovery,
+		Announce:     announce,
+		AddedFolders: addedFolders,
+	}
 }
 
 // ValidBackupPattern checks a pattern that leaves files out of a backed-up
@@ -1182,37 +854,6 @@ func validHostPath(p string) error {
 	}
 	return nil
 }
-
-// validateAddedFolders checks the version 9 added folders hint: a mount
-// directory no declared mount claims, and a one-line label.
-func (m Manifest) validateAddedFolders() error {
-	h := m.AddedFolders
-	if h == nil {
-		return nil
-	}
-	if m.Version < 9 {
-		return errors.New("version: added_folders needs version 9")
-	}
-	if err := validMount(h.Under); err != nil {
-		return fmt.Errorf("added_folders.under: %w", err)
-	}
-	if by := shadowedBy(m, h.Under); by != "" {
-		return fmt.Errorf("added_folders.under: %q clashes with %s", h.Under, by)
-	}
-	if strings.TrimSpace(h.Label) == "" {
-		return errors.New("added_folders.label: needs a label, such as \"Shares\"")
-	}
-	if len(h.Label) > maxAddedLabel || strings.ContainsAny(h.Label, "\n\x00") {
-		return fmt.Errorf("added_folders.label: must be one line of at most %d bytes", maxAddedLabel)
-	}
-	if len(h.Description) > maxSecretDescription {
-		return fmt.Errorf("added_folders.description: longer than %d bytes", maxSecretDescription)
-	}
-	return nil
-}
-
-// maxAddedLabel bounds the added folders hint's label, a heading.
-const maxAddedLabel = 40
 
 func validMount(p string) error {
 	if err := cleanAbs(p); err != nil {

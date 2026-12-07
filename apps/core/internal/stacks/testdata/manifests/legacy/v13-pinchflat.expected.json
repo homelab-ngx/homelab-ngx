@@ -1,0 +1,38 @@
+{
+  "version": 13,
+  "name": "pinchflat",
+  "grants": [
+    {
+      "key": "route:pinchflat.example.com",
+      "kind": "route",
+      "detail": "pinchflat.example.com"
+    },
+    {
+      "key": "storage:YOUTUBE_DIR",
+      "kind": "storage",
+      "detail": "YOUTUBE_DIR at /pool/media/youtube, read-write, host path chosen by you"
+    }
+  ],
+  "services": [
+    {
+      "unit": "pinchflat.service",
+      "icon": "pinchflat",
+      "package": "config.services.pinchflat.package"
+    }
+  ],
+  "health_units": [
+    "pinchflat.service"
+  ],
+  "variables": [
+    {
+      "name": "YOUTUBE_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/youtube",
+      "group": "media"
+    }
+  ],
+  "backup_folder_keys": [
+    "/var/lib/pinchflat"
+  ]
+}

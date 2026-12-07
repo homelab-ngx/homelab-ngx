@@ -301,7 +301,7 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"--bind-ro="+filepath.Join(stateDir, netFileName)+":"+stackNetFile,
 		"--bind-ro="+filepath.Join(stateDir, netDirName)+":"+stackNetDir,
 	)
-	if m.Version >= 4 {
+	if m.HasSecretsBind {
 		a = append(a, "--bind-ro="+varsDir+":"+stackVarsDir+":idmap")
 	}
 	if m.GPU {
@@ -526,7 +526,7 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	}
 	// The variables are rendered again on every boot: /run is empty after
 	// a reboot, and a value may have changed while the stack was stopped.
-	if m.Version >= 4 {
+	if m.HasSecretsBind {
 		if err := s.renderVars(ctx, name, m); err != nil {
 			return fmt.Errorf("delivering the stack's variables: %w", err)
 		}

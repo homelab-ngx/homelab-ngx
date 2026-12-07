@@ -1,0 +1,32 @@
+{
+  "version": 13,
+  "apps_pinned": true,
+  "name": "heimdall",
+  "nixpkgs": "nixos-unstable",
+  "icon": "heimdall",
+  "routes": [{ "host": "heimdall", "port": 8080 }],
+  "backup": {
+    "prepare": "heimdall-dump.service",
+    "folders": [
+      { "label": "Database copy", "path": "/var/backup/heimdall" },
+      {
+        "label": "Heimdall data",
+        "path": "/var/lib/heimdall",
+        "exclude": [
+          { "pattern": "/database/app.sqlite*", "reason": "The live database. The database copy covers it." },
+          { "pattern": "/storage/framework/**", "reason": "Sessions, caches and compiled views it makes again." },
+          { "pattern": "/storage/logs/**", "reason": "Logs; Heimdall logs to the journal." },
+          { "pattern": "/cache/**", "reason": "Laravel's caches, made again at start." }
+        ]
+      }
+    ]
+  },
+  "health": {
+    "units": ["phpfpm-heimdall.service", "nginx.service"],
+    "http": { "port": 8080, "path": "/up" }
+  },
+  "services": [
+    { "unit": "phpfpm-heimdall.service", "icon": "heimdall" },
+    { "unit": "nginx.service", "icon": "nginx" }
+  ]
+}

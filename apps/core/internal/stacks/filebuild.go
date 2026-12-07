@@ -20,7 +20,7 @@ func CheckManifest(raw []byte, installName string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	if m.Version < MinBuildVersion {
+	if !m.Buildable {
 		return Manifest{}, fmt.Errorf("version: %d is no longer built; use version %d or later", m.Version, MinBuildVersion)
 	}
 	if installName != "" {

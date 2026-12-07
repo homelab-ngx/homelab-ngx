@@ -1,0 +1,22 @@
+{
+  "version": 13,
+  "name": "stirling-pdf",
+  "grants": [
+    {
+      "key": "route:pdf.example.com",
+      "kind": "route",
+      "detail": "pdf.example.com"
+    }
+  ],
+  "services": [
+    {
+      "unit": "stirling-pdf.service",
+      "icon": "stirling-pdf",
+      "package": "config.services.stirling-pdf.package"
+    }
+  ],
+  "health_units": [
+    "stirling-pdf.service"
+  ],
+  "variables": []
+}

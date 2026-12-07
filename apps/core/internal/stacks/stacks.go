@@ -9,7 +9,6 @@ package stacks
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -783,7 +782,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	if err != nil {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 	}
-	if m.Version < MinBuildVersion {
+	if !m.Buildable {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
 			"%s at %s is version %d; stacks are built from version %d on (a %s that exposes nixosModules.default)",
 			ManifestFile, f.Rev, m.Version, MinBuildVersion, FlakeFile)
@@ -813,11 +812,11 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 }
 
 func encode(m Manifest) string {
-	b, err := json.Marshal(m)
+	s, err := encodeManifest(m)
 	if err != nil {
 		panic(fmt.Sprintf("stacks: encoding a manifest: %v", err)) // plain data; cannot fail
 	}
-	return string(b)
+	return s
 }
 
 // decode reads a manifest this daemon stored. It was validated on the way
@@ -1023,12 +1022,7 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 }
 
 func revision(rev, url string, m Manifest, at int64) StackRevision {
-	// The API schema mirrors Manifest's JSON, so the conversion is a round
-	// trip rather than a field-by-field copy that could drift.
-	var am StackManifest
-	if err := json.Unmarshal([]byte(encode(m)), &am); err != nil {
-		panic(fmt.Sprintf("stacks: manifest does not fit the API schema: %v", err))
-	}
+	am := manifestToAPI(m)
 	var grants []StackGrant
 	for _, g := range m.Grants() {
 		grants = append(grants, toStackGrant(g))

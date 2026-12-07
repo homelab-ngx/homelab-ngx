@@ -147,7 +147,7 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 				}
 				if resealed {
 					res.Resealed = append(res.Resealed, e.Name)
-					if running, err := s.runningManifest(ctx, existing); err == nil && running.Version > 0 {
+					if running, err := s.runningManifest(ctx, existing); err == nil && running.Present {
 						_ = s.renderVars(ctx, e.Name, running)
 					}
 					s.refreshHostIDs(ctx, e.Name)
@@ -224,10 +224,10 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if err != nil {
 		return false, err
 	}
-	if e.Nixpkgs != "" && (m.Version < 7 || !ValidNixpkgs(e.Nixpkgs)) {
+	if e.Nixpkgs != "" && (!m.HasNixpkgs || !ValidNixpkgs(e.Nixpkgs)) {
 		return false, fmt.Errorf("nixpkgs %q is not a nixpkgs choice for this manifest", e.Nixpkgs)
 	}
-	if e.NixpkgsRev != "" && (m.Version < 7 || !commitRE.MatchString(e.NixpkgsRev)) {
+	if e.NixpkgsRev != "" && (!m.HasNixpkgs || !commitRE.MatchString(e.NixpkgsRev)) {
 		return false, fmt.Errorf("nixpkgs_rev %q is not a nixpkgs commit for this manifest", e.NixpkgsRev)
 	}
 	if _, err := s.st.Queries().GetStack(ctx, e.Name); err == nil {

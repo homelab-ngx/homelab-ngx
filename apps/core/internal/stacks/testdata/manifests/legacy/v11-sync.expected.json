@@ -1,0 +1,30 @@
+{
+  "version": 11,
+  "name": "sync",
+  "grants": [
+    {
+      "key": "port:22000/tcp",
+      "kind": "port",
+      "detail": "host port 22000/tcp from the host's LAN to stack port 22000"
+    },
+    {
+      "key": "port:22000/udp",
+      "kind": "port",
+      "detail": "host port 22000/udp from the host's LAN to stack port 22000"
+    },
+    {
+      "key": "discovery:21027",
+      "kind": "discovery",
+      "detail": "UDP broadcasts on port 21027 between the host's LAN and the stack"
+    }
+  ],
+  "services": [
+    {
+      "unit": "syncthing.service"
+    }
+  ],
+  "health_units": [
+    "syncthing.service"
+  ],
+  "variables": []
+}
