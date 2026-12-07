@@ -24,9 +24,14 @@ type Stack struct {
 	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A restart of the daemon alone changes nothing."`
 
 	// Commits Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read.
-	Commits   []StackCommit `json:"commits" doc:"Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read."`
-	CreatedAt time.Time     `json:"created_at"`
-	Fetched   StackRevision `json:"fetched"`
+	Commits []StackCommit `json:"commits" doc:"Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read."`
+	// CreatedAt When the stack was added.
+	CreatedAt time.Time `json:"created_at"`
+
+	// DisabledServices Services (by main unit) the operator disabled.
+	DisabledServices []string `json:"disabled_services" doc:"Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included."`
+
+	Fetched StackRevision `json:"fetched"`
 
 	// Frozen The stack's processes are frozen where they are: they keep
 	// their memory and use no CPU until it is thawed.
@@ -58,6 +63,10 @@ type Stack struct {
 	// NewGrants What the fetched manifest asks for beyond the approved grants.
 	// Not empty means the fetched commit is waiting for approval.
 	NewGrants []StackGrant `json:"new_grants" doc:"What the fetched manifest asks for beyond the approved grants. Not empty means the fetched commit is waiting for approval."`
+
+	// NewServices Services the fetched manifest introduces beyond the approved manifest.
+	// Not empty means the fetched commit is waiting for approval.
+	NewServices []StackManifestService `json:"new_services" doc:"Services the fetched manifest introduces beyond the approved manifest. Not empty means the fetched commit is waiting for approval."`
 
 	// Health The stack's state, from its container and its services together.
 	Health StackHealth `json:"health" doc:"The stack's state, from its container and its services together, read at one moment."`
@@ -98,9 +107,9 @@ type Stack struct {
 	// QuietUpdates Whether dependency-only updates are applied without asking.
 	QuietUpdates StackQuietUpdates `json:"quiet_updates" enum:"default,on,off" doc:"Whether the stack's dependency-only updates are applied without asking, at night and at most once a week, while it runs: on, off, or default to follow the host's setting (stacks-settings)."`
 
-	// UpdateState `needs_approval`: the fetched commit asks for new grants.
+	// UpdateState `needs_approval`: the fetched commit asks for new grants or adds new services.
 	// `commits_available`: an approved update is waiting (see update_reasons).
-	UpdateState StackUpdateState `json:"update_state" enum:"up_to_date,commits_available,needs_approval" doc:"needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons)."`
+	UpdateState StackUpdateState `json:"update_state" enum:"up_to_date,commits_available,needs_approval" doc:"needs_approval: the fetched commit asks for new grants or adds new services. commits_available: an approved update is waiting (see update_reasons)."`
 
 	// Folders The added folders.
 	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
@@ -243,6 +252,16 @@ type StackNixpkgsChannels struct {
 type StackApprove struct {
 	// Rev The fetched commit being approved.
 	Rev string `json:"rev" doc:"The fetched commit being approved."`
+
+	// Disabled Services (by main unit) to disable with this approval.
+	// Absent keeps the stored disabled services; an empty list enables all services.
+	Disabled *[]string `json:"disabled,omitempty" doc:"Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services."`
+}
+
+// StackServicesSet is the body of setStackServices.
+type StackServicesSet struct {
+	// Disabled Services (by main unit) to disable. An empty list enables all services.
+	Disabled []string `json:"disabled" doc:"Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services."`
 }
 
 // StackCommit is one commit of a stack's source.

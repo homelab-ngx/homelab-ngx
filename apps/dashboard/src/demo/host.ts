@@ -342,7 +342,9 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
               ]
             : [],
       })),
+    disabled_services: [],
     new_grants: [],
+    new_services: [],
     nixpkgs: "nixos-26.05",
     nixpkgs_rev: rev("nixpkgs0"),
     restart_needed: false,

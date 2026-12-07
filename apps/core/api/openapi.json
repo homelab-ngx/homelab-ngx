@@ -6661,6 +6661,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "disabled_services": {
+            "description": "Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "fetched": {
             "$ref": "#/components/schemas/StackRevision"
           },
@@ -6724,6 +6731,13 @@
             },
             "type": "array"
           },
+          "new_services": {
+            "description": "Services the fetched manifest introduces beyond the approved manifest. Not empty means the fetched commit is waiting for approval.",
+            "items": {
+              "$ref": "#/components/schemas/StackManifestService"
+            },
+            "type": "array"
+          },
           "nixpkgs": {
             "description": "The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes.",
             "type": "string"
@@ -6775,7 +6789,7 @@
             "type": "array"
           },
           "update_state": {
-            "description": "needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons).",
+            "description": "needs_approval: the fetched commit asks for new grants or adds new services. commits_available: an approved update is waiting (see update_reasons).",
             "enum": [
               "up_to_date",
               "commits_available",
@@ -6816,6 +6830,7 @@
           "autostart",
           "commits",
           "created_at",
+          "disabled_services",
           "fetched",
           "frozen",
           "generation",
@@ -6824,6 +6839,7 @@
           "label",
           "name",
           "new_grants",
+          "new_services",
           "health",
           "running",
           "restart_needed",
@@ -6941,6 +6957,13 @@
       "StackApprove": {
         "additionalProperties": false,
         "properties": {
+          "disabled": {
+            "description": "Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "rev": {
             "description": "The fetched commit being approved.",
             "type": "string"
@@ -8723,6 +8746,22 @@
         "required": [
           "host",
           "stacks"
+        ],
+        "type": "object"
+      },
+      "StackServicesSet": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "description": "Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "disabled"
         ],
         "type": "object"
       },
@@ -22863,7 +22902,7 @@
     },
     "/services/{unit}/mask": {
       "delete": {
-        "description": "Unmasks the unit. It is not started: start it, or restart the stack.",
+        "description": "Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.",
         "operationId": "unmaskService",
         "parameters": [
           {
@@ -23034,13 +23073,13 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Enable a disabled service unit inside a stack.",
+        "summary": "Enable a disabled service inside a stack.",
         "tags": [
           "services"
         ]
       },
       "put": {
-        "description": "Masks the unit: it stops now, stays stopped across restarts and updates of its stack, and cannot be started (409 unit_masked) until it is enabled again. The stack's health check leaves it out. The stack's last enabled unit cannot be disabled (409 last_unit). Disabling a disabled unit changes nothing.",
+        "description": "Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.",
         "operationId": "maskService",
         "parameters": [
           {
@@ -23211,7 +23250,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Disable a service unit inside a stack.",
+        "summary": "Disable a service inside a stack.",
         "tags": [
           "services"
         ]
@@ -25445,7 +25484,7 @@
             "description": "Error"
           }
         },
-        "summary": "Approve the fetched commit and every grant its manifest asks for.",
+        "summary": "Approve the fetched commit and every grant its manifest asks for, optionally setting disabled services in the same transaction.",
         "tags": [
           "stacks"
         ]
@@ -26302,6 +26341,87 @@
           }
         },
         "summary": "Switch a stack back to an earlier generation.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/services": {
+      "put": {
+        "operationId": "setStackServices",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackServicesSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit).",
         "tags": [
           "stacks"
         ]

@@ -52,8 +52,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "maskService", Method: http.MethodPut, Path: "/services/{unit}/mask", Tags: tags,
-		Summary:       "Disable a service unit inside a stack.",
-		Description:   "Masks the unit: it stops now, stays stopped across restarts and updates of its stack, and cannot be started (409 unit_masked) until it is enabled again. The stack's health check leaves it out. The stack's last enabled unit cannot be disabled (409 last_unit). Disabling a disabled unit changes nothing.",
+		Summary:       "Disable a service inside a stack.",
+		Description:   "Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *unitIn) (*struct{}, error) {
@@ -61,8 +61,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	})
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "unmaskService", Method: http.MethodDelete, Path: "/services/{unit}/mask", Tags: tags,
-		Summary:       "Enable a disabled service unit inside a stack.",
-		Description:   "Unmasks the unit. It is not started: start it, or restart the stack.",
+		Summary:       "Enable a disabled service inside a stack.",
+		Description:   "Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *unitIn) (*struct{}, error) {

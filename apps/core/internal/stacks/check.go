@@ -265,6 +265,13 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 			for _, n := range NewGrants(approved, fetched) {
 				asks = append(asks, n.Kind+" "+n.Detail)
 			}
+			for _, svc := range NewServices(approved, fetched) {
+				label := svc.Label
+				if label == "" {
+					label = svc.Unit
+				}
+				asks = append(asks, "service "+label)
+			}
 			detail = fmt.Sprintf("Commit %s asks for: %s. Approve it with `homelab stacks approve %s %s`.",
 				short(r.FetchedRev), strings.Join(asks, "; "), r.Name, r.FetchedRev)
 			if changes, c := appChanges(r, g); c == appKnown && len(changes) > 0 {

@@ -270,7 +270,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		return q.RestoreStack(ctx, store.RestoreStackParams{
 			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
 			Rev: e.Rev, Url: e.URL, Manifest: encode(m), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
-			MaskedUnits: encodeMasks(inOrder(m.Health.Units, e.MaskedUnits)), SshKey: e.SSHKey,
+			MaskedUnits: encodeMasks(disabledServicesFor(e.MaskedUnits, m)), SshKey: e.SSHKey,
 			QuietUpdates: quietLocked(e.QuietUpdates),
 		})
 	})

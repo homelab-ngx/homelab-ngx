@@ -804,7 +804,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	s.mu.Unlock()
 	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for it to be healthy")
-	err = s.waitHealthy(wctx, name, stackAddr(subnet), m.Health)
+	err = s.waitHealthy(wctx, name, stackAddr(subnet), m)
 	s.mu.Lock()
 	o.cancelWait = nil
 	s.mu.Unlock()
@@ -881,11 +881,33 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	s.at(o, StackStepSwitch)
 	if !restart {
 		s.phase(o, "switching to generation %d", g.ID)
-		// A switch that fails leaves the system between two generations.
-		// Booting the target generation is the defined state to judge.
-		if err := s.switchSystem(ctx, name); err != nil {
-			s.log.Warn("switching in place failed; restarting the container instead", "stack", name, "generation", g.ID, "error", err)
-			restart = true
+		// Sync disabled-service masks before switching in place so a unit a
+		// disabled service gained (or a newly added disabled service) is
+		// masked before switch-to-configuration starts units.
+		oldMasks := liveMasks(cur, from)
+		newMasks := liveMasks(cur, m)
+		added, removed := diffMasks(oldMasks, newMasks)
+		if err := s.writeMasks(name, newMasks); err != nil {
+			return fmt.Errorf("writing the stack's disabled services: %w", err)
+		}
+		if len(added) > 0 || len(removed) > 0 {
+			if err := s.syncLiveMasks(ctx, cur, added, removed); err != nil {
+				s.log.Warn("syncing disabled services before switch failed; restarting the container instead", "stack", name, "generation", g.ID, "error", err)
+				restart = true
+			}
+		}
+		if !restart {
+			// A switch that fails leaves the system between two generations.
+			// Booting the target generation is the defined state to judge.
+			if err := s.switchSystem(ctx, name); err != nil {
+				s.log.Warn("switching in place failed; restarting the container instead", "stack", name, "generation", g.ID, "error", err)
+				restart = true
+			} else if len(added) > 0 {
+				// Stop any unit that was running before it became masked.
+				if err := s.stopUnits(ctx, name, added); err != nil {
+					s.log.Warn("stopping newly disabled units after switch failed", "stack", name, "units", added, "error", err)
+				}
+			}
 		}
 	}
 	if restart {
@@ -907,7 +929,7 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	}
 	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for generation %d to be healthy", g.ID)
-	return s.waitHealthy(ctx, name, stackAddr(r.Subnet), m.Health)
+	return s.waitHealthy(ctx, name, stackAddr(r.Subnet), m)
 }
 
 func (s *Service) update(ctx context.Context, o *operation, name string) error {
@@ -1320,5 +1342,5 @@ func (s *Service) probeStack(ctx context.Context, r store.Stack) error {
 	if err != nil {
 		return err
 	}
-	return s.checkHealth(ctx, r.Name, stackAddr(r.Subnet), m.Health)
+	return s.checkHealth(ctx, r.Name, stackAddr(r.Subnet), m)
 }

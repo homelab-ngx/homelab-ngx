@@ -413,7 +413,7 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 		}); err != nil {
 			return err
 		}
-		if hasApproved && f.Rev != r.ApprovedRev && len(NewGrants(approved, m)) == 0 {
+		if hasApproved && f.Rev != r.ApprovedRev && len(NewGrants(approved, m)) == 0 && len(NewServices(approved, m)) == 0 {
 			n, err := q.ApproveStackFetched(ctx, store.ApproveStackFetchedParams{Name: name, Rev: f.Rev, Now: now})
 			autoApproved = n > 0
 			return err
@@ -442,8 +442,14 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 }
 
 // Approve approves the fetched commit rev and everything its manifest asks
-// for.
+// for, keeping any stored disabled services as they are.
 func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) {
+	return s.ApproveStack(ctx, name, StackApprove{Rev: rev})
+}
+
+// ApproveStack approves the fetched commit in req.Rev and, when req.Disabled
+// is present, sets the stack's disabled services in the same transaction.
+func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprove) (Stack, error) {
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, err
@@ -452,22 +458,85 @@ func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) 
 	if err != nil {
 		return Stack{}, err
 	}
-	if r.FetchedRev == rev {
-		if err := s.portClash(ctx, name, fetched); err != nil {
+	if r.FetchedRev != req.Rev {
+		return Stack{}, httpx.Conflict("stale_rev",
+			"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
+	}
+	if err := s.portClash(ctx, name, fetched); err != nil {
+		return Stack{}, err
+	}
+	var nextDisabled []string
+	var oldGenMasks, newGenMasks []string
+	var hasGen, running bool
+	if req.Disabled != nil {
+		if s.host.UnitsDir == "" && len(*req.Disabled) > 0 {
+			return Stack{}, errors.New("no directory for disabled services is configured")
+		}
+		g, err := s.generation(ctx, r)
+		if err != nil {
 			return Stack{}, err
 		}
+		sg := newServiceGraph(fetched)
+		if g != nil {
+			hasGen = true
+			running = s.isRunning(ctx, name)
+			if g.Rev == req.Rev && (!running || !s.frozen(ctx, name)) {
+				sg = s.serviceDeps(ctx, r, fetched, g, running)
+			}
+		}
+		nextDisabled, err = sg.validateDisabled(name, *req.Disabled)
+		if err != nil {
+			return Stack{}, err
+		}
+		if hasGen {
+			gm, err := decode(g.Manifest)
+			if err != nil {
+				return Stack{}, err
+			}
+			oldGenMasks = liveMasks(r, gm)
+			newGenMasks = expandMasks(disabledServicesFor(nextDisabled, gm), gm)
+			if running && !slices.Equal(oldGenMasks, newGenMasks) && s.frozen(ctx, name) {
+				return Stack{}, stackFrozen(name)
+			}
+		}
 	}
-	n, err := s.st.Queries().ApproveStackFetched(ctx, store.ApproveStackFetchedParams{
-		Name: name, Rev: rev, Now: s.now().UnixMilli(),
+	err = s.st.Tx(ctx, func(q *store.Queries) error {
+		n, err := q.ApproveStackFetched(ctx, store.ApproveStackFetchedParams{
+			Name: name, Rev: req.Rev, Now: s.now().UnixMilli(),
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return httpx.Conflict("stale_rev",
+				"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
+		}
+		if req.Disabled != nil {
+			if err := q.SetStackMaskedUnits(ctx, store.SetStackMaskedUnitsParams{
+				Name: name, MaskedUnits: encodeMasks(nextDisabled),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Stack{}, err
 	}
-	if n == 0 {
-		return Stack{}, httpx.Conflict("stale_rev",
-			"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, rev)
+	if req.Disabled != nil && hasGen {
+		if err := s.writeMasks(name, newGenMasks); err != nil {
+			return Stack{}, fmt.Errorf("writing the stack's disabled services: %w", err)
+		}
+		if running {
+			if err := s.applyLiveMasks(ctx, r, oldGenMasks, newGenMasks); err != nil {
+				return Stack{}, err
+			}
+		}
+		s.mu.Lock()
+		s.unitsAt = time.Time{}
+		s.mu.Unlock()
 	}
-	s.log.Info("stack approved", "stack", name, "rev", rev)
+	s.log.Info("stack approved", "stack", name, "rev", req.Rev)
 	// Approving a path with a default chooses that directory; it stays the
 	// stack's when a later commit changes the default.
 	s.materializePathsLogged(name, fetched)
@@ -742,10 +811,19 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
 	isRunning, isFrozen := l.state(ctx, r.Name)
+	activeMan := fetched
+	if hasApproved {
+		activeMan = approved
+	}
+	disabledSvcs := disabledServicesFor(storedMasks(r), activeMan)
+	if disabledSvcs == nil {
+		disabledSvcs = []string{}
+	}
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
-		Fetched:   revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
-		NewGrants: []StackGrant{}, IdleGrants: []StackIdleGrant{},
+		DisabledServices: disabledSvcs,
+		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
+		NewGrants:        []StackGrant{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
 		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
@@ -818,6 +896,9 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		for _, n := range NewGrants(approved, fetched) {
 			v.NewGrants = append(v.NewGrants, StackGrant{Key: n.Key, Kind: StackGrantKind(n.Kind), Detail: n.Detail})
 		}
+		for _, svc := range NewServices(approved, fetched) {
+			v.NewServices = append(v.NewServices, manifestServiceView(svc))
+		}
 	}
 	var runningGen *store.StackGeneration
 	running, behind := "", false
@@ -830,7 +911,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	}
 	v.NixpkgsRev, v.Nixpkgs = r.NixpkgsRev, r.Nixpkgs
 	switch {
-	case len(v.NewGrants) > 0:
+	case len(v.NewGrants) > 0 || len(v.NewServices) > 0:
 		v.UpdateState = NeedsApproval
 	case r.Generation != 0 && hasApproved && behind:
 		v.UpdateState = CommitsAvailable
@@ -895,17 +976,21 @@ func revision(rev, url string, m Manifest, at int64) StackRevision {
 	}
 	var svcs []StackManifestService
 	for _, s := range m.ResolvedServices() {
-		svcs = append(svcs, StackManifestService{
-			Unit:     s.Unit,
-			Icon:     s.Icon,
-			Package:  s.Package,
-			Label:    s.Label,
-			Units:    s.Units,
-			Needs:    s.Needs,
-			Required: s.Required,
-		})
+		svcs = append(svcs, manifestServiceView(s))
 	}
 	return StackRevision{Rev: rev, Url: url, Manifest: am, Grants: grants, Services: svcs, At: time.UnixMilli(at)}
+}
+
+func manifestServiceView(s ServiceMeta) StackManifestService {
+	return StackManifestService{
+		Unit:     s.Unit,
+		Icon:     s.Icon,
+		Package:  s.Package,
+		Label:    s.Label,
+		Units:    s.Units,
+		Needs:    s.Needs,
+		Required: s.Required,
+	}
 }
 
 // SetHostValues changes what the host gives version 8 stacks from now on:

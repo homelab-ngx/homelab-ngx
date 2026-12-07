@@ -1441,6 +1441,22 @@ func NewGrants(approved, next Manifest) []Grant {
 	return out
 }
 
+// NewServices returns the resolved services next introduces that approved does
+// not already have (by main unit). An empty result means next adds no service.
+func NewServices(approved, next Manifest) []ServiceMeta {
+	known := make(map[string]bool)
+	for _, s := range approved.ResolvedServices() {
+		known[s.Unit] = true
+	}
+	out := []ServiceMeta{}
+	for _, s := range next.ResolvedServices() {
+		if !known[s.Unit] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // portAllowed reports whether an approved port forward already covers p:
 // the same host port, protocol and target, and every client range of p
 // inside one the operator approved.

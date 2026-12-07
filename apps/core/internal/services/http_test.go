@@ -108,6 +108,12 @@ func TestHTTPMaskIsForTheOperatorOnly(t *testing.T) {
 	if w, m := serveAPI(t, api, "", "PUT", "/api/services/media-plex/mask"); w.Code != 409 || m["code"] != "last_unit" {
 		t.Fatalf("last unit: %d %s", w.Code, w.Body)
 	}
+	h.stacks.err = httpx.Conflict("needed_by", "plex.service is needed by tautulli.service").With("needed_by", []string{"tautulli.service"})
+	if w, m := serveAPI(t, api, "", "PUT", "/api/services/media-plex/mask"); w.Code != 409 || m["code"] != "needed_by" {
+		t.Fatalf("needed_by: %d %s", w.Code, w.Body)
+	} else if deps, _ := m["needed_by"].([]any); len(deps) != 1 || deps[0] != "tautulli.service" {
+		t.Fatalf("needed_by ext = %v", m["needed_by"])
+	}
 
 	h.stacks.err = nil
 

@@ -657,8 +657,9 @@ func (s *Service) switchSystem(ctx context.Context, name string) error {
 // is healthy as soon as the container is up. A disabled service is not
 // checked: it is meant to be stopped. A unit systemd skipped via Condition*=
 // or ExecCondition= also passes without running.
-func (s *Service) checkHealth(ctx context.Context, name, addr string, h Health) error {
-	for _, u := range enabled(h.Units, s.stackMasks(ctx, name, Manifest{Health: h})) {
+func (s *Service) checkHealth(ctx context.Context, name, addr string, m Manifest) error {
+	h := m.Health
+	for _, u := range enabled(h.Units, s.stackMasks(ctx, name, m)) {
 		res, _ := s.r.Run(ctx, cmdrunner.Cmd{
 			Module: "stacks", Name: "systemctl", Args: []string{"--machine=" + name, "is-active", "--", u}, ExpectExit: []int{1, 3, 4},
 		})
@@ -687,10 +688,10 @@ func (s *Service) checkHealth(ctx context.Context, name, addr string, h Health) 
 
 // waitHealthy polls the health check until it passes or healthTimeout runs
 // out, and then returns the last failure.
-func (s *Service) waitHealthy(ctx context.Context, name, addr string, h Health) error {
+func (s *Service) waitHealthy(ctx context.Context, name, addr string, m Manifest) error {
 	deadline := s.now().Add(s.healthTimeout)
 	for {
-		err := s.checkHealth(ctx, name, addr, h)
+		err := s.checkHealth(ctx, name, addr, m)
 		if err == nil {
 			return nil
 		}

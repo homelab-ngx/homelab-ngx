@@ -1454,14 +1454,14 @@ export interface paths {
         };
         get?: never;
         /**
-         * Disable a service unit inside a stack.
-         * @description Masks the unit: it stops now, stays stopped across restarts and updates of its stack, and cannot be started (409 unit_masked) until it is enabled again. The stack's health check leaves it out. The stack's last enabled unit cannot be disabled (409 last_unit). Disabling a disabled unit changes nothing.
+         * Disable a service inside a stack.
+         * @description Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.
          */
         put: operations["maskService"];
         post?: never;
         /**
-         * Enable a disabled service unit inside a stack.
-         * @description Unmasks the unit. It is not started: start it, or restart the stack.
+         * Enable a disabled service inside a stack.
+         * @description Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.
          */
         delete: operations["unmaskService"];
         options?: never;
@@ -1877,7 +1877,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve the fetched commit and every grant its manifest asks for. */
+        /** Approve the fetched commit and every grant its manifest asks for, optionally setting disabled services in the same transaction. */
         post: operations["approveStack"];
         delete?: never;
         options?: never;
@@ -2066,6 +2066,23 @@ export interface paths {
         put?: never;
         /** Switch a stack back to an earlier generation. */
         post: operations["rollbackStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{name}/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit). */
+        put: operations["setStackServices"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5121,6 +5138,8 @@ export interface components {
              * @description When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.
              */
             dependencies_since?: string;
+            /** @description Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included. */
+            disabled_services: string[];
             fetched: components["schemas"]["StackRevision"];
             /** @description The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval. */
             folders: components["schemas"]["StackFolder"][];
@@ -5147,6 +5166,8 @@ export interface components {
             network: components["schemas"]["StackNetwork"];
             /** @description What the fetched manifest asks for beyond the approved grants. Not empty means the fetched commit is waiting for approval. */
             new_grants: components["schemas"]["StackGrant"][];
+            /** @description Services the fetched manifest introduces beyond the approved manifest. Not empty means the fetched commit is waiting for approval. */
+            new_services: components["schemas"]["StackManifestService"][];
             /** @description The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
             nixpkgs?: string;
             /** @description The nixpkgs commit the approved manifest's nixpkgs resolves to now (version 7). When the running generation was built with another, an update is ready. */
@@ -5168,7 +5189,7 @@ export interface components {
             /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */
             update_reasons: ("definition" | "packages" | "app" | "dependencies" | "owners")[];
             /**
-             * @description needs_approval: the fetched commit asks for new grants. commits_available: an approved update is waiting (see update_reasons).
+             * @description needs_approval: the fetched commit asks for new grants or adds new services. commits_available: an approved update is waiting (see update_reasons).
              * @enum {string}
              */
             update_state: "up_to_date" | "commits_available" | "needs_approval";
@@ -5216,6 +5237,8 @@ export interface components {
             version: string;
         };
         StackApprove: {
+            /** @description Services (by main unit) to disable with this approval. Absent keeps the stored disabled services; an empty list enables all services. */
+            disabled?: string[];
             /** @description The fetched commit being approved. */
             rev: string;
         };
@@ -5894,6 +5917,10 @@ export interface components {
             host: components["schemas"]["StackSSHKey"];
             /** @description Dedicated deploy keys created for second or subsequent private GitHub repositories. */
             stacks: components["schemas"]["StackSSHKey"][];
+        };
+        StackServicesSet: {
+            /** @description Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services. */
+            disabled: string[];
         };
         StackSettings: {
             /**
@@ -15446,6 +15473,52 @@ export interface operations {
         responses: {
             /** @description Accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setStackServices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackServicesSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
