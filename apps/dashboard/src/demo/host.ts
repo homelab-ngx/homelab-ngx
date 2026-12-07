@@ -83,7 +83,6 @@ function manifest(name: string, m: Partial<Manifest>): Manifest {
     egress: [],
     ports: [],
     routes: [],
-    storage: [],
     health: { units: [name] },
     ...m,
   };
@@ -317,19 +316,6 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
     if (r.port) fields.push({ name: "port", value: String(r.port) });
     if (r.max_body) fields.push({ name: "max_body", value: r.max_body });
     out.push({ key: `route:${r.host}`, kind: "route", subject: r.host, fields, ...(r.reason ? { reason: r.reason } : {}) });
-  }
-  for (const st of m.storage ?? []) {
-    out.push({
-      key: `storage:${st.host_path}`,
-      kind: "storage",
-      subject: st.host_path,
-      fields: [
-        { name: "mount", value: st.mount },
-        { name: "mode", value: st.read_only ? "read-only" : "read-write" },
-      ],
-      may_fail: true,
-      requires_restart: true,
-    });
   }
   for (const v of m.variables ?? []) {
     if (v.kind !== "path") continue;

@@ -138,9 +138,6 @@ func (s *Service) backupHostPath(name string, m, eff Manifest, declined []string
 // value simply has no bind.
 func lenientBinds(m Manifest, vars []storedVar, folders []storedFolder) []hostBind {
 	var out []hostBind
-	for _, st := range m.Storage {
-		out = append(out, hostBind{st.HostPath, st.Mount, st.ReadOnly})
-	}
 	for _, d := range m.pathVars() {
 		if value, src := resolve(d, vars); src != SourceUnset {
 			out = append(out, hostBind{value, d.Mount, d.ReadOnly || narrowed(d, vars)})

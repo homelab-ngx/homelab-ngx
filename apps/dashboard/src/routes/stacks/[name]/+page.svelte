@@ -160,12 +160,11 @@
     unchanged: "same access",
   };
 
-  /** The host directories a removal leaves alone: fixed storage, the paths' values and the added folders. */
+  /** The host directories a removal leaves alone: the paths' values and the added folders. */
   function keptPaths(s: Stack): string[] {
-    const fixed = (s.approved?.manifest.storage ?? []).map((st) => st.host_path);
     const chosen = s.variables.filter((v) => v.kind === "path" && v.value).map((v) => v.value!);
     const added = (s.folders ?? []).map((f) => f.path);
-    return [...new Set([...fixed, ...chosen, ...added])];
+    return [...new Set([...chosen, ...added])];
   }
 </script>
 

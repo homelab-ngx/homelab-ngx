@@ -114,7 +114,7 @@ func TestAddRemoveLinksLifecycleAndTwoWay(t *testing.T) {
 	ctx := context.Background()
 
 	// Add a second stack "media" and start immich so immich has a subnet and runs.
-	mediaManifest := `{"version":7,"name":"media","nixpkgs":"nixos-unstable","routes":[{"host":"media.example.com","port":8096}],"health":{"units":["jellyfin.service"]}}`
+	mediaManifest := `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"media.example.com","port":8096}]},"health":{"units":["jellyfin.service"]}}`
 	fs.set("mmmmmmm1", mediaManifest)
 	if _, err := svc.Add(ctx, "github:o/media", "media"); err != nil {
 		t.Fatal(err)
@@ -287,12 +287,12 @@ func TestLegacyVariablesLinkMigrationCollapsesMutualPairs(t *testing.T) {
 	svc, fs, _ := newRuntime(t)
 	ctx := context.Background()
 
-	mediaManifest := `{"version":7,"name":"media","nixpkgs":"nixos-unstable","routes":[{"host":"media.example.com","port":8096}],"health":{"units":["jellyfin.service"]}}`
+	mediaManifest := `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"media.example.com","port":8096}]},"health":{"units":["jellyfin.service"]}}`
 	fs.set("mmmmmmm1", mediaManifest)
 	if _, err := svc.Add(ctx, "github:o/media", "media"); err != nil {
 		t.Fatal(err)
 	}
-	notesManifest := `{"version":7,"name":"notes","nixpkgs":"nixos-unstable","routes":[{"host":"notes.example.com","port":8080}],"health":{"units":["notes.service"]}}`
+	notesManifest := `{"version":"1.0","name":"notes","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"notes.example.com","port":8080}]},"health":{"units":["notes.service"]}}`
 	fs.set("nnnnnnn1", notesManifest)
 	if _, err := svc.Add(ctx, "github:o/notes", "notes"); err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func TestRestoreDropsLinksToMissingStacks(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	ctx := context.Background()
 
-	mediaManifest := `{"version":7,"name":"media","nixpkgs":"nixos-unstable","routes":[{"host":"media.example.com","port":8096}],"health":{"units":["jellyfin.service"]}}`
+	mediaManifest := `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"media.example.com","port":8096}]},"health":{"units":["jellyfin.service"]}}`
 	fs.set("mmmmmmm1", mediaManifest)
 	if _, err := svc.Add(ctx, "github:o/media", "media"); err != nil {
 		t.Fatal(err)
@@ -409,27 +409,29 @@ func TestNetworkView(t *testing.T) {
 	ctx := context.Background()
 	svc.SetHostValues("https://dash.example.com", Nets{LAN: []string{"192.168.1.0/24"}})
 
-	// Install a v8 stack with route, host egress, LAN egress, VPN (idle) egress,
+	// Install a stack with route, host egress, LAN egress, VPN (idle) egress,
 	// custom egress, LAN port grant, and API grant.
 	richManifest := `{
-		"version": 8,
+		"version": "1.0",
 		"name": "immich",
 		"nixpkgs": "nixos-unstable",
-		"routes": [{"host": "photos.example.com", "port": 2283}],
+		"grants": {
+			"routes": [{"host": "photos.example.com", "port": 2283}],
+			"egress": [
+				{"to": "host", "port": 25, "proto": "tcp"},
+				{"to": "$LAN_HOST", "port": 1883, "proto": "tcp"},
+				{"to": "$VPN_HOST", "port": 53, "proto": "udp"},
+				{"to": "203.0.113.10/32", "port": 8443, "proto": "tcp"}
+			],
+			"ports": [
+				{"port": 32400, "stack_port": 32400, "proto": "tcp", "from": ["lan"]}
+			],
+			"api": ["read"]
+		},
 		"variables": [
 			{"name": "LAN_HOST", "kind": "address", "description": "LAN device"},
 			{"name": "VPN_HOST", "kind": "address", "description": "VPN device"}
 		],
-		"egress": [
-			{"to": "host", "port": 25, "proto": "tcp"},
-			{"to": "$LAN_HOST", "port": 1883, "proto": "tcp"},
-			{"to": "$VPN_HOST", "port": 53, "proto": "udp"},
-			{"to": "203.0.113.10/32", "port": 8443, "proto": "tcp"}
-		],
-		"ports": [
-			{"port": 32400, "to": 32400, "proto": "tcp", "from": ["lan"]}
-		],
-		"api": ["read"],
 		"health": {"units": ["immich-server.service"]}
 	}`
 	release(t, svc, fs, "rrrrrrrr", richManifest)
@@ -442,12 +444,12 @@ func TestNetworkView(t *testing.T) {
 	finished(t, svc, svc.Start)
 
 	// Add two more stacks: media (linked) and other (unlinked).
-	otherManifest := `{"version":7,"name":"media","nixpkgs":"nixos-unstable","routes":[{"host":"m.example.com","port":8096}],"health":{"units":["m.service"]}}`
+	otherManifest := `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"m.example.com","port":8096}]},"health":{"units":["m.service"]}}`
 	fs.set("mmmmmmm1", otherManifest)
 	if _, err := svc.Add(ctx, "github:o/media", "media"); err != nil {
 		t.Fatal(err)
 	}
-	otherManifest2 := `{"version":7,"name":"notes","nixpkgs":"nixos-unstable","routes":[{"host":"n.example.com","port":8080}],"health":{"units":["n.service"]}}`
+	otherManifest2 := `{"version":"1.0","name":"notes","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"n.example.com","port":8080}]},"health":{"units":["n.service"]}}`
 	fs.set("nnnnnnn1", otherManifest2)
 	if _, err := svc.Add(ctx, "github:o/notes", "notes"); err != nil {
 		t.Fatal(err)

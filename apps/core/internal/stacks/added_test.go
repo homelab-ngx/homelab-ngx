@@ -9,7 +9,7 @@ import (
 
 func TestAddedFoldersAreBoundAfterTheManifestsAndYieldToIt(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, v5Manifest(photosPath))
+	m := mustParse(t, v7Vars(photosPath))
 	folders := []storedFolder{
 		{Host: "/pool/music", Mount: "/music", ReadOnly: true},
 		{Host: "/pool/share", Mount: "/share"},
@@ -35,7 +35,7 @@ func TestAddedFoldersAreBoundAfterTheManifestsAndYieldToIt(t *testing.T) {
 
 func TestTheOperatorNarrowsADeclaredPathToReadOnly(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, v5Manifest(photosPath))
+	m := mustParse(t, v7Vars(photosPath))
 	b, err := hostBinds(m, []storedVar{{Name: "PHOTOS", Value: "/pool/immich", ReadOnly: true}}, nil)
 	if err != nil {
 		t.Fatal(err)

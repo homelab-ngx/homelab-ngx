@@ -821,9 +821,6 @@ func (s *Service) linksAndNetworkView(
 				continue
 			}
 			resolved := netRef(m, vars, nets, e.To)
-			if !m.ResolvesAddresses {
-				resolved = []string{e.To}
-			}
 			if len(resolved) == 0 {
 				code, variable := bestIdleCause([]string{e.To}, nets)
 				for _, k := range idleRefKinds(m, vars, nets, []string{e.To}) {
@@ -860,14 +857,10 @@ func (s *Service) linksAndNetworkView(
 
 		for _, p := range m.Ports {
 			var resolved []string
-			if !m.ResolvesAddresses {
-				resolved = slices.Clone(p.From)
-			} else {
-				for _, c := range p.From {
-					for _, a := range netRef(m, vars, nets, c) {
-						if !slices.Contains(resolved, a) {
-							resolved = append(resolved, a)
-						}
+			for _, c := range p.From {
+				for _, a := range netRef(m, vars, nets, c) {
+					if !slices.Contains(resolved, a) {
+						resolved = append(resolved, a)
 					}
 				}
 			}

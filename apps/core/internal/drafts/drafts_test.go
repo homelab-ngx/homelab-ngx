@@ -208,12 +208,14 @@ func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
 	// without leaking PrivateDomain into route labels.
 	messy := `{
   "health": { "units": ["nginx.service"], "http": { "path": "/", "port": 8080 } },
-  "routes": [
-    {
-      "host": "site",
-      "port": 8080
-    }
-  ],
+  "grants": {
+    "routes": [
+      {
+        "host": "site",
+        "port": 8080
+      }
+    ]
+  },
   "variables": [
     {
       "name": "OPT",
@@ -224,7 +226,7 @@ func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
   ],
   "nixpkgs": "nixos-unstable",
   "name": "site",
-  "version": 15
+  "version": "1.0"
 }`
 	saved, err := s.Save(ctx, "site", DraftSave{Changes: []DraftChange{write(stacks.ManifestFile, messy)}})
 	if err != nil {
@@ -243,7 +245,7 @@ func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
 	}
 
 	// An invalid manifest (work in progress) still saves as written.
-	wip := `{ "version": 15, "name": "site"`
+	wip := `{ "version": "1.0", "name": "site"`
 	savedWIP, err := s.Save(ctx, "site", DraftSave{Changes: []DraftChange{write(stacks.ManifestFile, wip)}})
 	if err != nil {
 		t.Fatalf("save invalid manifest: %v", err)
@@ -283,7 +285,7 @@ func TestCheckReportsManifestErrorsWithTheirField(t *testing.T) {
 		t.Fatalf("draft check = %+v, %v", got.Check, err)
 	}
 	// Unknown fields are refused, as at install.
-	if p := CheckFiles("site", `{"version": 8, "nmae": "x"}`, "nixosModules"); len(p) != 1 || !strings.Contains(p[0].Message, "nmae") {
+	if p := CheckFiles("site", `{"version": "1.0", "nmae": "x"}`, "nixosModules"); len(p) != 1 || !strings.Contains(p[0].Message, "nmae") {
 		t.Fatalf("unknown field: %+v", p)
 	}
 }

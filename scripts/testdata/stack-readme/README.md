@@ -18,7 +18,7 @@ You approve each of these before the stack starts.
 - Network: out to the addresses you give in `CAMERAS` on port 554/tcp.
 - Port: 32400/tcp on the host to port 32400 in the stack, from the LAN of the host, the addresses you give in `CLIENTS`, `10.0.0.0/8`.
 - Port: 8555/udp on the host to port 8555 in the stack, from the LAN of the host.
-- Port: 8554/tcp on the host to port 8554 in the stack, from the LAN of the host.
+- Port: 8554/tcp on the host to port 18554 in the stack, from the LAN of the host. Direct stream.
 - Containers: Podman runs in the stack.
 - API: the stack reads the state of the host from the daemon.
 - API: the stack starts, stops and restarts stacks and their units.
@@ -29,7 +29,7 @@ You approve each of these before the stack starts.
 | --- | --- | --- | --- | --- |
 | `DATA_DIR` | path | yes |  | The library. |
 | `MEDIA_DIR` | path | no | `/pool/media` | Films to read. |
-| `LOG_LEVEL` | env, string: `info`, `debug` | no | `info` | How much the server logs. |
+| `LOG_LEVEL` | env, string: `info`, `debug` | no |  | How much the server logs. |
 | `API_KEY` | secret | yes |  | The key for a\|b lookups. |
 | `CAMERAS` | address | no |  | The cameras. |
 | `CLIENTS` | address | no |  | The players. |
@@ -52,7 +52,7 @@ An update is kept when all of this holds, and rolled back when it does not.
 - `postgresql.service` is active.
 - Port 2283 answers at `/ping`.
 
-Manifest version 8, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
+Manifest version 1.0, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
 
 <!-- manifest:end -->
 

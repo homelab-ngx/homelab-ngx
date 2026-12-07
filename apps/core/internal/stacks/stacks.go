@@ -788,14 +788,9 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	if err != nil {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 	}
-	if !m.Buildable {
-		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
-			"%s at %s is version %s; stacks are built from version %d on (a %s that exposes nixosModules.default)",
-			ManifestFile, f.Rev, m.Version, MinBuildVersion, FlakeFile)
-	}
 	if f.NoFlake {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
-			"%s at %s: a version 7 stack needs a %s that exposes nixosModules.default", ManifestFile, f.Rev, FlakeFile)
+			"%s at %s: a stack needs a %s that exposes nixosModules.default", ManifestFile, f.Rev, FlakeFile)
 	}
 	if f.StorePath != "" {
 		if err := CheckIconFiles(f.StorePath, m); err != nil {

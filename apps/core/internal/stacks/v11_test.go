@@ -13,22 +13,23 @@ import (
 )
 
 const v11Manifest = `{
-  "version": 11,
+  "version": "1.0",
   "name": "sync",
   "nixpkgs": "nixos-unstable",
-  "ports": [{"port": 22000, "from": ["lan"]}, {"port": 22000, "proto": "udp", "from": ["lan"]}],
-  "discovery": [{"port": 21027}]
+  "grants": {
+    "ports": [{"port": 22000, "from": ["lan"]}, {"port": 22000, "proto": "udp", "from": ["lan"]}],
+    "discovery": [{"port": 21027}]
+  }
 }`
 
 func TestV11Discovery(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, manifest, want string }{
-		{"before v11", `{"version":10,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"port":21027}]}`, "discovery needs version 11"},
-		{"DHCP", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"port":67}]}`, "discovery[0].port: 67 belongs to the host"},
-		{"DNS", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"port":53}]}`, "belongs to the host"},
-		{"twice", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"port":21027},{"port":21027}]}`, "discovery[1].port: 21027 is listed twice"},
-		{"no port", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{}]}`, "discovery[0].port"},
-		{"a protocol", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"port":21027,"proto":"udp"}]}`, "proto"},
+		{"DHCP", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":67}]}}`, "grants.discovery[0].port: 67 belongs to the host"},
+		{"DNS", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":53}]}}`, "belongs to the host"},
+		{"twice", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027},{"port":21027}]}}`, "grants.discovery[1].port: 21027 is listed twice"},
+		{"no port", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
+		{"a protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027,"proto":"udp"}]}}`, "proto"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.manifest))
@@ -55,8 +56,8 @@ func TestV11Discovery(t *testing.T) {
 		t.Errorf("grants = %+v", g)
 	}
 
-	// Without discovery a manifest encodes as before version 11.
-	plain, err := ParseManifest([]byte(`{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[]}`))
+	// Empty discovery list normalizes away when encoded.
+	plain, err := ParseManifest([]byte(`{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[]}}`))
 	if err != nil || strings.Contains(encode(plain), "discovery") || plain.Discovery != nil {
 		t.Errorf("an empty discovery list: %s, %v", encode(plain), err)
 	}
@@ -89,7 +90,7 @@ func TestApproveRefusesADiscoveryPortAnotherStackRelays(t *testing.T) {
 	if _, err := svc.Approve(ctx, "sync", "aaaaaaa1"); err != nil {
 		t.Fatal(err)
 	}
-	fs.set("bbbbbbb1", `{"version":11,"name":"other","nixpkgs":"nixos-unstable","discovery":[{"port":21027}]}`)
+	fs.set("bbbbbbb1", `{"version":"1.0","name":"other","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027}]}}`)
 	if _, err := svc.Add(ctx, "github:example/stack-other", ""); err != nil {
 		t.Fatal(err)
 	}

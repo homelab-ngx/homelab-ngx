@@ -11,38 +11,29 @@ import (
 	"testing"
 )
 
-// immichStorage is legacyV1Manifest's one storage entry.
-const immichStorage = `"storage": [{"host_path": "/pool/immich", "mount": "/pool/immich", "read_only": false}],`
-
-// v5Manifest is immich at version 5: its storage gone, vars declared.
-func v5Manifest(vars string) string {
-	m := strings.Replace(legacyV1Manifest, immichStorage, `"variables": [`+vars+`],`, 1)
-	return strings.Replace(m, `"version": 1,`, `"version": 5,`, 1)
-}
-
-// v7Vars is immich (version 7) declaring vars instead of its one path.
+// v7Vars is immich declaring vars instead of its one path.
 func v7Vars(vars string) string {
 	i := strings.Index(immichManifest, `"variables": [`)
 	j := strings.Index(immichManifest[i:], "],\n") + i
 	return immichManifest[:i] + `"variables": [` + vars + immichManifest[j:]
 }
 
-// photosPath is immich's storage as a version 5 path variable.
+// photosPath is immich's path variable.
 const photosPath = `{"name":"PHOTOS","kind":"path","description":"Photo library","required":true,"default":"/pool/immich","mount":"/pool/immich"}`
 
 func strp(s string) *string { return &s }
 
-func TestVersionFiveVariables(t *testing.T) {
+func TestManifestVariables(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, `{"version":5,"name":"media","variables":[
+	m := mustParse(t, `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","variables":[
 		{"name":"MEDIA_DIR","kind":"path","description":"Library","required":true,"default":"/pool/media","mount":"/pool/media"},
 		{"name":"DOWNLOADS","kind":"path","mount":"/downloads","read_only":true},
-		{"name":"TZ","kind":"env","default":"Europe/Stockholm"},
+		{"name":"TZ","kind":"env"},
 		{"name":"VPN_KEY","kind":"secret","required":true}]}`)
 	want := []Variable{
 		{Name: "MEDIA_DIR", Kind: VarPath, Description: "Library", Required: true, Default: strp("/pool/media"), Mount: "/pool/media"},
 		{Name: "DOWNLOADS", Kind: VarPath, Mount: "/downloads", ReadOnly: true},
-		{Name: "TZ", Kind: VarEnv, Default: strp("Europe/Stockholm")},
+		{Name: "TZ", Kind: VarEnv},
 		{Name: "VPN_KEY", Kind: VarSecret, Required: true},
 	}
 	if !reflect.DeepEqual(m.Vars(), want) {
@@ -50,9 +41,6 @@ func TestVersionFiveVariables(t *testing.T) {
 	}
 	if again := mustParse(t, encode(m)); !reflect.DeepEqual(again, m) {
 		t.Errorf("round trip changed it: %s", encode(m))
-	}
-	if !strings.Contains(encode(m), `{"name":"TZ","kind":"env","description":"","required":false,"default":"Europe/Stockholm"}`) {
-		t.Errorf("encoded = %s", encode(m))
 	}
 	// Paths are storage grants; env and secret variables are not grants.
 	wantGrants := []Grant{
@@ -75,31 +63,30 @@ func TestVersionFiveVariables(t *testing.T) {
 	if got := m.Grants(); !reflect.DeepEqual(got, wantGrants) {
 		t.Errorf("grants = %v", got)
 	}
-	if plain := mustParse(t, `{"version":5,"name":"a","variables":[]}`); strings.Contains(encode(plain), "variables") {
+	if plain := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","variables":[]}`); strings.Contains(encode(plain), "variables") {
 		t.Errorf("encoded = %s", encode(plain))
 	}
 
-	v5 := func(vars string) string { return `{"version":5,"name":"a","variables":[` + vars + `]}` }
+	v1 := func(vars string) string {
+		return `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","variables":[` + vars + `]}`
+	}
 	for _, tc := range []struct{ name, in, want string }{
-		{"variables in version 4", `{"version":4,"name":"a","variables":[{"name":"A","kind":"env"}]}`, "variables need version 5"},
-		{"secrets in version 5", `{"version":5,"name":"a","secrets":[{"name":"KEY"}]}`, `kind "secret"`},
-		{"storage in version 5", `{"version":5,"name":"a","storage":[{"host_path":"/pool/x","mount":"/x"}]}`, `kind "path"`},
-		{"unknown kind", v5(`{"name":"A","kind":"file"}`), "variables[0].kind"},
-		{"no kind", v5(`{"name":"A"}`), "variables[0].kind"},
-		{"bad name", v5(`{"name":"a","kind":"env"}`), "variables[0].name"},
-		{"name twice", v5(`{"name":"A","kind":"env"},{"name":"A","kind":"secret"}`), `variables[1].name: "A" is listed twice`},
-		{"default on a secret", v5(`{"name":"A","kind":"secret","default":"x"}`), "a secret has no default"},
-		{"empty default", v5(`{"name":"A","kind":"env","default":""}`), "variables[0].default: empty"},
-		{"mount on env", v5(`{"name":"A","kind":"env","mount":"/x"}`), "only for a path"},
-		{"read_only on a secret", v5(`{"name":"A","kind":"secret","read_only":true}`), "only for a path"},
-		{"path without a mount", v5(`{"name":"A","kind":"path"}`), "variables[0].mount: a path needs"},
-		{"path mount relative", v5(`{"name":"A","kind":"path","mount":"x"}`), "must be absolute"},
-		{"path mount over /etc", v5(`{"name":"A","kind":"path","mount":"/etc/x"}`), "under /etc"},
-		{"path mount twice", v5(`{"name":"A","kind":"path","mount":"/x"},{"name":"B","kind":"path","mount":"/x"}`), `variables[1].mount: "/x" is used twice`},
-		{"path default top-level", v5(`{"name":"A","kind":"path","mount":"/x","default":"/pool"}`), "top-level"},
-		{"path default under /etc", v5(`{"name":"A","kind":"path","mount":"/x","default":"/etc/x"}`), "under /etc"},
-		{"path default with an option", v5(`{"name":"A","kind":"path","mount":"/x","default":"/pool/x:ro"}`), "plain path"},
-		{"unknown field", v5(`{"name":"A","kind":"env","value":"x"}`), "unknown field"},
+		{"unknown kind", v1(`{"name":"A","kind":"file"}`), "variables[0].kind"},
+		{"no kind", v1(`{"name":"A"}`), "variables[0].kind"},
+		{"bad name", v1(`{"name":"a","kind":"env"}`), "variables[0].name"},
+		{"name twice", v1(`{"name":"A","kind":"env"},{"name":"A","kind":"secret"}`), `variables[1].name: "A" is listed twice`},
+		{"default on a secret", v1(`{"name":"A","kind":"secret","default":"x"}`), "a secret has no default"},
+		{"empty path default", v1(`{"name":"A","kind":"path","mount":"/x","default":""}`), "variables[0].default: empty"},
+		{"mount on env", v1(`{"name":"A","kind":"env","mount":"/x"}`), "only for a path"},
+		{"read_only on a secret", v1(`{"name":"A","kind":"secret","read_only":true}`), "only for a path"},
+		{"path without a mount", v1(`{"name":"A","kind":"path"}`), "variables[0].mount: a path needs"},
+		{"path mount relative", v1(`{"name":"A","kind":"path","mount":"x"}`), "must be absolute"},
+		{"path mount over /etc", v1(`{"name":"A","kind":"path","mount":"/etc/x"}`), "under /etc"},
+		{"path mount twice", v1(`{"name":"A","kind":"path","mount":"/x"},{"name":"B","kind":"path","mount":"/x"}`), `variables[1].mount: "/x" is used twice`},
+		{"path default top-level", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool"}`), "top-level"},
+		{"path default under /etc", v1(`{"name":"A","kind":"path","mount":"/x","default":"/etc/x"}`), "under /etc"},
+		{"path default with an option", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool/x:ro"}`), "plain path"},
+		{"unknown field", v1(`{"name":"A","kind":"env","value":"x"}`), "unknown field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.in))
@@ -135,10 +122,9 @@ func TestResolve(t *testing.T) {
 
 func TestOnlyRequiredVariablesGateABuild(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, `{"version":5,"name":"a","variables":[
+	m := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","variables":[
 		{"name":"KEY","kind":"secret","required":true},
 		{"name":"TOKEN","kind":"secret"},
-		{"name":"TZ","kind":"env","required":true,"default":"UTC"},
 		{"name":"HOST","kind":"env","required":true},
 		{"name":"DATA","kind":"path","required":true,"mount":"/data"},
 		{"name":"CACHE","kind":"path","mount":"/cache"},
@@ -160,9 +146,8 @@ func TestOnlyRequiredVariablesGateABuild(t *testing.T) {
 
 func TestNewGrantsForPathVariables(t *testing.T) {
 	t.Parallel()
-	v4 := mustParse(t, secretsManifest(""))
 	path := func(fields string) Manifest {
-		return mustParse(t, v5Manifest(`{"name":"PHOTOS","kind":"path","required":true,`+fields+`}`))
+		return mustParse(t, v7Vars(`{"name":"PHOTOS","kind":"path","required":true,`+fields+`}`))
 	}
 	same := path(`"default":"/pool/immich","mount":"/pool/immich"`)
 	for _, tc := range []struct {
@@ -170,12 +155,6 @@ func TestNewGrantsForPathVariables(t *testing.T) {
 		approved, next Manifest
 		want           []Grant
 	}{
-		{"v4 storage to a v5 path with the same bind", v4, same, nil},
-		{"v4 storage to a read-only path", v4, path(`"default":"/pool/immich","mount":"/pool/immich","read_only":true`), nil},
-		{"v4 storage to a path with another default", v4, path(`"default":"/pool/photos","mount":"/pool/immich"`),
-			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Subject: "PHOTOS", Fields: []GrantField{{Name: "mount", Value: "/pool/immich"}, {Name: "mode", Value: "read-write"}, {Name: "default", Value: "/pool/photos"}}}}},
-		{"v4 storage to a path without a default", v4, path(`"mount":"/pool/immich"`),
-			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Subject: "PHOTOS", Fields: []GrantField{{Name: "mount", Value: "/pool/immich"}, {Name: "mode", Value: "read-write"}}}}},
 		{"a path's default changes: the operator's directory stays", same, path(`"default":"/pool/photos","mount":"/pool/immich"`), nil},
 		{"a path at a new mount", same, path(`"default":"/pool/immich","mount":"/photos"`),
 			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Subject: "PHOTOS", Fields: []GrantField{{Name: "mount", Value: "/photos"}, {Name: "mode", Value: "read-write"}, {Name: "default", Value: "/pool/immich"}}}}},
@@ -194,10 +173,9 @@ func TestNewGrantsForPathVariables(t *testing.T) {
 	}
 }
 
-func TestStorageAndPathBindsGiveTheSameArguments(t *testing.T) {
+func TestPathBindsGiveExpectedNspawnArguments(t *testing.T) {
 	t.Parallel()
-	v4 := mustParse(t, secretsManifest(""))
-	v5 := mustParse(t, v5Manifest(photosPath))
+	m := mustParse(t, v7Vars(photosPath))
 	args := func(m Manifest, vars []storedVar) []string {
 		t.Helper()
 		b, err := hostBinds(m, vars, nil)
@@ -206,39 +184,39 @@ func TestStorageAndPathBindsGiveTheSameArguments(t *testing.T) {
 		}
 		return nspawnArgs("immich", "/state/immich", "/profiles/immich", "/vars/immich", "", m, b)
 	}
-	a4 := args(v4, nil)
-	if !slices.Equal(a4, args(v5, nil)) || !slices.Equal(a4, args(v5, []storedVar{{Name: "PHOTOS", Value: "/pool/immich"}})) {
-		t.Errorf("v4: %v\nv5: %v", a4, args(v5, nil))
+	a := args(m, nil)
+	if !slices.Equal(a, args(m, []storedVar{{Name: "PHOTOS", Value: "/pool/immich"}})) {
+		t.Errorf("default vs stored: %v", a)
 	}
-	if !slices.Contains(a4, "--bind=/pool/immich:/pool/immich:idmap") {
-		t.Errorf("args = %v", a4)
+	if !slices.Contains(a, "--bind=/pool/immich:/pool/immich:idmap") {
+		t.Errorf("args = %v", a)
 	}
-	if a := args(v5, []storedVar{{Name: "PHOTOS", Value: "/pool/chosen"}}); !slices.Contains(a, "--bind=/pool/chosen:/pool/immich:idmap") {
+	if a := args(m, []storedVar{{Name: "PHOTOS", Value: "/pool/chosen"}}); !slices.Contains(a, "--bind=/pool/chosen:/pool/immich:idmap") {
 		t.Errorf("a stored path is not bound: %v", a)
 	}
 
-	opt := mustParse(t, v5Manifest(`{"name":"EXTRA","kind":"path","mount":"/extra","read_only":true}`))
+	opt := mustParse(t, v7Vars(`{"name":"EXTRA","kind":"path","mount":"/extra","read_only":true}`))
 	if a := args(opt, nil); slices.ContainsFunc(a, func(s string) bool { return strings.Contains(s, "/extra") }) {
 		t.Errorf("an unset optional path is bound: %v", a)
 	}
 	if a := args(opt, []storedVar{{Name: "EXTRA", Value: "/pool/extra"}}); !slices.Contains(a, "--bind-ro=/pool/extra:/extra:idmap") {
 		t.Errorf("a set optional path is not bound: %v", a)
 	}
-	req := mustParse(t, v5Manifest(`{"name":"DATA","kind":"path","required":true,"mount":"/data"}`))
+	req := mustParse(t, v7Vars(`{"name":"DATA","kind":"path","required":true,"mount":"/data"}`))
 	if _, err := hostBinds(req, nil, nil); err == nil || !strings.Contains(err.Error(), "DATA has no value") {
 		t.Errorf("err = %v", err)
 	}
 }
 
-func TestEnvDefaultsAreDeliveredAndPathsAreNot(t *testing.T) {
+func TestEnvVariablesAreDeliveredAndPathsAreNot(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, v5Manifest(photosPath+`,{"name":"TZ","kind":"env","default":"UTC"},{"name":"LANG","kind":"env","default":"en"},{"name":"NONE","kind":"env"}`))
+	m := mustParse(t, v7Vars(photosPath+`,{"name":"TZ","kind":"env"},{"name":"LANG","kind":"env"},{"name":"NONE","kind":"env"}`))
 	got := delivered(m, []storedVar{{Name: "PHOTOS", Value: "/pool/immich"}, {Name: "LANG", Value: "sv"}, {Name: "OWN", Value: "x"}})
 	names := map[string]string{}
 	for _, v := range got {
 		names[v.Name] = v.Value
 	}
-	if !reflect.DeepEqual(names, map[string]string{"LANG": "sv", "OWN": "x", "TZ": "UTC"}) {
+	if !reflect.DeepEqual(names, map[string]string{"LANG": "sv", "OWN": "x"}) {
 		t.Errorf("delivered = %v", names)
 	}
 }

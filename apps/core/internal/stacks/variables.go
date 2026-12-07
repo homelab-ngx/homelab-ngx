@@ -402,18 +402,13 @@ func resolveAddresses(m Manifest, vars []storedVar, nets Nets) []storedVar {
 	return out
 }
 
-// secretsInEnv reports whether secrets are lines of /run/secrets/env for a
-// stack booting m. From version 7 the env file overrides the environment of
-// every service in the stack, so it holds env values only; a secret stays
-// its own file.
-func secretsInEnv(m Manifest) bool { return m.SecretsInEnv }
-
-// envFile is /run/secrets/env: the env-safe variables, one per line, and
-// the secrets among them only when withSecrets.
-func envFile(vars []storedVar, withSecrets bool) string {
+// envFile is /run/secrets/env: the env-safe non-secret variables, one per line.
+// The env file overrides the environment of every service in the stack, so
+// secrets stay in their own files.
+func envFile(vars []storedVar) string {
 	var b strings.Builder
 	for _, v := range vars {
-		if envSafe(v.Value) && (withSecrets || !v.Secret) {
+		if envSafe(v.Value) && !v.Secret {
 			b.WriteString(v.Name + "=" + v.Value + "\n")
 		}
 	}
@@ -447,7 +442,6 @@ func (s *Service) renderVars(ctx context.Context, name string, m Manifest) error
 // ones for a stack booting m; an address variable's words are written as
 // the CIDRs they stand for now. The caller holds s.varsMu.
 func (s *Service) renderVarsLocked(name string, m Manifest, vars []storedVar) error {
-	withSecrets := secretsInEnv(m)
 	vars = resolveAddresses(m, vars, s.hostNets())
 	if s.host.VarsDir == "" {
 		return errors.New("no directory for stack variables is configured")
@@ -465,7 +459,7 @@ func (s *Service) renderVarsLocked(name string, m Manifest, vars []storedVar) er
 		}
 		keep[v.Name] = true
 	}
-	if err := writeAtomic(filepath.Join(dir, varsEnvName), []byte(envFile(sorted, withSecrets)), 0o400); err != nil {
+	if err := writeAtomic(filepath.Join(dir, varsEnvName), []byte(envFile(sorted)), 0o400); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(dir)
@@ -694,7 +688,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 		value, src := resolve(d, vars)
 		sv.Source = StackVariableSource(src)
 		if src != SourceUnset && d.Kind != VarPath {
-			sv.InEnv = envSafe(value) && (secretsInEnv(fetched) || !sv.Secret)
+			sv.InEnv = envSafe(value) && !sv.Secret
 		}
 		if set {
 			t := time.UnixMilli(v.UpdatedAt)
@@ -735,7 +729,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 		t := time.UnixMilli(v.UpdatedAt)
 		sv := StackVariable{
 			Name: n, Kind: StackVariableKindEnv, Secret: v.Secret, Set: true, Source: StackVariableSourceStored,
-			InEnv: envSafe(v.Value) && (secretsInEnv(fetched) || !v.Secret), UpdatedAt: &t,
+			InEnv: envSafe(v.Value) && !v.Secret, UpdatedAt: &t,
 		}
 		if v.Secret {
 			sv.Kind = StackVariableKindSecret
@@ -1034,9 +1028,9 @@ func builtinVariable(name string) *httpx.Problem {
 }
 
 // builtins are the values the host gives a stack booting m, as delivered
-// variables: none before version 8.
+// variables.
 func (s *Service) builtins(m Manifest, subnet string) []storedVar {
-	if !m.HasHostBuiltins {
+	if !m.Present {
 		return nil
 	}
 	var out []storedVar

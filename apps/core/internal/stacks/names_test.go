@@ -81,7 +81,7 @@ func TestAChosenNameMustKeepHealthUnitsApart(t *testing.T) {
 	t.Parallel()
 	svc, fs := newService(t)
 	// As "immich" these are immich-x-a and immich-a; as "x" both are x-a.
-	fs.set("aaaaaaa1", `{"version":7,"name":"immich","nixpkgs":"nixos-unstable","health":{"units":["x-a.service","a.service"]}}`)
+	fs.set("aaaaaaa1", `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","health":{"units":["x-a.service","a.service"]}}`)
 	_, err := svc.Add(context.Background(), src, "x")
 	wantCode(t, err, 422, "invalid_manifest")
 	if _, err := svc.Add(context.Background(), src, ""); err != nil {

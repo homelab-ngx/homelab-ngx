@@ -58,11 +58,11 @@ type Stack struct {
 	// container, its units (<name>-<unit>) and its state are keyed on it.
 	Name string `json:"name" doc:"The stack's name, chosen at install and fixed after it: its container, its units (<name>-<unit>) and its state are keyed on it."`
 
-	// Nixpkgs The nixpkgs the operator chose (version 7); empty follows the manifest's.
-	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes."`
+	// Nixpkgs The nixpkgs the operator chose; empty follows the manifest's.
+	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes."`
 
 	// NixpkgsRev The nixpkgs commit the approved manifest resolves to now.
-	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the approved manifest's nixpkgs resolves to now (version 7). When the running generation was built with another, an update is ready."`
+	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the approved manifest's nixpkgs resolves to now. When the running generation was built with another, an update is ready."`
 
 	// NewGrants What the fetched manifest asks for beyond the approved grants.
 	// Not empty means the fetched commit is waiting for approval.
@@ -239,8 +239,8 @@ type StackPatch struct {
 	// Label The name the dashboard shows for the stack. Empty clears it.
 	Label *string `json:"label,omitempty" maxLength:"40" doc:"The name the dashboard shows for the stack: up to 40 characters. Empty clears it, and the stack's name is shown."`
 
-	// Nixpkgs The nixpkgs to build with (version 7). Empty: the manifest's.
-	Nixpkgs *string `json:"nixpkgs,omitempty" doc:"The nixpkgs a version 7 stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update."`
+	// Nixpkgs The nixpkgs to build with. Empty: the manifest's.
+	Nixpkgs *string `json:"nixpkgs,omitempty" doc:"The nixpkgs the stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update."`
 
 	// Source The repo the stack is fetched from.
 	Source *string `json:"source,omitempty" doc:"Move the stack to another source, such as github:owner/repo, and fetch it there. The running generation, the variables and the data stay. The commit found is approved by itself when its manifest asks for nothing new, and waits as an update otherwise. When the fetch fails the stack keeps its source."`
@@ -302,8 +302,8 @@ type StackGeneration struct {
 	// OwnNixpkgs The stack's inputs that bring a nixpkgs of their own.
 	OwnNixpkgs []StackOwnNixpkgs `json:"own_nixpkgs,omitempty" doc:"The inputs of the stack's flake that bring a nixpkgs of their own: what they package is not from the nixpkgs chosen for the stack. Absent when there are none, and for a generation built before this was recorded."`
 
-	// NixpkgsRev The nixpkgs commit it was built with (manifest version 7).
-	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit it was built with; absent for a manifest older than version 7."`
+	// NixpkgsRev The nixpkgs commit it was built with.
+	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit it was built with."`
 
 	// Rev Commit it was built from.
 	Rev string `json:"rev" doc:"Commit it was built from."`
@@ -336,7 +336,7 @@ type StackGrantField struct {
 // StackGrant One thing a manifest asks of the host, as structured fields.
 type StackGrant struct {
 	// Key Stable identifier for this grant.
-	Key  string         `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
+	Key  string         `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable>, egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
 	Kind StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
 	// Subject The primary value naming this grant (host, path, variable, port, service type, protocol or scope).
 	Subject string `json:"subject" doc:"Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope."`
@@ -466,7 +466,7 @@ type StackLockEntry struct {
 	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the operator declined."`
 
 	// Manifest The validated `homelab-stack.json` of a commit, with defaults filled
-	// in. The system built is its `nixosModules.default` on the daemon's base module; manifests older than version 7 still parse but are not built.
+	// in. The system built is its `nixosModules.default` on the daemon's base module.
 	Manifest StackManifest `json:"manifest"`
 
 	// Label The name the dashboard shows for the stack. Absent: its name.
@@ -479,8 +479,8 @@ type StackLockEntry struct {
 	// Nixpkgs The operator's choice of nixpkgs. Absent: the manifest's.
 	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose. Absent: the one the manifest recommends."`
 
-	// NixpkgsRev The nixpkgs commit the stack builds with (manifest version 7).
-	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit a version 7 stack builds with, so a restore rebuilds the same system."`
+	// NixpkgsRev The nixpkgs commit the stack builds with.
+	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the stack builds with, so a restore rebuilds the same system."`
 
 	// Rev Approved commit.
 	Rev    string `json:"rev" doc:"Approved commit."`
@@ -494,54 +494,49 @@ type StackLockEntry struct {
 }
 
 // StackManifest The validated `homelab-stack.json` of a commit, with defaults filled
-// in. The system built is its `nixosModules.default` on the daemon's base module; manifests older than version 7 still parse but are not built.
-// It mirrors Manifest's JSON.
+// in. The system built is its `nixosModules.default` on the daemon's base module.
 type StackManifest struct {
-	// AddedFolders How the dashboard asks for added folders (version 9): each is named and mounted under one directory.
-	AddedFolders *StackManifestAddedFolders `json:"added_folders,omitempty" doc:"How the dashboard asks for added folders (version 9): each is named and mounted under one directory. A hint, not a grant."`
+	// AddedFolders How the dashboard asks for added folders: each is named and mounted under one directory.
+	AddedFolders *StackManifestAddedFolders `json:"added_folders,omitempty" doc:"How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant."`
 
-	// Api Scopes of the daemon API the stack may call (version 3).
-	Api []string `json:"api,omitempty" enum:"read,control" doc:"Scopes of the daemon API the stack may call on the stack listener (version 3)."`
+	// Api Scopes of the daemon API the stack may call.
+	Api []string `json:"api,omitempty" enum:"read,control" doc:"Scopes of the daemon API the stack may call on the stack listener."`
 
-	// Containers The stack may run podman (version 2).
-	Containers bool                  `json:"containers" doc:"The stack may run podman (version 2)."`
+	// Containers The stack may run podman.
+	Containers bool                  `json:"containers" doc:"The stack may run podman."`
 	Egress     []StackManifestEgress `json:"egress"`
 	Gpu        bool                  `json:"gpu"`
 	Health     StackManifestHealth   `json:"health"`
 
-	// Icon The stack's icon (version 9): an https URL, a file in the repo or an icon name.
-	Icon string `json:"icon,omitempty" doc:"The stack's icon (version 9): an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin)."`
+	// Icon The stack's icon: an https URL, a file in the repo or an icon name.
+	Icon string `json:"icon,omitempty" doc:"The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin)."`
 	Name string `json:"name"`
 
-	// Nixpkgs The nixpkgs the repo recommends (version 7): a channel or a commit.
-	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the repo recommends (version 7): nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit."`
+	// Nixpkgs The nixpkgs the repo recommends: a channel or a commit.
+	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit."`
 
-	// Secrets Secrets the stack needs a value for, filled in on the host (version 4).
-	Secrets []StackManifestSecret `json:"secrets,omitempty" doc:"Secrets the stack needs a value for, filled in on the host (version 4)."`
+	// Variables Env, secret, path and address values filled in on the host.
+	Variables []StackManifestVariable `json:"variables,omitempty" doc:"Env, secret, path and address values filled in on the host."`
 
-	// Variables Env, secret and path values filled in on the host (version 5, which has no secrets or storage).
-	Variables []StackManifestVariable `json:"variables,omitempty" doc:"Env, secret and path values filled in on the host (version 5, which has no secrets or storage)."`
+	// Backup What the stack recommends backing up.
+	Backup *StackManifestBackup `json:"backup,omitempty" doc:"What the stack recommends backing up, and the unit that prepares it."`
 
-	// Backup What the stack recommends backing up (version 6).
-	Backup *StackManifestBackup `json:"backup,omitempty" doc:"What the stack recommends backing up, and the unit that prepares it (version 6)."`
+	// Discovery How LAN devices find the stack: broadcast ports and multicast protocols.
+	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's."`
 
-	// Discovery How LAN devices find the stack: broadcast ports (version 11) and multicast protocols (version 12).
-	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12)."`
+	// Announce DNS-SD services the host announces by mDNS on its LAN for the stack.
+	Announce []StackManifestAnnounce `json:"announce,omitempty" doc:"DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number."`
 
-	// Announce DNS-SD services the host announces by mDNS on its LAN for the stack (version 14).
-	Announce []StackManifestAnnounce `json:"announce,omitempty" doc:"DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number."`
-
-	// Ports Host ports forwarded to the stack for the named clients (version 2).
-	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients (version 2)."`
+	// Ports Host ports forwarded to the stack for the named clients.
+	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients."`
 	Routes []StackManifestRoute `json:"routes"`
 
-	// Services What the manifest says about the stack's services, each by its unit (version 9).
-	Services []StackManifestService `json:"services,omitempty" doc:"What the manifest says about the stack's services, each by its unit inside the stack (version 9)."`
+	// Services What the manifest says about the stack's services, each by its unit.
+	Services []StackManifestService `json:"services,omitempty" doc:"What the manifest says about the stack's services, each by its unit inside the stack."`
 
-	// AppsPinned The stack's apps come from its own definition (version 13).
-	AppsPinned bool                   `json:"apps_pinned,omitempty" doc:"The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update."`
-	Storage    []StackManifestStorage `json:"storage"`
-	Version    string                 `json:"version" doc:"The manifest format version (\"1.0\", or an integer string for legacy manifests)."`
+	// AppsPinned The stack's apps come from its own definition.
+	AppsPinned bool   `json:"apps_pinned,omitempty" doc:"The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update."`
+	Version    string `json:"version" doc:"The manifest format version (\"1.0\" or later 1.x)."`
 }
 
 // StackManifestAddedFolders is a manifest's hint for added folders.
@@ -567,20 +562,20 @@ type StackManifestService struct {
 	// Unit The service's main unit inside the stack, such as plex.service.
 	Unit string `json:"unit" doc:"The service's main unit inside the stack, such as plex.service."`
 
-	// Package The nixpkgs attribute the service's app is (version 13).
-	Package string `json:"package,omitempty" doc:"The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update."`
+	// Package The nixpkgs attribute the service's app is.
+	Package string `json:"package,omitempty" doc:"The nixpkgs attribute the service's app is, such as mealie. The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update."`
 
-	// Label The name shown for the service (version 14).
-	Label string `json:"label,omitempty" doc:"The name shown for the service, such as Deluge (version 14)."`
+	// Label The name shown for the service.
+	Label string `json:"label,omitempty" doc:"The name shown for the service, such as Deluge."`
 
-	// Units Other units switched together with this service, helpers included (version 14).
-	Units []string `json:"units,omitempty" doc:"Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14)."`
+	// Units Other units switched together with this service, helpers included.
+	Units []string `json:"units,omitempty" doc:"Other units switched together with this service, including helper units such as .timer, .path or .socket."`
 
-	// Needs Other services (by main unit) this service cannot work without (version 14).
-	Needs []string `json:"needs,omitempty" doc:"Other services (by main unit) this service cannot work without (version 14)."`
+	// Needs Other services (by main unit) this service cannot work without.
+	Needs []string `json:"needs,omitempty" doc:"Other services (by main unit) this service cannot work without."`
 
-	// Required The service cannot be disabled (version 14).
-	Required bool `json:"required,omitempty" doc:"The service cannot be disabled (version 14)."`
+	// Required The service cannot be disabled.
+	Required bool `json:"required,omitempty" doc:"The service cannot be disabled."`
 }
 
 // StackManifestBackup is a manifest's backup section.
@@ -612,20 +607,14 @@ type StackManifestBackupExclude struct {
 	Reason  string `json:"reason"`
 }
 
-// StackManifestSecret is a secret a manifest declares.
-type StackManifestSecret struct {
-	Description string `json:"description"`
-	Name        string `json:"name"`
-}
-
 // StackManifestVariable is a variable a manifest declares.
 type StackManifestVariable struct {
-	// Default What an env or path variable resolves to while no value is stored.
-	Default     *string `json:"default,omitempty" doc:"What an env or path variable resolves to while no value is stored. From version 7 an env variable has none: the stack's flake holds it."`
+	// Default What a path variable resolves to while no value is stored.
+	Default     *string `json:"default,omitempty" doc:"What a path variable resolves to while no value is stored."`
 	Description string  `json:"description"`
 
-	// Enum The values an env variable allows (version 7).
-	Enum []string          `json:"enum,omitempty" doc:"The values an env variable allows (version 7); any other is refused."`
+	// Enum The values an env variable allows.
+	Enum []string          `json:"enum,omitempty" doc:"The values an env variable allows; any other is refused."`
 	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address"`
 
 	// Mount Where a path is bound inside the stack.
@@ -633,18 +622,18 @@ type StackManifestVariable struct {
 	Name     string `json:"name"`
 	ReadOnly bool   `json:"read_only,omitempty"`
 
-	// Owner The user in the stack that takes the uid of a path's host directory (version 8).
-	Owner string `json:"owner,omitempty" doc:"The user in the stack that takes the uid of a path's host directory (version 8)."`
+	// Owner The user in the stack that takes the uid of a path's host directory.
+	Owner string `json:"owner,omitempty" doc:"The user in the stack that takes the uid of a path's host directory."`
 
-	// Group The group in the stack that takes the gid of a path's host directory (version 8).
-	Group    string `json:"group,omitempty" doc:"The group in the stack that takes the gid of a path's host directory (version 8)."`
+	// Group The group in the stack that takes the gid of a path's host directory.
+	Group    string `json:"group,omitempty" doc:"The group in the stack that takes the gid of a path's host directory."`
 	Required bool   `json:"required"`
 
-	// Single An address variable takes one IPv4 address (version 10).
-	Single bool `json:"single,omitempty" doc:"An address variable takes one IPv4 address: no CIDR, network word or list (version 10)."`
+	// Single An address variable takes one IPv4 address.
+	Single bool `json:"single,omitempty" doc:"An address variable takes one IPv4 address: no CIDR, network word or list."`
 
-	// Type What an env variable's value is, for the dashboard's input (version 7).
-	Type string `json:"type,omitempty" enum:"string,number,boolean" doc:"What an env variable's value is, for the dashboard's input (version 7). Values are not checked against it."`
+	// Type What an env variable's value is, for the dashboard's input.
+	Type string `json:"type,omitempty" enum:"string,number,boolean" doc:"What an env variable's value is, for the dashboard's input. Values are not checked against it."`
 }
 
 // StackManifestEgress is an egress grant.
@@ -653,8 +642,8 @@ type StackManifestEgress struct {
 	Proto  StackManifestEgressProto `json:"proto" enum:"tcp,udp"`
 	Reason string                   `json:"reason,omitempty" doc:"Why the stack asks for this egress grant."`
 
-	// To `host`, a CIDR, or $NAME, an address variable (version 8).
-	To string `json:"to" doc:"host, a CIDR, or $NAME, an address variable (version 8)."`
+	// To `host`, a CIDR, or $NAME, an address variable.
+	To string `json:"to" doc:"host, a CIDR, or $NAME, an address variable."`
 }
 
 // StackManifestHealth is the health check.
@@ -673,8 +662,8 @@ type StackManifestHealthHttp struct {
 type StackManifestDiscovery struct {
 	// Port The UDP port of a broadcast grant.
 	Port int `json:"port,omitempty" doc:"The UDP port of a broadcast grant, the same on the LAN and in the stack."`
-	// Protocol The multicast discovery protocol of a protocol grant (version 12).
-	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant (version 12)."`
+	// Protocol The multicast discovery protocol of a protocol grant.
+	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant."`
 	// Reason Why the stack asks for this discovery grant.
 	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this discovery grant."`
 }
@@ -695,8 +684,8 @@ type StackManifestAnnounce struct {
 
 // StackManifestPort is a port grant.
 type StackManifestPort struct {
-	// From Client CIDRs allowed through.
-	From []string `json:"from" doc:"Clients allowed through: CIDRs and, from version 8, lan (the host's LAN) and $NAME (an address variable)."`
+	// From Clients allowed through.
+	From []string `json:"from" doc:"Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable)."`
 
 	// Port Port on the host's own addresses.
 	Port   int                     `json:"port" doc:"Port on the host's own addresses."`
@@ -717,16 +706,9 @@ type StackManifestRoute struct {
 	Reason  string `json:"reason,omitempty" doc:"Why the stack asks for this route."`
 }
 
-// StackManifestStorage is a storage grant.
-type StackManifestStorage struct {
-	HostPath string `json:"host_path"`
-	Mount    string `json:"mount"`
-	ReadOnly bool   `json:"read_only"`
-}
-
 // TransformSchema documents the schema.
 func (StackManifest) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	s.Description = "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module; manifests older than version 7 still parse but are not built."
+	s.Description = "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module."
 	return s
 }
 
@@ -897,7 +879,7 @@ type StackRevision struct {
 	Grants []StackGrant `json:"grants,omitempty" doc:"Everything this commit's manifest asks of the host, each with its stable key."`
 
 	// Manifest The validated `homelab-stack.json` of a commit, with defaults filled
-	// in. The system built is its `nixosModules.default` on the daemon's base module; manifests older than version 7 still parse but are not built.
+	// in. The system built is its `nixosModules.default` on the daemon's base module.
 	Manifest StackManifest `json:"manifest"`
 
 	// Rev Commit hash.
@@ -915,37 +897,37 @@ type StackRevision struct {
 // /run/secrets/env; a path is the host directory bound at its mount.
 type StackVariable struct {
 	// Builtin The host fills it in; it cannot be set or removed.
-	Builtin bool `json:"builtin,omitempty" doc:"The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed."`
+	Builtin bool `json:"builtin,omitempty" doc:"The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed."`
 
 	// Declared A manifest (the approved or the fetched one) declares it.
 	Declared bool `json:"declared" doc:"A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it."`
 
-	// Default The manifest's default of an env or path variable.
-	Default *string `json:"default,omitempty" doc:"The manifest's default of an env or path variable, used while no value is stored."`
+	// Default The manifest's default of a path variable.
+	Default *string `json:"default,omitempty" doc:"The manifest's default of a path variable, used while no value is stored."`
 
 	// Description From the manifest; empty for the operator's own.
 	Description string `json:"description" doc:"From the manifest; empty for the operator's own."`
 
-	// Enum The values the manifest allows (version 7 env variables).
-	Enum []string `json:"enum,omitempty" doc:"The values the manifest allows; any other is refused (version 7 env variables)."`
+	// Enum The values the manifest allows for an env variable.
+	Enum []string `json:"enum,omitempty" doc:"The values the manifest allows; any other is refused."`
 
 	// InEnv The value is also a line of /run/secrets/env. A value with a
 	// line break, surrounding whitespace, a quote, a backslash or a $ is
 	// delivered only as its file.
-	InEnv bool `json:"in_env" doc:"The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path, and from manifest version 7 never for a secret: the env file then overrides every service's environment."`
+	InEnv bool `json:"in_env" doc:"The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment."`
 
-	// Kind env, secret or path. The operator's own are env or secret.
-	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use (version 8). The operator's own are env or secret."`
+	// Kind env, secret, path or address. The operator's own are env or secret.
+	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use. The operator's own are env or secret."`
 
 	// Mount Where a path is bound inside the stack.
 	Mount string `json:"mount,omitempty" doc:"Where a path is bound inside the stack. Only for a path."`
 	Name  string `json:"name"`
 
 	// Owner The stack's user that takes the uid of the path's host directory.
-	Owner string `json:"owner,omitempty" doc:"The user in the stack that takes the uid of the path's host directory (version 8). Only for a path."`
+	Owner string `json:"owner,omitempty" doc:"The user in the stack that takes the uid of the path's host directory. Only for a path."`
 
 	// Group The stack's group that takes the gid of the path's host directory.
-	Group string `json:"group,omitempty" doc:"The group in the stack that takes the gid of the path's host directory (version 8). Only for a path."`
+	Group string `json:"group,omitempty" doc:"The group in the stack that takes the gid of the path's host directory. Only for a path."`
 
 	// ReadOnly A path is bound read-only.
 	ReadOnly *bool `json:"read_only,omitempty" doc:"The path is bound read-only, by the manifest or by the operator. Only for a path."`
@@ -973,7 +955,7 @@ type StackVariable struct {
 	Set bool `json:"set" doc:"A value is stored."`
 
 	// Single An address variable that takes one IPv4 address.
-	Single bool `json:"single,omitempty" doc:"An address variable that takes one IPv4 address: no CIDR, network word or list (version 10)."`
+	Single bool `json:"single,omitempty" doc:"An address variable that takes one IPv4 address: no CIDR, network word or list."`
 
 	// Networks What the address words stand for on this host now.
 	Networks *StackAddressNetworks `json:"networks,omitempty" doc:"For an address variable that is not single: the CIDRs each of lan, vpn and tailnet stands for on this host now, each empty while that network is off."`
@@ -981,8 +963,8 @@ type StackVariable struct {
 	// Source Where the value comes from.
 	Source StackVariableSource `json:"source" enum:"stored,default,unset" doc:"Where the value comes from: stored, the manifest's default, or nowhere (unset)."`
 
-	// Type What the value is, for the input (version 7 env variables).
-	Type string `json:"type,omitempty" enum:"string,number,boolean" doc:"What the value is, for the dashboard's input (version 7 env variables)."`
+	// Type What the value is, for the input.
+	Type string `json:"type,omitempty" enum:"string,number,boolean" doc:"What the value is, for the dashboard's input."`
 
 	// UpdatedAt When the value was last set. Absent when it has none.
 	UpdatedAt *time.Time `json:"updated_at,omitempty" doc:"When the value was last stored. Absent when none is."`

@@ -267,7 +267,7 @@ func TestAddPrivateGitHubReposUsesHostKeyThenPerStackKey(t *testing.T) {
 	src := &fakeEnvSource{fn: func(_ context.Context, source string, env []string) (Fetched, error) {
 		switch source {
 		case "github:alice/public-app":
-			return Fetched{Rev: "pub11111", URL: "github:alice/public-app/pub11111", Manifest: []byte(`{"version":7,"name":"public-app","nixpkgs":"nixos-unstable"}`)}, nil
+			return Fetched{Rev: "pub11111", URL: "github:alice/public-app/pub11111", Manifest: []byte(`{"version":"1.0","name":"public-app","nixpkgs":"nixos-unstable"}`)}, nil
 		case "github:alice/stack-one", "github:alice/stack-two", "github:alice/account-3":
 			return Fetched{}, errors.New("error: unable to download 'https://api.github.com/repos/" + strings.TrimPrefix(source, "github:") + "/commits/HEAD': HTTP error 404")
 		}
@@ -280,7 +280,7 @@ func TestAddPrivateGitHubReposUsesHostKeyThenPerStackKey(t *testing.T) {
 						return Fetched{
 							Rev:      name + "-rev1",
 							URL:      source + "?ref=main&rev=" + name + "-rev1",
-							Manifest: []byte(`{"version":7,"name":"` + name + `","nixpkgs":"nixos-unstable"}`),
+							Manifest: []byte(`{"version":"1.0","name":"` + name + `","nixpkgs":"nixos-unstable"}`),
 						}, nil
 					}
 				}
@@ -473,7 +473,7 @@ func TestAddTokenFallbackStillWorksWithoutSSH(t *testing.T) {
 			t.Errorf("token fallback should not pass SSH env: %v", env)
 		}
 		if githubToken(GitHubTokenFiles) == "ghp_testtoken" && source == "github:alice/tok-repo" {
-			return Fetched{Rev: "tok1", URL: "github:alice/tok-repo/tok1", Manifest: []byte(`{"version":7,"name":"tok-repo","nixpkgs":"nixos-unstable"}`)}, nil
+			return Fetched{Rev: "tok1", URL: "github:alice/tok-repo/tok1", Manifest: []byte(`{"version":"1.0","name":"tok-repo","nixpkgs":"nixos-unstable"}`)}, nil
 		}
 		return Fetched{}, errors.New("404 Not Found")
 	}}

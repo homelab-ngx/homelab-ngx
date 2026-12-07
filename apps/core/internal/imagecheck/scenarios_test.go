@@ -96,6 +96,7 @@ type State struct {
 	SubvolProfiles bool   `json:"subvol_profiles"` // subvolume placement/copy profiles and disk usage stats were checked
 	Backups        bool   `json:"backups"`         // a backup's preview, stop and run were checked
 	SMTPRelay      bool   `json:"smtp_relay"`      // the host SMTP relay was checked
+	LegacyRefused  bool   `json:"legacy_refused"`  // legacy integer manifest refusal was checked
 	Rev            string `json:"rev"`             // the stack's first commit
 	Region         uint64 `json:"region"`          // where step 2 installed
 }

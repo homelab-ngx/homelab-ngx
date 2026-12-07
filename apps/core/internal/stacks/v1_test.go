@@ -44,9 +44,8 @@ const v1SambaManifest = `{
 func TestV1ParseAndRoundTrip(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, v1SambaManifest)
-	if m.Version != "1.0" || m.Name != "samba" || !m.Present || !m.HasSecretsBind || m.SecretsInEnv ||
-		!m.Buildable || !m.HasNixpkgs || !m.HasHostModule || !m.ResolvesAddresses || !m.HasHostBuiltins || !m.GuessesIcons {
-		t.Fatalf("unexpected v1 facts: %+v", m)
+	if m.Version != "1.0" || m.Name != "samba" || !m.Present {
+		t.Fatalf("unexpected v1 manifest: %+v", m)
 	}
 	if !slices.Equal(m.Health.Units, []string{"samba-smbd.service"}) {
 		t.Errorf("derived health.units = %v", m.Health.Units)
@@ -241,7 +240,7 @@ func TestV1Rejects(t *testing.T) {
 	}
 }
 
-func TestFormatAndMigrateV1(t *testing.T) {
+func TestFormatV1(t *testing.T) {
 	t.Parallel()
 	// Format drops guessed icons, default health.units, proto tcp, stack_port == port.
 	raw := `{
@@ -277,38 +276,6 @@ func TestFormatAndMigrateV1(t *testing.T) {
 	again, err := FormatManifest(out)
 	if err != nil || string(again) != s {
 		t.Errorf("FormatManifest not idempotent: %v\n%s", err, again)
-	}
-
-	// Migrate refuses v6 and rewrites v14 with no new grants.
-	if _, err := MigrateManifest([]byte(`{"version":6,"name":"old"}`)); err == nil {
-		t.Error("MigrateManifest accepted v6")
-	}
-	v14 := `{
-	  "version": 14,
-	  "name": "torrent",
-	  "nixpkgs": "nixos-unstable",
-	  "icon": "torrent",
-	  "routes": [{ "host": "deluge", "port": 8112 }],
-	  "services": [{ "unit": "deluged.service", "icon": "deluged", "label": "Deluge", "units": ["delugeweb.service"] }],
-	  "health": { "units": ["deluged.service", "delugeweb.service"] }
-	}`
-	oldM := mustParse(t, v14)
-	migBytes, err := MigrateManifest([]byte(v14))
-	if err != nil {
-		t.Fatalf("MigrateManifest: %v", err)
-	}
-	newM := mustParse(t, string(migBytes))
-	if newM.Version != "1.0" {
-		t.Fatalf("migrated version = %q, want 1.0", newM.Version)
-	}
-	if ng := NewGrants(oldM, newM); len(ng) != 0 {
-		t.Errorf("migration asked for new grants: %+v", ng)
-	}
-	if ns := NewServices(oldM, newM); len(ns) != 0 {
-		t.Errorf("migration asked for new services: %+v", ns)
-	}
-	if !strings.Contains(string(migBytes), `"with": ["delugeweb.service"]`) || strings.Contains(string(migBytes), `"health"`) {
-		t.Errorf("unexpected migrated manifest:\n%s", migBytes)
 	}
 }
 
@@ -367,21 +334,28 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 		t.Errorf("minManifestMinor with 1.1 field = %d, want 1", got)
 	}
 
-	// Rejected version forms: unsupported major, integer 16, decimal number,
-	// malformed strings, missing version.
-	bad := []string{
-		`{"version":"2.0","name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":"0.1","name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":"1","name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":"1.0.0","name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":"1.01","name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":1.0,"name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"version":16,"name":"app","nixpkgs":"nixos-unstable"}`,
-		`{"name":"app","nixpkgs":"nixos-unstable"}`,
+	// Rejected version forms: unsupported major, legacy integer versions,
+	// decimal number, malformed strings, missing version.
+	bad := []struct {
+		raw  string
+		want string
+	}{
+		{`{"version":"2.0","name":"app","nixpkgs":"nixos-unstable"}`, "reads version 1.x"},
+		{`{"version":"0.1","name":"app","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
+		{`{"version":"1","name":"app","nixpkgs":"nixos-unstable"}`, `must be "major.minor"`},
+		{`{"version":"1.0.0","name":"app","nixpkgs":"nixos-unstable"}`, `must be "major.minor"`},
+		{`{"version":"1.01","name":"app","nixpkgs":"nixos-unstable"}`, `must be "major.minor"`},
+		{`{"version":1.0,"name":"app","nixpkgs":"nixos-unstable"}`, "not a decimal number"},
+		{`{"version":1,"name":"app","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
+		{`{"version":7,"name":"app","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
+		{`{"version":15,"name":"app","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
+		{`{"version":16,"name":"app","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
+		{`{"name":"app","nixpkgs":"nixos-unstable"}`, "is required"},
 	}
-	for _, raw := range bad {
-		if _, err := ParseManifest([]byte(raw)); err == nil {
-			t.Errorf("ParseManifest accepted %s", raw)
+	for _, tc := range bad {
+		_, err := ParseManifest([]byte(tc.raw))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("ParseManifest(%s) err = %v, want %q", tc.raw, err, tc.want)
 		}
 	}
 }

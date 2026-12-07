@@ -19,21 +19,22 @@ import (
 )
 
 const v12Manifest = `{
-  "version": 12,
+  "version": "1.0",
   "name": "media",
   "nixpkgs": "nixos-unstable",
-  "ports": [{"port": 8200, "from": ["lan"]}],
-  "discovery": [{"protocol": "ssdp"}, {"protocol": "gdm"}, {"port": 32414}]
+  "grants": {
+    "ports": [{"port": 8200, "from": ["lan"]}],
+    "discovery": [{"protocol": "ssdp"}, {"protocol": "gdm"}, {"port": 32414}]
+  }
 }`
 
 func TestV12DiscoveryProtocols(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, manifest, want string }{
-		{"before v12", `{"version":11,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"protocol":"ssdp"}]}`, "discovery[0].protocol needs version 12"},
-		{"unknown", `{"version":12,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"protocol":"mdns"}]}`, `discovery[0].protocol: "mdns" is not one of gdm, ssdp, wsd`},
-		{"both", `{"version":12,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"protocol":"wsd","port":3702}]}`, "discovery[0]: give a port or a protocol, not both"},
-		{"twice", `{"version":12,"name":"a","nixpkgs":"nixos-unstable","discovery":[{"protocol":"wsd"},{"protocol":"wsd"}]}`, "discovery[1].protocol: wsd is listed twice"},
-		{"neither", `{"version":12,"name":"a","nixpkgs":"nixos-unstable","discovery":[{}]}`, "discovery[0].port"},
+		{"unknown", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"mdns"}]}}`, `grants.discovery[0].protocol: "mdns" is not one of gdm, ssdp, wsd`},
+		{"both", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd","port":3702}]}}`, "grants.discovery[0]: give a port or a protocol, not both"},
+		{"twice", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd"},{"protocol":"wsd"}]}}`, "grants.discovery[1].protocol: wsd is listed twice"},
+		{"neither", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.manifest))
@@ -83,14 +84,14 @@ func TestStacksShareADiscoveryProtocol(t *testing.T) {
 	t.Parallel()
 	svc, fs := newService(t)
 	ctx := context.Background()
-	fs.set("aaaaaaa1", `{"version":12,"name":"one","nixpkgs":"nixos-unstable","discovery":[{"protocol":"ssdp"}]}`)
+	fs.set("aaaaaaa1", `{"version":"1.0","name":"one","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"ssdp"}]}}`)
 	if _, err := svc.Add(ctx, "github:example/stack-one", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Approve(ctx, "one", "aaaaaaa1"); err != nil {
 		t.Fatal(err)
 	}
-	fs.set("bbbbbbb1", `{"version":12,"name":"two","nixpkgs":"nixos-unstable","discovery":[{"protocol":"ssdp"}]}`)
+	fs.set("bbbbbbb1", `{"version":"1.0","name":"two","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"ssdp"}]}}`)
 	if _, err := svc.Add(ctx, "github:example/stack-two", ""); err != nil {
 		t.Fatal(err)
 	}

@@ -32,12 +32,7 @@ func hostKey(t *testing.T, dir string) string {
 	return path
 }
 
-// secretsManifest is immich at version 4, declaring secrets.
-func secretsManifest(secrets string) string {
-	return strings.Replace(legacyV1Manifest, `"version": 1,`, `"version": 4, "secrets": [`+secrets+`],`, 1)
-}
-
-// v7Secrets is immich (version 7) declaring only required secret variables;
+// v7Secrets is immich declaring only required secret variables;
 // secrets are {"name": …} objects.
 func v7Secrets(secrets string) string {
 	return v7Vars(strings.ReplaceAll(secrets, `{"name"`, `{"kind":"secret","required":true,"name"`))
@@ -166,7 +161,13 @@ func TestSetVariableRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Variables) != 1 || s.Variables[0].Name != "DB_PASSWORD" || s.Variables[0].Set {
+	var userVars []StackVariable
+	for _, v := range s.Variables {
+		if !v.Builtin {
+			userVars = append(userVars, v)
+		}
+	}
+	if len(userVars) != 1 || userVars[0].Name != "DB_PASSWORD" || userVars[0].Set {
 		t.Errorf("variables after the removal = %+v", s.Variables)
 	}
 }
@@ -211,7 +212,7 @@ func TestRenderWritesAFilePerVariableAndOnlySafeOnesToEnv(t *testing.T) {
 		t.Helper()
 		svc.varsMu.Lock()
 		defer svc.varsMu.Unlock()
-		if err := svc.renderVarsLocked("mail", mustParse(t, `{"version":6,"name":"mail"}`), vars); err != nil {
+		if err := svc.renderVarsLocked("mail", mustParse(t, `{"version":"1.0","name":"mail","nixpkgs":"nixos-unstable"}`), vars); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,21 +268,15 @@ func TestRenderWritesAFilePerVariableAndOnlySafeOnesToEnv(t *testing.T) {
 	}
 }
 
-func TestNspawnArgsBindVariablesFromVersionFour(t *testing.T) {
+func TestNspawnArgsBindVariables(t *testing.T) {
 	t.Parallel()
-	v3 := mustParse(t, `{"version":3,"name":"mail"}`)
-	v4 := mustParse(t, `{"version":4,"name":"mail"}`)
-	a3 := nspawnArgs("mail", "/state/mail", "/profiles/mail", "/run/homelab-stack-vars/mail", "", v3, nil)
-	a4 := nspawnArgs("mail", "/state/mail", "/profiles/mail", "/run/homelab-stack-vars/mail", "", v4, nil)
+	m := mustParse(t, `{"version":"1.0","name":"mail","nixpkgs":"nixos-unstable"}`)
+	args := nspawnArgs("mail", "/state/mail", "/profiles/mail", "/run/homelab-stack-vars/mail", "", m, nil)
 	bind := "--bind-ro=/run/homelab-stack-vars/mail:/run/secrets:idmap"
-	if slices.Contains(a3, bind) || !slices.Contains(a4, bind) {
-		t.Errorf("version 3: %v\nversion 4: %v", a3, a4)
+	if !slices.Contains(args, bind) {
+		t.Errorf("missing variables bind: %v", args)
 	}
-	// The update to version 4 must restart the container.
-	if slices.Equal(a3, a4) {
-		t.Error("the arguments of version 3 and 4 do not differ")
-	}
-	for _, a := range append(a3, a4...) {
+	for _, a := range args {
 		if strings.Contains(a, "sops") {
 			t.Errorf("a sops bind is left: %s", a)
 		}
@@ -300,8 +295,14 @@ func TestDeclaredSecretsMustHaveValuesBeforeABuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.VariablesReady || len(s.Variables) != 2 || s.Variables[0].Name != "DB_PASSWORD" || s.Variables[0].Description != "Database password" ||
-		!s.Variables[0].Declared || !s.Variables[0].Secret || s.Variables[0].Set || s.Variables[1].Name != "API_KEY" {
+	var userVars []StackVariable
+	for _, v := range s.Variables {
+		if !v.Builtin {
+			userVars = append(userVars, v)
+		}
+	}
+	if s.VariablesReady || len(userVars) != 2 || userVars[0].Name != "DB_PASSWORD" || userVars[0].Description != "Database password" ||
+		!userVars[0].Declared || !userVars[0].Secret || userVars[0].Set || userVars[1].Name != "API_KEY" {
 		t.Fatalf("variables = %+v ready=%v", s.Variables, s.VariablesReady)
 	}
 	_, err = svc.Start(ctx, "immich")

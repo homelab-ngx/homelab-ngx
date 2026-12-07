@@ -40,8 +40,8 @@ const stack = (variables_ready: boolean): Stack =>
         needs_approval: true,
       },
     ],
-    fetched: { rev: "abcdef123456", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
-    approved: { rev: "111111111111", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
+    fetched: { rev: "abcdef123456", manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
+    approved: { rev: "111111111111", manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
     variables: variables_ready ? [] : [{ name: "API_KEY", kind: "secret", required: true, set: false, secret: true, in_env: false, declared: true, source: "unset", description: "" }],
   }) as unknown as Stack;
 
@@ -150,9 +150,8 @@ describe("ReviewDialog", () => {
         ],
         manifest: {
           name: "torrent",
-          version: "14",
+          version: "1.0",
           routes: [],
-          storage: [],
           variables: [],
           egress: [],
           ports: [],
@@ -294,7 +293,7 @@ describe("ReviewDialog", () => {
         rev: "0252cdc000",
         url: "",
         at: "",
-        manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } },
+        manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } },
       },
     } as unknown as Stack;
 

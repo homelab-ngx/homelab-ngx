@@ -803,13 +803,15 @@ func TestCLIRealDaemonApproveServicesAndGrants(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	manifest := []byte(`{
-		"version": 14,
+		"version": "1.0",
 		"name": "torrent",
 		"nixpkgs": "nixos-unstable",
-		"routes": [
-			{"host": "qb.home.example", "port": 8080},
-			{"host": "tr.home.example", "port": 9091}
-		],
+		"grants": {
+			"routes": [
+				{"host": "qb.home.example", "port": 8080},
+				{"host": "tr.home.example", "port": 9091}
+			]
+		},
 		"variables": [
 			{"name": "DOWNLOADS", "kind": "path", "mount": "/downloads", "required": true, "description": "Downloads folder"}
 		],
@@ -818,11 +820,8 @@ func TestCLIRealDaemonApproveServicesAndGrants(t *testing.T) {
 			{"unit": "qbittorrent.service", "label": "qBittorrent"},
 			{"unit": "qui.service", "label": "qui", "needs": ["qbittorrent.service"]},
 			{"unit": "transmission.service", "label": "Transmission"},
-			{"unit": "deluged.service", "label": "Deluge", "units": ["delugeweb.service"]}
-		],
-		"health": {
-			"units": ["vpn.service", "qbittorrent.service", "qui.service", "transmission.service", "deluged.service", "delugeweb.service"]
-		}
+			{"unit": "deluged.service", "label": "Deluge", "with": ["delugeweb.service"]}
+		]
 	}`)
 	src := &fakeStackSource{rev: "11111112222222", manifest: manifest}
 	svc := stacks.New(st, src, stacks.Host{

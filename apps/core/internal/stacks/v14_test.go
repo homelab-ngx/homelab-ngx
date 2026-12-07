@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,43 +16,41 @@ import (
 )
 
 const v14Manifest = `{
-  "version": 14,
+  "version": "1.0",
   "name": "samba",
   "nixpkgs": "nixos-unstable",
-  "ports": [{"port": 445, "from": ["lan"]}],
-  "announce": [
-    {"type": "_smb._tcp", "port": 445},
-    {"name": "Samba", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
-  ]
+  "grants": {
+    "ports": [{"port": 445, "from": ["lan"]}],
+    "announce": [
+      {"type": "_smb._tcp", "port": 445},
+      {"name": "Samba", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
+    ]
+  }
 }`
 
 func TestV14Announce(t *testing.T) {
 	t.Parallel()
-	base := `{"version":14,"name":"a","nixpkgs":"nixos-unstable","ports":[{"port":445,"from":["lan"]},{"port":5353,"proto":"udp","from":["192.168.1.0/24"]}],"announce":[%s]}`
+	base := `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":445,"from":["lan"]},{"port":5353,"proto":"udp","from":["192.168.1.0/24"]}],"announce":[%s]}}`
 	for _, tc := range []struct{ name, entries, want string }{
-		{"before v14", ``, "announce needs version 14"},
-		{"bad type", `{"type":"smb._tcp","port":445}`, `announce[0].type: "smb._tcp" must be _name._tcp`},
-		{"the service list", `{"type":"_services._dns-sd._udp","port":445}`, "announce[0].type"},
-		{"long type", `{"type":"_abcdefghijklmnop._tcp","port":445}`, "announce[0].type"},
-		{"no grant", `{"type":"_http._tcp","port":8080}`, "announce[0].port: announcing port 8080 needs a ports grant from lan on host port 8080/tcp"},
+		{"bad type", `{"type":"smb._tcp","port":445}`, `grants.announce[0].type: "smb._tcp" must be _name._tcp`},
+		{"the service list", `{"type":"_services._dns-sd._udp","port":445}`, "grants.announce[0].type"},
+		{"long type", `{"type":"_abcdefghijklmnop._tcp","port":445}`, "grants.announce[0].type"},
+		{"no grant", `{"type":"_http._tcp","port":8080}`, "grants.announce[0].port: announcing port 8080 needs a ports grant from lan on host port 8080/tcp"},
 		{"wrong protocol", `{"type":"_smb._udp","port":445}`, "needs a ports grant from lan on host port 445/udp"},
 		{"not from lan", `{"type":"_x._udp","port":5353}`, "needs a ports grant from lan"},
-		{"metadata with a port", `{"type":"_adisk._tcp","port":445}`, "announce[0].port: _adisk._tcp describes another service and takes no port"},
-		{"control in name", `{"name":"a\nb","type":"_smb._tcp","port":445}`, "announce[0].name"},
-		{"long name", `{"name":"` + strings.Repeat("a", 64) + `","type":"_smb._tcp","port":445}`, "announce[0].name"},
-		{"txt without key", `{"type":"_smb._tcp","port":445,"txt":["=x"]}`, "announce[0].txt[0]"},
-		{"txt newline", `{"type":"_smb._tcp","port":445,"txt":["a=b\nc"]}`, "announce[0].txt[0]: no control characters"},
+		{"metadata with a port", `{"type":"_adisk._tcp","port":445}`, "grants.announce[0].port: _adisk._tcp describes another service and takes no port"},
+		{"control in name", `{"name":"a\nb","type":"_smb._tcp","port":445}`, "grants.announce[0].name"},
+		{"long name", `{"name":"` + strings.Repeat("a", 64) + `","type":"_smb._tcp","port":445}`, "grants.announce[0].name"},
+		{"txt without key", `{"type":"_smb._tcp","port":445,"txt":["=x"]}`, "grants.announce[0].txt[0]"},
+		{"txt newline", `{"type":"_smb._tcp","port":445,"txt":["a=b\nc"]}`, "grants.announce[0].txt[0]: no control characters"},
 		{"txt key not ascii", `{"type":"_smb._tcp","port":445,"txt":["é=b"]}`, "must be printable ASCII"},
-		{"txt key twice", `{"type":"_smb._tcp","port":445,"txt":["a=1","A=2"]}`, `announce[0].txt[1]: the key "A" is given twice`},
+		{"txt key twice", `{"type":"_smb._tcp","port":445,"txt":["a=1","A=2"]}`, `grants.announce[0].txt[1]: the key "A" is given twice`},
 		{"txt long", `{"type":"_smb._tcp","port":445,"txt":["a=` + strings.Repeat("x", 254) + `"]}`, "at most 255 bytes"},
 		{"txt total", `{"type":"_smb._tcp","port":445,"txt":["a=` + strings.Repeat("x", 250) + `","b=` + strings.Repeat("x", 250) + `","c=` + strings.Repeat("x", 250) + `","d=` + strings.Repeat("x", 250) + `","e=` + strings.Repeat("x", 250) + `"]}`, "at most 1024 bytes in all"},
-		{"twice", `{"type":"_smb._tcp","port":445},{"type":"_smb._tcp","port":445}`, "announce[1]: the stack's name as _smb._tcp is listed twice"},
+		{"twice", `{"type":"_smb._tcp","port":445},{"type":"_smb._tcp","port":445}`, "grants.announce[1]: the stack's name as _smb._tcp is listed twice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := fmt.Sprintf(base, tc.entries)
-			if tc.name == "before v14" {
-				m = `{"version":13,"name":"a","nixpkgs":"nixos-unstable","ports":[{"port":445,"from":["lan"]}],"announce":[{"type":"_smb._tcp","port":445}]}`
-			}
 			_, err := ParseManifest([]byte(m))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
@@ -141,7 +140,7 @@ func TestStacksCannotShareAnAnnouncedName(t *testing.T) {
 	t.Parallel()
 	svc, fs := newService(t)
 	ctx := context.Background()
-	one := `{"version":14,"name":"one","nixpkgs":"nixos-unstable","ports":[{"port":%d,"from":["lan"]}],"announce":[{"name":"Files","type":"_smb._tcp","port":%d}]}`
+	one := `{"version":"1.0","name":"one","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":%d,"from":["lan"]}],"announce":[{"name":"Files","type":"_smb._tcp","port":%d}]}}`
 	fs.set("aaaaaaa1", fmt.Sprintf(one, 445, 445))
 	if _, err := svc.Add(ctx, "github:example/stack-one", ""); err != nil {
 		t.Fatal(err)
@@ -260,14 +259,16 @@ func TestAnnouncer(t *testing.T) {
 }
 
 const v14TorrentManifest = `{
-  "version": 14,
+  "version": "1.0",
   "name": "torrent",
   "nixpkgs": "nixos-unstable",
-  "routes": [
-    {"host": "qui.home.example", "port": 7476},
-    {"host": "transmission.home.example", "port": 9091},
-    {"host": "deluge.home.example", "port": 8112}
-  ],
+  "grants": {
+    "routes": [
+      {"host": "qui.home.example", "port": 7476},
+      {"host": "transmission.home.example", "port": 9091},
+      {"host": "deluge.home.example", "port": 8112}
+    ]
+  },
   "variables": [
     {"name": "MEDIA_DIR", "kind": "path", "description": "Media tree.", "required": true, "mount": "/pool/media"}
   ],
@@ -285,37 +286,32 @@ const v14TorrentManifest = `{
     {"unit": "vpn.service", "label": "VPN", "required": true},
     {"unit": "qbittorrent.service", "label": "qBittorrent", "icon": "qbittorrent", "package": "config.services.qbittorrent.package"},
     {"unit": "qui.service", "label": "qui", "icon": "qui", "needs": ["qbittorrent.service"]},
-    {"unit": "deluged.service", "label": "Deluge", "icon": "deluge", "units": ["delugeweb.service", "deluge-cleanup.timer"]}
+    {"unit": "deluged.service", "label": "Deluge", "icon": "deluge", "with": ["delugeweb.service", "deluge-cleanup.timer"]}
   ]
 }`
 
 func TestV14ServicesValidation(t *testing.T) {
 	t.Parallel()
 	v14 := func(health, svcs string) string {
-		return fmt.Sprintf(`{"version":14,"name":"a","nixpkgs":"nixos-unstable","health":{"units":[%s]},"services":[%s]}`, health, svcs)
+		return fmt.Sprintf(`{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","health":{"units":[%s]},"services":[%s]}`, health, svcs)
 	}
 	for _, tc := range []struct{ name, in, want string }{
-		{"label before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service","icon":"a","label":"A"}]}`, "label needs version 14"},
-		{"units before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service","b.service"]},"services":[{"unit":"a.service","icon":"a","units":["b.service"]}]}`, "units needs version 14"},
-		{"needs before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service","b.service"]},"services":[{"unit":"a.service","icon":"a","needs":["b.service"]}]}`, "needs needs version 14"},
-		{"required before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service","icon":"a","required":true}]}`, "required needs version 14"},
-		{"missing icon still refused in v13", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service"}]}`, "needs an icon"},
 		{"blank label", v14(`"a.service"`, `{"unit":"a.service","label":"   "}`), "services[0].label: label cannot be blank"},
 		{"control in label", v14(`"a.service"`, `{"unit":"a.service","label":"a\nb"}`), "services[0].label"},
 		{"long label", v14(`"a.service"`, `{"unit":"a.service","label":"`+strings.Repeat("a", 41)+`"}`), "services[0].label"},
 		{"service unit not in health.units", v14(`"a.service"`, `{"unit":"b.service","label":"B"}`), `services[0].unit: "b.service" is not in health.units`},
-		{"bad helper suffix", v14(`"a.service"`, `{"unit":"a.service","units":["a.mount"]}`), "services[0].units[0]"},
-		{"path traversal in units", v14(`"a.service"`, `{"unit":"a.service","units":["../a.service"]}`), "services[0].units[0]"},
-		{"own unit in units", v14(`"a.service"`, `{"unit":"a.service","units":["a.service"]}`), "is the service's own unit"},
-		{"duplicate in units", v14(`"a.service"`, `{"unit":"a.service","units":["h.timer","h.timer"]}`), "listed twice"},
-		{"unit owned by another service (later)", v14(`"a.service","b.service"`, `{"unit":"a.service","units":["b.service"]},{"unit":"b.service"}`), `services[0].units[0]: "b.service" already belongs to service "b.service"`},
-		{"unit owned by another service (earlier)", v14(`"a.service","b.service"`, `{"unit":"b.service"},{"unit":"a.service","units":["b.service"]}`), `services[1].units[0]: "b.service" already belongs to service "b.service"`},
-		{"unit claimed by two services", v14(`"a.service","b.service"`, `{"unit":"a.service","units":["h.timer"]},{"unit":"b.service","units":["h.timer"]}`), `services[1].units[0]: "h.timer" already belongs to service "a.service"`},
+		{"bad helper suffix", v14(`"a.service"`, `{"unit":"a.service","with":["a.mount"]}`), "services[0].with[0]"},
+		{"path traversal in with", v14(`"a.service"`, `{"unit":"a.service","with":["../a.service"]}`), "services[0].with[0]"},
+		{"own unit in with", v14(`"a.service"`, `{"unit":"a.service","with":["a.service"]}`), "is the service's own unit"},
+		{"duplicate in with", v14(`"a.service"`, `{"unit":"a.service","with":["h.timer","h.timer"]}`), "listed twice"},
+		{"unit owned by another service (later)", v14(`"a.service","b.service"`, `{"unit":"a.service","with":["b.service"]},{"unit":"b.service"}`), `services[0].with[0]: "b.service" already belongs to service "b.service"`},
+		{"unit owned by another service (earlier)", v14(`"a.service","b.service"`, `{"unit":"b.service"},{"unit":"a.service","with":["b.service"]}`), `services[1].with[0]: "b.service" already belongs to service "b.service"`},
+		{"unit claimed by two services", v14(`"a.service","b.service"`, `{"unit":"a.service","with":["h.timer"]},{"unit":"b.service","with":["h.timer"]}`), `services[1].with[0]: "h.timer" already belongs to service "a.service"`},
 		{"bad needs suffix", v14(`"a.service"`, `{"unit":"a.service","needs":["b.timer"]}`), "services[0].needs[0]"},
 		{"self need", v14(`"a.service"`, `{"unit":"a.service","needs":["a.service"]}`), "cannot need itself"},
 		{"duplicate need", v14(`"a.service","b.service"`, `{"unit":"a.service","needs":["b.service","b.service"]}`), "listed twice"},
 		{"unknown need", v14(`"a.service"`, `{"unit":"a.service","needs":["b.service"]}`), `services[0].needs[0]: "b.service" is not a service of this manifest`},
-		{"need points at secondary unit", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","units":["b.service"]},{"unit":"c.service","needs":["b.service"]}`), `services[1].needs[0]: "b.service" belongs to service "a.service"; name "a.service" instead`},
+		{"need points at secondary unit", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","with":["b.service"]},{"unit":"c.service","needs":["b.service"]}`), `services[1].needs[0]: "b.service" belongs to service "a.service"; name "a.service" instead`},
 		{"required needs non-required", v14(`"a.service","b.service"`, `{"unit":"a.service","required":true,"needs":["b.service"]}`), `required service "a.service" needs "b.service", which must also be required`},
 		{"2-node cycle", v14(`"a.service","b.service"`, `{"unit":"a.service","needs":["b.service"]},{"unit":"b.service","needs":["a.service"]}`), "needs cycle"},
 		{"3-node cycle", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","needs":["b.service"]},{"unit":"b.service","needs":["c.service"]},{"unit":"c.service","needs":["a.service"]}`), "needs cycle"},
@@ -328,16 +324,16 @@ func TestV14ServicesValidation(t *testing.T) {
 		})
 	}
 
-	// Valid cases: minimal v14 with no services[], helpers of every allowed
+	// Valid cases: minimal manifest with no services[], helpers of every allowed
 	// suffix, needs pointing at an unnamed health unit, required needing
 	// required, and a diamond DAG (not a cycle).
 	for _, tc := range []struct{ name, in string }{
-		{"minimal v14", `{"version":14,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]}}`},
-		{"all helper suffixes", v14(`"a.service"`, `{"unit":"a.service","units":["a-init.service","a.timer","a.path","a.socket"]}`)},
+		{"minimal", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]}}`},
+		{"all helper suffixes", v14(`"a.service"`, `{"unit":"a.service","with":["a-init.service","a.timer","a.path","a.socket"]}`)},
 		{"needs unnamed health unit", v14(`"a.service","b.service"`, `{"unit":"b.service","needs":["a.service"]}`)},
 		{"required needs required", v14(`"a.service","b.service"`, `{"unit":"a.service","required":true},{"unit":"b.service","required":true,"needs":["a.service"]}`)},
 		{"diamond DAG", v14(`"a.service","b.service","c.service","d.service"`, `{"unit":"a.service","needs":["b.service","c.service"]},{"unit":"b.service","needs":["d.service"]},{"unit":"c.service","needs":["d.service"]}`)},
-		{"empty slices normalize away", v14(`"a.service"`, `{"unit":"a.service","units":[],"needs":[]}`)},
+		{"empty slices normalize away", v14(`"a.service"`, `{"unit":"a.service","with":[],"needs":[]}`)},
 		{"max label length", v14(`"a.service"`, `{"unit":"a.service","label":"`+strings.Repeat("x", 40)+`"}`)},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
@@ -355,17 +351,17 @@ func TestV14ServicesValidation(t *testing.T) {
 func TestV14ResolvedServicesAndAPI(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, v14TorrentManifest)
-	// Round-trip preserves v14 fields cleanly.
+	// Round-trip preserves service fields cleanly.
 	if again := mustParse(t, encode(m)); !reflect.DeepEqual(again, m) {
 		t.Errorf("round trip changed manifest:\ngot  %+v\nwant %+v", again, m)
 	}
 
 	got := m.ResolvedServices()
 	want := []ServiceMeta{
-		{Unit: "vpn.service", Label: "VPN", Required: true},
+		{Unit: "vpn.service", Label: "VPN", Icon: "vpn", Required: true},
 		{Unit: "qbittorrent.service", Label: "qBittorrent", Icon: "qbittorrent", Package: "config.services.qbittorrent.package"},
 		{Unit: "qui.service", Label: "qui", Icon: "qui", Needs: []string{"qbittorrent.service"}},
-		{Unit: "transmission.service"}, // unnamed health unit stands as a service of its own
+		{Unit: "transmission.service", Icon: "transmission"}, // unnamed health unit stands as a service of its own
 		{Unit: "deluged.service", Label: "Deluge", Icon: "deluge", Units: []string{"delugeweb.service", "deluge-cleanup.timer"}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -406,64 +402,54 @@ func TestV14ResolvedServicesAndAPI(t *testing.T) {
 		t.Errorf("API revision grant keys = %v, want %v", gotKeys, wantGrantKeys)
 	}
 
-	// Grouped unit resolves its service's icon; a service without an icon returns no_icon.
+	// Grouped unit resolves its service's icon; an unknown guessed slug returns no_icon.
+	srv := httptest.NewServer(&iconSet{})
+	t.Cleanup(srv.Close)
 	ic := newIconCache("", nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ic.base, ic.client = srv.URL, srv.Client()
 	mURL := mustParse(t, strings.Replace(v14TorrentManifest, `"icon": "deluge"`, `"icon": "https://example.org/deluge.svg"`, 1))
 	gotIcon, err := ic.icon(context.Background(), mURL, "", "delugeweb.service")
 	if err != nil || gotIcon.URL != "https://example.org/deluge.svg" {
 		t.Errorf("icon(delugeweb) = %+v, %v", gotIcon, err)
 	}
 	if _, err := ic.icon(context.Background(), mURL, "", "vpn.service"); err == nil {
-		t.Error("icon(vpn without icon) succeeded")
-	}
-
-	// Pre-v14 manifest: every health unit is a service of its own, ungrouped and optional.
-	v13 := mustParse(t, `{
-	  "version": 13, "name": "torrent", "nixpkgs": "nixos-unstable",
-	  "health": {"units": ["vpn.service", "deluged.service", "delugeweb.service"]},
-	  "services": [{"unit": "deluged.service", "icon": "deluge", "package": "deluge"}]
-	}`)
-	wantV13 := []ServiceMeta{
-		{Unit: "vpn.service"},
-		{Unit: "deluged.service", Icon: "deluge", Package: "deluge"},
-		{Unit: "delugeweb.service"},
-	}
-	if gotV13 := v13.ResolvedServices(); !reflect.DeepEqual(gotV13, wantV13) {
-		t.Errorf("v13 ResolvedServices = %+v, want %+v", gotV13, wantV13)
+		t.Error("icon(vpn without matching slug) succeeded")
 	}
 }
 
 func TestGrantKeys(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, `{
-	  "version": 14,
+	  "version": "1.0",
 	  "name": "all",
 	  "nixpkgs": "nixos-unstable",
-	  "routes": [{"host": "app.home.example", "port": 8080}],
+	  "grants": {
+	    "routes": [{"host": "app.home.example", "port": 8080}],
+	    "gpu": true,
+	    "egress": [
+	      {"to": "host", "port": 25, "proto": "tcp"},
+	      {"to": "$PEER", "port": 1883, "proto": "tcp"},
+	      {"to": "10.0.0.5/32", "port": 53, "proto": "udp"}
+	    ],
+	    "ports": [
+	      {"port": 445, "stack_port": 445, "proto": "tcp", "from": ["lan"]},
+	      {"port": 22000, "stack_port": 22000, "proto": "udp", "from": ["lan"]}
+	    ],
+	    "discovery": [
+	      {"port": 21027},
+	      {"protocol": "ssdp"}
+	    ],
+	    "announce": [
+	      {"type": "_smb._tcp", "port": 445},
+	      {"name": "Files", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
+	    ],
+	    "containers": true,
+	    "api": ["read", "control"]
+	  },
 	  "variables": [
 	    {"name": "DATA_DIR", "kind": "path", "description": "App data.", "required": true, "mount": "/data"},
 	    {"name": "PEER", "kind": "address", "description": "Peer host.", "required": false}
-	  ],
-	  "gpu": true,
-	  "egress": [
-	    {"to": "host", "port": 25, "proto": "tcp"},
-	    {"to": "$PEER", "port": 1883, "proto": "tcp"},
-	    {"to": "10.0.0.5/32", "port": 53, "proto": "udp"}
-	  ],
-	  "ports": [
-	    {"port": 445, "to": 445, "proto": "tcp", "from": ["lan"]},
-	    {"port": 22000, "to": 22000, "proto": "udp", "from": ["lan"]}
-	  ],
-	  "discovery": [
-	    {"port": 21027},
-	    {"protocol": "ssdp"}
-	  ],
-	  "announce": [
-	    {"type": "_smb._tcp", "port": 445},
-	    {"name": "Files", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
-	  ],
-	  "containers": true,
-	  "api": ["read", "control"]
+	  ]
 	}`)
 	var keys []string
 	for _, g := range m.Grants() {
@@ -490,15 +476,9 @@ func TestGrantKeys(t *testing.T) {
 		t.Errorf("grant keys =\n%v\nwant\n%v", keys, want)
 	}
 
-	// Pre-v5 storage uses the host path as its key.
-	v4 := mustParse(t, `{"version":4,"name":"old","storage":[{"host_path":"/pool/photos","mount":"/photos"}]}`)
-	if g := v4.Grants(); len(g) != 1 || g[0].Key != "storage:/pool/photos" {
-		t.Errorf("v4 storage grant = %+v", g)
-	}
-
 	// Changing a description, route port or max_body keeps the grant key stable.
 	changed := mustParse(t, strings.NewReplacer(
-		`"port": 8080`, `"port": 9090, "max_body": "50GB"`,
+		`"port":8080`, `"port":9090,"max_body":"50GB"`,
 		`"App data."`, `"New description."`,
 	).Replace(encode(m)))
 	var changedKeys []string

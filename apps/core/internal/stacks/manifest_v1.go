@@ -422,7 +422,6 @@ func (v v1Manifest) toManifest() Manifest {
 		Name:         v.Name,
 		Nixpkgs:      v.Nixpkgs,
 		Routes:       routes,
-		Storage:      []Storage{},
 		GPU:          gpu,
 		Egress:       egress,
 		Ports:        ports,
@@ -437,16 +436,7 @@ func (v v1Manifest) toManifest() Manifest {
 		Discovery:    discovery,
 		Announce:     announce,
 		AddedFolders: addedFolders,
-
-		Present:           true,
-		HasSecretsBind:    true,
-		SecretsInEnv:      false,
-		Buildable:         true,
-		HasNixpkgs:        true,
-		HasHostModule:     true,
-		ResolvesAddresses: true,
-		HasHostBuiltins:   true,
-		GuessesIcons:      true,
+		Present:      true,
 	}
 }
 

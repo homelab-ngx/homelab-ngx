@@ -23,7 +23,7 @@ func TestListReadsEachContainerStateOnce(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	ctx := context.Background()
 	for _, name := range []string{"media", "books"} {
-		fs.set("mmmmmmm1", `{"version":7,"name":"`+name+`","nixpkgs":"nixos-unstable","routes":[{"host":"`+name+`.example.com","port":8096}]}`)
+		fs.set("mmmmmmm1", `{"version":"1.0","name":"`+name+`","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"`+name+`.example.com","port":8096}]}}`)
 		if _, err := svc.Add(ctx, "github:o/"+name, name); err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +82,7 @@ func TestListAndFrozenBatchStatesForManyStacks(t *testing.T) {
 	frozen := map[string]bool{}
 	for i := range 25 {
 		name := fmt.Sprintf("app%02d", i)
-		fs.set("rev00001", fmt.Sprintf(`{"version":7,"name":%q,"nixpkgs":"nixos-unstable","routes":[{"host":"%s.example.com","port":8080}]}`, name, name))
+		fs.set("rev00001", fmt.Sprintf(`{"version":"1.0","name":%q,"nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"%s.example.com","port":8080}]}}`, name, name))
 		if _, err := svc.Add(ctx, "github:o/"+name, name); err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestStateBusReadsListAndColdUnitsWithZeroProcesses(t *testing.T) {
 		name := fmt.Sprintf("svc%02d", i)
 		unit := name + "-app.service"
 		aux := name + "-aux.service"
-		m := fmt.Sprintf(`{"version":7,"name":%q,"nixpkgs":"nixos-unstable","routes":[{"host":"%s.example.com","port":8080}],"health":{"units":[%q,%q]}}`, name, name, unit, aux)
+		m := fmt.Sprintf(`{"version":"1.0","name":%q,"nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"%s.example.com","port":8080}]},"health":{"units":[%q,%q]}}`, name, name, unit, aux)
 		fs.set("rev00001", m)
 		if _, err := svc.Add(ctx, "github:o/"+name, name); err != nil {
 			t.Fatal(err)

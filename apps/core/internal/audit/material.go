@@ -376,9 +376,6 @@ func stacksMaterial(list []stacks.Stack, stackErr error, known bool) string {
 		if len(m.Egress) == 0 {
 			b.WriteString("egress: only what the stack's network gives every stack (internet, not the LAN)\n")
 		}
-		for _, sto := range m.Storage {
-			fmt.Fprintf(&b, "storage %s -> %s, read-only %t\n", sto.HostPath, sto.Mount, sto.ReadOnly)
-		}
 		if len(m.Api) > 0 {
 			fmt.Fprintf(&b, "api grant: %s\n", strings.Join(m.Api, ", "))
 		}

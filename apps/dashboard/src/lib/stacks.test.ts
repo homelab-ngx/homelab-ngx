@@ -13,7 +13,7 @@ const stack = (over: Partial<Stack> = {}): Stack =>
     want_running: true,
     generation: 3,
     generations: [],
-    fetched: { rev: "b", url: "", at: "", manifest: { version: "1", name: "media", routes: [], storage: [], egress: [], gpu: false, health: { units: [] } } },
+    fetched: { rev: "b", url: "", at: "", manifest: { version: "1.0", name: "media", routes: [], egress: [], gpu: false, health: { units: [] } } },
     ...over,
   }) as Stack;
 
@@ -108,7 +108,7 @@ describe("nixpkgsOnly", () => {
 });
 
 describe("updateReasons, updateChipLabel, and updateBanner", () => {
-  const manifest = { version: "8", name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], storage: [], egress: [], gpu: false, health: { units: [] } };
+  const manifest = { version: "1.0", name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], egress: [], gpu: false, health: { units: [] } };
   const gen = { id: 2, rev: "aaaaaaa111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" };
   const revOf = (rev: string): Stack["fetched"] => ({ rev, url: "", at: "", manifest });
   const approved = revOf("bbbbbbb222");
@@ -289,7 +289,7 @@ describe("sourceHref", () => {
 
 describe("icons", () => {
   const withIcons = (icon?: string) => {
-    const m = { version: "9", name: "players", routes: [], storage: [], egress: [], gpu: false, health: { units: [] }, icon, services: [{ unit: "plex.service", icon: "plex" }, { unit: "players-watch.service", icon: "icons/w.png" }] };
+    const m = { version: "1.0", name: "players", routes: [], egress: [], gpu: false, health: { units: [] }, icon, services: [{ unit: "plex.service", icon: "plex" }, { unit: "players-watch.service", icon: "icons/w.png" }] };
     return stack({ name: "players", fetched: { rev: "b", url: "", at: "", manifest: m }, approved: { rev: "a", url: "", at: "", manifest: m } } as unknown as Partial<Stack>);
   };
   const svc = (unit_name: string) => ({ ...unit(unit_name.replace(/\.service$/, ""), "active"), unit_name }) as ServiceInfo;
@@ -312,10 +312,9 @@ describe("icons", () => {
         url: "",
         at: "",
         manifest: {
-          version: "14",
+          version: "1.0",
           name: "torrent",
           routes: [],
-          storage: [],
           egress: [],
           gpu: false,
           health: { units: ["vpn.service", "deluged.service", "delugeweb.service"] },

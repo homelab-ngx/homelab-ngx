@@ -17,36 +17,38 @@ import (
 )
 
 const allGrantsV14Manifest = `{
-  "version": 14,
+  "version": "1.0",
   "name": "immich",
   "nixpkgs": "nixos-unstable",
-  "routes": [
-    {"host": "a.home.example", "port": 2283},
-    {"host": "b.home.example", "port": 2284}
-  ],
+  "grants": {
+    "routes": [
+      {"host": "a.home.example", "port": 2283},
+      {"host": "b.home.example", "port": 2284}
+    ],
+    "gpu": true,
+    "egress": [
+      {"to": "host", "port": 53, "proto": "udp"},
+      {"to": "192.168.1.5/32", "port": 443, "proto": "tcp"}
+    ],
+    "ports": [
+      {"port": 445, "proto": "tcp", "stack_port": 445, "from": ["lan"]},
+      {"port": 51820, "proto": "udp", "stack_port": 51820, "from": ["10.0.0.0/8"]}
+    ],
+    "discovery": [
+      {"port": 21027},
+      {"protocol": "ssdp"}
+    ],
+    "announce": [
+      {"type": "_smb._tcp", "port": 445}
+    ],
+    "containers": true,
+    "api": ["read", "control"]
+  },
   "variables": [
     {"name": "DATA", "kind": "path", "mount": "/data", "required": true, "description": "main data"},
     {"name": "CACHE", "kind": "path", "mount": "/cache", "default": "/pool/cache", "description": "cache dir"},
     {"name": "APP_MODE", "kind": "env", "description": "mode"}
   ],
-  "gpu": true,
-  "egress": [
-    {"to": "host", "port": 53, "proto": "udp"},
-    {"to": "192.168.1.5/32", "port": 443, "proto": "tcp"}
-  ],
-  "ports": [
-    {"port": 445, "proto": "tcp", "to": 445, "from": ["lan"]},
-    {"port": 51820, "proto": "udp", "to": 51820, "from": ["10.0.0.0/8"]}
-  ],
-  "discovery": [
-    {"port": 21027},
-    {"protocol": "ssdp"}
-  ],
-  "announce": [
-    {"type": "_smb._tcp", "port": 445}
-  ],
-  "containers": true,
-  "api": ["read", "control"],
   "health": {"units": ["immich-server.service"]}
 }`
 
@@ -356,7 +358,7 @@ func TestDeclineAPIScopesAndAuth(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, fs, h := newServiceOn(t)
-	fs.set("aaaaaaa1", `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","api":["read","control"],"health":{"units":["immich-server.service"]}}`)
+	fs.set("aaaaaaa1", `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"api":["read","control"]},"health":{"units":["immich-server.service"]}}`)
 	if _, err := svc.Add(ctx, src, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -521,11 +523,11 @@ func TestDeclinedGrantsCarryOverAndNewGrantOnUpdate(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, _ := newServiceOn(t)
 
-	v1 := `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081}],"health":{"units":["immich-server.service"]}}`
-	v2Same := `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081}],"health":{"units":["immich-server.service"]}}`
-	v3Add := `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082}],"health":{"units":["immich-server.service"]}}`
-	v4Add := `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082},{"host":"d.home.example","port":8083}],"health":{"units":["immich-server.service"]}}`
-	v5DropA := `{"version":14,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082},{"host":"d.home.example","port":8083}],"health":{"units":["immich-server.service"]}}`
+	v1 := `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081}]},"health":{"units":["immich-server.service"]}}`
+	v2Same := `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081}]},"health":{"units":["immich-server.service"]}}`
+	v3Add := `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082}]},"health":{"units":["immich-server.service"]}}`
+	v4Add := `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"a.home.example","port":8080},{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082},{"host":"d.home.example","port":8083}]},"health":{"units":["immich-server.service"]}}`
+	v5DropA := `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"b.home.example","port":8081},{"host":"c.home.example","port":8082},{"host":"d.home.example","port":8083}]},"health":{"units":["immich-server.service"]}}`
 	v6ReAddA := v4Add
 
 	fs.set("rev11111", v1)
@@ -614,7 +616,7 @@ func TestDeclinedGrantsValidationPortClashAndLock(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, _ := newServiceOn(t)
 
-	portMan := `{"version":14,"name":"alpha","nixpkgs":"nixos-unstable","ports":[{"port":8080,"proto":"tcp","to":8080,"from":["lan"]}],"health":{"units":["a.service"]}}`
+	portMan := `{"version":"1.0","name":"alpha","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":8080,"proto":"tcp","stack_port":8080,"from":["lan"]}]},"health":{"units":["a.service"]}}`
 	fs.set("aaaaaaa1", portMan)
 	if _, err := svc.Add(ctx, src, "alpha"); err != nil {
 		t.Fatal(err)
@@ -713,7 +715,7 @@ func TestDeclinedPathInBackupFolders(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, _ := newServiceOn(t)
 	fs.set("aaaaaaa1", `{
-  "version": 14,
+  "version": "1.0",
   "name": "immich",
   "nixpkgs": "nixos-unstable",
   "variables": [{"name": "DATA", "kind": "path", "mount": "/data", "required": true, "description": "data"}],
@@ -741,13 +743,15 @@ func TestApproveStackDisabledAndDeclinedAtomic(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, _ := newServiceOn(t)
 	fs.set("aaaaaaa1", `{
-  "version": 14,
+  "version": "1.0",
   "name": "torrent",
   "nixpkgs": "nixos-unstable",
-  "routes": [
-    {"host": "qb.home.example", "port": 8080},
-    {"host": "tr.home.example", "port": 9091}
-  ],
+  "grants": {
+    "routes": [
+      {"host": "qb.home.example", "port": 8080},
+      {"host": "tr.home.example", "port": 9091}
+    ]
+  },
   "services": [
     {"unit": "vpn.service", "required": true},
     {"unit": "qb.service"},
@@ -789,25 +793,29 @@ func TestGrantChanges(t *testing.T) {
 	t.Parallel()
 	t.Run("renamed announce entries match on kind and subject as one changed row each", func(t *testing.T) {
 		before := mustParse(t, `{
-  "version": 14,
+  "version": "1.0",
   "name": "samba",
   "nixpkgs": "nixos-unstable",
-  "ports": [{"port": 445, "from": ["lan"]}],
-  "announce": [
-    {"type": "_smb._tcp", "port": 445},
-    {"type": "_device-info._tcp", "txt": ["model=MacSamba"]}
-  ]
+  "grants": {
+    "ports": [{"port": 445, "from": ["lan"]}],
+    "announce": [
+      {"type": "_smb._tcp", "port": 445},
+      {"type": "_device-info._tcp", "txt": ["model=MacSamba"]}
+    ]
+  }
 }`)
 		after := mustParse(t, `{
-  "version": 15,
+  "version": "1.0",
   "name": "samba",
   "nixpkgs": "nixos-unstable",
   "variables": [{"name": "SMB_NAME", "kind": "env", "description": "Server name."}],
-  "ports": [{"port": 445, "from": ["lan"]}],
-  "announce": [
-    {"name": "$SMB_NAME", "type": "_smb._tcp", "port": 445},
-    {"name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"]}
-  ]
+  "grants": {
+    "ports": [{"port": 445, "from": ["lan"]}],
+    "announce": [
+      {"name": "$SMB_NAME", "type": "_smb._tcp", "port": 445},
+      {"name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"]}
+    ]
+  }
 }`)
 		changes := grantChanges(before, after)
 		if len(changes) != 2 {
@@ -832,20 +840,24 @@ func TestGrantChanges(t *testing.T) {
 
 	t.Run("added, changed and removed grants in one diff", func(t *testing.T) {
 		before := mustParse(t, `{
-  "version": 8,
+  "version": "1.0",
   "name": "app",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "old.home.example", "port": 80}],
-  "ports": [{"port": 8080, "from": ["lan"]}],
-  "gpu": true
+  "grants": {
+    "routes": [{"host": "old.home.example", "port": 80}],
+    "ports": [{"port": 8080, "from": ["lan"]}],
+    "gpu": true
+  }
 }`)
 		after := mustParse(t, `{
-  "version": 8,
+  "version": "1.0",
   "name": "app",
   "nixpkgs": "nixos-unstable",
   "variables": [{"name": "CLIENTS", "kind": "address", "description": "Extra clients."}],
-  "routes": [{"host": "new.home.example", "port": 80}],
-  "ports": [{"port": 8080, "from": ["lan", "$CLIENTS"]}]
+  "grants": {
+    "routes": [{"host": "new.home.example", "port": 80}],
+    "ports": [{"port": 8080, "from": ["lan", "$CLIENTS"]}]
+  }
 }`)
 		changes := grantChanges(before, after)
 		if len(changes) != 4 {
@@ -866,22 +878,6 @@ func TestGrantChanges(t *testing.T) {
 		}
 		if changes[3].Change != GrantChangeRemoved || changes[3].Key != "gpu" {
 			t.Errorf("changes[3] = %+v", changes[3])
-		}
-	})
-
-	t.Run("equivalent storage migration to path variable produces no change", func(t *testing.T) {
-		before := mustParse(t, `{
-  "version": 4,
-  "name": "media",
-  "storage": [{"host_path": "/pool/media", "mount": "/media"}]
-}`)
-		after := mustParse(t, `{
-  "version": 5,
-  "name": "media",
-  "variables": [{"name": "MEDIA_DIR", "kind": "path", "description": "Media.", "default": "/pool/media", "mount": "/media"}]
-}`)
-		if changes := grantChanges(before, after); len(changes) != 0 {
-			t.Errorf("changes = %+v, want empty", changes)
 		}
 	})
 }

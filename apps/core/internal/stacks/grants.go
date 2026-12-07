@@ -98,15 +98,6 @@ func filterManifest(m Manifest, declined []string) Manifest {
 		}
 		out.Routes = routes
 	}
-	if len(m.Storage) > 0 {
-		st := make([]Storage, 0, len(m.Storage))
-		for _, s := range m.Storage {
-			if !skip[s.grantKey()] {
-				st = append(st, s)
-			}
-		}
-		out.Storage = st
-	}
 	if len(m.Variables) > 0 {
 		vars := make([]Variable, 0, len(m.Variables))
 		for _, v := range m.Variables {

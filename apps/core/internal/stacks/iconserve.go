@@ -112,7 +112,7 @@ func (c *iconCache) iconWithEnv(ctx context.Context, m Manifest, url, unit strin
 				break
 			}
 		}
-		if ref == "" && m.GuessesIcons {
+		if ref == "" {
 			if svc, ok := m.ServiceFor(unit); ok {
 				ref = svc.Icon
 			}

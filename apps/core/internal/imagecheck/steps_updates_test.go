@@ -173,6 +173,9 @@ func updateSteps(s *S) {
 					s.hostCheck()
 				}
 			}
+			if !s.st.LegacyRefused {
+				s.legacyManifestRefused()
+			}
 		})
 	} else {
 		s.Step(9, "core and image updates skipped: image/out has one version", func() {})

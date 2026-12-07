@@ -7,10 +7,9 @@ const unit = (name: string, active_state: string, stack = "media"): ServiceInfo 
   ({ name, stack, active_state, sub_state: "", type: "Native", description: "", unit_name: name + ".service", started_at: null }) as ServiceInfo;
 
 const manifest = (icon?: string, hosts: string[] = []) => ({
-  version: "9",
+  version: "1.0",
   name: "x",
   routes: hosts.map((host) => ({ host, port: 80 })),
-  storage: [],
   egress: [],
   gpu: false,
   health: { units: [] },

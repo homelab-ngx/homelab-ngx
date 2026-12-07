@@ -1284,9 +1284,10 @@ func (s *S) stackLongName(pool string) {
 	s.ok("stack %s runs on %s and serves its route; %s is refused, site keeps ve-site", name, ifc, clash)
 }
 
-// stackManifestV1 installs a stack at manifest version 15 with a declined
-// grant and a disabled service, moves it to a version 1.0 commit, and checks
-// that no approval is asked and both choices hold after the update.
+// stackManifestV1 installs a stack at manifest version 1.0 with a declined
+// grant and a disabled service, moves it to a second version 1.0 commit (with
+// added grant reasons), and checks that no approval is asked and both choices
+// hold after the update. It then checks legacyManifestRefused.
 func (s *S) stackManifestV1() {
 	s.t.Helper()
 	hasV1 := func() (bool, error) {
@@ -1310,7 +1311,8 @@ func (s *S) stackManifestV1() {
 	const dir = "/var/lib/stack-src/" + name
 	declinedKey := "route:v1extra." + s.r.Domain
 
-	flake := `{
+	flake := func(body string) string {
+		return `{
   outputs = _: {
     nixosModules.default =
       { pkgs, ... }:
@@ -1320,7 +1322,7 @@ func (s *S) stackManifestV1() {
           virtualHosts.default = {
             default = true;
             listen = [{ addr = "0.0.0.0"; port = 8080; }];
-            locations."/".extraConfig = "default_type text/html; return 200 '<p>v1check</p>';";
+            locations."/".extraConfig = "default_type text/html; return 200 '<p>` + body + `</p>';";
           };
         };
         systemd.services.aux = {
@@ -1331,22 +1333,26 @@ func (s *S) stackManifestV1() {
   };
 }
 `
-	v15Manifest := `{
-  "version": 15,
+	}
+	v1Manifest := `{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
   "name": "v1check",
   "nixpkgs": "nixos-unstable",
-  "routes": [
-    { "host": "v1check", "port": 8080 },
-    { "host": "v1extra", "port": 8080 }
-  ],
   "services": [
     { "unit": "nginx.service", "label": "Web", "required": true },
     { "unit": "aux.service", "label": "Aux" }
   ],
-  "health": { "units": ["nginx.service", "aux.service"], "http": { "port": 8080, "path": "/" } }
+  "grants": {
+    "routes": [
+      { "host": "v1check", "port": 8080 },
+      { "host": "v1extra", "port": 8080 }
+    ]
+  },
+  "health": { "http": { "port": 8080, "path": "/" } }
 }
 `
-	v1Manifest := `{
+	v1ManifestWithReasons := `{
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
   "version": "1.0",
   "name": "v1check",
@@ -1365,9 +1371,9 @@ func (s *S) stackManifestV1() {
 }
 `
 	s.must("rm -rf " + dir + " && mkdir -p " + dir)
-	s.putData(dir+"/flake.nix", flake)
-	s.putData(dir+"/homelab-stack.json", v15Manifest)
-	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm v15")
+	s.putData(dir+"/flake.nix", flake("v1check"))
+	s.putData(dir+"/homelab-stack.json", v1Manifest)
+	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm v1-initial")
 	rev1 := s.must("git -C " + dir + " rev-parse HEAD")
 
 	s.ask("POST", "stacks", map[string]string{"name": name, "source": "git+file://" + dir}, "v1check install refused")
@@ -1380,35 +1386,36 @@ func (s *S) stackManifestV1() {
 	if !s.until(10*time.Minute, func() bool {
 		v := s.getJ("stacks/" + name)
 		if e := sAt(v, "operation.error"); e != "" {
-			s.die("%s v15 start failed: %s", name, e)
+			s.die("%s v1.0 start failed: %s", name, e)
 		}
 		return bAt(v, "running") && nAt(v, "generation") == 1 && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
 	}) {
-		s.die("%s did not start at v15 in 10 minutes", name)
+		s.die("%s did not start at v1.0 in 10 minutes", name)
 	}
 	if !s.serves(name, "/", "v1check") {
-		s.die("%s main route is not served at v15", name)
+		s.die("%s main route is not served at v1.0", name)
 	}
 	if s.serves("v1extra", "/", "v1check") {
-		s.die("%s declined route v1extra is served at v15", name)
+		s.die("%s declined route v1extra is served at v1.0", name)
 	}
 	if s.test("systemctl -M " + name + " is-active -q aux.service") {
-		s.die("%s disabled service aux.service is active at v15", name)
+		s.die("%s disabled service aux.service is active at v1.0", name)
 	}
 
-	// Move the repo to manifest version 1.0 with the same grants and services.
-	s.putData(dir+"/homelab-stack.json", v1Manifest)
-	s.must("cd " + dir + " && git -c user.name=check -c user.email=check@example.com commit -qam v1")
+	// Move the repo to a second version 1.0 commit with the same grants and services.
+	s.putData(dir+"/flake.nix", flake("v1check-2"))
+	s.putData(dir+"/homelab-stack.json", v1ManifestWithReasons)
+	s.must("cd " + dir + " && git -c user.name=check -c user.email=check@example.com commit -qam v1-reasons")
 	rev2 := s.must("git -C " + dir + " rev-parse HEAD")
 
 	s.ask("POST", "stacks/"+name+"/fetch", nil, "v1check fetch refused")
 	st := s.getJ("stacks/" + name)
 	if sAt(st, "approved.rev") != rev2 {
-		s.die("%s asked for approval on move to 1.0: approved=%s fetched=%s new_grants=%s new_services=%s",
+		s.die("%s asked for approval on 1.0 update: approved=%s fetched=%s new_grants=%s new_services=%s",
 			name, sAt(st, "approved.rev"), sAt(st, "fetched.rev"), compact(at(st, "new_grants")), compact(at(st, "new_services")))
 	}
 	if len(list(st, "new_grants")) != 0 || len(list(st, "new_services")) != 0 {
-		s.die("%s reported new grants or services on move to 1.0: %s", name, pick(st, "new_grants", "new_services"))
+		s.die("%s reported new grants or services on 1.0 update: %s", name, pick(st, "new_grants", "new_services"))
 	}
 	if sAt(st, "approved.manifest.version") != "1.0" {
 		s.die("%s approved manifest version = %q, want 1.0", name, sAt(st, "approved.manifest.version"))
@@ -1446,16 +1453,16 @@ func (s *S) stackManifestV1() {
 		}
 		return false
 	}) {
-		s.die("%s did not update to 1.0 in 10 minutes", name)
+		s.die("%s did not update to rev2 in 10 minutes", name)
 	}
-	if !s.serves(name, "/", "v1check") {
-		s.die("%s main route is not served at 1.0", name)
+	if !s.serves(name, "/", "v1check-2") {
+		s.die("%s main route is not serving updated content", name)
 	}
-	if s.serves("v1extra", "/", "v1check") {
-		s.die("%s declined route v1extra is served at 1.0", name)
+	if s.serves("v1extra", "/", "v1check-2") {
+		s.die("%s declined route v1extra is served after update", name)
 	}
 	if s.test("systemctl -M " + name + " is-active -q aux.service") {
-		s.die("%s disabled service aux.service is active at 1.0", name)
+		s.die("%s disabled service aux.service is active after update", name)
 	}
 	st = s.getJ("stacks/" + name)
 	if !hasItem(list(st, "declined_grants"), declinedKey) || !hasItem(list(st, "disabled_services"), "aux.service") {
@@ -1472,7 +1479,36 @@ func (s *S) stackManifestV1() {
 	}
 	s.ask("DELETE", "stacks/"+name, nil, "v1check removal refused")
 	s.must("rm -rf " + dir)
-	s.ok("stack %s moved from manifest version 15 to 1.0 with no approval asked, keeping its declined grant and disabled service", name)
+	s.ok("stack %s updated on manifest version 1.0 with no approval asked, keeping its declined grant and disabled service", name)
+
+	s.legacyManifestRefused()
+}
+
+// legacyManifestRefused checks that a legacy integer manifest (version 15) is
+// refused with invalid_manifest and a message naming homelab stacks migrate.
+// On transition release 0.6.13, integer manifests are still accepted and the
+// check is deferred to the upgraded version in step 10.
+func (s *S) legacyManifestRefused() {
+	s.t.Helper()
+	const name = "legacycheck"
+	const dir = "/var/lib/stack-src/" + name
+	s.must("rm -rf " + dir + " && mkdir -p " + dir)
+	s.putData(dir+"/flake.nix", "{ outputs = _: { nixosModules.default = _: {}; }; }\n")
+	s.putData(dir+"/homelab-stack.json", `{"version":15,"name":"legacycheck","nixpkgs":"nixos-unstable","health":{"units":["app.service"]}}`+"\n")
+	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm v15")
+	defer s.must("rm -rf " + dir)
+
+	r := s.call(http.MethodPost, "stacks", map[string]string{"name": name, "source": "git+file://" + dir})
+	if r.Status/100 == 2 {
+		s.ask("DELETE", "stacks/"+name, nil, "legacycheck cleanup refused")
+		s.has("legacy integer manifests refused", func() (bool, error) { return false, nil })
+		return
+	}
+	if r.Problem() != "invalid_manifest" || !strings.Contains(sAt(parse(r.Body), "detail"), "homelab stacks migrate") {
+		s.die("legacy manifest version 15 refusal = %s, want invalid_manifest naming homelab stacks migrate", r)
+	}
+	s.st.LegacyRefused = true
+	s.ok("legacy integer manifest version 15 refused with migrate guidance")
 }
 
 // stackLinks checks one-way stack links and live name resolution between two

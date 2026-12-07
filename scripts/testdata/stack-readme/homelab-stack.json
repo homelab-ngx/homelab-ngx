@@ -1,40 +1,48 @@
 {
-  "version": 8,
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
   "name": "example",
   "nixpkgs": "nixos-25.11",
-  "routes": [
-    { "host": "photos", "port": 2283, "max_body": "50GB" },
-    { "host": "photos.example.org", "port": 2283 }
+  "services": [
+    { "unit": "app.service" },
+    { "unit": "postgresql.service" }
   ],
-  "gpu": true,
-  "egress": [
-    { "to": "host", "port": 5432, "proto": "tcp" },
-    { "to": "$CAMERAS", "port": 554 }
-  ],
-  "ports": [
-    { "port": 32400, "to": 32400, "proto": "tcp", "from": ["lan", "$CLIENTS", "10.0.0.0/8"] },
-    { "port": 8555, "proto": "udp", "from": ["lan"] },
-    { "port": 8554, "from": ["lan"] }
-  ],
-  "containers": true,
-  "api": ["read", "control"],
+  "grants": {
+    "routes": [
+      { "host": "photos", "port": 2283, "max_body": "50GB" },
+      { "host": "photos.example.org", "port": 2283 }
+    ],
+    "ports": [
+      { "port": 32400, "from": ["lan", "$CLIENTS", "10.0.0.0/8"] },
+      { "port": 8555, "proto": "udp", "from": ["lan"] },
+      { "port": 8554, "stack_port": 18554, "from": ["lan"], "reason": "Direct stream." }
+    ],
+    "egress": [
+      { "to": "host", "port": 5432 },
+      { "to": "$CAMERAS", "port": 554 }
+    ],
+    "gpu": true,
+    "containers": true,
+    "api": ["read", "control"]
+  },
   "variables": [
-    { "name": "DATA_DIR", "kind": "path", "description": "The library.", "required": true, "mount": "/data", "read_only": false, "owner": "app", "group": "app" },
-    { "name": "MEDIA_DIR", "kind": "path", "description": "Films to read.", "required": false, "default": "/pool/media", "mount": "/media", "read_only": true },
-    { "name": "LOG_LEVEL", "kind": "env", "description": "How much the server logs.", "required": false, "default": "info", "type": "string", "enum": ["info", "debug"] },
-    { "name": "API_KEY", "kind": "secret", "description": "The key for a|b lookups.", "required": true },
-    { "name": "CAMERAS", "kind": "address", "description": "The cameras.", "required": false },
-    { "name": "CLIENTS", "kind": "address", "description": "The players.", "required": false }
+    { "name": "DATA_DIR", "kind": "path", "required": true, "mount": "/data", "owner": "app", "group": "app", "description": "The library." },
+    { "name": "MEDIA_DIR", "kind": "path", "mount": "/media", "read_only": true, "default": "/pool/media", "description": "Films to read." },
+    { "name": "LOG_LEVEL", "kind": "env", "type": "string", "enum": ["info", "debug"], "description": "How much the server logs." },
+    { "name": "API_KEY", "kind": "secret", "required": true, "description": "The key for a|b lookups." },
+    { "name": "CAMERAS", "kind": "address", "description": "The cameras." },
+    { "name": "CLIENTS", "kind": "address", "description": "The players." }
   ],
   "backup": {
     "prepare": "dump.service",
     "folders": [
-      { "label": "Library", "variable": "DATA_DIR", "exclude": [ { "pattern": "/cache/**", "reason": "The server makes it again." } ] },
+      {
+        "label": "Library",
+        "variable": "DATA_DIR",
+        "exclude": [{ "pattern": "/cache/**", "reason": "The server makes it again." }]
+      },
       { "label": "Database dump", "path": "/var/backup/postgresql" }
     ]
   },
-  "health": {
-    "units": ["app.service", "postgresql.service"],
-    "http": { "port": 2283, "path": "/ping" }
-  }
+  "health": { "http": { "port": 2283, "path": "/ping" } }
 }

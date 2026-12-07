@@ -25,14 +25,14 @@ import (
 //   - deluged.service (group: delugeweb.service + deluge-cleanup.timer + deluge-watch.path)
 //   - transmission.service (ungrouped health unit)
 const torrentDisableManifest = `{
-  "version": 14,
+  "version": "1.0",
   "name": "torrent",
   "nixpkgs": "nixos-unstable",
   "services": [
     {"unit": "vpn.service", "label": "VPN", "required": true},
     {"unit": "qbittorrent.service", "label": "qBittorrent"},
     {"unit": "qui.service", "label": "qui", "needs": ["qbittorrent.service"]},
-    {"unit": "deluged.service", "label": "Deluge", "units": ["delugeweb.service", "deluge-cleanup.timer", "deluge-watch.path"]}
+    {"unit": "deluged.service", "label": "Deluge", "with": ["delugeweb.service", "deluge-cleanup.timer", "deluge-watch.path"]}
   ],
   "health": {
     "units": ["vpn.service", "qbittorrent.service", "qui.service", "deluged.service", "delugeweb.service", "transmission.service"]
@@ -181,12 +181,12 @@ func TestDisableDependentsNeedsAndConfirmAndEnableWithNeeds(t *testing.T) {
 	t.Parallel()
 	// Transitive chain: c needs b, b needs a; plus vpn (required).
 	chainManifest := `{
-	  "version": 14,
+	  "version": "1.0",
 	  "name": "chain",
 	  "nixpkgs": "nixos-unstable",
 	  "services": [
 	    {"unit": "vpn.service", "required": true},
-	    {"unit": "a.service", "units": ["a-helper.timer"]},
+	    {"unit": "a.service", "with": ["a-helper.timer"]},
 	    {"unit": "b.service", "needs": ["a.service"]},
 	    {"unit": "c.service", "needs": ["b.service"]}
 	  ],
@@ -247,10 +247,10 @@ func TestDisableDependentsNeedsAndConfirmAndEnableWithNeeds(t *testing.T) {
 
 func TestSystemdRequiredByBoundByAndUnitFileFallback(t *testing.T) {
 	t.Parallel()
-	// Pre-v14 manifest (no manifest needs): systemd RequiredBy/BoundBy is the
+	// Manifest without needs: systemd RequiredBy/BoundBy is the
 	// only dependency source once built.
 	noNeedsManifest := `{
-	  "version": 13,
+	  "version": "1.0",
 	  "name": "sysdep",
 	  "nixpkgs": "nixos-unstable",
 	  "health": {"units": ["vpn.service", "base.service", "req.service", "bound.service", "chain.service"]}
@@ -387,13 +387,12 @@ func TestRequiredAndLastUnitAndUnknownServiceRefusals(t *testing.T) {
 
 	// A stack whose only service has two grouped health units still hits 409 last_unit.
 	singleGroupManifest := `{
-	  "version": 14,
+	  "version": "1.0",
 	  "name": "solo",
 	  "nixpkgs": "nixos-unstable",
 	  "services": [
-	    {"unit": "deluged.service", "units": ["delugeweb.service"]}
-	  ],
-	  "health": {"units": ["deluged.service", "delugeweb.service"]}
+	    {"unit": "deluged.service", "with": ["delugeweb.service"]}
+	  ]
 	}`
 	solo, fs, h := newServiceOn(t)
 	h.On("systemctl", "--machine=solo").Reply("")
@@ -541,8 +540,8 @@ func TestUpdateCarryOverGainedUnitsAndNewServiceApproval(t *testing.T) {
 	// Deluge service, with no new service and no new grant: auto-approved, and
 	// both newly gained units are masked before switch-to-configuration.
 	v2 := strings.Replace(torrentDisableManifest,
-		`"units": ["delugeweb.service", "deluge-cleanup.timer", "deluge-watch.path"]`,
-		`"units": ["delugeweb.service", "deluge-extra.service", "deluge-cleanup.timer", "deluge-watch.path", "deluge-new.timer"]`, 1)
+		`"with": ["delugeweb.service", "deluge-cleanup.timer", "deluge-watch.path"]`,
+		`"with": ["delugeweb.service", "deluge-extra.service", "deluge-cleanup.timer", "deluge-watch.path", "deluge-new.timer"]`, 1)
 	v2 = strings.Replace(v2,
 		`"delugeweb.service", "transmission.service"`,
 		`"delugeweb.service", "deluge-extra.service", "transmission.service"`, 1)

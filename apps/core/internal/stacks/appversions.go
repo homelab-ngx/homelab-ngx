@@ -265,7 +265,7 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 		return
 	}
 	m, ok, err := approvedManifest(r)
-	if err != nil || !ok || !m.Buildable {
+	if err != nil || !ok {
 		return
 	}
 	pkgs := m.appPackages()

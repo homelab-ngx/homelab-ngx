@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +17,7 @@ import (
 )
 
 const v13Manifest = `{
-  "version": 13,
+  "version": "1.0",
   "name": "immich",
   "nixpkgs": "nixos-unstable",
   "services": [{"unit": "immich-server.service", "icon": "immich", "package": "immich"}],
@@ -76,28 +75,26 @@ func moveNixpkgs(svc *Service, rev string) {
 	svc.resolveNixpkgs = func(context.Context, string) (string, error) { return rev, nil }
 }
 
-func TestManifestPackageNeedsVersion13AndAnAttributePath(t *testing.T) {
+func TestManifestPackageNeedsAnAttributePath(t *testing.T) {
 	t.Parallel()
-	svc := func(v int, pkg string) string {
-		return `{"version":` + strconv.Itoa(v) + `,"name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","icon":"a","package":"` + pkg + `"}]}`
+	svc := func(pkg string) string {
+		return `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","icon":"a","package":"` + pkg + `"}]}`
 	}
 	for _, c := range []struct {
 		json, want string
 	}{
-		{svc(12, "mealie"), "package needs version 13"},
-		{svc(13, "a b"), "is not a nixpkgs attribute"},
-		{svc(13, `x\"y`), "is not a nixpkgs attribute"},
-		{svc(13, "${x}"), "is not a nixpkgs attribute"},
-		{svc(13, "a.b.c.d.e.f.g.h.i"), "is not a nixpkgs attribute"},
-		{strings.Replace(svc(13, "mealie"), `"name"`, `"apps_pinned":true,"name"`, 1), "give one or the other"},
-		{`{"version":12,"name":"a","nixpkgs":"nixos-unstable","apps_pinned":true}`, "apps_pinned needs version 13"},
+		{svc("a b"), "is not a nixpkgs attribute"},
+		{svc(`x\"y`), "is not a nixpkgs attribute"},
+		{svc("${x}"), "is not a nixpkgs attribute"},
+		{svc("a.b.c.d.e.f.g.h.i"), "is not a nixpkgs attribute"},
+		{strings.Replace(svc("mealie"), `"name"`, `"apps_pinned":true,"name"`, 1), "give one or the other"},
 	} {
 		if _, err := ParseManifest([]byte(c.json)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", c.json, err, c.want)
 		}
 	}
 	for _, pkg := range []string{"mealie", "python3Packages.example", "config.services.mealie.package"} {
-		m, err := ParseManifest([]byte(svc(13, pkg)))
+		m, err := ParseManifest([]byte(svc(pkg)))
 		if err != nil {
 			t.Fatalf("%s: %v", pkg, err)
 		}
@@ -301,7 +298,7 @@ func TestPinnedAppsMakeANixpkgsMoveDependencies(t *testing.T) {
 		evals++
 		return nil, os.ErrInvalid
 	}
-	fs.set("aaaaaaa1", `{"version": 13, "name": "immich", "nixpkgs": "nixos-unstable", "apps_pinned": true,
+	fs.set("aaaaaaa1", `{"version": "1.0", "name": "immich", "nixpkgs": "nixos-unstable", "apps_pinned": true,
 	  "services": [{"unit": "immich-server.service", "icon": "immich"}], "health": {"units": ["immich-server.service"]}}`)
 	ctx := context.Background()
 	if _, err := svc.Add(ctx, src, ""); err != nil {

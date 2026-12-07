@@ -682,7 +682,7 @@ func TestSecondStackGetsItsOwnSubnet(t *testing.T) {
 	svc, fs, _ := newRuntime(t)
 	ctx := context.Background()
 	finished(t, svc, svc.Start)
-	fs.set("ccccccc1", `{"version":7,"name":"email","nixpkgs":"nixos-unstable"}`)
+	fs.set("ccccccc1", `{"version":"1.0","name":"email","nixpkgs":"nixos-unstable"}`)
 	if _, err := svc.Add(ctx, "github:example/stack-email", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -710,10 +710,10 @@ func TestNftRulesetOfALongNameUsesItsCutInterface(t *testing.T) {
 
 func TestNftRulesetDeniesByDefaultAndOpensGrants(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, `{"version":1,"name":"my-app","egress":[
+	m := mustParse(t, `{"version":"1.0","name":"my-app","nixpkgs":"nixos-unstable","grants":{"egress":[
 		{"to":"host","port":25},
 		{"to":"192.168.1.10/32","port":53,"proto":"udp"},
-		{"to":"fd00::/64","port":443}]}`)
+		{"to":"fd00::/64","port":443}]}}`)
 	got, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
@@ -769,9 +769,9 @@ table inet homelab_stack_my_app {
 
 func TestNftRulesetForwardsGrantedPortsFromNamedClientsOnly(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, `{"version":2,"name":"media","ports":[
+	m := mustParse(t, `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"ports":[
 		{"port":32400,"from":["192.168.1.0/24"]},
-		{"port":8555,"to":8556,"proto":"udp","from":["192.168.1.102/32","192.168.1.236/32"]}]}`)
+		{"port":8555,"stack_port":8556,"proto":"udp","from":["192.168.1.102/32","192.168.1.236/32"]}]}}`)
 	got, err := nftRuleset("media", "10.99.1.0/24", m.Egress, m.Ports, false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)

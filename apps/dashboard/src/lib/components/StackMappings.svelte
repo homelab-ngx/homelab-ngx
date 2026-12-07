@@ -4,7 +4,6 @@
   import { api, call, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { stamp } from "#lib/format.ts";
-  import { manifestSupports } from "#lib/stacks.ts";
   import { browseHref, trimSlash } from "#lib/storage.ts";
   import {
     ADDRESS_WORDS,
@@ -50,7 +49,7 @@
     ...groups.own.filter((v) => v.kind === "path"),
   ]);
   const folders = $derived(stack.folders ?? []);
-  /** The manifest's hint for added folders (version 9): each is named and mounted at <under>/<name>. */
+  /** The manifest's hint for added folders: each is named and mounted at <under>/<name>. */
   const hint = $derived((stack.approved ?? stack.fetched)?.manifest.added_folders);
   /** An added folder's name under the hint's directory, or "" for one mounted elsewhere. */
   const folderName = (f: { mount: string }) => {
@@ -61,9 +60,8 @@
   const unnamed = $derived(folders.filter((f) => !folderName(f)));
   /** How an added folder is called: its name, or its mount. */
   const folderLabel = (f: { mount: string }) => folderName(f) || f.mount;
-  /** From manifest version 7 an unset env variable keeps the value the stack's own config gives. */
-  const ownDefaults = $derived(manifestSupports(stack.fetched?.manifest.version, 7));
-  const stackValue = (v: StackVariable) => ownDefaults && v.declared && v.kind === "env" && v.source === "unset";
+  /** An unset env variable keeps the value the stack's own config gives. */
+  const stackValue = (v: StackVariable) => v.declared && v.kind === "env" && v.source === "unset";
 
   /** Unsaved input per variable; a stored plain value or path shows until edited. */
   let drafts = $state<Record<string, string>>({});
@@ -299,7 +297,7 @@
     if (!v) return "";
     if (!v.declared) return "Deletes the value. A service reading it fails or falls back at its next start.";
     if (v.default !== undefined) return `Deletes the stored value. The default ${v.default} applies again.`;
-    if (ownDefaults && v.kind === "env") return "Deletes the stored value. The stack's own value applies from its next restart.";
+    if (v.kind === "env") return "Deletes the stored value. The stack's own value applies from its next restart.";
     if (v.kind === "path") return "Deletes the stored host path. The stack runs without this mount from its next restart.";
     if (v.kind === "address") return "Deletes the addresses. Network access that uses them closes at the next restart.";
     return "Deletes the stored value. The stack goes without it.";

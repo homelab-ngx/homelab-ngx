@@ -6,22 +6,23 @@ import (
 )
 
 const v15Manifest = `{
-  "version": 15,
+  "version": "1.0",
   "name": "samba",
   "nixpkgs": "nixos-unstable",
-  "variables": [{"name": "SMB_NAME", "kind": "env", "description": "The name clients show."}],
-  "ports": [{"port": 445, "from": ["lan"]}],
-  "announce": [
-    {"name": "$SMB_NAME", "type": "_smb._tcp", "port": 445},
-    {"name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"]}
-  ]
+  "grants": {
+    "ports": [{"port": 445, "from": ["lan"]}],
+    "announce": [
+      {"name": "$SMB_NAME", "type": "_smb._tcp", "port": 445},
+      {"name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"]}
+    ]
+  },
+  "variables": [{"name": "SMB_NAME", "kind": "env", "description": "The name clients show."}]
 }`
 
 func TestV15AnnounceNameVariable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, manifest, want string }{
-		{"before v15", strings.Replace(v15Manifest, `"version": 15`, `"version": 14`, 1), "announce[0].name as a variable needs version 15"},
-		{"undeclared", strings.Replace(v15Manifest, `"name": "$SMB_NAME", "type": "_smb._tcp"`, `"name": "$OTHER", "type": "_smb._tcp"`, 1), "announce[0].name: $OTHER must be a declared env variable of type string"},
+		{"undeclared", strings.Replace(v15Manifest, `"name": "$SMB_NAME", "type": "_smb._tcp"`, `"name": "$OTHER", "type": "_smb._tcp"`, 1), "grants.announce[0].name: $OTHER must be a declared env variable of type string"},
 		{"a secret", strings.Replace(v15Manifest, `"kind": "env"`, `"kind": "secret"`, 1), "must be a declared env variable"},
 		{"a number", strings.Replace(v15Manifest, `"kind": "env"`, `"kind": "env", "type": "number"`, 1), "must be a declared env variable of type string"},
 	} {

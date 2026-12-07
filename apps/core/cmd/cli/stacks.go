@@ -178,10 +178,9 @@ func stacksCmd() *cli.Command {
 			},
 			stacksBuildCommand(),
 			stacksFmtCommand(),
-			stacksMigrateCommand(),
 			{
 				Name:      "nixpkgs",
-				Usage:     "Choose the nixpkgs a version 7 stack is built with (nixos-unstable, nixos-YY.MM, a commit, or recommended); the next update applies it",
+				Usage:     "Choose the nixpkgs a stack is built with (nixos-unstable, nixos-YY.MM, a commit, or recommended); the next update applies it",
 				ArgsUsage: "[--allow-downgrade] <name> <channel|commit|recommended>",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "allow-downgrade", Usage: "accept a nixpkgs older than the one the stack runs (it can break a stack whose data a newer version upgraded)"},

@@ -107,7 +107,7 @@ func TestAddRefusals(t *testing.T) {
 	_, err = svc.Add(ctx, src, "")
 	wantCode(t, err, 422, "invalid_manifest")
 
-	fs.set("aaaaaaa1", `{"version":1,"name":"immich","storage":[{"host_path":"/nix/store","mount":"/x"}]}`)
+	fs.set("aaaaaaa1", `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"path","default":"/nix/store","mount":"/x"}]}`)
 	_, err = svc.Add(ctx, src, "")
 	wantCode(t, err, 422, "invalid_manifest")
 
@@ -275,7 +275,7 @@ func TestApproveRefusesAHostPortAnotherStackForwards(t *testing.T) {
 	if _, err := svc.Approve(ctx, "media", "aaaaaaa1"); err != nil {
 		t.Fatal(err)
 	}
-	fs.set("bbbbbbb1", `{"version":7,"name":"tv","nixpkgs":"nixos-unstable","ports":[{"port":32400,"from":["192.168.1.5/32"]}]}`)
+	fs.set("bbbbbbb1", `{"version":"1.0","name":"tv","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":32400,"from":["192.168.1.5/32"]}]}}`)
 	if _, err := svc.Add(ctx, "github:example/stack-tv", ""); err != nil {
 		t.Fatal(err)
 	}

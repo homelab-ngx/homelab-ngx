@@ -22,19 +22,21 @@ func init() { SetPrivateDomain("example.com") }
 // egress and a port grant name, and a media folder whose owner and group the
 // stack takes.
 const v8Manifest = `{
-  "version": 8,
+  "version": "1.0",
   "name": "players",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "jellyfin", "port": 8096}],
-  "gpu": true,
+  "grants": {
+    "routes": [{"host": "jellyfin", "port": 8096}],
+    "gpu": true,
+    "egress": [{"to": "$MQTT_HOST", "port": 1883}, {"to": "$CAMERAS", "port": 554}],
+    "ports": [{"port": 32400, "from": ["lan", "$MQTT_HOST"]}, {"port": 8555, "proto": "udp", "from": ["lan"]}]
+  },
   "variables": [
     {"name": "MEDIA_DIR", "kind": "path", "default": "/pool/media", "mount": "/pool/media", "required": true,
      "owner": "jellyfin", "group": "media"},
     {"name": "MQTT_HOST", "kind": "address", "required": true, "description": "The broker."},
     {"name": "CAMERAS", "kind": "address"}
   ],
-  "egress": [{"to": "$MQTT_HOST", "port": 1883}, {"to": "$CAMERAS", "port": 554}],
-  "ports": [{"port": 32400, "from": ["lan", "$MQTT_HOST"]}, {"port": 8555, "proto": "udp", "from": ["lan"]}],
   "health": {"units": ["jellyfin.service"], "http": {"port": 8096, "path": "/health"}}
 }`
 
@@ -74,21 +76,18 @@ func TestV8Parses(t *testing.T) {
 func TestV8Refuses(t *testing.T) {
 	t.Parallel()
 	base := func(extra string) string {
-		return `{"version":8,"name":"a","nixpkgs":"nixos-unstable"` + extra + `}`
+		return `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable"` + extra + `}`
 	}
 	for _, tc := range []struct{ name, manifest, want string }{
-		{"address before v8", `{"version":7,"name":"a","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"address"}]}`, "needs version 8"},
-		{"owner before v8", `{"version":7,"name":"a","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"path","mount":"/x","owner":"a"}]}`, "need version 8"},
-		{"label before v8", `{"version":7,"name":"a","nixpkgs":"nixos-unstable","routes":[{"host":"photos","port":1}]}`, "hostname"},
-		{"undeclared reference", base(`,"egress":[{"to":"$NOPE","port":1}]`), "not an address variable"},
-		{"reference to an env variable", base(`,"variables":[{"name":"X","kind":"env"}],"egress":[{"to":"$X","port":1}]`), "not an address variable"},
+		{"undeclared reference", base(`,"grants":{"egress":[{"to":"$NOPE","port":1}]}`), "not an address variable"},
+		{"reference to an env variable", base(`,"variables":[{"name":"X","kind":"env"}],"grants":{"egress":[{"to":"$X","port":1}]}`), "not an address variable"},
 		{"address with a default", base(`,"variables":[{"name":"X","kind":"address","default":"10.0.0.1"}]`), "no default"},
 		{"owner on an env variable", base(`,"variables":[{"name":"X","kind":"env","owner":"a"}]`), "only for a path"},
 		{"root owner", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","owner":"root"}]`), "root"},
 		{"bad group", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","group":"Media"}]`), "not a group name"},
 		{"builtin name", base(`,"variables":[{"name":"HOMELAB_DOMAIN","kind":"env"}]`), "filled in by the host"},
 		{"builtin gateway", base(`,"variables":[{"name":"HOMELAB_GATEWAY","kind":"env"}]`), "filled in by the host"},
-		{"lan as egress", base(`,"egress":[{"to":"lan","port":1}]`), "CIDR"},
+		{"lan as egress", base(`,"grants":{"egress":[{"to":"lan","port":1}]}`), "CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.manifest))
@@ -187,10 +186,6 @@ func TestBuildHostModule(t *testing.T) {
 	if _, _, err := BuildHostModule(two, map[string]string{"MEDIA_DIR": "/pool/media", "MUSIC_DIR": "/music"},
 		func(p string) (uint32, uint32, error) { return 990, gids[p], nil }, gpu); err == nil || !strings.Contains(err.Error(), "two ids") {
 		t.Errorf("two gids: %v", err)
-	}
-	// Below version 8 nothing is added, so the wrapper stays as it was.
-	if h, _, _ := BuildHostModule(mustParse(t, `{"version":7,"name":"a","nixpkgs":"nixos-unstable"}`), nil, stat, gpu); h != nil {
-		t.Errorf("a version 7 stack got %+v", h)
 	}
 }
 

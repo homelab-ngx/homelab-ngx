@@ -347,10 +347,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 		return err
 	}
 	nets := s.hostNets()
-	egress, ports := slices.Clone(eff.Egress), eff.Ports
-	if eff.ResolvesAddresses {
-		egress, ports = concreteNet(eff, stored.Variables, nets)
-	}
+	egress, ports := concreteNet(eff, stored.Variables, nets)
 	for _, e := range concreteAddedEgress(stored.Egress, nets) {
 		if !slices.Contains(egress, e) {
 			egress = append(egress, e)
@@ -542,11 +539,7 @@ type IdleGrant struct {
 // idleGrants are m's port and egress grants whose addresses all stand for
 // no network on this host now, such as a port grant from lan while the
 // host has no LAN subnet. The firewall leaves them out (concreteNet).
-// Before version 8 a grant names CIDRs only, which always open something.
 func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
-	if !m.ResolvesAddresses {
-		return nil
-	}
 	idle := func(refs []string) (reason string, code StackIdleReasonCode, variable string, ok bool) {
 		var why []string
 		bestRank := 99
@@ -621,7 +614,7 @@ func (s *Service) refreshNetLocked(ctx context.Context, name string, render bool
 	if err != nil {
 		return err
 	}
-	if render && m.HasSecretsBind {
+	if render {
 		if err := s.renderVars(ctx, name, m); err != nil {
 			return fmt.Errorf("delivering the stack's variables: %w", err)
 		}

@@ -7,14 +7,6 @@ import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
 import { shortRev } from "./format.ts";
 
-/** True for version 1.x manifests (e.g. "1.0") and legacy integer manifests at or above minLegacy. */
-export function manifestSupports(version: string | undefined, minLegacy: number): boolean {
-  if (!version) return false;
-  if (version.includes(".")) return true;
-  const n = Number(version);
-  return Number.isInteger(n) && n >= minLegacy;
-}
-
 export type Health = Stack["health"];
 export type StackState = Health["state"];
 

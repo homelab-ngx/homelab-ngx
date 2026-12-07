@@ -53,4 +53,4 @@ Raising the major version to `"2.0"` is reserved for changes that cannot be made
 
 ## Legacy integer versions (1 to 15)
 
-The older integer manifest versions (`1` to `15`) predate this promise. The release that adds `"1.0"` still reads them so installed stacks keep running while repos move with `homelab stacks migrate`. The next release removes the integer parser.
+The older integer manifest versions (`1` to `15`) predate this promise and are no longer read. Release `v0.6.13` was the last release to read them and ship `homelab stacks migrate` to convert them to `"1.0"`.

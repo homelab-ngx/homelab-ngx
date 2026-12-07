@@ -29,20 +29,19 @@ const torrentServices: StackManifestService[] = [
 ];
 
 describe("stack-wizard service helpers", () => {
-  it("resolves v14 grouped services from manifest when rev.services is absent", () => {
+  it("resolves grouped services from manifest when rev.services is absent", () => {
     const svcs = resolvedServices({
       at: "",
       rev: "abc",
       url: "",
       manifest: {
         name: "torrent",
-        version: "14",
+        version: "1.0",
         containers: false,
         gpu: false,
         egress: [],
         ports: [],
         routes: [],
-        storage: [],
         health: { units: ["vpn.service", "qbittorrent.service", "qui.service", "deluged.service", "delugeweb.service"] },
         services: [
           { unit: "vpn.service", label: "VPN", required: true },
@@ -52,29 +51,6 @@ describe("stack-wizard service helpers", () => {
     });
     expect(svcs.map((s) => s.unit)).toEqual(["vpn.service", "qbittorrent.service", "qui.service", "deluged.service"]);
     expect(svcs[3]?.units).toEqual(["delugeweb.service"]);
-  });
-
-  it("ignores grouping and required on pre-v14 manifests", () => {
-    const svcs = resolvedServices({
-      at: "",
-      rev: "abc",
-      url: "",
-      manifest: {
-        name: "old",
-        version: "13",
-        containers: false,
-        gpu: false,
-        egress: [],
-        ports: [],
-        routes: [],
-        storage: [],
-        health: { units: ["a.service", "b.service"] },
-        services: [{ unit: "a.service", label: "A", units: ["b.service"], required: true }],
-      },
-    });
-    expect(svcs.map((s) => s.unit)).toEqual(["a.service", "b.service"]);
-    expect(svcs[0]?.required).toBeUndefined();
-    expect(svcs[0]?.units).toBeUndefined();
   });
 
   it("formats service display names, unit sublines, and unit lookup", () => {
@@ -160,14 +136,13 @@ describe("stack-wizard grant helpers", () => {
       ],
       manifest: {
         name: "torrent",
-        version: "14",
+        version: "1.0",
         containers: true,
         gpu: true,
         api: ["read"],
         egress: [{ to: "lan", port: 80, proto: "tcp" }],
         ports: [{ port: 51413, to: 51413, proto: "tcp", from: ["lan"] }],
         routes: [{ host: "qui.home.example", port: 7476 }],
-        storage: [],
         variables: [{ name: "MEDIA_DIR", kind: "path", description: "", required: true, mount: "/pool/media", read_only: false }],
         health: { units: ["vpn.service"] },
       },

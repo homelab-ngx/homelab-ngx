@@ -7,7 +7,7 @@ import Harness from "./ServicesTableHarness.test.svelte";
 const unit = (name: string, active_state: string, stack = "media"): ServiceInfo =>
   ({ name, stack, active_state, sub_state: "", type: "Native", description: "", unit_name: name + ".service", started_at: null }) as ServiceInfo;
 
-const manifest = { version: "9", name: "media", routes: [], storage: [], egress: [], gpu: false, health: { units: [] }, services: [{ unit: "plex.service", icon: "plex" }] };
+const manifest = { version: "1.0", name: "media", routes: [], egress: [], gpu: false, health: { units: [] }, services: [{ unit: "plex.service", icon: "plex" }] };
 const stack = (name = "media"): Stack =>
   ({
     name,
@@ -100,10 +100,9 @@ describe("ServicesTable", () => {
       { unit: "deluged.service", label: "Deluge", units: ["delugeweb.service"] },
     ];
     const v14Manifest = {
-      version: "14",
+      version: "1.0",
       name: "torrent",
       routes: [],
-      storage: [],
       egress: [],
       gpu: false,
       health: { units: ["vpn.service", "qbittorrent.service", "qui.service", "deluged.service", "delugeweb.service"] },

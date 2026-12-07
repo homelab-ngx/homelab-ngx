@@ -14,48 +14,33 @@ import (
 // JSON object or array on a single line.
 const formatMaxWidth = 140
 
-// FormatManifest rewrites a stack manifest into one standard layout:
+// FormatManifest rewrites a version 1.x stack manifest into one standard layout:
 //
-//   - keys in a fixed order (identity, services, grants, variables,
-//     added_folders, backup, health);
+//   - keys in a fixed order ($schema, version, identity, services, grants,
+//     variables, added_folders, backup, health);
 //   - nested objects and arrays kept on one line while they fit within 140
 //     columns;
 //   - values equal to their defaults dropped (false booleans, empty lists,
-//     proto "tcp", a port's stack_port/to when equal to port, guessed icons,
-//     and default health.units in version 1.x);
-//   - for version 1.x manifests, version set to the lowest minor that defines
-//     every field the manifest uses.
+//     proto "tcp", a port's stack_port when equal to port, guessed icons,
+//     and default health.units);
+//   - version set to the lowest 1.x minor that defines every field the
+//     manifest uses.
 //
-// Invalid manifests are refused. Formatting does not depend on the host's
-// private domain, so route labels stay labels.
+// Invalid or non-1.x manifests are refused. Formatting does not depend on the
+// host's private domain, so route labels stay labels.
 func FormatManifest(data []byte) ([]byte, error) {
 	if _, err := ParseManifest(data); err != nil {
 		return nil, err
 	}
-	ver, err := peekManifestVersion(data)
-	if err != nil {
-		return nil, err
+	var v v1Manifest
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
 	}
-	var root jsonNode
-	if ver.isStr {
-		var v v1Manifest
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&v); err != nil {
-			return nil, fmt.Errorf("decode: %w", err)
-		}
-		root = v1ManifestNode(v)
-		minor := minManifestMinor(root, embeddedManifestSchema())
-		setVersionField(&root, fmt.Sprintf("%d.%d", ManifestMajor, minor))
-	} else {
-		var l legacyManifest
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&l); err != nil {
-			return nil, fmt.Errorf("decode: %w", err)
-		}
-		root = manifestNode(l.toManifest())
-	}
+	root := v1ManifestNode(v)
+	minor := minManifestMinor(root, embeddedManifestSchema())
+	setVersionField(&root, fmt.Sprintf("%d.%d", ManifestMajor, minor))
 	var buf bytes.Buffer
 	writeNode(&buf, root, 0, 0, false, true)
 	buf.WriteByte('\n')
@@ -174,121 +159,6 @@ func arrayNode(items []jsonNode) jsonNode {
 		items = []jsonNode{}
 	}
 	return jsonNode{array: items}
-}
-
-// manifestNode builds the ordered JSON tree for m, dropping fields equal to
-// their default values.
-func manifestNode(m Manifest) jsonNode {
-	var fields []jsonField
-	add := func(k string, v jsonNode) { fields = append(fields, jsonField{key: k, val: v}) }
-
-	// Identity.
-	add("version", intNode(m.legacyVersion))
-	add("name", strNode(m.Name))
-	if m.Nixpkgs != "" {
-		add("nixpkgs", strNode(m.Nixpkgs))
-	}
-	if m.Icon != "" {
-		add("icon", strNode(m.Icon))
-	}
-	if m.AppsPinned {
-		add("apps_pinned", boolNode(true))
-	}
-
-	// Services.
-	if len(m.Services) > 0 {
-		items := make([]jsonNode, len(m.Services))
-		for i, s := range m.Services {
-			items[i] = serviceMetaNode(s)
-		}
-		add("services", arrayNode(items))
-	}
-
-	// Grants: routes, ports, egress, discovery, announce, legacy storage, gpu, containers, api.
-	if len(m.Routes) > 0 {
-		items := make([]jsonNode, len(m.Routes))
-		for i, r := range m.Routes {
-			items[i] = routeNode(r)
-		}
-		add("routes", arrayNode(items))
-	}
-	if len(m.Ports) > 0 {
-		items := make([]jsonNode, len(m.Ports))
-		for i, p := range m.Ports {
-			items[i] = portNode(p)
-		}
-		add("ports", arrayNode(items))
-	}
-	if len(m.Egress) > 0 {
-		items := make([]jsonNode, len(m.Egress))
-		for i, e := range m.Egress {
-			items[i] = egressNode(e)
-		}
-		add("egress", arrayNode(items))
-	}
-	if len(m.Discovery) > 0 {
-		items := make([]jsonNode, len(m.Discovery))
-		for i, d := range m.Discovery {
-			items[i] = discoveryNode(d)
-		}
-		add("discovery", arrayNode(items))
-	}
-	if len(m.Announce) > 0 {
-		items := make([]jsonNode, len(m.Announce))
-		for i, a := range m.Announce {
-			items[i] = announceNode(a)
-		}
-		add("announce", arrayNode(items))
-	}
-	if len(m.Storage) > 0 {
-		items := make([]jsonNode, len(m.Storage))
-		for i, s := range m.Storage {
-			items[i] = storageNode(s)
-		}
-		add("storage", arrayNode(items))
-	}
-	if m.GPU {
-		add("gpu", boolNode(true))
-	}
-	if m.Containers {
-		add("containers", boolNode(true))
-	}
-	if len(m.API) > 0 {
-		add("api", strArrayNode(m.API))
-	}
-
-	// Variables (and legacy v4 secrets).
-	if len(m.Variables) > 0 {
-		items := make([]jsonNode, len(m.Variables))
-		for i, v := range m.Variables {
-			items[i] = variableNode(v)
-		}
-		add("variables", arrayNode(items))
-	}
-	if len(m.Secrets) > 0 {
-		items := make([]jsonNode, len(m.Secrets))
-		for i, sec := range m.Secrets {
-			items[i] = secretNode(sec)
-		}
-		add("secrets", arrayNode(items))
-	}
-
-	// Added folders.
-	if m.AddedFolders != nil {
-		add("added_folders", addedFoldersNode(*m.AddedFolders))
-	}
-
-	// Backup.
-	if b := m.Backup; b != nil && (b.Prepare != "" || len(b.Folders) > 0) {
-		add("backup", backupNode(*b))
-	}
-
-	// Health.
-	if len(m.Health.Units) > 0 || m.Health.HTTP != nil {
-		add("health", healthNode(m.Health))
-	}
-
-	return objNode(fields...)
 }
 
 // v1ManifestNode builds the ordered JSON tree for a version 1.x manifest,
@@ -549,100 +419,6 @@ func v1AnnounceNode(a v1Announce) jsonNode {
 	return objNode(fields...)
 }
 
-func serviceMetaNode(s ServiceMeta) jsonNode {
-	fields := []jsonField{{key: "unit", val: strNode(s.Unit)}}
-	if s.Label != "" {
-		fields = append(fields, jsonField{key: "label", val: strNode(s.Label)})
-	}
-	if s.Icon != "" {
-		fields = append(fields, jsonField{key: "icon", val: strNode(s.Icon)})
-	}
-	if s.Package != "" {
-		fields = append(fields, jsonField{key: "package", val: strNode(s.Package)})
-	}
-	if len(s.Units) > 0 {
-		fields = append(fields, jsonField{key: "units", val: strArrayNode(s.Units)})
-	}
-	if len(s.Needs) > 0 {
-		fields = append(fields, jsonField{key: "needs", val: strArrayNode(s.Needs)})
-	}
-	if s.Required {
-		fields = append(fields, jsonField{key: "required", val: boolNode(true)})
-	}
-	return objNode(fields...)
-}
-
-func routeNode(r Route) jsonNode {
-	fields := []jsonField{
-		{key: "host", val: strNode(r.Host)},
-		{key: "port", val: intNode(r.Port)},
-	}
-	if r.MaxBody != "" {
-		fields = append(fields, jsonField{key: "max_body", val: strNode(r.MaxBody)})
-	}
-	return objNode(fields...)
-}
-
-func portNode(p Port) jsonNode {
-	fields := []jsonField{{key: "port", val: intNode(p.Port)}}
-	if p.To != 0 && p.To != p.Port {
-		fields = append(fields, jsonField{key: "to", val: intNode(p.To)})
-	}
-	if p.Proto != "" && p.Proto != "tcp" {
-		fields = append(fields, jsonField{key: "proto", val: strNode(p.Proto)})
-	}
-	fields = append(fields, jsonField{key: "from", val: strArrayNode(p.From)})
-	return objNode(fields...)
-}
-
-func egressNode(e Egress) jsonNode {
-	fields := []jsonField{
-		{key: "to", val: strNode(e.To)},
-		{key: "port", val: intNode(e.Port)},
-	}
-	if e.Proto != "" && e.Proto != "tcp" {
-		fields = append(fields, jsonField{key: "proto", val: strNode(e.Proto)})
-	}
-	return objNode(fields...)
-}
-
-func discoveryNode(d Discovery) jsonNode {
-	var fields []jsonField
-	if d.Port != 0 {
-		fields = append(fields, jsonField{key: "port", val: intNode(d.Port)})
-	}
-	if d.Protocol != "" {
-		fields = append(fields, jsonField{key: "protocol", val: strNode(d.Protocol)})
-	}
-	return objNode(fields...)
-}
-
-func announceNode(a Announce) jsonNode {
-	var fields []jsonField
-	if a.Name != "" {
-		fields = append(fields, jsonField{key: "name", val: strNode(a.Name)})
-	}
-	fields = append(fields, jsonField{key: "type", val: strNode(a.Type)})
-	if a.Port != 0 {
-		fields = append(fields, jsonField{key: "port", val: intNode(a.Port)})
-	}
-	if len(a.TXT) > 0 {
-		fields = append(fields, jsonField{key: "txt", val: strArrayNode(a.TXT)})
-	}
-	return objNode(fields...)
-}
-
-func storageNode(s Storage) jsonNode {
-	fields := []jsonField{
-		{key: "host_path", val: strNode(s.HostPath)},
-		{key: "mount", val: strNode(s.Mount)},
-	}
-	if s.ReadOnly {
-		fields = append(fields, jsonField{key: "read_only", val: boolNode(true)})
-	}
-	return objNode(fields...)
-}
-
 func variableNode(v Variable) jsonNode {
 	fields := []jsonField{
 		{key: "name", val: strNode(v.Name)},
@@ -677,14 +453,6 @@ func variableNode(v Variable) jsonNode {
 	}
 	if v.Description != "" {
 		fields = append(fields, jsonField{key: "description", val: strNode(v.Description)})
-	}
-	return objNode(fields...)
-}
-
-func secretNode(s Secret) jsonNode {
-	fields := []jsonField{{key: "name", val: strNode(s.Name)}}
-	if s.Description != "" {
-		fields = append(fields, jsonField{key: "description", val: strNode(s.Description)})
 	}
 	return objNode(fields...)
 }

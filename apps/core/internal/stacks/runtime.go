@@ -634,11 +634,6 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if err != nil {
 		return store.StackGeneration{}, err
 	}
-	if !m.Buildable {
-		s.setResult(o, resultBuildFailed)
-		return store.StackGeneration{}, httpx.Conflict("manifest_too_old",
-			"stack %q is approved at manifest version %s; stacks are built from version %d on, so fetch and approve a newer commit", r.Name, m.Version, MinBuildVersion)
-	}
 	// Until the profile names the build, only this keeps a collection of
 	// the store's garbage away from it.
 	defer nixGate.hold()()
@@ -869,14 +864,10 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	if err != nil {
 		return fmt.Errorf("binding the stack's paths: %w", err)
 	}
-	// What /run/secrets holds can depend on the manifest version (from
-	// version 7 the env file carries no secrets), and a switch in place
-	// boots nothing that would render it: render it for the generation
-	// activated, before its services start.
-	if m.HasSecretsBind {
-		if err := s.renderVars(ctx, name, m); err != nil {
-			return fmt.Errorf("delivering the stack's variables: %w", err)
-		}
+	// A switch in place boots nothing that would render /run/secrets: render
+	// it for the generation activated, before its services start.
+	if err := s.renderVars(ctx, name, m); err != nil {
+		return fmt.Errorf("delivering the stack's variables: %w", err)
 	}
 	restart := !sameBoot(booted, next)
 	s.at(o, StackStepSwitch)

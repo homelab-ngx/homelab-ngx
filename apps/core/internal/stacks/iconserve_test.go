@@ -233,7 +233,10 @@ func TestIconOfAService(t *testing.T) {
 func TestIconNoneNamed(t *testing.T) {
 	t.Parallel()
 	svc, fs, _ := newServiceOn(t)
-	install(t, svc, fs, "aaaaaaa1", `{"version": 9, "name": "plain", "nixpkgs": "nixos-unstable"}`)
+	install(t, svc, fs, "aaaaaaa1", `{"version": "1.0", "name": "plain", "nixpkgs": "nixos-unstable"}`)
+	srv := httptest.NewServer(&iconSet{})
+	t.Cleanup(srv.Close)
+	svc.icons.dir, svc.icons.base, svc.icons.client = filepath.Join(t.TempDir(), "icons"), srv.URL, srv.Client()
 	op, _, _ := testAPIs(svc)
 	wantProblem(t, getIcon(op, "plain/icon"), 404, "no_icon")
 }
@@ -278,7 +281,7 @@ func TestIconFileRefusals(t *testing.T) {
 		"folder.svg":     "invalid_icon",
 		"missing.svg":    "no_icon",
 	} {
-		ic, err := c.icon(context.Background(), Manifest{Version: "9", Icon: file}, "github:o/r/x", "")
+		ic, err := c.icon(context.Background(), Manifest{Version: "1.0", Icon: file}, "github:o/r/x", "")
 		if want == "" {
 			if err != nil || ic.Type != "image/png" || !bytes.Equal(ic.Data, []byte(testPNG)) {
 				t.Errorf("%s: %+v %v", file, ic, err)

@@ -203,17 +203,17 @@ func TestCheckGroupsMultipleStackUpdatesAndDedupsNixpkgsChurn(t *testing.T) {
 	ctx := context.Background()
 
 	alphaManifest := `{
-  "version": 7,
+  "version": "1.0",
   "name": "alpha",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "alpha.example.com", "port": 2283}],
+  "grants": {"routes": [{"host": "alpha.example.com", "port": 2283}]},
   "health": {"units": ["alpha.service"]}
 }`
 	betaManifest := `{
-  "version": 7,
+  "version": "1.0",
   "name": "beta",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "beta.example.com", "port": 2284}],
+  "grants": {"routes": [{"host": "beta.example.com", "port": 2284}]},
   "health": {"units": ["beta.service"]}
 }`
 	ms["github:example/stack-alpha"] = Fetched{Rev: "aaaaaaa1", URL: "github:example/stack-alpha/aaaaaaa1", Manifest: []byte(alphaManifest)}

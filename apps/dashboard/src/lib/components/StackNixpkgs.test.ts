@@ -112,9 +112,9 @@ describe("StackNixpkgs", () => {
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("nixos-26.11");
   });
 
-  it("explains that an older stack chooses its own", () => {
-    render(Harness, { props: { client: withChannels(), stack: stack({}, "6") } });
+  it("waits for approval before offering a nixpkgs picker", () => {
+    render(Harness, { props: { client: withChannels(), stack: stack({ approved: undefined }) } });
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByText(/Set by the stack's repo/)).toBeTruthy();
+    expect(screen.getByText(/Approve the stack/)).toBeTruthy();
   });
 });

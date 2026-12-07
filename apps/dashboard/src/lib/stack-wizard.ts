@@ -4,7 +4,7 @@
  * ReviewDialog.
  */
 import type { Schema, Stack } from "./api/client.ts";
-import { hostUnitName, manifestSupports, shortName } from "./stacks.ts";
+import { hostUnitName, shortName } from "./stacks.ts";
 import { missingVariables } from "./variables.ts";
 
 export type StackGrant = Schema<"StackGrant">;
@@ -33,23 +33,18 @@ export function resolvedServices(rev: StackRevision | undefined): StackManifestS
   if (rev.services && rev.services.length > 0) return rev.services;
   const m = rev.manifest;
   if (!m) return [];
-  const v14 = manifestSupports(m.version, 14);
   const byUnit = new Map<string, StackManifestService>();
   const grouped = new Set<string>();
   for (const s of m.services ?? []) {
     byUnit.set(s.unit, s);
-    if (v14) for (const u of s.units ?? []) grouped.add(u);
+    for (const u of s.units ?? []) grouped.add(u);
   }
   const out: StackManifestService[] = [];
   for (const u of m.health?.units ?? []) {
     if (grouped.has(u)) continue;
     const s = byUnit.get(u);
     if (s) {
-      out.push(
-        v14
-          ? { unit: s.unit, icon: s.icon, package: s.package, label: s.label, units: s.units, needs: s.needs, required: s.required }
-          : { unit: s.unit, icon: s.icon, package: s.package },
-      );
+      out.push({ unit: s.unit, icon: s.icon, package: s.package, label: s.label, units: s.units, needs: s.needs, required: s.required });
     } else {
       out.push({ unit: u });
     }

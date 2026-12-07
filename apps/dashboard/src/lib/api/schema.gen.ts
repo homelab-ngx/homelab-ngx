@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 15, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json (version 1.x) for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;
@@ -1770,7 +1770,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases. */
+        /** The nixpkgs channels offered for a stack: nixos-unstable and the newest NixOS releases. */
         get: operations["listNixpkgsChannels"];
         put?: never;
         post?: never;
@@ -1864,7 +1864,7 @@ export interface paths {
         delete: operations["removeStack"];
         options?: never;
         head?: never;
-        /** Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from. */
+        /** Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from. */
         patch: operations["patchStack"];
         trace?: never;
     };
@@ -5189,9 +5189,9 @@ export interface components {
             new_grants: components["schemas"]["StackGrant"][];
             /** @description Services the fetched manifest introduces beyond the approved manifest. Not empty means the fetched commit is waiting for approval. */
             new_services: components["schemas"]["StackManifestService"][];
-            /** @description The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
+            /** @description The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
             nixpkgs?: string;
-            /** @description The nixpkgs commit the approved manifest's nixpkgs resolves to now (version 7). When the running generation was built with another, an update is ready. */
+            /** @description The nixpkgs commit the approved manifest's nixpkgs resolves to now. When the running generation was built with another, an update is ready. */
             nixpkgs_rev?: string;
             /** @description The running or last start, stop, restart, update or rollback since the daemon started. */
             operation?: components["schemas"]["StackOperation"];
@@ -5443,7 +5443,7 @@ export interface components {
              * @description Generation number of the stack's system profile.
              */
             id: number;
-            /** @description The nixpkgs commit it was built with; absent for a manifest older than version 7. */
+            /** @description The nixpkgs commit it was built with. */
             nixpkgs_rev?: string;
             /** @description The inputs of the stack's flake that bring a nixpkgs of their own: what they package is not from the nixpkgs chosen for the stack. Absent when there are none, and for a generation built before this was recorded. */
             own_nixpkgs?: components["schemas"]["StackOwnNixpkgs"][];
@@ -5454,7 +5454,7 @@ export interface components {
         StackGrant: {
             /** @description Ordered fields describing this grant. */
             fields: components["schemas"]["StackGrantField"][];
-            /** @description Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>. */
+            /** @description Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable>, egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>. */
             key: string;
             /** @enum {string} */
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
@@ -5618,7 +5618,7 @@ export interface components {
             name: string;
             /** @description The nixpkgs the operator chose. Absent: the one the manifest recommends. */
             nixpkgs?: string;
-            /** @description The nixpkgs commit a version 7 stack builds with, so a restore rebuilds the same system. */
+            /** @description The nixpkgs commit the stack builds with, so a restore rebuilds the same system. */
             nixpkgs_rev?: string;
             /** @description Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting. */
             quiet_updates?: string;
@@ -5632,41 +5632,38 @@ export interface components {
             url: string;
             want_running: boolean;
         };
-        /** @description The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module; manifests older than version 7 still parse but are not built. */
+        /** @description The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module. */
         StackManifest: {
-            /** @description How the dashboard asks for added folders (version 9): each is named and mounted under one directory. A hint, not a grant. */
+            /** @description How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant. */
             added_folders?: components["schemas"]["StackManifestAddedFolders"];
-            /** @description DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number. */
+            /** @description DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number. */
             announce?: components["schemas"]["StackManifestAnnounce"][];
-            /** @description Scopes of the daemon API the stack may call on the stack listener (version 3). */
+            /** @description Scopes of the daemon API the stack may call on the stack listener. */
             api?: ("read" | "control")[];
-            /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update. */
+            /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update. */
             apps_pinned?: boolean;
-            /** @description What the stack recommends backing up, and the unit that prepares it (version 6). */
+            /** @description What the stack recommends backing up, and the unit that prepares it. */
             backup?: components["schemas"]["StackManifestBackup"];
-            /** @description The stack may run podman (version 2). */
+            /** @description The stack may run podman. */
             containers: boolean;
-            /** @description How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12). */
+            /** @description How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's. */
             discovery?: components["schemas"]["StackManifestDiscovery"][];
             egress: components["schemas"]["StackManifestEgress"][];
             gpu: boolean;
             health: components["schemas"]["StackManifestHealth"];
-            /** @description The stack's icon (version 9): an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin). */
+            /** @description The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin). */
             icon?: string;
             name: string;
-            /** @description The nixpkgs the repo recommends (version 7): nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit. */
+            /** @description The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit. */
             nixpkgs?: string;
-            /** @description Host ports forwarded to the stack for the named clients (version 2). */
+            /** @description Host ports forwarded to the stack for the named clients. */
             ports: components["schemas"]["StackManifestPort"][];
             routes: components["schemas"]["StackManifestRoute"][];
-            /** @description Secrets the stack needs a value for, filled in on the host (version 4). */
-            secrets?: components["schemas"]["StackManifestSecret"][];
-            /** @description What the manifest says about the stack's services, each by its unit inside the stack (version 9). */
+            /** @description What the manifest says about the stack's services, each by its unit inside the stack. */
             services?: components["schemas"]["StackManifestService"][];
-            storage: components["schemas"]["StackManifestStorage"][];
-            /** @description Env, secret and path values filled in on the host (version 5, which has no secrets or storage). */
+            /** @description Env, secret, path and address values filled in on the host. */
             variables?: components["schemas"]["StackManifestVariable"][];
-            /** @description The manifest format version ("1.0", or an integer string for legacy manifests). */
+            /** @description The manifest format version ("1.0" or later 1.x). */
             version: string;
         };
         StackManifestAddedFolders: {
@@ -5720,7 +5717,7 @@ export interface components {
              */
             port?: number;
             /**
-             * @description The multicast discovery protocol of a protocol grant (version 12).
+             * @description The multicast discovery protocol of a protocol grant.
              * @enum {string}
              */
             protocol?: "ssdp" | "wsd" | "gdm";
@@ -5734,7 +5731,7 @@ export interface components {
             proto: "tcp" | "udp";
             /** @description Why the stack asks for this egress grant. */
             reason?: string;
-            /** @description host, a CIDR, or $NAME, an address variable (version 8). */
+            /** @description host, a CIDR, or $NAME, an address variable. */
             to: string;
         };
         StackManifestHealth: {
@@ -5747,7 +5744,7 @@ export interface components {
             port: number;
         };
         StackManifestPort: {
-            /** @description Clients allowed through: CIDRs and, from version 8, lan (the host's LAN) and $NAME (an address variable). */
+            /** @description Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable). */
             from: string[];
             /**
              * Format: int64
@@ -5773,52 +5770,43 @@ export interface components {
             /** @description Why the stack asks for this route. */
             reason?: string;
         };
-        StackManifestSecret: {
-            description: string;
-            name: string;
-        };
         StackManifestService: {
             /** @description The service's icon, in the same forms as the stack's. */
             icon?: string;
-            /** @description The name shown for the service, such as Deluge (version 14). */
+            /** @description The name shown for the service, such as Deluge. */
             label?: string;
-            /** @description Other services (by main unit) this service cannot work without (version 14). */
+            /** @description Other services (by main unit) this service cannot work without. */
             needs?: string[];
-            /** @description The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update. */
+            /** @description The nixpkgs attribute the service's app is, such as mealie. The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update. */
             package?: string;
-            /** @description The service cannot be disabled (version 14). */
+            /** @description The service cannot be disabled. */
             required?: boolean;
             /** @description The service's main unit inside the stack, such as plex.service. */
             unit: string;
-            /** @description Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14). */
+            /** @description Other units switched together with this service, including helper units such as .timer, .path or .socket. */
             units?: string[];
         };
-        StackManifestStorage: {
-            host_path: string;
-            mount: string;
-            read_only: boolean;
-        };
         StackManifestVariable: {
-            /** @description What an env or path variable resolves to while no value is stored. From version 7 an env variable has none: the stack's flake holds it. */
+            /** @description What a path variable resolves to while no value is stored. */
             default?: string;
             description: string;
-            /** @description The values an env variable allows (version 7); any other is refused. */
+            /** @description The values an env variable allows; any other is refused. */
             enum?: string[];
-            /** @description The group in the stack that takes the gid of a path's host directory (version 8). */
+            /** @description The group in the stack that takes the gid of a path's host directory. */
             group?: string;
             /** @enum {string} */
             kind: "env" | "secret" | "path" | "address";
             /** @description Where a path is bound inside the stack. */
             mount?: string;
             name: string;
-            /** @description The user in the stack that takes the uid of a path's host directory (version 8). */
+            /** @description The user in the stack that takes the uid of a path's host directory. */
             owner?: string;
             read_only?: boolean;
             required: boolean;
-            /** @description An address variable takes one IPv4 address: no CIDR, network word or list (version 10). */
+            /** @description An address variable takes one IPv4 address: no CIDR, network word or list. */
             single?: boolean;
             /**
-             * @description What an env variable's value is, for the dashboard's input (version 7). Values are not checked against it.
+             * @description What an env variable's value is, for the dashboard's input. Values are not checked against it.
              * @enum {string}
              */
             type?: "string" | "number" | "boolean";
@@ -5951,7 +5939,7 @@ export interface components {
             autostart?: boolean;
             /** @description The name the dashboard shows for the stack: up to 40 characters. Empty clears it, and the stack's name is shown. */
             label?: string;
-            /** @description The nixpkgs a version 7 stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update. */
+            /** @description The nixpkgs the stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update. */
             nixpkgs?: string;
             /**
              * @description Apply the stack's dependency-only updates without asking: on, off, or default to follow the host's setting.
@@ -6080,15 +6068,15 @@ export interface components {
             queued: string[];
         };
         StackVariable: {
-            /** @description The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed. */
+            /** @description The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed. */
             builtin?: boolean;
             /** @description A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it. */
             declared: boolean;
-            /** @description The manifest's default of an env or path variable, used while no value is stored. */
+            /** @description The manifest's default of a path variable, used while no value is stored. */
             default?: string;
             /** @description From the manifest; empty for the operator's own. */
             description: string;
-            /** @description The values the manifest allows; any other is refused (version 7 env variables). */
+            /** @description The values the manifest allows; any other is refused. */
             enum?: string[];
             /**
              * Format: int64
@@ -6100,12 +6088,12 @@ export interface components {
              * @description For a path with an owner or group: the uid that owns the folder now.
              */
             folder_uid?: number;
-            /** @description The group in the stack that takes the gid of the path's host directory (version 8). Only for a path. */
+            /** @description The group in the stack that takes the gid of the path's host directory. Only for a path. */
             group?: string;
-            /** @description The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path, and from manifest version 7 never for a secret: the env file then overrides every service's environment. */
+            /** @description The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment. */
             in_env: boolean;
             /**
-             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use (version 8). The operator's own are env or secret.
+             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use. The operator's own are env or secret.
              * @enum {string}
              */
             kind: "env" | "secret" | "path" | "address";
@@ -6114,7 +6102,7 @@ export interface components {
             name: string;
             /** @description For an address variable that is not single: the CIDRs each of lan, vpn and tailnet stands for on this host now, each empty while that network is off. */
             networks?: components["schemas"]["StackAddressNetworks"];
-            /** @description The user in the stack that takes the uid of the path's host directory (version 8). Only for a path. */
+            /** @description The user in the stack that takes the uid of the path's host directory. Only for a path. */
             owner?: string;
             /**
              * @description For a path with an owner or group and a folder: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's folder has another id for the same group).
@@ -6131,7 +6119,7 @@ export interface components {
             secret: boolean;
             /** @description A value is stored. */
             set: boolean;
-            /** @description An address variable that takes one IPv4 address: no CIDR, network word or list (version 10). */
+            /** @description An address variable that takes one IPv4 address: no CIDR, network word or list. */
             single?: boolean;
             /**
              * @description Where the value comes from: stored, the manifest's default, or nowhere (unset).
@@ -6149,7 +6137,7 @@ export interface components {
              */
             stack_uid?: number;
             /**
-             * @description What the value is, for the dashboard's input (version 7 env variables).
+             * @description What the value is, for the dashboard's input.
              * @enum {string}
              */
             type?: "string" | "number" | "boolean";

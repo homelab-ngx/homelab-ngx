@@ -14,12 +14,14 @@ import (
 	"homelab-ngx.com/core/internal/notifications"
 )
 
-// v7Manifest is immich as a version 7 stack: its module on the daemon's base.
+// v7Manifest is immich as a stack module on the daemon's base.
 const v7Manifest = `{
-  "version": 7,
+  "version": "1.0",
   "name": "immich",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "immich.example.com", "port": 2283}],
+  "grants": {
+    "routes": [{"host": "immich.example.com", "port": 2283}]
+  },
   "variables": [
     {"name": "LOG_LEVEL", "kind": "env", "enum": ["info", "debug"]},
     {"name": "DB_PASSWORD", "kind": "secret"}
@@ -204,16 +206,8 @@ func TestV7LockRestoresTheSameNixpkgs(t *testing.T) {
 func TestV7EnvFileHoldsNoSecrets(t *testing.T) {
 	t.Parallel()
 	vars := []storedVar{{Name: "LOG_LEVEL", Value: "debug"}, {Name: "DB_PASSWORD", Value: "hunter2", Secret: true}}
-	if got := envFile(vars, false); got != "LOG_LEVEL=debug\n" {
-		t.Errorf("v7 env file = %q", got)
-	}
-	if got := envFile(vars, true); !strings.Contains(got, "DB_PASSWORD=hunter2") {
-		t.Errorf("v6 env file = %q", got)
-	}
-	v7 := mustParse(t, `{"version":7,"name":"a","nixpkgs":"nixos-unstable"}`)
-	v6 := mustParse(t, `{"version":6,"name":"a"}`)
-	if secretsInEnv(v7) || !secretsInEnv(v6) {
-		t.Error("secretsInEnv by version")
+	if got := envFile(vars); got != "LOG_LEVEL=debug\n" {
+		t.Errorf("env file = %q", got)
 	}
 }
 
@@ -246,26 +240,25 @@ func TestAV7CommitWithoutAFlakeIsRefused(t *testing.T) {
 	wantCode(t, err, 422, "invalid_manifest")
 }
 
-func TestACommitBeforeVersion7IsRefused(t *testing.T) {
+func TestLegacyManifestIsRefused(t *testing.T) {
 	t.Parallel()
 	svc, fs := newService(t)
-	fs.set("aaaaaaa1", legacyV1Manifest)
+	legacy := `{"version":15,"name":"immich","nixpkgs":"nixos-unstable","routes":[{"host":"immich.example.com","port":2283}]}`
+	fs.set("aaaaaaa1", legacy)
 	_, err := svc.Add(context.Background(), src, "")
 	wantCode(t, err, 422, "invalid_manifest")
-}
+	if err == nil || !strings.Contains(err.Error(), "homelab stacks migrate") {
+		t.Errorf("err = %v, want migrate hint", err)
+	}
 
-func TestAStackApprovedBeforeVersion7IsNotBuilt(t *testing.T) {
-	t.Parallel()
-	svc, _ := newService(t)
-	ctx := context.Background()
-	// A lock from before version 7 brings the old manifest back as approved.
-	if _, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{{
-		Name: "immich", Source: src, Rev: "aaaaaaa1", URL: "github:o/r/aaaaaaa1", Manifest: json.RawMessage(legacyV1Manifest),
-	}}}, ""); err != nil {
+	res, err := svc.Restore(context.Background(), Lock{Version: LockVersion, Stacks: []LockedStack{{
+		Name: "immich", Source: src, Rev: "aaaaaaa1", URL: "github:o/r/aaaaaaa1", Manifest: json.RawMessage(legacy),
+	}}}, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s := finished(t, svc, svc.Start); !strings.Contains(s.Operation.Error, "version 7") || s.Generation != 0 {
-		t.Errorf("start = %+v generation=%d", s.Operation, s.Generation)
+	if len(res.Restored) != 0 || !strings.Contains(res.Skipped["immich"], "homelab stacks migrate") {
+		t.Errorf("Restore legacy lock: res = %+v, want skipped with migrate hint", res)
 	}
 }
 

@@ -22,9 +22,7 @@ const ManifestFile = "homelab-stack.json"
 
 // ManifestVersion is the current stable manifest version ("major.minor").
 // Every 1.x daemon reads every earlier 1.x manifest with the meaning it had;
-// a breaking change raises the major version. Legacy integer versions 1 to 15
-// remain readable for one transition release so installed stacks can move to
-// 1.0 with homelab stacks migrate.
+// a breaking change raises the major version.
 const ManifestVersion = "1.0"
 
 // ManifestMajor is the major version of the stable manifest format.
@@ -33,21 +31,17 @@ const ManifestMajor = 1
 // ManifestSchemaURL is the public JSON Schema URL for version 1.x manifests.
 const ManifestSchemaURL = "https://homelab-ngx.com/schema/stack-1.json"
 
-// MinBuildVersion is the oldest legacy integer manifest a stack is built from.
-const MinBuildVersion = 7
-
-// FlakeFile is the flake a buildable stack repo exposes its module in.
+// FlakeFile is the flake a stack repo exposes its module in.
 const FlakeFile = "flake.nix"
 
 // Manifest is the daemon's model of what a stack repo declares about itself
-// and asks of the host. File-format readers (manifest_v1.go for 1.x, and
-// manifest_legacy.go temporarily for legacy integer versions 1 to 15) decode,
-// validate and fill this model, including the named format facts below;
-// nothing outside the readers compares Version.
+// and asks of the host. The version 1.x reader (manifest_v1.go) decodes,
+// validates and fills this model.
 //
-// Routes, storage, path variables, GPU, egress, ports, containers, discovery,
+// Routes, path variables, GPU, egress, ports, containers, discovery,
 // announce and API scopes are grants the operator approves; the health check,
-// secrets, env variables, icons, services and the backup section are not.
+// env, secret and address variables, icons, services and the backup section
+// are not.
 // Name is the repo's own name: it suggests the name a stack is installed
 // under, which the operator may choose instead.
 type Manifest struct {
@@ -57,7 +51,6 @@ type Manifest struct {
 	// (nixos-unstable, nixos-YY.MM) or a NixOS/nixpkgs commit.
 	Nixpkgs string
 	Routes  []Route
-	Storage []Storage
 	GPU     bool
 	Egress  []Egress
 	Ports   []Port
@@ -68,8 +61,6 @@ type Manifest struct {
 	// API is the daemon API scopes (APIRead, APIControl) the stack may call
 	// on the stack listener with its token.
 	API []string
-	// Secrets are the version 4 secret declarations. Not a grant.
-	Secrets []Secret
 	// Variables are the values the stack gets from the host: env, secret,
 	// path and address variables.
 	Variables []Variable
@@ -97,43 +88,9 @@ type Manifest struct {
 	// grant.
 	AddedFolders *AddedFoldersHint
 
-	// Named facts set by the manifest reader. Code outside the readers
-	// checks these instead of comparing Version.
-	//
 	// Present is true for every manifest returned by a reader and false for
 	// the zero Manifest.
 	Present bool
-	// HasSecretsBind reports whether /run/secrets is rendered and bound
-	// into the container.
-	HasSecretsBind bool
-	// SecretsInEnv reports whether /run/secrets/env includes secret values
-	// alongside env values. When false, /run/secrets/env holds env values
-	// only and secrets stay in their own files.
-	SecretsInEnv bool
-	// Buildable reports whether this manifest format can be built as a new
-	// generation on the daemon's base module.
-	Buildable bool
-	// HasNixpkgs reports whether the stack builds with a daemon-managed
-	// nixpkgs (from Nixpkgs or the operator's choice) rather than a pin
-	// inside the repo's flake.
-	HasNixpkgs bool
-	// HasHostModule reports whether the build wrapper includes the daemon's
-	// host module (folder owner IDs, firewall ports and host GPU drivers).
-	HasHostModule bool
-	// ResolvesAddresses reports whether egress destinations and port
-	// clients may name "lan" or $VAR address variables resolved against the
-	// host's networks and stored variables.
-	ResolvesAddresses bool
-	// HasHostBuiltins reports whether the host delivers HOMELAB_DOMAIN,
-	// HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY into /run/secrets/env.
-	HasHostBuiltins bool
-	// GuessesIcons reports whether a missing stack or service icon defaults
-	// to the slug named like the stack or the unit.
-	GuessesIcons bool
-
-	// legacyVersion is non-zero (1..15) when this Manifest was decoded from a
-	// legacy integer manifest, so encodeManifest keeps its stored wire shape.
-	legacyVersion int
 }
 
 // AddedFoldersHint is a manifest's hint for added folders: each one is named,
@@ -223,11 +180,7 @@ func (m Manifest) ResolvedServices() []ServiceMeta {
 				Required: s.Required,
 			})
 		} else {
-			sm := ServiceMeta{Unit: u}
-			if m.GuessesIcons {
-				sm.Icon = guessedUnitIcon(u)
-			}
-			out = append(out, sm)
+			out = append(out, ServiceMeta{Unit: u, Icon: guessedUnitIcon(u)})
 		}
 	}
 	return out
@@ -286,13 +239,6 @@ func (m Manifest) BackupDirs() []BackupDir {
 	return m.Backup.Folders
 }
 
-// Secret is one secret a version 4 manifest declares by name. The value
-// never comes from the repo.
-type Secret struct {
-	Name        string
-	Description string
-}
-
 // Variable kinds.
 const (
 	// VarEnv is a plain value.
@@ -310,8 +256,8 @@ const (
 )
 
 // Variable is one value a manifest declares. Its value never comes from the
-// repo; a default is what an env (pre-version 7) or path variable resolves
-// to while the operator has stored none.
+// repo; a default is what a path variable resolves to while the operator has
+// stored none.
 type Variable struct {
 	Name        string
 	Kind        string
@@ -347,18 +293,8 @@ const (
 // maxEnum bounds a variable's allowed values.
 const maxEnum = 64
 
-// Vars are the variables m declares. A version 4 secret reads as a required
-// secret; storage stays a fixed bind and is not a variable.
-func (m Manifest) Vars() []Variable {
-	if len(m.Secrets) == 0 {
-		return m.Variables
-	}
-	out := make([]Variable, 0, len(m.Secrets))
-	for _, sec := range m.Secrets {
-		out = append(out, Variable{Name: sec.Name, Kind: VarSecret, Description: sec.Description, Required: true})
-	}
-	return out
-}
+// Vars are the variables m declares.
+func (m Manifest) Vars() []Variable { return m.Variables }
 
 // Variable returns the variable m declares under name.
 func (m Manifest) Variable(name string) (Variable, bool) {
@@ -412,14 +348,6 @@ type Route struct {
 	MaxBody string
 	// Reason is why the stack asks for this route, as the manifest states it.
 	Reason string
-}
-
-// Storage binds a host path into the stack. The stack's root has full
-// control of a writable path.
-type Storage struct {
-	HostPath string
-	Mount    string
-	ReadOnly bool
 }
 
 // Egress opens one destination beyond the default (the internet and Caddy
@@ -683,34 +611,30 @@ func peekManifestVersion(data []byte) (manifestVersion, error) {
 	return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q)", ManifestVersion)
 }
 
-// ParseManifest picks the reader for data's version, decodes and validates
-// it, and returns the daemon's Manifest model. Unknown fields are an error:
-// a field this daemon does not know could be a grant it would otherwise
+// ParseManifest validates data's version, decodes and validates the version 1.x
+// manifest, and returns the daemon's Manifest model. Unknown fields are an
+// error: a field this daemon does not know could be a grant it would otherwise
 // skip without asking.
 func ParseManifest(data []byte) (Manifest, error) {
 	v, err := peekManifestVersion(data)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if v.isStr {
-		if v.major != ManifestMajor {
-			return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.raw, ManifestMajor)
-		}
-		return parseV1Manifest(data)
+	if !v.isStr {
+		return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads version %d.x; use \"homelab stacks migrate\" from v0.6.13 to move an older manifest to %q)", v.legacy, ManifestMajor, ManifestVersion)
 	}
-	if v.legacy >= 1 && v.legacy <= legacyManifestMaxVersion {
-		return parseLegacyManifest(data)
+	if v.major < ManifestMajor {
+		return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x; use \"homelab stacks migrate\" from v0.6.13 to move an older manifest to %q)", v.raw, ManifestMajor, ManifestVersion)
 	}
-	return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads version %q and legacy versions 1 to %d)", v.legacy, ManifestVersion, legacyManifestMaxVersion)
+	if v.major != ManifestMajor {
+		return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.raw, ManifestMajor)
+	}
+	return parseV1Manifest(data)
 }
 
-// encodeManifest serializes m in the wire shape of its version, so stored
-// manifests in SQLite and stacks.lock.json keep the format they were
-// decoded from.
+// encodeManifest serializes m in the version 1.x wire shape for SQLite and
+// stacks.lock.json.
 func encodeManifest(m Manifest) (string, error) {
-	if m.legacyVersion >= 1 && m.legacyVersion <= legacyManifestMaxVersion {
-		return encodeLegacyManifest(m)
-	}
 	if maj, _, ok := parseMajorMinor(m.Version); ok && maj == ManifestMajor {
 		return encodeV1Manifest(m)
 	}
@@ -723,10 +647,6 @@ func manifestToAPI(m Manifest) StackManifest {
 	routes := make([]StackManifestRoute, len(m.Routes))
 	for i, r := range m.Routes {
 		routes[i] = StackManifestRoute{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
-	}
-	stor := make([]StackManifestStorage, len(m.Storage))
-	for i, s := range m.Storage {
-		stor[i] = StackManifestStorage{HostPath: s.HostPath, Mount: s.Mount, ReadOnly: s.ReadOnly}
 	}
 	egress := make([]StackManifestEgress, len(m.Egress))
 	for i, e := range m.Egress {
@@ -751,13 +671,6 @@ func manifestToAPI(m Manifest) StackManifest {
 	var api []string
 	if len(m.API) > 0 {
 		api = slices.Clone(m.API)
-	}
-	var secrets []StackManifestSecret
-	if len(m.Secrets) > 0 {
-		secrets = make([]StackManifestSecret, len(m.Secrets))
-		for i, s := range m.Secrets {
-			secrets[i] = StackManifestSecret{Name: s.Name, Description: s.Description}
-		}
 	}
 	var vars []StackManifestVariable
 	if len(m.Variables) > 0 {
@@ -837,14 +750,12 @@ func manifestToAPI(m Manifest) StackManifest {
 		Name:         m.Name,
 		Nixpkgs:      m.Nixpkgs,
 		Routes:       routes,
-		Storage:      stor,
 		Gpu:          m.GPU,
 		Egress:       egress,
 		Ports:        ports,
 		Containers:   m.Containers,
 		Health:       StackManifestHealth{Units: healthUnits, Http: healthHTTP},
 		Api:          api,
-		Secrets:      secrets,
 		Variables:    vars,
 		Backup:       backup,
 		Icon:         m.Icon,
@@ -1013,7 +924,6 @@ func (g Grant) RequiresRestart() bool {
 }
 
 func (r Route) grantKey() string    { return "route:" + r.Host }
-func (s Storage) grantKey() string  { return "storage:" + s.HostPath }
 func (v Variable) grantKey() string { return "storage:" + v.Name }
 func (e Egress) grantKey() string {
 	return "egress:" + e.To + ":" + FormatPortSpec(e.Port, e.PortEnd, e.Proto)
@@ -1031,9 +941,6 @@ func (m Manifest) Grants() []Grant {
 	out := []Grant{}
 	for _, r := range m.Routes {
 		out = append(out, r.grant())
-	}
-	for _, s := range m.Storage {
-		out = append(out, s.grant())
 	}
 	for _, v := range m.pathVars() {
 		out = append(out, v.grant())
@@ -1076,22 +983,6 @@ func (r Route) grant() Grant {
 		fields = append(fields, GrantField{Name: "max_body", Value: r.MaxBody})
 	}
 	return Grant{Key: r.grantKey(), Kind: GrantRoute, Subject: r.Host, Fields: fields, Reason: r.Reason}
-}
-
-func (s Storage) grant() Grant {
-	mode := "read-write"
-	if s.ReadOnly {
-		mode = "read-only"
-	}
-	return Grant{
-		Key:     s.grantKey(),
-		Kind:    GrantStorage,
-		Subject: s.HostPath,
-		Fields: []GrantField{
-			{Name: "mount", Value: s.Mount},
-			{Name: "mode", Value: mode},
-		},
-	}
 }
 
 func (v Variable) grant() Grant {
@@ -1176,18 +1067,11 @@ func addrValue(s string) string {
 // allow. An empty result means next can replace approved without asking.
 // Dropping a grant, and going from read-write to read-only on the same
 // paths, need no approval. A path variable is new unless approved already
-// binds its mount: as a path variable, whose host path the operator chose,
-// or as storage from the path's default, so moving storage to a path
-// variable with the same bind asks nothing.
+// binds its mount.
 func NewGrants(approved, next Manifest) []Grant {
 	routes := map[string]bool{}
 	for _, r := range approved.Routes {
 		routes[r.Host] = true
-	}
-	type bind struct{ host, mount string }
-	binds := map[bind]bool{} // value: writable
-	for _, s := range approved.Storage {
-		binds[bind{s.HostPath, s.Mount}] = !s.ReadOnly
 	}
 	paths := map[string]bool{} // mount of an approved path variable: writable
 	for _, v := range approved.pathVars() {
@@ -1212,19 +1096,9 @@ func NewGrants(approved, next Manifest) []Grant {
 			out = append(out, g)
 		}
 	}
-	for _, s := range next.Storage {
-		g := take()
-		writable, ok := binds[bind{s.HostPath, s.Mount}]
-		if !ok || (!s.ReadOnly && !writable) {
-			out = append(out, g)
-		}
-	}
 	for _, v := range next.pathVars() {
 		g := take()
 		writable, ok := paths[v.Mount]
-		if !ok && v.Default != nil {
-			writable, ok = binds[bind{*v.Default, v.Mount}]
-		}
 		if !ok || (!v.ReadOnly && !writable) {
 			out = append(out, g)
 		}

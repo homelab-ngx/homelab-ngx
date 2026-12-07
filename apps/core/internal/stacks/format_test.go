@@ -35,19 +35,25 @@ func topLevelKeys(t *testing.T, data []byte) []string {
 }
 
 func TestFormatManifestRealManifests(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "fmt", "*.json"))
+	entries, err := os.ReadDir(filepath.Join("testdata", "manifests", "1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 10 {
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") && !strings.HasSuffix(e.Name(), ".expected.json") {
+			files = append(files, filepath.Join("testdata", "manifests", "1", e.Name()))
+		}
+	}
+	if len(files) < 24 {
 		t.Fatalf("expected real manifest fixtures, found %d", len(files))
 	}
 
 	canonicalOrder := []string{
-		"version", "name", "nixpkgs", "icon", "apps_pinned",
+		"$schema", "version", "name", "nixpkgs", "icon", "apps_pinned",
 		"services",
-		"routes", "ports", "egress", "discovery", "announce", "storage", "gpu", "containers", "api",
-		"variables", "secrets",
+		"grants",
+		"variables",
 		"added_folders",
 		"backup",
 		"health",
@@ -187,50 +193,54 @@ func TestFormatManifestLayoutAndDefaults(t *testing.T) {
       "name": "DATA_DIR"
     }
   ],
-  "gpu": false,
-  "containers": false,
+  "grants": {
+    "gpu": false,
+    "containers": false,
+    "api": [],
+    "discovery": [
+      { "protocol": "gdm" },
+      { "protocol": "ssdp" }
+    ],
+    "egress": [
+      { "proto": "tcp", "port": 25, "to": "host" },
+      { "proto": "udp", "port": 53, "to": "host" }
+    ],
+    "ports": [
+      { "from": ["lan"], "proto": "tcp", "stack_port": 445, "port": 445 },
+      { "from": ["lan"], "proto": "tcp", "stack_port": 1514, "port": 514 },
+      { "from": ["lan"], "proto": "udp", "stack_port": 1514, "port": 514 }
+    ],
+    "routes": [
+      { "port": 8080, "host": "app" }
+    ]
+  },
   "apps_pinned": false,
-  "api": [],
-  "discovery": [
-    { "protocol": "gdm" },
-    { "protocol": "ssdp" }
-  ],
-  "egress": [
-    { "proto": "tcp", "port": 25, "to": "host" },
-    { "proto": "udp", "port": 53, "to": "host" }
-  ],
-  "ports": [
-    { "from": ["lan"], "proto": "tcp", "to": 445, "port": 445 },
-    { "from": ["lan"], "proto": "tcp", "to": 1514, "port": 514 },
-    { "from": ["lan"], "proto": "udp", "to": 1514, "port": 514 }
-  ],
-  "routes": [
-    { "port": 8080, "host": "app" }
-  ],
   "services": [
     { "required": false, "package": "app", "icon": "app", "unit": "app.service" }
   ],
   "nixpkgs": "nixos-unstable",
   "name": "demo",
-  "version": 15
+  "version": "1.0"
 }`
 
 	want := `{
-  "version": 15,
+  "version": "1.0",
   "name": "demo",
   "nixpkgs": "nixos-unstable",
-  "services": [{ "unit": "app.service", "icon": "app", "package": "app" }],
-  "routes": [{ "host": "app", "port": 8080 }],
-  "ports": [
-    { "port": 445, "from": ["lan"] },
-    { "port": 514, "to": 1514, "from": ["lan"] },
-    { "port": 514, "to": 1514, "proto": "udp", "from": ["lan"] }
-  ],
-  "egress": [
-    { "to": "host", "port": 25 },
-    { "to": "host", "port": 53, "proto": "udp" }
-  ],
-  "discovery": [{ "protocol": "gdm" }, { "protocol": "ssdp" }],
+  "services": [{ "unit": "app.service", "package": "app" }],
+  "grants": {
+    "routes": [{ "host": "app", "port": 8080 }],
+    "ports": [
+      { "port": 445, "from": ["lan"] },
+      { "port": 514, "stack_port": 1514, "from": ["lan"] },
+      { "port": 514, "stack_port": 1514, "proto": "udp", "from": ["lan"] }
+    ],
+    "egress": [
+      { "to": "host", "port": 25 },
+      { "to": "host", "port": 53, "proto": "udp" }
+    ],
+    "discovery": [{ "protocol": "gdm" }, { "protocol": "ssdp" }]
+  },
   "variables": [
     { "name": "OPT_VAR", "kind": "env", "description": "Optional value." },
     {
@@ -247,7 +257,7 @@ func TestFormatManifestLayoutAndDefaults(t *testing.T) {
   "backup": {
     "folders": [{ "label": "App data", "path": "/var/lib/app" }]
   },
-  "health": { "units": ["app.service"], "http": { "port": 8080, "path": "/ping" } }
+  "health": { "http": { "port": 8080, "path": "/ping" } }
 }
 `
 
@@ -262,22 +272,24 @@ func TestFormatManifestLayoutAndDefaults(t *testing.T) {
 
 func TestFormatManifestDropsEmptySections(t *testing.T) {
 	in := `{
-  "version": 15,
+  "version": "1.0",
   "name": "bare",
   "nixpkgs": "nixos-unstable",
-  "routes": [],
-  "ports": [],
-  "egress": [],
-  "discovery": [],
-  "announce": [],
+  "grants": {
+    "routes": [],
+    "ports": [],
+    "egress": [],
+    "discovery": [],
+    "announce": [],
+    "api": []
+  },
   "services": [],
   "variables": [],
-  "api": [],
   "backup": { "folders": [] },
   "health": { "units": [] }
 }`
 	want := `{
-  "version": 15,
+  "version": "1.0",
   "name": "bare",
   "nixpkgs": "nixos-unstable"
 }
@@ -303,37 +315,42 @@ func TestFormatManifestDropsEmptySections(t *testing.T) {
 }
 
 // TestFormatManifestCoversAllFields verifies that every non-default JSON field
-// on Manifest and its nested structs survives FormatManifest unchanged. If a
-// new field is added to Manifest without updating FormatManifest, the reflection
-// check or round-trip fails.
+// on v1Manifest and its nested structs survives FormatManifest unchanged. If a
+// new field is added to v1Manifest without updating FormatManifest, the
+// reflection check or round-trip fails.
 func TestFormatManifestCoversAllFields(t *testing.T) {
 	prevDomain := PrivateDomain()
 	SetPrivateDomain("")
 	t.Cleanup(func() { SetPrivateDomain(prevDomain) })
 
-	// Current manifest (version 15) with every non-legacy field populated.
-	v15 := `{
-  "version": 15,
+	full := `{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
   "name": "full",
   "nixpkgs": "nixos-unstable",
   "icon": "full-icon",
   "services": [
-    { "unit": "core.service", "label": "Core", "icon": "core", "required": true },
-    { "unit": "web.service", "label": "Web", "icon": "web", "package": "nginx", "units": ["web-helper.timer"], "needs": ["core.service"] }
+    { "unit": "core.service", "label": "Core", "icon": "core-icon", "required": true },
+    { "unit": "web.service", "label": "Web", "icon": "web-icon", "package": "nginx", "with": ["web-helper.timer"], "needs": ["core.service"] }
   ],
-  "routes": [{ "host": "full", "port": 8080, "max_body": "50GB" }],
-  "ports": [
-    { "port": 445, "from": ["lan", "$CLIENTS"] },
-    { "port": 514, "to": 1514, "proto": "udp", "from": ["$CLIENTS"] }
-  ],
-  "egress": [{ "to": "$PEER", "port": 9000, "proto": "udp" }],
-  "discovery": [{ "port": 21027 }, { "protocol": "wsd" }],
-  "announce": [
-    { "name": "$SERVER_NAME", "type": "_smb._tcp", "port": 445, "txt": ["key=val"] }
-  ],
-  "gpu": true,
-  "containers": true,
-  "api": ["read", "control"],
+  "grants": {
+    "routes": [{ "host": "full", "port": 8080, "max_body": "50GB", "reason": "Web UI." }],
+    "ports": [
+      { "port": 445, "from": ["lan", "$CLIENTS"], "reason": "SMB." },
+      { "port": 514, "stack_port": 1514, "proto": "udp", "from": ["$CLIENTS"], "reason": "Syslog." }
+    ],
+    "egress": [{ "to": "$PEER", "port": 9000, "proto": "udp", "reason": "Peer sync." }],
+    "discovery": [
+      { "port": 21027, "reason": "Broadcast." },
+      { "protocol": "wsd", "reason": "Windows network." }
+    ],
+    "announce": [
+      { "name": "$SERVER_NAME", "type": "_smb._tcp", "port": 445, "txt": ["key=val"], "reason": "Finder." }
+    ],
+    "gpu": true,
+    "containers": true,
+    "api": ["read", "control"]
+  },
   "variables": [
     { "name": "SERVER_NAME", "kind": "env", "required": true, "type": "string", "enum": ["alpha", "beta"], "description": "Server name." },
     { "name": "TOKEN", "kind": "secret", "required": true, "description": "API token." },
@@ -349,33 +366,20 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
       { "label": "Data", "variable": "DATA" }
     ]
   },
-  "health": { "units": ["core.service", "web.service"], "http": { "port": 8080, "path": "/health" } }
+  "health": { "units": ["core.service", "web.service", "extra.service"], "http": { "port": 8080, "path": "/health" } }
 }`
 
 	// AppsPinned is mutually exclusive with services[].package, so test it separately.
-	v15Pinned := `{
-  "version": 15,
+	pinned := `{
+  "version": "1.0",
   "name": "pinned",
   "nixpkgs": "nixos-unstable",
   "apps_pinned": true,
   "health": { "units": ["app.service"] }
 }`
 
-	// Legacy version 4 manifest covers storage and secrets.
-	v4Legacy := `{
-  "version": 4,
-  "name": "legacy",
-  "routes": [{ "host": "legacy.example.com", "port": 8080 }],
-  "storage": [
-    { "host_path": "/srv/a", "mount": "/a", "read_only": false },
-    { "host_path": "/srv/b", "mount": "/b", "read_only": true }
-  ],
-  "secrets": [{ "name": "API_KEY", "description": "The key." }],
-  "health": { "units": ["legacy.service"] }
-}`
-
-	var parsed []Manifest
-	for _, raw := range []string{v15, v15Pinned, v4Legacy} {
+	var decoded []v1Manifest
+	for _, raw := range []string{full, pinned} {
 		before, err := ParseManifest([]byte(raw))
 		if err != nil {
 			t.Fatalf("ParseManifest(before): %v", err)
@@ -391,11 +395,15 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("round-trip mismatch\nbefore: %+v\nafter:  %+v\nformatted:\n%s", before, after, formatted)
 		}
-		parsed = append(parsed, after)
+		var v v1Manifest
+		if err := json.Unmarshal(formatted, &v); err != nil {
+			t.Fatalf("unmarshal formatted: %v", err)
+		}
+		decoded = append(decoded, v)
 	}
 
-	// Verify every JSON-tagged field of Manifest and its nested structs was
-	// non-zero in at least one of the round-tripped manifests above.
+	// Verify every JSON-tagged field of v1Manifest and its nested structs was
+	// non-zero in at least one of the formatted manifests above.
 	seen := map[string]bool{}
 	var walk func(v reflect.Value)
 	walk = func(v reflect.Value) {
@@ -429,14 +437,14 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 			}
 		}
 	}
-	for _, m := range parsed {
-		walk(reflect.ValueOf(m))
+	for _, v := range decoded {
+		walk(reflect.ValueOf(v))
 	}
 
 	structs := []any{
-		Manifest{}, ServiceMeta{}, Route{}, Port{}, Egress{}, Discovery{}, Announce{},
-		Storage{}, Variable{}, Secret{}, AddedFoldersHint{}, Backup{}, BackupDir{},
-		BackupIgnore{}, Health{}, HTTPProbe{},
+		v1Manifest{}, v1Grants{}, v1ServiceMeta{}, v1Route{}, v1Port{}, v1Egress{},
+		v1Discovery{}, v1Announce{}, v1Variable{}, v1AddedFoldersHint{}, v1Backup{},
+		v1BackupDir{}, v1BackupIgnore{}, v1Health{}, v1HTTPProbe{},
 	}
 	for _, s := range structs {
 		rt := reflect.TypeOf(s)
@@ -460,10 +468,11 @@ func TestFormatManifestRefusesInvalid(t *testing.T) {
 		in   string
 	}{
 		{"bad json", `{not json`},
-		{"trailing data", `{"version":15,"name":"a","nixpkgs":"nixos-unstable"} {}`},
-		{"unknown field", `{"version":15,"name":"a","nixpkgs":"nixos-unstable","bogus":1}`},
-		{"invalid version", `{"version":999,"name":"a","nixpkgs":"nixos-unstable"}`},
-		{"invalid name", `{"version":15,"name":"BAD","nixpkgs":"nixos-unstable"}`},
+		{"trailing data", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable"} {}`},
+		{"unknown field", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","bogus":1}`},
+		{"legacy integer version", `{"version":15,"name":"a","nixpkgs":"nixos-unstable"}`},
+		{"invalid version", `{"version":"2.0","name":"a","nixpkgs":"nixos-unstable"}`},
+		{"invalid name", `{"version":"1.0","name":"BAD","nixpkgs":"nixos-unstable"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

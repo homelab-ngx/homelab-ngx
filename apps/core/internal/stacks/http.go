@@ -230,7 +230,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return iconAnswer(ic), nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("patchStack", http.MethodPatch, "/stacks/{name}",
-		"Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from.", 0),
+		"Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.", 0),
 		func(ctx context.Context, in *patchIn) (*stackBody, error) {
 			s, err := h.svc.Get(ctx, in.Name)
 			if err == nil && in.Body.Source != nil {
@@ -272,7 +272,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &settingsBody{Body: v}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("listNixpkgsChannels", http.MethodGet, "/stacks-nixpkgs",
-		"The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases.", 0),
+		"The nixpkgs channels offered for a stack: nixos-unstable and the newest NixOS releases.", 0),
 		func(ctx context.Context, _ *struct{}) (*channelsBody, error) {
 			c, err := h.svc.Channels(ctx)
 			if err != nil {
@@ -286,7 +286,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &nixStoreBody{Body: h.svc.NixStore(ctx)}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getManifestSchema", http.MethodGet, "/stacks-manifest-schema",
-		"The JSON Schema of homelab-stack.json, version 15, for editors. Check and an install stay the authority.", 0),
+		"The JSON Schema of homelab-stack.json (version 1.x) for editors. Check and an install stay the authority.", 0),
 		func(context.Context, *struct{}) (*schemaBody, error) {
 			return &schemaBody{Body: json.RawMessage(ManifestSchema)}, nil
 		})

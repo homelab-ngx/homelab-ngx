@@ -23,16 +23,13 @@ func statOwner(path string) (uid, gid uint32, err error) {
 	return sys.Uid, sys.Gid, nil
 }
 
-// BuildHostModule is what a version 8 stack is given beyond the base module.
+// BuildHostModule is what a stack is given beyond the base module.
 // paths are the host directories its path variables resolve to (by name; an
 // unset optional one is absent), stat reads who owns one, and gpu is the
 // host's graphics stack. ids is the module's users and groups as one string,
 // which a generation records: when the ids change, the stack has to be built
-// again. Below version 8 there is no module.
+// again.
 func BuildHostModule(m Manifest, paths map[string]string, stat func(string) (uint32, uint32, error), gpu GPU) (h *HostModule, ids string, err error) {
-	if !m.HasHostModule {
-		return nil, "", nil
-	}
 	h = &HostModule{Users: map[string]uint32{}, Groups: map[string]uint32{}}
 	take := func(kind, name, from string, id uint32, into map[string]uint32) error {
 		if id == 0 {
@@ -134,9 +131,6 @@ func pathValues(m Manifest, vars []storedVar, declined []string) map[string]stri
 // hostModule is BuildHostModule for an installed stack, from its stored
 // values and the host's settings.
 func (s *Service) hostModule(name string, m Manifest, declined []string) (*HostModule, string, error) {
-	if !m.HasHostModule {
-		return nil, "", nil
-	}
 	s.varsMu.Lock()
 	vars, err := s.loadVars(name)
 	s.varsMu.Unlock()

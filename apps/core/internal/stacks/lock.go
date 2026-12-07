@@ -224,10 +224,10 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if err != nil {
 		return false, err
 	}
-	if e.Nixpkgs != "" && (!m.HasNixpkgs || !ValidNixpkgs(e.Nixpkgs)) {
+	if e.Nixpkgs != "" && !ValidNixpkgs(e.Nixpkgs) {
 		return false, fmt.Errorf("nixpkgs %q is not a nixpkgs choice for this manifest", e.Nixpkgs)
 	}
-	if e.NixpkgsRev != "" && (!m.HasNixpkgs || !commitRE.MatchString(e.NixpkgsRev)) {
+	if e.NixpkgsRev != "" && !commitRE.MatchString(e.NixpkgsRev) {
 		return false, fmt.Errorf("nixpkgs_rev %q is not a nixpkgs commit for this manifest", e.NixpkgsRev)
 	}
 	if _, err := s.st.Queries().GetStack(ctx, e.Name); err == nil {

@@ -9,29 +9,30 @@ import (
 
 // v10Manifest has a single address variable, the one device the stack
 // talks to, and a list one for the clients it lets in.
-func v10Manifest(version int, single bool) string {
+func v10Manifest(single bool) string {
 	s := ""
 	if single {
 		s = `, "single": true`
 	}
 	return `{
-  "version": ` + map[int]string{9: "9", 10: "10"}[version] + `,
+  "version": "1.0",
   "name": "relay",
   "nixpkgs": "nixos-unstable",
+  "grants": {
+    "egress": [{"to": "$DEVICE", "port": 8788}],
+    "ports": [{"port": 1883, "from": ["$CLIENTS"]}]
+  },
   "variables": [
     {"name": "DEVICE", "kind": "address", "required": true` + s + `},
     {"name": "CLIENTS", "kind": "address"}
-  ],
-  "egress": [{"to": "$DEVICE", "port": 8788}],
-  "ports": [{"port": 1883, "from": ["$CLIENTS"]}]
+  ]
 }`
 }
 
 func TestV10Refuses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, manifest, want string }{
-		{"single before v10", v10Manifest(9, true), "needs version 10"},
-		{"single on an env variable", `{"version":10,"name":"a","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"env","single":true}]}`, "only for an address"},
+		{"single on an env variable", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"env","single":true}]}`, "only for an address"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.manifest))
@@ -40,7 +41,7 @@ func TestV10Refuses(t *testing.T) {
 			}
 		})
 	}
-	m, err := ParseManifest([]byte(v10Manifest(10, true)))
+	m, err := ParseManifest([]byte(v10Manifest(true)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestSingleAddressVariable(t *testing.T) {
 	t.Parallel()
 	svc, fs, _ := newServiceOn(t)
 	svc.host.LAN = []string{"192.168.1.0/24"}
-	fs.set("aaaaaaa1", v10Manifest(10, true))
+	fs.set("aaaaaaa1", v10Manifest(true))
 	ctx := context.Background()
 	if _, err := svc.Add(ctx, src, ""); err != nil {
 		t.Fatal(err)
@@ -102,7 +103,7 @@ func TestSingleAddressVariable(t *testing.T) {
 func TestASingleVariableHoldingAListBlocks(t *testing.T) {
 	t.Parallel()
 	svc, fs, _ := newServiceOn(t)
-	fs.set("aaaaaaa1", v10Manifest(9, false))
+	fs.set("aaaaaaa1", v10Manifest(false))
 	ctx := context.Background()
 	if _, err := svc.Add(ctx, src, ""); err != nil {
 		t.Fatal(err)
@@ -113,7 +114,7 @@ func TestASingleVariableHoldingAListBlocks(t *testing.T) {
 	if _, err := svc.Approve(ctx, "relay", "aaaaaaa1"); err != nil {
 		t.Fatal(err)
 	}
-	fs.set("bbbbbbb2", v10Manifest(10, true))
+	fs.set("bbbbbbb2", v10Manifest(true))
 	if _, err := svc.Fetch(ctx, "relay"); err != nil {
 		t.Fatal(err)
 	}

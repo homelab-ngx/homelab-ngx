@@ -10,7 +10,7 @@ import (
 // v9Manifest names an icon in each form: a slug for the stack, a URL and a
 // repo file for its services.
 const v9Manifest = `{
-  "version": 9,
+  "version": "1.0",
   "name": "players",
   "nixpkgs": "nixos-unstable",
   "icon": "jellyfin",
@@ -18,7 +18,7 @@ const v9Manifest = `{
     {"unit": "plex.service", "icon": "https://example.org/plex.svg"},
     {"unit": "jellyfin.service", "icon": "icons/jellyfin.svg"}
   ],
-  "health": {"units": ["jellyfin.service"]}
+  "health": {"units": ["plex.service", "jellyfin.service"]}
 }`
 
 func TestV9Parses(t *testing.T) {
@@ -50,7 +50,7 @@ func TestV9Parses(t *testing.T) {
 
 func TestV9IconsRefused(t *testing.T) {
 	t.Parallel()
-	base := `{"version": 9, "name": "app", "nixpkgs": "nixos-unstable", `
+	base := `{"version": "1.0", "name": "app", "nixpkgs": "nixos-unstable", `
 	for in, want := range map[string]string{
 		`"icon": "http://example.org/a.svg"}`:             "https://",
 		`"icon": "https://"}`:                             "https URL",
@@ -62,18 +62,12 @@ func TestV9IconsRefused(t *testing.T) {
 		`"icon": "a b"}`:                                  "icon name",
 		`"services": [{"unit": "plex", "icon": "plex"}]}`: "services[0].unit",
 		`"services": [{"unit": "a.service", "icon": "a"}, {"unit": "a.service", "icon": "b"}]}`: "listed twice",
-		`"services": [{"unit": "a.service"}]}`:                                                  "needs an icon",
 		`"services": [{"unit": "a.service", "icon": "a", "x": 1}]}`:                             "unknown field",
 	} {
 		_, err := ParseManifest([]byte(base + in))
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err %v, want it to mention %q", in, err, want)
 		}
-	}
-	// Version 8 has no icons.
-	_, err := ParseManifest([]byte(`{"version": 8, "name": "app", "nixpkgs": "nixos-unstable", "icon": "app"}`))
-	if err == nil || !strings.Contains(err.Error(), "need version 9") {
-		t.Errorf("version 8 with an icon: %v", err)
 	}
 }
 
@@ -111,7 +105,7 @@ func TestCheckIconFiles(t *testing.T) {
 		"dir/x.svg":                 "not a plain file",
 		"icons/app.svg/x.svg":       "not a plain file",
 	} {
-		m := Manifest{Version: "9", Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
+		m := Manifest{Version: "1.0", Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
 		err := CheckIconFiles(root, m)
 		switch {
 		case want == "" && err != nil:
@@ -127,7 +121,7 @@ func TestCheckIconFiles(t *testing.T) {
 func TestV9AddedFoldersHint(t *testing.T) {
 	t.Parallel()
 	m, err := ParseManifest([]byte(`{
-  "version": 9, "name": "samba", "nixpkgs": "nixos-unstable",
+  "version": "1.0", "name": "samba", "nixpkgs": "nixos-unstable",
   "added_folders": {"under": "/shares", "label": "Shares", "description": "Each is one share.", "read_only": false},
   "health": {"units": ["samba-smbd.service"]}
 }`))
@@ -151,14 +145,13 @@ func TestV9AddedFoldersRefused(t *testing.T) {
 	t.Parallel()
 	path := `"variables": [{"name": "DATA", "kind": "path", "required": true, "mount": "/data/media"}], `
 	for in, want := range map[string]string{
-		`{"version": 8, "added_folders": {"under": "/shares", "label": "Shares"}, `:      "needs version 9",
-		`{"version": 9, "added_folders": {"under": "shares", "label": "Shares"}, `:       "added_folders.under",
-		`{"version": 9, "added_folders": {"under": "/", "label": "Shares"}, `:            "added_folders.under",
-		`{"version": 9, "added_folders": {"under": "/etc/x", "label": "Shares"}, `:       "the stack's own system",
-		`{"version": 9, ` + path + `"added_folders": {"under": "/data", "label": "S"}, `: "clashes with its path DATA",
-		`{"version": 9, "added_folders": {"under": "/shares", "label": " "}, `:           "needs a label",
-		`{"version": 9, "added_folders": {"under": "/shares", "label": "a\nb"}, `:        "one line",
-		`{"version": 9, "added_folders": {"under": "/shares", "label": "S", "x": 1}, `:   "unknown field",
+		`{"version": "1.0", "added_folders": {"under": "shares", "label": "Shares"}, `:       "added_folders.under",
+		`{"version": "1.0", "added_folders": {"under": "/", "label": "Shares"}, `:            "added_folders.under",
+		`{"version": "1.0", "added_folders": {"under": "/etc/x", "label": "Shares"}, `:       "the stack's own system",
+		`{"version": "1.0", ` + path + `"added_folders": {"under": "/data", "label": "S"}, `: "clashes with its path DATA",
+		`{"version": "1.0", "added_folders": {"under": "/shares", "label": " "}, `:           "needs a label",
+		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "a\nb"}, `:        "one line",
+		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "S", "x": 1}, `:   "unknown field",
 	} {
 		_, err := ParseManifest([]byte(in + `"name": "app", "nixpkgs": "nixos-unstable", "health": {"units": ["a.service"]}}`))
 		if err == nil || !strings.Contains(err.Error(), want) {

@@ -6753,11 +6753,11 @@
             "type": "array"
           },
           "nixpkgs": {
-            "description": "The nixpkgs the operator chose for a version 7 stack: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes.",
+            "description": "The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes.",
             "type": "string"
           },
           "nixpkgs_rev": {
-            "description": "The nixpkgs commit the approved manifest's nixpkgs resolves to now (version 7). When the running generation was built with another, an update is ready.",
+            "description": "The nixpkgs commit the approved manifest's nixpkgs resolves to now. When the running generation was built with another, an update is ready.",
             "type": "string"
           },
           "operation": {
@@ -7407,7 +7407,7 @@
             "type": "integer"
           },
           "nixpkgs_rev": {
-            "description": "The nixpkgs commit it was built with; absent for a manifest older than version 7.",
+            "description": "The nixpkgs commit it was built with.",
             "type": "string"
           },
           "own_nixpkgs": {
@@ -7442,7 +7442,7 @@
             "type": "array"
           },
           "key": {
-            "description": "Stable identifier for this grant: route:\u003chost\u003e, port:\u003cport\u003e/\u003cproto\u003e, storage:\u003cvariable\u003e (or the host path before version 5), egress:\u003cto\u003e:\u003cport\u003e/\u003cproto\u003e, discovery:\u003cport|protocol\u003e, announce:\u003ctype\u003e[:\u003cname\u003e], gpu, containers or api:\u003cscope\u003e.",
+            "description": "Stable identifier for this grant: route:\u003chost\u003e, port:\u003cport\u003e/\u003cproto\u003e, storage:\u003cvariable\u003e, egress:\u003cto\u003e:\u003cport\u003e/\u003cproto\u003e, discovery:\u003cport|protocol\u003e, announce:\u003ctype\u003e[:\u003cname\u003e], gpu, containers or api:\u003cscope\u003e.",
             "type": "string"
           },
           "kind": {
@@ -7915,7 +7915,7 @@
             "type": "string"
           },
           "nixpkgs_rev": {
-            "description": "The nixpkgs commit a version 7 stack builds with, so a restore rebuilds the same system.",
+            "description": "The nixpkgs commit the stack builds with, so a restore rebuilds the same system.",
             "type": "string"
           },
           "quiet_updates": {
@@ -7957,21 +7957,21 @@
       },
       "StackManifest": {
         "additionalProperties": false,
-        "description": "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module; manifests older than version 7 still parse but are not built.",
+        "description": "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module.",
         "properties": {
           "added_folders": {
             "$ref": "#/components/schemas/StackManifestAddedFolders",
-            "description": "How the dashboard asks for added folders (version 9): each is named and mounted under one directory. A hint, not a grant."
+            "description": "How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant."
           },
           "announce": {
-            "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number.",
+            "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number.",
             "items": {
               "$ref": "#/components/schemas/StackManifestAnnounce"
             },
             "type": "array"
           },
           "api": {
-            "description": "Scopes of the daemon API the stack may call on the stack listener (version 3).",
+            "description": "Scopes of the daemon API the stack may call on the stack listener.",
             "items": {
               "enum": [
                 "read",
@@ -7982,19 +7982,19 @@
             "type": "array"
           },
           "apps_pinned": {
-            "description": "The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update.",
+            "description": "The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update.",
             "type": "boolean"
           },
           "backup": {
             "$ref": "#/components/schemas/StackManifestBackup",
-            "description": "What the stack recommends backing up, and the unit that prepares it (version 6)."
+            "description": "What the stack recommends backing up, and the unit that prepares it."
           },
           "containers": {
-            "description": "The stack may run podman (version 2).",
+            "description": "The stack may run podman.",
             "type": "boolean"
           },
           "discovery": {
-            "description": "How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12).",
+            "description": "How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's.",
             "items": {
               "$ref": "#/components/schemas/StackManifestDiscovery"
             },
@@ -8013,18 +8013,18 @@
             "$ref": "#/components/schemas/StackManifestHealth"
           },
           "icon": {
-            "description": "The stack's icon (version 9): an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin).",
+            "description": "The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin).",
             "type": "string"
           },
           "name": {
             "type": "string"
           },
           "nixpkgs": {
-            "description": "The nixpkgs the repo recommends (version 7): nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit.",
+            "description": "The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit.",
             "type": "string"
           },
           "ports": {
-            "description": "Host ports forwarded to the stack for the named clients (version 2).",
+            "description": "Host ports forwarded to the stack for the named clients.",
             "items": {
               "$ref": "#/components/schemas/StackManifestPort"
             },
@@ -8036,35 +8036,22 @@
             },
             "type": "array"
           },
-          "secrets": {
-            "description": "Secrets the stack needs a value for, filled in on the host (version 4).",
-            "items": {
-              "$ref": "#/components/schemas/StackManifestSecret"
-            },
-            "type": "array"
-          },
           "services": {
-            "description": "What the manifest says about the stack's services, each by its unit inside the stack (version 9).",
+            "description": "What the manifest says about the stack's services, each by its unit inside the stack.",
             "items": {
               "$ref": "#/components/schemas/StackManifestService"
             },
             "type": "array"
           },
-          "storage": {
-            "items": {
-              "$ref": "#/components/schemas/StackManifestStorage"
-            },
-            "type": "array"
-          },
           "variables": {
-            "description": "Env, secret and path values filled in on the host (version 5, which has no secrets or storage).",
+            "description": "Env, secret, path and address values filled in on the host.",
             "items": {
               "$ref": "#/components/schemas/StackManifestVariable"
             },
             "type": "array"
           },
           "version": {
-            "description": "The manifest format version (\"1.0\", or an integer string for legacy manifests).",
+            "description": "The manifest format version (\"1.0\" or later 1.x).",
             "type": "string"
           }
         },
@@ -8076,7 +8063,6 @@
           "name",
           "ports",
           "routes",
-          "storage",
           "version"
         ],
         "type": "object"
@@ -8210,7 +8196,7 @@
             "type": "integer"
           },
           "protocol": {
-            "description": "The multicast discovery protocol of a protocol grant (version 12).",
+            "description": "The multicast discovery protocol of a protocol grant.",
             "enum": [
               "ssdp",
               "wsd",
@@ -8244,7 +8230,7 @@
             "type": "string"
           },
           "to": {
-            "description": "host, a CIDR, or $NAME, an address variable (version 8).",
+            "description": "host, a CIDR, or $NAME, an address variable.",
             "type": "string"
           }
         },
@@ -8294,7 +8280,7 @@
         "additionalProperties": false,
         "properties": {
           "from": {
-            "description": "Clients allowed through: CIDRs and, from version 8, lan (the host's LAN) and $NAME (an address variable).",
+            "description": "Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable).",
             "items": {
               "type": "string"
             },
@@ -8355,22 +8341,6 @@
         ],
         "type": "object"
       },
-      "StackManifestSecret": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "description",
-          "name"
-        ],
-        "type": "object"
-      },
       "StackManifestService": {
         "additionalProperties": false,
         "properties": {
@@ -8379,22 +8349,22 @@
             "type": "string"
           },
           "label": {
-            "description": "The name shown for the service, such as Deluge (version 14).",
+            "description": "The name shown for the service, such as Deluge.",
             "type": "string"
           },
           "needs": {
-            "description": "Other services (by main unit) this service cannot work without (version 14).",
+            "description": "Other services (by main unit) this service cannot work without.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "package": {
-            "description": "The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update.",
+            "description": "The nixpkgs attribute the service's app is, such as mealie. The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update.",
             "type": "string"
           },
           "required": {
-            "description": "The service cannot be disabled (version 14).",
+            "description": "The service cannot be disabled.",
             "type": "boolean"
           },
           "unit": {
@@ -8402,7 +8372,7 @@
             "type": "string"
           },
           "units": {
-            "description": "Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14).",
+            "description": "Other units switched together with this service, including helper units such as .timer, .path or .socket.",
             "items": {
               "type": "string"
             },
@@ -8414,45 +8384,25 @@
         ],
         "type": "object"
       },
-      "StackManifestStorage": {
-        "additionalProperties": false,
-        "properties": {
-          "host_path": {
-            "type": "string"
-          },
-          "mount": {
-            "type": "string"
-          },
-          "read_only": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "host_path",
-          "mount",
-          "read_only"
-        ],
-        "type": "object"
-      },
       "StackManifestVariable": {
         "additionalProperties": false,
         "properties": {
           "default": {
-            "description": "What an env or path variable resolves to while no value is stored. From version 7 an env variable has none: the stack's flake holds it.",
+            "description": "What a path variable resolves to while no value is stored.",
             "type": "string"
           },
           "description": {
             "type": "string"
           },
           "enum": {
-            "description": "The values an env variable allows (version 7); any other is refused.",
+            "description": "The values an env variable allows; any other is refused.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "group": {
-            "description": "The group in the stack that takes the gid of a path's host directory (version 8).",
+            "description": "The group in the stack that takes the gid of a path's host directory.",
             "type": "string"
           },
           "kind": {
@@ -8472,7 +8422,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "The user in the stack that takes the uid of a path's host directory (version 8).",
+            "description": "The user in the stack that takes the uid of a path's host directory.",
             "type": "string"
           },
           "read_only": {
@@ -8482,11 +8432,11 @@
             "type": "boolean"
           },
           "single": {
-            "description": "An address variable takes one IPv4 address: no CIDR, network word or list (version 10).",
+            "description": "An address variable takes one IPv4 address: no CIDR, network word or list.",
             "type": "boolean"
           },
           "type": {
-            "description": "What an env variable's value is, for the dashboard's input (version 7). Values are not checked against it.",
+            "description": "What an env variable's value is, for the dashboard's input. Values are not checked against it.",
             "enum": [
               "string",
               "number",
@@ -8823,7 +8773,7 @@
             "type": "string"
           },
           "nixpkgs": {
-            "description": "The nixpkgs a version 7 stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update.",
+            "description": "The nixpkgs the stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit. Empty follows the one its manifest recommends. Takes effect on the next update.",
             "type": "string"
           },
           "quiet_updates": {
@@ -9153,7 +9103,7 @@
         "additionalProperties": false,
         "properties": {
           "builtin": {
-            "description": "The host fills it in: the API token of a stack with API access, and the domain, dashboard address and gateway address of a version 8 stack. It cannot be set or removed.",
+            "description": "The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed.",
             "type": "boolean"
           },
           "declared": {
@@ -9161,7 +9111,7 @@
             "type": "boolean"
           },
           "default": {
-            "description": "The manifest's default of an env or path variable, used while no value is stored.",
+            "description": "The manifest's default of a path variable, used while no value is stored.",
             "type": "string"
           },
           "description": {
@@ -9169,7 +9119,7 @@
             "type": "string"
           },
           "enum": {
-            "description": "The values the manifest allows; any other is refused (version 7 env variables).",
+            "description": "The values the manifest allows; any other is refused.",
             "items": {
               "type": "string"
             },
@@ -9186,15 +9136,15 @@
             "type": "integer"
           },
           "group": {
-            "description": "The group in the stack that takes the gid of the path's host directory (version 8). Only for a path.",
+            "description": "The group in the stack that takes the gid of the path's host directory. Only for a path.",
             "type": "string"
           },
           "in_env": {
-            "description": "The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path, and from manifest version 7 never for a secret: the env file then overrides every service's environment.",
+            "description": "The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment.",
             "type": "boolean"
           },
           "kind": {
-            "description": "env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use (version 8). The operator's own are env or secret.",
+            "description": "env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use. The operator's own are env or secret.",
             "enum": [
               "env",
               "secret",
@@ -9215,7 +9165,7 @@
             "description": "For an address variable that is not single: the CIDRs each of lan, vpn and tailnet stands for on this host now, each empty while that network is off."
           },
           "owner": {
-            "description": "The user in the stack that takes the uid of the path's host directory (version 8). Only for a path.",
+            "description": "The user in the stack that takes the uid of the path's host directory. Only for a path.",
             "type": "string"
           },
           "owner_state": {
@@ -9249,7 +9199,7 @@
             "type": "boolean"
           },
           "single": {
-            "description": "An address variable that takes one IPv4 address: no CIDR, network word or list (version 10).",
+            "description": "An address variable that takes one IPv4 address: no CIDR, network word or list.",
             "type": "boolean"
           },
           "source": {
@@ -9272,7 +9222,7 @@
             "type": "integer"
           },
           "type": {
-            "description": "What the value is, for the dashboard's input (version 7 env variables).",
+            "description": "What the value is, for the dashboard's input.",
             "enum": [
               "string",
               "number",
@@ -25088,7 +25038,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 15, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json (version 1.x) for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]
@@ -25147,7 +25097,7 @@
             "description": "Error"
           }
         },
-        "summary": "The nixpkgs channels offered for a version 7 stack: nixos-unstable and the newest NixOS releases.",
+        "summary": "The nixpkgs channels offered for a stack: nixos-unstable and the newest NixOS releases.",
         "tags": [
           "stacks"
         ]
@@ -25662,7 +25612,7 @@
             "description": "Error"
           }
         },
-        "summary": "Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs a version 7 stack is built with, and the source it is fetched from.",
+        "summary": "Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.",
         "tags": [
           "stacks"
         ]

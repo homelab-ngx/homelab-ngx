@@ -14,12 +14,14 @@ const unformattedManifest = `{
   "health": {
     "units": ["app.service"]
   },
-  "routes": [
-    {
-      "host": "app",
-      "port": 8080
-    }
-  ],
+  "grants": {
+    "routes": [
+      {
+        "host": "app",
+        "port": 8080
+      }
+    ]
+  },
   "variables": [
     {
       "name": "OPT",
@@ -30,7 +32,7 @@ const unformattedManifest = `{
   ],
   "nixpkgs": "nixos-unstable",
   "name": "app",
-  "version": 15
+  "version": "1.0"
 }`
 
 func TestStacksFmtRewritesAndChecks(t *testing.T) {
@@ -139,7 +141,7 @@ func TestStacksFmtJSON(t *testing.T) {
 func TestStacksFmtRefusesInvalidManifestAndExtraArgs(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, stacks.ManifestFile)
-	bad := `{"version": 15, "name": "app", "nixpkgs": "nixos-unstable", "bogus": 1}`
+	bad := `{"version": "1.0", "name": "app", "nixpkgs": "nixos-unstable", "bogus": 1}`
 	if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}

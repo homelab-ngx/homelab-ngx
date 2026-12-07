@@ -12,14 +12,13 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
 
-// backupManifest is immich at version 7 with a path variable and a backup
-// section.
+// backupManifest is immich with a path variable and a backup section.
 func backupManifest(library, backup string) string {
 	return `{
-  "version": 7,
+  "version": "1.0",
   "name": "immich",
   "nixpkgs": "nixos-unstable",
-  "routes": [{"host": "immich.example.com", "port": 2283}],
+  "grants": {"routes": [{"host": "immich.example.com", "port": 2283}]},
   "variables": [{"name": "UPLOAD_DIR", "kind": "path", "description": "", "required": false, "mount": "/library"` + library + `}],
   "health": {"units": ["immich-server.service"]},
   "backup": ` + backup + `
@@ -73,16 +72,15 @@ func TestParseManifestRefusesABadBackupSection(t *testing.T) {
 	t.Parallel()
 	folder := func(f string) string { return `{"folders": [` + f + `]}` }
 	for name, tc := range map[string]struct{ manifest, want string }{
-		"below version 6": {strings.Replace(backupManifest("", backupSection), "\"version\": 7,\n  \"name\": \"immich\",\n  \"nixpkgs\": \"nixos-unstable\",", `"version": 5, "name": "immich",`, 1), "backup needs version 6"},
-		"prepare":         {backupManifest("", `{"prepare": "dump.timer"}`), "backup.prepare"},
-		"no label":        {backupManifest("", folder(`{"path": "/var/lib/x"}`)), "label"},
-		"blank label":     {backupManifest("", folder(`{"label": "  ", "path": "/var/lib/x"}`)), "label"},
-		"both":            {backupManifest("", folder(`{"label": "a", "path": "/var/lib/x", "variable": "UPLOAD_DIR"}`)), "not both"},
-		"neither":         {backupManifest("", folder(`{"label": "a"}`)), "needs a path"},
-		"relative path":   {backupManifest("", folder(`{"label": "a", "path": "var/lib/x"}`)), "must be absolute"},
-		"unclean path":    {backupManifest("", folder(`{"label": "a", "path": "/var/../etc"}`)), "plain path"},
-		"whole stack":     {backupManifest("", folder(`{"label": "a", "path": "/"}`)), "whole stack"},
-		"unknown var":     {backupManifest("", folder(`{"label": "a", "variable": "NOPE"}`)), "not a path variable"},
+		"prepare":       {backupManifest("", `{"prepare": "dump.timer"}`), "backup.prepare"},
+		"no label":      {backupManifest("", folder(`{"path": "/var/lib/x"}`)), "label"},
+		"blank label":   {backupManifest("", folder(`{"label": "  ", "path": "/var/lib/x"}`)), "label"},
+		"both":          {backupManifest("", folder(`{"label": "a", "path": "/var/lib/x", "variable": "UPLOAD_DIR"}`)), "not both"},
+		"neither":       {backupManifest("", folder(`{"label": "a"}`)), "needs a path"},
+		"relative path": {backupManifest("", folder(`{"label": "a", "path": "var/lib/x"}`)), "must be absolute"},
+		"unclean path":  {backupManifest("", folder(`{"label": "a", "path": "/var/../etc"}`)), "plain path"},
+		"whole stack":   {backupManifest("", folder(`{"label": "a", "path": "/"}`)), "whole stack"},
+		"unknown var":   {backupManifest("", folder(`{"label": "a", "variable": "NOPE"}`)), "not a path variable"},
 		"env var": {strings.Replace(backupManifest("", folder(`{"label": "a", "variable": "LEVEL"}`)), `"variables": [`,
 			`"variables": [{"name": "LEVEL", "kind": "env", "description": "", "required": false},`, 1), "not a path variable"},
 		"path twice": {backupManifest("", folder(`{"label": "a", "path": "/var/lib/x"}, {"label": "b", "path": "/var/lib/x"}`)), "listed twice"},
@@ -231,16 +229,13 @@ func TestBackupFoldersMapAStorageBindAndSkipStacksWithoutASection(t *testing.T) 
 	if got, err := svc.BackupFolders(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("folders of a stack without a backup section = %+v, %v", got, err)
 	}
-	// A version 4 storage bind maps like a path variable's.
+	// A path variable's default host folder maps like a stored path bind.
 	// The bind's host folder is the test's own: the host's real /pool/immich
 	// may exist and be unreadable.
 	pool := evalPath(t, t.TempDir())
 	upload := filepath.Join(pool, "upload")
 	must(t, os.MkdirAll(upload, 0o755))
 	m := mustParse(t, immichManifest)
-	for i := range m.Storage {
-		m.Storage[i].HostPath = pool
-	}
 	for i := range m.Variables {
 		if m.Variables[i].Kind == VarPath {
 			m.Variables[i].Default = &pool

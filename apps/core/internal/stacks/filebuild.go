@@ -13,15 +13,12 @@ import (
 )
 
 // CheckManifest reads a manifest the way an install would under the name
-// installName: it parses and validates it, refuses a version that is no
-// longer built, and refuses health units the host would show under one name.
+// installName: it parses and validates it, and refuses health units the host
+// would show under one name.
 func CheckManifest(raw []byte, installName string) (Manifest, error) {
 	m, err := ParseManifest(raw)
 	if err != nil {
 		return Manifest{}, err
-	}
-	if !m.Buildable {
-		return Manifest{}, fmt.Errorf("version: %s is no longer built; use version %q", m.Version, ManifestVersion)
 	}
 	if installName != "" {
 		if err := hostUnitsClash(installName, m); err != nil {

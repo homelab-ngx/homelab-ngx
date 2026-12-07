@@ -5,7 +5,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import { shortRev } from "#lib/format.ts";
-  import { isNixpkgsCommit, manifestSupports, nixpkgsLabel, pinnedNixpkgs, runningNixpkgs } from "#lib/stacks.ts";
+  import { isNixpkgsCommit, nixpkgsLabel, pinnedNixpkgs, runningNixpkgs } from "#lib/stacks.ts";
 
   interface Props {
     stack: Stack;
@@ -75,8 +75,8 @@
       numbered release changes less and gets security fixes. When the version followed moves on, the stack shows an update. Going back to an older release can break a stack whose
       data a newer version already upgraded, such as a database.
     {/snippet}
-  {#if !manifestSupports(stack.approved?.manifest.version, 7)}
-    <p class="mt-2 text-muted">Set by the stack's repo. Choosing a version needs manifest version 7.</p>
+  {#if !stack.approved}
+    <p class="mt-2 text-muted">Approve the stack to choose a version.</p>
   {:else}
     <form class="grid gap-2" onsubmit={save}>
       <select class="input" aria-label="nixpkgs version" value={selected} onchange={(e) => (picked = e.currentTarget.value)}>

@@ -182,9 +182,6 @@ type hostBind struct {
 // its own root instead.
 func hostBinds(m Manifest, vars []storedVar, folders []storedFolder) ([]hostBind, error) {
 	var out []hostBind
-	for _, st := range m.Storage {
-		out = append(out, hostBind{st.HostPath, st.Mount, st.ReadOnly})
-	}
 	for _, d := range m.pathVars() {
 		value, src := resolve(d, vars)
 		if src == SourceUnset {
@@ -223,9 +220,6 @@ func claimedMounts(m Manifest) map[string]string {
 		stackVarsDir: "the stack's variables",
 		stackAPIDir:  "the stack's API token",
 		stackNetDir:  "the stack's network files",
-	}
-	for _, st := range m.Storage {
-		out[st.Mount] = "its storage at " + st.Mount
 	}
 	for _, d := range m.pathVars() {
 		out[d.Mount] = "its path " + d.Name
@@ -303,10 +297,8 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"--bind-ro="+profileDir+":"+stackProfile,
 		"--bind-ro="+filepath.Join(stateDir, netFileName)+":"+stackNetFile,
 		"--bind-ro="+filepath.Join(stateDir, netDirName)+":"+stackNetDir,
+		"--bind-ro="+varsDir+":"+stackVarsDir+":idmap",
 	)
-	if m.HasSecretsBind {
-		a = append(a, "--bind-ro="+varsDir+":"+stackVarsDir+":idmap")
-	}
 	if m.GPU {
 		a = append(a, "--bind=/dev/dri", "--property=DeviceAllow=char-drm rwm")
 	}
@@ -538,10 +530,8 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	}
 	// The variables are rendered again on every boot: /run is empty after
 	// a reboot, and a value may have changed while the stack was stopped.
-	if m.HasSecretsBind {
-		if err := s.renderVars(ctx, name, m); err != nil {
-			return fmt.Errorf("delivering the stack's variables: %w", err)
-		}
+	if err := s.renderVars(ctx, name, m); err != nil {
+		return fmt.Errorf("delivering the stack's variables: %w", err)
 	}
 	// A path the approval could not store gets its default stored now, so
 	// the directory booted with is the one kept.
