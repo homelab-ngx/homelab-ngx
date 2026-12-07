@@ -101,7 +101,7 @@ func TestAnnounceIdleWithoutALAN(t *testing.T) {
 func TestAnnounceServices(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, strings.Replace(v14Manifest, `"type": "_smb._tcp", "port": 445`, `"name": "100% files", "type": "_smb._tcp", "port": 445, "txt": ["flag"]`, 1))
-	got := announceServices("my-share", m)
+	got := announceServices("my-share", m, nil)
 	if len(got) != 2 {
 		t.Fatalf("services = %+v", got)
 	}
@@ -189,7 +189,7 @@ func TestAnnouncer(t *testing.T) {
 		return 0, errors.New("no such link")
 	}
 	m := mustParse(t, v14Manifest)
-	svcs := announceServices("samba", m)
+	svcs := announceServices("samba", m, nil)
 
 	a.set("samba", "ve-samba", svcs)
 	want := []string{"register homelab_samba_0 samba", "register homelab_samba_1 Samba"}

@@ -948,10 +948,11 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 
 // refreshAddress loads a running stack's firewall again after its address
 // variable varName changed, so a port or egress grant that names it opens
-// to the new addresses at once. The value is stored either way; a firewall
-// that did not load is logged.
+// to the new addresses at once, and after a variable an announce entry is
+// named by changed, so the new name is announced. The value is stored
+// either way; a firewall that did not load is logged.
 func (s *Service) refreshAddress(ctx context.Context, name string, running Manifest, varName string) {
-	if d, ok := running.Variable(varName); !ok || d.Kind != VarAddress {
+	if d, ok := running.Variable(varName); !ok || (d.Kind != VarAddress && !running.announceUses(varName)) {
 		return
 	}
 	if err := s.refreshNet(ctx, name); err != nil {

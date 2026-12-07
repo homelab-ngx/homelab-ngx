@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 14, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json, version 15, for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;

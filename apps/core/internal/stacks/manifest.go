@@ -31,8 +31,9 @@ const ManifestFile = "homelab-stack.json"
 // that take a single address; version 11 adds discovery; version 12 adds
 // discovery protocols; version 13 adds the nixpkgs package of a service
 // and apps_pinned; version 14 adds announce and service labels, grouped
-// units, needs and required.
-const ManifestVersion = 14
+// units, needs and required; version 15 lets an announce name be an env
+// variable.
+const ManifestVersion = 15
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
 // manifests still parse, since stored generations carry them.

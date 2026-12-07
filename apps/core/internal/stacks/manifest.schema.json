@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "homelab-stack.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 14: what the stack asks of the host. Each route, path, egress, port, discovery, announce, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 15: what the stack asks of the host. Each route, path, egress, port, discovery, announce, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
     "version": {
-      "description": "The manifest format. Write 14.",
-      "const": 14
+      "description": "The manifest format. Write 15.",
+      "const": 15
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
@@ -75,7 +75,7 @@
         "additionalProperties": false,
         "required": ["type"],
         "properties": {
-          "name": { "description": "The instance name a client shows; the stack's name when absent.", "type": "string", "minLength": 1, "maxLength": 63 },
+          "name": { "description": "The instance name a client shows; the stack's name when absent. $NAME (version 15) is an env variable of type string whose value is the name, the host's own name while it is empty.", "type": "string", "minLength": 1, "maxLength": 63 },
           "type": { "type": "string", "pattern": "^_[a-z0-9-]{1,15}\\._(tcp|udp)$" },
           "port": { "$ref": "#/definitions/portNumber" },
           "txt": {

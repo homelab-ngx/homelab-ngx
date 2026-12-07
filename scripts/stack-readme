@@ -94,7 +94,7 @@ jq -r --arg project "$project_url" '
         elif .protocol then "Discovery: \(.protocol | code) between the LAN of the host and the stack."
         else "Discovery: UDP broadcasts on port \(.port) between the LAN of the host and the stack." end ]
     + [ (.announce // [])[]
-      | "Announce: \(if .name then (.name | code) else "the stack'"'"'s name" end) as \(.type | code) by mDNS on the LAN of the host"
+      | "Announce: \(if (.name // "" | startswith("$")) then "the value of \(.name[1:] | code) (the host'"'"'s name when empty)" elif .name then (.name | code) else "the stack'"'"'s name" end) as \(.type | code) by mDNS on the LAN of the host"
         + (if .port then ", on port \(.port)" else "" end)
         + (if (.txt // []) != [] then ", with \([.txt[] | code] | join(", "))" else "" end) + "." ]
     + (if .containers then ["Containers: Podman runs in the stack."] else [] end)

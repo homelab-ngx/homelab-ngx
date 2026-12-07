@@ -74,6 +74,11 @@ describe("grants", () => {
     ]);
   });
 
+  it("words an announce name that is a variable", () => {
+    const m = { version: 15, name: "samba", routes: [], announce: [{ name: "$SMB_NAME", type: "_smb._tcp", port: 445 }], gpu: false, containers: false, health: { units: [] } };
+    expect(grants(m as never).map((g) => g.detail)).toEqual(["the value of SMB_NAME (the host's name when empty) as _smb._tcp on host port 445 on the LAN"]);
+  });
+
   it("words a discovery protocol", () => {
     const m = { version: 12, name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "SSDP (DLNA, UPnP) searches and announcements between the LAN and the stack" }]);

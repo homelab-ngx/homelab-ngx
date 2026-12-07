@@ -38,9 +38,11 @@ import (
 )
 
 // Announce is a DNS-SD service the host announces on its LAN for the
-// stack. Name is the instance name a client shows (the stack's name when
-// empty), Type the service type, Port the host port a LAN port grant
-// forwards, and TXT its text record as key=value strings.
+// stack. Name is the instance name a client shows: the stack's name when
+// empty, and from version 15 $NAME, an env variable whose value is the
+// name, the host's own name while it has none. Type is the service type,
+// Port the host port a LAN port grant forwards, and TXT its text record as
+// key=value strings.
 type Announce struct {
 	Name string   `json:"name,omitempty"`
 	Type string   `json:"type"`
@@ -85,9 +87,16 @@ func (a Announce) grantKey() string {
 	return "announce:" + a.Type
 }
 
+// nameVar is the env variable a's name is, if it is one.
+func (a Announce) nameVar() (string, bool) {
+	return strings.CutPrefix(a.Name, "$")
+}
+
 func (a Announce) detail() string {
 	name := "the stack's name"
-	if a.Name != "" {
+	if v, ok := a.nameVar(); ok {
+		name = fmt.Sprintf("the value of %s (the host's name when empty)", v)
+	} else if a.Name != "" {
 		name = fmt.Sprintf("%q", a.Name)
 	}
 	s := fmt.Sprintf("%s as %s", name, a.Type)
@@ -116,7 +125,15 @@ func (m Manifest) validAnnounce() error {
 		if !announceTypeRE.MatchString(a.Type) {
 			return fmt.Errorf("%s.type: %q must be _name._tcp or _name._udp, such as _smb._tcp", f, a.Type)
 		}
-		if a.Name != "" && (len(a.Name) > announceNameMax || !plainText(a.Name)) {
+		if v, ok := a.nameVar(); ok {
+			d, declared := m.Variable(v)
+			switch {
+			case m.Version < 15:
+				return fmt.Errorf("version: %s.name as a variable needs version 15", f)
+			case !declared || d.Kind != VarEnv || (d.Type != "" && d.Type != TypeString):
+				return fmt.Errorf("%s.name: %s must be a declared env variable of type string", f, a.Name)
+			}
+		} else if a.Name != "" && (len(a.Name) > announceNameMax || !plainText(a.Name)) {
 			return fmt.Errorf("%s.name: at most %d bytes of text without control characters", f, announceNameMax)
 		}
 		if announceMeta[a.Type] {
@@ -201,8 +218,34 @@ type announceService struct {
 	TXT  map[string][]byte
 }
 
-// announceServices are stack's entries as resolved registers them.
-func announceServices(stack string, m Manifest) []announceService {
+// announceName is the name resolved registers for a: its text, or the
+// value of its variable among vars. resolved expands %H to the host's own
+// name; an empty or unfit value gets that.
+func announceName(stack string, a Announce, vars []storedVar) string {
+	v, ok := a.nameVar()
+	if !ok {
+		return strings.ReplaceAll(a.instance(stack), "%", "%%")
+	}
+	for _, s := range vars {
+		if s.Name == v && s.Value != "" && len(s.Value) <= announceNameMax && plainText(s.Value) {
+			return strings.ReplaceAll(s.Value, "%", "%%")
+		}
+	}
+	return "%H"
+}
+
+// announceUses reports whether an announce entry's name is the variable
+// name.
+func (m Manifest) announceUses(name string) bool {
+	return slices.ContainsFunc(m.Announce, func(a Announce) bool {
+		v, ok := a.nameVar()
+		return ok && v == name
+	})
+}
+
+// announceServices are stack's entries as resolved registers them, with
+// their name variables' values from vars.
+func announceServices(stack string, m Manifest, vars []storedVar) []announceService {
 	out := make([]announceService, 0, len(m.Announce))
 	for i, a := range m.Announce {
 		port := a.Port
@@ -216,7 +259,7 @@ func announceServices(stack string, m Manifest) []announceService {
 		}
 		out = append(out, announceService{
 			ID:   fmt.Sprintf("homelab_%s_%d", strings.ReplaceAll(stack, "-", "_"), i),
-			Name: strings.ReplaceAll(a.instance(stack), "%", "%%"),
+			Name: announceName(stack, a, vars),
 			Type: a.Type, Port: uint16(port), TXT: txt,
 		})
 	}

@@ -389,7 +389,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if s.announcer != nil {
 		var services []announceService
 		if len(nets.LAN) > 0 {
-			services = announceServices(name, m)
+			services = announceServices(name, m, stored.Variables)
 		}
 		s.announcer.set(name, HostIface(name), services)
 	}

@@ -24790,7 +24790,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 14, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json, version 15, for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]
