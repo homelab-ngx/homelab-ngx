@@ -23,7 +23,7 @@ describe("CreatePoolDialog", () => {
 
       await fireEvent.click(screen.getByRole("checkbox", { name: /sdb/ }));
       await fireEvent.click(screen.getByRole("checkbox", { name: /sda/ }));
-      expect(screen.getByText("1 SSD caches for 1 HDD")).toBeTruthy();
+      expect(screen.getByText("Cache: 1 SSD · Storage: 1 HDD")).toBeTruthy();
       await fireEvent.click(screen.getByRole("radio", { name: "2" }));
       await fireEvent.click(create);
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
