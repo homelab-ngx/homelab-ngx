@@ -183,8 +183,8 @@ func TestFetchApprovesACommitThatAsksForNothingNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Approved.Rev != "ccccccc3" || s.Fetched.Rev != "ddddddd4" || len(s.NewGrants) != 1 || s.NewGrants[0].Detail != "192.168.1.1/32 port 80/tcp" {
-		t.Errorf("got approved=%s fetched=%s new=%v", s.Approved.Rev, s.Fetched.Rev, s.NewGrants)
+	if s.Approved.Rev != "ccccccc3" || s.Fetched.Rev != "ddddddd4" || len(s.NewGrants) != 1 || s.NewGrants[0].Subject != "192.168.1.1/32" || len(s.NewGrants[0].Fields) != 1 || s.NewGrants[0].Fields[0] != (StackGrantField{Name: "port", Value: "80/tcp"}) {
+		t.Errorf("got approved=%s fetched=%s new=%+v", s.Approved.Rev, s.Fetched.Rev, s.NewGrants)
 	}
 }
 

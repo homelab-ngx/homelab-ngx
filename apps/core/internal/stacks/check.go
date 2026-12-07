@@ -263,7 +263,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 			approved, hasApproved, _ := approvedManifest(r)
 			var asks []string
 			for _, n := range NewGrants(approved, fetched) {
-				asks = append(asks, n.Kind+" "+n.Detail)
+				asks = append(asks, n.Kind+" "+n.Summary())
 			}
 			for _, svc := range NewServices(approved, fetched) {
 				label := svc.Label

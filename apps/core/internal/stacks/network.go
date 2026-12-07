@@ -457,11 +457,18 @@ func netRef(m Manifest, vars []storedVar, nets Nets, ref string) []string {
 	return nets.Resolve(value)
 }
 
-// whyNothing says why ref, a grant's address that stands for no network
-// on this host, opens nothing: the setting or the value it waits for.
-func whyNothing(m Manifest, vars []storedVar, nets Nets, ref string) []string {
+type idleCause struct {
+	reason   string
+	code     StackIdleReasonCode
+	variable string
+}
+
+// whyNothingCauses says why ref, a grant's address that stands for no network
+// on this host, opens nothing: the setting or the value it waits for, with
+// its machine-readable reason code.
+func whyNothingCauses(m Manifest, vars []storedVar, nets Nets, ref string) []idleCause {
 	if ref == FromLAN {
-		return []string{nets.why(WordLAN)}
+		return []idleCause{{reason: nets.why(WordLAN), code: IdleReasonNoLAN}}
 	}
 	n, ok := varRef(ref)
 	if !ok {
@@ -469,30 +476,67 @@ func whyNothing(m Manifest, vars []storedVar, nets Nets, ref string) []string {
 	}
 	d, ok := m.Variable(n)
 	if !ok || d.Kind != VarAddress {
-		return []string{n + " is not an address variable"}
+		return []idleCause{{reason: n + " is not an address variable", code: IdleReasonVariableInvalid, variable: n}}
 	}
 	value, src := resolve(d, vars)
 	if src == SourceUnset {
-		return []string{n + " has no value"}
+		return []idleCause{{reason: n + " has no value", code: IdleReasonVariableUnset, variable: n}}
 	}
 	entries, _, err := ParseAddresses(value)
 	if err != nil {
-		return []string{n + " has no valid value"}
+		return []idleCause{{reason: n + " has no valid value", code: IdleReasonVariableInvalid, variable: n}}
 	}
-	var out []string
+	var out []idleCause
 	for _, e := range entries {
 		if cidrs, word := nets.Word(e); word && len(cidrs) == 0 {
-			out = append(out, fmt.Sprintf("%s is %s, and %s", n, e, nets.why(e)))
+			out = append(out, idleCause{
+				reason:   fmt.Sprintf("%s is %s, and %s", n, e, nets.why(e)),
+				code:     nets.whyCode(e),
+				variable: n,
+			})
 		}
 	}
 	return out
+}
+
+// whyNothing says why ref, a grant's address that stands for no network
+// on this host, opens nothing: the setting or the value it waits for.
+func whyNothing(m Manifest, vars []storedVar, nets Nets, ref string) []string {
+	causes := whyNothingCauses(m, vars, nets, ref)
+	if len(causes) == 0 {
+		return nil
+	}
+	out := make([]string, len(causes))
+	for i, c := range causes {
+		out[i] = c.reason
+	}
+	return out
+}
+
+func idleCodeRank(c StackIdleReasonCode) int {
+	switch c {
+	case IdleReasonNoLAN:
+		return 1
+	case IdleReasonVPNOff:
+		return 2
+	case IdleReasonNoTailnet:
+		return 3
+	case IdleReasonVariableUnset:
+		return 4
+	case IdleReasonVariableInvalid:
+		return 5
+	default:
+		return 6
+	}
 }
 
 // IdleGrant is a port or egress grant that opens nothing on this host now,
 // and why.
 type IdleGrant struct {
 	Grant
-	Reason string
+	Reason     string
+	ReasonCode StackIdleReasonCode
+	Variable   string
 }
 
 // idleGrants are m's port and egress grants whose addresses all stand for
@@ -503,42 +547,48 @@ func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
 	if !m.ResolvesAddresses {
 		return nil
 	}
-	idle := func(refs []string) (string, bool) {
+	idle := func(refs []string) (reason string, code StackIdleReasonCode, variable string, ok bool) {
 		var why []string
+		bestRank := 99
 		for _, r := range refs {
 			if len(netRef(m, vars, nets, r)) > 0 {
-				return "", false
+				return "", "", "", false
 			}
-			for _, w := range whyNothing(m, vars, nets, r) {
-				if !slices.Contains(why, w) {
-					why = append(why, w)
+			for _, c := range whyNothingCauses(m, vars, nets, r) {
+				if !slices.Contains(why, c.reason) {
+					why = append(why, c.reason)
+				}
+				if rank := idleCodeRank(c.code); rank < bestRank {
+					bestRank = rank
+					code = c.code
+					variable = c.variable
 				}
 			}
 		}
-		return strings.Join(why, "; "), true
+		return strings.Join(why, "; "), code, variable, true
 	}
 	out := []IdleGrant{}
 	for _, e := range m.Egress {
 		if e.To == EgressHost {
 			continue
 		}
-		if why, ok := idle([]string{e.To}); ok {
-			out = append(out, IdleGrant{Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail()}, why})
+		if why, code, v, ok := idle([]string{e.To}); ok {
+			out = append(out, IdleGrant{Grant: e.grant(), Reason: why, ReasonCode: code, Variable: v})
 		}
 	}
 	for _, p := range m.Ports {
-		if why, ok := idle(p.From); ok {
-			out = append(out, IdleGrant{Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail()}, why})
+		if why, code, v, ok := idle(p.From); ok {
+			out = append(out, IdleGrant{Grant: p.grant(), Reason: why, ReasonCode: code, Variable: v})
 		}
 	}
 	for _, d := range m.Discovery {
-		if why, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail()}, why})
+		if why, code, v, ok := idle([]string{FromLAN}); ok {
+			out = append(out, IdleGrant{Grant: d.grant(), Reason: why, ReasonCode: code, Variable: v})
 		}
 	}
 	for _, a := range m.Announce {
-		if why, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail()}, why})
+		if why, code, v, ok := idle([]string{FromLAN}); ok {
+			out = append(out, IdleGrant{Grant: a.grant(), Reason: why, ReasonCode: code, Variable: v})
 		}
 	}
 	return out

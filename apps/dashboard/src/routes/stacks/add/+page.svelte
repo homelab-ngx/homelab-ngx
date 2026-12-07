@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { api, call, describe, ProblemError, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
   import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
+  import GrantsTable, { type GrantRow } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
@@ -113,6 +114,18 @@
   const disabledSet = $derived(new Set(disabledServices));
   const declinedSet = $derived(new Set(declinedGrants));
   const declinedGrantItems = $derived(grantList.filter((g) => declinedSet.has(g.key)));
+  const grantRows = $derived<GrantRow[]>(
+    grantList.map((g) => ({
+      key: g.key,
+      kind: g.kind,
+      subject: g.subject,
+      fields: g.fields ?? [],
+      reason: g.reason,
+      mayFail: grantMayFail(g),
+      selectable: true,
+      declined: declinedSet.has(g.key),
+    })),
+  );
   const accessWarn = $derived(mayFailHint(declinedGrantItems, true));
   const hasLastLocked = $derived(
     svcList.some((svc) => !disabledSet.has(svc.unit) && !isRequiredService(svcList, svc.unit) && wouldDisableAll(svcList, disabledSet, svc.unit)),
@@ -455,37 +468,16 @@
       <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
     </div>
   {:else if currentStep === 2}
-    <section class="card mt-5 max-w-2xl" aria-labelledby="asks-h">
+    <section class="card mt-5 max-w-4xl" aria-labelledby="asks-h">
       <h2 id="asks-h" class="font-semibold">
         <Help label="Access">
           What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
         </Help>
       </h2>
       {#if !hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
-      <ul class="mt-2 divide-y divide-line">
-        {#each grantList as g (g.key)}
-          {@const checked = !declinedSet.has(g.key)}
-          {@const risky = grantMayFail(g)}
-          <li>
-            <label class="flex cursor-pointer items-center gap-3 py-2">
-              <input
-                type="checkbox"
-                class="size-4 shrink-0 accent-accent"
-                {checked}
-                onchange={(e) => onToggleGrant(g.key, e.currentTarget.checked)}
-              />
-              <span class="label w-20 shrink-0 max-sm:w-16">{g.kind}</span>
-              <span class="min-w-0 flex-1 break-all">
-                <span class="block">{g.detail}</span>
-                {#if g.reason}<span class="block text-xs break-normal text-muted">{g.reason}</span>{/if}
-              </span>
-              {#if !checked}
-                <Pill tone={risky ? "warn" : "idle"}>{risky ? "may fail" : "declined"}</Pill>
-              {/if}
-            </label>
-          </li>
-        {/each}
-      </ul>
+      <div class="mt-2">
+        <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
+      </div>
       {#if accessWarn}<p class="mt-2 text-xs text-warn">{accessWarn}</p>{/if}
       {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
     </section>

@@ -93,21 +93,25 @@ func (a Announce) nameVar() (string, bool) {
 	return strings.CutPrefix(a.Name, "$")
 }
 
-func (a Announce) detail() string {
-	name := "the stack's name"
+func (a Announce) grant() Grant {
+	name := a.Name
 	if v, ok := a.nameVar(); ok {
-		name = fmt.Sprintf("the value of %s (the host's name when empty)", v)
-	} else if a.Name != "" {
-		name = fmt.Sprintf("%q", a.Name)
+		name = v
 	}
-	s := fmt.Sprintf("%s as %s", name, a.Type)
+	fields := []GrantField{{Name: "name", Value: name}}
 	if !announceMeta[a.Type] {
-		s += fmt.Sprintf(" on host port %d", a.Port)
+		fields = append(fields, GrantField{Name: "port", Value: fmt.Sprintf("%d", a.Port)})
 	}
 	if len(a.TXT) > 0 {
-		s += " (" + strings.Join(a.TXT, ", ") + ")"
+		fields = append(fields, GrantField{Name: "txt", Value: strings.Join(a.TXT, ", ")})
 	}
-	return s + " on the LAN"
+	return Grant{
+		Key:     a.grantKey(),
+		Kind:    GrantAnnounce,
+		Subject: a.Type,
+		Fields:  fields,
+		Reason:  a.Reason,
+	}
 }
 
 // proto is the transport the type names.

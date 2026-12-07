@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -66,6 +67,9 @@ type Stack struct {
 	// NewGrants What the fetched manifest asks for beyond the approved grants.
 	// Not empty means the fetched commit is waiting for approval.
 	NewGrants []StackGrant `json:"new_grants" doc:"What the fetched manifest asks for beyond the approved grants. Not empty means the fetched commit is waiting for approval."`
+
+	// GrantChanges Per-field grant differences between the approved and fetched manifests.
+	GrantChanges []StackGrantChange `json:"grant_changes" doc:"Grant differences between the approved and fetched manifests, per field: added, removed, or changed with old and new values, matched on kind and subject."`
 
 	// NewServices Services the fetched manifest introduces beyond the approved manifest.
 	// Not empty means the fetched commit is waiting for approval.
@@ -323,13 +327,21 @@ type StackOwnNixpkgs struct {
 	Release string `json:"release,omitempty" doc:"The NixOS release it is a commit of, such as 25.11: one on that release's branch and not on unstable. Absent for a commit of unstable, and when that could not be asked."`
 }
 
-// StackGrant One thing a manifest asks of the host.
+// StackGrantField is one labelled value of a grant.
+type StackGrantField struct {
+	Name  string `json:"name" doc:"Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls."`
+	Value string `json:"value" doc:"Literal value for this field."`
+}
+
+// StackGrant One thing a manifest asks of the host, as structured fields.
 type StackGrant struct {
 	// Key Stable identifier for this grant.
-	Key string `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
-	// Detail What is asked, for the operator to read.
-	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
-	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Key  string         `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
+	Kind StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	// Subject The primary value naming this grant (host, path, variable, port, service type, protocol or scope).
+	Subject string `json:"subject" doc:"Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope."`
+	// Fields Ordered name/value pairs describing the rest of the grant.
+	Fields []StackGrantField `json:"fields" doc:"Ordered fields describing this grant."`
 	// Reason Why the stack asks for this grant, as its manifest states it.
 	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this grant, as its manifest states it."`
 	// MayFail Declining this grant may keep the stack from starting.
@@ -338,19 +350,86 @@ type StackGrant struct {
 	RequiresRestart bool `json:"requires_restart,omitempty" doc:"True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live."`
 }
 
+// Summary formats g as a compact single line for text reports.
+func (g StackGrant) Summary() string {
+	if len(g.Fields) == 0 {
+		return g.Subject
+	}
+	parts := make([]string, 0, len(g.Fields))
+	for _, f := range g.Fields {
+		v := f.Value
+		if v == "" && g.Kind == StackGrantKindAnnounce && f.Name == "name" {
+			v = "stack name"
+		}
+		if v != "" {
+			parts = append(parts, f.Name+"="+v)
+		}
+	}
+	if len(parts) == 0 {
+		return g.Subject
+	}
+	return g.Subject + " (" + strings.Join(parts, ", ") + ")"
+}
+
 // TransformSchema documents the schema.
 func (StackGrant) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	s.Description = "One thing a manifest asks of the host."
 	return s
 }
 
+// StackGrantChangeKind is how a grant changed between approved and fetched manifests.
+type StackGrantChangeKind string
+
+const (
+	GrantChangeAdded   StackGrantChangeKind = "added"
+	GrantChangeRemoved StackGrantChangeKind = "removed"
+	GrantChangeChanged StackGrantChangeKind = "changed"
+)
+
+// StackGrantFieldChange is one field of a grant in a review diff.
+// Old is present (possibly empty) only when the field changed from Old to Value.
+type StackGrantFieldChange struct {
+	Name  string  `json:"name" doc:"Field identifier."`
+	Value string  `json:"value" doc:"Fetched value, or approved value when the grant was removed."`
+	Old   *string `json:"old,omitempty" doc:"Approved value when this field changed."`
+}
+
+// StackGrantChange is one grant difference between the approved and fetched manifests.
+type StackGrantChange struct {
+	Change          StackGrantChangeKind    `json:"change" enum:"added,removed,changed" doc:"Whether the fetched commit adds, removes or changes this grant."`
+	Key             string                  `json:"key" doc:"Stable key of the grant (fetched key for added and changed, approved key for removed)."`
+	Kind            StackGrantKind          `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Subject         string                  `json:"subject" doc:"Primary value naming this grant."`
+	Fields          []StackGrantFieldChange `json:"fields" doc:"Ordered fields of the grant, with old set on any field that changed."`
+	Reason          string                  `json:"reason,omitempty" doc:"Why the stack asks for this grant, as its manifest states it."`
+	MayFail         bool                    `json:"may_fail,omitempty" doc:"True when declining this grant may keep the stack from starting."`
+	RequiresRestart bool                    `json:"requires_restart,omitempty" doc:"True when changing this grant after install applies at the next restart."`
+	NeedsApproval   bool                    `json:"needs_approval,omitempty" doc:"True when this change requires operator approval."`
+}
+
+// StackIdleReasonCode is the machine-readable reason an idle grant opens nothing now.
+type StackIdleReasonCode string
+
+const (
+	IdleReasonNoLAN           StackIdleReasonCode = "no_lan"
+	IdleReasonVPNOff          StackIdleReasonCode = "vpn_off"
+	IdleReasonNoTailnet       StackIdleReasonCode = "no_tailnet"
+	IdleReasonVariableUnset   StackIdleReasonCode = "variable_unset"
+	IdleReasonVariableInvalid StackIdleReasonCode = "variable_invalid"
+	IdleReasonStackStopped    StackIdleReasonCode = "stack_stopped"
+	IdleReasonStackFrozen     StackIdleReasonCode = "stack_frozen"
+)
+
 // StackIdleGrant A port, egress, discovery, announce or link grant that opens nothing on this host now.
 type StackIdleGrant struct {
-	// Detail The grant, as the operator approved it.
-	Detail string         `json:"detail" doc:"The grant, as the operator approved it."`
-	Kind   StackGrantKind `json:"kind" enum:"egress,port,discovery,announce,link"`
-	// Reason What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen.
-	Reason string `json:"reason" doc:"What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen."`
+	Key        string              `json:"key,omitempty" doc:"Stable key of the grant, when it is a manifest grant."`
+	Kind       StackGrantKind      `json:"kind" enum:"egress,port,discovery,announce,link"`
+	Subject    string              `json:"subject" doc:"Primary value naming this grant."`
+	Fields     []StackGrantField   `json:"fields" doc:"Ordered fields of this grant."`
+	ReasonCode StackIdleReasonCode `json:"reason_code" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason the grant opens nothing now."`
+	Variable   string              `json:"variable,omitempty" doc:"Address variable name when the grant waits on a variable."`
+	// Reason Human-readable explanation of what it waits for.
+	Reason string `json:"reason,omitempty" doc:"What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen."`
 }
 
 // StackGrantKind is the kind of a StackGrant.

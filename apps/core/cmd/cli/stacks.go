@@ -1348,7 +1348,15 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	if len(s.IdleGrants) > 0 {
 		fmt.Println("\nOpen nothing now:")
 		for _, g := range s.IdleGrants {
-			fmt.Printf("  %s %s: %s\n", g.Kind, g.Detail, g.Reason)
+			fields := ""
+			if len(g.Fields) > 0 {
+				fields = " (" + formatGrantFieldsInline(g.Kind, g.Fields) + ")"
+			}
+			why := g.Reason
+			if why == "" {
+				why = string(g.ReasonCode)
+			}
+			fmt.Printf("  %s %s%s: %s\n", g.Kind, g.Subject, fields, why)
 		}
 	}
 	if s.RestartNeeded {
@@ -1385,8 +1393,11 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		fmt.Println("\nNew services in the fetched commit:")
 		printPendingServices(s.NewServices)
 	}
-	if len(s.NewGrants) == 0 && len(s.NewServices) == 0 && !(s.Approved == nil && len(s.Fetched.Services) > 0) {
+	if len(s.NewGrants) == 0 && len(s.GrantChanges) == 0 && len(s.NewServices) == 0 && !(s.Approved == nil && len(s.Fetched.Services) > 0) {
 		fmt.Println("\nThe fetched commit asks for nothing that needs approval.")
+	} else if len(s.GrantChanges) > 0 {
+		fmt.Println("\nThe fetched commit changes access:")
+		printGrantChanges(s.GrantChanges)
 	} else if len(s.NewGrants) > 0 {
 		fmt.Println("\nThe fetched commit asks for:")
 		printPendingGrants(s.NewGrants)

@@ -6,6 +6,7 @@
   import {
     dependentsOf,
     grantMayFail,
+    grantRequiresRestart,
     isRequiredService,
     joinNames,
     mayFailHint,
@@ -17,8 +18,9 @@
     variablesReadyWithDeclined,
     wouldDisableAll,
   } from "#lib/stack-wizard.ts";
-  import { packageChannelLabel, removedGrants, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
+  import { packageChannelLabel, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
+  import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -47,8 +49,10 @@
   const newSvcs = $derived(stack?.new_services ?? []);
   const newSvcUnits = $derived(new Set(newSvcs.map((svc) => svc.unit)));
   const newGrants = $derived(stack?.new_grants ?? []);
+  const grantChanges = $derived(stack?.grant_changes ?? []);
   const uncheckedSvcSet = $derived(new Set(uncheckedServices));
   const uncheckedGrantSet = $derived(new Set(uncheckedGrants));
+  const storedDeclinedSet = $derived(new Set(stack?.declined_grants ?? []));
 
   /** Full disabled set if approved now: stored disables + unchecked new services, minus needs of checked new services. */
   const effectiveDisabled = $derived.by(() => {
@@ -69,13 +73,61 @@
     const enabled = [...stored].filter((u) => fetchedByUnit.has(u) && !effectiveDisabled.has(u));
     if (enabled.length === 0) return "";
     const names = joinNames(enabled.map((u) => serviceDisplayName(fetchedByUnit.get(u) ?? { unit: u }, stack.name)));
-    return enabled.length === 1 ? `${names} will be enabled too.` : `${names} will be enabled too.`;
+    return `${names} will be enabled too.`;
   });
 
   const effectiveDeclined = $derived.by(() => {
     const newKeys = new Set(newGrants.map((g) => g.key));
     const kept = (stack?.declined_grants ?? []).filter((k) => !newKeys.has(k));
     return new Set([...kept, ...uncheckedGrants]);
+  });
+
+  const grantRows = $derived.by<GrantRow[]>(() => {
+    if (grantChanges.length > 0) {
+      return grantChanges.map((c) => {
+        const selectable = c.change !== "removed" && Boolean(c.needs_approval);
+        return {
+          key: c.key,
+          kind: c.kind,
+          subject: c.subject,
+          fields: c.fields ?? [],
+          reason: c.reason,
+          mayFail: grantMayFail(c),
+          requiresRestart: grantRequiresRestart(c),
+          change: c.change,
+          selectable,
+          declined: selectable ? uncheckedGrantSet.has(c.key) : storedDeclinedSet.has(c.key),
+        };
+      });
+    }
+    return newGrants.map((g) => ({
+      key: g.key,
+      kind: g.kind,
+      subject: g.subject,
+      fields: g.fields ?? [],
+      reason: g.reason,
+      mayFail: grantMayFail(g),
+      requiresRestart: grantRequiresRestart(g),
+      change: "added" as const,
+      selectable: true,
+      declined: uncheckedGrantSet.has(g.key),
+    }));
+  });
+
+  const accessSummary = $derived.by(() => {
+    let added = 0;
+    let changed = 0;
+    let removed = 0;
+    for (const r of grantRows) {
+      if (r.change === "removed") removed++;
+      else if (r.change === "changed") changed++;
+      else added++;
+    }
+    const parts: string[] = [];
+    if (changed > 0) parts.push(`${changed} changed`);
+    if (added > 0) parts.push(`${added} added`);
+    if (removed > 0) parts.push(`${removed} removed`);
+    return parts.join(", ");
   });
 
   const accessWarn = $derived(mayFailHint(newGrants.filter((g) => uncheckedGrantSet.has(g.key)), true));
@@ -134,19 +186,19 @@
 
 {#if stack}
   {@const s = stack}
-  {@const removed = removedGrants(s)}
   {@const missing = missingVariables(s, effectiveDeclined)}
   {@const ready = variablesReadyWithDeclined(s, effectiveDeclined)}
   <Modal
     open={true}
+    wide
     onOpenChange={(o) => !o && close()}
-    title="Approve {stackTitle(s)} {shortRev(s.fetched.rev)}?"
+    title="{s.generation > 0 ? 'Update' : 'Approve'} {stackTitle(s)} · {shortRev(s.fetched.rev)}"
     description="Nothing is built before approval."
   >
     <div class="flex flex-col gap-4">
       {#if s.commits.length > 0}
         <section aria-labelledby="review-commits">
-          <h3 id="review-commits" class="label">{s.commits.length} new commit{s.commits.length === 1 ? "" : "s"}</h3>
+          <h3 id="review-commits" class="label">Commits <span class="ml-1.5 font-normal">{s.commits.length}</span></h3>
           <ul class="mt-1.5 text-xs">
             {#each s.commits as c (c.rev)}
               <li class="truncate py-0.5"><span class="text-muted">{shortRev(c.rev)}</span> {c.subject}</li>
@@ -197,42 +249,16 @@
         </section>
       {/if}
 
-      {#if newGrants.length > 0 || removed.length > 0}
+      {#if grantRows.length > 0}
         <section aria-labelledby="review-access">
-          <h3 id="review-access" class="label">New access</h3>
-          {#if newGrants.length > 0}
-            <ul class="mt-1 divide-y divide-line">
-              {#each newGrants as g (g.key)}
-                {@const checked = !uncheckedGrantSet.has(g.key)}
-                {@const risky = grantMayFail(g)}
-                <li>
-                  <label class="flex cursor-pointer items-center gap-3 py-2">
-                    <input
-                      type="checkbox"
-                      class="size-4 shrink-0 accent-accent"
-                      {checked}
-                      onchange={(e) => onToggleGrant(g.key, e.currentTarget.checked)}
-                    />
-                    <span class="label w-20 shrink-0 max-sm:w-16">{g.kind}</span>
-                    <span class="min-w-0 flex-1 break-all">
-                      <span class="block">{g.detail}</span>
-                      {#if g.reason}<span class="block text-xs break-normal text-muted">{g.reason}</span>{/if}
-                    </span>
-                    {#if !checked}
-                      <Pill tone={risky ? "warn" : "idle"}>{risky ? "may fail" : "declined"}</Pill>
-                    {/if}
-                  </label>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if removed.length > 0}
-            <ul class="mt-1.5 text-xs">
-              {#each removed as g (g.kind + g.detail)}<li class="py-0.5 text-bad">− {g.kind} {g.detail}</li>{/each}
-            </ul>
-          {/if}
+          <h3 id="review-access" class="label">
+            Access{#if accessSummary}<span class="ml-1.5 font-normal normal-case tracking-normal">{accessSummary}</span>{/if}
+          </h3>
+          <div class="mt-2">
+            <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
+          </div>
           {#if accessWarn}
-            <p class="mt-1.5 text-xs text-warn">{accessWarn}</p>
+            <p class="mt-2 text-xs text-warn">{accessWarn}</p>
           {/if}
         </section>
       {/if}

@@ -22,7 +22,6 @@
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import {
     describeSource,
-    removedGrants,
     routeLinks,
     servicesOf,
     sourceHref,
@@ -137,6 +136,27 @@
       { label: "Rename…", onSelect: () => (renaming = true) },
       { label: "Remove…", danger: true, disabled: working, onSelect: () => (removing = true) },
     ];
+  }
+
+  function idleReasonLabel(g: Stack["idle_grants"][number]): string {
+    switch (g.reason_code) {
+      case "no_lan":
+        return "no LAN subnet";
+      case "vpn_off":
+        return "VPN off";
+      case "no_tailnet":
+        return "no tailnet";
+      case "variable_unset":
+        return g.variable ? `${g.variable} unset` : "variable unset";
+      case "variable_invalid":
+        return g.variable ? `${g.variable} invalid` : "variable invalid";
+      case "stack_stopped":
+        return "stopped";
+      case "stack_frozen":
+        return "frozen";
+      default:
+        return g.reason ?? "";
+    }
   }
 
   /** The host directories a removal leaves alone: fixed storage, the paths' values and the added folders. */
@@ -265,11 +285,15 @@
         <div role="status" class="grid gap-1 rounded-md bg-warn-soft px-3 py-2 text-warn">
           <p>Open nothing now:</p>
           <ul class="grid gap-1">
-            {#each s.idle_grants as g (g.detail)}
-              <li>{g.detail}. {g.reason}.</li>
+            {#each s.idle_grants as g (`${g.kind}:${g.key ?? g.subject}`)}
+              <li>
+                <span class="label mr-1.5 text-warn">{g.kind}</span>
+                <span>{g.subject}</span>{#each g.fields ?? [] as f (f.name)}{#if f.value}<span class="text-warn/80"> · {f.value}</span>{/if}{/each}
+                {#if idleReasonLabel(g)}<span class="text-warn/80"> · {idleReasonLabel(g)}</span>{/if}
+              </li>
             {/each}
           </ul>
-          {#if s.idle_grants.some((g) => g.reason.includes("LAN subnet"))}
+          {#if s.idle_grants.some((g) => g.reason_code === "no_lan")}
             <p><a class="underline" href="/settings/lan">LAN settings</a></p>
           {/if}
         </div>

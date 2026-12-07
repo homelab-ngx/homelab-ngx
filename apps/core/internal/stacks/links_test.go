@@ -160,7 +160,7 @@ func TestAddRemoveLinksLifecycleAndTwoWay(t *testing.T) {
 		t.Errorf("links = %+v", s.Links)
 	}
 	if !slices.ContainsFunc(s.IdleGrants, func(g StackIdleGrant) bool {
-		return g.Kind == StackGrantKindLink && g.Detail == "media" && g.Reason == "media is stopped"
+		return g.Kind == StackGrantKindLink && g.Subject == "media" && g.ReasonCode == IdleReasonStackStopped
 	}) {
 		t.Errorf("idle grants = %+v", s.IdleGrants)
 	}

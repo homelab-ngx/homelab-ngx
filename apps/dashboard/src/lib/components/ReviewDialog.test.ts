@@ -16,7 +16,30 @@ const stack = (variables_ready: boolean): Stack =>
     generation: 2,
     variables_ready,
     commits: [{ rev: "abcdef12", subject: "Bump version" }],
-    new_grants: [{ key: "storage:/srv", kind: "storage", detail: "/srv at /data, read-only" }],
+    new_grants: [
+      {
+        key: "storage:/srv",
+        kind: "storage",
+        subject: "/srv",
+        fields: [
+          { name: "mount", value: "/data" },
+          { name: "mode", value: "read-only" },
+        ],
+      },
+    ],
+    grant_changes: [
+      {
+        change: "added",
+        key: "storage:/srv",
+        kind: "storage",
+        subject: "/srv",
+        fields: [
+          { name: "mount", value: "/data" },
+          { name: "mode", value: "read-only" },
+        ],
+        needs_approval: true,
+      },
+    ],
     fetched: { rev: "abcdef123456", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
     approved: { rev: "111111111111", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
     variables: variables_ready ? [] : [{ name: "API_KEY", kind: "secret", required: true, set: false, secret: true, in_env: false, declared: true, source: "unset", description: "" }],
@@ -86,8 +109,34 @@ describe("ReviewDialog", () => {
       declined_grants: ["route:deluge.home.example"],
       new_services: [{ unit: "flood.service", label: "Flood", needs: ["transmission.service"] }],
       new_grants: [
-        { key: "route:flood.home.example", kind: "route", detail: "flood.home.example" },
-        { key: "storage:EXTRA", kind: "storage", detail: "EXTRA at /extra, read-write", may_fail: true, requires_restart: true },
+        { key: "route:flood.home.example", kind: "route", subject: "flood.home.example", fields: [{ name: "port", value: "3000" }] },
+        {
+          key: "storage:EXTRA",
+          kind: "storage",
+          subject: "EXTRA",
+          fields: [
+            { name: "mount", value: "/extra" },
+            { name: "mode", value: "read-write" },
+          ],
+          may_fail: true,
+          requires_restart: true,
+        },
+      ],
+      grant_changes: [
+        { change: "added", key: "route:flood.home.example", kind: "route", subject: "flood.home.example", fields: [{ name: "port", value: "3000" }], needs_approval: true },
+        {
+          change: "added",
+          key: "storage:EXTRA",
+          kind: "storage",
+          subject: "EXTRA",
+          fields: [
+            { name: "mount", value: "/extra" },
+            { name: "mode", value: "read-write" },
+          ],
+          may_fail: true,
+          requires_restart: true,
+          needs_approval: true,
+        },
       ],
       fetched: {
         rev: "9c1e2ab000",
@@ -149,7 +198,32 @@ describe("ReviewDialog", () => {
     const s = {
       ...stack(false),
       new_services: [],
-      new_grants: [{ key: "storage:DATA_DIR", kind: "storage", detail: "DATA_DIR at /data, read-write", may_fail: true }],
+      new_grants: [
+        {
+          key: "storage:DATA_DIR",
+          kind: "storage",
+          subject: "DATA_DIR",
+          fields: [
+            { name: "mount", value: "/data" },
+            { name: "mode", value: "read-write" },
+          ],
+          may_fail: true,
+        },
+      ],
+      grant_changes: [
+        {
+          change: "added",
+          key: "storage:DATA_DIR",
+          kind: "storage",
+          subject: "DATA_DIR",
+          fields: [
+            { name: "mount", value: "/data" },
+            { name: "mode", value: "read-write" },
+          ],
+          may_fail: true,
+          needs_approval: true,
+        },
+      ],
       variables: [
         { name: "DATA_DIR", kind: "path", required: true, set: false, secret: false, in_env: false, declared: true, source: "unset", description: "" },
       ],
@@ -161,5 +235,78 @@ describe("ReviewDialog", () => {
 
     await fireEvent.click(screen.getByRole("checkbox"));
     expect(btn.disabled).toBe(false);
+  });
+
+  it("renders renamed announce entries as changed rows with old → new and removed grants in the same table", () => {
+    const s = {
+      ...stack(true),
+      name: "samba",
+      label: "Samba",
+      commits: [
+        { rev: "0252cdc000", subject: "Finder shows the host's name for the server, or SMB_NAME when it is set" },
+        { rev: "55ebd43000", subject: "docs: the README repeats the manifest as it is now" },
+      ],
+      new_grants: [
+        {
+          key: "announce:_smb._tcp:$SMB_NAME",
+          kind: "announce",
+          subject: "_smb._tcp",
+          fields: [
+            { name: "name", value: "SMB_NAME" },
+            { name: "port", value: "445" },
+          ],
+        },
+        {
+          key: "announce:_device-info._tcp:$SMB_NAME",
+          kind: "announce",
+          subject: "_device-info._tcp",
+          fields: [
+            { name: "name", value: "SMB_NAME" },
+            { name: "txt", value: "model=MacSamba" },
+          ],
+        },
+      ],
+      grant_changes: [
+        {
+          change: "changed",
+          key: "announce:_smb._tcp:$SMB_NAME",
+          kind: "announce",
+          subject: "_smb._tcp",
+          fields: [
+            { name: "name", old: "", value: "SMB_NAME" },
+            { name: "port", value: "445" },
+          ],
+          needs_approval: true,
+        },
+        {
+          change: "changed",
+          key: "announce:_device-info._tcp:$SMB_NAME",
+          kind: "announce",
+          subject: "_device-info._tcp",
+          fields: [
+            { name: "name", old: "", value: "SMB_NAME" },
+            { name: "txt", value: "model=MacSamba" },
+          ],
+          needs_approval: true,
+        },
+      ],
+      fetched: {
+        rev: "0252cdc000",
+        url: "",
+        at: "",
+        manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } },
+      },
+    } as unknown as Stack;
+
+    render(Harness, { props: { client: new QueryClient(), stack: s, onClose: () => {} } });
+    expect(screen.getByText("Update Samba · 0252cdc")).toBeTruthy();
+    expect(screen.getByText("2 changed")).toBeTruthy();
+    const table = screen.getByRole("table");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(screen.getByText("_smb._tcp")).toBeTruthy();
+    expect(screen.getByText("_device-info._tcp")).toBeTruthy();
+    expect(screen.getByText("model=MacSamba")).toBeTruthy();
+    expect(screen.getAllByText("stack name")).toHaveLength(2);
+    expect(screen.getAllByText("SMB_NAME")).toHaveLength(2);
   });
 });

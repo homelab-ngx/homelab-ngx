@@ -177,7 +177,7 @@ func TestSetEgressNetworkViewAndIdleAndRestore(t *testing.T) {
 		t.Errorf("expected idle vpn entry in AddedEgress: %+v", s.AddedEgress)
 	}
 	if !slices.ContainsFunc(s.IdleGrants, func(g StackIdleGrant) bool {
-		return g.Kind == StackGrantKindEgress && g.Detail == "vpn 5432/tcp" && g.Reason == "the VPN is off"
+		return g.Kind == StackGrantKindEgress && g.Subject == "vpn" && slices.Contains(g.Fields, StackGrantField{Name: "port", Value: "5432/tcp"}) && g.ReasonCode == IdleReasonVPNOff
 	}) {
 		t.Errorf("expected idle vpn entry in IdleGrants: %+v", s.IdleGrants)
 	}

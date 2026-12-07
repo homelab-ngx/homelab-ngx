@@ -47,17 +47,17 @@ func TestV8Parses(t *testing.T) {
 	if m.Routes[0].Host != "jellyfin.example.com" {
 		t.Errorf("route label resolved to %q", m.Routes[0].Host)
 	}
-	var details []string
+	var summaries []string
 	for _, g := range m.Grants() {
-		details = append(details, g.Kind+": "+g.Detail)
+		summaries = append(summaries, g.Kind+": "+g.Summary())
 	}
 	for _, want := range []string{
-		"route: jellyfin.example.com",
-		"egress: MQTT_HOST (the addresses you give) port 1883/tcp",
-		"port: host port 32400/tcp from the host's LAN, MQTT_HOST (the addresses you give) to stack port 32400",
+		"route: jellyfin.example.com (port=8096)",
+		"egress: MQTT_HOST (port=1883/tcp)",
+		"port: 32400/tcp (from=lan, MQTT_HOST, stack_port=32400)",
 	} {
-		if !slices.Contains(details, want) {
-			t.Errorf("grants lack %q: %q", want, details)
+		if !slices.Contains(summaries, want) {
+			t.Errorf("grants lack %q: %q", want, summaries)
 		}
 	}
 	// The same references ask for nothing new; another variable does.
@@ -353,39 +353,39 @@ func TestIdleGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reasons := func(g []IdleGrant) map[string]string {
-		out := map[string]string{}
+	reasons := func(g []IdleGrant) map[string]IdleGrant {
+		out := map[string]IdleGrant{}
 		for _, x := range g {
-			out[x.Detail] = x.Reason
+			out[x.Key] = x
 		}
 		return out
 	}
 	vars := []storedVar{{Name: "MQTT_HOST", Value: "192.168.1.102"}}
-	cameras := "CAMERAS (the addresses you give) port 554/tcp"
-	lanOnly := "host port 8555/udp from the host's LAN to stack port 8555"
-	both := "host port 32400/tcp from the host's LAN, MQTT_HOST (the addresses you give) to stack port 32400"
+	cameras := "egress:$CAMERAS:554/tcp"
+	lanOnly := "port:8555/udp"
+	both := "port:32400/tcp"
 
 	// With a LAN, only the egress to the unset CAMERAS opens nothing.
 	got := reasons(idleGrants(m, vars, Nets{LAN: []string{"192.168.1.0/24"}}))
-	if len(got) != 1 || got[cameras] != "CAMERAS has no value" {
-		t.Errorf("with a LAN: %q", got)
+	if len(got) != 1 || got[cameras].ReasonCode != IdleReasonVariableUnset || got[cameras].Variable != "CAMERAS" {
+		t.Errorf("with a LAN: %+v", got)
 	}
 	// Without one, the port only for the LAN opens nothing either; the one
 	// MQTT_HOST also names still opens to it.
 	got = reasons(idleGrants(m, vars, Nets{}))
-	if len(got) != 2 || got[lanOnly] != "the host has no LAN subnet (Settings › Network)" {
-		t.Errorf("without a LAN: %q", got)
+	if len(got) != 2 || got[lanOnly].ReasonCode != IdleReasonNoLAN {
+		t.Errorf("without a LAN: %+v", got)
 	}
 	// A variable that names only words for networks the host lacks opens
 	// nothing, and says which.
 	vars = []storedVar{{Name: "MQTT_HOST", Value: "lan,vpn"}}
 	got = reasons(idleGrants(m, vars, Nets{}))
 	want := "the host has no LAN subnet (Settings › Network); MQTT_HOST is lan, and the host has no LAN subnet (Settings › Network); MQTT_HOST is vpn, and the VPN is off"
-	if got[both] != want {
-		t.Errorf("port 32400: %q, want %q", got[both], want)
+	if got[both].Reason != want || got[both].ReasonCode != IdleReasonNoLAN {
+		t.Errorf("port 32400: %+v, want %q", got[both], want)
 	}
 	if len(got) != 4 {
-		t.Errorf("idle grants: %q", got)
+		t.Errorf("idle grants: %+v", got)
 	}
 }
 
@@ -411,7 +411,7 @@ func TestHostNetworksReachARunningStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(s.IdleGrants, func(g StackIdleGrant) bool {
-		return g.Kind == StackGrantKindPort && strings.Contains(g.Detail, "8555") && strings.Contains(g.Reason, "no LAN subnet")
+		return g.Kind == StackGrantKindPort && g.Subject == "8555/udp" && g.ReasonCode == IdleReasonNoLAN
 	}) {
 		t.Errorf("idle grants = %+v", s.IdleGrants)
 	}

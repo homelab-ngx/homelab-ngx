@@ -874,7 +874,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		DisabledServices: disabledSvcs,
 		DeclinedGrants:   liveDeclined(declined, runningMan, approved, fetched),
 		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
-		NewGrants:        []StackGrant{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
+		NewGrants:        []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
 		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
@@ -907,23 +907,44 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	v.Folders = s.foldersView(ctx, r, folders)
 	effRunning := filterManifest(runningMan, declined)
 	effApproved := filterManifest(approved, declined)
+	nets := s.hostNets()
 	if manErr == nil && varsErr == nil {
-		for _, g := range idleGrants(effRunning, vars, s.hostNets()) {
-			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKind(g.Kind), Detail: g.Detail, Reason: g.Reason})
+		for _, g := range idleGrants(effRunning, vars, nets) {
+			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{
+				Key:        g.Key,
+				Kind:       StackGrantKind(g.Kind),
+				Subject:    g.Subject,
+				Fields:     toStackGrantFields(g.Fields),
+				ReasonCode: g.ReasonCode,
+				Variable:   g.Variable,
+				Reason:     g.Reason,
+			})
 		}
 	}
 	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, rows, l, effRunning, effApproved, hasApproved, vars, addedEgress, varsErr == nil)
 	for _, l := range v.Links {
 		if l.Idle && l.Direction != StackLinkInbound {
-			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKindLink, Detail: l.Target, Reason: l.IdleReason})
+			code := IdleReasonStackStopped
+			if l.Frozen {
+				code = IdleReasonStackFrozen
+			}
+			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{
+				Kind:       StackGrantKindLink,
+				Subject:    l.Target,
+				Fields:     []StackGrantField{},
+				ReasonCode: code,
+				Reason:     l.IdleReason,
+			})
 		}
 	}
 	for _, e := range v.AddedEgress {
 		if e.Idle {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{
-				Kind:   StackGrantKindEgress,
-				Detail: fmt.Sprintf("%s %s", e.To, FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))),
-				Reason: e.IdleReason,
+				Kind:       StackGrantKindEgress,
+				Subject:    e.To,
+				Fields:     []StackGrantField{{Name: "port", Value: FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))}},
+				ReasonCode: nets.whyCode(e.To),
+				Reason:     e.IdleReason,
 			})
 		}
 	}
@@ -948,6 +969,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		for _, n := range NewGrants(approved, fetched) {
 			v.NewGrants = append(v.NewGrants, toStackGrant(n))
 		}
+		v.GrantChanges = grantChanges(approved, fetched)
 		for _, svc := range NewServices(approved, fetched) {
 			v.NewServices = append(v.NewServices, manifestServiceView(svc))
 		}

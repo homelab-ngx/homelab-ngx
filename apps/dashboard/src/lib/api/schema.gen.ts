@@ -5171,6 +5171,8 @@ export interface components {
             generation: number;
             /** @description Built generations, newest first. */
             generations: components["schemas"]["StackGeneration"][];
+            /** @description Grant differences between the approved and fetched manifests, per field: added, removed, or changed with old and new values, matched on kind and subject. */
+            grant_changes: components["schemas"]["StackGrantChange"][];
             /** @description The stack's state, from its container and its services together, read at one moment. */
             health: components["schemas"]["StackHealth"];
             /** @description Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given. */
@@ -5447,8 +5449,8 @@ export interface components {
         };
         /** @description One thing a manifest asks of the host. */
         StackGrant: {
-            /** @description What is asked, for the operator to read. */
-            detail: string;
+            /** @description Ordered fields describing this grant. */
+            fields: components["schemas"]["StackGrantField"][];
             /** @description Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>. */
             key: string;
             /** @enum {string} */
@@ -5459,6 +5461,45 @@ export interface components {
             reason?: string;
             /** @description True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live. */
             requires_restart?: boolean;
+            /** @description Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope. */
+            subject: string;
+        };
+        StackGrantChange: {
+            /**
+             * @description Whether the fetched commit adds, removes or changes this grant.
+             * @enum {string}
+             */
+            change: "added" | "removed" | "changed";
+            /** @description Ordered fields of the grant, with old set on any field that changed. */
+            fields: components["schemas"]["StackGrantFieldChange"][];
+            /** @description Stable key of the grant (fetched key for added and changed, approved key for removed). */
+            key: string;
+            /** @enum {string} */
+            kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
+            /** @description True when declining this grant may keep the stack from starting. */
+            may_fail?: boolean;
+            /** @description True when this change requires operator approval. */
+            needs_approval?: boolean;
+            /** @description Why the stack asks for this grant, as its manifest states it. */
+            reason?: string;
+            /** @description True when changing this grant after install applies at the next restart. */
+            requires_restart?: boolean;
+            /** @description Primary value naming this grant. */
+            subject: string;
+        };
+        StackGrantField: {
+            /** @description Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls. */
+            name: string;
+            /** @description Literal value for this field. */
+            value: string;
+        };
+        StackGrantFieldChange: {
+            /** @description Field identifier. */
+            name: string;
+            /** @description Approved value when this field changed. */
+            old?: string;
+            /** @description Fetched value, or approved value when the grant was removed. */
+            value: string;
         };
         StackGrantsSet: {
             /** @description Stable grant keys to decline. Any grant of the stack not listed here is approved. */
@@ -5500,12 +5541,23 @@ export interface components {
             id: number;
         };
         StackIdleGrant: {
-            /** @description The grant, as the operator approved it. */
-            detail: string;
+            /** @description Ordered fields of this grant. */
+            fields: components["schemas"]["StackGrantField"][];
+            /** @description Stable key of the grant, when it is a manifest grant. */
+            key?: string;
             /** @enum {string} */
             kind: "egress" | "port" | "discovery" | "announce" | "link";
-            /** @description What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen. */
-            reason: string;
+            /** @description What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen. */
+            reason?: string;
+            /**
+             * @description Machine-readable reason the grant opens nothing now.
+             * @enum {string}
+             */
+            reason_code: "no_lan" | "vpn_off" | "no_tailnet" | "variable_unset" | "variable_invalid" | "stack_stopped" | "stack_frozen";
+            /** @description Primary value naming this grant. */
+            subject: string;
+            /** @description Address variable name when the grant waits on a variable. */
+            variable?: string;
         };
         StackLink: {
             /** @description Linked stack's address on its private network; empty until allocated. */

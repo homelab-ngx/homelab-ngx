@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, grants, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, removedGrants, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -42,71 +42,6 @@ describe("folderSource and describeSource", () => {
   });
   it("names the repo and branch of a github source", () => {
     expect(describeSource("github:example/stack-media/dev")).toEqual({ repo: "github.com/example/stack-media", branch: "dev", local: false });
-  });
-});
-
-describe("grants", () => {
-  it("words address variables and the LAN like the daemon", () => {
-    const m = { version: "8", name: "nvr", routes: [], egress: [{ to: "$CAMERAS", port: 554, proto: "tcp" }], ports: [{ port: 8555, proto: "udp", from: ["lan", "$HA"], to: 8555 }], gpu: false, containers: false, health: { units: [] } };
-    expect(grants(m as never).map((g) => g.detail)).toEqual([
-      "CAMERAS port 554/tcp",
-      "host port 8555/udp from LAN, HA to stack port 8555",
-    ]);
-  });
-  it("words a discovery port", () => {
-    const m = { version: "11", name: "sync", routes: [], discovery: [{ port: 21027 }], gpu: false, containers: false, health: { units: [] } };
-    expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "UDP broadcasts on port 21027 between the LAN and the stack" }]);
-  });
-
-  it("words an announce entry", () => {
-    const m = {
-      version: "14",
-      name: "samba",
-      routes: [],
-      announce: [{ type: "_smb._tcp", port: 445 }, { name: "Samba", type: "_device-info._tcp", txt: ["model=RackMac"] }],
-      gpu: false,
-      containers: false,
-      health: { units: [] },
-    };
-    expect(grants(m as never)).toEqual([
-      { kind: "announce", detail: "the stack's name as _smb._tcp on host port 445 on the LAN" },
-      { kind: "announce", detail: '"Samba" as _device-info._tcp (model=RackMac) on the LAN' },
-    ]);
-  });
-
-  it("words an announce name that is a variable", () => {
-    const m = { version: "15", name: "samba", routes: [], announce: [{ name: "$SMB_NAME", type: "_smb._tcp", port: 445 }], gpu: false, containers: false, health: { units: [] } };
-    expect(grants(m as never).map((g) => g.detail)).toEqual(["the value of SMB_NAME (the host's name when empty) as _smb._tcp on host port 445 on the LAN"]);
-  });
-
-  it("words a discovery protocol", () => {
-    const m = { version: "12", name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
-    expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "SSDP (DLNA, UPnP) searches and announcements between the LAN and the stack" }]);
-  });
-  it("words every grant and finds the ones an update drops", () => {
-    const m = { version: "2", name: "media", routes: [{ host: "music.example.com", port: 4533 }], storage: [{ host_path: "/pool/music", mount: "/music", read_only: false }], egress: [{ to: "192.168.1.102/32", port: 1883, proto: "tcp" }], gpu: true, containers: true, health: { units: [] } };
-    expect(grants(m as never).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
-    const s = stack({ approved: { rev: "a", url: "", at: "", manifest: m as never } });
-    expect(removedGrants(s).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
-  });
-  it("words path variables like the daemon and does not drop storage that became one", () => {
-    const v4 = { version: "4", name: "media", routes: [], storage: [{ host_path: "/pool/media", mount: "/media", read_only: false }], egress: [], gpu: false, containers: false, health: { units: [] } };
-    const v5 = {
-      ...v4,
-      version: "5",
-      storage: [],
-      variables: [
-        { name: "MEDIA_DIR", kind: "path", description: "", required: true, default: "/pool/media", mount: "/media", read_only: false },
-        { name: "IN", kind: "path", description: "", required: false, mount: "/in", read_only: true },
-        { name: "TZ", kind: "env", description: "", required: false },
-      ],
-    };
-    expect(grants(v5 as never).map((g) => g.detail)).toEqual([
-      "MEDIA_DIR: /pool/media (default) at /media, read-write",
-      "IN at /in, read-only",
-    ]);
-    const s = stack({ approved: { rev: "a", url: "", at: "", manifest: v4 as never }, fetched: { rev: "b", url: "", at: "", manifest: v5 as never } });
-    expect(removedGrants(s)).toEqual([]);
   });
 });
 
@@ -285,7 +220,7 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       fetched: revOf("ddddddd444"),
       nixpkgs_rev: "2222222bbb",
       commits: [{ rev: "ddddddd444", at: "", subject: "new route" }],
-      new_grants: [{ key: "route:app.example.com", kind: "route", detail: "app.example.com" }],
+      new_grants: [{ key: "route:app.example.com", kind: "route", subject: "app.example.com", fields: [{ name: "port", value: "8080" }] }],
       update_state: "needs_approval",
       update_reasons: ["definition", "packages"],
     });

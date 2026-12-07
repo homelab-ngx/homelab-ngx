@@ -136,11 +136,20 @@ describe("stack-wizard service helpers", () => {
 });
 
 describe("stack-wizard grant helpers", () => {
-  it("derives grant keys, may_fail and requires_restart from manifest", () => {
+  it("returns daemon revision grants and derives may_fail, requires_restart and hints", () => {
     const gs = revisionGrants({
       at: "",
       rev: "abc",
       url: "",
+      grants: [
+        { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }] },
+        { key: "storage:MEDIA_DIR", kind: "storage", subject: "MEDIA_DIR", fields: [{ name: "mount", value: "/pool/media" }, { name: "mode", value: "read-write" }], may_fail: true, requires_restart: true },
+        { key: "gpu", kind: "gpu", subject: "/dev/dri", fields: [], may_fail: true, requires_restart: true },
+        { key: "egress:lan:80/tcp", kind: "egress", subject: "lan", fields: [{ name: "port", value: "80/tcp" }] },
+        { key: "port:51413/tcp", kind: "port", subject: "51413/tcp", fields: [{ name: "from", value: "lan" }, { name: "stack_port", value: "51413" }] },
+        { key: "containers", kind: "containers", subject: "podman", fields: [{ name: "syscalls", value: "bpf, add_key, keyctl" }], may_fail: true, requires_restart: true },
+        { key: "api:read", kind: "api", subject: "read", fields: [], requires_restart: true },
+      ],
       manifest: {
         name: "torrent",
         version: "14",

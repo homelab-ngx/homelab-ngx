@@ -399,7 +399,7 @@ func stacksMaterial(list []stacks.Stack, stackErr error, known bool) string {
 			b.WriteString("\n")
 		}
 		for _, g := range st.NewGrants {
-			fmt.Fprintf(&b, "waiting for approval: %s grant, %s\n", g.Kind, g.Detail)
+			fmt.Fprintf(&b, "waiting for approval: %s grant, %s\n", g.Kind, g.Summary())
 		}
 	}
 	return b.String()

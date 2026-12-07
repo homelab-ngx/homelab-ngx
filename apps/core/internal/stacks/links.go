@@ -804,7 +804,7 @@ func (s *Service) linksAndNetworkView(
 					n.Outbound = append(n.Outbound, StackNetworkPath{
 						Protocol:   e.Proto,
 						Port:       e.Port,
-						Detail:     e.detail(),
+						Detail:     fmt.Sprintf("%s %s", addrValue(e.To), FormatPortSpec(e.Port, e.PortEnd, e.Proto)),
 						Source:     NetworkSourceManifest,
 						Idle:       true,
 						IdleReason: why,
@@ -858,7 +858,7 @@ func (s *Service) linksAndNetworkView(
 						Protocol:   p.Proto,
 						Port:       p.Port,
 						TargetPort: p.To,
-						Detail:     p.detail(),
+						Detail:     fmt.Sprintf("%d/%s -> :%d", p.Port, p.Proto, p.To),
 						Source:     NetworkSourceManifest,
 						Idle:       true,
 						IdleReason: reason,

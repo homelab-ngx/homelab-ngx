@@ -6701,6 +6701,13 @@
             },
             "type": "array"
           },
+          "grant_changes": {
+            "description": "Grant differences between the approved and fetched manifests, per field: added, removed, or changed with old and new values, matched on kind and subject.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrantChange"
+            },
+            "type": "array"
+          },
           "health": {
             "$ref": "#/components/schemas/StackHealth",
             "description": "The stack's state, from its container and its services together, read at one moment."
@@ -6847,6 +6854,7 @@
           "label",
           "name",
           "new_grants",
+          "grant_changes",
           "new_services",
           "health",
           "running",
@@ -7417,9 +7425,12 @@
         "additionalProperties": false,
         "description": "One thing a manifest asks of the host.",
         "properties": {
-          "detail": {
-            "description": "What is asked, for the operator to read.",
-            "type": "string"
+          "fields": {
+            "description": "Ordered fields describing this grant.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrantField"
+            },
+            "type": "array"
           },
           "key": {
             "description": "Stable identifier for this grant: route:\u003chost\u003e, port:\u003cport\u003e/\u003cproto\u003e, storage:\u003cvariable\u003e (or the host path before version 5), egress:\u003cto\u003e:\u003cport\u003e/\u003cproto\u003e, discovery:\u003cport|protocol\u003e, announce:\u003ctype\u003e[:\u003cname\u003e], gpu, containers or api:\u003cscope\u003e.",
@@ -7450,12 +7461,124 @@
           "requires_restart": {
             "description": "True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live.",
             "type": "boolean"
+          },
+          "subject": {
+            "description": "Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope.",
+            "type": "string"
           }
         },
         "required": [
           "key",
-          "detail",
-          "kind"
+          "kind",
+          "subject",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "StackGrantChange": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "description": "Whether the fetched commit adds, removes or changes this grant.",
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "fields": {
+            "description": "Ordered fields of the grant, with old set on any field that changed.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrantFieldChange"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "Stable key of the grant (fetched key for added and changed, approved key for removed).",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "route",
+              "storage",
+              "gpu",
+              "egress",
+              "port",
+              "discovery",
+              "announce",
+              "containers",
+              "api"
+            ],
+            "type": "string"
+          },
+          "may_fail": {
+            "description": "True when declining this grant may keep the stack from starting.",
+            "type": "boolean"
+          },
+          "needs_approval": {
+            "description": "True when this change requires operator approval.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the stack asks for this grant, as its manifest states it.",
+            "type": "string"
+          },
+          "requires_restart": {
+            "description": "True when changing this grant after install applies at the next restart.",
+            "type": "boolean"
+          },
+          "subject": {
+            "description": "Primary value naming this grant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "key",
+          "kind",
+          "subject",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "StackGrantField": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Literal value for this field.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "StackGrantFieldChange": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Field identifier.",
+            "type": "string"
+          },
+          "old": {
+            "description": "Approved value when this field changed.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Fetched value, or approved value when the grant was removed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
@@ -7576,8 +7699,15 @@
       "StackIdleGrant": {
         "additionalProperties": false,
         "properties": {
-          "detail": {
-            "description": "The grant, as the operator approved it.",
+          "fields": {
+            "description": "Ordered fields of this grant.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrantField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "Stable key of the grant, when it is a manifest grant.",
             "type": "string"
           },
           "kind": {
@@ -7591,14 +7721,36 @@
             "type": "string"
           },
           "reason": {
-            "description": "What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen.",
+            "description": "What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen.",
+            "type": "string"
+          },
+          "reason_code": {
+            "description": "Machine-readable reason the grant opens nothing now.",
+            "enum": [
+              "no_lan",
+              "vpn_off",
+              "no_tailnet",
+              "variable_unset",
+              "variable_invalid",
+              "stack_stopped",
+              "stack_frozen"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "Primary value naming this grant.",
+            "type": "string"
+          },
+          "variable": {
+            "description": "Address variable name when the grant waits on a variable.",
             "type": "string"
           }
         },
         "required": [
-          "detail",
           "kind",
-          "reason"
+          "subject",
+          "fields",
+          "reason_code"
         ],
         "type": "object"
       },

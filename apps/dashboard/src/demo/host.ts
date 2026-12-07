@@ -300,11 +300,124 @@ const share = (k: number, n: number) =>
 
 export const iso = (t: number) => new Date(t).toISOString();
 
+const DEMO_DISCOVERY_GROUPS: Record<string, { group: string; mode: string }> = {
+  ssdp: { group: "239.255.255.250:1900", mode: "searches, announcements" },
+  wsd: { group: "239.255.255.250:3702", mode: "searches, announcements" },
+  gdm: { group: "239.0.0.250:32414", mode: "searches" },
+};
+
+function demoAddrValue(s: string): string {
+  return s.startsWith("$") ? s.slice(1) : s;
+}
+
+function demoGrants(m: Manifest): Schema<"StackGrant">[] {
+  const out: Schema<"StackGrant">[] = [];
+  for (const r of m.routes ?? []) {
+    const fields: Schema<"StackGrantField">[] = [];
+    if (r.port) fields.push({ name: "port", value: String(r.port) });
+    if (r.max_body) fields.push({ name: "max_body", value: r.max_body });
+    out.push({ key: `route:${r.host}`, kind: "route", subject: r.host, fields, ...(r.reason ? { reason: r.reason } : {}) });
+  }
+  for (const st of m.storage ?? []) {
+    out.push({
+      key: `storage:${st.host_path}`,
+      kind: "storage",
+      subject: st.host_path,
+      fields: [
+        { name: "mount", value: st.mount },
+        { name: "mode", value: st.read_only ? "read-only" : "read-write" },
+      ],
+      may_fail: true,
+      requires_restart: true,
+    });
+  }
+  for (const v of m.variables ?? []) {
+    if (v.kind !== "path") continue;
+    const fields: Schema<"StackGrantField">[] = [
+      { name: "mount", value: v.mount ?? "" },
+      { name: "mode", value: v.read_only ? "read-only" : "read-write" },
+    ];
+    if (v.default !== undefined) fields.push({ name: "default", value: v.default });
+    out.push({ key: `storage:${v.name}`, kind: "storage", subject: v.name, fields, may_fail: true, requires_restart: true });
+  }
+  if (m.gpu) {
+    out.push({ key: "gpu", kind: "gpu", subject: "/dev/dri", fields: [], may_fail: true, requires_restart: true });
+  }
+  for (const e of m.egress ?? []) {
+    const proto = e.proto ?? "tcp";
+    const portSpec = `${e.port}/${proto}`;
+    out.push({
+      key: `egress:${e.to}:${portSpec}`,
+      kind: "egress",
+      subject: demoAddrValue(e.to),
+      fields: [{ name: "port", value: portSpec }],
+      ...(e.reason ? { reason: e.reason } : {}),
+    });
+  }
+  for (const p of m.ports ?? []) {
+    const proto = p.proto ?? "tcp";
+    const subject = `${p.port}/${proto}`;
+    out.push({
+      key: `port:${subject}`,
+      kind: "port",
+      subject,
+      fields: [
+        { name: "from", value: (p.from ?? []).map(demoAddrValue).join(", ") },
+        { name: "stack_port", value: String(p.to ?? p.port) },
+      ],
+      ...(p.reason ? { reason: p.reason } : {}),
+    });
+  }
+  for (const d of m.discovery ?? []) {
+    if (d.protocol) {
+      const info = DEMO_DISCOVERY_GROUPS[d.protocol];
+      const fields: Schema<"StackGrantField">[] = info
+        ? [
+            { name: "group", value: info.group },
+            { name: "mode", value: info.mode },
+          ]
+        : [];
+      out.push({ key: `discovery:${d.protocol}`, kind: "discovery", subject: d.protocol, fields, ...(d.reason ? { reason: d.reason } : {}) });
+    } else if (d.port) {
+      out.push({
+        key: `discovery:${d.port}`,
+        kind: "discovery",
+        subject: `${d.port}/udp`,
+        fields: [{ name: "mode", value: "broadcast" }],
+        ...(d.reason ? { reason: d.reason } : {}),
+      });
+    }
+  }
+  for (const a of m.announce ?? []) {
+    const key = a.name ? `announce:${a.type}:${a.name}` : `announce:${a.type}`;
+    const name = a.name?.startsWith("$") ? a.name.slice(1) : (a.name ?? "");
+    const fields: Schema<"StackGrantField">[] = [{ name: "name", value: name }];
+    if (a.port) fields.push({ name: "port", value: String(a.port) });
+    if (a.txt?.length) fields.push({ name: "txt", value: a.txt.join(", ") });
+    out.push({ key, kind: "announce", subject: a.type, fields, ...(a.reason ? { reason: a.reason } : {}) });
+  }
+  if (m.containers) {
+    out.push({
+      key: "containers",
+      kind: "containers",
+      subject: "podman",
+      fields: [{ name: "syscalls", value: "bpf, add_key, keyctl" }],
+      may_fail: true,
+      requires_restart: true,
+    });
+  }
+  for (const scope of m.api ?? []) {
+    out.push({ key: `api:${scope}`, kind: "api", subject: scope, fields: [], requires_restart: true });
+  }
+  return out;
+}
+
 function seedStack(s: StackSeed, i: number, now: number): Stack {
   const m = manifest(s.name, s.manifest);
   const at = now - (i + 2) * 3 * DAY;
   const approved = {
     at: iso(at),
+    grants: demoGrants(m),
     manifest: m,
     rev: rev(s.name),
     url: `https://git.home.example/stacks/${s.name}`,
@@ -344,6 +457,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
       })),
     disabled_services: [],
     new_grants: [],
+    grant_changes: [],
     new_services: [],
     declined_grants: [],
     nixpkgs: "nixos-26.05",
@@ -647,9 +761,33 @@ export function newHost(now: () => number = Date.now): Host {
     ...home.approved!,
     rev: home.commits[0]!.rev,
     at: home.commits[0]!.at,
+    grants: demoGrants(asked),
     manifest: asked,
   };
-  home.new_grants = [{ key: "port:5353/udp", kind: "port", detail: "5353/udp from $IOT" }];
+  home.new_grants = [
+    {
+      key: "port:5353/udp",
+      kind: "port",
+      subject: "5353/udp",
+      fields: [
+        { name: "from", value: "IOT" },
+        { name: "stack_port", value: "5353" },
+      ],
+    },
+  ];
+  home.grant_changes = [
+    {
+      change: "added",
+      key: "port:5353/udp",
+      kind: "port",
+      subject: "5353/udp",
+      fields: [
+        { name: "from", value: "IOT" },
+        { name: "stack_port", value: "5353" },
+      ],
+      needs_approval: true,
+    },
+  ];
 
   // The operator disabled one of Downloads' services.
   const disabled = (stack: string, u: string) =>
@@ -1266,6 +1404,8 @@ function resolveDemoRef(
   cidrs: string[];
   idleKind?: Schema<"StackNetworkNode">["kind"];
   idleReason?: string;
+  idleCode?: Schema<"StackIdleGrant">["reason_code"];
+  idleVariable?: string;
 } {
   if (ref === "lan") return { cidrs: [...DEMO_LAN] };
   if (!ref.startsWith("$")) return { cidrs: [ref] };
@@ -1276,6 +1416,8 @@ function resolveDemoRef(
       cidrs: [],
       idleKind: "custom",
       idleReason: `${name} has no value`,
+      idleCode: "variable_unset",
+      idleVariable: name,
     };
   const parts = v.value
     .split(",")
@@ -1284,17 +1426,21 @@ function resolveDemoRef(
   const cidrs: string[] = [];
   let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
   let idleReason: string | undefined;
+  let idleCode: Schema<"StackIdleGrant">["reason_code"] | undefined;
+  let idleVariable: string | undefined;
   for (const p of parts) {
     if (p === "lan") cidrs.push(...DEMO_LAN);
     else if (p === "vpn") cidrs.push(DEMO_VPN);
     else if (p === "tailnet") {
       idleKind = "tailnet";
       idleReason = `${name} is tailnet, and Tailscale is off`;
+      idleCode = "no_tailnet";
+      idleVariable = name;
     } else {
       cidrs.push(p);
     }
   }
-  return { cidrs, idleKind, idleReason };
+  return { cidrs, idleKind, idleReason, idleCode, idleVariable };
 }
 
 function classifyDemoCidr(cidr: string): "lan" | "vpn" | "custom" {
@@ -1488,8 +1634,12 @@ export function refreshNetworks(h: Host) {
           idle_reason: res.idleReason ?? "no addresses",
         });
         idleGrants.push({
+          key: `egress:${e.to}:${e.port}/${proto}`,
           kind: "egress",
-          detail,
+          subject: demoAddrValue(e.to),
+          fields: [{ name: "port", value: `${e.port}/${proto}` }],
+          reason_code: res.idleCode ?? "variable_unset",
+          ...(res.idleVariable ? { variable: res.idleVariable } : {}),
           reason: res.idleReason ?? "no addresses",
         });
       } else {
@@ -1514,12 +1664,16 @@ export function refreshNetworks(h: Host) {
       const cidrs: string[] = [];
       let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
       let idleReason: string | undefined;
+      let idleCode: Schema<"StackIdleGrant">["reason_code"] | undefined;
+      let idleVariable: string | undefined;
       for (const f of p.from ?? []) {
         const res = resolveDemoRef(s, f);
         cidrs.push(...res.cidrs);
         if (!idleKind && res.idleKind) {
           idleKind = res.idleKind;
           idleReason = res.idleReason;
+          idleCode = res.idleCode;
+          idleVariable = res.idleVariable;
         }
       }
       if (cidrs.length === 0) {
@@ -1534,8 +1688,15 @@ export function refreshNetworks(h: Host) {
           idle_reason: idleReason ?? "no clients",
         });
         idleGrants.push({
+          key: `port:${p.port}/${proto}`,
           kind: "port",
-          detail,
+          subject: `${p.port}/${proto}`,
+          fields: [
+            { name: "from", value: (p.from ?? []).map(demoAddrValue).join(", ") },
+            { name: "stack_port", value: String(to) },
+          ],
+          reason_code: idleCode ?? "variable_unset",
+          ...(idleVariable ? { variable: idleVariable } : {}),
           reason: idleReason ?? "no clients",
         });
       } else {
@@ -1619,7 +1780,9 @@ export function refreshNetworks(h: Host) {
         });
         idleGrants.push({
           kind: "egress",
-          detail: `tailnet ${portSpec}`,
+          subject: "tailnet",
+          fields: [{ name: "port", value: portSpec }],
+          reason_code: "no_tailnet",
           reason: e.idle_reason,
         });
       } else {
@@ -2021,6 +2184,7 @@ export function approve(
   if (declined !== undefined) s.declined_grants = [...declined];
   s.approved = s.fetched;
   s.new_grants = [];
+  s.grant_changes = [];
   s.new_services = [];
   const upToDate = s.generations.some((g) => g.rev === s.fetched.rev);
   s.update_state = upToDate ? "up_to_date" : "commits_available";

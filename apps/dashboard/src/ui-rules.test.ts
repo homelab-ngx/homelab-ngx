@@ -46,11 +46,6 @@ const LIB_ERROR_SYMBOLS = new Set([
  * lowered or its entry removed.
  */
 const LIB_PHRASE_ALLOW: Record<string, number> = {
-  // Grant builders (removed when grants move to structured fields).
-  "lib/stack-wizard.ts:discoveryProtocols": 2,
-  "lib/stack-wizard.ts:revisionGrants": 10,
-  "lib/stacks.ts:discoveryProtocols": 2,
-  "lib/stacks.ts:grants": 9,
   // Existing phrases on other surfaces (emptied as each surface is swept).
   "lib/access-chart.ts:buildAccessChart": 1,
   "lib/access-chart.ts:describeNode": 1,
@@ -84,9 +79,6 @@ const LIB_PHRASE_ALLOW: Record<string, number> = {
  * lowered or its entry removed.
  */
 const BREAK_ALL_ALLOW: Record<string, number> = {
-  // Grant rows (removed when grants move to a structured table).
-  "lib/components/ReviewDialog.svelte": 1,
-  "routes/stacks/add/+page.svelte": 1,
   // Other existing surfaces (emptied as each surface is swept).
   "lib/components/AccessChart.svelte": 2,
   "lib/components/OperationCard.svelte": 1,

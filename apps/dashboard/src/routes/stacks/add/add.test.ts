@@ -157,9 +157,19 @@ describe("stacks/add", () => {
           { unit: "deluged.service", label: "Deluge", units: ["delugeweb.service"] },
         ],
         grants: [
-          { key: "route:qui.home.example", kind: "route", detail: "qui.home.example" },
-          { key: "route:transmission.home.example", kind: "route", detail: "transmission.home.example" },
-          { key: "storage:MEDIA_DIR", kind: "storage", detail: "MEDIA_DIR at /pool/media, read-write", may_fail: true, requires_restart: true },
+          { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }] },
+          { key: "route:transmission.home.example", kind: "route", subject: "transmission.home.example", fields: [{ name: "port", value: "9091" }] },
+          {
+            key: "storage:MEDIA_DIR",
+            kind: "storage",
+            subject: "MEDIA_DIR",
+            fields: [
+              { name: "mount", value: "/pool/media" },
+              { name: "mode", value: "read-write" },
+            ],
+            may_fail: true,
+            requires_restart: true,
+          },
         ],
         manifest: {
           name: "torrent",

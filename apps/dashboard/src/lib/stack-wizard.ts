@@ -4,7 +4,7 @@
  * ReviewDialog.
  */
 import type { Schema, Stack } from "./api/client.ts";
-import { addressWords, hostUnitName, manifestSupports, shortName } from "./stacks.ts";
+import { hostUnitName, manifestSupports, shortName } from "./stacks.ts";
 import { missingVariables } from "./variables.ts";
 
 export type StackGrant = Schema<"StackGrant">;
@@ -215,14 +215,6 @@ export function serviceToggleHint(
 
 // ---- grants ----
 
-const discoveryProtocols: Record<string, string> = {
-  ssdp: "SSDP (DLNA, UPnP) searches and announcements",
-  wsd: "WS-Discovery (Windows network) searches and announcements",
-  gdm: "Plex GDM searches",
-};
-
-const modeWord = (readOnly: boolean | undefined) => (readOnly ? "read-only" : "read-write");
-
 /** True when declining this grant may keep the stack from starting. */
 export function grantMayFail(g: Pick<StackGrant, "kind" | "may_fail">): boolean {
   return g.may_fail ?? (g.kind === "storage" || g.kind === "gpu" || g.kind === "containers");
@@ -233,93 +225,9 @@ export function grantRequiresRestart(g: Pick<StackGrant, "kind" | "requires_rest
   return g.requires_restart ?? (g.kind === "storage" || g.kind === "gpu" || g.kind === "containers" || g.kind === "api");
 }
 
-/**
- * Every grant of a stack revision with its stable key, may_fail and
- * requires_restart flags. Uses the daemon's list when present and derives the
- * same keys from the manifest otherwise (for tests and the demo host).
- */
+/** Every grant of a stack revision, as returned by the daemon. */
 export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
-  if (!rev) return [];
-  if (rev.grants && rev.grants.length > 0) return rev.grants;
-  const m = rev.manifest;
-  if (!m) return [];
-  const out: StackGrant[] = [];
-  for (const r of m.routes ?? []) {
-    out.push({ key: `route:${r.host}`, kind: "route", detail: r.host, ...(r.reason ? { reason: r.reason } : {}) });
-  }
-  for (const s of m.storage ?? []) {
-    out.push({
-      key: `storage:${s.host_path}`,
-      kind: "storage",
-      detail: `${s.host_path} at ${s.mount}, ${modeWord(s.read_only)}`,
-      may_fail: true,
-      requires_restart: true,
-    });
-  }
-  for (const v of m.variables ?? []) {
-    if (v.kind !== "path") continue;
-    const detail =
-      v.default !== undefined
-        ? `${v.name}: ${v.default} (default) at ${v.mount}, ${modeWord(v.read_only)}`
-        : `${v.name} at ${v.mount}, ${modeWord(v.read_only)}`;
-    out.push({ key: `storage:${v.name}`, kind: "storage", detail, may_fail: true, requires_restart: true });
-  }
-  if (m.gpu) {
-    out.push({ key: "gpu", kind: "gpu", detail: "/dev/dri", may_fail: true, requires_restart: true });
-  }
-  for (const e of m.egress ?? []) {
-    const proto = e.proto || "tcp";
-    out.push({
-      key: `egress:${e.to}:${e.port}/${proto}`,
-      kind: "egress",
-      detail: `${addressWords(e.to)} port ${e.port}/${proto}`,
-      ...(e.reason ? { reason: e.reason } : {}),
-    });
-  }
-  for (const p of m.ports ?? []) {
-    const proto = p.proto || "tcp";
-    out.push({
-      key: `port:${p.port}/${proto}`,
-      kind: "port",
-      detail: `host port ${p.port}/${proto} from ${(p.from ?? []).map(addressWords).join(", ")} to stack port ${p.to ?? p.port}`,
-      ...(p.reason ? { reason: p.reason } : {}),
-    });
-  }
-  for (const d of m.discovery ?? []) {
-    const key = d.protocol ? `discovery:${d.protocol}` : `discovery:${d.port}`;
-    const p = d.protocol ? discoveryProtocols[d.protocol] : undefined;
-    out.push({
-      key,
-      kind: "discovery",
-      detail: p ? `${p} between the LAN and the stack` : `UDP broadcasts on port ${d.port} between the LAN and the stack`,
-      ...(d.reason ? { reason: d.reason } : {}),
-    });
-  }
-  for (const a of m.announce ?? []) {
-    const key = a.name ? `announce:${a.type}:${a.name}` : `announce:${a.type}`;
-    const name = a.name?.startsWith("$")
-      ? `the value of ${a.name.slice(1)} (the host's name when empty)`
-      : a.name
-        ? JSON.stringify(a.name)
-        : "the stack's name";
-    let detail = `${name} as ${a.type}`;
-    if (a.port) detail += ` on host port ${a.port}`;
-    if (a.txt?.length) detail += ` (${a.txt.join(", ")})`;
-    out.push({ key, kind: "announce", detail: `${detail} on the LAN`, ...(a.reason ? { reason: a.reason } : {}) });
-  }
-  if (m.containers) {
-    out.push({
-      key: "containers",
-      kind: "containers",
-      detail: "podman (system calls bpf, add_key, keyctl)",
-      may_fail: true,
-      requires_restart: true,
-    });
-  }
-  for (const scope of m.api ?? []) {
-    out.push({ key: `api:${scope}`, kind: "api", detail: scope, requires_restart: true });
-  }
-  return out;
+  return rev?.grants ?? [];
 }
 
 const mayFailWord: Record<string, string> = { storage: "storage", gpu: "the GPU", containers: "containers" };

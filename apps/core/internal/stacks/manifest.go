@@ -962,13 +962,42 @@ const (
 	GrantAnnounce   = "announce"
 )
 
-// Grant is one thing a manifest asks of the host, in a form the operator
-// reads before approving. Key is a stable identifier for the grant.
+// GrantField is one named value of a grant.
+type GrantField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Grant is one thing a manifest asks of the host, as structured fields.
+// Key is a stable identifier for the grant; Subject is the primary value
+// naming it (host, path, variable, port, service type, protocol or scope).
 type Grant struct {
-	Key    string `json:"key"`
-	Kind   string `json:"kind"`
-	Detail string `json:"detail"`
-	Reason string `json:"reason,omitempty"`
+	Key     string       `json:"key"`
+	Kind    string       `json:"kind"`
+	Subject string       `json:"subject"`
+	Fields  []GrantField `json:"fields"`
+	Reason  string       `json:"reason,omitempty"`
+}
+
+// Summary formats g as a compact single line for notification text.
+func (g Grant) Summary() string {
+	if len(g.Fields) == 0 {
+		return g.Subject
+	}
+	parts := make([]string, 0, len(g.Fields))
+	for _, f := range g.Fields {
+		v := f.Value
+		if v == "" && g.Kind == GrantAnnounce && f.Name == "name" {
+			v = "stack name"
+		}
+		if v != "" {
+			parts = append(parts, f.Name+"="+v)
+		}
+	}
+	if len(parts) == 0 {
+		return g.Subject
+	}
+	return g.Subject + " (" + strings.Join(parts, ", ") + ")"
 }
 
 // MayFail reports whether declining this grant (storage, GPU or containers)
@@ -1001,85 +1030,144 @@ func (d Discovery) grantKey() string {
 func (m Manifest) Grants() []Grant {
 	out := []Grant{}
 	for _, r := range m.Routes {
-		out = append(out, Grant{Key: r.grantKey(), Kind: GrantRoute, Detail: r.Host, Reason: r.Reason})
+		out = append(out, r.grant())
 	}
 	for _, s := range m.Storage {
-		mode := "read-write"
-		if s.ReadOnly {
-			mode = "read-only"
-		}
-		out = append(out, Grant{Key: s.grantKey(), Kind: GrantStorage, Detail: fmt.Sprintf("%s at %s, %s", s.HostPath, s.Mount, mode)})
+		out = append(out, s.grant())
 	}
 	for _, v := range m.pathVars() {
-		out = append(out, Grant{Key: v.grantKey(), Kind: GrantStorage, Detail: v.grantDetail()})
+		out = append(out, v.grant())
 	}
 	if m.GPU {
-		out = append(out, Grant{Key: "gpu", Kind: GrantGPU, Detail: "/dev/dri"})
+		out = append(out, Grant{Key: "gpu", Kind: GrantGPU, Subject: "/dev/dri", Fields: []GrantField{}})
 	}
 	for _, e := range m.Egress {
-		out = append(out, Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail(), Reason: e.Reason})
+		out = append(out, e.grant())
 	}
 	for _, p := range m.Ports {
-		out = append(out, Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail(), Reason: p.Reason})
+		out = append(out, p.grant())
 	}
 	for _, d := range m.Discovery {
-		out = append(out, Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail(), Reason: d.Reason})
+		out = append(out, d.grant())
 	}
 	for _, a := range m.Announce {
-		out = append(out, Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail(), Reason: a.Reason})
+		out = append(out, a.grant())
 	}
 	if m.Containers {
-		out = append(out, Grant{Key: "containers", Kind: GrantContainers, Detail: "podman (system calls bpf, add_key, keyctl)"})
+		out = append(out, Grant{
+			Key:     "containers",
+			Kind:    GrantContainers,
+			Subject: "podman",
+			Fields:  []GrantField{{Name: "syscalls", Value: "bpf, add_key, keyctl"}},
+		})
 	}
 	for _, a := range m.API {
-		out = append(out, Grant{Key: "api:" + a, Kind: GrantAPI, Detail: a})
+		out = append(out, Grant{Key: "api:" + a, Kind: GrantAPI, Subject: a, Fields: []GrantField{}})
 	}
 	return out
 }
 
-// grantDetail describes a path variable as a storage grant.
-func (v Variable) grantDetail() string {
+func (r Route) grant() Grant {
+	fields := []GrantField{}
+	if r.Port > 0 {
+		fields = append(fields, GrantField{Name: "port", Value: fmt.Sprintf("%d", r.Port)})
+	}
+	if r.MaxBody != "" {
+		fields = append(fields, GrantField{Name: "max_body", Value: r.MaxBody})
+	}
+	return Grant{Key: r.grantKey(), Kind: GrantRoute, Subject: r.Host, Fields: fields, Reason: r.Reason}
+}
+
+func (s Storage) grant() Grant {
+	mode := "read-write"
+	if s.ReadOnly {
+		mode = "read-only"
+	}
+	return Grant{
+		Key:     s.grantKey(),
+		Kind:    GrantStorage,
+		Subject: s.HostPath,
+		Fields: []GrantField{
+			{Name: "mount", Value: s.Mount},
+			{Name: "mode", Value: mode},
+		},
+	}
+}
+
+func (v Variable) grant() Grant {
 	mode := "read-write"
 	if v.ReadOnly {
 		mode = "read-only"
 	}
+	fields := []GrantField{
+		{Name: "mount", Value: v.Mount},
+		{Name: "mode", Value: mode},
+	}
 	if v.Default != nil {
-		return fmt.Sprintf("%s: %s (default) at %s, %s", v.Name, *v.Default, v.Mount, mode)
+		fields = append(fields, GrantField{Name: "default", Value: *v.Default})
 	}
-	return fmt.Sprintf("%s at %s, %s, host path chosen by you", v.Name, v.Mount, mode)
+	return Grant{Key: v.grantKey(), Kind: GrantStorage, Subject: v.Name, Fields: fields}
 }
 
-func (e Egress) detail() string {
-	return fmt.Sprintf("%s port %d/%s", addrDetail(e.To), e.Port, e.Proto)
+func (e Egress) grant() Grant {
+	return Grant{
+		Key:     e.grantKey(),
+		Kind:    GrantEgress,
+		Subject: addrValue(e.To),
+		Fields:  []GrantField{{Name: "port", Value: FormatPortSpec(e.Port, e.PortEnd, e.Proto)}},
+		Reason:  e.Reason,
+	}
 }
 
-func (d Discovery) detail() string {
+func (d Discovery) grant() Grant {
 	if p, ok := mcast.Protocols[d.Protocol]; ok {
-		what := "searches and announcements"
+		mode := "searches, announcements"
 		if p.Announces == nil {
-			what = "searches"
+			mode = "searches"
 		}
-		return fmt.Sprintf("%s %s on %s between the host's LAN and the stack", p.Title, what, p.Group)
+		return Grant{
+			Key:     d.grantKey(),
+			Kind:    GrantDiscovery,
+			Subject: d.Protocol,
+			Fields: []GrantField{
+				{Name: "group", Value: p.Group.String()},
+				{Name: "mode", Value: mode},
+			},
+			Reason: d.Reason,
+		}
 	}
-	return fmt.Sprintf("UDP broadcasts on port %d between the host's LAN and the stack", d.Port)
+	return Grant{
+		Key:     d.grantKey(),
+		Kind:    GrantDiscovery,
+		Subject: fmt.Sprintf("%d/udp", d.Port),
+		Fields:  []GrantField{{Name: "mode", Value: "broadcast"}},
+		Reason:  d.Reason,
+	}
 }
 
-func (p Port) detail() string {
+func (p Port) grant() Grant {
 	from := make([]string, len(p.From))
 	for i, c := range p.From {
-		from[i] = addrDetail(c)
+		from[i] = addrValue(c)
 	}
-	return fmt.Sprintf("host port %d/%s from %s to stack port %d", p.Port, p.Proto, strings.Join(from, ", "), p.To)
+	return Grant{
+		Key:     p.grantKey(),
+		Kind:    GrantPort,
+		Subject: fmt.Sprintf("%d/%s", p.Port, p.Proto),
+		Fields: []GrantField{
+			{Name: "from", Value: strings.Join(from, ", ")},
+			{Name: "stack_port", Value: fmt.Sprintf("%d", p.To)},
+		},
+		Reason: p.Reason,
+	}
 }
 
-// addrDetail is an egress destination or port client as the operator reads
-// it in a grant.
-func addrDetail(s string) string {
+// addrValue is an egress destination or port client as a verbatim identifier:
+// a variable reference drops its leading $, while network words and CIDRs stay
+// as written.
+func addrValue(s string) string {
 	if n, ok := varRef(s); ok {
-		return n + " (the addresses you give)"
-	}
-	if s == FromLAN {
-		return "the host's LAN"
+		return n
 	}
 	return s
 }

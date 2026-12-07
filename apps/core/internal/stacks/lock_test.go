@@ -164,7 +164,7 @@ func TestCheckNotifiesOncePerStackWithCommitsWaiting(t *testing.T) {
 	notes = updateNotifications(h)
 	if len(notes) != 2 || notes[1].Severity != notifications.Info || notes[1].Key != "stack-update:immich" ||
 		notes[1].Path != "/stacks/immich" || !strings.Contains(notes[1].Title, "has a stack definition update that needs approval") ||
-		!strings.Contains(notes[1].Body, "192.168.1.102/32 port 1883/tcp") {
+		!strings.Contains(notes[1].Body, "egress 192.168.1.102/32 (port=1883/tcp)") {
 		t.Errorf("update with new grants = %+v", notes)
 	}
 

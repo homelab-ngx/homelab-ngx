@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -51,11 +52,20 @@ func TestV12DiscoveryProtocols(t *testing.T) {
 	}
 	g := m.Grants()
 	want := []Grant{
-		{Key: "discovery:ssdp", Kind: GrantDiscovery, Detail: "SSDP (DLNA, UPnP) searches and announcements on 239.255.255.250:1900 between the host's LAN and the stack"},
-		{Key: "discovery:gdm", Kind: GrantDiscovery, Detail: "Plex GDM searches on 239.0.0.250:32414 between the host's LAN and the stack"},
-		{Key: "discovery:32414", Kind: GrantDiscovery, Detail: "UDP broadcasts on port 32414 between the host's LAN and the stack"},
+		{
+			Key: "discovery:ssdp", Kind: GrantDiscovery, Subject: "ssdp",
+			Fields: []GrantField{{Name: "group", Value: "239.255.255.250:1900"}, {Name: "mode", Value: "searches, announcements"}},
+		},
+		{
+			Key: "discovery:gdm", Kind: GrantDiscovery, Subject: "gdm",
+			Fields: []GrantField{{Name: "group", Value: "239.0.0.250:32414"}, {Name: "mode", Value: "searches"}},
+		},
+		{
+			Key: "discovery:32414", Kind: GrantDiscovery, Subject: "32414/udp",
+			Fields: []GrantField{{Name: "mode", Value: "broadcast"}},
+		},
 	}
-	if !slices.Equal(g[len(g)-3:], want) {
+	if !reflect.DeepEqual(g[len(g)-3:], want) {
 		t.Errorf("grants = %+v", g)
 	}
 	// A protocol entry encodes without a port, and a port entry as before.
@@ -64,7 +74,7 @@ func TestV12DiscoveryProtocols(t *testing.T) {
 	}
 
 	approved := mustParse(t, strings.Replace(v12Manifest, `{"protocol": "gdm"}, `, "", 1))
-	if g := NewGrants(approved, m); len(g) != 1 || !strings.Contains(g[0].Detail, "GDM") {
+	if g := NewGrants(approved, m); len(g) != 1 || g[0].Subject != "gdm" {
 		t.Errorf("new grants = %+v", g)
 	}
 }

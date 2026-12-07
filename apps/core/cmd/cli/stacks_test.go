@@ -454,7 +454,12 @@ func TestStackListAndShowWaitingReasons(t *testing.T) {
 		}
 		s.UpdateReasons = reasons
 		for i := range grants {
-			s.NewGrants = append(s.NewGrants, stacks.StackGrant{Kind: stacks.StackGrantKindPort, Detail: fmt.Sprintf("%d/tcp", 8000+i)})
+			s.NewGrants = append(s.NewGrants, stacks.StackGrant{
+				Key:     fmt.Sprintf("port:%d/tcp", 8000+i),
+				Kind:    stacks.StackGrantKindPort,
+				Subject: fmt.Sprintf("%d/tcp", 8000+i),
+				Fields:  []stacks.StackGrantField{{Name: "from", Value: "lan"}, {Name: "stack_port", Value: fmt.Sprintf("%d", 8000+i)}},
+			})
 		}
 		return s
 	}

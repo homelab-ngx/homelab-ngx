@@ -1,20 +1,11 @@
 /**
- * What the stacks pages derive from a stack and its services: its state,
- * its grants in words, and its source in both directions (what the operator
- * types, what the daemon stores).
+ * What the stacks pages derive from a stack and its services: its state and
+ * its source in both directions (what the operator types, what the daemon
+ * stores).
  */
 import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
 import { shortRev } from "./format.ts";
-
-export interface Grant {
-  kind: string;
-  detail: string;
-  /** Author's note explaining why the stack asks for this grant. */
-  reason?: string;
-  /** Where a storage grant is bound inside the stack. */
-  mount?: string;
-}
 
 /** True for version 1.x manifests (e.g. "1.0") and legacy integer manifests at or above minLegacy. */
 export function manifestSupports(version: string | undefined, minLegacy: number): boolean {
@@ -22,73 +13,6 @@ export function manifestSupports(version: string | undefined, minLegacy: number)
   if (version.includes(".")) return true;
   const n = Number(version);
   return Number.isInteger(n) && n >= minLegacy;
-}
-
-const mode = (readOnly: boolean | undefined) => (readOnly ? "read-only" : "read-write");
-
-/** Every grant a manifest asks for, worded like the daemon's grant diff. */
-/** An egress destination or a port's client as the operator reads it: $NAME is an address variable, lan the host's LAN. */
-export function addressWords(a: string): string {
-  if (/^\$[A-Z][A-Z0-9_]{0,63}$/.test(a)) return a.slice(1);
-  if (a === "lan") return "LAN";
-  return a;
-}
-
-const discoveryProtocols: Record<string, string> = {
-  ssdp: "SSDP (DLNA, UPnP) searches and announcements",
-  wsd: "WS-Discovery (Windows network) searches and announcements",
-  gdm: "Plex GDM searches",
-};
-
-export function grants(m: StackManifest | undefined): Grant[] {
-  if (!m) return [];
-  const out: Grant[] = [];
-  for (const r of m.routes ?? []) out.push({ kind: "route", detail: `${r.host} → :${r.port}${r.max_body ? ` · body limit ${r.max_body}` : ""}` });
-  for (const s of m.storage ?? []) out.push({ kind: "storage", detail: `${s.host_path} at ${s.mount}, ${mode(s.read_only)}`, mount: s.mount });
-  for (const v of m.variables ?? []) {
-    if (v.kind !== "path") continue;
-    const detail =
-      v.default !== undefined
-        ? `${v.name}: ${v.default} (default) at ${v.mount}, ${mode(v.read_only)}`
-        : `${v.name} at ${v.mount}, ${mode(v.read_only)}`;
-    out.push({ kind: "storage", detail, mount: v.mount });
-  }
-  if (m.gpu) out.push({ kind: "gpu", detail: "/dev/dri" });
-  for (const e of m.egress ?? []) out.push({ kind: "outbound", detail: `${addressWords(e.to)} port ${e.port}/${e.proto ?? "tcp"}` });
-  for (const p of m.ports ?? [])
-    out.push({
-      kind: "port",
-      detail: `host port ${p.port}/${p.proto ?? "tcp"} from ${(p.from ?? []).map(addressWords).join(", ")} to stack port ${p.to ?? p.port}`,
-    });
-  for (const d of m.discovery ?? []) {
-    const p = d.protocol ? discoveryProtocols[d.protocol] : undefined;
-    out.push({ kind: "discovery", detail: p ? `${p} between the LAN and the stack` : `UDP broadcasts on port ${d.port} between the LAN and the stack` });
-  }
-  for (const a of m.announce ?? []) {
-    const name = a.name?.startsWith("$")
-      ? `the value of ${a.name.slice(1)} (the host's name when empty)`
-      : a.name
-        ? JSON.stringify(a.name)
-        : "the stack's name";
-    let detail = `${name} as ${a.type}`;
-    if (a.port) detail += ` on host port ${a.port}`;
-    if (a.txt?.length) detail += ` (${a.txt.join(", ")})`;
-    out.push({ kind: "announce", detail: `${detail} on the LAN` });
-  }
-  if (m.containers) out.push({ kind: "containers", detail: "podman" });
-  return out;
-}
-
-/**
- * Grants the approved manifest has and the fetched one dropped. A bind the
- * fetched manifest keeps at the same mount (storage that became a path
- * variable, or a path with a new default) is not dropped.
- */
-export function removedGrants(s: Stack): Grant[] {
-  const next = grants(s.fetched.manifest);
-  const kept = new Set(next.map((g) => g.kind + g.detail));
-  const mounts = new Set(next.flatMap((g) => (g.mount ? [g.mount] : [])));
-  return grants(s.approved?.manifest).filter((g) => !kept.has(g.kind + g.detail) && !(g.mount && mounts.has(g.mount)));
 }
 
 export type Health = Stack["health"];
@@ -418,7 +342,7 @@ export function updateBanner(s: Stack): UpdateBanner {
         : hasNewServices
           ? "adds new services"
           : "asks for new access"
-      : removedGrants(s).length > 0
+      : (s.grant_changes ?? []).some((c) => c.change === "removed")
         ? "less access"
         : "no new access";
     const line = `${shortRev(from)} → ${shortRev(to)} · ${commits} · ${access}`;

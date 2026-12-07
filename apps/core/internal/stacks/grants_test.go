@@ -784,3 +784,104 @@ func TestApproveStackDisabledAndDeclinedAtomic(t *testing.T) {
 		t.Fatalf("got disabled=%v declined=%v", s.DisabledServices, s.DeclinedGrants)
 	}
 }
+
+func TestGrantChanges(t *testing.T) {
+	t.Parallel()
+	t.Run("renamed announce entries match on kind and subject as one changed row each", func(t *testing.T) {
+		before := mustParse(t, `{
+  "version": 14,
+  "name": "samba",
+  "nixpkgs": "nixos-unstable",
+  "ports": [{"port": 445, "from": ["lan"]}],
+  "announce": [
+    {"type": "_smb._tcp", "port": 445},
+    {"type": "_device-info._tcp", "txt": ["model=MacSamba"]}
+  ]
+}`)
+		after := mustParse(t, `{
+  "version": 15,
+  "name": "samba",
+  "nixpkgs": "nixos-unstable",
+  "variables": [{"name": "SMB_NAME", "kind": "env", "description": "Server name."}],
+  "ports": [{"port": 445, "from": ["lan"]}],
+  "announce": [
+    {"name": "$SMB_NAME", "type": "_smb._tcp", "port": 445},
+    {"name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"]}
+  ]
+}`)
+		changes := grantChanges(before, after)
+		if len(changes) != 2 {
+			t.Fatalf("len(changes) = %d, want 2: %+v", len(changes), changes)
+		}
+		for i, wantSubject := range []string{"_smb._tcp", "_device-info._tcp"} {
+			c := changes[i]
+			if c.Change != GrantChangeChanged || c.Kind != StackGrantKindAnnounce || c.Subject != wantSubject || !c.NeedsApproval {
+				t.Errorf("changes[%d] = %+v", i, c)
+			}
+			if c.Fields[0].Name != "name" || c.Fields[0].Old == nil || *c.Fields[0].Old != "" || c.Fields[0].Value != "SMB_NAME" {
+				t.Errorf("changes[%d].Fields[0] = %+v, want old=\"\" value=\"SMB_NAME\"", i, c.Fields[0])
+			}
+		}
+		if changes[0].Fields[1].Name != "port" || changes[0].Fields[1].Old != nil || changes[0].Fields[1].Value != "445" {
+			t.Errorf("smb port field = %+v", changes[0].Fields[1])
+		}
+		if changes[1].Fields[1].Name != "txt" || changes[1].Fields[1].Old != nil || changes[1].Fields[1].Value != "model=MacSamba" {
+			t.Errorf("device-info txt field = %+v", changes[1].Fields[1])
+		}
+	})
+
+	t.Run("added, changed and removed grants in one diff", func(t *testing.T) {
+		before := mustParse(t, `{
+  "version": 8,
+  "name": "app",
+  "nixpkgs": "nixos-unstable",
+  "routes": [{"host": "old.home.example", "port": 80}],
+  "ports": [{"port": 8080, "from": ["lan"]}],
+  "gpu": true
+}`)
+		after := mustParse(t, `{
+  "version": 8,
+  "name": "app",
+  "nixpkgs": "nixos-unstable",
+  "variables": [{"name": "CLIENTS", "kind": "address", "description": "Extra clients."}],
+  "routes": [{"host": "new.home.example", "port": 80}],
+  "ports": [{"port": 8080, "from": ["lan", "$CLIENTS"]}]
+}`)
+		changes := grantChanges(before, after)
+		if len(changes) != 4 {
+			t.Fatalf("changes = %+v", changes)
+		}
+		// Fetched order first (added route, changed port), then removed in approved order (old route, gpu).
+		if changes[0].Change != GrantChangeAdded || changes[0].Key != "route:new.home.example" || !changes[0].NeedsApproval {
+			t.Errorf("changes[0] = %+v", changes[0])
+		}
+		if changes[1].Change != GrantChangeChanged || changes[1].Key != "port:8080/tcp" || !changes[1].NeedsApproval {
+			t.Errorf("changes[1] = %+v", changes[1])
+		}
+		if changes[1].Fields[0].Old == nil || *changes[1].Fields[0].Old != "lan" || changes[1].Fields[0].Value != "lan, CLIENTS" {
+			t.Errorf("port from diff = %+v", changes[1].Fields[0])
+		}
+		if changes[2].Change != GrantChangeRemoved || changes[2].Key != "route:old.home.example" || changes[2].NeedsApproval {
+			t.Errorf("changes[2] = %+v", changes[2])
+		}
+		if changes[3].Change != GrantChangeRemoved || changes[3].Key != "gpu" {
+			t.Errorf("changes[3] = %+v", changes[3])
+		}
+	})
+
+	t.Run("equivalent storage migration to path variable produces no change", func(t *testing.T) {
+		before := mustParse(t, `{
+  "version": 4,
+  "name": "media",
+  "storage": [{"host_path": "/pool/media", "mount": "/media"}]
+}`)
+		after := mustParse(t, `{
+  "version": 5,
+  "name": "media",
+  "variables": [{"name": "MEDIA_DIR", "kind": "path", "description": "Media.", "default": "/pool/media", "mount": "/media"}]
+}`)
+		if changes := grantChanges(before, after); len(changes) != 0 {
+			t.Errorf("changes = %+v, want empty", changes)
+		}
+	})
+}

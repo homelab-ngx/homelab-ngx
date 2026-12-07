@@ -14,7 +14,6 @@ import (
 type corpusGrant struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
-	Detail string `json:"detail"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -45,7 +44,7 @@ func snapshotManifest(m Manifest) corpusSnapshot {
 	grants := m.Grants()
 	cg := make([]corpusGrant, len(grants))
 	for i, g := range grants {
-		cg[i] = corpusGrant{Key: g.Key, Kind: g.Kind, Detail: g.Detail, Reason: g.Reason}
+		cg[i] = corpusGrant{Key: g.Key, Kind: g.Kind, Reason: g.Reason}
 	}
 	svcs := m.ResolvedServices()
 	if svcs == nil {

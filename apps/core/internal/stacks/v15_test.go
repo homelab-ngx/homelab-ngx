@@ -34,8 +34,10 @@ func TestV15AnnounceNameVariable(t *testing.T) {
 	}
 
 	m := mustParse(t, v15Manifest)
-	if g := m.Grants(); g[len(g)-2].Detail != "the value of SMB_NAME (the host's name when empty) as _smb._tcp on host port 445 on the LAN" {
-		t.Errorf("grants = %+v", g)
+	got := m.Grants()
+	smb := got[len(got)-2]
+	if smb.Subject != "_smb._tcp" || len(smb.Fields) != 2 || smb.Fields[0] != (GrantField{Name: "name", Value: "SMB_NAME"}) || smb.Fields[1] != (GrantField{Name: "port", Value: "445"}) {
+		t.Errorf("grants = %+v", got)
 	}
 	// No value: resolved's %H, the host's own name, for both entries.
 	for _, s := range announceServices("samba", m, nil) {

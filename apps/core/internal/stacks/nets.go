@@ -52,6 +52,19 @@ func (n Nets) Word(w string) (cidrs []string, ok bool) {
 	return nil, false
 }
 
+// whyCode returns the machine-readable idle reason code for address word w.
+func (n Nets) whyCode(w string) StackIdleReasonCode {
+	switch w {
+	case WordLAN:
+		return IdleReasonNoLAN
+	case WordVPN:
+		return IdleReasonVPNOff
+	case WordTailnet:
+		return IdleReasonNoTailnet
+	}
+	return ""
+}
+
 // why says why the word w stands for no network on this host: the setting
 // that would give it one.
 func (n Nets) why(w string) string {

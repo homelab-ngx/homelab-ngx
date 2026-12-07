@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -44,7 +45,13 @@ func TestV11Discovery(t *testing.T) {
 	if len(m.Discovery) != 1 || m.Discovery[0].Port != 21027 {
 		t.Errorf("discovery = %+v", m.Discovery)
 	}
-	if g := m.Grants(); g[len(g)-1] != (Grant{Key: "discovery:21027", Kind: GrantDiscovery, Detail: "UDP broadcasts on port 21027 between the host's LAN and the stack"}) {
+	want := Grant{
+		Key:     "discovery:21027",
+		Kind:    GrantDiscovery,
+		Subject: "21027/udp",
+		Fields:  []GrantField{{Name: "mode", Value: "broadcast"}},
+	}
+	if g := m.Grants(); !reflect.DeepEqual(g[len(g)-1], want) {
 		t.Errorf("grants = %+v", g)
 	}
 
@@ -63,7 +70,7 @@ func TestNewGrantsForDiscovery(t *testing.T) {
 	}
 	more := mustParse(t, strings.Replace(v11Manifest, `[{"port": 21027}]`, `[{"port": 21027}, {"port": 32414}]`, 1))
 	g := NewGrants(approved, more)
-	if len(g) != 1 || g[0].Kind != GrantDiscovery || !strings.Contains(g[0].Detail, "32414") {
+	if len(g) != 1 || g[0].Kind != GrantDiscovery || g[0].Subject != "32414/udp" {
 		t.Errorf("new grants = %+v", g)
 	}
 	if g := NewGrants(more, approved); len(g) != 0 {

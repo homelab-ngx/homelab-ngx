@@ -31,13 +31,14 @@ type cliStackService struct {
 
 // cliStackGrant is one row of `homelab --json stacks grants <stack>`.
 type cliStackGrant struct {
-	Key             string                `json:"key"`
-	Kind            stacks.StackGrantKind `json:"kind"`
-	Detail          string                `json:"detail"`
-	Status          string                `json:"status"`
-	Declined        bool                  `json:"declined"`
-	MayFail         bool                  `json:"may_fail,omitempty"`
-	RequiresRestart bool                  `json:"requires_restart,omitempty"`
+	Key             string                   `json:"key"`
+	Kind            stacks.StackGrantKind    `json:"kind"`
+	Subject         string                   `json:"subject"`
+	Fields          []stacks.StackGrantField `json:"fields"`
+	Status          string                   `json:"status"`
+	Declined        bool                     `json:"declined"`
+	MayFail         bool                     `json:"may_fail,omitempty"`
+	RequiresRestart bool                     `json:"requires_restart,omitempty"`
 }
 
 func stackApproveAction(c *cli.Context) error {
@@ -642,6 +643,50 @@ func grantEffectSuffix(name string, s *stacks.Stack) string {
 	return ""
 }
 
+func formatGrantFieldValue(kind stacks.StackGrantKind, name, value string) string {
+	if value == "" {
+		if kind == stacks.StackGrantKindAnnounce && name == "name" {
+			return "stack name"
+		}
+		return "-"
+	}
+	return value
+}
+
+func formatGrantFieldsInline(kind stacks.StackGrantKind, fields []stacks.StackGrantField) string {
+	if len(fields) == 0 {
+		return "-"
+	}
+	parts := make([]string, len(fields))
+	for i, f := range fields {
+		parts[i] = f.Name + "=" + formatGrantFieldValue(kind, f.Name, f.Value)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func formatGrantFieldChangeValue(kind stacks.StackGrantKind, f stacks.StackGrantFieldChange) string {
+	cur := formatGrantFieldValue(kind, f.Name, f.Value)
+	if f.Old != nil {
+		return formatGrantFieldValue(kind, f.Name, *f.Old) + " → " + cur
+	}
+	return cur
+}
+
+func formatGrantFieldChangesInline(kind stacks.StackGrantKind, fields []stacks.StackGrantFieldChange) string {
+	if len(fields) == 0 {
+		return "-"
+	}
+	parts := make([]string, len(fields))
+	for i, f := range fields {
+		parts[i] = f.Name + "=" + formatGrantFieldChangeValue(kind, f)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func grantFieldHeader(name string) string {
+	return strings.ToUpper(strings.ReplaceAll(name, "_", " "))
+}
+
 func printStackGrants(c *cli.Context, s stacks.Stack) error {
 	grants := stackGrants(s)
 	rows := make([]cliStackGrant, 0, len(grants))
@@ -653,10 +698,15 @@ func printStackGrants(c *cli.Context, s stacks.Stack) error {
 		} else if s.Approved == nil {
 			status = "pending"
 		}
+		fields := g.Fields
+		if fields == nil {
+			fields = []stacks.StackGrantField{}
+		}
 		rows = append(rows, cliStackGrant{
 			Key:             g.Key,
 			Kind:            g.Kind,
-			Detail:          g.Detail,
+			Subject:         g.Subject,
+			Fields:          fields,
 			Status:          status,
 			Declined:        declined,
 			MayFail:         g.MayFail,
@@ -666,13 +716,32 @@ func printStackGrants(c *cli.Context, s stacks.Stack) error {
 	if jsonFlag(c) {
 		return printJSON(rows)
 	}
-	if len(rows) == 0 && len(s.NewGrants) == 0 {
+	if len(rows) == 0 && len(s.NewGrants) == 0 && len(s.GrantChanges) == 0 {
 		fmt.Println("No grants.")
 		return nil
 	}
 	if len(rows) > 0 {
+		var fieldCols []string
+		for _, r := range rows {
+			for _, f := range r.Fields {
+				if !slices.Contains(fieldCols, f.Name) {
+					fieldCols = append(fieldCols, f.Name)
+				}
+			}
+		}
+		dedicated := len(fieldCols) <= 4
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "KEY\tKIND\tSTATUS\tEFFECT\tDETAIL\tNOTES")
+		var hdr []string
+		hdr = append(hdr, "KEY", "KIND", "SUBJECT")
+		if dedicated {
+			for _, fn := range fieldCols {
+				hdr = append(hdr, grantFieldHeader(fn))
+			}
+		} else {
+			hdr = append(hdr, "FIELDS")
+		}
+		hdr = append(hdr, "STATUS", "EFFECT", "NOTES")
+		fmt.Fprintln(w, strings.Join(hdr, "\t"))
 		for _, r := range rows {
 			effect := "live"
 			if r.RequiresRestart {
@@ -686,15 +755,36 @@ func printStackGrants(c *cli.Context, s stacks.Stack) error {
 					notes = "may fail if declined"
 				}
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Key, r.Kind, r.Status, effect, r.Detail, notes)
+			cols := []string{r.Key, string(r.Kind), r.Subject}
+			if dedicated {
+				byName := make(map[string]string, len(r.Fields))
+				for _, f := range r.Fields {
+					byName[f.Name] = formatGrantFieldValue(r.Kind, f.Name, f.Value)
+				}
+				for _, fn := range fieldCols {
+					if v, ok := byName[fn]; ok {
+						cols = append(cols, v)
+					} else {
+						cols = append(cols, "-")
+					}
+				}
+			} else {
+				cols = append(cols, formatGrantFieldsInline(r.Kind, r.Fields))
+			}
+			cols = append(cols, r.Status, effect, notes)
+			fmt.Fprintln(w, strings.Join(cols, "\t"))
 		}
 		if err := w.Flush(); err != nil {
 			return err
 		}
 	}
-	if s.Approved != nil && len(s.NewGrants) > 0 {
+	if s.Approved != nil && (len(s.GrantChanges) > 0 || len(s.NewGrants) > 0) {
 		fmt.Printf("\nPending approval (fetched %s):\n", shortRev(s.Fetched.Rev))
-		printPendingGrants(s.NewGrants)
+		if len(s.GrantChanges) > 0 {
+			printGrantChanges(s.GrantChanges)
+		} else {
+			printPendingGrants(s.NewGrants)
+		}
 	}
 	if s.RestartNeeded {
 		fmt.Printf("\nRestart needed: homelab stacks restart %s\n", s.Name)
@@ -725,20 +815,103 @@ func printPendingServices(svcs []stacks.StackManifestService) {
 }
 
 func printPendingGrants(grants []stacks.StackGrant) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	var fieldCols []string
 	for _, g := range grants {
-		detail := g.Detail
+		for _, f := range g.Fields {
+			if !slices.Contains(fieldCols, f.Name) {
+				fieldCols = append(fieldCols, f.Name)
+			}
+		}
+	}
+	dedicated := len(fieldCols) <= 4
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	hdr := []string{"  KIND", "KEY", "SUBJECT"}
+	if dedicated {
+		for _, fn := range fieldCols {
+			hdr = append(hdr, grantFieldHeader(fn))
+		}
+	} else {
+		hdr = append(hdr, "FIELDS")
+	}
+	hdr = append(hdr, "NOTES")
+	fmt.Fprintln(w, strings.Join(hdr, "\t"))
+	for _, g := range grants {
+		var notes []string
 		if g.Reason != "" {
-			detail += " (" + g.Reason + ")"
+			notes = append(notes, g.Reason)
 		}
 		if g.MayFail {
-			detail += " (may fail if declined)"
+			notes = append(notes, "may fail if declined")
 		}
-		if g.Key != "" {
-			fmt.Fprintf(w, "  %-10s\t%s\t%s\n", g.Kind, g.Key, detail)
+		cols := []string{"  " + string(g.Kind), g.Key, g.Subject}
+		if dedicated {
+			byName := make(map[string]string, len(g.Fields))
+			for _, f := range g.Fields {
+				byName[f.Name] = formatGrantFieldValue(g.Kind, f.Name, f.Value)
+			}
+			for _, fn := range fieldCols {
+				if v, ok := byName[fn]; ok {
+					cols = append(cols, v)
+				} else {
+					cols = append(cols, "-")
+				}
+			}
 		} else {
-			fmt.Fprintf(w, "  %-10s\t%s\n", g.Kind, detail)
+			cols = append(cols, formatGrantFieldsInline(g.Kind, g.Fields))
 		}
+		cols = append(cols, strings.Join(notes, "; "))
+		fmt.Fprintln(w, strings.Join(cols, "\t"))
+	}
+	_ = w.Flush()
+}
+
+func printGrantChanges(changes []stacks.StackGrantChange) {
+	var fieldCols []string
+	for _, c := range changes {
+		for _, f := range c.Fields {
+			if !slices.Contains(fieldCols, f.Name) {
+				fieldCols = append(fieldCols, f.Name)
+			}
+		}
+	}
+	dedicated := len(fieldCols) <= 4
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	hdr := []string{"  CHANGE", "KIND", "KEY", "SUBJECT"}
+	if dedicated {
+		for _, fn := range fieldCols {
+			hdr = append(hdr, grantFieldHeader(fn))
+		}
+	} else {
+		hdr = append(hdr, "FIELDS")
+	}
+	hdr = append(hdr, "NOTES")
+	fmt.Fprintln(w, strings.Join(hdr, "\t"))
+	for _, c := range changes {
+		var notes []string
+		if c.Reason != "" {
+			notes = append(notes, c.Reason)
+		}
+		if c.MayFail && c.Change != stacks.GrantChangeRemoved {
+			notes = append(notes, "may fail if declined")
+		}
+		cols := []string{"  " + string(c.Change), string(c.Kind), c.Key, c.Subject}
+		if dedicated {
+			byName := make(map[string]string, len(c.Fields))
+			for _, f := range c.Fields {
+				byName[f.Name] = formatGrantFieldChangeValue(c.Kind, f)
+			}
+			for _, fn := range fieldCols {
+				if v, ok := byName[fn]; ok {
+					cols = append(cols, v)
+				} else {
+					cols = append(cols, "-")
+				}
+			}
+		} else {
+			cols = append(cols, formatGrantFieldChangesInline(c.Kind, c.Fields))
+		}
+		cols = append(cols, strings.Join(notes, "; "))
+		fmt.Fprintln(w, strings.Join(cols, "\t"))
 	}
 	_ = w.Flush()
 }

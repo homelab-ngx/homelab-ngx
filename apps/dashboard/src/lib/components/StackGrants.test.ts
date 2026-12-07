@@ -24,10 +24,20 @@ const grantsStack = (declined: string[] = []): Stack =>
       rev: "4d62b0d1234",
       url: "",
       grants: [
-        { key: "route:qui.home.example", kind: "route", detail: "qui.home.example", reason: "Web UI for downloads." },
-        { key: "route:transmission.home.example", kind: "route", detail: "transmission.home.example" },
-        { key: "storage:MEDIA_DIR", kind: "storage", detail: "MEDIA_DIR at /pool/media, read-write", may_fail: true, requires_restart: true },
-        { key: "api:read", kind: "api", detail: "read", requires_restart: true },
+        { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }], reason: "Web UI for downloads." },
+        { key: "route:transmission.home.example", kind: "route", subject: "transmission.home.example", fields: [{ name: "port", value: "9091" }] },
+        {
+          key: "storage:MEDIA_DIR",
+          kind: "storage",
+          subject: "MEDIA_DIR",
+          fields: [
+            { name: "mount", value: "/pool/media" },
+            { name: "mode", value: "read-write" },
+          ],
+          may_fail: true,
+          requires_restart: true,
+        },
+        { key: "api:read", kind: "api", subject: "read", fields: [], requires_restart: true },
       ],
       manifest: {
         name: "torrent",
@@ -66,7 +76,9 @@ describe("StackGrants", () => {
     expect(screen.getByText("qui.home.example")).toBeTruthy();
     expect(screen.getByText("Web UI for downloads.")).toBeTruthy();
     expect(screen.getByText("transmission.home.example")).toBeTruthy();
-    expect(screen.getByText("MEDIA_DIR at /pool/media, read-write")).toBeTruthy();
+    expect(screen.getByText("MEDIA_DIR")).toBeTruthy();
+    expect(screen.getByText("/pool/media")).toBeTruthy();
+    expect(screen.getByText("read-write")).toBeTruthy();
     expect(screen.getAllByText("live").length).toBeGreaterThan(0);
     expect(screen.getAllByText("next restart").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Decline" })).toHaveLength(3);

@@ -62,17 +62,23 @@ func TestV14Announce(t *testing.T) {
 	m := mustParse(t, v14Manifest)
 	g := m.Grants()
 	want := []Grant{
-		{Key: "announce:_smb._tcp", Kind: GrantAnnounce, Detail: "the stack's name as _smb._tcp on host port 445 on the LAN"},
-		{Key: "announce:_device-info._tcp:Samba", Kind: GrantAnnounce, Detail: `"Samba" as _device-info._tcp (model=RackMac) on the LAN`},
+		{
+			Key: "announce:_smb._tcp", Kind: GrantAnnounce, Subject: "_smb._tcp",
+			Fields: []GrantField{{Name: "name", Value: ""}, {Name: "port", Value: "445"}},
+		},
+		{
+			Key: "announce:_device-info._tcp:Samba", Kind: GrantAnnounce, Subject: "_device-info._tcp",
+			Fields: []GrantField{{Name: "name", Value: "Samba"}, {Name: "txt", Value: "model=RackMac"}},
+		},
 	}
-	if !slices.Equal(g[len(g)-2:], want) {
+	if !reflect.DeepEqual(g[len(g)-2:], want) {
 		t.Errorf("grants = %+v", g)
 	}
 	if e := encode(m); !strings.Contains(e, `{"type":"_smb._tcp","port":445}`) {
 		t.Errorf("encoded: %s", e)
 	}
 	approved := mustParse(t, strings.Replace(v14Manifest, `"txt": ["model=RackMac"]`, `"txt": ["model=Xserve"]`, 1))
-	if g := NewGrants(approved, m); len(g) != 1 || !strings.Contains(g[0].Detail, "RackMac") {
+	if g := NewGrants(approved, m); len(g) != 1 || !slices.Contains(g[0].Fields, GrantField{Name: "txt", Value: "model=RackMac"}) {
 		t.Errorf("new grants = %+v", g)
 	}
 	if g := NewGrants(m, m); len(g) != 0 {

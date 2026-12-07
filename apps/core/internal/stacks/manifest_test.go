@@ -136,10 +136,10 @@ func TestGrantsListsEveryRequest(t *testing.T) {
 	t.Parallel()
 	got := mustParse(t, legacyV1Manifest).Grants()
 	want := []Grant{
-		{Key: "route:immich.example.com", Kind: GrantRoute, Detail: "immich.example.com"},
-		{Key: "storage:/pool/immich", Kind: GrantStorage, Detail: "/pool/immich at /pool/immich, read-write"},
-		{Key: "gpu", Kind: GrantGPU, Detail: "/dev/dri"},
-		{Key: "egress:host:25/tcp", Kind: GrantEgress, Detail: "host port 25/tcp"},
+		{Key: "route:immich.example.com", Kind: GrantRoute, Subject: "immich.example.com", Fields: []GrantField{{Name: "port", Value: "2283"}, {Name: "max_body", Value: "50GB"}}},
+		{Key: "storage:/pool/immich", Kind: GrantStorage, Subject: "/pool/immich", Fields: []GrantField{{Name: "mount", Value: "/pool/immich"}, {Name: "mode", Value: "read-write"}}},
+		{Key: "gpu", Kind: GrantGPU, Subject: "/dev/dri", Fields: []GrantField{}},
+		{Key: "egress:host:25/tcp", Kind: GrantEgress, Subject: "host", Fields: []GrantField{{Name: "port", Value: "25/tcp"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
@@ -184,9 +184,9 @@ func TestNewGrants(t *testing.T) {
 			"egress":[{"to":"host","port":25},{"to":"192.168.1.102/32","port":1883}]}`)
 		got := NewGrants(approved, next)
 		want := []Grant{
-			{Key: "route:photos.example.net", Kind: GrantRoute, Detail: "photos.example.net"},
-			{Key: "storage:/pool/immich", Kind: GrantStorage, Detail: "/pool/immich at /srv/photos, read-write"},
-			{Key: "egress:192.168.1.102/32:1883/tcp", Kind: GrantEgress, Detail: "192.168.1.102/32 port 1883/tcp"},
+			{Key: "route:photos.example.net", Kind: GrantRoute, Subject: "photos.example.net", Fields: []GrantField{{Name: "port", Value: "2283"}}},
+			{Key: "storage:/pool/immich", Kind: GrantStorage, Subject: "/pool/immich", Fields: []GrantField{{Name: "mount", Value: "/srv/photos"}, {Name: "mode", Value: "read-write"}}},
+			{Key: "egress:192.168.1.102/32:1883/tcp", Kind: GrantEgress, Subject: "192.168.1.102/32", Fields: []GrantField{{Name: "port", Value: "1883/tcp"}}},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v, want %v", got, want)
@@ -222,9 +222,9 @@ func TestVersionTwoPortsAndContainers(t *testing.T) {
 		t.Errorf("from = %q, want 192.168.1.0/24", got)
 	}
 	want := []Grant{
-		{Key: "port:32400/tcp", Kind: GrantPort, Detail: "host port 32400/tcp from 192.168.1.0/24 to stack port 32400"},
-		{Key: "port:8554/tcp", Kind: GrantPort, Detail: "host port 8554/tcp from 192.168.1.102/32 to stack port 8554"},
-		{Key: "containers", Kind: GrantContainers, Detail: "podman (system calls bpf, add_key, keyctl)"},
+		{Key: "port:32400/tcp", Kind: GrantPort, Subject: "32400/tcp", Fields: []GrantField{{Name: "from", Value: "192.168.1.0/24"}, {Name: "stack_port", Value: "32400"}}},
+		{Key: "port:8554/tcp", Kind: GrantPort, Subject: "8554/tcp", Fields: []GrantField{{Name: "from", Value: "192.168.1.102/32"}, {Name: "stack_port", Value: "8554"}}},
+		{Key: "containers", Kind: GrantContainers, Subject: "podman", Fields: []GrantField{{Name: "syscalls", Value: "bpf, add_key, keyctl"}}},
 	}
 	if got := m.Grants(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
@@ -245,8 +245,8 @@ func TestVersionTwoPortsAndContainers(t *testing.T) {
 			t.Errorf("wider: got %v, want the port grant", got)
 		}
 		moved := mustParse(t, strings.Replace(mediaManifest, `"port": 8554,`, `"port": 8554, "to": 9554,`, 1))
-		if got := NewGrants(m, moved); len(got) != 1 || got[0].Detail != "host port 8554/tcp from 192.168.1.102/32 to stack port 9554" {
-			t.Errorf("new target: got %v", got)
+		if got := NewGrants(m, moved); len(got) != 1 || got[0].Subject != "8554/tcp" || !reflect.DeepEqual(got[0].Fields, []GrantField{{Name: "from", Value: "192.168.1.102/32"}, {Name: "stack_port", Value: "9554"}}) {
+			t.Errorf("new target: got %+v", got)
 		}
 	})
 	t.Run("containers added", func(t *testing.T) {
@@ -260,7 +260,10 @@ func TestVersionTwoPortsAndContainers(t *testing.T) {
 func TestVersionThreeAPI(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, `{"version":3,"name":"ha","api":["read","control"]}`)
-	want := []Grant{{Key: "api:read", Kind: GrantAPI, Detail: "read"}, {Key: "api:control", Kind: GrantAPI, Detail: "control"}}
+	want := []Grant{
+		{Key: "api:read", Kind: GrantAPI, Subject: "read", Fields: []GrantField{}},
+		{Key: "api:control", Kind: GrantAPI, Subject: "control", Fields: []GrantField{}},
+	}
 	if got := m.Grants(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
 	}
@@ -279,7 +282,7 @@ func TestVersionThreeAPI(t *testing.T) {
 		t.Parallel()
 		read := mustParse(t, `{"version":3,"name":"ha","api":["read"]}`)
 		got := NewGrants(read, m)
-		if want := []Grant{{Key: "api:control", Kind: GrantAPI, Detail: "control"}}; !reflect.DeepEqual(got, want) {
+		if want := []Grant{{Key: "api:control", Kind: GrantAPI, Subject: "control", Fields: []GrantField{}}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("read -> read+control: got %v, want %v", got, want)
 		}
 		if got := NewGrants(m, read); len(got) != 0 {

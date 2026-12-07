@@ -74,11 +74,11 @@ func torrentFixture(approved bool) stacks.Stack {
 		{Unit: "deluged.service", Label: "Deluge", Units: []string{"delugeweb.service"}},
 	}
 	grants := []stacks.StackGrant{
-		{Key: "route:qbittorrent", Kind: stacks.StackGrantKindRoute, Detail: "qbittorrent.home.example -> :8080"},
-		{Key: "route:transmission", Kind: stacks.StackGrantKindRoute, Detail: "transmission.home.example -> :9091"},
-		{Key: "storage:DOWNLOADS", Kind: stacks.StackGrantKindStorage, Detail: "DOWNLOADS -> /downloads", MayFail: true, RequiresRestart: true},
-		{Key: "api:read", Kind: stacks.StackGrantKindAPI, Detail: "API scope read", RequiresRestart: true},
-		{Key: "api:control", Kind: stacks.StackGrantKindAPI, Detail: "API scope control", RequiresRestart: true},
+		{Key: "route:qbittorrent", Kind: stacks.StackGrantKindRoute, Subject: "qbittorrent.home.example", Fields: []stacks.StackGrantField{{Name: "port", Value: "8080"}}},
+		{Key: "route:transmission", Kind: stacks.StackGrantKindRoute, Subject: "transmission.home.example", Fields: []stacks.StackGrantField{{Name: "port", Value: "9091"}}},
+		{Key: "storage:DOWNLOADS", Kind: stacks.StackGrantKindStorage, Subject: "DOWNLOADS", Fields: []stacks.StackGrantField{{Name: "mount", Value: "/downloads"}, {Name: "mode", Value: "read-write"}}, MayFail: true, RequiresRestart: true},
+		{Key: "api:read", Kind: stacks.StackGrantKindAPI, Subject: "read", Fields: []stacks.StackGrantField{}, RequiresRestart: true},
+		{Key: "api:control", Kind: stacks.StackGrantKindAPI, Subject: "control", Fields: []stacks.StackGrantField{}, RequiresRestart: true},
 	}
 	rev := stacks.StackRevision{
 		Rev:      "abcdef1234567890",
@@ -505,10 +505,10 @@ func TestStackGrantsListAndMutations(t *testing.T) {
 			t.Fatalf("%v: %v", argv, err)
 		}
 		for _, want := range []string{
-			"KEY", "KIND", "STATUS", "EFFECT", "DETAIL", "NOTES",
-			"route:qbittorrent", "approved", "live",
+			"KEY", "KIND", "SUBJECT", "PORT", "MOUNT", "MODE", "STATUS", "EFFECT", "NOTES",
+			"route:qbittorrent", "qbittorrent.home.example", "8080", "approved", "live",
 			"route:transmission", "declined",
-			"storage:DOWNLOADS", "restart", "may fail if declined",
+			"storage:DOWNLOADS", "/downloads", "read-write", "restart", "may fail if declined",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v output lacks %q:\n%s", argv, want, out)
@@ -750,7 +750,7 @@ func TestStackShowAndListWithChoicesAndNewServices(t *testing.T) {
 		"vpn.service", "required",
 		"deluged.service", "units: delugeweb.service",
 		"route:qbittorrent",
-		"storage:DOWNLOADS", "(may fail if declined)",
+		"storage:DOWNLOADS", "may fail if declined",
 		"Pass --disable <service> or --decline <grant-key> to turn any off.",
 	} {
 		if !strings.Contains(firstOut, want) {
@@ -844,7 +844,7 @@ func TestCLIRealDaemonApproveServicesAndGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"vpn.service", "required", "route:tr.home.example", "storage:DOWNLOADS", "(may fail if declined)"} {
+	for _, want := range []string{"vpn.service", "required", "route:tr.home.example", "storage:DOWNLOADS", "may fail if declined"} {
 		if !strings.Contains(showOut, want) {
 			t.Errorf("show lacks %q:\n%s", want, showOut)
 		}
