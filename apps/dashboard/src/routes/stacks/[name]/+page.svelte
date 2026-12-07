@@ -328,6 +328,10 @@
       </div>
 
       <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 tabular-nums">
+        {#if s.app_versions?.length}
+          <dt class="text-muted">Runs</dt>
+          <dd class="break-words">{s.app_versions.map((a) => `${a.name} ${a.version}`).join(", ")}</dd>
+        {/if}
         <dt class="text-muted">CPU</dt>
         <dd>{s.running ? cpu(s.usage?.cpu_percent) : "–"}</dd>
         <dt class="text-muted">Memory</dt>

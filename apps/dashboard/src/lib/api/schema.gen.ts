@@ -5104,6 +5104,8 @@ export interface components {
             address: string;
             /** @description The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does. */
             app_updates: components["schemas"]["StackAppUpdate"][];
+            /** @description The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then. */
+            app_versions: components["schemas"]["StackAppVersion"][];
             /** @description The commit the runtime may build. Absent until the first approval. */
             approved?: components["schemas"]["StackRevision"];
             /** @description The stack starts after the host boots. Off, it stays stopped until it is started. A restart of the daemon alone changes nothing. */
@@ -5202,6 +5204,14 @@ export interface components {
             package: string;
             /** @description The version an update builds. */
             to: string;
+        };
+        StackAppVersion: {
+            /** @description The container image, for an app that runs in one. */
+            image?: string;
+            /** @description The app: the package's name (mealie for config.services.mealie.package), or the container's. */
+            name: string;
+            /** @description Its version, as the package or the image says it. */
+            version: string;
         };
         StackApprove: {
             /** @description The fetched commit being approved. */

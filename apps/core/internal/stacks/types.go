@@ -86,6 +86,9 @@ type Stack struct {
 	// first build.
 	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,app,dependencies,owners" doc:"Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build."`
 
+	// AppVersions What the running generation runs, by app.
+	AppVersions []StackAppVersion `json:"app_versions" doc:"The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then."`
+
 	// AppUpdates The named apps whose version an update changes.
 	AppUpdates []StackAppUpdate `json:"app_updates" doc:"The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does."`
 
@@ -159,6 +162,16 @@ const (
 	UpdateReasonDependencies StackUpdateReason = "dependencies"
 	UpdateReasonOwners       StackUpdateReason = "owners"
 )
+
+// StackAppVersion is one app's version in the running generation.
+type StackAppVersion struct {
+	// Name The app: a package's name, or a container's.
+	Name string `json:"name" doc:"The app: the package's name (mealie for config.services.mealie.package), or the container's."`
+	// Version Its version.
+	Version string `json:"version" doc:"Its version, as the package or the image says it."`
+	// Image The container image, for an app that runs in one.
+	Image string `json:"image,omitempty" doc:"The container image, for an app that runs in one."`
+}
 
 // StackAppUpdate is one named app whose version an update changes.
 type StackAppUpdate struct {

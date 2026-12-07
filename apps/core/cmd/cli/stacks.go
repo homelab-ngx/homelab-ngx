@@ -1289,6 +1289,13 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		fmt.Printf("Nixpkgs:  %s, %s\n", spec, s.NixpkgsRev)
 	}
 	fmt.Printf("State:    %s\n", stackState(s))
+	if len(s.AppVersions) > 0 {
+		apps := make([]string, len(s.AppVersions))
+		for i, a := range s.AppVersions {
+			apps[i] = a.Name + " " + a.Version
+		}
+		fmt.Printf("Runs:     %s\n", strings.Join(apps, ", "))
+	}
 	if s.Generation > 0 && s.UpdateState != "" && s.UpdateState != stacks.UpToDate {
 		switch s.UpdateState {
 		case stacks.NeedsApproval:

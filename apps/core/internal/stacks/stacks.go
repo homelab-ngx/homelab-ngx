@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -94,6 +95,9 @@ type Service struct {
 	// one runs, so they run one at a time.
 	evalAppVersions func(ctx context.Context, r store.Stack, url, nixpkgsRev string, m Manifest, pkgs []string) (map[string]string, error)
 	evalMu          sync.Mutex
+	// imageVersion reads what a container image says of its version
+	// (imageversion.go); a seam for tests, which have no network.
+	imageVersion func(ctx context.Context, ref string) (string, error)
 	// nixpkgsRelease reads a nixpkgs commit's release and date; a seam for
 	// tests, which have no network.
 	nixpkgsRelease func(ctx context.Context, rev string) (NixpkgsRelease, error)
@@ -172,6 +176,10 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.compareNixpkgs = githubCompare(host.GitHubTokenFiles)
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.evalAppVersions = s.evalStackVersions
+	registryClient := &http.Client{Timeout: imageVersionTimeout}
+	s.imageVersion = func(ctx context.Context, ref string) (string, error) {
+		return registryImageVersion(ctx, registryClient, ref)
+	}
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)
 	}
@@ -704,6 +712,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		SourceDirty:  readInfo(r).Dirty,
 		Usage:        s.usageOf(r.Name),
 		AppUpdates:   []StackAppUpdate{},
+		AppVersions:  []StackAppVersion{},
 		QuietUpdates: quietView(r.QuietUpdates),
 	}
 	v.Frozen = v.Running && s.frozen(ctx, r.Name)
@@ -789,6 +798,9 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		if slices.Contains(v.UpdateReasons, UpdateReasonApp) {
 			v.AppUpdates, _ = appChanges(r, *runningGen)
 		}
+	}
+	if runningGen != nil {
+		v.AppVersions = runningAppVersions(*runningGen)
 		if slices.Contains(v.UpdateReasons, UpdateReasonDependencies) && r.DependenciesSince != 0 {
 			t := time.UnixMilli(r.DependenciesSince)
 			v.DependenciesSince = &t

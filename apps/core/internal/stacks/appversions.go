@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -69,7 +70,26 @@ type appVersions struct {
 	Versions   map[string]string `json:"versions"`
 	Error      string            `json:"error,omitempty"`
 	Failures   int               `json:"failures,omitempty"`
+	// Images are the system's containers (virtualisation.oci-containers),
+	// by name, with what their image says of its version (imageversion.go).
+	// ImagesRead: the evaluation read them, even when there are none.
+	Images     map[string]imageVersion `json:"images,omitempty"`
+	ImagesRead bool                    `json:"images_read,omitempty"`
 }
+
+// imageVersion is a container's image and its version; Version is "" when
+// the image does not say one reliably. Read: it was asked; Error: why the
+// asking failed, which the next check tries again.
+type imageVersion struct {
+	Image   string `json:"image"`
+	Version string `json:"version,omitempty"`
+	Read    bool   `json:"read,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// imageKey prefixes a container's name in the evaluation's answer; a
+// package path holds no colon.
+const imageKey = "image:"
 
 // failing reports whether a's reads for rev and nixpkgsRev failed
 // appFailLimit times or more.
@@ -105,7 +125,8 @@ func (a appVersions) covers(rev, nixpkgsRev string, pkgs []string) bool {
 }
 
 // versionsExpr is the Nix function nix eval applies to the stack's
-// nixosSystem: it returns each package's version, or null.
+// nixosSystem: it returns each package's version, or null, and each
+// container's image under "image:<name>".
 func versionsExpr(pkgs []string) string {
 	names := make([]string, len(pkgs))
 	for i, p := range pkgs {
@@ -126,7 +147,11 @@ func versionsExpr(pkgs []string) string {
         else null;
     in if builtins.isString ver && ver != "" then ver else null);
   in if r.success then r.value else null;
-in builtins.listToAttrs (map (n: { name = n; value = get n; }) [ ` + strings.Join(names, " ") + ` ])`
+  images = let
+    all = lib.mapAttrs (n: c: c.image) (sys.config.virtualisation.oci-containers.containers or { });
+    r = builtins.tryEval (builtins.deepSeq all all);
+  in if r.success then lib.mapAttrs' (n: v: lib.nameValuePair ("` + imageKey + `" + n) v) r.value else { };
+in images // builtins.listToAttrs (map (n: { name = n; value = get n; }) [ ` + strings.Join(names, " ") + ` ])`
 }
 
 // evalStackVersions evaluates r's system as the build would with the stack
@@ -179,20 +204,26 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 			out[p] = *v
 		}
 	}
+	for k, v := range got {
+		if strings.HasPrefix(k, imageKey) && v != nil {
+			out[k] = *v
+		}
+	}
 	return out, nil
 }
 
 // readStackVersions is one evaluation as it is stored: its versions, or
 // the error, counted on from prev when that failed for the same commits.
-// A package without a version is a failure too. Evaluations run one at a
-// time.
-func (s *Service) readStackVersions(ctx context.Context, r store.Stack, prev appVersions, rev, url, nixpkgsRev string, m Manifest, pkgs []string) appVersions {
+// A package without a version is a failure too, unless running: a running
+// generation may predate the package its stack names now, and is stored
+// without that version. Evaluations run one at a time.
+func (s *Service) readStackVersions(ctx context.Context, r store.Stack, prev appVersions, rev, url, nixpkgsRev string, m Manifest, pkgs []string, running bool) appVersions {
 	s.evalMu.Lock()
 	defer s.evalMu.Unlock()
 	start := s.now()
 	a := appVersions{Rev: rev, NixpkgsRev: nixpkgsRev, Versions: map[string]string{}}
 	v, err := s.evalAppVersions(ctx, r, url, nixpkgsRev, m, pkgs)
-	if err == nil {
+	if err == nil && !running {
 		for _, p := range pkgs {
 			if v[p] == "" {
 				err = fmt.Errorf("%s has no version", p)
@@ -212,14 +243,22 @@ func (s *Service) readStackVersions(ctx context.Context, r store.Stack, prev app
 	for _, p := range pkgs {
 		a.Versions[p] = v[p]
 	}
+	a.Images, a.ImagesRead = map[string]imageVersion{}, true
+	for k, img := range v {
+		if name, ok := strings.CutPrefix(k, imageKey); ok && img != "" {
+			a.Images[name] = imageVersion{Image: img}
+		}
+	}
 	s.log.Info("stack app versions read", "stack", r.Name, "nixpkgs", short(nixpkgsRev), "versions", a.Versions, "took", s.now().Sub(start))
 	return a
 }
 
-// refreshAppVersions reads the named apps' versions for what an update of
-// the stack would build now, and for its running generation when that has
-// none (one built before they were read). Each pair of commits is read
-// until it is read once; a failed read is tried again at the next check.
+// refreshAppVersions reads what the running generation runs, once per
+// generation: the named apps' versions and its containers' images, whose
+// versions are then asked of their registries. For a stack that names its
+// apps it also reads the versions an update would build now. Each pair of
+// commits is read until it is read once; a failed read, or a failed ask of
+// a registry, is tried again at the next check.
 func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 	r, err := s.row(ctx, name)
 	if err != nil {
@@ -230,28 +269,33 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 		return
 	}
 	pkgs := m.appPackages()
+	g, err := s.generation(ctx, r)
+	if err != nil || g == nil {
+		return // nothing runs
+	}
+	if g.NixpkgsRev != "" {
+		a := readAppVersions(g.AppVersions)
+		changed := false
+		if !a.covers(g.Rev, g.NixpkgsRev, pkgs) || !a.ImagesRead {
+			if gm, err := decode(g.Manifest); err == nil {
+				a, changed = s.readStackVersions(ctx, r, a, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs, true), true
+			}
+		}
+		if s.resolveImages(ctx, &a) || changed {
+			s.storeGenerationVersions(ctx, *g, a)
+		}
+	}
 	if len(pkgs) == 0 || r.NixpkgsRev == "" {
 		if r.AppVersions != "" {
 			_ = s.st.Queries().SetStackAppVersions(ctx, store.SetStackAppVersionsParams{Name: name, AppVersions: ""})
 		}
 		return
 	}
-	g, err := s.generation(ctx, r)
-	if err != nil || g == nil {
-		return // nothing runs to compare with
-	}
-	if prev := readAppVersions(g.AppVersions); !prev.covers(g.Rev, g.NixpkgsRev, pkgs) && g.NixpkgsRev != "" {
-		gm, err := decode(g.Manifest)
-		if err == nil {
-			a := s.readStackVersions(ctx, r, prev, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs)
-			s.storeGenerationVersions(ctx, *g, a)
-		}
-	}
 	prev := readAppVersions(r.AppVersions)
 	if !pendingNixpkgs(r, *g) || prev.covers(r.ApprovedRev, r.NixpkgsRev, pkgs) {
 		return
 	}
-	a := s.readStackVersions(ctx, r, prev, r.ApprovedRev, r.ApprovedUrl, r.NixpkgsRev, m, pkgs)
+	a := s.readStackVersions(ctx, r, prev, r.ApprovedRev, r.ApprovedUrl, r.NixpkgsRev, m, pkgs, false)
 	if err := s.st.Queries().SetStackAppVersions(ctx, store.SetStackAppVersionsParams{Name: name, AppVersions: a.encode()}); err != nil {
 		s.log.Warn("stack app versions not stored", "stack", name, "error", err)
 	}
@@ -317,6 +361,10 @@ func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCo
 	var changes []StackAppUpdate
 	for _, p := range pkgs {
 		from, to := then.Versions[p], now.Versions[p]
+		if from == "" {
+			// What runs predates the package: nothing to compare with.
+			return nil, appUnknown
+		}
 		if from != to {
 			changes = append(changes, StackAppUpdate{Package: p, From: from, To: to})
 		}
@@ -357,4 +405,36 @@ func appFailReason(r store.Stack, g store.StackGeneration) string {
 		return a.Error
 	}
 	return readAppVersions(g.AppVersions).Error
+}
+
+// runningAppVersions is what g runs, for the API: its named packages in
+// name order, then its containers', each with a version.
+func runningAppVersions(g store.StackGeneration) []StackAppVersion {
+	a := readAppVersions(g.AppVersions)
+	out := []StackAppVersion{}
+	if a.Rev != g.Rev || a.NixpkgsRev != g.NixpkgsRev {
+		return out
+	}
+	for _, p := range slices.Sorted(maps.Keys(a.Versions)) {
+		if v := a.Versions[p]; v != "" {
+			out = append(out, StackAppVersion{Name: appName(p), Version: v})
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(a.Images)) {
+		if iv := a.Images[n]; iv.Version != "" {
+			out = append(out, StackAppVersion{Name: n, Version: iv.Version, Image: iv.Image})
+		}
+	}
+	return out
+}
+
+// appName is the app a package path names: the service of an option path
+// (config.services.mealie.package is mealie), else the last name
+// (python3Packages.example is example).
+func appName(path string) string {
+	parts := strings.Split(path, ".")
+	if len(parts) > 2 && parts[0] == "config" && parts[1] == "services" {
+		return parts[2]
+	}
+	return parts[len(parts)-1]
 }

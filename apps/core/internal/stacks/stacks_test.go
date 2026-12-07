@@ -57,6 +57,7 @@ func newServiceOn(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 	svc.probe = func(context.Context, string) error { return nil }
 	svc.healthEvery = time.Millisecond
 	svc.bootID = func() string { return "" } // autostart is applied only where a test asks
+	svc.imageVersion = func(context.Context, string) (string, error) { return "", errors.New("no registry in tests") }
 	return svc, src, h
 }
 

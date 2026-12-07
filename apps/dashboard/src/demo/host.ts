@@ -353,6 +353,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     frozen: false,
     update_reasons: [],
     app_updates: [],
+    app_versions: [],
     quiet_updates: "default",
     update_state: "up_to_date",
     usage: { cpu_percent: s.cpu, memory_bytes: Math.round(s.memory) },

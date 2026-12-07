@@ -6625,6 +6625,13 @@
             },
             "type": "array"
           },
+          "app_versions": {
+            "description": "The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then.",
+            "items": {
+              "$ref": "#/components/schemas/StackAppVersion"
+            },
+            "type": "array"
+          },
           "approved": {
             "$ref": "#/components/schemas/StackRevision",
             "description": "The commit the runtime may build. Absent until the first approval."
@@ -6818,6 +6825,7 @@
           "source",
           "source_dirty",
           "update_reasons",
+          "app_versions",
           "app_updates",
           "quiet_updates",
           "update_state",
@@ -6900,6 +6908,28 @@
           "package",
           "from",
           "to"
+        ],
+        "type": "object"
+      },
+      "StackAppVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "description": "The container image, for an app that runs in one.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The app: the package's name (mealie for config.services.mealie.package), or the container's.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version, as the package or the image says it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
         ],
         "type": "object"
       },
