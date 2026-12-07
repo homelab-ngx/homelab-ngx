@@ -82,12 +82,44 @@ func send(ctx context.Context, method, path string, in any) error {
 }
 
 // APIError is a non-2xx daemon answer, decoded from application/problem+json
-// when the body is one.
+// when the body is one. Ext holds any non-standard RFC 9457 extension members
+// (such as needed_by or service).
 type APIError struct {
 	Status int
 	Code   string
 	Title  string
 	Detail string
+	Ext    map[string]any
+}
+
+// String returns a string extension member from the problem body, or "".
+func (e *APIError) String(key string) string {
+	if e == nil || e.Ext == nil {
+		return ""
+	}
+	s, _ := e.Ext[key].(string)
+	return s
+}
+
+// StringSlice returns a string-slice extension member from the problem body.
+func (e *APIError) StringSlice(key string) []string {
+	if e == nil || e.Ext == nil {
+		return nil
+	}
+	switch v := e.Ext[key].(type) {
+	case []string:
+		return v
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func (e *APIError) Error() string {
@@ -106,16 +138,31 @@ func (e *APIError) Error() string {
 }
 
 // check turns a non-2xx answer into an *APIError, keeping the daemon's
-// problem detail instead of only the status number.
+// problem detail and extension members instead of only the status number.
 func check(status int, body []byte) error {
 	if status >= 200 && status < 300 {
 		return nil
 	}
 	e := &APIError{Status: status}
-	var p struct{ Code, Title, Detail string }
-	if json.Unmarshal(body, &p) == nil && (p.Title != "" || p.Detail != "") {
-		e.Code, e.Title, e.Detail = p.Code, p.Title, p.Detail
-		return e
+	var raw map[string]any
+	if json.Unmarshal(body, &raw) == nil {
+		title, _ := raw["title"].(string)
+		detail, _ := raw["detail"].(string)
+		if title != "" || detail != "" {
+			e.Code, _ = raw["code"].(string)
+			e.Title, e.Detail = title, detail
+			for k, v := range raw {
+				switch k {
+				case "type", "title", "status", "detail", "instance", "code":
+					continue
+				}
+				if e.Ext == nil {
+					e.Ext = make(map[string]any)
+				}
+				e.Ext[k] = v
+			}
+			return e
+		}
 	}
 	e.Detail = strings.TrimSpace(string(body))
 	if len(e.Detail) > 512 {
@@ -143,6 +190,11 @@ func renderError(w io.Writer, asJSON bool, err error) {
 			}
 			if apiErr.Detail != "" {
 				out["detail"] = apiErr.Detail
+			}
+			for k, v := range apiErr.Ext {
+				if _, reserved := out[k]; !reserved {
+					out[k] = v
+				}
 			}
 		}
 		_ = json.NewEncoder(w).Encode(out)

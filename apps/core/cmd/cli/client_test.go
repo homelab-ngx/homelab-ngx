@@ -105,15 +105,40 @@ func TestRenderErrorJSONWritesOnlyJSON(t *testing.T) {
 
 func TestRenderErrorJSONIncludesProblemFields(t *testing.T) {
 	var out bytes.Buffer
-	renderError(&out, true, &APIError{Status: 409, Code: "subvolume_not_empty", Detail: "subvolume /pool/x is not empty"})
+	renderError(&out, true, &APIError{
+		Status: 409,
+		Code:   "needed_by",
+		Detail: "qbittorrent.service is needed by qui.service",
+		Ext:    map[string]any{"needed_by": []string{"qui.service"}, "service": "qbittorrent.service"},
+	})
 	var got struct {
-		Success bool   `json:"success"`
-		Status  int    `json:"status"`
-		Code    string `json:"code"`
-		Detail  string `json:"detail"`
+		Success  bool     `json:"success"`
+		Status   int      `json:"status"`
+		Code     string   `json:"code"`
+		Detail   string   `json:"detail"`
+		NeededBy []string `json:"needed_by"`
+		Service  string   `json:"service"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Success || got.Status != 409 || got.Code != "subvolume_not_empty" || got.Detail == "" {
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Success || got.Status != 409 || got.Code != "needed_by" || got.Detail == "" {
 		t.Fatalf("unexpected JSON error: %q (%v)", out.String(), err)
+	}
+	if len(got.NeededBy) != 1 || got.NeededBy[0] != "qui.service" || got.Service != "qbittorrent.service" {
+		t.Fatalf("missing extension fields: %+v (raw=%q)", got, out.String())
+	}
+}
+
+func TestCheckPreservesProblemExtensions(t *testing.T) {
+	err := check(409, []byte(`{"type":"about:blank","title":"Conflict","status":409,"detail":"qbittorrent.service is needed by qui.service","code":"needed_by","needed_by":["qui.service"],"service":"qbittorrent.service"}`))
+	var ae *APIError
+	if !errors.As(err, &ae) {
+		t.Fatalf("want *APIError, got %v", err)
+	}
+	if ae.Code != "needed_by" || ae.String("service") != "qbittorrent.service" {
+		t.Fatalf("unexpected %+v", ae)
+	}
+	got := ae.StringSlice("needed_by")
+	if len(got) != 1 || got[0] != "qui.service" {
+		t.Fatalf("needed_by = %v, want [qui.service]", got)
 	}
 }
 

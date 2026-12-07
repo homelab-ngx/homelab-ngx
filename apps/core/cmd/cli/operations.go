@@ -78,3 +78,71 @@ func argsAndBools(c *cli.Context, names ...string) ([]string, map[string]bool) {
 	}
 	return args, set
 }
+
+// parseArgsAndFlags parses boolean and repeatable string-slice flags whether
+// given before or after positional arguments (urfave/cli v2 stops parsing flags
+// at the first positional argument). It supports --flag, --flag=value,
+// --flag value, and -- to end flag parsing.
+func parseArgsAndFlags(c *cli.Context, boolNames, sliceNames []string) (args []string, bools map[string]bool, slicesOut map[string][]string, err error) {
+	bools = make(map[string]bool, len(boolNames))
+	for _, n := range boolNames {
+		bools[n] = c.Bool(n)
+	}
+	slicesOut = make(map[string][]string, len(sliceNames))
+	for _, n := range sliceNames {
+		if vals := c.StringSlice(n); len(vals) > 0 {
+			cp := make([]string, len(vals))
+			copy(cp, vals)
+			slicesOut[n] = cp
+		}
+	}
+	raw := c.Args().Slice()
+	for i := 0; i < len(raw); i++ {
+		a := raw[i]
+		if a == "--" {
+			args = append(args, raw[i+1:]...)
+			break
+		}
+		if flagBody, ok := strings.CutPrefix(a, "--"); ok {
+			name, val, hasEq := strings.Cut(flagBody, "=")
+			if _, isBool := bools[name]; isBool {
+				if !hasEq {
+					bools[name] = true
+				} else {
+					switch strings.ToLower(val) {
+					case "true", "1", "yes":
+						bools[name] = true
+					case "false", "0", "no":
+						bools[name] = false
+					default:
+						return nil, nil, nil, fmt.Errorf("invalid boolean value %q for --%s", val, name)
+					}
+				}
+				continue
+			}
+			if _, isSlice := slicesOut[name]; isSlice || sliceContainsName(sliceNames, name) {
+				if !hasEq {
+					if i+1 >= len(raw) {
+						return nil, nil, nil, fmt.Errorf("flag --%s needs a value", name)
+					}
+					i++
+					val = raw[i]
+				}
+				slicesOut[name] = append(slicesOut[name], val)
+				continue
+			}
+			return nil, nil, nil, fmt.Errorf("unknown flag %s", a)
+		}
+		args = append(args, a)
+	}
+	return args, bools, slicesOut, nil
+}
+
+func sliceContainsName(names []string, target string) bool {
+	for _, n := range names {
+		if n == target {
+			return true
+		}
+	}
+	return false
+}

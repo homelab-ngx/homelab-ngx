@@ -20,14 +20,14 @@ func TestOperationalCommandsAreExposed(t *testing.T) {
 		group *cli.Command
 		want  []string
 	}{
-		{servicesCmd(), []string{"status", "start", "stop", "restart", "logs"}},
+		{servicesCmd(), []string{"status", "start", "stop", "restart", "disable", "enable", "logs"}},
 		{backupCmd(), []string{"status", "show", "run", "cancel", "preview", "preview-show", "enable", "disable", "logs", "runs", "run-show", "coverage", "dest"}},
 		{destCmd(), []string{"list", "add", "set", "rm", "test", "confirm", "reveal"}},
 		{storageCmd(), []string{"mount", "unmount", "usage", "subvolume-create", "subvolume-profile", "subvolume-delete",
 			"pool-create", "pool-add-disk", "pool-remove-disk", "pool-cancel", "pool-delete"}},
 		{hostCmd(), []string{"core-services", "version"}},
 		{systemCmd(), []string{"reboot", "poweroff", "status", "cancel", "profile"}},
-		{stacksCmd(), []string{"shell"}},
+		{stacksCmd(), []string{"shell", "services", "grants"}},
 	}
 	for _, tt := range tests {
 		got := commandNames(tt.group.Subcommands)

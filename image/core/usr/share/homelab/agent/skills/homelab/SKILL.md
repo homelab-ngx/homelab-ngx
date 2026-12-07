@@ -16,18 +16,20 @@ you parse. A command that fails exits non-zero and prints the daemon's error.
 ## Look
 
 ```sh
-homelab --json stacks list      # each stack: running, update_state, approved and fetched commit
-homelab stacks show <stack>     # generations, the last operation and its error, what the manifest asks for
-homelab services status         # every service of every stack, as <stack>-<unit>, with its state
-homelab doctor                  # host checks: daemon, caddy, disk, failed units, SMART, tunnel
-homelab backup status           # each backup's last and next run
-homelab backup preview <backup> # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
-homelab backup cancel <backup>  # stop its run or preview; files already copied stay
+homelab --json stacks list       # each stack: running, update_state, approved and fetched commit
+homelab stacks show <stack>      # generations, the last operation and its error, services and grants
+homelab stacks services <stack>  # services, grouped units, dependencies, enabled/disabled/skipped state
+homelab stacks grants <stack>    # grants by key, approved/declined status, live vs restart effect
+homelab services status          # every service unit of every stack, as <stack>-<unit>, with its state
+homelab doctor                   # host checks: daemon, caddy, disk, failed units, SMART, tunnel
+homelab backup status            # each backup's last and next run
+homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
+homelab backup cancel <backup>   # stop its run or preview; files already copied stay
 ```
 
 `update_state` is `up_to_date`, `commits_available` (an approved commit is
 not running yet) or `needs_approval` (the fetched commit asks for new
-grants).
+grants or adds new services).
 
 ## Change
 
@@ -35,8 +37,11 @@ grants).
 |---|---|---|
 | Start, stop | `homelab stacks start <stack>`, `stop <stack>` | Follows the operation to its end. The first start builds the stack. |
 | Restart one service | `homelab services restart <stack>-<unit>` | Also `start` and `stop`. The stack must be running. |
+| Disable, enable a service | `homelab services disable <stack>-<unit> [--with-dependents]`, `enable <stack>-<unit>` | Masks or unmasks the service's whole group. Enabling also enables services it needs and does not start it. |
+| Stack services | `homelab stacks services <stack>`; `disable`, `enable`, `set` | Works before and after the first build. Pass `--with-dependents` to disable dependents without prompting. |
+| Stack grants | `homelab stacks grants <stack>`; `decline`, `approve`, `set` | Route, port, egress, discovery and announce apply live; storage, GPU, containers and API apply at the next restart. |
 | Get the newest commit | `homelab stacks fetch <stack>` | `homelab stacks check` fetches every stack. |
-| Approve a commit | `homelab stacks approve <stack> <rev>` | Approves every grant it asks for. Ask the user first. |
+| Approve a commit | `homelab stacks approve <stack> <rev> [--disable <service>...] [--decline <grant-key>...]` | Ask the user first. Pass `--with-dependents` when disabling a service others need. |
 | Update | `homelab stacks update <stack>` | Builds the approved commit and switches to it. An unhealthy result is rolled back. |
 | Go back | `homelab stacks rollback <stack> [--generation N]` | The generation before by default. |
 | Variables | `homelab stacks var list <stack>`; `var set <stack> <NAME> --value-stdin`; `var rm` | Secret values are never shown. A service sees a new value at its next restart. |

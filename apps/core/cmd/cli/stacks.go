@@ -251,31 +251,14 @@ func stacksCmd() *cli.Command {
 			},
 			{
 				Name:      "approve",
-				Usage:     "Approve the fetched commit and every grant its manifest asks for",
-				ArgsUsage: "<name> <rev>  (the fetched commit `show` printed, at least 7 characters)",
-				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 2, "homelab stacks approve <name> <rev>"); err != nil {
-						return err
-					}
-					name, rev := c.Args().Get(0), c.Args().Get(1)
-					if len(rev) < 7 {
-						return errors.New("give at least 7 characters of the commit")
-					}
-					s, err := getStack(c, name)
-					if err != nil {
-						return err
-					}
-					// A prefix of the fetched commit is completed; anything
-					// else goes to the daemon as typed and is refused there.
-					if strings.HasPrefix(s.Fetched.Rev, rev) {
-						rev = s.Fetched.Rev
-					}
-					approved, err := call[stacks.Stack](c.Context, http.MethodPost, stackPath(name, "/approve"), stacks.StackApprove{Rev: rev})
-					if err != nil {
-						return err
-					}
-					return emit(c, approved, fmt.Sprintf("✔ %s approved at %s.", name, shortRev(rev)))
+				Usage:     "Approve the fetched commit and its manifest grants, optionally disabling services or declining grants",
+				ArgsUsage: "<name> <rev> [--disable <service>...] [--decline <grant-key>...] [--with-dependents]",
+				Flags: []cli.Flag{
+					&cli.StringSliceFlag{Name: "disable", Usage: "service (by main unit) to disable with this approval; repeatable (sets the disabled set; omit to keep current)"},
+					&cli.StringSliceFlag{Name: "decline", Usage: "grant key to decline with this approval; repeatable (sets the declined set; omit to keep current)"},
+					&cli.BoolFlag{Name: "with-dependents", Usage: "also disable any services that depend on a --disable service"},
 				},
+				Action: stackApproveAction,
 			},
 			{
 				Name:      "remove",
@@ -369,6 +352,8 @@ func stacksCmd() *cli.Command {
 					return nil
 				}), &cli.IntFlag{Name: "generation", Usage: "the generation to go back to"}),
 			stackShellCmd(),
+			stackServicesCmd(),
+			stackGrantsCmd(),
 			stackVarCmd(),
 			stackFolderCmd(),
 			stackLinkCmd(),
@@ -1254,11 +1239,20 @@ func stackWaiting(s stacks.Stack) string {
 	case s.Approved == nil:
 		return "first approval"
 	case s.UpdateState == stacks.NeedsApproval || (s.UpdateState == "" && s.Approved.Rev != s.Fetched.Rev):
-		out := fmt.Sprintf("%d new grant(s)", len(s.NewGrants))
-		if slices.Contains(s.UpdateReasons, stacks.UpdateReasonPackages) {
-			out += ", package update"
+		var parts []string
+		if len(s.NewGrants) > 0 {
+			parts = append(parts, fmt.Sprintf("%d new grant(s)", len(s.NewGrants)))
 		}
-		return out
+		if len(s.NewServices) > 0 {
+			parts = append(parts, fmt.Sprintf("%d new service(s)", len(s.NewServices)))
+		}
+		if len(parts) == 0 {
+			parts = append(parts, "needs approval")
+		}
+		if slices.Contains(s.UpdateReasons, stacks.UpdateReasonPackages) {
+			parts = append(parts, "package update")
+		}
+		return strings.Join(parts, ", ")
 	case s.UpdateState == stacks.CommitsAvailable:
 		return formatUpdateReasons(s.UpdateReasons)
 	default:
@@ -1319,10 +1313,24 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	if s.Address != "" {
 		fmt.Printf("Address:  %s\n", s.Address)
 	}
-	if s.Approved != nil && len(s.Approved.Manifest.Api) > 0 {
-		fmt.Printf("API:      %s (on %s port %d)\n", strings.Join(s.Approved.Manifest.Api, ", "), stackHostAddr(s.Address), stacks.APIPort)
-	} else if s.Approved != nil {
-		fmt.Println("API:      none")
+	if len(s.DisabledServices) > 0 {
+		fmt.Printf("Disabled: %s\n", formatServiceList(stackServices(s), s.DisabledServices))
+	}
+	if len(s.DeclinedGrants) > 0 {
+		fmt.Printf("Declined: %s\n", strings.Join(s.DeclinedGrants, ", "))
+	}
+	if s.Approved != nil {
+		var granted []string
+		for _, scope := range s.Approved.Manifest.Api {
+			if !slices.Contains(s.DeclinedGrants, "api:"+scope) {
+				granted = append(granted, scope)
+			}
+		}
+		if len(granted) > 0 {
+			fmt.Printf("API:      %s (on %s port %d)\n", strings.Join(granted, ", "), stackHostAddr(s.Address), stacks.APIPort)
+		} else {
+			fmt.Println("API:      none")
+		}
 	}
 	if len(s.Variables) > 0 || s.VariablesError != "" {
 		fmt.Println("\nVariables:")
@@ -1368,15 +1376,23 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	if s.Approved != nil && s.Approved.Rev == s.Fetched.Rev {
 		return nil
 	}
-	if len(s.NewGrants) == 0 {
+	if s.Approved == nil && len(s.Fetched.Services) > 0 {
+		fmt.Println("\nServices:")
+		printPendingServices(s.Fetched.Services)
+	} else if len(s.NewServices) > 0 {
+		fmt.Println("\nNew services in the fetched commit:")
+		printPendingServices(s.NewServices)
+	}
+	if len(s.NewGrants) == 0 && len(s.NewServices) == 0 && !(s.Approved == nil && len(s.Fetched.Services) > 0) {
 		fmt.Println("\nThe fetched commit asks for nothing that needs approval.")
-	} else {
+	} else if len(s.NewGrants) > 0 {
 		fmt.Println("\nThe fetched commit asks for:")
-		for _, g := range s.NewGrants {
-			fmt.Printf("  %-8s %s\n", g.Kind, g.Detail)
-		}
+		printPendingGrants(s.NewGrants)
 	}
 	fmt.Printf("\nApprove with: homelab stacks approve %s %s\n", s.Name, shortRev(s.Fetched.Rev))
+	if len(s.Fetched.Services) > 1 || len(s.NewServices) > 0 || len(s.NewGrants) > 0 {
+		fmt.Println("Pass --disable <service> or --decline <grant-key> to turn any off.")
+	}
 	return nil
 }
 

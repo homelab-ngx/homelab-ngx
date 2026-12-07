@@ -24,10 +24,10 @@ you install it.
 
 ```sh
 homelab stacks add github:homelab-ngx/stack-<name>   # nothing is approved, built or started
-homelab stacks show <stack>                          # the fetched commit, its grants and variables
-homelab stacks var set <stack> <NAME> --value-stdin  # each required variable
+homelab stacks show <stack>                          # the fetched commit, its services, grant keys and variables
+homelab stacks var set <stack> <NAME> --value-stdin  # each required variable (declined path variables need no value)
 homelab stacks folder create <stack> <NAME>          # makes a path variable's folder, owned by the stack
-homelab stacks approve <stack> <rev>                 # the Fetched commit from show
+homelab stacks approve <stack> <rev>                 # add --disable <service> or --decline <grant-key> to turn any off
 homelab stacks start <stack>                         # the first start builds it
 ```
 
