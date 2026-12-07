@@ -308,7 +308,7 @@ func TestRunTunnelProbeWaitsForCloudflaredReady(t *testing.T) {
 	s, _, _ := newService(t)
 	s.tunnelProbe.every = time.Hour
 	s.tunnelProbe.settle = 0
-	s.tunnelProbe.readyWait = 2 * time.Second
+	s.tunnelProbe.readyWait = 5 * time.Second
 	s.tunnelProbe.readyPoll = 2 * time.Millisecond
 
 	ctx := context.Background()
@@ -327,18 +327,26 @@ func TestRunTunnelProbeWaitsForCloudflaredReady(t *testing.T) {
 	default:
 	}
 
+	var phase atomic.Int32
 	var fetchCalls atomic.Int32
+	var kickCalls atomic.Int32
 	var ready atomic.Bool
 	s.tunnelProbe.fetchStats = func(context.Context, string) (cloudflare.TunnelStats, error) {
-		n := fetchCalls.Add(1)
-		if !ready.Load() {
-			if n <= 2 {
-				return cloudflare.TunnelStats{}, errors.New("connection refused")
+		if phase.Load() == 0 {
+			n := fetchCalls.Add(1)
+			if !ready.Load() {
+				if n <= 2 {
+					return cloudflare.TunnelStats{}, errors.New("connection refused")
+				}
+				if n == 3 {
+					return cloudflare.TunnelStats{Ready: false, ReadyConnections: 0}, nil
+				}
+				ready.Store(true)
 			}
-			if n == 3 {
-				return cloudflare.TunnelStats{Ready: false, ReadyConnections: 0}, nil
-			}
-			ready.Store(true)
+			return cloudflare.TunnelStats{Ready: true, ReadyConnections: 4}, nil
+		}
+		if kickCalls.Add(1) < 3 {
+			return cloudflare.TunnelStats{Ready: false, ReadyConnections: 0}, nil
 		}
 		return cloudflare.TunnelStats{Ready: true, ReadyConnections: 4}, nil
 	}
@@ -358,52 +366,48 @@ func TestRunTunnelProbeWaitsForCloudflaredReady(t *testing.T) {
 		defer close(done)
 		s.RunTunnelProbe(runCtx)
 	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
 
 	select {
 	case ev := <-probed:
 		if ev.callsAtProbe < 4 {
-			cancel()
-			<-done
 			t.Fatalf("probe ran after only %d fetchStats calls, want >= 4", ev.callsAtProbe)
 		}
-	case <-time.After(2 * time.Second):
-		cancel()
-		<-done
+	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for initial probe")
 	}
 
-	if st := s.TunnelStatus(ctx); st.Routes[0].Protection != RouteProtectionPublic {
-		cancel()
-		<-done
+	// probeHosts signals before returning, so poll until probeAllTunnelRoutes stores its result.
+	var st TunnelStatus
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st = s.TunnelStatus(ctx)
+		if len(st.Routes) > 0 && st.Routes[0].CheckedAt != nil {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("timed out waiting for probe result to be stored: routes = %+v", st.Routes)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if st.Routes[0].Protection != RouteProtectionPublic {
 		t.Fatalf("route protection = %q, want public", st.Routes[0].Protection)
 	}
 
-	var kickCalls atomic.Int32
-	ready.Store(false)
-	s.tunnelProbe.fetchStats = func(context.Context, string) (cloudflare.TunnelStats, error) {
-		n := kickCalls.Add(1)
-		if n < 3 {
-			return cloudflare.TunnelStats{Ready: false, ReadyConnections: 0}, nil
-		}
-		return cloudflare.TunnelStats{Ready: true, ReadyConnections: 4}, nil
-	}
+	phase.Store(1)
 	s.kickTunnelProbe(true)
 
 	select {
 	case <-probed:
 		if got := kickCalls.Load(); got < 3 {
-			cancel()
-			<-done
 			t.Fatalf("kicked probe ran after only %d fetchStats calls, want >= 3", got)
 		}
-	case <-time.After(2 * time.Second):
-		cancel()
-		<-done
+	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for kicked probe")
 	}
-
-	cancel()
-	<-done
 }
 
 func TestRunTunnelProbeProceedsWhenReadyTimesOut(t *testing.T) {
