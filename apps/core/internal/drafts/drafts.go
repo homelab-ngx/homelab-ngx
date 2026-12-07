@@ -371,9 +371,10 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
-// save checks the changes against the saved files, writes them and commits
-// them; false when nothing changed. A write that fails half way puts the
-// working tree back to the last commit. The caller holds s.mu.
+// save checks the changes against the saved files, formats a valid manifest
+// change into the standard layout, writes them and commits them; false when
+// nothing changed. A write that fails half way puts the working tree back to
+// the last commit. The caller holds s.mu.
 func (s *Service) save(ctx context.Context, name string, changes []DraftChange, msg string) (bool, error) {
 	saved, err := s.read(name)
 	if err != nil {
@@ -382,7 +383,11 @@ func (s *Service) save(ctx context.Context, name string, changes []DraftChange, 
 	if _, err := saved.apply(changes); err != nil {
 		return false, err
 	}
-	if err := writeChanges(s.repo(name), changes); err != nil {
+	formatted := formatManifestChanges(changes)
+	if _, err := saved.apply(formatted); err != nil {
+		return false, err
+	}
+	if err := writeChanges(s.repo(name), formatted); err != nil {
 		s.reset(ctx, name)
 		return false, fmt.Errorf("writing the draft %s: %w", name, err)
 	}
@@ -391,6 +396,24 @@ func (s *Service) save(ctx context.Context, name string, changes []DraftChange, 
 		s.reset(ctx, name)
 	}
 	return changed, err
+}
+
+// formatManifestChanges returns a copy of changes with any valid
+// homelab-stack.json write rewritten by stacks.FormatManifest. An invalid
+// manifest is left as the author wrote it so work in progress still saves.
+func formatManifestChanges(changes []DraftChange) []DraftChange {
+	out := slices.Clone(changes)
+	for i := range out {
+		c := &out[i]
+		if c.Path != stacks.ManifestFile || c.Delete || c.Content == nil {
+			continue
+		}
+		if b, err := stacks.FormatManifest([]byte(*c.Content)); err == nil {
+			s := string(b)
+			c.Content = &s
+		}
+	}
+	return out
 }
 
 // reset puts the working tree back to the last commit.

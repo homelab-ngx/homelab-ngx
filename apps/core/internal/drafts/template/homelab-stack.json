@@ -7,19 +7,16 @@
     {
       "name": "SITE_DIR",
       "kind": "path",
-      "description": "The folder with the pages to serve.",
       "required": true,
       "mount": "/srv/site",
       "read_only": true,
       "owner": "nginx",
-      "group": "nginx"
+      "group": "nginx",
+      "description": "The folder with the pages to serve."
     }
   ],
   "backup": {
     "folders": [{ "label": "Pages", "variable": "SITE_DIR" }]
   },
-  "health": {
-    "units": ["nginx.service"],
-    "http": { "port": 8080, "path": "/" }
-  }
+  "health": { "units": ["nginx.service"], "http": { "port": 8080, "path": "/" } }
 }

@@ -1,0 +1,35 @@
+{
+  "version": 13,
+  "name": "actual",
+  "nixpkgs": "nixos-unstable",
+  "icon": "actual-budget",
+  "routes": [{ "host": "budget", "port": 5006 }],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with the two below to sign in through the provider.",
+      "required": false
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Actual.", "required": false },
+    { "name": "OIDC_CLIENT_SECRET", "kind": "secret", "description": "The client secret the provider gave Actual.", "required": false }
+  ],
+  "backup": {
+    "prepare": "actual-dump.service",
+    "folders": [
+      { "label": "Database copies", "path": "/var/backup/actual" },
+      {
+        "label": "Actual data",
+        "path": "/var/lib/private/actual",
+        "exclude": [{ "pattern": "**/*.sqlite*", "reason": "The live databases. The database copies cover them." }]
+      }
+    ]
+  },
+  "health": {
+    "units": ["actual.service"],
+    "http": { "port": 5006, "path": "/health" }
+  },
+  "services": [
+    { "unit": "actual.service", "icon": "actual-budget", "package": "config.services.actual.package" }
+  ]
+}

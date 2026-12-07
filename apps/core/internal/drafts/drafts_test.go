@@ -186,6 +186,73 @@ func TestSaveCommitsOnlyAChange(t *testing.T) {
 	}
 }
 
+func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	d, err := s.Create(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The starting template is already formatted.
+	tmpl := file(d, stacks.ManifestFile)
+	wantTmpl, err := stacks.FormatManifest([]byte(tmpl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl != string(wantTmpl) {
+		t.Fatalf("template manifest is not formatted:\ngot:\n%s\nwant:\n%s", tmpl, wantTmpl)
+	}
+
+	// A valid unformatted manifest is rewritten into the standard layout on Save,
+	// without leaking PrivateDomain into route labels.
+	messy := `{
+  "health": { "units": ["nginx.service"], "http": { "path": "/", "port": 8080 } },
+  "routes": [
+    {
+      "host": "site",
+      "port": 8080
+    }
+  ],
+  "variables": [
+    {
+      "name": "OPT",
+      "kind": "env",
+      "description": "Optional.",
+      "required": false
+    }
+  ],
+  "nixpkgs": "nixos-unstable",
+  "name": "site",
+  "version": 15
+}`
+	saved, err := s.Save(ctx, "site", DraftSave{Changes: []DraftChange{write(stacks.ManifestFile, messy)}})
+	if err != nil {
+		t.Fatalf("save messy manifest: %v", err)
+	}
+	want, err := stacks.FormatManifest([]byte(messy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := file(saved, stacks.ManifestFile)
+	if got != string(want) {
+		t.Fatalf("saved manifest was not formatted:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Contains(got, "example.test") {
+		t.Fatalf("saved manifest leaked PrivateDomain:\n%s", got)
+	}
+
+	// An invalid manifest (work in progress) still saves as written.
+	wip := `{ "version": 15, "name": "site"`
+	savedWIP, err := s.Save(ctx, "site", DraftSave{Changes: []DraftChange{write(stacks.ManifestFile, wip)}})
+	if err != nil {
+		t.Fatalf("save invalid manifest: %v", err)
+	}
+	if file(savedWIP, stacks.ManifestFile) != wip {
+		t.Fatalf("invalid manifest changed on save: %q", file(savedWIP, stacks.ManifestFile))
+	}
+}
+
 func TestCheckReportsManifestErrorsWithTheirField(t *testing.T) {
 	s, _ := newService(t)
 	ctx := context.Background()

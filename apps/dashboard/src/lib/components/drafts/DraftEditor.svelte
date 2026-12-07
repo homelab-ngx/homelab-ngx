@@ -115,10 +115,19 @@
 
   async function save() {
     if (!dirty || working) return;
+    const sent = changes;
     const d = await act("save", () =>
-      call<Draft>(api.PUT("/drafts/{name}", { ...path, body: { changes, message: message.trim() || undefined } })),
+      call<Draft>(api.PUT("/drafts/{name}", { ...path, body: { changes: sent, message: message.trim() || undefined } })),
     );
     if (!d) return;
+    // Save formats a valid homelab-stack.json on the server; sync unchanged
+    // buffers so the editor shows the formatted file and clears dirty state.
+    const saved = bufferOf(d.files);
+    for (const c of sent) {
+      if (!c.delete && buffer[c.path] === c.content && c.path in saved) {
+        buffer[c.path] = saved[c.path]!;
+      }
+    }
     message = "";
     setDraft(d);
     // A stack installed from the draft now has the commit as an update.

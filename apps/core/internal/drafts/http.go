@@ -114,7 +114,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		return h.svc.Get(ctx, n)
 	}))
 	httpx.Register(a, httpx.ScopeOperator, op("saveDraft", http.MethodPut, "/drafts/{name}",
-		"Save changes to a draft's files as a commit. A stack installed from it shows the commit as an update.", 0),
+		"Save changes to a draft's files as a commit, formatting a valid homelab-stack.json. A stack installed from it shows the commit as an update.", 0),
 		func(ctx context.Context, in *saveIn) (*draftBody, error) {
 			d, err := h.svc.Save(ctx, in.Name, in.Body)
 			if err != nil {

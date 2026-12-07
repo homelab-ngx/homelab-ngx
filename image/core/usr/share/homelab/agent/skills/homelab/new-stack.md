@@ -56,10 +56,11 @@ rules.
 3. Write the service into `flake.nix` and what it asks of the host into
    `homelab-stack.json`. Look for the NixOS module in nixpkgs first
    (`services.<name>`). Say so when you are not sure an option exists.
-4. Build it until it builds. This is the build the daemon runs; nothing is
-   installed:
+4. Format the manifest and build the stack until it builds. This is the build
+   the daemon runs; nothing is installed:
 
    ```sh
+   homelab stacks fmt ~/stacks/stack-<name>
    homelab stacks build ~/stacks/stack-<name>
    ```
 
@@ -80,6 +81,7 @@ addresses, user names or time zone. Values like these go in variables.
 ## Change it
 
 ```sh
+homelab stacks fmt ~/stacks/stack-<name>
 homelab stacks build ~/stacks/stack-<name>
 git commit -qam "<what changed>"
 homelab stacks fetch <name>     # the new commit; one that asks for new grants waits for approval

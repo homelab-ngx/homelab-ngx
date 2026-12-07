@@ -93,4 +93,35 @@ describe("DraftEditor", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(goto).toHaveBeenCalledWith("/stacks?tab=all");
   });
+
+  it("replaces the editor buffer with the formatted manifest returned on Save", async () => {
+    const formatted = '{\n  "version": 15,\n  "name": "demo"\n}\n';
+    const put = vi.spyOn(api, "PUT").mockResolvedValue(
+      ok(
+        baseDraft({
+          rev: "1111111111",
+          files: [
+            { path: "homelab-stack.json", size: formatted.length, binary: false, content: formatted },
+            { path: "flake.nix", size: 2, binary: false, content: "{}" },
+          ],
+        }),
+      ),
+    );
+    const { rerender } = show();
+    await typeManifest('{"name":"demo","version":15}');
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    await rerender({
+      client: new QueryClient(),
+      draft: baseDraft({
+        rev: "1111111111",
+        files: [
+          { path: "homelab-stack.json", size: formatted.length, binary: false, content: formatted },
+          { path: "flake.nix", size: 2, binary: false, content: "{}" },
+        ],
+      }),
+    });
+    expect((screen.getByLabelText("homelab-stack.json") as HTMLTextAreaElement).value).toBe(formatted);
+    expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy();
+  });
 });

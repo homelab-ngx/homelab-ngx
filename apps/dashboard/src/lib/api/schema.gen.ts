@@ -483,7 +483,7 @@ export interface paths {
         };
         /** A draft's saved files with its last check and build. */
         get: operations["getDraft"];
-        /** Save changes to a draft's files as a commit. A stack installed from it shows the commit as an update. */
+        /** Save changes to a draft's files as a commit, formatting a valid homelab-stack.json. A stack installed from it shows the commit as an update. */
         put: operations["saveDraft"];
         post?: never;
         /** Delete a draft and its repo; refused while a stack is installed from it. */

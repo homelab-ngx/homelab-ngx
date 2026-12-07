@@ -14960,7 +14960,7 @@
             "description": "Error"
           }
         },
-        "summary": "Save changes to a draft's files as a commit. A stack installed from it shows the commit as an update.",
+        "summary": "Save changes to a draft's files as a commit, formatting a valid homelab-stack.json. A stack installed from it shows the commit as an update.",
         "tags": [
           "drafts"
         ]
