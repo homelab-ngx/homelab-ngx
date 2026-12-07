@@ -91,7 +91,7 @@ func (s *Service) unitsWith(ctx context.Context, l *live) []Unit {
 		if err != nil || len(m.Health.Units) == 0 {
 			continue
 		}
-		targets = append(targets, target{r: r, m: m, masks: liveMasks(r, m)})
+		targets = append(targets, target{r: r, m: m, masks: viewEnabledRow(r, m).masks})
 		names = append(names, r.Name)
 	}
 	perStack := make([][]Unit, len(targets))

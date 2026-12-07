@@ -719,18 +719,17 @@ func (s *Service) ensureSubnet(ctx context.Context, name string) (string, error)
 // connect puts the host half of a running stack in place: firewall, veth
 // address, routes. Every step replaces what is there, so it is also how a
 // changed manifest takes effect.
-func (s *Service) connect(ctx context.Context, name, subnet string, m Manifest) error {
-	if err := s.applyRules(ctx, name, subnet, m); err != nil {
+func (s *Service) connect(ctx context.Context, r store.Stack, subnet string, ev enabledView) error {
+	if err := s.applyRules(ctx, r, subnet, ev); err != nil {
 		return err
 	}
-	if err := s.linkUp(ctx, name, subnet); err != nil {
+	if err := s.linkUp(ctx, r.Name, subnet); err != nil {
 		return err
 	}
-	eff := filterManifest(m, s.stackDeclined(ctx, name))
-	if err := s.writeRoutes(ctx, name, stackAddr(subnet), eff.Routes); err != nil {
+	if err := s.writeRoutes(ctx, r.Name, stackAddr(subnet), ev.effective.Routes); err != nil {
 		return err
 	}
-	s.refreshLinkedPeers(ctx, name)
+	s.refreshLinkedPeers(ctx, r.Name)
 	return nil
 }
 
@@ -770,11 +769,15 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	if err != nil {
 		return err
 	}
-	if cur, rerr := s.row(ctx, name); rerr != nil {
-		return rerr
-	} else if _, err := s.reconcileForStart(ctx, cur, g, m, o); err != nil {
+	cur, err := s.row(ctx, name)
+	if err != nil {
 		return err
 	}
+	cur, err = s.reconcileForStart(ctx, cur, g, m, o)
+	if err != nil {
+		return err
+	}
+	ev := viewEnabledRow(cur, m)
 	// Every start path (boot, thaw, retry) meets this before the health wait.
 	if err := s.misfitGate(name, m); err != nil {
 		return err
@@ -791,14 +794,14 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		}
 		// The rules go in before the container exists, so its interface
 		// never carries traffic without them; boot gives it its address.
-		if err := s.applyRules(ctx, name, subnet, m); err != nil {
+		if err := s.applyRules(ctx, cur, subnet, ev); err != nil {
 			return err
 		}
-		if err := s.boot(ctx, name, subnet, m); err != nil {
+		if err := s.boot(ctx, name, subnet, ev); err != nil {
 			return err
 		}
 	}
-	if err := s.connect(ctx, name, subnet, m); err != nil {
+	if err := s.connect(ctx, cur, subnet, ev); err != nil {
 		return err
 	}
 	if err := s.st.Queries().SetStackWantRunning(ctx, store.SetStackWantRunningParams{Name: name, Want: 1}); err != nil {
@@ -811,7 +814,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	s.mu.Unlock()
 	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for it to be healthy")
-	err = s.waitHealthy(wctx, name, stackAddr(subnet), m)
+	err = s.waitHealthy(wctx, name, stackAddr(subnet), ev)
 	s.mu.Lock()
 	o.cancelWait = nil
 	s.mu.Unlock()
@@ -866,17 +869,19 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 		return err
 	}
 	prevRow := cur
+	prevEV := viewEnabledRow(prevRow, from)
 	cur, err = s.reconcileForStart(ctx, cur, &g, m, o)
 	if err != nil {
 		return err
 	}
+	ev := viewEnabledRow(cur, m)
 	booted := bootedArgs(cur)
 	if booted == nil {
-		if booted, err = s.bootArgs(ctx, name, from); err != nil {
+		if booted, err = s.bootArgs(name, prevEV); err != nil {
 			return err
 		}
 	}
-	next, err := s.bootArgs(ctx, name, m)
+	next, err := s.bootArgs(name, ev)
 	if err != nil {
 		return fmt.Errorf("binding the stack's paths: %w", err)
 	}
@@ -892,8 +897,8 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 		// Sync disabled-service masks before switching in place so a unit a
 		// disabled service gained (or a newly added disabled service) is
 		// masked before switch-to-configuration starts units.
-		oldMasks := liveMasks(prevRow, from)
-		newMasks := liveMasks(cur, m)
+		oldMasks := prevEV.masks
+		newMasks := ev.masks
 		added, removed := diffMasks(oldMasks, newMasks)
 		if err := s.writeMasks(name, newMasks); err != nil {
 			return fmt.Errorf("writing the stack's disabled services: %w", err)
@@ -925,19 +930,19 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 		}
 		// The link gets its address during the boot, so the new
 		// generation's rules go in first.
-		if err := s.applyRules(ctx, name, r.Subnet, m); err != nil {
+		if err := s.applyRules(ctx, cur, r.Subnet, ev); err != nil {
 			return err
 		}
-		if err := s.boot(ctx, name, r.Subnet, m); err != nil {
+		if err := s.boot(ctx, name, r.Subnet, ev); err != nil {
 			return err
 		}
 	}
-	if err := s.connect(ctx, name, r.Subnet, m); err != nil {
+	if err := s.connect(ctx, cur, r.Subnet, ev); err != nil {
 		return err
 	}
 	s.at(o, StackStepHealth)
 	s.phase(o, "waiting for generation %d to be healthy", g.ID)
-	return s.waitHealthy(ctx, name, stackAddr(r.Subnet), m)
+	return s.waitHealthy(ctx, name, stackAddr(r.Subnet), ev)
 }
 
 func (s *Service) update(ctx context.Context, o *operation, name string) error {
@@ -977,7 +982,7 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 					s.clearOp(ctx, name)
 					return err
 				}
-				_ = s.writeMasks(name, liveMasks(cur, m))
+				_ = s.writeMasks(name, viewEnabledRow(cur, m).masks)
 			}
 		}
 		s.clearOp(ctx, name)
@@ -1359,5 +1364,5 @@ func (s *Service) probeStack(ctx context.Context, r store.Stack) error {
 	if err != nil {
 		return err
 	}
-	return s.checkHealth(ctx, r.Name, stackAddr(r.Subnet), m)
+	return s.checkHealth(ctx, r.Name, stackAddr(r.Subnet), viewEnabledRow(r, m))
 }

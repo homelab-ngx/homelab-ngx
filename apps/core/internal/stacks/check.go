@@ -283,7 +283,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 					detail += fmt.Sprintf(" Packages also moved to %s.", short(r.NixpkgsRev))
 				}
 			}
-			detail += s.waitingValues(r.Name, fetched, storedDeclined(r))
+			detail += s.waitingValues(r.Name, fetched, viewEnabledRow(r, fetched).declined)
 		}
 		return stackUpdateNotice{
 			stack:         r.Name,
@@ -355,7 +355,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		parts = append(parts, fmt.Sprintf("The owners of its folders changed (now %s).", orNone(r.HostIds)))
 	}
 	if appErr == nil && hasApproved {
-		if w := s.waitingValues(r.Name, approved, storedDeclined(r)); w != "" {
+		if w := s.waitingValues(r.Name, approved, viewEnabledRow(r, approved).declined); w != "" {
 			parts = append(parts, strings.TrimSpace(w))
 		} else {
 			parts = append(parts, fmt.Sprintf("Update it with `homelab stacks update %s`.", r.Name))

@@ -429,7 +429,7 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 		return Stack{}, err
 	}
 	if autoApproved {
-		s.materializePathsLogged(name, filterManifest(m, storedDeclined(r)))
+		s.materializePathsLogged(name, viewEnabledRow(r, m).effective)
 	}
 	// A channel moves without a commit to the repo: look it up on every
 	// fetch, which the update check runs.
@@ -477,7 +477,7 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 		if err != nil || !ok || r.Name == name {
 			continue
 		}
-		other = filterManifest(other, storedDeclined(r))
+		other = viewEnabledRow(r, other).effective
 		for _, p := range m.Ports {
 			for _, o := range other.Ports {
 				if p.Port == o.Port && p.Proto == o.Proto {
@@ -720,21 +720,19 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
-	declined := storedDeclined(r)
 	runningMan, manErr := s.runningManifest(ctx, r)
 	isRunning, isFrozen := l.state(ctx, r.Name)
-	activeMan := fetched
+	evRunning := viewEnabledRow(r, runningMan)
+	evApproved := viewEnabledRow(r, approved)
+	evActive := viewEnabledRow(r, fetched)
 	if hasApproved {
-		activeMan = approved
+		evActive = evApproved
 	}
-	disabledSvcs := disabledServicesFor(storedMasks(r), activeMan)
-	if disabledSvcs == nil {
-		disabledSvcs = []string{}
-	}
+	declined := declinedAcross(r, runningMan, approved, fetched)
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
-		DisabledServices: disabledSvcs,
-		DeclinedGrants:   liveDeclined(declined, runningMan, approved, fetched),
+		DisabledServices: evActive.disabled,
+		DeclinedGrants:   declined,
 		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
 		NewGrants:        []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
 		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
@@ -771,8 +769,8 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	v.VariablesReady = v.VariablesReady && varsErr == nil
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)
-	effRunning := filterManifest(runningMan, declined)
-	effApproved := filterManifest(approved, declined)
+	effRunning := evRunning.effective
+	effApproved := evApproved.effective
 	nets := s.hostNets()
 	if manErr == nil && varsErr == nil {
 		for _, g := range idleGrants(effRunning, vars, nets) {
@@ -887,7 +885,6 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 	if booted == nil {
 		return false
 	}
-	declined := storedDeclined(r)
 	for _, g := range gens {
 		if g.ID != r.Generation {
 			continue
@@ -896,7 +893,7 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		if err != nil {
 			return false
 		}
-		eff := filterManifest(m, declined)
+		eff := viewEnabledRow(r, m).effective
 		binds, err := hostBinds(eff, vars, folders)
 		if err != nil {
 			return false

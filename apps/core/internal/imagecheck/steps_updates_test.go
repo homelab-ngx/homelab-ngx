@@ -176,6 +176,9 @@ func updateSteps(s *S) {
 			if !s.st.LegacyRefused {
 				s.legacyManifestRefused()
 			}
+			if !s.st.EnabledLive {
+				s.stackEnabledLive()
+			}
 		})
 	} else {
 		s.Step(9, "core and image updates skipped: image/out has one version", func() {})

@@ -28,7 +28,7 @@ func (s *Service) Measured(ctx context.Context) []Measured {
 		}
 		mv := Measured{Name: r.Name, Iface: HostIface(r.Name)}
 		if m, err := decode(g.Manifest); err == nil {
-			mv.Units = enabled(m.Health.Units, liveMasks(r, m))
+			mv.Units = viewEnabledRow(r, m).enabledUnits(m.Health.Units)
 		}
 		out = append(out, mv)
 	}

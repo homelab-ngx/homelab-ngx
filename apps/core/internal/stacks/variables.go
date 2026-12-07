@@ -594,7 +594,7 @@ func (s *Service) variablesGate(r store.Stack) error {
 	if err := s.misfitGate(r.Name, m); err != nil {
 		return err
 	}
-	missing, err := s.missingValues(r.Name, m, storedDeclined(r))
+	missing, err := s.missingValues(r.Name, m, viewEnabledRow(r, m).declined)
 	if err != nil {
 		return err
 	}

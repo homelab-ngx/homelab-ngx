@@ -97,6 +97,7 @@ type State struct {
 	Backups        bool   `json:"backups"`         // a backup's preview, stop and run were checked
 	SMTPRelay      bool   `json:"smtp_relay"`      // the host SMTP relay was checked
 	LegacyRefused  bool   `json:"legacy_refused"`  // legacy integer manifest refusal was checked
+	EnabledLive    bool   `json:"enabled_live"`    // live service toggle and route decline via /enabled were checked
 	Rev            string `json:"rev"`             // the stack's first commit
 	Region         uint64 `json:"region"`          // where step 2 installed
 }

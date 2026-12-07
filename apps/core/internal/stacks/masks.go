@@ -34,63 +34,6 @@ const stackMaskDir = "/run/systemd/system.control"
 // unitsDir is the host's directory of the stack's mask links.
 func (s *Service) unitsDir(name string) string { return filepath.Join(s.host.UnitsDir, name) }
 
-// disabledServicesFor returns the main units of m's resolved services that are
-// present in stored and not marked required, in m.ResolvedServices() order.
-// A stored entry that m no longer has (or that is now grouped under another
-// service) is ignored.
-func disabledServicesFor(stored []string, m Manifest) []string {
-	if len(stored) == 0 {
-		return nil
-	}
-	var out []string
-	for _, s := range m.ResolvedServices() {
-		if !s.Required && slices.Contains(stored, s.Unit) {
-			out = append(out, s.Unit)
-		}
-	}
-	return out
-}
-
-// expandMasks expands disabled services (by main unit) into every unit that
-// must be masked under m: each disabled service's main unit plus its grouped
-// units and helpers, in manifest order.
-func expandMasks(disabledServices []string, m Manifest) []string {
-	if len(disabledServices) == 0 {
-		return nil
-	}
-	var out []string
-	for _, s := range m.ResolvedServices() {
-		if !slices.Contains(disabledServices, s.Unit) {
-			continue
-		}
-		for _, u := range s.AllUnits() {
-			if !slices.Contains(out, u) {
-				out = append(out, u)
-			}
-		}
-	}
-	return out
-}
-
-// liveMasks are all units of manifest m that must be masked for r: each
-// disabled service expanded to its main unit and every unit in its units list
-// (helpers included). A unit a disabled service gains in a newer manifest is
-// included automatically.
-func liveMasks(r store.Stack, m Manifest) []string {
-	return expandMasks(disabledServicesFor(storedMasks(r), m), m)
-}
-
-// enabled is units without the disabled ones.
-func enabled(units, masks []string) []string {
-	out := []string{}
-	for _, u := range units {
-		if !slices.Contains(masks, u) {
-			out = append(out, u)
-		}
-	}
-	return out
-}
-
 // diffMasks returns units present only in newMasks (added) and only in
 // oldMasks (removed).
 func diffMasks(oldMasks, newMasks []string) (added, removed []string) {
@@ -105,16 +48,6 @@ func diffMasks(oldMasks, newMasks []string) (added, removed []string) {
 		}
 	}
 	return added, removed
-}
-
-// stackMasks are the masked units of the stack name under manifest m;
-// none when the stack cannot be read.
-func (s *Service) stackMasks(ctx context.Context, name string, m Manifest) []string {
-	r, err := s.st.Queries().GetStack(ctx, name)
-	if err != nil {
-		return nil
-	}
-	return liveMasks(r, m)
 }
 
 // writeMasks makes the stack's mask directory hold a link for each of
@@ -242,17 +175,4 @@ func (s *Service) stopUnits(ctx context.Context, name string, units []string) er
 
 func maskedProblem(name string) *httpx.Problem {
 	return httpx.Conflict("unit_masked", "%s is disabled; enable it first", name)
-}
-
-// unitMasked reports whether unit of the stack is disabled now (either
-// directly or as a member of a disabled service group).
-func (s *Service) unitMasked(ctx context.Context, stack, unit string) bool {
-	r, err := s.row(ctx, stack)
-	if err != nil {
-		return false
-	}
-	if m, err := s.runningManifest(ctx, r); err == nil && m.Present {
-		return slices.Contains(liveMasks(r, m), unit)
-	}
-	return slices.Contains(storedMasks(r), unit)
 }

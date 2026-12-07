@@ -69,10 +69,11 @@ func (s *Service) CurrentLock(ctx context.Context) (Lock, error) {
 		if r.ApprovedRev == "" {
 			continue
 		}
+		disabled, declined := storedEnabled(r)
 		l.Stacks = append(l.Stacks, LockedStack{
 			Name: r.Name, Label: r.Label, NixpkgsRev: r.NixpkgsRev, Nixpkgs: r.Nixpkgs, Source: r.Source, SSHKey: r.SshKey, Rev: r.ApprovedRev, URL: r.ApprovedUrl,
 			Manifest: json.RawMessage(r.ApprovedManifest), Subnet: r.Subnet, WantRunning: r.WantRunning != 0,
-			Autostart: new(r.Autostart != 0), MaskedUnits: storedMasks(r), DeclinedGrants: storedDeclined(r), QuietUpdates: r.QuietUpdates,
+			Autostart: new(r.Autostart != 0), MaskedUnits: disabled, DeclinedGrants: declined, QuietUpdates: r.QuietUpdates,
 		})
 	}
 	return l, nil

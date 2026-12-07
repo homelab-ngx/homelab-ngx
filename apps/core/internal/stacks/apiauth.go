@@ -80,7 +80,7 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	effApproved := filterManifest(approved, storedDeclined(r))
+	effApproved := viewEnabledRow(r, approved).effective
 	if !ok || len(effApproved.API) == 0 {
 		return s.dropAPIToken(ctx, name, r.ApiTokenHash != "")
 	}
@@ -204,7 +204,7 @@ func (s *Service) apiCallers(ctx context.Context) ([]apiCaller, error) {
 			continue
 		}
 		m, ok, err := approvedManifest(r)
-		eff := filterManifest(m, storedDeclined(r))
+		eff := viewEnabledRow(r, m).effective
 		if err != nil || !ok || len(eff.API) == 0 {
 			continue
 		}

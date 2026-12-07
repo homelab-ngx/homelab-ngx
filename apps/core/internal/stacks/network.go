@@ -13,6 +13,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/mcast"
+	"homelab-ngx.com/core/internal/store"
 )
 
 // Every stack gets one /24 out of 10.99.0.0/16: the host is .1 on the veth
@@ -318,28 +319,23 @@ func nftSet(ports []int) string {
 	return "{ " + strings.Join(s, ", ") + " }"
 }
 
-// applyRules loads the stack's firewall for generation manifest m. The
-// stack listener is open only while both m and the approved manifest grant
-// an API scope.
-func (s *Service) applyRules(ctx context.Context, name, subnet string, m Manifest) error {
+// applyRules loads the stack's firewall for ev. The stack listener is open
+// only while both ev and the approved manifest grant an API scope.
+func (s *Service) applyRules(ctx context.Context, r store.Stack, subnet string, ev enabledView) error {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
-	return s.applyRulesLocked(ctx, name, subnet, m)
+	return s.applyRulesLocked(ctx, r, subnet, ev)
 }
 
 // applyRulesLocked is applyRules; the caller holds s.netMu, so the host's
 // networks it reads are not older than the last rules loaded.
-func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m Manifest) error {
-	r, err := s.row(ctx, name)
-	if err != nil {
-		return err
-	}
-	declined := storedDeclined(r)
-	eff := filterManifest(m, declined)
+func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet string, ev enabledView) error {
+	name := r.Name
+	eff := ev.effective
 	api := len(eff.API) > 0
 	if api {
 		approved, ok, err := approvedManifest(r)
-		effApproved := filterManifest(approved, declined)
+		effApproved := viewEnabledRow(r, approved).effective
 		api = err == nil && ok && len(effApproved.API) > 0
 	}
 	stored, err := s.loadStored(name)
@@ -619,7 +615,7 @@ func (s *Service) refreshNetLocked(ctx context.Context, name string, render bool
 			return fmt.Errorf("delivering the stack's variables: %w", err)
 		}
 	}
-	return s.applyRulesLocked(ctx, name, r.Subnet, m)
+	return s.applyRulesLocked(ctx, r, r.Subnet, viewEnabledRow(r, m))
 }
 
 // refreshNets is refreshNet for every stack, after the host's networks

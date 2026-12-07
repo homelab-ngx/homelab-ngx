@@ -69,8 +69,7 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 		if len(dirs) == 0 {
 			continue
 		}
-		declined := storedDeclined(r)
-		eff := filterManifest(m, declined)
+		ev := viewEnabledRow(r, m)
 		vars, folders, verr := s.loadBinds(r.Name)
 		running := s.isRunning(ctx, r.Name)
 		for _, d := range dirs {
@@ -81,10 +80,10 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 			for _, x := range d.Exclude {
 				f.Excludes = append(f.Excludes, BackupExclude(x))
 			}
-			if verr != nil && (d.Variable != "" || len(eff.pathVars()) > 0) {
+			if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
 				// Without the stored values a path's host directory is unknown.
 				f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
-			} else if p, err := s.backupHostPath(r.Name, m, eff, declined, vars, folders, d); err != nil {
+			} else if p, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
 				f.Error = err.Error()
 			} else {
 				f.HostPath = p
@@ -99,13 +98,13 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 // host: a variable's host directory, a path under a bind mapped through the
 // bind, or a path in the stack's root. The result has no symlinks in the
 // part that exists, and is inside the directory it was mapped into.
-func (s *Service) backupHostPath(name string, m, eff Manifest, declined []string, vars []storedVar, folders []storedFolder, d BackupDir) (string, error) {
+func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, folders []storedFolder, d BackupDir) (string, error) {
 	if d.Variable != "" {
-		v, ok := m.Variable(d.Variable)
+		v, ok := ev.manifest.Variable(d.Variable)
 		if !ok || v.Kind != VarPath {
 			return "", fmt.Errorf("%s is not a path variable of the stack", d.Variable)
 		}
-		if slices.Contains(declined, v.grantKey()) {
+		if ev.grantDeclined(v.grantKey()) {
 			return "", fmt.Errorf("the storage grant for %s is declined", d.Variable)
 		}
 		value, src := resolve(v, vars)
@@ -116,7 +115,7 @@ func (s *Service) backupHostPath(name string, m, eff Manifest, declined []string
 	}
 	// The longest mount at or above the path is the bind that holds it.
 	var bind *hostBind
-	for _, b := range lenientBinds(eff, vars, folders) {
+	for _, b := range lenientBinds(ev.effective, vars, folders) {
 		if _, ok := under(d.Path, []string{b.Mount}); ok && (bind == nil || len(b.Mount) > len(bind.Mount)) {
 			bind = &b
 		}
@@ -124,8 +123,8 @@ func (s *Service) backupHostPath(name string, m, eff Manifest, declined []string
 	if bind != nil {
 		return within(bind.Host, filepath.Join(bind.Host, strings.TrimPrefix(d.Path, bind.Mount)))
 	}
-	if v, ok := mountOf(m, d.Path); ok {
-		if slices.Contains(declined, v.grantKey()) {
+	if v, ok := mountOf(ev.manifest, d.Path); ok {
+		if ev.grantDeclined(v.grantKey()) {
 			return "", fmt.Errorf("the storage grant for %s that holds %s is declined", v.Name, d.Path)
 		}
 		return "", fmt.Errorf("the path %s that holds %s has no value", v.Name, d.Path)
@@ -278,7 +277,7 @@ func (s *Service) FolderUsers(ctx context.Context) (map[string][]string, error) 
 		if err != nil {
 			continue
 		}
-		eff := filterManifest(m, storedDeclined(r))
+		eff := viewEnabledRow(r, m).effective
 		vars, folders, err := s.loadBinds(r.Name)
 		if err != nil {
 			continue
@@ -304,7 +303,7 @@ func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		eff := filterManifest(m, storedDeclined(r))
+		eff := viewEnabledRow(r, m).effective
 		vars, folders, err := s.loadBinds(r.Name)
 		if err != nil {
 			continue

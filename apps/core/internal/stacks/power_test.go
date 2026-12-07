@@ -47,7 +47,7 @@ func TestAFrozenServiceStartsNothing(t *testing.T) {
 	if !errors.As(err, &p) || p.Code != "shutting_down" {
 		t.Fatalf("start while shutting down: %v", err)
 	}
-	if err := svc.boot(ctx, "immich", "", Manifest{}); !errors.As(err, &p) || p.Code != "shutting_down" {
+	if err := svc.boot(ctx, "immich", "", enabledView{}); !errors.As(err, &p) || p.Code != "shutting_down" {
 		t.Fatalf("boot while shutting down: %v", err)
 	}
 	svc.CancelShutdown()

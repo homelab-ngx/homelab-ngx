@@ -196,7 +196,7 @@ func TestHealthCheckPassesConditionSkippedUnitAndFailsBrokenOne(t *testing.T) {
 		if s.Operation.Error != "" || s.Health.State != StackRunning {
 			t.Fatalf("start with exec-condition skipped unit: err=%q health=%+v", s.Operation.Error, s.Health)
 		}
-		if err := svc.checkHealth(ctx, "immich", "10.99.0.2", Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}); err != nil {
+		if err := svc.checkHealth(ctx, "immich", "10.99.0.2", viewEnabled(Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}, nil, nil)); err != nil {
 			t.Fatalf("checkHealth: %v", err)
 		}
 	})
@@ -208,7 +208,7 @@ func TestHealthCheckPassesConditionSkippedUnitAndFailsBrokenOne(t *testing.T) {
 		svc, _, _ := setup(t, "failed", mlShow)
 		svc.healthTimeout = 0
 
-		if err := svc.checkHealth(ctx, "immich", "10.99.0.2", Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}); err == nil || !strings.Contains(err.Error(), mlUnit) {
+		if err := svc.checkHealth(ctx, "immich", "10.99.0.2", viewEnabled(Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}, nil, nil)); err == nil || !strings.Contains(err.Error(), mlUnit) {
 			t.Fatalf("checkHealth = %v, want failure naming %s", err, mlUnit)
 		}
 		s := finished(t, svc, svc.Start)
@@ -229,7 +229,7 @@ func TestHealthCheckPassesConditionSkippedUnitAndFailsBrokenOne(t *testing.T) {
 		t.Run(tc.name+" still fails", func(t *testing.T) {
 			t.Parallel()
 			svc, _, _ := setup(t, "inactive", tc.show)
-			if err := svc.checkHealth(ctx, "immich", "10.99.0.2", Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}); err == nil || !strings.Contains(err.Error(), mlUnit) {
+			if err := svc.checkHealth(ctx, "immich", "10.99.0.2", viewEnabled(Manifest{Health: Health{Units: []string{"immich-server.service", mlUnit}}}, nil, nil)); err == nil || !strings.Contains(err.Error(), mlUnit) {
 				t.Fatalf("checkHealth = %v for %s unit, want failure naming %s", err, tc.name, mlUnit)
 			}
 		})

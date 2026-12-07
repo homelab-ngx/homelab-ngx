@@ -63,6 +63,13 @@ func hostSteps(s *S) {
 		if !s.daemon(120 * time.Second) {
 			s.die("the daemon does not answer")
 		}
+		// Keep an older release under test from auto-downloading a newer
+		// public release off the internet before step 9 points it at the
+		// local fixture server.
+		s.must("printf 'HOMELAB_RELEASE_URL=http://127.0.0.1:1\\n' > /var/lib/homelab/daemon.env && systemctl restart homelab-daemon")
+		if !s.daemon(120 * time.Second) {
+			s.die("the daemon does not answer with release checks pointed locally")
+		}
 		if bAt(s.getJ("installer"), "active") {
 			s.die("the installed host runs the installer")
 		}
@@ -331,6 +338,7 @@ func hostSteps(s *S) {
 		}
 		s.stackLongName(pool)
 		s.stackManifestV1()
+		s.stackEnabledLive()
 		s.poolLifecycle()
 		s.subvolumeProfiles()
 		s.backupLifecycle()

@@ -340,24 +340,24 @@ func nspawnPart(args []string) []string {
 	return slices.DeleteFunc(slices.Clone(args), isMaskBind)
 }
 
-// bootArgs is the command line the stack boots m with under the values
-// stored now.
-func (s *Service) bootArgs(ctx context.Context, name string, m Manifest) ([]string, error) {
+// bootArgs is the command line the stack boots ev's manifest with under the
+// values stored now.
+func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
 	vars, folders, err := s.loadBinds(name)
 	if err != nil {
 		return nil, err
 	}
-	eff := filterManifest(m, s.stackDeclined(ctx, name))
+	eff := ev.effective
 	binds, err := hostBinds(eff, vars, folders)
 	if err != nil {
 		return nil, err
 	}
 	unitsDir := ""
-	if s.host.UnitsDir != "" && len(s.stackMasks(ctx, name, m)) > 0 {
+	if s.host.UnitsDir != "" && len(ev.masks) > 0 {
 		unitsDir = s.unitsDir(name)
 	}
 	a := nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, eff, binds)
-	if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
+	if s.host.StackRelay != "" && len(ev.manifest.discoveryProtocols()) > 0 {
 		a = withStackRelay(a, s.host.StackRelay)
 	}
 	return a, nil
@@ -503,7 +503,7 @@ func (s *Service) reap(ctx context.Context, name string) error {
 }
 
 // boot starts the stack's container and returns when its system is up.
-func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) error {
+func (s *Service) boot(ctx context.Context, name, subnet string, ev enabledView) error {
 	s.mu.Lock()
 	goingDown := s.goingDown
 	s.mu.Unlock()
@@ -522,7 +522,7 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	if err := s.syncAPIToken(ctx, name); err != nil {
 		return fmt.Errorf("issuing the stack's API token: %w", err)
 	}
-	eff := filterManifest(m, s.stackDeclined(ctx, name))
+	eff := ev.effective
 	if len(eff.API) > 0 {
 		if err := mkdirs(0o700, s.apiEnvDir(name)); err != nil {
 			return err
@@ -530,7 +530,7 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	}
 	// The variables are rendered again on every boot: /run is empty after
 	// a reboot, and a value may have changed while the stack was stopped.
-	if err := s.renderVars(ctx, name, m); err != nil {
+	if err := s.renderVars(ctx, name, ev.manifest); err != nil {
 		return fmt.Errorf("delivering the stack's variables: %w", err)
 	}
 	// A path the approval could not store gets its default stored now, so
@@ -543,10 +543,10 @@ func (s *Service) boot(ctx context.Context, name, subnet string, m Manifest) err
 	}
 	// The disabled services are written again on every boot too, for the
 	// same reason, and so is a manifest that dropped one of them.
-	if err := s.writeMasks(name, s.stackMasks(ctx, name, m)); err != nil {
+	if err := s.writeMasks(name, ev.masks); err != nil {
 		return fmt.Errorf("writing the stack's disabled services: %w", err)
 	}
-	args, err := s.bootArgs(ctx, name, m)
+	args, err := s.bootArgs(name, ev)
 	if err != nil {
 		return fmt.Errorf("binding the stack's paths: %w", err)
 	}
@@ -661,9 +661,9 @@ func (s *Service) switchSystem(ctx context.Context, name string) error {
 // is healthy as soon as the container is up. A disabled service is not
 // checked: it is meant to be stopped. A unit systemd skipped via Condition*=
 // or ExecCondition= also passes without running.
-func (s *Service) checkHealth(ctx context.Context, name, addr string, m Manifest) error {
-	h := m.Health
-	for _, u := range enabled(h.Units, s.stackMasks(ctx, name, m)) {
+func (s *Service) checkHealth(ctx context.Context, name, addr string, ev enabledView) error {
+	h := ev.manifest.Health
+	for _, u := range ev.enabledUnits(h.Units) {
 		res, _ := s.r.Run(ctx, cmdrunner.Cmd{
 			Module: "stacks", Name: "systemctl", Args: []string{"--machine=" + name, "is-active", "--", u}, ExpectExit: []int{1, 3, 4},
 		})
@@ -692,10 +692,10 @@ func (s *Service) checkHealth(ctx context.Context, name, addr string, m Manifest
 
 // waitHealthy polls the health check until it passes or healthTimeout runs
 // out, and then returns the last failure.
-func (s *Service) waitHealthy(ctx context.Context, name, addr string, m Manifest) error {
+func (s *Service) waitHealthy(ctx context.Context, name, addr string, ev enabledView) error {
 	deadline := s.now().Add(s.healthTimeout)
 	for {
-		err := s.checkHealth(ctx, name, addr, m)
+		err := s.checkHealth(ctx, name, addr, ev)
 		if err == nil {
 			return nil
 		}

@@ -69,6 +69,25 @@ func storedEnabled(r store.Stack) (disabled, declined []string) {
 	return storedMasks(r), storedDeclined(r)
 }
 
+// declinedAcross returns r's stored declined grants that appear in at least
+// one of ms, deduplicated and in manifest order.
+func declinedAcross(r store.Stack, ms ...Manifest) []string {
+	return liveDeclined(storedDeclined(r), ms...)
+}
+
+// unitMasked reports whether unit of the stack is disabled now (either
+// directly or as a member of a disabled service group).
+func (s *Service) unitMasked(ctx context.Context, stack, unit string) bool {
+	r, err := s.row(ctx, stack)
+	if err != nil {
+		return false
+	}
+	if m, err := s.runningManifest(ctx, r); err == nil && m.Present {
+		return viewEnabledRow(r, m).unitMasked(unit)
+	}
+	return slices.Contains(storedMasks(r), unit)
+}
+
 // enabledUnits returns units with v's masked units removed.
 func (v enabledView) enabledUnits(units []string) []string {
 	return enabled(units, v.masks)
@@ -1353,4 +1372,243 @@ func encodeDeclined(keys []string) string {
 	}
 	b, _ := json.Marshal(keys)
 	return string(b)
+}
+
+// disabledServicesFor returns the main units of m's resolved services that are
+// present in stored and not marked required, in m.ResolvedServices() order.
+// A stored entry that m no longer has (or that is now grouped under another
+// service) is ignored.
+func disabledServicesFor(stored []string, m Manifest) []string {
+	if len(stored) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range m.ResolvedServices() {
+		if !s.Required && slices.Contains(stored, s.Unit) {
+			out = append(out, s.Unit)
+		}
+	}
+	return out
+}
+
+// expandMasks expands disabled services (by main unit) into every unit that
+// must be masked under m: each disabled service's main unit plus its grouped
+// units and helpers, in manifest order.
+func expandMasks(disabledServices []string, m Manifest) []string {
+	if len(disabledServices) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range m.ResolvedServices() {
+		if !slices.Contains(disabledServices, s.Unit) {
+			continue
+		}
+		for _, u := range s.AllUnits() {
+			if !slices.Contains(out, u) {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}
+
+// enabled is units without the disabled ones.
+func enabled(units, masks []string) []string {
+	out := []string{}
+	for _, u := range units {
+		if !slices.Contains(masks, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// manifestGrantKeys returns the unique grant keys declared by ms, in order.
+func manifestGrantKeys(ms ...Manifest) []string {
+	var out []string
+	for _, m := range ms {
+		for _, g := range m.Grants() {
+			if !slices.Contains(out, g.Key) {
+				out = append(out, g.Key)
+			}
+		}
+	}
+	return out
+}
+
+// liveDeclined returns the keys from declined that appear in ms, deduplicated
+// and in manifest order.
+func liveDeclined(declined []string, ms ...Manifest) []string {
+	out := []string{}
+	if len(declined) == 0 {
+		return out
+	}
+	for _, k := range manifestGrantKeys(ms...) {
+		if slices.Contains(declined, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// validateDeclined checks that every key in declined is a grant of at least
+// one manifest in ms, and returns the deduplicated set in manifest order.
+func validateDeclined(declined []string, name string, ms ...Manifest) ([]string, error) {
+	allowed := manifestGrantKeys(ms...)
+	for _, k := range declined {
+		if !slices.Contains(allowed, k) {
+			return nil, httpx.Unprocessable("unknown_grant", "stack %q has no grant %q", name, k)
+		}
+	}
+	return liveDeclined(declined, ms...), nil
+}
+
+// filterManifest returns a copy of m with every grant whose key is in
+// declined removed. Declined path variables are omitted from Variables while
+// env, secret and address variables stay as declared.
+func filterManifest(m Manifest, declined []string) Manifest {
+	if len(declined) == 0 {
+		return m
+	}
+	skip := make(map[string]bool, len(declined))
+	for _, k := range declined {
+		skip[k] = true
+	}
+	out := m
+	if len(m.Routes) > 0 {
+		routes := make([]Route, 0, len(m.Routes))
+		for _, r := range m.Routes {
+			if !skip[r.grantKey()] {
+				routes = append(routes, r)
+			}
+		}
+		out.Routes = routes
+	}
+	if len(m.Variables) > 0 {
+		vars := make([]Variable, 0, len(m.Variables))
+		for _, v := range m.Variables {
+			if v.Kind == VarPath && skip[v.grantKey()] {
+				continue
+			}
+			vars = append(vars, v)
+		}
+		out.Variables = vars
+	}
+	if skip["gpu"] {
+		out.GPU = false
+	}
+	if len(m.Egress) > 0 {
+		eg := make([]Egress, 0, len(m.Egress))
+		for _, e := range m.Egress {
+			if !skip[e.grantKey()] {
+				eg = append(eg, e)
+			}
+		}
+		out.Egress = eg
+	}
+	if len(m.Ports) > 0 {
+		ports := make([]Port, 0, len(m.Ports))
+		for _, p := range m.Ports {
+			if !skip[p.grantKey()] {
+				ports = append(ports, p)
+			}
+		}
+		out.Ports = ports
+	}
+	if len(m.Discovery) > 0 {
+		disc := make([]Discovery, 0, len(m.Discovery))
+		for _, d := range m.Discovery {
+			if !skip[d.grantKey()] {
+				disc = append(disc, d)
+			}
+		}
+		out.Discovery = disc
+	}
+	if len(m.Announce) > 0 {
+		ann := make([]Announce, 0, len(m.Announce))
+		for _, a := range m.Announce {
+			if !skip[a.grantKey()] {
+				ann = append(ann, a)
+			}
+		}
+		out.Announce = ann
+	}
+	if skip["containers"] {
+		out.Containers = false
+	}
+	if len(m.API) > 0 {
+		api := make([]string, 0, len(m.API))
+		for _, a := range m.API {
+			if !skip["api:"+a] {
+				api = append(api, a)
+			}
+		}
+		out.API = api
+	}
+	return out
+}
+
+// applyLiveGrants updates Caddy routes and firewall/relay/tunnel/mDNS rules
+// for a running stack when its declined grants change. Grants that need a
+// container restart (storage, GPU, containers) touch nothing live and instead
+// flag restart_needed.
+func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next []string) error {
+	if !s.isRunning(ctx, r.Name) || r.Subnet == "" {
+		return nil
+	}
+	m, err := s.runningManifest(ctx, r)
+	if err != nil {
+		return err
+	}
+	effPrev := filterManifest(m, prev)
+	effNext := filterManifest(m, next)
+	if !slices.Equal(effPrev.Routes, effNext.Routes) {
+		if err := s.writeRoutes(ctx, r.Name, stackAddr(r.Subnet), effNext.Routes); err != nil {
+			return err
+		}
+	}
+	if !equalNetGrants(effPrev, effNext) {
+		s.netMu.Lock()
+		err := s.refreshNetLocked(ctx, r.Name, false)
+		s.netMu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func equalNetGrants(a, b Manifest) bool {
+	if !slices.Equal(a.API, b.API) || len(a.Egress) != len(b.Egress) || len(a.Discovery) != len(b.Discovery) {
+		return false
+	}
+	for i := range a.Egress {
+		if a.Egress[i].To != b.Egress[i].To || a.Egress[i].Port != b.Egress[i].Port ||
+			a.Egress[i].PortEnd != b.Egress[i].PortEnd || a.Egress[i].Proto != b.Egress[i].Proto {
+			return false
+		}
+	}
+	for i := range a.Discovery {
+		if a.Discovery[i].Port != b.Discovery[i].Port || a.Discovery[i].Protocol != b.Discovery[i].Protocol {
+			return false
+		}
+	}
+	if len(a.Ports) != len(b.Ports) {
+		return false
+	}
+	for i := range a.Ports {
+		if a.Ports[i].Port != b.Ports[i].Port || a.Ports[i].Proto != b.Ports[i].Proto ||
+			a.Ports[i].To != b.Ports[i].To || !slices.Equal(a.Ports[i].From, b.Ports[i].From) {
+			return false
+		}
+	}
+	if len(a.Announce) != len(b.Announce) {
+		return false
+	}
+	for i := range a.Announce {
+		if !a.Announce[i].equal(b.Announce[i]) {
+			return false
+		}
+	}
+	return true
 }

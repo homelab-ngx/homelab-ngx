@@ -1511,6 +1511,157 @@ func (s *S) legacyManifestRefused() {
 	s.ok("legacy integer manifest version 15 refused with migrate guidance")
 }
 
+// stackEnabledLive exercises a later service toggle (with manifest dependency
+// cascade) and a live route decline/re-approval on a running stack through
+// POST /stacks/{name}/enabled/check and PUT /stacks/{name}/enabled.
+func (s *S) stackEnabledLive() {
+	s.t.Helper()
+	if !s.has("unified stack enabled-state endpoint", s.answers(http.StatusOK, http.MethodPost, "stacks/site/enabled/check", map[string]any{})) {
+		return
+	}
+
+	const name = "enlive"
+	const dir = "/var/lib/stack-src/" + name
+	extraKey := "route:enextra." + s.r.Domain
+
+	flake := `{
+  outputs = _: {
+    nixosModules.default =
+      { pkgs, ... }:
+      {
+        services.nginx = {
+          enable = true;
+          virtualHosts.default = {
+            default = true;
+            listen = [{ addr = "0.0.0.0"; port = 8080; }];
+            locations."/".extraConfig = "default_type text/html; return 200 '<p>enlive</p>';";
+          };
+        };
+        systemd.services.aux = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+        };
+        systemd.services.worker = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+        };
+      };
+  };
+}
+`
+	manifest := `{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "enlive",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    { "unit": "nginx.service", "label": "Web", "required": true },
+    { "unit": "aux.service", "label": "Aux" },
+    { "unit": "worker.service", "label": "Worker", "needs": ["aux.service"] }
+  ],
+  "grants": {
+    "routes": [
+      { "host": "enlive", "port": 8080 },
+      { "host": "enextra", "port": 8080 }
+    ]
+  },
+  "health": { "http": { "port": 8080, "path": "/" } }
+}
+`
+	s.must("rm -rf " + dir + " && mkdir -p " + dir)
+	defer s.must("rm -rf " + dir)
+	s.putData(dir+"/flake.nix", flake)
+	s.putData(dir+"/homelab-stack.json", manifest)
+	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm enlive-initial")
+	rev := s.must("git -C " + dir + " rev-parse HEAD")
+
+	s.ask("POST", "stacks", map[string]string{"name": name, "source": "git+file://" + dir}, "enlive install refused")
+	s.ask("POST", "stacks/"+name+"/approve", map[string]any{"rev": rev}, "enlive approve refused")
+	s.ask("POST", "stacks/"+name+"/start", nil, "enlive start refused")
+	if !s.until(10*time.Minute, func() bool {
+		v := s.getJ("stacks/" + name)
+		if e := sAt(v, "operation.error"); e != "" {
+			s.die("%s start failed: %s", name, e)
+		}
+		return bAt(v, "running") && nAt(v, "generation") == 1 && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+	}) {
+		s.die("%s did not start in 10 minutes", name)
+	}
+	if !s.until(15*time.Second, func() bool { return s.serves(name, "/", "enlive") && s.serves("enextra", "/", "enlive") }) {
+		s.die("%s routes are not both served after start", name)
+	}
+	if !s.test("systemctl -M "+name+" is-active -q aux.service") || !s.test("systemctl -M "+name+" is-active -q worker.service") {
+		s.die("%s aux.service and worker.service are not both active after start", name)
+	}
+
+	hasItem := func(xs []any, want string) bool {
+		for _, x := range xs {
+			if str(x) == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. Later toggle on a running stack: check + apply disabling aux cascades to worker.
+	chkOff := s.post("stacks/"+name+"/enabled/check", map[string]any{
+		"toggle": map[string]any{"service": "aux.service", "on": false},
+	}, "enlive disable check refused")
+	if !hasItem(list(chkOff, "disabled"), "aux.service") || !hasItem(list(chkOff, "disabled"), "worker.service") || !hasItem(list(chkOff, "switched"), "worker.service") {
+		s.die("%s disable check = %s, want aux+worker disabled and worker switched", name, compact(chkOff))
+	}
+	s.put("stacks/"+name+"/enabled", map[string]any{"disabled": []string{"aux.service", "worker.service"}}, "enlive disable refused")
+	if s.test("systemctl -M "+name+" is-active -q aux.service") || s.test("systemctl -M "+name+" is-active -q worker.service") {
+		s.die("%s aux.service or worker.service is still active after disable", name)
+	}
+
+	// 2. Later toggle on a running stack: check + apply enabling worker cascades to aux.
+	chkOn := s.post("stacks/"+name+"/enabled/check", map[string]any{
+		"toggle": map[string]any{"service": "worker.service", "on": true},
+	}, "enlive enable check refused")
+	if len(list(chkOn, "disabled")) != 0 || !hasItem(list(chkOn, "switched"), "aux.service") {
+		s.die("%s enable check = %s, want empty disabled and aux switched", name, compact(chkOn))
+	}
+	s.put("stacks/"+name+"/enabled", map[string]any{"disabled": []string{}}, "enlive enable refused")
+	s.must("systemctl -M " + name + " start aux.service worker.service")
+	if !s.test("systemctl -M "+name+" is-active -q aux.service") || !s.test("systemctl -M "+name+" is-active -q worker.service") {
+		s.die("%s aux.service or worker.service did not start after re-enable", name)
+	}
+
+	// 3. Live decline and re-approval of a route without container restart.
+	leader := s.out("machinectl show " + name + " -p Leader --value")
+	s.put("stacks/"+name+"/enabled", map[string]any{"declined": []string{extraKey}}, "enlive route decline refused")
+	if !s.until(15*time.Second, func() bool { return !s.serves("enextra", "/", "enlive") }) {
+		s.die("%s declined route enextra is still served", name)
+	}
+	if !s.serves(name, "/", "enlive") {
+		s.die("%s main route stopped serving when enextra was declined", name)
+	}
+	if got := s.out("machinectl show " + name + " -p Leader --value"); got != leader {
+		s.die("%s container restarted on live route decline: leader %s -> %s", name, leader, got)
+	}
+
+	s.put("stacks/"+name+"/enabled", map[string]any{"declined": []string{}}, "enlive route re-approve refused")
+	if !s.until(15*time.Second, func() bool { return s.serves("enextra", "/", "enlive") }) {
+		s.die("%s re-approved route enextra did not come back", name)
+	}
+	if got := s.out("machinectl show " + name + " -p Leader --value"); got != leader {
+		s.die("%s container restarted on live route re-approve: leader %s -> %s", name, leader, got)
+	}
+
+	// Clean up so later steps see only site.
+	s.ask("POST", "stacks/"+name+"/stop", nil, "enlive stop refused")
+	if !s.until(2*time.Minute, func() bool {
+		v := s.getJ("stacks/" + name)
+		return !bAt(v, "running") && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+	}) {
+		s.die("%s did not stop", name)
+	}
+	s.ask("DELETE", "stacks/"+name, nil, "enlive removal refused")
+	s.st.EnabledLive = true
+	s.ok("stack %s toggled services with cascade and declined/re-approved a route live without restart", name)
+}
+
 // stackLinks checks one-way stack links and live name resolution between two
 // running stacks without restarting either container.
 func (s *S) stackLinks(client, target, targetAddr string) bool {
