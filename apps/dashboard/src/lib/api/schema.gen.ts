@@ -5455,6 +5455,8 @@ export interface components {
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
             /** @description True for storage, GPU and containers grants: declining one may keep the stack from starting. */
             may_fail?: boolean;
+            /** @description Why the stack asks for this grant, as its manifest states it. */
+            reason?: string;
             /** @description True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live. */
             requires_restart?: boolean;
         };
@@ -5606,8 +5608,8 @@ export interface components {
             storage: components["schemas"]["StackManifestStorage"][];
             /** @description Env, secret and path values filled in on the host (version 5, which has no secrets or storage). */
             variables?: components["schemas"]["StackManifestVariable"][];
-            /** Format: int64 */
-            version: number;
+            /** @description The manifest format version ("1.0", or an integer string for legacy manifests). */
+            version: string;
         };
         StackManifestAddedFolders: {
             /** @description What the stack does with them. */
@@ -5627,6 +5629,8 @@ export interface components {
              * @description The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.
              */
             port?: number;
+            /** @description Why the stack asks for this announce grant. */
+            reason?: string;
             /** @description The text record, as key=value strings. */
             txt?: string[];
             /** @description The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp. */
@@ -5662,12 +5666,16 @@ export interface components {
              * @enum {string}
              */
             protocol?: "ssdp" | "wsd" | "gdm";
+            /** @description Why the stack asks for this discovery grant. */
+            reason?: string;
         };
         StackManifestEgress: {
             /** Format: int64 */
             port: number;
             /** @enum {string} */
             proto: "tcp" | "udp";
+            /** @description Why the stack asks for this egress grant. */
+            reason?: string;
             /** @description host, a CIDR, or $NAME, an address variable (version 8). */
             to: string;
         };
@@ -5690,6 +5698,8 @@ export interface components {
             port: number;
             /** @enum {string} */
             proto: "tcp" | "udp";
+            /** @description Why the stack asks for this port grant. */
+            reason?: string;
             /**
              * Format: int64
              * @description Port in the stack.
@@ -5702,6 +5712,8 @@ export interface components {
             max_body?: string;
             /** Format: int64 */
             port: number;
+            /** @description Why the stack asks for this route. */
+            reason?: string;
         };
         StackManifestSecret: {
             description: string;

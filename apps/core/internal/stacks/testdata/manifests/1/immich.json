@@ -1,0 +1,41 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "immich",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    { "unit": "immich-server.service", "icon": "immich", "package": "config.services.immich.package" },
+    { "unit": "immich-machine-learning.service", "icon": "immich" },
+    { "unit": "postgresql.service" }
+  ],
+  "grants": {
+    "routes": [{ "host": "immich", "port": 2283, "max_body": "50GB" }],
+    "gpu": true
+  },
+  "variables": [
+    {
+      "name": "IMMICH_DATA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/immich",
+      "owner": "immich",
+      "group": "immich",
+      "description": "Immich's media folder: uploaded originals, the library, thumbnails and encoded video. The stack's immich user and group take its owner and group."
+    }
+  ],
+  "backup": {
+    "prepare": "postgresqlBackup-immich.service",
+    "folders": [
+      {
+        "label": "Photo library",
+        "variable": "IMMICH_DATA_DIR",
+        "exclude": [
+          { "pattern": "/thumbs/**", "reason": "Thumbnails. Immich makes them again from the originals." },
+          { "pattern": "/encoded-video/**", "reason": "Transcoded video. Immich makes it again from the originals." }
+        ]
+      },
+      { "label": "Database dump", "path": "/var/backup/postgresql" }
+    ]
+  },
+  "health": { "http": { "port": 2283, "path": "/api/server/ping" } }
+}

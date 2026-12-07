@@ -1,0 +1,30 @@
+{
+  "version": "1.0",
+  "name": "uptime-kuma",
+  "grants": [
+    {
+      "key": "route:uptime",
+      "kind": "route",
+      "detail": "uptime"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "uptime-kuma.service",
+      "Icon": "uptime-kuma",
+      "Package": "config.services.uptime-kuma.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "uptime-kuma.service"
+  ],
+  "variables": [],
+  "backup_folders": [
+    "/var/backup/uptime-kuma",
+    "/var/lib/private/uptime-kuma"
+  ]
+}

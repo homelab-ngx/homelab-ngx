@@ -44,10 +44,11 @@ import (
 // Port the host port a LAN port grant forwards, and TXT its text record as
 // key=value strings.
 type Announce struct {
-	Name string
-	Type string
-	Port int
-	TXT  []string
+	Name   string
+	Type   string
+	Port   int
+	TXT    []string
+	Reason string
 }
 
 var announceTypeRE = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)

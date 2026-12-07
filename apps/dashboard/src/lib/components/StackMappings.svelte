@@ -4,6 +4,7 @@
   import { api, call, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { stamp } from "#lib/format.ts";
+  import { manifestSupports } from "#lib/stacks.ts";
   import { browseHref, trimSlash } from "#lib/storage.ts";
   import {
     ADDRESS_WORDS,
@@ -64,7 +65,7 @@
   /** How an added folder is called: its name, or its mount. */
   const folderLabel = (f: { mount: string }) => folderName(f) || f.mount;
   /** From manifest version 7 an unset env variable keeps the value the stack's own config gives. */
-  const ownDefaults = $derived((stack.fetched?.manifest.version ?? 0) >= 7);
+  const ownDefaults = $derived(manifestSupports(stack.fetched?.manifest.version, 7));
   const stackValue = (v: StackVariable) => ownDefaults && v.declared && v.kind === "env" && v.source === "unset";
 
   /** Unsaved input per variable; a stored plain value or path shows until edited. */

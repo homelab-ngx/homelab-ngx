@@ -1,8 +1,12 @@
 {
-  "version": 15,
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
   "name": "NAME",
   "nixpkgs": "nixos-unstable",
-  "routes": [{ "host": "NAME", "port": 8080 }],
+  "services": [{ "unit": "nginx.service" }],
+  "grants": {
+    "routes": [{ "host": "NAME", "port": 8080 }]
+  },
   "variables": [
     {
       "name": "SITE_DIR",
@@ -18,5 +22,5 @@
   "backup": {
     "folders": [{ "label": "Pages", "variable": "SITE_DIR" }]
   },
-  "health": { "units": ["nginx.service"], "http": { "port": 8080, "path": "/" } }
+  "health": { "http": { "port": 8080, "path": "/" } }
 }

@@ -44,7 +44,7 @@ func TestV11Discovery(t *testing.T) {
 	if len(m.Discovery) != 1 || m.Discovery[0].Port != 21027 {
 		t.Errorf("discovery = %+v", m.Discovery)
 	}
-	if g := m.Grants(); g[len(g)-1] != (Grant{"discovery:21027", GrantDiscovery, "UDP broadcasts on port 21027 between the host's LAN and the stack"}) {
+	if g := m.Grants(); g[len(g)-1] != (Grant{Key: "discovery:21027", Kind: GrantDiscovery, Detail: "UDP broadcasts on port 21027 between the host's LAN and the stack"}) {
 		t.Errorf("grants = %+v", g)
 	}
 

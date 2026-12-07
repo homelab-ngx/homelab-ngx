@@ -1,0 +1,11 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "stirling-pdf",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "stirling-pdf.service", "package": "config.services.stirling-pdf.package" }],
+  "grants": {
+    "routes": [{ "host": "pdf", "port": 8080, "max_body": "2000MB" }]
+  },
+  "health": { "http": { "port": 8080, "path": "/api/v1/info/status" } }
+}

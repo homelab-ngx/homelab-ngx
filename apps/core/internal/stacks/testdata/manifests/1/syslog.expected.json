@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "name": "syslog",
+  "grants": [
+    {
+      "key": "port:514/tcp",
+      "kind": "port",
+      "detail": "host port 514/tcp from SYSLOG_CLIENTS (the addresses you give) to stack port 1514"
+    },
+    {
+      "key": "port:514/udp",
+      "kind": "port",
+      "detail": "host port 514/udp from SYSLOG_CLIENTS (the addresses you give) to stack port 1514"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "syslog.service",
+      "Icon": "icons/syslog.svg",
+      "Package": "",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "syslog.service"
+  ],
+  "variables": [
+    {
+      "name": "SYSLOG_CLIENTS",
+      "kind": "address",
+      "required": true
+    }
+  ],
+  "backup_folders": []
+}

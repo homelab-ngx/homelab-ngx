@@ -1,0 +1,52 @@
+{
+  "version": "1.0",
+  "name": "ha-bridge",
+  "grants": [
+    {
+      "key": "egress:$MQTT_HOST:1883/tcp",
+      "kind": "egress",
+      "detail": "MQTT_HOST (the addresses you give) port 1883/tcp"
+    },
+    {
+      "key": "api:read",
+      "kind": "api",
+      "detail": "read"
+    },
+    {
+      "key": "api:control",
+      "kind": "api",
+      "detail": "control"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "homelab-ha.service",
+      "Icon": "home-assistant",
+      "Package": "",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "homelab-ha.service"
+  ],
+  "variables": [
+    {
+      "name": "MQTT_HOST",
+      "kind": "address",
+      "required": true
+    },
+    {
+      "name": "MQTT_PASSWORD",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "name": "MQTT_USERNAME",
+      "kind": "env"
+    }
+  ],
+  "backup_folders": []
+}

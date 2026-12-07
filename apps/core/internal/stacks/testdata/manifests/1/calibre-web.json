@@ -1,0 +1,53 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "calibre-web",
+  "nixpkgs": "nixos-unstable",
+  "apps_pinned": true,
+  "services": [
+    { "unit": "podman-calibre-web.service", "icon": "calibre-web" },
+    { "unit": "podman-calibre-web-downloader.service", "icon": "calibre-web-automated-book-downloader" }
+  ],
+  "grants": {
+    "routes": [
+      { "host": "calibre", "port": 8083 },
+      { "host": "books", "port": 8084 }
+    ],
+    "egress": [{ "to": "host", "port": 25 }],
+    "containers": true
+  },
+  "variables": [
+    {
+      "name": "BOOKS_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/books",
+      "owner": "books",
+      "group": "media",
+      "description": "The Calibre library. Its owner and group become the stack's books user and media group, which the apps write as."
+    },
+    {
+      "name": "BOOKS_INGEST_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/books-ingest",
+      "group": "media",
+      "description": "The ingest folder: books dropped here, or fetched by the downloader, are added to the library."
+    }
+  ],
+  "backup": {
+    "folders": [
+      { "label": "Book library", "variable": "BOOKS_DIR" },
+      {
+        "label": "Calibre-Web settings",
+        "path": "/var/lib/calibre-web",
+        "exclude": [
+          { "pattern": "/processed_books/**", "reason": "Copies of books already added to the library." },
+          { "pattern": "/thumbnails/**", "reason": "Cover thumbnails. They are made again." },
+          { "pattern": "/log_archive/**", "reason": "Log files." },
+          { "pattern": "/.cache/**", "reason": "Temporary files." }
+        ]
+      }
+    ]
+  }
+}

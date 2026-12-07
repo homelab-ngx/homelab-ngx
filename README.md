@@ -191,6 +191,7 @@ make image-check   # boot the built image in a VM
 ## Documentation
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): build, test, change and release it.
+- [docs/manifest.md](docs/manifest.md): stack manifest version 1.0 and its compatibility promise.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 

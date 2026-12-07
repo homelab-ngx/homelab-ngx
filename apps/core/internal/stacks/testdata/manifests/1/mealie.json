@@ -1,0 +1,35 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "mealie",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "mealie.service", "package": "config.services.mealie.package" }],
+  "grants": {
+    "routes": [{ "host": "recipes", "port": 9000 }]
+  },
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with the two below to sign in through the provider."
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Mealie." },
+    { "name": "OIDC_CLIENT_SECRET", "kind": "secret", "description": "The client secret the provider gave Mealie." }
+  ],
+  "backup": {
+    "prepare": "mealie-dump.service",
+    "folders": [
+      { "label": "Database copy", "path": "/var/backup/mealie" },
+      {
+        "label": "Mealie data",
+        "path": "/var/lib/private/mealie",
+        "exclude": [
+          { "pattern": "/mealie.db*", "reason": "The live database. The database copy covers it." },
+          { "pattern": "/.temp/**", "reason": "Temporary files." },
+          { "pattern": "/mealie.log*", "reason": "Logs." }
+        ]
+      }
+    ]
+  },
+  "health": { "http": { "port": 9000, "path": "/api/app/about" } }
+}

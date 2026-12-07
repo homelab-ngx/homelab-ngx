@@ -26,7 +26,7 @@ const addedStack = (name: string): Stack =>
       url: `git+ssh://git@github.com/alice/${name}.git?ref=main&rev=abcdef1234567890`,
       manifest: {
         name,
-        version: 7,
+        version: "7",
         containers: false,
         gpu: false,
         egress: [],
@@ -163,7 +163,7 @@ describe("stacks/add", () => {
         ],
         manifest: {
           name: "torrent",
-          version: 14,
+          version: "14",
           containers: false,
           gpu: false,
           egress: [],
@@ -267,7 +267,7 @@ describe("stacks/add", () => {
         grants: [],
         manifest: {
           name: "players",
-          version: 14,
+          version: "14",
           containers: false,
           gpu: false,
           egress: [],

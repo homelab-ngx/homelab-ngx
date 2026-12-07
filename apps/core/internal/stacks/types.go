@@ -330,6 +330,8 @@ type StackGrant struct {
 	// Detail What is asked, for the operator to read.
 	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
 	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	// Reason Why the stack asks for this grant, as its manifest states it.
+	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this grant, as its manifest states it."`
 	// MayFail Declining this grant may keep the stack from starting.
 	MayFail bool `json:"may_fail,omitempty" doc:"True for storage, GPU and containers grants: declining one may keep the stack from starting."`
 	// RequiresRestart Changing this grant after install applies at the next restart.
@@ -460,7 +462,7 @@ type StackManifest struct {
 	// AppsPinned The stack's apps come from its own definition (version 13).
 	AppsPinned bool                   `json:"apps_pinned,omitempty" doc:"The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update."`
 	Storage    []StackManifestStorage `json:"storage"`
-	Version    int                    `json:"version"`
+	Version    string                 `json:"version" doc:"The manifest format version (\"1.0\", or an integer string for legacy manifests)."`
 }
 
 // StackManifestAddedFolders is a manifest's hint for added folders.
@@ -568,8 +570,9 @@ type StackManifestVariable struct {
 
 // StackManifestEgress is an egress grant.
 type StackManifestEgress struct {
-	Port  int                      `json:"port"`
-	Proto StackManifestEgressProto `json:"proto" enum:"tcp,udp"`
+	Port   int                      `json:"port"`
+	Proto  StackManifestEgressProto `json:"proto" enum:"tcp,udp"`
+	Reason string                   `json:"reason,omitempty" doc:"Why the stack asks for this egress grant."`
 
 	// To `host`, a CIDR, or $NAME, an address variable (version 8).
 	To string `json:"to" doc:"host, a CIDR, or $NAME, an address variable (version 8)."`
@@ -593,6 +596,8 @@ type StackManifestDiscovery struct {
 	Port int `json:"port,omitempty" doc:"The UDP port of a broadcast grant, the same on the LAN and in the stack."`
 	// Protocol The multicast discovery protocol of a protocol grant (version 12).
 	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant (version 12)."`
+	// Reason Why the stack asks for this discovery grant.
+	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this discovery grant."`
 }
 
 // StackManifestAnnounce is an announce grant.
@@ -605,6 +610,8 @@ type StackManifestAnnounce struct {
 	Port int `json:"port,omitempty" doc:"The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service."`
 	// TXT The text record.
 	TXT []string `json:"txt,omitempty" doc:"The text record, as key=value strings."`
+	// Reason Why the stack asks for this announce grant.
+	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this announce grant."`
 }
 
 // StackManifestPort is a port grant.
@@ -613,8 +620,9 @@ type StackManifestPort struct {
 	From []string `json:"from" doc:"Clients allowed through: CIDRs and, from version 8, lan (the host's LAN) and $NAME (an address variable)."`
 
 	// Port Port on the host's own addresses.
-	Port  int                     `json:"port" doc:"Port on the host's own addresses."`
-	Proto StackManifestPortsProto `json:"proto" enum:"tcp,udp"`
+	Port   int                     `json:"port" doc:"Port on the host's own addresses."`
+	Proto  StackManifestPortsProto `json:"proto" enum:"tcp,udp"`
+	Reason string                  `json:"reason,omitempty" doc:"Why the stack asks for this port grant."`
 
 	// To Port in the stack.
 	To int `json:"to" doc:"Port in the stack."`
@@ -627,6 +635,7 @@ type StackManifestRoute struct {
 	// MaxBody Request body limit, such as 50GB.
 	MaxBody string `json:"max_body,omitempty" doc:"Request body limit, such as 50GB."`
 	Port    int    `json:"port"`
+	Reason  string `json:"reason,omitempty" doc:"Why the stack asks for this route."`
 }
 
 // StackManifestStorage is a storage grant.

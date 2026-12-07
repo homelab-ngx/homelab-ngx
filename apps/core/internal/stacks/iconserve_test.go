@@ -278,7 +278,7 @@ func TestIconFileRefusals(t *testing.T) {
 		"folder.svg":     "invalid_icon",
 		"missing.svg":    "no_icon",
 	} {
-		ic, err := c.icon(context.Background(), Manifest{Version: 9, Icon: file}, "github:o/r/x", "")
+		ic, err := c.icon(context.Background(), Manifest{Version: "9", Icon: file}, "github:o/r/x", "")
 		if want == "" {
 			if err != nil || ic.Type != "image/png" || !bytes.Equal(ic.Data, []byte(testPNG)) {
 				t.Errorf("%s: %+v %v", file, ic, err)

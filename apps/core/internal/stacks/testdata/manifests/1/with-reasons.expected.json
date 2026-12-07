@@ -1,0 +1,90 @@
+{
+  "version": "1.0",
+  "name": "example-full",
+  "grants": [
+    {
+      "key": "route:example",
+      "kind": "route",
+      "detail": "example",
+      "reason": "Web interface."
+    },
+    {
+      "key": "storage:DATA",
+      "kind": "storage",
+      "detail": "DATA at /data, read-write, host path chosen by you"
+    },
+    {
+      "key": "gpu",
+      "kind": "gpu",
+      "detail": "/dev/dri"
+    },
+    {
+      "key": "egress:host:53/udp",
+      "kind": "egress",
+      "detail": "host port 53/udp",
+      "reason": "Local DNS lookups."
+    },
+    {
+      "key": "port:8443/tcp",
+      "kind": "port",
+      "detail": "host port 8443/tcp from the host's LAN, CLIENTS (the addresses you give) to stack port 9443",
+      "reason": "Client sync."
+    },
+    {
+      "key": "discovery:21027",
+      "kind": "discovery",
+      "detail": "UDP broadcasts on port 21027 between the host's LAN and the stack",
+      "reason": "Local peer announcements."
+    },
+    {
+      "key": "announce:_http._tcp:$DISPLAY_NAME",
+      "kind": "announce",
+      "detail": "the value of DISPLAY_NAME (the host's name when empty) as _http._tcp on host port 8443 on the LAN",
+      "reason": "Advertise on LAN."
+    },
+    {
+      "key": "containers",
+      "kind": "containers",
+      "detail": "podman (system calls bpf, add_key, keyctl)"
+    },
+    {
+      "key": "api:read",
+      "kind": "api",
+      "detail": "read"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "example-app.service",
+      "Icon": "example-app",
+      "Package": "",
+      "Label": "App",
+      "Units": [
+        "example-init.service",
+        "example-sync.timer"
+      ],
+      "Needs": null,
+      "Required": true
+    }
+  ],
+  "health_units": [
+    "example-app.service"
+  ],
+  "variables": [
+    {
+      "name": "DISPLAY_NAME",
+      "kind": "env"
+    },
+    {
+      "name": "CLIENTS",
+      "kind": "address"
+    },
+    {
+      "name": "DATA",
+      "kind": "path",
+      "required": true,
+      "mount": "/data"
+    }
+  ],
+  "backup_folders": []
+}

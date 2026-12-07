@@ -7443,6 +7443,10 @@
             "description": "True for storage, GPU and containers grants: declining one may keep the stack from starting.",
             "type": "boolean"
           },
+          "reason": {
+            "description": "Why the stack asks for this grant, as its manifest states it.",
+            "type": "string"
+          },
           "requires_restart": {
             "description": "True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live.",
             "type": "boolean"
@@ -7890,8 +7894,8 @@
             "type": "array"
           },
           "version": {
-            "format": "int64",
-            "type": "integer"
+            "description": "The manifest format version (\"1.0\", or an integer string for legacy manifests).",
+            "type": "string"
           }
         },
         "required": [
@@ -7945,6 +7949,10 @@
             "description": "The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.",
             "format": "int64",
             "type": "integer"
+          },
+          "reason": {
+            "description": "Why the stack asks for this announce grant.",
+            "type": "string"
           },
           "txt": {
             "description": "The text record, as key=value strings.",
@@ -8039,6 +8047,10 @@
               "gdm"
             ],
             "type": "string"
+          },
+          "reason": {
+            "description": "Why the stack asks for this discovery grant.",
+            "type": "string"
           }
         },
         "type": "object"
@@ -8055,6 +8067,10 @@
               "tcp",
               "udp"
             ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the stack asks for this egress grant.",
             "type": "string"
           },
           "to": {
@@ -8126,6 +8142,10 @@
             ],
             "type": "string"
           },
+          "reason": {
+            "description": "Why the stack asks for this port grant.",
+            "type": "string"
+          },
           "to": {
             "description": "Port in the stack.",
             "format": "int64",
@@ -8153,6 +8173,10 @@
           "port": {
             "format": "int64",
             "type": "integer"
+          },
+          "reason": {
+            "description": "Why the stack asks for this route.",
+            "type": "string"
           }
         },
         "required": [

@@ -7,15 +7,15 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"homelab-ngx.com/core/internal/mcast"
 )
 
-// legacyManifestMaxVersion is the last manifest version read by the legacy
-// parser. Versions 1 to 15 stay frozen here so the daemon's Manifest model
-// and future format readers can change without altering how old manifests
-// decode, validate, or encode for storage.
+// legacyManifestMaxVersion is the last integer manifest version read by the
+// transition parser. Versions 1 to 15 stay here only for the release that
+// introduces version "1.0" so installed stacks keep running until they move.
 const legacyManifestMaxVersion = 15
 
 // legacyManifest is the JSON wire shape of manifest versions 1 to 15.
@@ -395,7 +395,7 @@ func (l legacyManifest) toManifest() Manifest {
 		}
 	}
 	return Manifest{
-		Version:      l.Version,
+		Version:      strconv.Itoa(l.Version),
 		Name:         l.Name,
 		Nixpkgs:      l.Nixpkgs,
 		Routes:       routes,
@@ -424,6 +424,8 @@ func (l legacyManifest) toManifest() Manifest {
 		HasHostModule:     l.Version >= 8,
 		ResolvesAddresses: l.Version >= 8,
 		HasHostBuiltins:   l.Version >= 8,
+
+		legacyVersion: l.Version,
 	}
 }
 
@@ -558,7 +560,7 @@ func encodeLegacyManifest(m Manifest) (string, error) {
 		}
 	}
 	l := legacyManifest{
-		Version:      m.Version,
+		Version:      m.legacyVersion,
 		Name:         m.Name,
 		Nixpkgs:      m.Nixpkgs,
 		Routes:       routes,
@@ -590,7 +592,7 @@ func encodeLegacyManifest(m Manifest) (string, error) {
 // problem is returned, prefixed with the field it is in.
 func (l legacyManifest) validate(m Manifest) error {
 	if l.Version < 1 || l.Version > legacyManifestMaxVersion {
-		return fmt.Errorf("version: %d is not supported (this daemon reads versions 1 to %d)", l.Version, ManifestVersion)
+		return fmt.Errorf("version: %d is not supported (this daemon reads version %q and legacy versions 1 to %d)", l.Version, ManifestVersion, legacyManifestMaxVersion)
 	}
 	if l.Version < 2 && (len(l.Ports) > 0 || l.Containers) {
 		return errors.New("version: ports and containers need version 2")

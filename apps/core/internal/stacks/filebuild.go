@@ -21,7 +21,7 @@ func CheckManifest(raw []byte, installName string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	if !m.Buildable {
-		return Manifest{}, fmt.Errorf("version: %d is no longer built; use version %d or later", m.Version, MinBuildVersion)
+		return Manifest{}, fmt.Errorf("version: %s is no longer built; use version %q", m.Version, ManifestVersion)
 	}
 	if installName != "" {
 		if err := hostUnitsClash(installName, m); err != nil {

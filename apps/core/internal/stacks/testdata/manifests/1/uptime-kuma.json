@@ -1,0 +1,22 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "uptime-kuma",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "uptime-kuma.service", "package": "config.services.uptime-kuma.package" }],
+  "grants": {
+    "routes": [{ "host": "uptime", "port": 3001 }]
+  },
+  "backup": {
+    "prepare": "uptime-kuma-dump.service",
+    "folders": [
+      { "label": "Database copy", "path": "/var/backup/uptime-kuma" },
+      {
+        "label": "Uptime Kuma data",
+        "path": "/var/lib/private/uptime-kuma",
+        "exclude": [{ "pattern": "/kuma.db*", "reason": "The live database. The database copy covers it." }]
+      }
+    ]
+  },
+  "health": { "http": { "port": 3001, "path": "/api/entry-page" } }
+}

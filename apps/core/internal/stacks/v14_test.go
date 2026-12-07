@@ -62,8 +62,8 @@ func TestV14Announce(t *testing.T) {
 	m := mustParse(t, v14Manifest)
 	g := m.Grants()
 	want := []Grant{
-		{"announce:_smb._tcp", GrantAnnounce, "the stack's name as _smb._tcp on host port 445 on the LAN"},
-		{"announce:_device-info._tcp:Samba", GrantAnnounce, `"Samba" as _device-info._tcp (model=RackMac) on the LAN`},
+		{Key: "announce:_smb._tcp", Kind: GrantAnnounce, Detail: "the stack's name as _smb._tcp on host port 445 on the LAN"},
+		{Key: "announce:_device-info._tcp:Samba", Kind: GrantAnnounce, Detail: `"Samba" as _device-info._tcp (model=RackMac) on the LAN`},
 	}
 	if !slices.Equal(g[len(g)-2:], want) {
 		t.Errorf("grants = %+v", g)

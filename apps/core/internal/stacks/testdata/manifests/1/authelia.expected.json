@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "name": "authelia",
+  "grants": [
+    {
+      "key": "route:authelia",
+      "kind": "route",
+      "detail": "authelia"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "authelia-main.service",
+      "Icon": "authelia",
+      "Package": "config.services.authelia.instances.main.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "authelia-main.service"
+  ],
+  "variables": [
+    {
+      "name": "SMTP_ADDRESS",
+      "kind": "env"
+    },
+    {
+      "name": "SMTP_USERNAME",
+      "kind": "env"
+    },
+    {
+      "name": "SMTP_PASSWORD",
+      "kind": "secret"
+    },
+    {
+      "name": "SMTP_SENDER",
+      "kind": "env"
+    },
+    {
+      "name": "SESSION_SECRET",
+      "kind": "secret"
+    },
+    {
+      "name": "STORAGE_ENCRYPTION_KEY",
+      "kind": "secret"
+    },
+    {
+      "name": "RESET_PASSWORD_JWT_SECRET",
+      "kind": "secret"
+    },
+    {
+      "name": "OIDC_HMAC_SECRET",
+      "kind": "secret"
+    },
+    {
+      "name": "OIDC_JWKS_KEY",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/backup/authelia",
+    "/var/lib/authelia-main",
+    "/var/lib/authelia-secrets"
+  ]
+}

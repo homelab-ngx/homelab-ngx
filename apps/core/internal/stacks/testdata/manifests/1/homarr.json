@@ -1,0 +1,42 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "homarr",
+  "nixpkgs": "nixos-unstable",
+  "apps_pinned": true,
+  "services": [{ "unit": "podman-homarr.service", "icon": "homarr" }],
+  "grants": {
+    "routes": [{ "host": "homarr", "port": 7575 }],
+    "containers": true
+  },
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with the two below to sign in through the provider."
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Homarr." },
+    { "name": "OIDC_CLIENT_SECRET", "kind": "secret", "description": "The client secret the provider gave Homarr." },
+    {
+      "name": "SECRET_ENCRYPTION_KEY",
+      "kind": "secret",
+      "description": "The key that encrypts the passwords and API keys Homarr stores, 64 hex characters. Unset, the stack makes one at its first start and keeps it. Those secrets can't be read without it."
+    }
+  ],
+  "backup": {
+    "prepare": "homarr-dump.service",
+    "folders": [
+      { "label": "Database copy", "path": "/var/backup/homarr" },
+      {
+        "label": "Homarr data",
+        "path": "/var/lib/homarr",
+        "exclude": [
+          { "pattern": "/db/db.sqlite*", "reason": "The live database. The database copy covers it." },
+          { "pattern": "/redis/**", "reason": "Redis's caches and queues. Homarr fills them again." }
+        ]
+      },
+      { "label": "Encryption key", "path": "/var/lib/homarr-secrets" }
+    ]
+  },
+  "health": { "http": { "port": 7575, "path": "/api/health/live" } }
+}

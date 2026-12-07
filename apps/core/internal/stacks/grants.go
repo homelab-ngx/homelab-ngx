@@ -279,8 +279,19 @@ func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next
 }
 
 func equalNetGrants(a, b Manifest) bool {
-	if !slices.Equal(a.Egress, b.Egress) || !slices.Equal(a.Discovery, b.Discovery) || !slices.Equal(a.API, b.API) {
+	if !slices.Equal(a.API, b.API) || len(a.Egress) != len(b.Egress) || len(a.Discovery) != len(b.Discovery) {
 		return false
+	}
+	for i := range a.Egress {
+		if a.Egress[i].To != b.Egress[i].To || a.Egress[i].Port != b.Egress[i].Port ||
+			a.Egress[i].PortEnd != b.Egress[i].PortEnd || a.Egress[i].Proto != b.Egress[i].Proto {
+			return false
+		}
+	}
+	for i := range a.Discovery {
+		if a.Discovery[i].Port != b.Discovery[i].Port || a.Discovery[i].Protocol != b.Discovery[i].Protocol {
+			return false
+		}
 	}
 	if len(a.Ports) != len(b.Ports) {
 		return false
@@ -307,6 +318,7 @@ func toStackGrant(g Grant) StackGrant {
 		Key:             g.Key,
 		Kind:            StackGrantKind(g.Kind),
 		Detail:          g.Detail,
+		Reason:          g.Reason,
 		MayFail:         g.MayFail(),
 		RequiresRestart: g.RequiresRestart(),
 	}

@@ -1,0 +1,47 @@
+{
+  "version": "1.0",
+  "name": "vaultwarden",
+  "grants": [
+    {
+      "key": "route:vault",
+      "kind": "route",
+      "detail": "vault"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "vaultwarden.service",
+      "Icon": "vaultwarden",
+      "Package": "config.services.vaultwarden.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "vaultwarden.service"
+  ],
+  "variables": [
+    {
+      "name": "ADMIN_TOKEN",
+      "kind": "secret"
+    },
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_SECRET",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/backup/vaultwarden",
+    "/var/lib/vaultwarden"
+  ]
+}

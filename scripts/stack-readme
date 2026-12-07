@@ -71,37 +71,49 @@ jq -r --arg project "$project_url" '
     else code end;
   # A table cell: one line, no column break.
   def cell: gsub("\\s*\n\\s*"; " ") | gsub("\\|"; "\\|");
+  def with_reason: if (.reason // "") != "" then " " + (.reason | cell) else "" end;
 
   def grants:
-    [ (.routes // [])[]
+    [ (.grants.routes // .routes // [])[]
       | "Route: "
         + (if (.host | contains(".")) then (.host | code) else "`\(.host).<your domain>`" end)
         + " to port \(.port) in the stack"
-        + (if .max_body then ", with requests up to \(.max_body)" else "" end) + "." ]
+        + (if .max_body then ", with requests up to \(.max_body)" else "" end) + "."
+        + with_reason ]
     + [ (.storage // [])[]
       | "Storage: \(.host_path | code) at \(.mount | code) in the stack, \(.read_only | mode)." ]
     + [ (.variables // [])[] | select(.kind == "path")
       | "Storage: the folder in \(.name | code), at \(.mount | code) in the stack, \((.read_only // false) | mode)." ]
-    + (if .gpu then ["GPU: the render devices of the host, `/dev/dri`."] else [] end)
-    + [ (.egress // [])[]
-      | "Network: out to \(.to | addr) on port \(.port)/\(.proto // "tcp")." ]
-    + [ (.ports // [])[]
-      | "Port: \(.port)/\(.proto // "tcp") on the host to port \(.to // .port) in the stack, from \([.from[] | addr] | join(", "))." ]
-    + [ (.discovery // [])[]
-      | if .protocol == "ssdp" then "Discovery: SSDP (DLNA, UPnP) searches and announcements between the LAN of the host and the stack."
-        elif .protocol == "wsd" then "Discovery: WS-Discovery searches and announcements, for the Windows network, between the LAN of the host and the stack."
-        elif .protocol == "gdm" then "Discovery: Plex GDM searches between the LAN of the host and the stack."
-        elif .protocol then "Discovery: \(.protocol | code) between the LAN of the host and the stack."
-        else "Discovery: UDP broadcasts on port \(.port) between the LAN of the host and the stack." end ]
-    + [ (.announce // [])[]
+    + (if (.grants.gpu // .gpu) then ["GPU: the render devices of the host, `/dev/dri`."] else [] end)
+    + [ (.grants.egress // .egress // [])[]
+      | "Network: out to \(.to | addr) on port \(.port)/\(.proto // "tcp")."
+        + with_reason ]
+    + [ (.grants.ports // .ports // [])[]
+      | "Port: \(.port)/\(.proto // "tcp") on the host to port \(.stack_port // .to // .port) in the stack, from \([.from[] | addr] | join(", "))."
+        + with_reason ]
+    + [ (.grants.discovery // .discovery // [])[]
+      | (if .protocol == "ssdp" then "Discovery: SSDP (DLNA, UPnP) searches and announcements between the LAN of the host and the stack."
+         elif .protocol == "wsd" then "Discovery: WS-Discovery searches and announcements, for the Windows network, between the LAN of the host and the stack."
+         elif .protocol == "gdm" then "Discovery: Plex GDM searches between the LAN of the host and the stack."
+         elif .protocol then "Discovery: \(.protocol | code) between the LAN of the host and the stack."
+         else "Discovery: UDP broadcasts on port \(.port) between the LAN of the host and the stack." end)
+        + with_reason ]
+    + [ (.grants.announce // .announce // [])[]
       | "Announce: \(if (.name // "" | startswith("$")) then "the value of \(.name[1:] | code) (the host'"'"'s name when empty)" elif .name then (.name | code) else "the stack'"'"'s name" end) as \(.type | code) by mDNS on the LAN of the host"
         + (if .port then ", on port \(.port)" else "" end)
-        + (if (.txt // []) != [] then ", with \([.txt[] | code] | join(", "))" else "" end) + "." ]
-    + (if .containers then ["Containers: Podman runs in the stack."] else [] end)
-    + [ (.api // [])[]
+        + (if (.txt // []) != [] then ", with \([.txt[] | code] | join(", "))" else "" end) + "."
+        + with_reason ]
+    + (if (.grants.containers // .containers) then ["Containers: Podman runs in the stack."] else [] end)
+    + [ (.grants.api // .api // [])[]
       | if . == "read" then "API: the stack reads the state of the host from the daemon."
         elif . == "control" then "API: the stack starts, stops and restarts stacks and their units."
         else "API: \(code)." end ];
+
+  def health_units:
+    if ((.health.units // []) | length) > 0 then .health.units
+    elif (.version | type) == "string" then
+      [ (.services // [])[] | .unit, ((.with // [])[] | select(endswith(".service"))) ]
+    else [] end;
 
   def variables:
     [ (.secrets // [])[] | {name, kind: "secret", description, required: true} ]
@@ -158,16 +170,17 @@ jq -r --arg project "$project_url" '
         "A backup run starts \(.backup.prepare | code) in the stack and waits for it before it copies.", ""
       else empty end)
    end),
-  (if ((.health.units // []) | length) == 0 and .health.http == null then empty
-   else
-     "## Health",
-     "",
-     "An update is kept when all of this holds, and rolled back when it does not.",
-     "",
-     ((.health.units // [])[] | "- \(code) is active."),
-     (if .health.http then "- Port \(.health.http.port) answers at \(.health.http.path | code)." else empty end),
-     ""
-   end),
+  (health_units as $hu
+   | if ($hu | length) == 0 and .health.http == null then empty
+     else
+       "## Health",
+       "",
+       "An update is kept when all of this holds, and rolled back when it does not.",
+       "",
+       ($hu[] | "- \(code) is active."),
+       (if .health.http then "- Port \(.health.http.port) answers at \(.health.http.path | code)." else empty end),
+       ""
+     end),
   "Manifest version \(.version)"
   + (if .nixpkgs then ", built with nixpkgs \(.nixpkgs | code)" else "" end)
   + ". Runs on [homelab-ngx](\($project))."

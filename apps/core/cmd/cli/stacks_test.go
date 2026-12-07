@@ -16,7 +16,7 @@ import (
 
 // stackJSON is a stack as the daemon reports it, with the given operation.
 func stackJSON(operation string) string {
-	rev := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":1,"name":"immich","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	rev := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":"1","name":"immich","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
 	return fmt.Sprintf(`{"name":"immich","source":"github:o/r","created_at":"2026-11-15T21:00:00Z","fetched":%s,"approved":%s,"new_grants":[],
 		"running":true,"want_running":true,"generation":1,"generations":[],"address":"10.99.0.2","operation":%s,
 		"variables_ready":false,"restart_needed":false,
@@ -436,8 +436,8 @@ func TestStackRestartCommand(t *testing.T) {
 }
 
 func TestStackListAndShowWaitingReasons(t *testing.T) {
-	revA := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":8,"name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
-	revB := `{"rev":"bbbbbbb2","url":"github:o/r/bbbbbbb2","at":"2026-11-16T21:00:00Z","manifest":{"version":8,"name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	revA := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":"8","name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	revB := `{"rev":"bbbbbbb2","url":"github:o/r/bbbbbbb2","at":"2026-11-16T21:00:00Z","manifest":{"version":"8","name":"app","nixpkgs":"nixos-unstable","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
 	makeStack := func(name string, gen int, approved, fetched string, state stacks.StackUpdateState, reasons []stacks.StackUpdateReason, grants int) stacks.Stack {
 		var s stacks.Stack
 		base := fmt.Sprintf(`{"name":%q,"source":"github:o/%s","created_at":"2026-11-15T21:00:00Z","fetched":%s,"running":true,"want_running":true,"generation":%d,"generations":[{"id":1,"rev":"aaaaaaa1","built_at":"2026-11-15T21:00:00Z","failed":false}],"new_grants":[],"variables_ready":true,"restart_needed":false,"idle_grants":[],"folders":[],"variables":[],"update_state":%q,"update_reasons":[]}`,

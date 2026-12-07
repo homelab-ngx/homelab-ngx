@@ -1,0 +1,23 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "syslog",
+  "nixpkgs": "nixos-unstable",
+  "icon": "icons/syslog.svg",
+  "apps_pinned": true,
+  "services": [{ "unit": "syslog.service", "icon": "icons/syslog.svg" }],
+  "grants": {
+    "ports": [
+      { "port": 514, "stack_port": 1514, "from": ["$SYSLOG_CLIENTS"] },
+      { "port": 514, "stack_port": 1514, "proto": "udp", "from": ["$SYSLOG_CLIENTS"] }
+    ]
+  },
+  "variables": [
+    {
+      "name": "SYSLOG_CLIENTS",
+      "kind": "address",
+      "required": true,
+      "description": "The devices that may send syslog to the stack on port 514, TCP and UDP: a router's IPv4 address, a subnet, or lan for the whole LAN."
+    }
+  ]
+}

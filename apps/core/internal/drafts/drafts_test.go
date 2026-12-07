@@ -271,7 +271,7 @@ func TestCheckReportsManifestErrorsWithTheirField(t *testing.T) {
 	if c.OK || c.Saved || len(c.Problems) != 2 {
 		t.Fatalf("check = %+v", c)
 	}
-	if p := c.Problems[0]; p.File != stacks.ManifestFile || !strings.Contains(p.Message, "routes[0]") {
+	if p := c.Problems[0]; p.File != stacks.ManifestFile || !strings.Contains(p.Message, "grants.routes[0]") {
 		t.Fatalf("manifest problem = %+v", p)
 	}
 	if p := c.Problems[1]; p.File != stacks.FlakeFile || !strings.Contains(p.Message, "nixosModules.default") {

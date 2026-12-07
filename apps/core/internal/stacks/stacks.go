@@ -784,7 +784,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	}
 	if !m.Buildable {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
-			"%s at %s is version %d; stacks are built from version %d on (a %s that exposes nixosModules.default)",
+			"%s at %s is version %s; stacks are built from version %d on (a %s that exposes nixosModules.default)",
 			ManifestFile, f.Rev, m.Version, MinBuildVersion, FlakeFile)
 	}
 	if f.NoFlake {

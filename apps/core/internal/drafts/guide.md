@@ -33,7 +33,7 @@ A path is relative to the repo, with / between folders. Change the files you wer
 
 # Check and Build
 
-Check reads homelab-stack.json the way an install would (JSON, unknown fields, the rules above) and reports the field with the problem, such as `routes[0].port`. Build evaluates and builds the whole system with nix; its errors name the option or file and line that failed. When asked to fix an error, fix its cause in the files, and say in the summary what it was.
+Check reads homelab-stack.json the way an install would (JSON, unknown fields, the rules above) and reports the field with the problem, such as `grants.routes[0].port`. Build evaluates and builds the whole system with nix; its errors name the option or file and line that failed. When asked to fix an error, fix its cause in the files, and say in the summary what it was.
 
 # The starting template
 

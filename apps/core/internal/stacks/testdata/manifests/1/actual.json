@@ -1,0 +1,32 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "actual",
+  "nixpkgs": "nixos-unstable",
+  "icon": "actual-budget",
+  "services": [{ "unit": "actual.service", "icon": "actual-budget", "package": "config.services.actual.package" }],
+  "grants": {
+    "routes": [{ "host": "budget", "port": 5006 }]
+  },
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with the two below to sign in through the provider."
+    },
+    { "name": "OIDC_CLIENT_ID", "kind": "env", "description": "The client ID the provider gave Actual." },
+    { "name": "OIDC_CLIENT_SECRET", "kind": "secret", "description": "The client secret the provider gave Actual." }
+  ],
+  "backup": {
+    "prepare": "actual-dump.service",
+    "folders": [
+      { "label": "Database copies", "path": "/var/backup/actual" },
+      {
+        "label": "Actual data",
+        "path": "/var/lib/private/actual",
+        "exclude": [{ "pattern": "**/*.sqlite*", "reason": "The live databases. The database copies cover them." }]
+      }
+    ]
+  },
+  "health": { "http": { "port": 5006, "path": "/health" } }
+}

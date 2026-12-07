@@ -214,7 +214,10 @@
                       onchange={(e) => onToggleGrant(g.key, e.currentTarget.checked)}
                     />
                     <span class="label w-20 shrink-0 max-sm:w-16">{g.kind}</span>
-                    <span class="min-w-0 flex-1 break-all">{g.detail}</span>
+                    <span class="min-w-0 flex-1 break-all">
+                      <span class="block">{g.detail}</span>
+                      {#if g.reason}<span class="block text-xs break-normal text-muted">{g.reason}</span>{/if}
+                    </span>
                     {#if !checked}
                       <Pill tone={risky ? "warn" : "idle"}>{risky ? "may fail" : "declined"}</Pill>
                     {/if}

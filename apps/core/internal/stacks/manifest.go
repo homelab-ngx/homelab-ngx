@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -19,34 +20,30 @@ import (
 // ManifestFile is the manifest's path in a stack repo.
 const ManifestFile = "homelab-stack.json"
 
-// ManifestVersion is the newest manifest version this daemon reads. Version
-// 2 adds ports and containers to version 1; version 3 adds api; version 4
-// adds secrets; version 5 replaces secrets and storage with variables;
-// version 6 adds backup; version 7 adds nixpkgs, builds the repo's
-// nixosModules.default on the daemon's base module, and gives env variables
-// a type and allowed values instead of a default; version 8 adds route
-// labels under the host's domain, address variables that egress and port
-// clients can name, the owner and group of a path, and the GPU and firewall
-// from the host; version 9 adds the icons of the stack and its services, and
-// a hint for the folders the operator adds; version 10 adds address variables
-// that take a single address; version 11 adds discovery; version 12 adds
-// discovery protocols; version 13 adds the nixpkgs package of a service
-// and apps_pinned; version 14 adds announce and service labels, grouped
-// units, needs and required; version 15 lets an announce name be an env
-// variable.
-const ManifestVersion = 15
+// ManifestVersion is the current stable manifest version ("major.minor").
+// Every 1.x daemon reads every earlier 1.x manifest with the meaning it had;
+// a breaking change raises the major version. Legacy integer versions 1 to 15
+// remain readable for one transition release so installed stacks can move to
+// 1.0 with homelab stacks migrate.
+const ManifestVersion = "1.0"
 
-// MinBuildVersion is the oldest manifest a stack is built from. Older
-// manifests still parse, since stored generations carry them.
+// ManifestMajor is the major version of the stable manifest format.
+const ManifestMajor = 1
+
+// ManifestSchemaURL is the public JSON Schema URL for version 1.x manifests.
+const ManifestSchemaURL = "https://homelab-ngx.com/schema/stack-1.json"
+
+// MinBuildVersion is the oldest legacy integer manifest a stack is built from.
 const MinBuildVersion = 7
 
-// FlakeFile is the flake a version 7 repo exposes its module in.
+// FlakeFile is the flake a buildable stack repo exposes its module in.
 const FlakeFile = "flake.nix"
 
 // Manifest is the daemon's model of what a stack repo declares about itself
-// and asks of the host. File-format readers (manifest_legacy.go for versions
-// 1 to 15) decode, validate and fill this model, including the named format
-// facts below; nothing outside the readers compares Version.
+// and asks of the host. File-format readers (manifest_v1.go for 1.x, and
+// manifest_legacy.go temporarily for legacy integer versions 1 to 15) decode,
+// validate and fill this model, including the named format facts below;
+// nothing outside the readers compares Version.
 //
 // Routes, storage, path variables, GPU, egress, ports, containers, discovery,
 // announce and API scopes are grants the operator approves; the health check,
@@ -54,7 +51,7 @@ const FlakeFile = "flake.nix"
 // Name is the repo's own name: it suggests the name a stack is installed
 // under, which the operator may choose instead.
 type Manifest struct {
-	Version int
+	Version string
 	Name    string
 	// Nixpkgs is the nixpkgs the repo recommends: a channel
 	// (nixos-unstable, nixos-YY.MM) or a NixOS/nixpkgs commit.
@@ -130,6 +127,13 @@ type Manifest struct {
 	// HasHostBuiltins reports whether the host delivers HOMELAB_DOMAIN,
 	// HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY into /run/secrets/env.
 	HasHostBuiltins bool
+	// GuessesIcons reports whether a missing stack or service icon defaults
+	// to the slug named like the stack or the unit.
+	GuessesIcons bool
+
+	// legacyVersion is non-zero (1..15) when this Manifest was decoded from a
+	// legacy integer manifest, so encodeManifest keeps its stored wire shape.
+	legacyVersion int
 }
 
 // AddedFoldersHint is a manifest's hint for added folders: each one is named,
@@ -175,6 +179,21 @@ func (s ServiceMeta) AllUnits() []string {
 	return append(out, s.Units...)
 }
 
+// guessedUnitIcon returns the dashboard-icons slug guessed from a .service
+// unit name (e.g. sonarr.service -> sonarr), or "" if the unit name is not a
+// valid icon slug.
+func guessedUnitIcon(unit string) string {
+	base, ok := strings.CutSuffix(unit, ".service")
+	if !ok {
+		return ""
+	}
+	slug := strings.ToLower(base)
+	if !slugRE.MatchString(slug) {
+		return ""
+	}
+	return slug
+}
+
 // ResolvedServices returns every service of m in health.units order: each
 // health unit is covered by its declared ServiceMeta, or stands as a service
 // of its own when no service names it. A health unit listed in another
@@ -204,7 +223,11 @@ func (m Manifest) ResolvedServices() []ServiceMeta {
 				Required: s.Required,
 			})
 		} else {
-			out = append(out, ServiceMeta{Unit: u})
+			sm := ServiceMeta{Unit: u}
+			if m.GuessesIcons {
+				sm.Icon = guessedUnitIcon(u)
+			}
+			out = append(out, sm)
 		}
 	}
 	return out
@@ -387,6 +410,8 @@ type Route struct {
 	// MaxBody raises Caddy's request body limit, e.g. "50GB". Empty keeps
 	// the default.
 	MaxBody string
+	// Reason is why the stack asks for this route, as the manifest states it.
+	Reason string
 }
 
 // Storage binds a host path into the stack. The stack's root has full
@@ -406,6 +431,7 @@ type Egress struct {
 	Port    int
 	PortEnd int
 	Proto   string
+	Reason  string
 }
 
 // Port forwards a port on the host's own addresses to a port in the stack,
@@ -413,10 +439,11 @@ type Egress struct {
 // address variable). It is for protocols Caddy cannot carry, such as Plex's
 // direct connections or RTSP.
 type Port struct {
-	Port  int
-	To    int
-	Proto string
-	From  []string
+	Port   int
+	To     int
+	Proto  string
+	From   []string
+	Reason string
 }
 
 // Discovery is one way LAN devices find the stack. Port is a UDP port whose
@@ -428,6 +455,7 @@ type Port struct {
 type Discovery struct {
 	Port     int
 	Protocol string
+	Reason   string
 }
 
 // discoveryPorts are m's broadcast ports.
@@ -592,21 +620,67 @@ func ValidVariableName(s string) bool { return varNameRE.MatchString(s) }
 // ValidNixpkgs reports whether s names a nixpkgs: a channel or a commit.
 func ValidNixpkgs(s string) bool { return channelRE.MatchString(s) || commitRE.MatchString(s) }
 
+var majorMinorRE = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// parseMajorMinor splits a "major.minor" version string such as "1.0".
+func parseMajorMinor(s string) (major, minor int, ok bool) {
+	parts := majorMinorRE.FindStringSubmatch(s)
+	if parts == nil {
+		return 0, 0, false
+	}
+	maj, err1 := strconv.Atoi(parts[1])
+	min, err2 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return maj, min, true
+}
+
+type manifestVersion struct {
+	isStr  bool
+	major  int
+	minor  int
+	raw    string
+	legacy int
+}
+
 // peekManifestVersion reads the version field from a JSON manifest without
 // rejecting format-specific fields, so ParseManifest can pick the reader for
 // that version.
-func peekManifestVersion(data []byte) (int, error) {
+func peekManifestVersion(data []byte) (manifestVersion, error) {
 	var head struct {
-		Version int `json:"version"`
+		Version json.RawMessage `json:"version"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&head); err != nil {
-		return 0, fmt.Errorf("decode: %w", err)
+		return manifestVersion{}, fmt.Errorf("decode: %w", err)
 	}
 	if dec.More() {
-		return 0, errors.New("decode: trailing data after the manifest")
+		return manifestVersion{}, errors.New("decode: trailing data after the manifest")
 	}
-	return head.Version, nil
+	raw := bytes.TrimSpace(head.Version)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return manifestVersion{}, fmt.Errorf("version: is required (use %q)", ManifestVersion)
+	}
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return manifestVersion{}, fmt.Errorf("version: %w", err)
+		}
+		maj, min, ok := parseMajorMinor(s)
+		if !ok {
+			return manifestVersion{}, fmt.Errorf("version: %q must be \"major.minor\" (such as %q)", s, ManifestVersion)
+		}
+		return manifestVersion{isStr: true, major: maj, minor: min, raw: s}, nil
+	}
+	if raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9') {
+		var n int
+		if err := json.Unmarshal(raw, &n); err != nil {
+			return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q), not a decimal number", ManifestVersion)
+		}
+		return manifestVersion{legacy: n}, nil
+	}
+	return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q)", ManifestVersion)
 }
 
 // ParseManifest picks the reader for data's version, decodes and validates
@@ -614,28 +688,33 @@ func peekManifestVersion(data []byte) (int, error) {
 // a field this daemon does not know could be a grant it would otherwise
 // skip without asking.
 func ParseManifest(data []byte) (Manifest, error) {
-	version, err := peekManifestVersion(data)
+	v, err := peekManifestVersion(data)
 	if err != nil {
 		return Manifest{}, err
 	}
-	switch {
-	case version >= 1 && version <= legacyManifestMaxVersion:
-		return parseLegacyManifest(data)
-	default:
-		return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads versions 1 to %d)", version, ManifestVersion)
+	if v.isStr {
+		if v.major != ManifestMajor {
+			return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.raw, ManifestMajor)
+		}
+		return parseV1Manifest(data)
 	}
+	if v.legacy >= 1 && v.legacy <= legacyManifestMaxVersion {
+		return parseLegacyManifest(data)
+	}
+	return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads version %q and legacy versions 1 to %d)", v.legacy, ManifestVersion, legacyManifestMaxVersion)
 }
 
 // encodeManifest serializes m in the wire shape of its version, so stored
 // manifests in SQLite and stacks.lock.json keep the format they were
 // decoded from.
 func encodeManifest(m Manifest) (string, error) {
-	switch {
-	case m.Version >= 1 && m.Version <= legacyManifestMaxVersion:
+	if m.legacyVersion >= 1 && m.legacyVersion <= legacyManifestMaxVersion {
 		return encodeLegacyManifest(m)
-	default:
-		return "", fmt.Errorf("manifest version %d cannot be encoded", m.Version)
 	}
+	if maj, _, ok := parseMajorMinor(m.Version); ok && maj == ManifestMajor {
+		return encodeV1Manifest(m)
+	}
+	return "", fmt.Errorf("manifest version %q cannot be encoded", m.Version)
 }
 
 // manifestToAPI converts the daemon's Manifest model to the API's
@@ -643,7 +722,7 @@ func encodeManifest(m Manifest) (string, error) {
 func manifestToAPI(m Manifest) StackManifest {
 	routes := make([]StackManifestRoute, len(m.Routes))
 	for i, r := range m.Routes {
-		routes[i] = StackManifestRoute{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody}
+		routes[i] = StackManifestRoute{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
 	}
 	stor := make([]StackManifestStorage, len(m.Storage))
 	for i, s := range m.Storage {
@@ -651,7 +730,7 @@ func manifestToAPI(m Manifest) StackManifest {
 	}
 	egress := make([]StackManifestEgress, len(m.Egress))
 	for i, e := range m.Egress {
-		egress[i] = StackManifestEgress{To: e.To, Port: e.Port, Proto: StackManifestEgressProto(e.Proto)}
+		egress[i] = StackManifestEgress{To: e.To, Port: e.Port, Proto: StackManifestEgressProto(e.Proto), Reason: e.Reason}
 	}
 	ports := make([]StackManifestPort, len(m.Ports))
 	for i, p := range m.Ports {
@@ -659,7 +738,7 @@ func manifestToAPI(m Manifest) StackManifest {
 		if from == nil {
 			from = []string{}
 		}
-		ports[i] = StackManifestPort{Port: p.Port, To: p.To, Proto: StackManifestPortsProto(p.Proto), From: from}
+		ports[i] = StackManifestPort{Port: p.Port, To: p.To, Proto: StackManifestPortsProto(p.Proto), From: from, Reason: p.Reason}
 	}
 	healthUnits := slices.Clone(m.Health.Units)
 	if healthUnits == nil {
@@ -734,14 +813,14 @@ func manifestToAPI(m Manifest) StackManifest {
 	if len(m.Discovery) > 0 {
 		discovery = make([]StackManifestDiscovery, len(m.Discovery))
 		for i, d := range m.Discovery {
-			discovery[i] = StackManifestDiscovery{Port: d.Port, Protocol: d.Protocol}
+			discovery[i] = StackManifestDiscovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
 		}
 	}
 	var announce []StackManifestAnnounce
 	if len(m.Announce) > 0 {
 		announce = make([]StackManifestAnnounce, len(m.Announce))
 		for i, a := range m.Announce {
-			announce[i] = StackManifestAnnounce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT)}
+			announce[i] = StackManifestAnnounce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT), Reason: a.Reason}
 		}
 	}
 	var addedFolders *StackManifestAddedFolders
@@ -889,6 +968,7 @@ type Grant struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Detail string `json:"detail"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // MayFail reports whether declining this grant (storage, GPU or containers)
@@ -921,7 +1001,7 @@ func (d Discovery) grantKey() string {
 func (m Manifest) Grants() []Grant {
 	out := []Grant{}
 	for _, r := range m.Routes {
-		out = append(out, Grant{Key: r.grantKey(), Kind: GrantRoute, Detail: r.Host})
+		out = append(out, Grant{Key: r.grantKey(), Kind: GrantRoute, Detail: r.Host, Reason: r.Reason})
 	}
 	for _, s := range m.Storage {
 		mode := "read-write"
@@ -937,16 +1017,16 @@ func (m Manifest) Grants() []Grant {
 		out = append(out, Grant{Key: "gpu", Kind: GrantGPU, Detail: "/dev/dri"})
 	}
 	for _, e := range m.Egress {
-		out = append(out, Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail()})
+		out = append(out, Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail(), Reason: e.Reason})
 	}
 	for _, p := range m.Ports {
-		out = append(out, Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail()})
+		out = append(out, Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail(), Reason: p.Reason})
 	}
 	for _, d := range m.Discovery {
-		out = append(out, Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail()})
+		out = append(out, Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail(), Reason: d.Reason})
 	}
 	for _, a := range m.Announce {
-		out = append(out, Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail()})
+		out = append(out, Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail(), Reason: a.Reason})
 	}
 	if m.Containers {
 		out = append(out, Grant{Key: "containers", Kind: GrantContainers, Detail: "podman (system calls bpf, add_key, keyctl)"})
@@ -1025,9 +1105,14 @@ func NewGrants(approved, next Manifest) []Grant {
 	for _, v := range approved.pathVars() {
 		paths[v.Mount] = !v.ReadOnly
 	}
-	egress := map[Egress]bool{}
+	type egressKey struct {
+		to            string
+		port, portEnd int
+		proto         string
+	}
+	egress := map[egressKey]bool{}
 	for _, e := range approved.Egress {
-		egress[e] = true
+		egress[egressKey{e.To, e.Port, e.PortEnd, e.Proto}] = true
 	}
 
 	out := []Grant{}
@@ -1062,7 +1147,7 @@ func NewGrants(approved, next Manifest) []Grant {
 		}
 	}
 	for _, e := range next.Egress {
-		if g := take(); !egress[e] {
+		if g := take(); !egress[egressKey{e.To, e.Port, e.PortEnd, e.Proto}] {
 			out = append(out, g)
 		}
 	}
@@ -1072,7 +1157,7 @@ func NewGrants(approved, next Manifest) []Grant {
 		}
 	}
 	for _, d := range next.Discovery {
-		if g := take(); !slices.Contains(approved.Discovery, d) {
+		if g := take(); !slices.ContainsFunc(approved.Discovery, func(a Discovery) bool { return a.Port == d.Port && a.Protocol == d.Protocol }) {
 			out = append(out, g)
 		}
 	}

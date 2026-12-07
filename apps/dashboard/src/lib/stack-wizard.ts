@@ -4,7 +4,7 @@
  * ReviewDialog.
  */
 import type { Schema, Stack } from "./api/client.ts";
-import { addressWords, hostUnitName, shortName } from "./stacks.ts";
+import { addressWords, hostUnitName, manifestSupports, shortName } from "./stacks.ts";
 import { missingVariables } from "./variables.ts";
 
 export type StackGrant = Schema<"StackGrant">;
@@ -33,7 +33,7 @@ export function resolvedServices(rev: StackRevision | undefined): StackManifestS
   if (rev.services && rev.services.length > 0) return rev.services;
   const m = rev.manifest;
   if (!m) return [];
-  const v14 = (m.version ?? 0) >= 14;
+  const v14 = manifestSupports(m.version, 14);
   const byUnit = new Map<string, StackManifestService>();
   const grouped = new Set<string>();
   for (const s of m.services ?? []) {
@@ -245,7 +245,7 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
   if (!m) return [];
   const out: StackGrant[] = [];
   for (const r of m.routes ?? []) {
-    out.push({ key: `route:${r.host}`, kind: "route", detail: r.host });
+    out.push({ key: `route:${r.host}`, kind: "route", detail: r.host, ...(r.reason ? { reason: r.reason } : {}) });
   }
   for (const s of m.storage ?? []) {
     out.push({
@@ -273,6 +273,7 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
       key: `egress:${e.to}:${e.port}/${proto}`,
       kind: "egress",
       detail: `${addressWords(e.to)} port ${e.port}/${proto}`,
+      ...(e.reason ? { reason: e.reason } : {}),
     });
   }
   for (const p of m.ports ?? []) {
@@ -281,6 +282,7 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
       key: `port:${p.port}/${proto}`,
       kind: "port",
       detail: `host port ${p.port}/${proto} from ${(p.from ?? []).map(addressWords).join(", ")} to stack port ${p.to ?? p.port}`,
+      ...(p.reason ? { reason: p.reason } : {}),
     });
   }
   for (const d of m.discovery ?? []) {
@@ -290,6 +292,7 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
       key,
       kind: "discovery",
       detail: p ? `${p} between the LAN and the stack` : `UDP broadcasts on port ${d.port} between the LAN and the stack`,
+      ...(d.reason ? { reason: d.reason } : {}),
     });
   }
   for (const a of m.announce ?? []) {
@@ -302,7 +305,7 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
     let detail = `${name} as ${a.type}`;
     if (a.port) detail += ` on host port ${a.port}`;
     if (a.txt?.length) detail += ` (${a.txt.join(", ")})`;
-    out.push({ key, kind: "announce", detail: `${detail} on the LAN` });
+    out.push({ key, kind: "announce", detail: `${detail} on the LAN`, ...(a.reason ? { reason: a.reason } : {}) });
   }
   if (m.containers) {
     out.push({

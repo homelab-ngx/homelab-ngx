@@ -82,7 +82,7 @@ func TestPromptCarriesFilesCheckAndBuild(t *testing.T) {
 	}
 	for _, want := range []string{"Fix the problems", `installed under the name "site"`, "edits not saved yet",
 		`<file path="flake.nix">`, `<file path="modules/web.nix">`, "- logo.png (3 bytes, not text)", "- modules/other.nix (",
-		"routes[0]", "services.nginxx", "(the files have changed since)"} {
+		"grants.routes[0]", "services.nginxx", "(the files have changed since)"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, p)
 		}
@@ -106,7 +106,7 @@ func TestGuideHoldsTheTemplate(t *testing.T) {
 	if !strings.Contains(g, `<file path="flake.nix">`) || !strings.Contains(g, "services.nginx") || !strings.Contains(g, "example, a homelab stack") {
 		t.Fatalf("guide ends with %q", g[len(g)-300:])
 	}
-	if strings.Contains(g, "{{") || !strings.Contains(g, StackRules+"\n# Check and Build\n") || !strings.Contains(g, "## homelab-stack.json (manifest version 15)") {
+	if strings.Contains(g, "{{") || !strings.Contains(g, StackRules+"\n# Check and Build\n") || !strings.Contains(g, "## homelab-stack.json (manifest version 1.0)") {
 		t.Fatal("the guide does not hold the stack rules in their place")
 	}
 }

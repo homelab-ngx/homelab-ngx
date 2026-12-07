@@ -728,6 +728,9 @@ func printPendingGrants(grants []stacks.StackGrant) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	for _, g := range grants {
 		detail := g.Detail
+		if g.Reason != "" {
+			detail += " (" + g.Reason + ")"
+		}
 		if g.MayFail {
 			detail += " (may fail if declined)"
 		}

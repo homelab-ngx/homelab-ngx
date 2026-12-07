@@ -111,7 +111,7 @@ func TestCheckIconFiles(t *testing.T) {
 		"dir/x.svg":                 "not a plain file",
 		"icons/app.svg/x.svg":       "not a plain file",
 	} {
-		m := Manifest{Version: 9, Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
+		m := Manifest{Version: "9", Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
 		err := CheckIconFiles(root, m)
 		switch {
 		case want == "" && err != nil:

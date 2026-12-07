@@ -13,7 +13,7 @@ const stack = (over: Partial<Stack> = {}): Stack =>
     want_running: true,
     generation: 3,
     generations: [],
-    fetched: { rev: "b", url: "", at: "", manifest: { version: 1, name: "media", routes: [], storage: [], egress: [], gpu: false, health: { units: [] } } },
+    fetched: { rev: "b", url: "", at: "", manifest: { version: "1", name: "media", routes: [], storage: [], egress: [], gpu: false, health: { units: [] } } },
     ...over,
   }) as Stack;
 
@@ -47,20 +47,20 @@ describe("folderSource and describeSource", () => {
 
 describe("grants", () => {
   it("words address variables and the LAN like the daemon", () => {
-    const m = { version: 8, name: "nvr", routes: [], egress: [{ to: "$CAMERAS", port: 554, proto: "tcp" }], ports: [{ port: 8555, proto: "udp", from: ["lan", "$HA"], to: 8555 }], gpu: false, containers: false, health: { units: [] } };
+    const m = { version: "8", name: "nvr", routes: [], egress: [{ to: "$CAMERAS", port: 554, proto: "tcp" }], ports: [{ port: 8555, proto: "udp", from: ["lan", "$HA"], to: 8555 }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never).map((g) => g.detail)).toEqual([
       "CAMERAS port 554/tcp",
       "host port 8555/udp from LAN, HA to stack port 8555",
     ]);
   });
   it("words a discovery port", () => {
-    const m = { version: 11, name: "sync", routes: [], discovery: [{ port: 21027 }], gpu: false, containers: false, health: { units: [] } };
+    const m = { version: "11", name: "sync", routes: [], discovery: [{ port: 21027 }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "UDP broadcasts on port 21027 between the LAN and the stack" }]);
   });
 
   it("words an announce entry", () => {
     const m = {
-      version: 14,
+      version: "14",
       name: "samba",
       routes: [],
       announce: [{ type: "_smb._tcp", port: 445 }, { name: "Samba", type: "_device-info._tcp", txt: ["model=RackMac"] }],
@@ -75,25 +75,25 @@ describe("grants", () => {
   });
 
   it("words an announce name that is a variable", () => {
-    const m = { version: 15, name: "samba", routes: [], announce: [{ name: "$SMB_NAME", type: "_smb._tcp", port: 445 }], gpu: false, containers: false, health: { units: [] } };
+    const m = { version: "15", name: "samba", routes: [], announce: [{ name: "$SMB_NAME", type: "_smb._tcp", port: 445 }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never).map((g) => g.detail)).toEqual(["the value of SMB_NAME (the host's name when empty) as _smb._tcp on host port 445 on the LAN"]);
   });
 
   it("words a discovery protocol", () => {
-    const m = { version: 12, name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
+    const m = { version: "12", name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "SSDP (DLNA, UPnP) searches and announcements between the LAN and the stack" }]);
   });
   it("words every grant and finds the ones an update drops", () => {
-    const m = { version: 2, name: "media", routes: [{ host: "music.example.com", port: 4533 }], storage: [{ host_path: "/pool/music", mount: "/music", read_only: false }], egress: [{ to: "192.168.1.102/32", port: 1883, proto: "tcp" }], gpu: true, containers: true, health: { units: [] } };
+    const m = { version: "2", name: "media", routes: [{ host: "music.example.com", port: 4533 }], storage: [{ host_path: "/pool/music", mount: "/music", read_only: false }], egress: [{ to: "192.168.1.102/32", port: 1883, proto: "tcp" }], gpu: true, containers: true, health: { units: [] } };
     expect(grants(m as never).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
     const s = stack({ approved: { rev: "a", url: "", at: "", manifest: m as never } });
     expect(removedGrants(s).map((g) => g.kind)).toEqual(["route", "storage", "gpu", "outbound", "containers"]);
   });
   it("words path variables like the daemon and does not drop storage that became one", () => {
-    const v4 = { version: 4, name: "media", routes: [], storage: [{ host_path: "/pool/media", mount: "/media", read_only: false }], egress: [], gpu: false, containers: false, health: { units: [] } };
+    const v4 = { version: "4", name: "media", routes: [], storage: [{ host_path: "/pool/media", mount: "/media", read_only: false }], egress: [], gpu: false, containers: false, health: { units: [] } };
     const v5 = {
       ...v4,
-      version: 5,
+      version: "5",
       storage: [],
       variables: [
         { name: "MEDIA_DIR", kind: "path", description: "", required: true, default: "/pool/media", mount: "/media", read_only: false },
@@ -173,7 +173,7 @@ describe("nixpkgsOnly", () => {
 });
 
 describe("updateReasons, updateChipLabel, and updateBanner", () => {
-  const manifest = { version: 8, name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], storage: [], egress: [], gpu: false, health: { units: [] } };
+  const manifest = { version: "8", name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], storage: [], egress: [], gpu: false, health: { units: [] } };
   const gen = { id: 2, rev: "aaaaaaa111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" };
   const revOf = (rev: string): Stack["fetched"] => ({ rev, url: "", at: "", manifest });
   const approved = revOf("bbbbbbb222");
@@ -333,7 +333,7 @@ describe("sourceHref", () => {
 
 describe("icons", () => {
   const withIcons = (icon?: string) => {
-    const m = { version: 9, name: "players", routes: [], storage: [], egress: [], gpu: false, health: { units: [] }, icon, services: [{ unit: "plex.service", icon: "plex" }, { unit: "players-watch.service", icon: "icons/w.png" }] };
+    const m = { version: "9", name: "players", routes: [], storage: [], egress: [], gpu: false, health: { units: [] }, icon, services: [{ unit: "plex.service", icon: "plex" }, { unit: "players-watch.service", icon: "icons/w.png" }] };
     return stack({ name: "players", fetched: { rev: "b", url: "", at: "", manifest: m }, approved: { rev: "a", url: "", at: "", manifest: m } } as unknown as Partial<Stack>);
   };
   const svc = (unit_name: string) => ({ ...unit(unit_name.replace(/\.service$/, ""), "active"), unit_name }) as ServiceInfo;
@@ -356,7 +356,7 @@ describe("icons", () => {
         url: "",
         at: "",
         manifest: {
-          version: 14,
+          version: "14",
           name: "torrent",
           routes: [],
           storage: [],

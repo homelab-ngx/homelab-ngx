@@ -1,0 +1,34 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "pinchflat",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "pinchflat.service", "package": "config.services.pinchflat.package" }],
+  "grants": {
+    "routes": [{ "host": "pinchflat", "port": 8945 }]
+  },
+  "variables": [
+    {
+      "name": "YOUTUBE_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/youtube",
+      "group": "media",
+      "description": "Where Pinchflat saves the videos it downloads. Its group becomes the stack's media group, which Pinchflat writes as."
+    }
+  ],
+  "backup": {
+    "folders": [
+      {
+        "label": "Pinchflat settings",
+        "path": "/var/lib/pinchflat",
+        "exclude": [
+          { "pattern": "/tmp/**", "reason": "Downloads in progress." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/metadata/**", "reason": "Video thumbnails and descriptions. Pinchflat downloads them again." }
+        ]
+      }
+    ]
+  },
+  "health": { "http": { "port": 8945, "path": "/healthcheck" } }
+}

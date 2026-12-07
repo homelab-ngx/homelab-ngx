@@ -132,7 +132,7 @@ describe("StackMappings", () => {
   });
 
   it("picks an allowed value from a list, and says an unset one keeps the stack's own (version 7)", () => {
-    const v7 = { ...stack([variable("LOG_LEVEL", { declared: true, set: false, source: "unset", enum: ["info", "debug"] }), variable("PORT", { declared: true, set: false, source: "unset", type: "number" })]), fetched: { manifest: { version: 7 } } } as unknown as Stack;
+    const v7 = { ...stack([variable("LOG_LEVEL", { declared: true, set: false, source: "unset", enum: ["info", "debug"] }), variable("PORT", { declared: true, set: false, source: "unset", type: "number" })]), fetched: { manifest: { version: "7" } } } as unknown as Stack;
     render(Harness, { props: { client: new QueryClient(), stack: v7 } });
     const level = screen.getByLabelText("Value of LOG_LEVEL") as HTMLSelectElement;
     expect(level.tagName).toBe("SELECT");

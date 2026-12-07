@@ -1,0 +1,138 @@
+{
+  "version": "1.0",
+  "name": "torrent",
+  "grants": [
+    {
+      "key": "route:qui",
+      "kind": "route",
+      "detail": "qui"
+    },
+    {
+      "key": "route:transmission",
+      "kind": "route",
+      "detail": "transmission"
+    },
+    {
+      "key": "route:deluge",
+      "kind": "route",
+      "detail": "deluge"
+    },
+    {
+      "key": "storage:MEDIA_DIR",
+      "kind": "storage",
+      "detail": "MEDIA_DIR at /pool/media, read-write, host path chosen by you"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "vpn.service",
+      "Icon": "wireguard",
+      "Package": "",
+      "Label": "VPN",
+      "Units": null,
+      "Needs": null,
+      "Required": true
+    },
+    {
+      "Unit": "qbittorrent.service",
+      "Icon": "qbittorrent",
+      "Package": "config.services.qbittorrent.package",
+      "Label": "qBittorrent",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    },
+    {
+      "Unit": "qui.service",
+      "Icon": "qui",
+      "Package": "config.services.qui.package",
+      "Label": "qui",
+      "Units": null,
+      "Needs": [
+        "qbittorrent.service"
+      ],
+      "Required": false
+    },
+    {
+      "Unit": "transmission.service",
+      "Icon": "transmission",
+      "Package": "config.services.transmission.package",
+      "Label": "Transmission",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    },
+    {
+      "Unit": "deluged.service",
+      "Icon": "deluge",
+      "Package": "config.services.deluge.package",
+      "Label": "Deluge",
+      "Units": [
+        "delugeweb.service"
+      ],
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "vpn.service",
+    "qbittorrent.service",
+    "qui.service",
+    "transmission.service",
+    "deluged.service",
+    "delugeweb.service"
+  ],
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media",
+      "group": "media"
+    },
+    {
+      "name": "VPN_PRIVATE_KEY",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "name": "VPN_ADDRESS",
+      "kind": "env",
+      "required": true
+    },
+    {
+      "name": "VPN_DNS",
+      "kind": "env",
+      "required": true
+    },
+    {
+      "name": "VPN_PEER_PUBLIC_KEY",
+      "kind": "env",
+      "required": true
+    },
+    {
+      "name": "VPN_ENDPOINT",
+      "kind": "env",
+      "required": true
+    },
+    {
+      "name": "VPN_NATPMP_GATEWAY",
+      "kind": "env"
+    },
+    {
+      "name": "VPN_PORT_CLIENT",
+      "kind": "env"
+    },
+    {
+      "name": "QUI_SESSION_SECRET",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/lib/qbittorrent",
+    "/var/lib/qui",
+    "/var/lib/qui-secret",
+    "/var/lib/transmission",
+    "/var/lib/deluge"
+  ]
+}

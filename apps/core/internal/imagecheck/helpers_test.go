@@ -1267,6 +1267,197 @@ func (s *S) stackLongName(pool string) {
 	s.ok("stack %s runs on %s and serves its route; %s is refused, site keeps ve-site", name, ifc, clash)
 }
 
+// stackManifestV1 installs a stack at manifest version 15 with a declined
+// grant and a disabled service, moves it to a version 1.0 commit, and checks
+// that no approval is asked and both choices hold after the update.
+func (s *S) stackManifestV1() {
+	s.t.Helper()
+	hasV1 := func() (bool, error) {
+		r, err := s.try(http.MethodGet, "stacks-manifest-schema", nil)
+		if err != nil {
+			return false, err
+		}
+		if r.Status == http.StatusNotFound {
+			return false, nil
+		}
+		if r.Status/100 != 2 {
+			return false, fmt.Errorf("GET /api/stacks-manifest-schema: %s", r)
+		}
+		return strings.HasPrefix(sAt(parse(r.Body), "x-minor"), "1."), nil
+	}
+	if !s.has("manifest version 1.0", hasV1) {
+		return
+	}
+
+	const name = "v1check"
+	const dir = "/var/lib/stack-src/" + name
+	declinedKey := "route:v1extra." + s.r.Domain
+
+	flake := `{
+  outputs = _: {
+    nixosModules.default =
+      { pkgs, ... }:
+      {
+        services.nginx = {
+          enable = true;
+          virtualHosts.default = {
+            default = true;
+            listen = [{ addr = "0.0.0.0"; port = 8080; }];
+            locations."/".extraConfig = "default_type text/html; return 200 '<p>v1check</p>';";
+          };
+        };
+        systemd.services.aux = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+        };
+      };
+  };
+}
+`
+	v15Manifest := `{
+  "version": 15,
+  "name": "v1check",
+  "nixpkgs": "nixos-unstable",
+  "routes": [
+    { "host": "v1check", "port": 8080 },
+    { "host": "v1extra", "port": 8080 }
+  ],
+  "services": [
+    { "unit": "nginx.service", "label": "Web", "required": true },
+    { "unit": "aux.service", "label": "Aux" }
+  ],
+  "health": { "units": ["nginx.service", "aux.service"], "http": { "port": 8080, "path": "/" } }
+}
+`
+	v1Manifest := `{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "v1check",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    { "unit": "nginx.service", "label": "Web", "required": true },
+    { "unit": "aux.service", "label": "Aux" }
+  ],
+  "grants": {
+    "routes": [
+      { "host": "v1check", "port": 8080, "reason": "Main page." },
+      { "host": "v1extra", "port": 8080, "reason": "Extra route." }
+    ]
+  },
+  "health": { "http": { "port": 8080, "path": "/" } }
+}
+`
+	s.must("rm -rf " + dir + " && mkdir -p " + dir)
+	s.putData(dir+"/flake.nix", flake)
+	s.putData(dir+"/homelab-stack.json", v15Manifest)
+	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm v15")
+	rev1 := s.must("git -C " + dir + " rev-parse HEAD")
+
+	s.ask("POST", "stacks", map[string]string{"name": name, "source": "git+file://" + dir}, "v1check install refused")
+	s.ask("POST", "stacks/"+name+"/approve", map[string]any{
+		"rev":      rev1,
+		"disabled": []string{"aux.service"},
+		"declined": []string{declinedKey},
+	}, "v1check approve refused")
+	s.ask("POST", "stacks/"+name+"/start", nil, "v1check start refused")
+	if !s.until(10*time.Minute, func() bool {
+		v := s.getJ("stacks/" + name)
+		if e := sAt(v, "operation.error"); e != "" {
+			s.die("%s v15 start failed: %s", name, e)
+		}
+		return bAt(v, "running") && nAt(v, "generation") == 1 && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+	}) {
+		s.die("%s did not start at v15 in 10 minutes", name)
+	}
+	if !s.serves(name, "/", "v1check") {
+		s.die("%s main route is not served at v15", name)
+	}
+	if s.serves("v1extra", "/", "v1check") {
+		s.die("%s declined route v1extra is served at v15", name)
+	}
+	if s.test("systemctl -M " + name + " is-active -q aux.service") {
+		s.die("%s disabled service aux.service is active at v15", name)
+	}
+
+	// Move the repo to manifest version 1.0 with the same grants and services.
+	s.putData(dir+"/homelab-stack.json", v1Manifest)
+	s.must("cd " + dir + " && git -c user.name=check -c user.email=check@example.com commit -qam v1")
+	rev2 := s.must("git -C " + dir + " rev-parse HEAD")
+
+	s.ask("POST", "stacks/"+name+"/fetch", nil, "v1check fetch refused")
+	st := s.getJ("stacks/" + name)
+	if sAt(st, "approved.rev") != rev2 {
+		s.die("%s asked for approval on move to 1.0: approved=%s fetched=%s new_grants=%s new_services=%s",
+			name, sAt(st, "approved.rev"), sAt(st, "fetched.rev"), compact(at(st, "new_grants")), compact(at(st, "new_services")))
+	}
+	if len(list(st, "new_grants")) != 0 || len(list(st, "new_services")) != 0 {
+		s.die("%s reported new grants or services on move to 1.0: %s", name, pick(st, "new_grants", "new_services"))
+	}
+	if sAt(st, "approved.manifest.version") != "1.0" {
+		s.die("%s approved manifest version = %q, want 1.0", name, sAt(st, "approved.manifest.version"))
+	}
+	hasItem := func(xs []any, want string) bool {
+		for _, x := range xs {
+			if str(x) == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasItem(list(st, "declined_grants"), declinedKey) {
+		s.die("%s lost declined grant %s after fetch: %s", name, declinedKey, compact(at(st, "declined_grants")))
+	}
+	if !hasItem(list(st, "disabled_services"), "aux.service") {
+		s.die("%s lost disabled service aux.service after fetch: %s", name, compact(at(st, "disabled_services")))
+	}
+
+	// Update directly without calling /approve; choices must hold on rev2.
+	s.ask("POST", "stacks/"+name+"/update", nil, "v1check update refused")
+	if !s.until(10*time.Minute, func() bool {
+		v := s.getJ("stacks/" + name)
+		if e := sAt(v, "operation.error"); e != "" {
+			s.die("%s v1.0 update failed: %s", name, e)
+		}
+		if !bAt(v, "running") || (at(v, "operation") != nil && at(v, "operation.finished_at") == nil) {
+			return false
+		}
+		cur := nAt(v, "generation")
+		for _, g := range list(v, "generations") {
+			if nAt(g, "id") == cur && sAt(g, "rev") == rev2 {
+				return true
+			}
+		}
+		return false
+	}) {
+		s.die("%s did not update to 1.0 in 10 minutes", name)
+	}
+	if !s.serves(name, "/", "v1check") {
+		s.die("%s main route is not served at 1.0", name)
+	}
+	if s.serves("v1extra", "/", "v1check") {
+		s.die("%s declined route v1extra is served at 1.0", name)
+	}
+	if s.test("systemctl -M " + name + " is-active -q aux.service") {
+		s.die("%s disabled service aux.service is active at 1.0", name)
+	}
+	st = s.getJ("stacks/" + name)
+	if !hasItem(list(st, "declined_grants"), declinedKey) || !hasItem(list(st, "disabled_services"), "aux.service") {
+		s.die("%s lost choices after 1.0 update: %s", name, pick(st, "declined_grants", "disabled_services"))
+	}
+
+	// Clean up so later steps see only site.
+	s.ask("POST", "stacks/"+name+"/stop", nil, "v1check stop refused")
+	if !s.until(2*time.Minute, func() bool {
+		v := s.getJ("stacks/" + name)
+		return !bAt(v, "running") && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+	}) {
+		s.die("%s did not stop", name)
+	}
+	s.ask("DELETE", "stacks/"+name, nil, "v1check removal refused")
+	s.must("rm -rf " + dir)
+	s.ok("stack %s moved from manifest version 15 to 1.0 with no approval asked, keeping its declined grant and disabled service", name)
+}
+
 // stackLinks checks one-way stack links and live name resolution between two
 // running stacks without restarting either container.
 func (s *S) stackLinks(client, target, targetAddr string) bool {

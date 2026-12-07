@@ -1,0 +1,23 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "example-full",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "example-app.service", "label": "App", "with": ["example-init.service", "example-sync.timer"], "required": true }],
+  "grants": {
+    "routes": [{ "host": "example", "port": 8080, "max_body": "50MB", "reason": "Web interface." }],
+    "ports": [{ "port": 8443, "stack_port": 9443, "from": ["lan", "$CLIENTS"], "reason": "Client sync." }],
+    "egress": [{ "to": "host", "port": 53, "proto": "udp", "reason": "Local DNS lookups." }],
+    "discovery": [{ "port": 21027, "reason": "Local peer announcements." }],
+    "announce": [{ "name": "$DISPLAY_NAME", "type": "_http._tcp", "port": 8443, "reason": "Advertise on LAN." }],
+    "gpu": true,
+    "containers": true,
+    "api": ["read"]
+  },
+  "variables": [
+    { "name": "DISPLAY_NAME", "kind": "env", "description": "Name shown on the LAN." },
+    { "name": "CLIENTS", "kind": "address", "description": "Additional allowed clients." },
+    { "name": "DATA", "kind": "path", "required": true, "mount": "/data", "description": "Application data." }
+  ],
+  "health": { "units": ["example-app.service"], "http": { "port": 8080, "path": "/health" } }
+}

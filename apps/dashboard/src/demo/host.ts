@@ -76,7 +76,7 @@ const rev = (seed: string) =>
 function manifest(name: string, m: Partial<Manifest>): Manifest {
   return {
     name,
-    version: 8,
+    version: "1.0",
     nixpkgs: "nixos-26.05",
     containers: false,
     gpu: false,

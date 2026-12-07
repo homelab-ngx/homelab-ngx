@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "name": "homepage",
+  "grants": [
+    {
+      "key": "route:home",
+      "kind": "route",
+      "detail": "home"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "homepage-dashboard.service",
+      "Icon": "homepage",
+      "Package": "config.services.homepage-dashboard.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "homepage-dashboard.service"
+  ],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_SECRET",
+      "kind": "secret"
+    },
+    {
+      "name": "SIGN_IN_PASSWORD",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/lib/private/homepage-dashboard"
+  ]
+}

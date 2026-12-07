@@ -6,7 +6,7 @@ import { keys } from "../api/queries.ts";
 import Harness from "./StackNixpkgsHarness.test.svelte";
 
 const running = "d".repeat(40);
-const stack = (over: Partial<Stack> = {}, version = 7): Stack =>
+const stack = (over: Partial<Stack> = {}, version = "1.0"): Stack =>
   ({
     name: "ha",
     generation: 5,
@@ -113,7 +113,7 @@ describe("StackNixpkgs", () => {
   });
 
   it("explains that an older stack chooses its own", () => {
-    render(Harness, { props: { client: withChannels(), stack: stack({}, 6) } });
+    render(Harness, { props: { client: withChannels(), stack: stack({}, "6") } });
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByText(/Set by the stack's repo/)).toBeTruthy();
   });

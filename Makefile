@@ -26,7 +26,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .ONESHELL:
 .DEFAULT_GOAL := help
-.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check image image-check image-variant screenshots demo demo-serve demo-check
+.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check corpus-check image image-check image-variant screenshots demo demo-serve demo-check
 
 PKG ?= ./...
 BASE ?= HEAD
@@ -143,7 +143,12 @@ nix-check:
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere.
 sh-check:
-	shellcheck image/*.sh .github/scripts/*
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check
+
+# The 1.x manifest corpus and released schema snapshots are append-only:
+# existing fixtures cannot be edited or removed.
+corpus-check:
+	scripts/corpus-check $(BASE)
 
 # Picks the checks from the files that differ from BASE (default HEAD: staged,
 # unstaged and untracked). A file no rule knows runs everything. The nix checks share one
@@ -156,12 +161,14 @@ verify-changed:
 			"") ;;
 			apps/backup-runner/*) add runner-test daemon-test ;;
 			apps/core/api/*|apps/core/db/*|*.gen.go|*/schema.gen.ts) add gen-check daemon-test dashboard-test ;;
+			apps/core/internal/stacks/testdata/manifests/1/*|apps/core/internal/stacks/testdata/schemas/*) add corpus-check daemon-test ;;
 			apps/core/*.go) add gen-check daemon-test ;;
 			apps/core/internal/config/*) add daemon-test ;;
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
 			image/*.sh|.github/scripts/*) add sh-check ;;
+			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;
 		esac
@@ -173,7 +180,7 @@ verify-changed:
 	echo "The checks for the changed files passed."
 
 verify: gen-check
-	@$(MAKE) --no-print-directory -j3 -O daemon-test runner-test dashboard-test nix-check sh-check
+	@$(MAKE) --no-print-directory -j3 -O daemon-test runner-test dashboard-test nix-check sh-check corpus-check
 	echo "All repository verification checks passed."
 
 

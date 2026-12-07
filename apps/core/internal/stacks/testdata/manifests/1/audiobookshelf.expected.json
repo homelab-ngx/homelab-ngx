@@ -1,0 +1,43 @@
+{
+  "version": "1.0",
+  "name": "audiobookshelf",
+  "grants": [
+    {
+      "key": "route:audiobooks",
+      "kind": "route",
+      "detail": "audiobooks"
+    },
+    {
+      "key": "storage:MEDIA_DIR",
+      "kind": "storage",
+      "detail": "MEDIA_DIR at /media, read-write, host path chosen by you"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "audiobookshelf.service",
+      "Icon": "audiobookshelf",
+      "Package": "config.services.audiobookshelf.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "audiobookshelf.service"
+  ],
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/media",
+      "group": "media"
+    }
+  ],
+  "backup_folders": [
+    "/var/backup/audiobookshelf",
+    "/var/lib/audiobookshelf"
+  ]
+}

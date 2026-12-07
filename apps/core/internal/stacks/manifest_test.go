@@ -17,9 +17,9 @@ const immichManifest = `{
   "health": {"units": ["immich-server.service"], "http": {"port": 2283, "path": "/api/server/ping"}}
 }`
 
-// v1Manifest is immich at version 1, which still parses (stored
+// legacyV1Manifest is immich at version 1, which still parses (stored
 // generations carry it) but is no longer built.
-const v1Manifest = `{
+const legacyV1Manifest = `{
   "version": 1,
   "name": "immich",
   "routes": [{"host": "immich.example.com", "port": 2283, "max_body": "50GB"}],
@@ -40,7 +40,7 @@ func mustParse(t *testing.T, s string) Manifest {
 
 func TestParseManifestAcceptsAFullManifestAndFillsDefaults(t *testing.T) {
 	t.Parallel()
-	m := mustParse(t, v1Manifest)
+	m := mustParse(t, legacyV1Manifest)
 	if m.Egress[0].Proto != "tcp" {
 		t.Errorf("proto default = %q, want tcp", m.Egress[0].Proto)
 	}
@@ -68,7 +68,7 @@ func TestParseManifestRejects(t *testing.T) {
 	}{
 		{"unknown field", base(`,"vpn":true`), "unknown field"},
 		{"trailing data", base("") + "{}", "trailing data"},
-		{"future version", `{"version":16,"name":"a"}`, "version"},
+		{"future version", `{"version":17,"name":"a"}`, "version"},
 		{"nixpkgs before version 7", `{"version":6,"name":"a","nixpkgs":"nixos-unstable"}`, "nixpkgs needs version 7"},
 		{"version 7 without nixpkgs", `{"version":7,"name":"a"}`, "nixpkgs"},
 		{"nixpkgs a branch name", `{"version":7,"name":"a","nixpkgs":"master"}`, "nixpkgs"},
@@ -134,12 +134,12 @@ func TestParseManifestRejects(t *testing.T) {
 
 func TestGrantsListsEveryRequest(t *testing.T) {
 	t.Parallel()
-	got := mustParse(t, v1Manifest).Grants()
+	got := mustParse(t, legacyV1Manifest).Grants()
 	want := []Grant{
-		{"route:immich.example.com", GrantRoute, "immich.example.com"},
-		{"storage:/pool/immich", GrantStorage, "/pool/immich at /pool/immich, read-write"},
-		{"gpu", GrantGPU, "/dev/dri"},
-		{"egress:host:25/tcp", GrantEgress, "host port 25/tcp"},
+		{Key: "route:immich.example.com", Kind: GrantRoute, Detail: "immich.example.com"},
+		{Key: "storage:/pool/immich", Kind: GrantStorage, Detail: "/pool/immich at /pool/immich, read-write"},
+		{Key: "gpu", Kind: GrantGPU, Detail: "/dev/dri"},
+		{Key: "egress:host:25/tcp", Kind: GrantEgress, Detail: "host port 25/tcp"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
@@ -148,7 +148,7 @@ func TestGrantsListsEveryRequest(t *testing.T) {
 
 func TestNewGrants(t *testing.T) {
 	t.Parallel()
-	approved := mustParse(t, v1Manifest)
+	approved := mustParse(t, legacyV1Manifest)
 
 	t.Run("nothing approved yet: everything is new", func(t *testing.T) {
 		if got := NewGrants(Manifest{}, approved); len(got) != 4 {
@@ -156,7 +156,7 @@ func TestNewGrants(t *testing.T) {
 		}
 	})
 	t.Run("same grants with a new port, body limit and health check need no approval", func(t *testing.T) {
-		next := mustParse(t, strings.NewReplacer(`"port": 2283, "max_body": "50GB"`, `"port": 3001`, `"immich-server.service"`, `"other.service"`).Replace(v1Manifest))
+		next := mustParse(t, strings.NewReplacer(`"port": 2283, "max_body": "50GB"`, `"port": 3001`, `"immich-server.service"`, `"other.service"`).Replace(legacyV1Manifest))
 		if got := NewGrants(approved, next); len(got) != 0 {
 			t.Errorf("got %v, want none", got)
 		}
@@ -167,7 +167,7 @@ func TestNewGrants(t *testing.T) {
 		}
 	})
 	t.Run("read-write to read-only needs no approval, the reverse does", func(t *testing.T) {
-		ro := mustParse(t, strings.Replace(v1Manifest, `"read_only": false`, `"read_only": true`, 1))
+		ro := mustParse(t, strings.Replace(legacyV1Manifest, `"read_only": false`, `"read_only": true`, 1))
 		if got := NewGrants(approved, ro); len(got) != 0 {
 			t.Errorf("rw -> ro: got %v, want none", got)
 		}
@@ -184,16 +184,16 @@ func TestNewGrants(t *testing.T) {
 			"egress":[{"to":"host","port":25},{"to":"192.168.1.102/32","port":1883}]}`)
 		got := NewGrants(approved, next)
 		want := []Grant{
-			{"route:photos.example.net", GrantRoute, "photos.example.net"},
-			{"storage:/pool/immich", GrantStorage, "/pool/immich at /srv/photos, read-write"},
-			{"egress:192.168.1.102/32:1883/tcp", GrantEgress, "192.168.1.102/32 port 1883/tcp"},
+			{Key: "route:photos.example.net", Kind: GrantRoute, Detail: "photos.example.net"},
+			{Key: "storage:/pool/immich", Kind: GrantStorage, Detail: "/pool/immich at /srv/photos, read-write"},
+			{Key: "egress:192.168.1.102/32:1883/tcp", Kind: GrantEgress, Detail: "192.168.1.102/32 port 1883/tcp"},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
 	})
 	t.Run("gpu added", func(t *testing.T) {
-		noGPU := mustParse(t, strings.Replace(v1Manifest, `"gpu": true`, `"gpu": false`, 1))
+		noGPU := mustParse(t, strings.Replace(legacyV1Manifest, `"gpu": true`, `"gpu": false`, 1))
 		got := NewGrants(noGPU, approved)
 		if len(got) != 1 || got[0].Kind != GrantGPU {
 			t.Errorf("got %v, want the gpu grant", got)
@@ -222,16 +222,16 @@ func TestVersionTwoPortsAndContainers(t *testing.T) {
 		t.Errorf("from = %q, want 192.168.1.0/24", got)
 	}
 	want := []Grant{
-		{"port:32400/tcp", GrantPort, "host port 32400/tcp from 192.168.1.0/24 to stack port 32400"},
-		{"port:8554/tcp", GrantPort, "host port 8554/tcp from 192.168.1.102/32 to stack port 8554"},
-		{"containers", GrantContainers, "podman (system calls bpf, add_key, keyctl)"},
+		{Key: "port:32400/tcp", Kind: GrantPort, Detail: "host port 32400/tcp from 192.168.1.0/24 to stack port 32400"},
+		{Key: "port:8554/tcp", Kind: GrantPort, Detail: "host port 8554/tcp from 192.168.1.102/32 to stack port 8554"},
+		{Key: "containers", Kind: GrantContainers, Detail: "podman (system calls bpf, add_key, keyctl)"},
 	}
 	if got := m.Grants(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
 	}
 
 	t.Run("a stored version 1 manifest still reads", func(t *testing.T) {
-		v1 := mustParse(t, v1Manifest)
+		v1 := mustParse(t, legacyV1Manifest)
 		if again := mustParse(t, encode(v1)); !reflect.DeepEqual(again, v1) {
 			t.Errorf("round trip changed it: %+v", again)
 		}
@@ -260,7 +260,7 @@ func TestVersionTwoPortsAndContainers(t *testing.T) {
 func TestVersionThreeAPI(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, `{"version":3,"name":"ha","api":["read","control"]}`)
-	want := []Grant{{"api:read", GrantAPI, "read"}, {"api:control", GrantAPI, "control"}}
+	want := []Grant{{Key: "api:read", Kind: GrantAPI, Detail: "read"}, {Key: "api:control", Kind: GrantAPI, Detail: "control"}}
 	if got := m.Grants(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Grants = %v, want %v", got, want)
 	}
@@ -279,7 +279,7 @@ func TestVersionThreeAPI(t *testing.T) {
 		t.Parallel()
 		read := mustParse(t, `{"version":3,"name":"ha","api":["read"]}`)
 		got := NewGrants(read, m)
-		if want := []Grant{{"api:control", GrantAPI, "control"}}; !reflect.DeepEqual(got, want) {
+		if want := []Grant{{Key: "api:control", Kind: GrantAPI, Detail: "control"}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("read -> read+control: got %v, want %v", got, want)
 		}
 		if got := NewGrants(m, read); len(got) != 0 {

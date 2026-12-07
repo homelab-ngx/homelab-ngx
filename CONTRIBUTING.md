@@ -82,6 +82,9 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 - **CLI automation.** Put `--json` before the command, and treat `warnings`
   as a successful local operation.
 - Pipe secrets with `--value-stdin`; never put secret values in argv.
+- **Stack manifests.** Version `"1.0"` is stable; see
+  [docs/manifest.md](docs/manifest.md) before changing `manifest.schema.json`
+  or `apps/core/internal/stacks/testdata/manifests/1/`.
 
 **A core runs on older images.** Image and core update apart, so a new core
 meets hosts whose image is older. When the daemon uses something of the

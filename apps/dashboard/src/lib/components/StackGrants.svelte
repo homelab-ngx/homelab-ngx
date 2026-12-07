@@ -78,6 +78,7 @@
               <td class="px-3 py-2 wrap-anywhere">
                 <span class="label mb-0.5 block sm:hidden">{g.kind}</span>
                 <span>{g.detail}</span>
+                {#if g.reason}<span class="mt-0.5 block text-xs text-muted">{g.reason}</span>{/if}
                 <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:hidden">
                   <Pill {tone}>{declined ? "declined" : "approved"}</Pill>
                   <span class="text-xs text-muted">{needsRestart ? "next restart" : "live"}</span>

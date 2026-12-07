@@ -178,6 +178,7 @@ func stacksCmd() *cli.Command {
 			},
 			stacksBuildCommand(),
 			stacksFmtCommand(),
+			stacksMigrateCommand(),
 			{
 				Name:      "nixpkgs",
 				Usage:     "Choose the nixpkgs a version 7 stack is built with (nixos-unstable, nixos-YY.MM, a commit, or recommended); the next update applies it",

@@ -319,6 +319,7 @@ func hostSteps(s *S) {
 			s.ok("a root shell in stack site, from homelab stacks shell and over the daemon's WebSocket, follows a resize and ends with the shell")
 		}
 		s.stackLongName(pool)
+		s.stackManifestV1()
 		s.poolLifecycle()
 		s.subvolumeProfiles()
 		s.backupLifecycle()

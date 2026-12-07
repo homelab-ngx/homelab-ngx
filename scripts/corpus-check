@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# corpus-check: enforce that the 1.x manifest corpus and released schema
+# snapshots are append-only. Additions are allowed; modifying, deleting,
+# renaming or changing the type of an existing file fails the check.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+paths=(
+  "apps/core/internal/stacks/testdata/manifests/1"
+  "apps/core/internal/stacks/testdata/schemas"
+)
+
+base=${1:-${CORPUS_BASE:-}}
+if [ -z "$base" ] || [ "$base" = "HEAD" ]; then
+  if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    base=origin/main
+  elif git rev-parse --verify --quiet HEAD~1 >/dev/null 2>&1; then
+    base=HEAD~1
+  else
+    base=HEAD
+  fi
+fi
+
+# Check committed, staged and unstaged changes from $base to the working tree.
+bad=$(git diff --name-status --diff-filter=MDTR "$base" -- "${paths[@]}")
+# Also check staged changes against HEAD when $base == HEAD (e.g. initial commit).
+if [ "$base" = "HEAD" ]; then
+  staged=$(git diff --cached --name-status --diff-filter=MDTR -- "${paths[@]}")
+  if [ -n "$staged" ]; then
+    bad="${bad:+${bad}$'\n'}${staged}"
+  fi
+fi
+
+if [ -n "$bad" ]; then
+  echo "corpus-check: the 1.x manifest corpus and released schema snapshots are append-only." >&2
+  echo "Refusing modified, deleted or renamed files (against $base):" >&2
+  printf '%s\n' "$bad" >&2
+  exit 1
+fi

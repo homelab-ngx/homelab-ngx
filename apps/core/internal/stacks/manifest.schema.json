@@ -1,154 +1,120 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "homelab-stack.json",
+  "$id": "https://homelab-ngx.com/schema/stack-1.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 15: what the stack asks of the host. Each route, path, egress, port, discovery, announce, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 1.0: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "x-minor": "1.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
+    "$schema": {
+      "description": "JSON Schema URL for editor support, such as https://homelab-ngx.com/schema/stack-1.json. Ignored by the daemon.",
+      "type": "string",
+      "x-since": "1.0"
+    },
     "version": {
-      "description": "The manifest format. Write 15.",
-      "const": 15
+      "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields used.",
+      "type": "string",
+      "enum": ["1.0"],
+      "pattern": "^1\\.(0|[1-9][0-9]*)$",
+      "x-since": "1.0"
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "x-since": "1.0"
     },
     "nixpkgs": {
       "description": "The nixpkgs the stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit.",
       "type": "string",
       "pattern": "^(nixos-(unstable|[0-9]{2}\\.[0-9]{2})|[0-9a-f]{40})$",
-      "examples": ["nixos-unstable", "nixos-26.05"]
+      "examples": ["nixos-unstable", "nixos-26.05"],
+      "x-since": "1.0"
     },
     "icon": {
-      "description": "The stack's icon on the dashboard.",
-      "$ref": "#/definitions/icon"
+      "description": "The stack's icon on the dashboard. Leave out when the dashboard-icons slug matches the stack's name.",
+      "$ref": "#/definitions/icon",
+      "x-since": "1.0"
     },
     "apps_pinned": {
       "description": "The stack's apps come from its own definition, such as a container image pinned by digest or a package in the repo, so a moved nixpkgs brings only dependencies: it is not notified, and quiet updates may apply it. Not with a service's package.",
-      "type": "boolean"
+      "type": "boolean",
+      "x-since": "1.0"
     },
     "services": {
-      "description": "The stack's services as the dashboard shows them, each by its unit inside the stack.",
+      "description": "The stack's services as the dashboard shows them, each by its main unit inside the stack. Without health.units, each service's unit and each .service in its with form the health check.",
       "type": "array",
-      "items": { "$ref": "#/definitions/service" }
+      "items": { "$ref": "#/definitions/service" },
+      "x-since": "1.0"
+    },
+    "grants": {
+      "description": "Everything the stack asks of the host that the operator must approve, apart from path variables.",
+      "$ref": "#/definitions/grants",
+      "x-since": "1.0"
+    },
+    "variables": {
+      "description": "Values the host gives the stack: env, secret, path or address. A path variable is also a storage grant.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/variable" },
+      "x-since": "1.0"
     },
     "added_folders": {
       "description": "How the dashboard asks for the folders the operator adds to the stack: each has a name and is mounted at <under>/<name>. A hint, not a grant.",
       "type": "object",
       "additionalProperties": false,
       "required": ["under", "label"],
+      "x-since": "1.0",
       "properties": {
-        "under": { "description": "The directory in the stack the named folders are mounted in, such as /shares.", "type": "string", "pattern": "^/" },
-        "label": { "description": "What the stack calls the folders, as a heading: one line of at most 40 bytes, such as Shares.", "type": "string", "minLength": 1, "maxLength": 40 },
-        "description": { "description": "What the stack does with them, for the dashboard.", "type": "string", "maxLength": 300 },
-        "read_only": { "description": "Whether a new folder starts read-only. The operator may change it.", "type": "boolean" }
-      }
-    },
-    "routes": {
-      "description": "Hostnames the host's Caddy serves over HTTPS, each to a port in the stack.",
-      "type": "array",
-      "items": { "$ref": "#/definitions/route" }
-    },
-    "variables": {
-      "description": "Values the host gives the stack: env, secret, path or address.",
-      "type": "array",
-      "items": { "$ref": "#/definitions/variable" }
-    },
-    "egress": {
-      "description": "Destinations beyond the default. The stack reaches the internet and the host's Caddy on 443 without one; the LAN, other host ports, Tailscale and IPv6 are blocked unless opened here.",
-      "type": "array",
-      "items": { "$ref": "#/definitions/egress" }
-    },
-    "ports": {
-      "description": "Ports on the host forwarded into the stack, for protocols Caddy cannot carry (RTSP, a game server, a media server's direct connections).",
-      "type": "array",
-      "items": { "$ref": "#/definitions/port" }
-    },
-    "announce": {
-      "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, with the host's name as their target, such as _smb._tcp for a Mac's Finder. A port needs a ports grant from lan on the same number and protocol; _adisk._tcp (Time Machine) and _device-info._tcp (the Finder icon) take no port.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["type"],
-        "properties": {
-          "name": { "description": "The instance name a client shows; the stack's name when absent. $NAME (version 15) is an env variable of type string whose value is the name, the host's own name while it is empty.", "type": "string", "minLength": 1, "maxLength": 63 },
-          "type": { "type": "string", "pattern": "^_[a-z0-9-]{1,15}\\._(tcp|udp)$" },
-          "port": { "$ref": "#/definitions/portNumber" },
-          "txt": {
-            "description": "The text record, as key=value strings.",
-            "type": "array",
-            "items": { "type": "string", "pattern": "^[ -<>-~]+(=.*)?$", "maxLength": 255 }
-          }
-        }
-      }
-    },
-    "discovery": {
-      "description": "How LAN devices find the stack. {\"port\": N}: the host relays IPv4 broadcasts on UDP port N both ways between its LAN and the stack, for discovery such as Syncthing's (21027); one stack per host may relay a port. {\"protocol\": P}: the host carries multicast protocol P (ssdp for DLNA and UPnP, wsd for the Windows network, gdm for Plex) to and from the stack's relay, which puts the host's LAN address in place of the stack's; the port a payload names needs a ports grant on the same number. mDNS is not relayed: see announce.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "oneOf": [{ "required": ["port"] }, { "required": ["protocol"] }],
-        "properties": {
-          "port": { "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [53, 67, 68] } }] },
-          "protocol": { "enum": ["ssdp", "wsd", "gdm"] }
-        }
-      }
-    },
-    "gpu": {
-      "description": "The host's GPU devices and drivers in the stack.",
-      "type": "boolean"
-    },
-    "containers": {
-      "description": "Podman may run in the stack (it needs system calls a container refuses by default).",
-      "type": "boolean"
-    },
-    "api": {
-      "description": "The homelab daemon's API scopes the stack may call with its token: read (every GET) and control (start, stop and restart units).",
-      "type": "array",
-      "uniqueItems": true,
-      "items": { "enum": ["read", "control"] }
-    },
-    "health": {
-      "description": "What makes a new version healthy. Every unit must be active and the HTTP probe must answer 2xx, or an update is rolled back.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "units": {
-          "description": "Every service that must be up, such as nginx.service.",
-          "type": "array",
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" }
-        },
-        "http": {
-          "description": "A probe on the stack's own address.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["port", "path"],
-          "properties": {
-            "port": { "$ref": "#/definitions/portNumber" },
-            "path": { "description": "Starts with / and has no spaces.", "type": "string", "pattern": "^/\\S*$" }
-          }
-        }
+        "under": { "description": "The directory in the stack the named folders are mounted in, such as /shares.", "type": "string", "pattern": "^/", "x-since": "1.0" },
+        "label": { "description": "What the stack calls the folders, as a heading: one line of at most 40 bytes, such as Shares.", "type": "string", "minLength": 1, "maxLength": 40, "x-since": "1.0" },
+        "description": { "description": "What the stack does with them, for the dashboard.", "type": "string", "maxLength": 300, "x-since": "1.0" },
+        "read_only": { "description": "Whether a new folder starts read-only. The operator may change it.", "type": "boolean", "x-since": "1.0" }
       }
     },
     "backup": {
       "description": "What the stack recommends backing up. Nothing is backed up until the operator adds a folder to a backup.",
       "type": "object",
       "additionalProperties": false,
+      "x-since": "1.0",
       "properties": {
         "prepare": {
           "description": "A oneshot unit in the stack (a database dump) started and waited for before the folders are copied.",
           "type": "string",
-          "pattern": "^[A-Za-z0-9:_.@-]+\\.service$"
+          "pattern": "^[A-Za-z0-9:_.@-]+\\.service$",
+          "x-since": "1.0"
         },
         "folders": {
           "description": "Data worth keeping, not caches.",
           "type": "array",
-          "items": { "$ref": "#/definitions/backupFolder" }
+          "items": { "$ref": "#/definitions/backupFolder" },
+          "x-since": "1.0"
+        }
+      }
+    },
+    "health": {
+      "description": "What makes a new version healthy. Every unit must be active and the HTTP probe must answer 2xx, or an update is rolled back. Omit units to check every service's main unit and every .service in its with.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-since": "1.0",
+      "properties": {
+        "units": {
+          "description": "Full list of .service units that must be active. Leave out when services already names them.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
+          "x-since": "1.0"
+        },
+        "http": {
+          "description": "A probe on the stack's own address.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port", "path"],
+          "x-since": "1.0",
+          "properties": {
+            "port": { "$ref": "#/definitions/portNumber", "x-since": "1.0" },
+            "path": { "description": "Starts with / and has no spaces.", "type": "string", "pattern": "^/\\S*$", "x-since": "1.0" }
+          }
         }
       }
     }
@@ -160,32 +126,93 @@
       "minLength": 1,
       "examples": ["jellyfin", "icons/app.svg", "https://example.org/app.svg"]
     },
+    "reason": {
+      "description": "Why the stack asks for this grant: one line of at most 300 bytes, shown when approving and in the README.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "grants": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "description": "Hostnames the host's Caddy serves over HTTPS, each to a port in the stack.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/route" },
+          "x-since": "1.0"
+        },
+        "ports": {
+          "description": "Ports on the host forwarded into the stack, for protocols Caddy cannot carry (RTSP, a game server, a media server's direct connections).",
+          "type": "array",
+          "items": { "$ref": "#/definitions/port" },
+          "x-since": "1.0"
+        },
+        "egress": {
+          "description": "Destinations beyond the default. The stack reaches the internet and the host's Caddy on 443 without one; the LAN, other host ports, Tailscale and IPv6 are blocked unless opened here.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/egress" },
+          "x-since": "1.0"
+        },
+        "discovery": {
+          "description": "How LAN devices find the stack. {\"port\": N}: IPv4 broadcast relay on UDP port N. {\"protocol\": P}: multicast discovery relay (ssdp, wsd or gdm). mDNS is not relayed: see announce.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/discovery" },
+          "x-since": "1.0"
+        },
+        "announce": {
+          "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, with the host's name as their target, such as _smb._tcp for a Mac's Finder. A port needs a ports grant from lan on the same number and protocol; _adisk._tcp and _device-info._tcp take no port.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/announce" },
+          "x-since": "1.0"
+        },
+        "gpu": {
+          "description": "The host's GPU devices and drivers in the stack.",
+          "type": "boolean",
+          "x-since": "1.0"
+        },
+        "containers": {
+          "description": "Podman may run in the stack (it needs system calls a container refuses by default).",
+          "type": "boolean",
+          "x-since": "1.0"
+        },
+        "api": {
+          "description": "The homelab daemon's API scopes the stack may call with its token: read (every GET) and control (start, stop and restart units).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["read", "control"] },
+          "x-since": "1.0"
+        }
+      }
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,
       "required": ["unit"],
       "properties": {
-        "unit": { "description": "The service's main unit inside the stack, such as plex.service; must be listed in health.units.", "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
-        "icon": { "description": "The service's icon.", "$ref": "#/definitions/icon" },
-        "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$" },
-        "label": { "description": "The name shown for the service, such as Deluge: one line of at most 40 bytes.", "type": "string", "minLength": 1, "maxLength": 40 },
-        "units": {
-          "description": "Other units switched together with this service, including helper units (.service, .timer, .path or .socket).",
+        "unit": { "description": "The service's main unit inside the stack, such as plex.service.", "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$", "x-since": "1.0" },
+        "icon": { "description": "The service's icon. Leave out when the dashboard-icons slug matches the unit name without .service.", "$ref": "#/definitions/icon", "x-since": "1.0" },
+        "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$", "x-since": "1.0" },
+        "label": { "description": "The name shown for the service, such as Deluge: one line of at most 40 bytes.", "type": "string", "minLength": 1, "maxLength": 40, "x-since": "1.0" },
+        "with": {
+          "description": "Other units switched together with this service, including helper units (.service, .timer, .path or .socket). Each .service here is included in the default health check.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.(service|timer|path|socket)$" }
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.(service|timer|path|socket)$" },
+          "x-since": "1.0"
         },
         "needs": {
           "description": "Other services (by main unit) this service cannot work without.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" }
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
+          "x-since": "1.0"
         },
-        "required": { "description": "The service cannot be disabled.", "type": "boolean" }
+        "required": { "description": "The service cannot be disabled.", "type": "boolean", "x-since": "1.0" }
       }
     },
     "portNumber": { "type": "integer", "minimum": 1, "maximum": 65535 },
-    "proto": { "description": "tcp or udp.", "enum": ["tcp", "udp"] },
+    "proto": { "description": "tcp or udp. Defaults to tcp.", "enum": ["tcp", "udp"] },
     "route": {
       "type": "object",
       "additionalProperties": false,
@@ -194,14 +221,44 @@
         "host": {
           "description": "A label such as photos, served privately as photos.<the host's domain>, or a full hostname.",
           "type": "string",
-          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+          "x-since": "1.0"
         },
-        "port": { "description": "The port in the stack the service listens on (on 0.0.0.0).", "$ref": "#/definitions/portNumber" },
+        "port": { "description": "The port in the stack the service listens on (on 0.0.0.0).", "$ref": "#/definitions/portNumber", "x-since": "1.0" },
         "max_body": {
           "description": "Caddy's request body limit, such as 500MB or 50GB. Leave out for the default.",
           "type": "string",
-          "pattern": "^[1-9][0-9]{0,5}(KB|MB|GB)$"
-        }
+          "pattern": "^[1-9][0-9]{0,5}(KB|MB|GB)$",
+          "x-since": "1.0"
+        },
+        "reason": { "$ref": "#/definitions/reason", "x-since": "1.0" }
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["port"] }, { "required": ["protocol"] }],
+      "properties": {
+        "port": { "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [53, 67, 68] } }], "x-since": "1.0" },
+        "protocol": { "enum": ["ssdp", "wsd", "gdm"], "x-since": "1.0" },
+        "reason": { "$ref": "#/definitions/reason", "x-since": "1.0" }
+      }
+    },
+    "announce": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "name": { "description": "The instance name a client shows; the stack's name when absent. $NAME is an env variable of type string whose value is the name, the host's own name while it is empty.", "type": "string", "minLength": 1, "maxLength": 63, "x-since": "1.0" },
+        "type": { "type": "string", "pattern": "^_[a-z0-9-]{1,15}\\._(tcp|udp)$", "x-since": "1.0" },
+        "port": { "$ref": "#/definitions/portNumber", "x-since": "1.0" },
+        "txt": {
+          "description": "The text record, as key=value strings.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[ -<>-~]+(=.*)?$", "maxLength": 255 },
+          "x-since": "1.0"
+        },
+        "reason": { "$ref": "#/definitions/reason", "x-since": "1.0" }
       }
     },
     "variable": {
@@ -213,74 +270,85 @@
           "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY are the host's.",
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] }
+          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] },
+          "x-since": "1.0"
         },
         "kind": {
           "description": "env: a plain value. secret: write-only. path: a host folder bound in at mount. address: IPv4 addresses or CIDRs (and the words lan, vpn and tailnet, which the operator may tick), used by egress and ports as $NAME. With single, one IPv4 address.",
-          "enum": ["env", "secret", "path", "address"]
+          "enum": ["env", "secret", "path", "address"],
+          "x-since": "1.0"
         },
         "description": {
           "description": "One short sentence: what the value is, with an example where it helps. The dashboard shows it as the variable's help.",
           "type": "string",
-          "maxLength": 300
+          "maxLength": 300,
+          "x-since": "1.0"
         },
-        "required": { "description": "The stack does not build until the operator gives a value.", "type": "boolean" },
-        "default": { "description": "path only: the host folder used while the operator has picked none.", "type": "string", "minLength": 1 },
-        "mount": { "description": "path only: where the folder appears inside the stack, an absolute path used once.", "type": "string", "pattern": "^/" },
-        "read_only": { "description": "path only: bind the folder read-only.", "type": "boolean" },
-        "type": { "description": "env only: what the value is, for the dashboard's input.", "enum": ["string", "number", "boolean"] },
+        "required": { "description": "The stack does not build until the operator gives a value.", "type": "boolean", "x-since": "1.0" },
+        "default": { "description": "path only: the host folder used while the operator has picked none.", "type": "string", "minLength": 1, "x-since": "1.0" },
+        "mount": { "description": "path only: where the folder appears inside the stack, an absolute path used once.", "type": "string", "pattern": "^/", "x-since": "1.0" },
+        "read_only": { "description": "path only: bind the folder read-only.", "type": "boolean", "x-since": "1.0" },
+        "type": { "description": "env only: what the value is, for the dashboard's input.", "enum": ["string", "number", "boolean"], "x-since": "1.0" },
         "enum": {
           "description": "env only: the values allowed.",
           "type": "array",
           "maxItems": 64,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "minLength": 1 },
+          "x-since": "1.0"
         },
         "owner": {
           "description": "path only: a user the module declares, which takes the host folder's uid.",
           "type": "string",
-          "pattern": "^[a-z_][a-z0-9_-]{0,31}$"
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+          "x-since": "1.0"
         },
         "group": {
           "description": "path only: a group the module declares, which takes the host folder's gid.",
           "type": "string",
-          "pattern": "^[a-z_][a-z0-9_-]{0,31}$"
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+          "x-since": "1.0"
         },
-        "single": { "description": "address only: the value is one IPv4 address, with no CIDR, network word or list.", "type": "boolean" }
+        "single": { "description": "address only: the value is one IPv4 address, with no CIDR, network word or list.", "type": "boolean", "x-since": "1.0" }
       }
     },
     "egress": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["to", "port", "proto"],
+      "required": ["to", "port"],
       "properties": {
         "to": {
           "description": "host (the host itself; its mail relay is port 25), an IPv4 CIDR such as 10.0.0.5/32, or $NAME for an address variable.",
           "type": "string",
-          "examples": ["host", "10.0.0.5/32"]
+          "examples": ["host", "10.0.0.5/32"],
+          "x-since": "1.0"
         },
-        "port": { "$ref": "#/definitions/portNumber" },
-        "proto": { "$ref": "#/definitions/proto" }
+        "port": { "$ref": "#/definitions/portNumber", "x-since": "1.0" },
+        "proto": { "$ref": "#/definitions/proto", "x-since": "1.0" },
+        "reason": { "$ref": "#/definitions/reason", "x-since": "1.0" }
       }
     },
     "port": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["port", "to", "proto", "from"],
+      "required": ["port", "from"],
       "properties": {
         "port": {
           "description": "The port on the host. Never 22, 53, 80 or 443.",
-          "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [22, 53, 80, 443] } }]
+          "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [22, 53, 80, 443] } }],
+          "x-since": "1.0"
         },
-        "to": { "description": "The port in the stack.", "$ref": "#/definitions/portNumber" },
-        "proto": { "$ref": "#/definitions/proto" },
+        "stack_port": { "description": "The port in the stack. Defaults to port.", "$ref": "#/definitions/portNumber", "x-since": "1.0" },
+        "proto": { "$ref": "#/definitions/proto", "x-since": "1.0" },
         "from": {
           "description": "The clients allowed: lan (the host's LAN), IPv4 CIDRs, or $NAME for an address variable.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "type": "string" }
-        }
+          "items": { "type": "string" },
+          "x-since": "1.0"
+        },
+        "reason": { "$ref": "#/definitions/reason", "x-since": "1.0" }
       }
     },
     "backupFolder": {
@@ -288,19 +356,20 @@
       "additionalProperties": false,
       "required": ["label"],
       "properties": {
-        "label": { "description": "What the folder holds, as the backup page shows it.", "type": "string", "minLength": 1, "maxLength": 300 },
-        "path": { "description": "A folder inside the stack, such as /var/lib/app. Not /.", "type": "string", "pattern": "^/.+" },
-        "variable": { "description": "A path variable whose host folder is backed up.", "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$" },
+        "label": { "description": "What the folder holds, as the backup page shows it.", "type": "string", "minLength": 1, "maxLength": 300, "x-since": "1.0" },
+        "path": { "description": "A folder inside the stack, such as /var/lib/app. Not /.", "type": "string", "pattern": "^/.+", "x-since": "1.0" },
+        "variable": { "description": "A path variable whose host folder is backed up.", "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$", "x-since": "1.0" },
         "exclude": {
           "description": "Patterns left out, each with why.",
           "type": "array",
+          "x-since": "1.0",
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": ["pattern", "reason"],
             "properties": {
-              "pattern": { "description": "Starts with / or **/, such as /cache/**.", "type": "string", "pattern": "^(/|\\*\\*/)" },
-              "reason": { "type": "string", "maxLength": 300 }
+              "pattern": { "description": "Starts with / or **/, such as /cache/**.", "type": "string", "pattern": "^(/|\\*\\*/)", "x-since": "1.0" },
+              "reason": { "type": "string", "maxLength": 300, "x-since": "1.0" }
             }
           }
         }

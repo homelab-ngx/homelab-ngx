@@ -637,7 +637,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if !m.Buildable {
 		s.setResult(o, resultBuildFailed)
 		return store.StackGeneration{}, httpx.Conflict("manifest_too_old",
-			"stack %q is approved at manifest version %d; stacks are built from version %d on, so fetch and approve a newer commit", r.Name, m.Version, MinBuildVersion)
+			"stack %q is approved at manifest version %s; stacks are built from version %d on, so fetch and approve a newer commit", r.Name, m.Version, MinBuildVersion)
 	}
 	// Until the profile names the build, only this keeps a collection of
 	// the store's garbage away from it.

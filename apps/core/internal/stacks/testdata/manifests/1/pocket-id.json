@@ -1,0 +1,40 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "pocket-id",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "pocket-id.service", "package": "config.services.pocket-id.package" }],
+  "grants": {
+    "routes": [{ "host": "auth", "port": 1411 }],
+    "egress": [{ "to": "host", "port": 25 }]
+  },
+  "variables": [
+    {
+      "name": "APP_URL",
+      "kind": "env",
+      "required": true,
+      "description": "The address people sign in at, such as https://auth.example.com. Passkeys are bound to it: changing it later invalidates them."
+    },
+    {
+      "name": "ENCRYPTION_KEY",
+      "kind": "secret",
+      "required": true,
+      "description": "Encrypts stored keys and secrets. Make one with: openssl rand -base64 32"
+    },
+    {
+      "name": "FILE_BACKEND",
+      "kind": "env",
+      "enum": ["s3"],
+      "description": "Where uploaded images are kept: s3, or unset for the stack's own disk."
+    },
+    { "name": "S3_ENDPOINT", "kind": "env", "description": "S3 endpoint URL, for FILE_BACKEND s3." },
+    { "name": "S3_BUCKET", "kind": "env", "description": "S3 bucket, for FILE_BACKEND s3." },
+    { "name": "S3_REGION", "kind": "env", "description": "S3 region, for FILE_BACKEND s3." },
+    { "name": "S3_ACCESS_KEY_ID", "kind": "secret", "description": "S3 access key ID, for FILE_BACKEND s3." },
+    { "name": "S3_SECRET_ACCESS_KEY", "kind": "secret", "description": "S3 secret access key, for FILE_BACKEND s3." }
+  ],
+  "backup": {
+    "folders": [{ "label": "Pocket ID database", "path": "/var/lib/pocket-id" }]
+  },
+  "health": { "http": { "port": 1411, "path": "/healthz" } }
+}

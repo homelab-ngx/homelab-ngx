@@ -51,9 +51,9 @@ func TestV12DiscoveryProtocols(t *testing.T) {
 	}
 	g := m.Grants()
 	want := []Grant{
-		{"discovery:ssdp", GrantDiscovery, "SSDP (DLNA, UPnP) searches and announcements on 239.255.255.250:1900 between the host's LAN and the stack"},
-		{"discovery:gdm", GrantDiscovery, "Plex GDM searches on 239.0.0.250:32414 between the host's LAN and the stack"},
-		{"discovery:32414", GrantDiscovery, "UDP broadcasts on port 32414 between the host's LAN and the stack"},
+		{Key: "discovery:ssdp", Kind: GrantDiscovery, Detail: "SSDP (DLNA, UPnP) searches and announcements on 239.255.255.250:1900 between the host's LAN and the stack"},
+		{Key: "discovery:gdm", Kind: GrantDiscovery, Detail: "Plex GDM searches on 239.0.0.250:32414 between the host's LAN and the stack"},
+		{Key: "discovery:32414", Kind: GrantDiscovery, Detail: "UDP broadcasts on port 32414 between the host's LAN and the stack"},
 	}
 	if !slices.Equal(g[len(g)-3:], want) {
 		t.Errorf("grants = %+v", g)

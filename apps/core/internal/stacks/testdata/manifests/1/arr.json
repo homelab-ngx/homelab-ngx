@@ -1,0 +1,133 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "arr",
+  "nixpkgs": "nixos-unstable",
+  "icon": "sonarr",
+  "services": [
+    { "unit": "sonarr.service", "package": "config.services.sonarr.package" },
+    { "unit": "radarr.service", "package": "config.services.radarr.package" },
+    { "unit": "lidarr.service", "package": "config.services.lidarr.package" },
+    { "unit": "prowlarr.service", "package": "config.services.prowlarr.package" },
+    { "unit": "postgresql.service" },
+    { "unit": "seerr.service", "package": "config.services.seerr.package" },
+    { "unit": "maintainerr.service", "package": "maintainerr" },
+    { "unit": "bazarr.service", "package": "config.services.bazarr.package" },
+    { "unit": "sabnzbd.service", "package": "config.services.sabnzbd.package" }
+  ],
+  "grants": {
+    "routes": [
+      { "host": "sonarr", "port": 8989 },
+      { "host": "radarr", "port": 7878 },
+      { "host": "lidarr", "port": 8686 },
+      { "host": "prowlarr", "port": 9696 },
+      { "host": "seerr", "port": 5055 },
+      { "host": "maintainerr", "port": 6246 },
+      { "host": "bazarr", "port": 6767 },
+      { "host": "sabnzbd", "port": 8080 }
+    ]
+  },
+  "variables": [
+    {
+      "name": "MEDIA_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media",
+      "group": "media",
+      "description": "The media tree: the TV and movie libraries and the BitTorrent clients' downloads. Mount the same folder in the clients' stack, so imports hardlink. Its group becomes the stack's media group, which every app uses."
+    }
+  ],
+  "backup": {
+    "prepare": "postgresqlBackup.service",
+    "folders": [
+      { "label": "Database dumps", "path": "/var/backup/postgresql" },
+      {
+        "label": "Sonarr settings",
+        "path": "/var/lib/sonarr",
+        "exclude": [
+          { "pattern": "/MediaCover/**", "reason": "Cover images. They download again." },
+          { "pattern": "/Backups/**", "reason": "The app's own backups. The database dumps cover them." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/logs.db*", "reason": "The log database." },
+          { "pattern": "/.cache/**", "reason": "Temporary files." },
+          { "pattern": "/Sentry/**", "reason": "Crash reports." },
+          { "pattern": "/*.db", "reason": "A SQLite database from before Postgres. The database dumps hold the current data." }
+        ]
+      },
+      {
+        "label": "Radarr settings",
+        "path": "/var/lib/radarr",
+        "exclude": [
+          { "pattern": "/MediaCover/**", "reason": "Cover images. They download again." },
+          { "pattern": "/Backups/**", "reason": "The app's own backups. The database dumps cover them." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/logs.db*", "reason": "The log database." },
+          { "pattern": "/.cache/**", "reason": "Temporary files." },
+          { "pattern": "/Sentry/**", "reason": "Crash reports." },
+          { "pattern": "/*.db", "reason": "A SQLite database from before Postgres. The database dumps hold the current data." }
+        ]
+      },
+      {
+        "label": "Lidarr settings",
+        "path": "/var/lib/lidarr",
+        "exclude": [
+          { "pattern": "/MediaCover/**", "reason": "Cover images. They download again." },
+          { "pattern": "/Backups/**", "reason": "The app's own backups. The database dumps cover them." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/logs.db*", "reason": "The log database." },
+          { "pattern": "/.cache/**", "reason": "Temporary files." },
+          { "pattern": "/Sentry/**", "reason": "Crash reports." }
+        ]
+      },
+      {
+        "label": "Prowlarr settings",
+        "path": "/var/lib/prowlarr",
+        "exclude": [
+          { "pattern": "/MediaCover/**", "reason": "Cover images. They download again." },
+          { "pattern": "/Backups/**", "reason": "The app's own backups. The database dumps cover them." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/logs.db*", "reason": "The log database." },
+          { "pattern": "/.cache/**", "reason": "Temporary files." },
+          { "pattern": "/Sentry/**", "reason": "Crash reports." },
+          { "pattern": "/*.db", "reason": "A SQLite database from before Postgres. The database dumps hold the current data." },
+          { "pattern": "/Definitions/**", "reason": "Indexer definitions. They download again." }
+        ]
+      },
+      {
+        "label": "Seerr settings",
+        "path": "/var/lib/seerr",
+        "exclude": [
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/cache/**", "reason": "Cached images and lists. They download again." }
+        ]
+      },
+      { "label": "Maintainerr database copy", "path": "/var/backup/maintainerr" },
+      {
+        "label": "Maintainerr settings",
+        "path": "/var/lib/maintainerr",
+        "exclude": [
+          { "pattern": "/maintainerr.sqlite*", "reason": "The live database. The database copy covers it." },
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/ui/**", "reason": "The web app, copied from the package at every start." }
+        ]
+      },
+      {
+        "label": "Bazarr settings",
+        "path": "/var/lib/bazarr",
+        "exclude": [
+          { "pattern": "/log/**", "reason": "Log files." },
+          { "pattern": "/backup/**", "reason": "The app's own backups. The database dumps cover them." },
+          { "pattern": "/cache/**", "reason": "Cached provider answers. They download again." }
+        ]
+      },
+      {
+        "label": "SABnzbd settings",
+        "path": "/var/lib/sabnzbd",
+        "exclude": [
+          { "pattern": "/logs/**", "reason": "Log files." },
+          { "pattern": "/admin/**", "reason": "The queue and the download history." }
+        ]
+      }
+    ]
+  }
+}

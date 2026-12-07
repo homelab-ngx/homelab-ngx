@@ -10,8 +10,18 @@ import { shortRev } from "./format.ts";
 export interface Grant {
   kind: string;
   detail: string;
+  /** Author's note explaining why the stack asks for this grant. */
+  reason?: string;
   /** Where a storage grant is bound inside the stack. */
   mount?: string;
+}
+
+/** True for version 1.x manifests (e.g. "1.0") and legacy integer manifests at or above minLegacy. */
+export function manifestSupports(version: string | undefined, minLegacy: number): boolean {
+  if (!version) return false;
+  if (version.includes(".")) return true;
+  const n = Number(version);
+  return Number.isInteger(n) && n >= minLegacy;
 }
 
 const mode = (readOnly: boolean | undefined) => (readOnly ? "read-only" : "read-write");

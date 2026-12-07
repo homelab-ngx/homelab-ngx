@@ -249,7 +249,7 @@ func TestAV7CommitWithoutAFlakeIsRefused(t *testing.T) {
 func TestACommitBeforeVersion7IsRefused(t *testing.T) {
 	t.Parallel()
 	svc, fs := newService(t)
-	fs.set("aaaaaaa1", v1Manifest)
+	fs.set("aaaaaaa1", legacyV1Manifest)
 	_, err := svc.Add(context.Background(), src, "")
 	wantCode(t, err, 422, "invalid_manifest")
 }
@@ -260,7 +260,7 @@ func TestAStackApprovedBeforeVersion7IsNotBuilt(t *testing.T) {
 	ctx := context.Background()
 	// A lock from before version 7 brings the old manifest back as approved.
 	if _, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{{
-		Name: "immich", Source: src, Rev: "aaaaaaa1", URL: "github:o/r/aaaaaaa1", Manifest: json.RawMessage(v1Manifest),
+		Name: "immich", Source: src, Rev: "aaaaaaa1", URL: "github:o/r/aaaaaaa1", Manifest: json.RawMessage(legacyV1Manifest),
 	}}}, ""); err != nil {
 		t.Fatal(err)
 	}

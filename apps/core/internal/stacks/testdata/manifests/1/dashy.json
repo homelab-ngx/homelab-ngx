@@ -1,0 +1,31 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "dashy",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "dashy.service", "package": "dashy-ui" }],
+  "grants": {
+    "routes": [{ "host": "dashy", "port": 4000 }]
+  },
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env",
+      "description": "Your OIDC provider's issuer URL, such as https://auth.example.com. Set it with OIDC_CLIENT_ID to sign in through the provider. Unset, the page is open to anyone who reaches it."
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env",
+      "description": "The client ID the provider gave Dashy. Dashy is a public client, so there is no secret."
+    },
+    {
+      "name": "OIDC_ADMIN_GROUP",
+      "kind": "env",
+      "description": "With OIDC on, the group (from the groups claim) whose members may save changes in Dashy's editor."
+    }
+  ],
+  "backup": {
+    "folders": [{ "label": "Dashy config", "path": "/var/lib/private/dashy" }]
+  },
+  "health": { "http": { "port": 4000, "path": "/healthz" } }
+}

@@ -112,6 +112,11 @@ func (c *iconCache) iconWithEnv(ctx context.Context, m Manifest, url, unit strin
 				break
 			}
 		}
+		if ref == "" && m.GuessesIcons {
+			if svc, ok := m.ServiceFor(unit); ok {
+				ref = svc.Icon
+			}
+		}
 		if ref == "" {
 			return Icon{}, noIcon("the manifest lists no service %q", unit)
 		}

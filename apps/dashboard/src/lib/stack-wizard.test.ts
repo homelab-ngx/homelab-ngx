@@ -36,7 +36,7 @@ describe("stack-wizard service helpers", () => {
       url: "",
       manifest: {
         name: "torrent",
-        version: 14,
+        version: "14",
         containers: false,
         gpu: false,
         egress: [],
@@ -61,7 +61,7 @@ describe("stack-wizard service helpers", () => {
       url: "",
       manifest: {
         name: "old",
-        version: 13,
+        version: "13",
         containers: false,
         gpu: false,
         egress: [],
@@ -143,7 +143,7 @@ describe("stack-wizard grant helpers", () => {
       url: "",
       manifest: {
         name: "torrent",
-        version: 14,
+        version: "14",
         containers: true,
         gpu: true,
         api: ["read"],

@@ -34,7 +34,7 @@ func hostKey(t *testing.T, dir string) string {
 
 // secretsManifest is immich at version 4, declaring secrets.
 func secretsManifest(secrets string) string {
-	return strings.Replace(v1Manifest, `"version": 1,`, `"version": 4, "secrets": [`+secrets+`],`, 1)
+	return strings.Replace(legacyV1Manifest, `"version": 1,`, `"version": 4, "secrets": [`+secrets+`],`, 1)
 }
 
 // v7Secrets is immich (version 7) declaring only required secret variables;

@@ -1,0 +1,56 @@
+# Manifest format and compatibility
+
+Each stack repo has a `homelab-stack.json` file that declares the stack's services, grants, variables, backup folders and health check. Starting with version `"1.0"`, the manifest format follows a compatibility promise.
+
+The JSON Schema is published at `https://homelab-ngx.com/schema/stack-1.json` and embedded in the daemon at `GET /api/stacks-manifest-schema`. Every field in the schema carries an `x-since` annotation naming the `1.x` minor that added it.
+
+## Version numbers
+
+A manifest version is a `"major.minor"` string, such as `"1.0"` or `"1.2"`. A string avoids JSON number ambiguity where `1.10` and `1.1` would decode to the same value.
+
+The daemon checks the major version and reads every field it knows. You do not need to track minor numbers by hand: `homelab stacks fmt` formats the file and sets `"version"` to the lowest `1.x` minor that defines every field the manifest uses.
+
+Compatibility goes forward only. A newer `1.x` daemon reads every earlier `1.x` manifest, while an older daemon refuses a manifest that uses fields added in a later minor as unknown fields.
+
+## What stays compatible within 1.x
+
+Every `1.x` release reads every earlier `1.x` manifest with the same meaning. Upgrading the host never asks the operator to re-approve an existing stack or drops a declined grant or disabled service.
+
+Changes allowed within `1.x` (bumping the minor to `1.1`, `1.2`, and so on):
+
+- Add an optional field whose absence keeps the existing behavior.
+- Add a new value to an enum or relax a validation rule.
+- Change display wording without changing grant keys, variable names, backup folder keys or unit names.
+
+Changes refused within `1.x`:
+
+- Remove or rename a field, or change its JSON type.
+- Make an optional field required, or reject a manifest that earlier `1.x` releases accepted.
+- Change the meaning or default value of an existing field.
+- Change how grant keys, variable names, backup folder keys or unit names are derived.
+
+There is one exception: a security fix may reject a value that threatens the host even within `1.x`. When that happens, the release notes state what stopped working and why.
+
+## How this is checked
+
+Three checks in `make verify` guard the `1.x` contract:
+
+- `TestManifestSchemaCompatibility` compares `apps/core/internal/stacks/manifest.schema.json` against the latest released snapshot in `apps/core/internal/stacks/testdata/schemas/`.
+- `TestV1ManifestCorpus` parses every manifest in `apps/core/internal/stacks/testdata/manifests/1/` and verifies its grants, services, health units, variables and backup folders.
+- `scripts/corpus-check` fails if an existing file in either directory is modified, renamed or deleted; only additions are allowed.
+
+## Deprecating a field
+
+A field that is replaced in `1.x` is marked deprecated in `manifest.schema.json` and the release notes, and `homelab stacks fmt` stops emitting it where the replacement covers it. The daemon keeps reading the deprecated field with its original meaning for the rest of `1.x`. A deprecated field is only removed in a new major version.
+
+## Moving to version 2.0
+
+Raising the major version to `"2.0"` is reserved for changes that cannot be made additively. If a `2.0` format is introduced:
+
+- The daemon reads both `1.x` and `2.x` for at least 12 months.
+- `homelab stacks migrate` rewrites `1.x` manifests to `2.0` without asking hosts for new grants.
+- Hosts running a `1.x` stack show a warning for at least 3 months before `1.x` reading is removed.
+
+## Legacy integer versions (1 to 15)
+
+The older integer manifest versions (`1` to `15`) predate this promise. The release that adds `"1.0"` still reads them so installed stacks keep running while repos move with `homelab stacks migrate`. The next release removes the integer parser.

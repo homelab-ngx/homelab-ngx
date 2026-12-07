@@ -1,0 +1,38 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "samba",
+  "nixpkgs": "nixos-unstable",
+  "icon": "samba-server",
+  "services": [{ "unit": "samba-smbd.service", "icon": "samba-server", "package": "config.services.samba.package" }],
+  "grants": {
+    "ports": [
+      { "port": 445, "from": ["lan", "$SMB_CLIENTS"] },
+      { "port": 5357, "from": ["lan"] }
+    ],
+    "discovery": [{ "protocol": "wsd" }],
+    "announce": [
+      { "name": "$SMB_NAME", "type": "_smb._tcp", "port": 445 },
+      { "name": "$SMB_NAME", "type": "_device-info._tcp", "txt": ["model=MacSamba"] }
+    ]
+  },
+  "variables": [
+    {
+      "name": "SMB_PASSWORD",
+      "kind": "secret",
+      "required": true,
+      "description": "Password of the share user, smb, that clients log in as."
+    },
+    { "name": "SMB_NAME", "kind": "env", "description": "The name Finder and other clients show for the server. Empty: the host's name." },
+    {
+      "name": "SMB_CLIENTS",
+      "kind": "address",
+      "description": "Who else may connect on port 445, besides the LAN: the VPN, the tailnet or other addresses."
+    }
+  ],
+  "added_folders": {
+    "under": "/shares",
+    "label": "Shares",
+    "description": "Each folder is one share, under the name you give it. Clients log in as smb."
+  }
+}

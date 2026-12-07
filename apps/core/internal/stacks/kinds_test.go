@@ -11,12 +11,12 @@ import (
 	"testing"
 )
 
-// immichStorage is v1Manifest's one storage entry.
+// immichStorage is legacyV1Manifest's one storage entry.
 const immichStorage = `"storage": [{"host_path": "/pool/immich", "mount": "/pool/immich", "read_only": false}],`
 
 // v5Manifest is immich at version 5: its storage gone, vars declared.
 func v5Manifest(vars string) string {
-	m := strings.Replace(v1Manifest, immichStorage, `"variables": [`+vars+`],`, 1)
+	m := strings.Replace(legacyV1Manifest, immichStorage, `"variables": [`+vars+`],`, 1)
 	return strings.Replace(m, `"version": 1,`, `"version": 5,`, 1)
 }
 
@@ -56,8 +56,8 @@ func TestVersionFiveVariables(t *testing.T) {
 	}
 	// Paths are storage grants; env and secret variables are not grants.
 	wantGrants := []Grant{
-		{"storage:MEDIA_DIR", GrantStorage, "MEDIA_DIR: /pool/media (default) at /pool/media, read-write"},
-		{"storage:DOWNLOADS", GrantStorage, "DOWNLOADS at /downloads, read-only, host path chosen by you"},
+		{Key: "storage:MEDIA_DIR", Kind: GrantStorage, Detail: "MEDIA_DIR: /pool/media (default) at /pool/media, read-write"},
+		{Key: "storage:DOWNLOADS", Kind: GrantStorage, Detail: "DOWNLOADS at /downloads, read-only, host path chosen by you"},
 	}
 	if got := m.Grants(); !reflect.DeepEqual(got, wantGrants) {
 		t.Errorf("grants = %v", got)
@@ -160,14 +160,14 @@ func TestNewGrantsForPathVariables(t *testing.T) {
 		{"v4 storage to a v5 path with the same bind", v4, same, nil},
 		{"v4 storage to a read-only path", v4, path(`"default":"/pool/immich","mount":"/pool/immich","read_only":true`), nil},
 		{"v4 storage to a path with another default", v4, path(`"default":"/pool/photos","mount":"/pool/immich"`),
-			[]Grant{{"storage:PHOTOS", GrantStorage, "PHOTOS: /pool/photos (default) at /pool/immich, read-write"}}},
+			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Detail: "PHOTOS: /pool/photos (default) at /pool/immich, read-write"}}},
 		{"v4 storage to a path without a default", v4, path(`"mount":"/pool/immich"`),
-			[]Grant{{"storage:PHOTOS", GrantStorage, "PHOTOS at /pool/immich, read-write, host path chosen by you"}}},
+			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Detail: "PHOTOS at /pool/immich, read-write, host path chosen by you"}}},
 		{"a path's default changes: the operator's directory stays", same, path(`"default":"/pool/photos","mount":"/pool/immich"`), nil},
 		{"a path at a new mount", same, path(`"default":"/pool/immich","mount":"/photos"`),
-			[]Grant{{"storage:PHOTOS", GrantStorage, "PHOTOS: /pool/immich (default) at /photos, read-write"}}},
+			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Detail: "PHOTOS: /pool/immich (default) at /photos, read-write"}}},
 		{"read-only to read-write", path(`"default":"/pool/immich","mount":"/pool/immich","read_only":true`), same,
-			[]Grant{{"storage:PHOTOS", GrantStorage, "PHOTOS: /pool/immich (default) at /pool/immich, read-write"}}},
+			[]Grant{{Key: "storage:PHOTOS", Kind: GrantStorage, Detail: "PHOTOS: /pool/immich (default) at /pool/immich, read-write"}}},
 		{"read-write to read-only", same, path(`"default":"/pool/immich","mount":"/pool/immich","read_only":true`), nil},
 		{"nothing approved", Manifest{}, same, same.Grants()},
 	} {

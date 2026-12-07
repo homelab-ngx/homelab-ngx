@@ -1,0 +1,61 @@
+{
+  "version": "1.0",
+  "name": "samba",
+  "grants": [
+    {
+      "key": "port:445/tcp",
+      "kind": "port",
+      "detail": "host port 445/tcp from the host's LAN, SMB_CLIENTS (the addresses you give) to stack port 445"
+    },
+    {
+      "key": "port:5357/tcp",
+      "kind": "port",
+      "detail": "host port 5357/tcp from the host's LAN to stack port 5357"
+    },
+    {
+      "key": "discovery:wsd",
+      "kind": "discovery",
+      "detail": "WS-Discovery (Windows network) searches and announcements on 239.255.255.250:3702 between the host's LAN and the stack"
+    },
+    {
+      "key": "announce:_smb._tcp:$SMB_NAME",
+      "kind": "announce",
+      "detail": "the value of SMB_NAME (the host's name when empty) as _smb._tcp on host port 445 on the LAN"
+    },
+    {
+      "key": "announce:_device-info._tcp:$SMB_NAME",
+      "kind": "announce",
+      "detail": "the value of SMB_NAME (the host's name when empty) as _device-info._tcp (model=MacSamba) on the LAN"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "samba-smbd.service",
+      "Icon": "samba-server",
+      "Package": "config.services.samba.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "samba-smbd.service"
+  ],
+  "variables": [
+    {
+      "name": "SMB_PASSWORD",
+      "kind": "secret",
+      "required": true
+    },
+    {
+      "name": "SMB_NAME",
+      "kind": "env"
+    },
+    {
+      "name": "SMB_CLIENTS",
+      "kind": "address"
+    }
+  ],
+  "backup_folders": []
+}

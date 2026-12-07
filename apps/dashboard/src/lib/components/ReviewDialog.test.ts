@@ -101,7 +101,7 @@ describe("ReviewDialog", () => {
         ],
         manifest: {
           name: "torrent",
-          version: 14,
+          version: "14",
           routes: [],
           storage: [],
           variables: [],

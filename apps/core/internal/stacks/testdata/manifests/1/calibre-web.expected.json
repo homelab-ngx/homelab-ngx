@@ -1,0 +1,81 @@
+{
+  "version": "1.0",
+  "name": "calibre-web",
+  "grants": [
+    {
+      "key": "route:calibre",
+      "kind": "route",
+      "detail": "calibre"
+    },
+    {
+      "key": "route:books",
+      "kind": "route",
+      "detail": "books"
+    },
+    {
+      "key": "storage:BOOKS_DIR",
+      "kind": "storage",
+      "detail": "BOOKS_DIR at /pool/media/books, read-write, host path chosen by you"
+    },
+    {
+      "key": "storage:BOOKS_INGEST_DIR",
+      "kind": "storage",
+      "detail": "BOOKS_INGEST_DIR at /pool/media/books-ingest, read-write, host path chosen by you"
+    },
+    {
+      "key": "egress:host:25/tcp",
+      "kind": "egress",
+      "detail": "host port 25/tcp"
+    },
+    {
+      "key": "containers",
+      "kind": "containers",
+      "detail": "podman (system calls bpf, add_key, keyctl)"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "podman-calibre-web.service",
+      "Icon": "calibre-web",
+      "Package": "",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    },
+    {
+      "Unit": "podman-calibre-web-downloader.service",
+      "Icon": "calibre-web-automated-book-downloader",
+      "Package": "",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "podman-calibre-web.service",
+    "podman-calibre-web-downloader.service"
+  ],
+  "variables": [
+    {
+      "name": "BOOKS_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/books",
+      "owner": "books",
+      "group": "media"
+    },
+    {
+      "name": "BOOKS_INGEST_DIR",
+      "kind": "path",
+      "required": true,
+      "mount": "/pool/media/books-ingest",
+      "group": "media"
+    }
+  ],
+  "backup_folders": [
+    "BOOKS_DIR",
+    "/var/lib/calibre-web"
+  ]
+}

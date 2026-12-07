@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "name": "stirling-pdf",
+  "grants": [
+    {
+      "key": "route:pdf",
+      "kind": "route",
+      "detail": "pdf"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "stirling-pdf.service",
+      "Icon": "stirling-pdf",
+      "Package": "config.services.stirling-pdf.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "stirling-pdf.service"
+  ],
+  "variables": [],
+  "backup_folders": []
+}

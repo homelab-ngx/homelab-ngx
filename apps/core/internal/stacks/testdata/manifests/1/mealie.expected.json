@@ -1,0 +1,43 @@
+{
+  "version": "1.0",
+  "name": "mealie",
+  "grants": [
+    {
+      "key": "route:recipes",
+      "kind": "route",
+      "detail": "recipes"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "mealie.service",
+      "Icon": "mealie",
+      "Package": "config.services.mealie.package",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "mealie.service"
+  ],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_SECRET",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/backup/mealie",
+    "/var/lib/private/mealie"
+  ]
+}

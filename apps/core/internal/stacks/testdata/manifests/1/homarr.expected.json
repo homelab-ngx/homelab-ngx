@@ -1,0 +1,53 @@
+{
+  "version": "1.0",
+  "name": "homarr",
+  "grants": [
+    {
+      "key": "route:homarr",
+      "kind": "route",
+      "detail": "homarr"
+    },
+    {
+      "key": "containers",
+      "kind": "containers",
+      "detail": "podman (system calls bpf, add_key, keyctl)"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "podman-homarr.service",
+      "Icon": "homarr",
+      "Package": "",
+      "Label": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "podman-homarr.service"
+  ],
+  "variables": [
+    {
+      "name": "OIDC_ISSUER_URL",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_ID",
+      "kind": "env"
+    },
+    {
+      "name": "OIDC_CLIENT_SECRET",
+      "kind": "secret"
+    },
+    {
+      "name": "SECRET_ENCRYPTION_KEY",
+      "kind": "secret"
+    }
+  ],
+  "backup_folders": [
+    "/var/backup/homarr",
+    "/var/lib/homarr",
+    "/var/lib/homarr-secrets"
+  ]
+}
