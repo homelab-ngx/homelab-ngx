@@ -233,8 +233,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if _, err := s.st.Queries().GetStack(ctx, e.Name); err == nil {
 		return false, errors.New("already installed")
 	}
-	declined := liveDeclined(e.DeclinedGrants, m)
-	eff := filterManifest(m, declined)
+	disabled, declined, eff := restoreEnabled(m, e.MaskedUnits, e.DeclinedGrants)
 	if err := s.portClash(ctx, e.Name, eff); err != nil {
 		return false, err
 	}
@@ -273,7 +272,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		return q.RestoreStack(ctx, store.RestoreStackParams{
 			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
 			Rev: e.Rev, Url: e.URL, Manifest: encode(m), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
-			MaskedUnits: encodeMasks(disabledServicesFor(e.MaskedUnits, m)), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
+			MaskedUnits: encodeMasks(disabled), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
 			QuietUpdates: quietLocked(e.QuietUpdates),
 		})
 	})

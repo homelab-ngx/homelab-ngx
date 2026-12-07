@@ -12,11 +12,11 @@ import {
   addPoolDisk,
   addStackLink,
   approve,
+  checkStackEnabled,
   createPool,
   deletePool,
   DemoProblem,
   endRemoval,
-  maskService,
   removePoolDisk,
   removeStackLink,
   downloadImage,
@@ -35,8 +35,6 @@ import {
   rollback,
   runBackup,
   setStackEgress,
-  setStackGrants,
-  setStackServices,
   stackOf,
   startStop,
   tick,
@@ -736,6 +734,10 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
 const posts: Acts<"post"> = {
+  "/stacks/{name}/enabled/check": (h, c) => ({
+    status: 200,
+    body: checkStackEnabled(h, c.path.name!, c.body),
+  }),
   "/stacks/{name}/approve": (h, c) => ({
     status: 200,
     body: approve(
@@ -865,12 +867,8 @@ const posts: Acts<"post"> = {
   },
 };
 
-/** The puts it acts out: disabling a stack's service. */
+/** The puts it acts out. */
 const puts: Acts<"put"> = {
-  "/services/{unit}/mask": (h, c) => (
-    maskService(h, c.path.unit!, true),
-    { status: 204 }
-  ),
   "/stacks/{name}/egress": (h, c) => ({
     status: 200,
     body: setStackEgress(
@@ -879,22 +877,6 @@ const puts: Acts<"put"> = {
       Array.isArray(c.body.egress)
         ? (c.body.egress as Schema<"StackEgressIn">[])
         : [],
-    ),
-  }),
-  "/stacks/{name}/grants": (h, c) => ({
-    status: 200,
-    body: setStackGrants(
-      h,
-      c.path.name!,
-      Array.isArray(c.body.declined) ? c.body.declined.map(String) : [],
-    ),
-  }),
-  "/stacks/{name}/services": (h, c) => ({
-    status: 200,
-    body: setStackServices(
-      h,
-      c.path.name!,
-      Array.isArray(c.body.disabled) ? c.body.disabled.map(String) : [],
     ),
   }),
   "/notification-channels/{id}": (h, c) => {
@@ -954,12 +936,8 @@ const patches: Acts<"patch"> = {
   ),
 };
 
-/** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and enabling a disabled service. */
+/** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and links/channels. */
 const deletes: Acts<"delete"> = {
-  "/services/{unit}/mask": (h, c) => (
-    maskService(h, c.path.unit!, false),
-    { status: 204 }
-  ),
   "/stacks/{name}/links/{target}": (h, c) => ({
     status: 200,
     body: removeStackLink(h, c.path.name!, c.path.target!),

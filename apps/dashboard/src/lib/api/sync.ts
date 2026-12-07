@@ -5,7 +5,7 @@
  * changed; when to read again is decided here, so two pages cannot disagree.
  */
 import type { QueryClient, QueryKey } from "@tanstack/svelte-query";
-import { api, call, type ServiceInfo, type Stack } from "./client";
+import { api, call, type Schema, type ServiceInfo, type Stack } from "./client";
 
 // ---- names ----
 
@@ -16,6 +16,7 @@ export const keys = {
   stacks: ["daemon", "stacks"] as const,
   stackSettings: ["daemon", "stacks-settings"] as const,
   stack: (name: string) => ["daemon", "stacks", name] as const,
+  stackEnabled: (name: string) => ["daemon", "stacks", name, "enabled"] as const,
   sshKeys: ["daemon", "stacks", "ssh-keys"] as const,
   manifestSchema: ["daemon", "stacks", "manifest-schema"] as const,
   /** An installed stack's files at one commit; a new commit is a new key. */
@@ -122,6 +123,8 @@ function cachedStacks(client: QueryClient): Stack[] {
 
 export const fetchStacks = () => call<Stack[]>(api.GET("/stacks"));
 export const fetchStack = (name: string) => call<Stack>(api.GET("/stacks/{name}", { params: { path: { name } } }));
+export const checkStackEnabled = (name: string, body: Schema<"StackEnabledCheckIn"> = {}) =>
+  call<Schema<"StackEnabledCheck">>(api.POST("/stacks/{name}/enabled/check", { params: { path: { name } }, body }));
 export const fetchServices = () => call<ServiceInfo[]>(api.GET("/services"));
 
 /** Every stack. */

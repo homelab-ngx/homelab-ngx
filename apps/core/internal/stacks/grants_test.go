@@ -256,14 +256,15 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	nftBefore := len(h.CallsMatching("nft", "-f", "-"))
 	caddyBefore := len(h.CallsMatching("systemctl", "reload", "caddy.service"))
 
-	s, err := svc.SetGrants(ctx, "immich", StackGrantsSet{Declined: []string{
+	declLive := []string{
 		"route:a.home.example",
 		"port:445/tcp",
 		"egress:host:53/udp",
 		"discovery:21027",
 		"discovery:ssdp",
 		"announce:_smb._tcp",
-	}})
+	}
+	s, err := svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declLive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,8 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	}
 
 	// Re-approve all live grants -> restored live without restart_needed.
-	s, err = svc.SetGrants(ctx, "immich", StackGrantsSet{Declined: []string{}})
+	empty := []string{}
+	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +311,8 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	// 2. Restart-required grants: storage, GPU, containers set restart_needed and do not reload Caddy or nft.
 	nftBefore = len(h.CallsMatching("nft", "-f", "-"))
 	caddyBefore = len(h.CallsMatching("systemctl", "reload", "caddy.service"))
-	s, err = svc.SetGrants(ctx, "immich", StackGrantsSet{Declined: []string{"storage:DATA", "gpu", "containers"}})
+	declRestart := []string{"storage:DATA", "gpu", "containers"}
+	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declRestart})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +337,7 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	}
 
 	// Re-approve GPU, containers, storage -> RestartNeeded flips true, restart restores them.
-	s, err = svc.SetGrants(ctx, "immich", StackGrantsSet{Declined: []string{}})
+	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +410,8 @@ func TestDeclineAPIScopesAndAuth(t *testing.T) {
 	}
 
 	// Decline api:read too -> token revoked, firewall closes 7781, restart_needed set.
-	s, err = svc.SetGrants(ctx, "immich", StackGrantsSet{Declined: []string{"api:read", "api:control"}})
+	declAllAPI := []string{"api:read", "api:control"}
+	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declAllAPI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,12 +467,12 @@ func TestSetGrantsBeforeFirstBuildAndHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Pre-approve / pre-build PUT /stacks/immich/grants.
-	code, body := do(http.MethodPut, "/api/stacks/immich/grants", map[string]any{
+	// Pre-approve / pre-build PUT /stacks/immich/enabled.
+	code, body := do(http.MethodPut, "/api/stacks/immich/enabled", map[string]any{
 		"declined": []string{"storage:DATA", "route:a.home.example"},
 	})
 	if code != http.StatusOK {
-		t.Fatalf("PUT /grants before build = %d: %s", code, body)
+		t.Fatalf("PUT /enabled before build = %d: %s", code, body)
 	}
 	var got Stack
 	if err := json.Unmarshal(body, &got); err != nil {
@@ -494,11 +498,11 @@ func TestSetGrantsBeforeFirstBuildAndHTTP(t *testing.T) {
 	}
 
 	// Pre-build PUT after approve, before start.
-	code, body = do(http.MethodPut, "/api/stacks/immich/grants", map[string]any{
+	code, body = do(http.MethodPut, "/api/stacks/immich/enabled", map[string]any{
 		"declined": []string{"storage:DATA"},
 	})
 	if code != http.StatusOK {
-		t.Fatalf("PUT /grants after approve before build = %d: %s", code, body)
+		t.Fatalf("PUT /enabled after approve before build = %d: %s", code, body)
 	}
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
@@ -636,9 +640,9 @@ func TestDeclinedGrantsValidationPortClashAndLock(t *testing.T) {
 		t.Error("stack was approved despite unknown_grant error")
 	}
 
-	// Unknown grant refused in SetGrants.
-	if _, err := svc.SetGrants(ctx, "alpha", StackGrantsSet{Declined: bad}); err == nil {
-		t.Fatal("SetGrants accepted unknown grant")
+	// Unknown grant refused in SetEnabled.
+	if _, err := svc.SetEnabled(ctx, "alpha", StackEnabledSet{Declined: &bad}); err == nil {
+		t.Fatal("SetEnabled accepted unknown grant")
 	}
 
 	// Stale rev in ApproveStack does not store declined grants (atomic tx).
@@ -663,7 +667,8 @@ func TestDeclinedGrantsValidationPortClashAndLock(t *testing.T) {
 	}
 
 	// Alpha trying to approve port:8080/tcp now clashes with beta.
-	if _, err := svc.SetGrants(ctx, "alpha", StackGrantsSet{Declined: []string{}}); err == nil {
+	empty := []string{}
+	if _, err := svc.SetEnabled(ctx, "alpha", StackEnabledSet{Declined: &empty}); err == nil {
 		t.Fatal("alpha approved port 8080 despite beta holding it")
 	} else {
 		var p *httpx.Problem

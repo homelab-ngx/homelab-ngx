@@ -6788,6 +6788,10 @@
             "description": "A local checkout had uncommitted changes at the last fetch. Only its commits are installed.",
             "type": "boolean"
           },
+          "update_blocker": {
+            "$ref": "#/components/schemas/StackDisabledBlocker",
+            "description": "Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."
+          },
           "update_reasons": {
             "description": "Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build.",
             "items": {
@@ -7123,6 +7127,33 @@
         ],
         "type": "object"
       },
+      "StackDisabledBlocker": {
+        "additionalProperties": false,
+        "properties": {
+          "all_disabled": {
+            "description": "True when closing disabled services over the manifest's dependencies leaves no service enabled.",
+            "type": "boolean"
+          },
+          "disabled": {
+            "description": "Disabled services blocking the manifest.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "description": "Required services that are disabled or need a disabled service.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "disabled"
+        ],
+        "type": "object"
+      },
       "StackEgress": {
         "additionalProperties": false,
         "properties": {
@@ -7237,6 +7268,149 @@
         },
         "required": [
           "egress"
+        ],
+        "type": "object"
+      },
+      "StackEnabledCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "$ref": "#/components/schemas/StackDisabledBlocker",
+            "description": "Present when stored disabled services block the checked manifest."
+          },
+          "declined": {
+            "description": "Resulting declined grant keys, in manifest order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disabled": {
+            "description": "Resulting disabled services (by main unit), in manifest order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grants": {
+            "description": "Verdict for every grant of the checked manifest.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrantVerdict"
+            },
+            "type": "array"
+          },
+          "missing_variables": {
+            "description": "Required variables of the checked manifest (excluding declined path variables) that have no value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restart_needed": {
+            "description": "True when applying these choices to the running stack would need a container restart.",
+            "type": "boolean"
+          },
+          "services": {
+            "description": "Verdict for every service of the checked manifest.",
+            "items": {
+              "$ref": "#/components/schemas/StackServiceVerdict"
+            },
+            "type": "array"
+          },
+          "switched": {
+            "description": "Other services (by main unit) switched along with toggle, in manifest order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "toggle_target": {
+            "description": "Resolved main unit or grant key of toggle, when toggle was given.",
+            "type": "string"
+          },
+          "variables_ready": {
+            "description": "True when every variable the checked manifest requires (excluding declined path variables) has a value.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disabled",
+          "declined",
+          "switched",
+          "services",
+          "grants",
+          "variables_ready",
+          "missing_variables",
+          "restart_needed"
+        ],
+        "type": "object"
+      },
+      "StackEnabledCheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "declined": {
+            "description": "Proposed declined grant keys. Absent uses the stack's stored declined grants.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disabled": {
+            "description": "Proposed disabled services (by main unit). Absent uses the stack's stored disabled services.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rev": {
+            "description": "Fetched commit to check an approval against. Absent checks a later change against the running generation's manifest (or the approved/fetched manifest before the first build).",
+            "type": "string"
+          },
+          "toggle": {
+            "$ref": "#/components/schemas/StackEnabledToggle",
+            "description": "One service or grant to switch on or off on top of disabled and declined."
+          }
+        },
+        "type": "object"
+      },
+      "StackEnabledSet": {
+        "additionalProperties": false,
+        "properties": {
+          "declined": {
+            "description": "Stable grant keys to decline. Absent keeps the stored declined grants; an empty list approves every grant.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disabled": {
+            "description": "Services (by main unit) to disable. Absent keeps the stored disabled services; an empty list enables all services.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "StackEnabledToggle": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "description": "Stable key of a grant to switch.",
+            "type": "string"
+          },
+          "on": {
+            "description": "True to enable a service or approve a grant; false to disable or decline.",
+            "type": "boolean"
+          },
+          "service": {
+            "description": "Service to switch: main unit, grouped unit, short name without .service, or host unit name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on"
         ],
         "type": "object"
       },
@@ -7591,19 +7765,61 @@
         ],
         "type": "object"
       },
-      "StackGrantsSet": {
+      "StackGrantVerdict": {
         "additionalProperties": false,
         "properties": {
-          "declined": {
-            "description": "Stable grant keys to decline. Any grant of the stack not listed here is approved.",
+          "fields": {
+            "description": "Ordered fields describing this grant.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/StackGrantField"
             },
             "type": "array"
+          },
+          "key": {
+            "description": "Stable identifier for this grant.",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "route",
+              "storage",
+              "gpu",
+              "egress",
+              "port",
+              "discovery",
+              "announce",
+              "containers",
+              "api"
+            ],
+            "type": "string"
+          },
+          "may_fail": {
+            "description": "True when declining this grant may keep the stack from starting.",
+            "type": "boolean"
+          },
+          "needs_restart": {
+            "description": "True when changing this grant on a running stack applies at the next restart.",
+            "type": "boolean"
+          },
+          "on": {
+            "description": "True when the grant is approved in the checked state.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the stack asks for this grant.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Primary value naming this grant.",
+            "type": "string"
           }
         },
         "required": [
-          "declined"
+          "key",
+          "kind",
+          "subject",
+          "fields",
+          "on"
         ],
         "type": "object"
       },
@@ -8958,11 +9174,53 @@
         ],
         "type": "object"
       },
-      "StackServicesSet": {
+      "StackServiceVerdict": {
         "additionalProperties": false,
         "properties": {
-          "disabled": {
-            "description": "Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services.",
+          "icon": {
+            "description": "The service's icon.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The name shown for the service.",
+            "type": "string"
+          },
+          "lock_reason": {
+            "description": "Why the service cannot be disabled: required (the service or a dependent is required) or last_service (it is the last enabled service).",
+            "enum": [
+              "required",
+              "last_service"
+            ],
+            "type": "string"
+          },
+          "locked": {
+            "description": "True when the service cannot be disabled from the checked state.",
+            "type": "boolean"
+          },
+          "needs": {
+            "description": "Other services (by main unit) this service cannot work without, including systemd hard dependencies when built.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "on": {
+            "description": "True when the service is enabled in the checked state.",
+            "type": "boolean"
+          },
+          "switches_with": {
+            "description": "Other services (by main unit) that would switch together with this service if toggled from the checked state.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "description": "The service's main unit inside the stack.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Other units switched together with this service, helpers included.",
             "items": {
               "type": "string"
             },
@@ -8970,7 +9228,9 @@
           }
         },
         "required": [
-          "disabled"
+          "unit",
+          "on",
+          "locked"
         ],
         "type": "object"
       },
@@ -23109,362 +23369,6 @@
         ]
       }
     },
-    "/services/{unit}/mask": {
-      "delete": {
-        "description": "Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.",
-        "operationId": "unmaskService",
-        "parameters": [
-          {
-            "description": "Unit name; name and name.service both resolve.",
-            "in": "path",
-            "name": "unit",
-            "required": true,
-            "schema": {
-              "description": "Unit name; name and name.service both resolve.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Enable a disabled service inside a stack.",
-        "tags": [
-          "services"
-        ]
-      },
-      "put": {
-        "description": "Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.",
-        "operationId": "maskService",
-        "parameters": [
-          {
-            "description": "Unit name; name and name.service both resolve.",
-            "in": "path",
-            "name": "unit",
-            "required": true,
-            "schema": {
-              "description": "Unit name; name and name.service both resolve.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "summary": "Disable a service inside a stack.",
-        "tags": [
-          "services"
-        ]
-      }
-    },
     "/services/{unit}/restart": {
       "post": {
         "operationId": "restartService",
@@ -25780,6 +25684,168 @@
         ]
       }
     },
+    "/stacks/{name}/enabled": {
+      "put": {
+        "operationId": "setStackEnabled",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackEnabledSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set which services of a stack are disabled and which grants are declined. Works before and after the first build; absent fields keep their stored values.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/enabled/check": {
+      "post": {
+        "operationId": "checkStackEnabled",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackEnabledCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackEnabledCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Evaluate a proposed disabled-services and declined-grants state (or one toggle) without changing anything. Pass rev to check an approval against the fetched manifest.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
     "/stacks/{name}/fetch": {
       "post": {
         "operationId": "fetchStack",
@@ -26140,87 +26206,6 @@
           }
         },
         "summary": "Freeze a running stack: its processes stop where they are and keep their memory, and its addresses stop answering until it is thawed. A reboot loses what they held. Refused with stack_not_running, and with busy while an operation runs.",
-        "tags": [
-          "stacks"
-        ]
-      }
-    },
-    "/stacks/{name}/grants": {
-      "put": {
-        "operationId": "setStackGrants",
-        "parameters": [
-          {
-            "description": "The stack's name, as it was installed.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The stack's name, as it was installed.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StackGrantsSet"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Stack"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart.",
         "tags": [
           "stacks"
         ]
@@ -26631,87 +26616,6 @@
           }
         },
         "summary": "Switch a stack back to an earlier generation.",
-        "tags": [
-          "stacks"
-        ]
-      }
-    },
-    "/stacks/{name}/services": {
-      "put": {
-        "operationId": "setStackServices",
-        "parameters": [
-          {
-            "description": "The stack's name, as it was installed.",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The stack's name, as it was installed.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StackServicesSet"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Stack"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "instance": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "format": "int32",
-                      "type": "integer"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit).",
         "tags": [
           "stacks"
         ]

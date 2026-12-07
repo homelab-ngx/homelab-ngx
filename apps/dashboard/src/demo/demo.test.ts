@@ -39,10 +39,20 @@ describe("the demo's API", () => {
 
   it("answers a change it does not act out with not_in_demo", async () => {
     const d = demo();
-    for (const [method, path] of [["DELETE", "/stacks/photos"], ["PUT", "/host-settings/host"], ["POST", "/stacks"]] as const) {
+    for (const [method, path] of [
+      ["DELETE", "/stacks/photos"],
+      ["PUT", "/host-settings/host"],
+      ["POST", "/stacks"],
+      ["PUT", "/stacks/photos/enabled"],
+    ] as const) {
       const r = await d.send<{ code: string }>(method, path, {});
       expect([r.status, r.body.code], path).toEqual([403, "not_in_demo"]);
     }
+    const canned = await d.post<Schema<"StackEnabledCheck">>("/stacks/photos/enabled/check", {});
+    expect(canned.status).toBe(200);
+    expect(canned.body.services.map((s) => s.unit)).toEqual(["immich.service", "postgres.service", "redis.service"]);
+    const toggled = await d.post<{ code: string }>("/stacks/photos/enabled/check", { toggle: { service: "redis.service", on: false } });
+    expect([toggled.status, toggled.body.code]).toEqual([403, "not_in_demo"]);
     expect((await d.get<Schema<"Stack">[]>("/stacks")).length).toBe(6);
   });
 

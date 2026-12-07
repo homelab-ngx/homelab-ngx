@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe, ProblemError, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
-  import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
+  import { busy, checkStackEnabled, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import GrantsTable, { type GrantRow } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
@@ -12,21 +12,14 @@
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
   import {
-    grantMayFail,
-    isRequiredService,
     mayFailKinds,
-    resolvedServices,
-    revisionGrants,
     serviceDisplayName,
     serviceToggleCascade,
     serviceUnitsLine,
-    toggleServiceChoice,
-    variablesReadyWithDeclined,
-    wouldDisableAll,
     type ServiceCascade,
+    type StackEnabledCheck,
   } from "#lib/stack-wizard.ts";
   import { describeSource, draftOf, folderSource, gitSource, serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
-  import { missingVariables } from "#lib/variables.ts";
 
   type Kind = "git" | "folder" | "write";
   type Step = 0 | 1 | 2 | 3;
@@ -54,17 +47,19 @@
   let chosenName = $state("");
   let error = $state("");
   let working = $state(false);
+  let checking = $state(false);
   /** The added stack; set once the daemon has read its source, or from ?stack= when a written stack continues here. */
   let name = $state<string | null>(page.url.searchParams.get("stack"));
   let currentStep = $state<Step>(0);
   let installing = $state(false);
-  let disabledServices = $state<string[]>([]);
-  let declinedGrants = $state<string[]>([]);
+  let check = $state<StackEnabledCheck | null>(null);
   let serviceCascade = $state<ServiceCascade | null>(null);
   /** Remembers the last source submitted so Back → Next reuses the fetched stack. */
   let addedSource = $state<string | null>(null);
   let addedChosenName = $state("");
   let initializedFor = $state<string | null>(null);
+  let lastVarsSig = $state("");
+  let checkSeq = 0;
 
   interface PrivateKeyPrompt {
     source: string;
@@ -106,15 +101,14 @@
     refetchInterval: stack.data && busy(stack.data) ? poll.live : false,
   }));
 
-  const svcList = $derived(stack.data ? resolvedServices(stack.data.fetched) : []);
+  const svcList = $derived(check?.services ?? []);
   const svcByUnit = $derived(new Map(svcList.map((svc) => [svc.unit, svc])));
-  const grantList = $derived(stack.data ? revisionGrants(stack.data.fetched) : []);
+  const grantList = $derived(check?.grants ?? []);
   const hasServicesStep = $derived(svcList.length > 1);
   const hasAccessStep = $derived(grantList.length > 0);
 
-  const disabledSet = $derived(new Set(disabledServices));
-  const declinedSet = $derived(new Set(declinedGrants));
-  const declinedGrantItems = $derived(grantList.filter((g) => declinedSet.has(g.key)));
+  const declinedGrants = $derived(check?.declined ?? []);
+  const declinedGrantItems = $derived(grantList.filter((g) => !g.on));
   const grantRows = $derived<GrantRow[]>(
     grantList.map((g) => ({
       key: g.key,
@@ -122,22 +116,45 @@
       subject: g.subject,
       fields: g.fields ?? [],
       reason: g.reason,
-      mayFail: grantMayFail(g),
+      mayFail: Boolean(g.may_fail),
       selectable: true,
-      declined: declinedSet.has(g.key),
+      declined: !g.on,
     })),
   );
   const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
   const declinedMayFail = $derived(mayFailKinds(declinedGrantItems));
-  const hasLastLocked = $derived(
-    svcList.some((svc) => !disabledSet.has(svc.unit) && !isRequiredService(svcList, svc.unit) && wouldDisableAll(svcList, disabledSet, svc.unit)),
-  );
+  const hasLastLocked = $derived(svcList.some((svc) => svc.lock_reason === "last_service"));
 
-  /** First wizard step after Source for a given stack revision. */
-  function firstStepAfterSource(s: Stack): Step {
-    if (resolvedServices(s.fetched).length > 1) return 1;
-    if (revisionGrants(s.fetched).length > 0) return 2;
+  function varsSignature(s: Stack): string {
+    return (
+      JSON.stringify(s.variables.map((v) => [v.name, v.source])) +
+      `:${s.variables_ready}:${s.variables_key_mismatch ?? false}:${s.variables_error ?? ""}`
+    );
+  }
+
+  /** First wizard step after Source for a given check response. */
+  function firstStepAfterSource(res: StackEnabledCheck): Step {
+    if (res.services.length > 1) return 1;
+    if (res.grants.length > 0) return 2;
     return 3;
+  }
+
+  async function initFromStack(s: Stack) {
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    try {
+      const res = await checkStackEnabled(s.name, { rev: s.fetched.rev });
+      if (seq !== checkSeq) return;
+      check = res;
+      serviceCascade = null;
+      lastVarsSig = varsSignature(s);
+      if (!installing && currentStep === 0) currentStep = firstStepAfterSource(res);
+    } catch (err) {
+      if (seq === checkSeq) error = describe(err);
+    } finally {
+      if (seq === checkSeq) checking = false;
+    }
   }
 
   // When opened via ?stack=<name> (e.g. from the draft editor), advance once the stack loads.
@@ -145,10 +162,22 @@
     const s = stack.data;
     if (!s || initializedFor === s.name) return;
     initializedFor = s.name;
-    disabledServices = [...(s.disabled_services ?? [])];
-    declinedGrants = [...(s.declined_grants ?? [])];
-    serviceCascade = null;
-    if (!installing && currentStep === 0) currentStep = firstStepAfterSource(s);
+    void initFromStack(s);
+  });
+
+  // When variables are edited in Step 4, re-read the daemon's variables_ready and missing_variables.
+  $effect(() => {
+    const s = stack.data;
+    if (!s || initializedFor !== s.name || !check || installing) return;
+    const sig = varsSignature(s);
+    if (sig === lastVarsSig) return;
+    lastVarsSig = sig;
+    const seq = ++checkSeq;
+    checkStackEnabled(s.name, { rev: s.fetched.rev, disabled: check.disabled, declined: check.declined })
+      .then((res) => {
+        if (seq === checkSeq) check = res;
+      })
+      .catch(() => {});
   });
 
   function stepStatus(i: number): "done" | "current" | "upcoming" {
@@ -179,17 +208,49 @@
     else if (currentStep === 2) currentStep = 3;
   }
 
-  function onToggleService(unit: string, checked: boolean) {
-    const res = toggleServiceChoice(svcList, disabledSet, unit, checked);
-    disabledServices = [...res.disabled];
-    serviceCascade = serviceToggleCascade(svcList, unit, checked, res.cascaded, stack.data?.name);
+  async function onToggleService(unit: string, checked: boolean) {
+    const s = stack.data;
+    if (!s || !check) return;
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    try {
+      const res = await checkStackEnabled(s.name, {
+        rev: s.fetched.rev,
+        disabled: check.disabled,
+        declined: check.declined,
+        toggle: { service: unit, on: checked },
+      });
+      if (seq !== checkSeq) return;
+      check = res;
+      serviceCascade = serviceToggleCascade(res.services, res.toggle_target ?? unit, checked, res.switched, s.name);
+    } catch (err) {
+      if (seq === checkSeq) error = describe(err);
+    } finally {
+      if (seq === checkSeq) checking = false;
+    }
   }
 
-  function onToggleGrant(key: string, checked: boolean) {
-    const next = new Set(declinedSet);
-    if (checked) next.delete(key);
-    else next.add(key);
-    declinedGrants = [...next];
+  async function onToggleGrant(key: string, checked: boolean) {
+    const s = stack.data;
+    if (!s || !check) return;
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    try {
+      const res = await checkStackEnabled(s.name, {
+        rev: s.fetched.rev,
+        disabled: check.disabled,
+        declined: check.declined,
+        toggle: { grant: key, on: checked },
+      });
+      if (seq !== checkSeq) return;
+      check = res;
+    } catch (err) {
+      if (seq === checkSeq) error = describe(err);
+    } finally {
+      if (seq === checkSeq) checking = false;
+    }
   }
 
   /** Starts a draft from the template and opens the editor. */
@@ -213,25 +274,28 @@
   async function submitAdd() {
     if (!source || nameHint) return;
     // Going Back to Source and continuing unchanged reuses the fetched stack.
-    if (stack.data && addedSource === source && addedChosenName === chosenName.trim()) {
+    if (stack.data && check && addedSource === source && addedChosenName === chosenName.trim()) {
       error = "";
-      currentStep = firstStepAfterSource(stack.data);
+      currentStep = firstStepAfterSource(check);
       return;
     }
     error = "";
     working = true;
     try {
       const s = await call<Stack>(api.POST("/stacks", { body: { source, name: chosenName.trim() || undefined } }));
+      const seq = ++checkSeq;
+      const res = await checkStackEnabled(s.name, { rev: s.fetched.rev });
+      if (seq !== checkSeq) return;
       privateKey = null;
       name = s.name;
       addedSource = source;
       addedChosenName = chosenName.trim();
       initializedFor = s.name;
-      disabledServices = [...(s.disabled_services ?? [])];
-      declinedGrants = [...(s.declined_grants ?? [])];
+      lastVarsSig = varsSignature(s);
+      check = res;
       serviceCascade = null;
       client.setQueryData(keys.stack(s.name), s);
-      currentStep = firstStepAfterSource(s);
+      currentStep = firstStepAfterSource(res);
       await markStale(client, "stacks");
     } catch (err) {
       if (err instanceof ProblemError && err.code === "private_repo" && typeof err.extra.public_key === "string" && err.extra.public_key) {
@@ -277,8 +341,8 @@
       const path = { params: { path: { name: s.name } } };
       const body: Schema<"StackApprove"> = {
         rev: s.fetched.rev,
-        disabled: disabledServices,
-        declined: declinedGrants,
+        disabled: check?.disabled ?? [],
+        declined: check?.declined ?? [],
       };
       await call(api.POST("/stacks/{name}/approve", { ...path, body }));
       await call(api.POST("/stacks/{name}/start", path));
@@ -418,7 +482,7 @@
       </div>
     </section>
   {/if}
-{:else if stack.data}
+{:else if stack.data && check}
   {@const s = stack.data}
   {@const summaryLine = `${stackTitle(s)} · ${draftOf(s.source) ? "written in the dashboard" : describeSource(s.source).repo} · ${s.fetched.rev.slice(0, 7)}`}
   {#if currentStep === 1}
@@ -431,10 +495,10 @@
       <p class="mt-0.5 text-xs text-muted">{summaryLine}</p>
       <ul class="mt-2 divide-y divide-line">
         {#each svcList as svc (svc.unit)}
-          {@const checked = !disabledSet.has(svc.unit)}
-          {@const required = isRequiredService(svcList, svc.unit)}
-          {@const lastOne = !required && checked && wouldDisableAll(svcList, disabledSet, svc.unit)}
-          {@const locked = required || lastOne}
+          {@const checked = svc.on}
+          {@const required = svc.lock_reason === "required"}
+          {@const lastOne = svc.lock_reason === "last_service"}
+          {@const locked = svc.locked}
           {@const label = serviceDisplayName(svc, s.name)}
           {@const sub = serviceUnitsLine(svc, svcByUnit, s.name)}
           <li>
@@ -443,8 +507,8 @@
                 type="checkbox"
                 class="size-4 shrink-0 accent-accent disabled:opacity-55"
                 {checked}
-                disabled={locked}
-                onchange={(e) => onToggleService(svc.unit, e.currentTarget.checked)}
+                disabled={checking || locked}
+                onchange={(e) => void onToggleService(svc.unit, e.currentTarget.checked)}
               />
               <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
               <span class="min-w-0 flex-1">
@@ -483,7 +547,7 @@
       </h2>
       {#if !hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
       <div class="mt-2">
-        <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
+        <GrantsTable rows={grantRows} mode="select" disabled={checking} onToggle={(row, approved) => void onToggleGrant(row.key, approved)} />
       </div>
       {#if declinedMayFail.length > 0}
         <p class="mt-2 text-xs text-warn">
@@ -497,8 +561,8 @@
       <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
     </div>
   {:else if currentStep === 3}
-    {@const missing = missingVariables(s, declinedSet)}
-    {@const ready = variablesReadyWithDeclined(s, declinedSet)}
+    {@const missing = check.missing_variables}
+    {@const ready = check.variables_ready && !check.blocker}
     <div class="mt-5 max-w-2xl">
       <StackMappings stack={s} declinedGrants={declinedGrants} hideDeclinedPaths />
     </div>
@@ -519,7 +583,7 @@
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={goBack}>Back</button>
       <a class="btn" href="/stacks/{s.name}">Later</a>
-      <button type="button" class="btn btn-primary" disabled={working || !ready} onclick={() => install(s)}>Approve and install</button>
+      <button type="button" class="btn btn-primary" disabled={working || checking || !ready} onclick={() => install(s)}>Approve and install</button>
     </div>
   {/if}
 {:else if name}

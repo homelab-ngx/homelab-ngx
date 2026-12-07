@@ -2,7 +2,6 @@ package stacks
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 
 	"homelab-ngx.com/core/internal/httpx"
@@ -19,23 +18,6 @@ import (
 // Choices carry over across updates. Route, port, egress, discovery and
 // announce changes apply live on a running stack; storage, GPU, containers
 // and API changes apply at the next restart.
-
-// storedDeclined are the grant keys r's operator declined, as stored.
-func storedDeclined(r store.Stack) []string {
-	var out []string
-	if r.DeclinedGrants == "" || json.Unmarshal([]byte(r.DeclinedGrants), &out) != nil {
-		return nil
-	}
-	return out
-}
-
-func encodeDeclined(keys []string) string {
-	if keys == nil {
-		keys = []string{}
-	}
-	b, _ := json.Marshal(keys)
-	return string(b)
-}
 
 // manifestGrantKeys returns the unique grant keys declared by ms, in order.
 func manifestGrantKeys(ms ...Manifest) []string {
@@ -170,73 +152,6 @@ func (s *Service) stackDeclined(ctx context.Context, name string) []string {
 		return nil
 	}
 	return storedDeclined(r)
-}
-
-// SetGrants replaces the stack's declined grants set. Works before and after
-// the first build. Route, port, egress, discovery and announce changes apply
-// live on a running stack; storage, GPU, containers and API changes apply at
-// the next restart.
-func (s *Service) SetGrants(ctx context.Context, name string, in StackGrantsSet) (Stack, error) {
-	r, err := s.row(ctx, name)
-	if err != nil {
-		return Stack{}, err
-	}
-	fetched, err := decode(r.FetchedManifest)
-	if err != nil {
-		return Stack{}, err
-	}
-	approved, hasApproved, err := approvedManifest(r)
-	if err != nil {
-		return Stack{}, err
-	}
-	var running Manifest
-	hasRunning := false
-	if r.Generation != 0 {
-		if running, err = s.runningManifest(ctx, r); err != nil {
-			return Stack{}, err
-		}
-		hasRunning = true
-	}
-	var validManifests []Manifest
-	if hasApproved {
-		validManifests = append(validManifests, approved)
-	}
-	validManifests = append(validManifests, fetched)
-	if hasRunning {
-		validManifests = append(validManifests, running)
-	}
-	declined, err := validateDeclined(in.Declined, name, validManifests...)
-	if err != nil {
-		return Stack{}, err
-	}
-	if hasApproved {
-		if err := s.portClash(ctx, name, filterManifest(approved, declined)); err != nil {
-			return Stack{}, err
-		}
-	}
-	if hasRunning {
-		if err := s.portClash(ctx, name, filterManifest(running, declined)); err != nil {
-			return Stack{}, err
-		}
-	}
-	prev := storedDeclined(r)
-	if err := s.st.Queries().SetStackDeclinedGrants(ctx, store.SetStackDeclinedGrantsParams{
-		Name: name, DeclinedGrants: encodeDeclined(declined),
-	}); err != nil {
-		return Stack{}, err
-	}
-	if hasApproved {
-		s.materializePathsLogged(name, filterManifest(approved, declined))
-		s.syncAPITokenLogged(ctx, name)
-		s.refreshHostIDs(ctx, name)
-	}
-	r.DeclinedGrants = encodeDeclined(declined)
-	if err := s.applyLiveGrants(ctx, r, prev, declined); err != nil {
-		return Stack{}, err
-	}
-	s.writeLock(ctx)
-	s.log.Info("stack grants set", "stack", name, "declined", declined)
-	return s.Get(ctx, name)
 }
 
 // applyLiveGrants updates Caddy routes and firewall/relay/tunnel/mDNS rules

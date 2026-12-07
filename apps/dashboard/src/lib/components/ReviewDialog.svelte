@@ -1,26 +1,17 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
-  import { markStale } from "#lib/api/queries.ts";
+  import { checkStackEnabled, markStale } from "#lib/api/queries.ts";
   import { shortRev } from "#lib/format.ts";
   import {
-    dependentsOf,
-    grantMayFail,
-    grantRequiresRestart,
-    isRequiredService,
-    joinNames,
     mayFailKinds,
-    needsOf,
-    resolvedServices,
     serviceDisplayName,
     serviceToggleCascade,
     serviceUnitsLine,
-    variablesReadyWithDeclined,
-    wouldDisableAll,
     type ServiceCascade,
+    type StackEnabledCheck,
   } from "#lib/stack-wizard.ts";
   import { packageChannelLabel, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
-  import { missingVariables } from "#lib/variables.ts";
   import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
@@ -35,84 +26,81 @@
 
   const client = useQueryClient();
   let error = $state("");
-  let choiceKey = $state("");
-  let uncheckedServicesRaw = $state<string[]>([]);
-  let uncheckedGrantsRaw = $state<string[]>([]);
+  let checking = $state(false);
+  let checkFor = $state("");
+  let checkRaw = $state<StackEnabledCheck | null>(null);
   let serviceCascadeRaw = $state<ServiceCascade | null>(null);
+  let checkSeq = 0;
 
   const reviewKey = $derived(stack ? `${stack.name}:${stack.fetched.rev}` : "");
-  const uncheckedServices = $derived(choiceKey === reviewKey ? uncheckedServicesRaw : []);
-  const uncheckedGrants = $derived(choiceKey === reviewKey ? uncheckedGrantsRaw : []);
-  const serviceCascade = $derived(choiceKey === reviewKey ? serviceCascadeRaw : null);
+  const currentCheck = $derived(checkFor === reviewKey ? checkRaw : null);
+  const serviceCascade = $derived(checkFor === reviewKey ? serviceCascadeRaw : null);
 
-  const fetchedSvcs = $derived(stack ? resolvedServices(stack.fetched) : []);
-  const fetchedByUnit = $derived(new Map(fetchedSvcs.map((svc) => [svc.unit, svc])));
+  $effect(() => {
+    const s = stack;
+    const key = reviewKey;
+    if (!s || !key) return;
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    serviceCascadeRaw = null;
+    checkStackEnabled(s.name, { rev: s.fetched.rev })
+      .then((res) => {
+        if (seq !== checkSeq) return;
+        checkRaw = res;
+        checkFor = key;
+      })
+      .catch((err) => {
+        if (seq !== checkSeq) return;
+        error = describe(err);
+      })
+      .finally(() => {
+        if (seq === checkSeq) checking = false;
+      });
+  });
+
+  const verdicts = $derived(currentCheck?.services ?? []);
+  const verdictByUnit = $derived(new Map(verdicts.map((v) => [v.unit, v])));
   const newSvcs = $derived(stack?.new_services ?? []);
-  const newSvcUnits = $derived(new Set(newSvcs.map((svc) => svc.unit)));
   const newGrants = $derived(stack?.new_grants ?? []);
   const grantChanges = $derived(stack?.grant_changes ?? []);
-  const uncheckedSvcSet = $derived(new Set(uncheckedServices));
-  const uncheckedGrantSet = $derived(new Set(uncheckedGrants));
-  const storedDeclinedSet = $derived(new Set(stack?.declined_grants ?? []));
-
-  /** Full disabled set if approved now: stored disables + unchecked new services, minus needs of checked new services. */
-  const effectiveDisabled = $derived.by(() => {
-    const set = new Set((stack?.disabled_services ?? []).filter((u) => fetchedByUnit.has(u)));
-    for (const u of uncheckedServices) set.add(u);
-    for (const svc of newSvcs) {
-      if (uncheckedSvcSet.has(svc.unit)) continue;
-      set.delete(svc.unit);
-      for (const n of needsOf(fetchedSvcs, [svc.unit])) set.delete(n);
-    }
-    return set;
-  });
-
-  /** Existing disabled services that will be re-enabled because a checked new service needs them. */
-  const autoEnabledHint = $derived.by(() => {
-    if (!stack || newSvcs.length === 0) return "";
-    const stored = new Set(stack.disabled_services ?? []);
-    const enabled = [...stored].filter((u) => fetchedByUnit.has(u) && !effectiveDisabled.has(u));
-    if (enabled.length === 0) return "";
-    const names = joinNames(enabled.map((u) => serviceDisplayName(fetchedByUnit.get(u) ?? { unit: u }, stack.name)));
-    return `${names} will be enabled too.`;
-  });
-
-  const effectiveDeclined = $derived.by(() => {
-    const newKeys = new Set(newGrants.map((g) => g.key));
-    const kept = (stack?.declined_grants ?? []).filter((k) => !newKeys.has(k));
-    return new Set([...kept, ...uncheckedGrants]);
-  });
+  const grantVerdictByKey = $derived(new Map((currentCheck?.grants ?? []).map((g) => [g.key, g])));
+  const declinedSet = $derived(new Set(currentCheck?.declined ?? stack?.declined_grants ?? []));
 
   const grantRows = $derived.by<GrantRow[]>(() => {
     if (grantChanges.length > 0) {
       return grantChanges.map((c) => {
         const selectable = c.change !== "removed" && Boolean(c.needs_approval);
+        const v = grantVerdictByKey.get(c.key);
         return {
           key: c.key,
           kind: c.kind,
           subject: c.subject,
           fields: c.fields ?? [],
           reason: c.reason,
-          mayFail: grantMayFail(c),
-          requiresRestart: grantRequiresRestart(c),
+          mayFail: Boolean(v?.may_fail ?? c.may_fail),
+          requiresRestart: Boolean(v?.needs_restart ?? c.requires_restart),
           change: c.change,
           selectable,
-          declined: selectable ? uncheckedGrantSet.has(c.key) : storedDeclinedSet.has(c.key),
+          declined: v ? !v.on : declinedSet.has(c.key),
         };
       });
     }
-    return newGrants.map((g) => ({
-      key: g.key,
-      kind: g.kind,
-      subject: g.subject,
-      fields: g.fields ?? [],
-      reason: g.reason,
-      mayFail: grantMayFail(g),
-      requiresRestart: grantRequiresRestart(g),
-      change: "added" as const,
-      selectable: true,
-      declined: uncheckedGrantSet.has(g.key),
-    }));
+    return newGrants.map((g) => {
+      const v = grantVerdictByKey.get(g.key);
+      return {
+        key: g.key,
+        kind: g.kind,
+        subject: g.subject,
+        fields: g.fields ?? [],
+        reason: g.reason,
+        mayFail: Boolean(v?.may_fail ?? g.may_fail),
+        requiresRestart: Boolean(v?.needs_restart ?? g.requires_restart),
+        change: "added" as const,
+        selectable: true,
+        declined: v ? !v.on : declinedSet.has(g.key),
+      };
+    });
   });
 
   const accessSummary = $derived.by(() => {
@@ -132,40 +120,63 @@
   });
 
   const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
-  const declinedMayFail = $derived(mayFailKinds(newGrants.filter((g) => uncheckedGrantSet.has(g.key))));
+  const declinedMayFail = $derived(mayFailKinds(newGrants.filter((g) => declinedSet.has(g.key))));
 
-  function onToggleService(unit: string, checked: boolean) {
-    if (!stack) return;
-    choiceKey = reviewKey;
-    const next = new Set(uncheckedServices);
-    let cascaded: string[] = [];
-    if (!checked) {
-      if (isRequiredService(fetchedSvcs, unit) || wouldDisableAll(fetchedSvcs, effectiveDisabled, unit)) return;
-      cascaded = dependentsOf(fetchedSvcs, [unit]).filter((d) => newSvcUnits.has(d) && !next.has(d));
-      next.add(unit);
-      for (const d of cascaded) next.add(d);
-    } else {
-      cascaded = needsOf(fetchedSvcs, [unit]).filter((n) => newSvcUnits.has(n) && next.has(n));
-      next.delete(unit);
-      for (const n of cascaded) next.delete(n);
+  async function onToggleService(unit: string, checked: boolean) {
+    if (!stack || !currentCheck) return;
+    const s = stack;
+    const key = reviewKey;
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    try {
+      const res = await checkStackEnabled(s.name, {
+        rev: s.fetched.rev,
+        disabled: currentCheck.disabled,
+        declined: currentCheck.declined,
+        toggle: { service: unit, on: checked },
+      });
+      if (seq !== checkSeq) return;
+      checkRaw = res;
+      checkFor = key;
+      serviceCascadeRaw = serviceToggleCascade(res.services, res.toggle_target ?? unit, checked, res.switched, s.name);
+    } catch (err) {
+      if (seq === checkSeq) error = describe(err);
+    } finally {
+      if (seq === checkSeq) checking = false;
     }
-    uncheckedServicesRaw = [...next];
-    serviceCascadeRaw = serviceToggleCascade(fetchedSvcs, unit, checked, cascaded, stack.name);
   }
 
-  function onToggleGrant(key: string, checked: boolean) {
-    choiceKey = reviewKey;
-    const next = new Set(uncheckedGrants);
-    if (checked) next.delete(key);
-    else next.add(key);
-    uncheckedGrantsRaw = [...next];
+  async function onToggleGrant(grantKey: string, checked: boolean) {
+    if (!stack || !currentCheck) return;
+    const s = stack;
+    const key = reviewKey;
+    const seq = ++checkSeq;
+    checking = true;
+    error = "";
+    try {
+      const res = await checkStackEnabled(s.name, {
+        rev: s.fetched.rev,
+        disabled: currentCheck.disabled,
+        declined: currentCheck.declined,
+        toggle: { grant: grantKey, on: checked },
+      });
+      if (seq !== checkSeq) return;
+      checkRaw = res;
+      checkFor = key;
+    } catch (err) {
+      if (seq === checkSeq) error = describe(err);
+    } finally {
+      if (seq === checkSeq) checking = false;
+    }
   }
 
   function close() {
+    checkSeq++;
     error = "";
-    choiceKey = "";
-    uncheckedServicesRaw = [];
-    uncheckedGrantsRaw = [];
+    checking = false;
+    checkFor = "";
+    checkRaw = null;
     serviceCascadeRaw = null;
     onClose();
   }
@@ -174,8 +185,10 @@
   const approve = createMutation(() => ({
     mutationFn: async (s: Stack) => {
       const body: Schema<"StackApprove"> = { rev: s.fetched.rev };
-      if ((s.new_services?.length ?? 0) > 0) body.disabled = [...effectiveDisabled];
-      if (s.new_grants.length > 0) body.declined = [...effectiveDeclined];
+      if (currentCheck) {
+        if ((s.new_services?.length ?? 0) > 0) body.disabled = currentCheck.disabled;
+        if (s.new_grants.length > 0) body.declined = currentCheck.declined;
+      }
       await call(api.POST("/stacks/{name}/approve", { params: { path: { name: s.name } }, body }));
       if (s.generation > 0) await call(api.POST("/stacks/{name}/update", { params: { path: { name: s.name } } }));
     },
@@ -188,8 +201,10 @@
 
 {#if stack}
   {@const s = stack}
-  {@const missing = missingVariables(s, effectiveDeclined)}
-  {@const ready = variablesReadyWithDeclined(s, effectiveDeclined)}
+  {@const missing = currentCheck ? currentCheck.missing_variables : []}
+  {@const varsReady = currentCheck ? currentCheck.variables_ready : s.variables_ready}
+  {@const blocked = Boolean(currentCheck?.blocker)}
+  {@const ready = varsReady && !blocked}
   <Modal
     open={true}
     wide
@@ -214,22 +229,23 @@
           <h3 id="review-services" class="label">New services</h3>
           <ul class="mt-1 divide-y divide-line">
             {#each newSvcs as svc (svc.unit)}
-              {@const checked = !uncheckedSvcSet.has(svc.unit)}
-              {@const required = isRequiredService(fetchedSvcs, svc.unit)}
-              {@const lastOne = !required && checked && wouldDisableAll(fetchedSvcs, effectiveDisabled, svc.unit)}
-              {@const locked = required || lastOne}
-              {@const label = serviceDisplayName(svc, s.name)}
-              {@const sub = serviceUnitsLine(svc, fetchedByUnit, s.name)}
+              {@const v = verdictByUnit.get(svc.unit)}
+              {@const checked = v ? v.on : true}
+              {@const locked = v ? v.locked : false}
+              {@const required = v?.lock_reason === "required"}
+              {@const lastOne = v?.lock_reason === "last_service"}
+              {@const label = serviceDisplayName(v ?? svc, s.name)}
+              {@const sub = serviceUnitsLine(v ?? svc, verdictByUnit, s.name)}
               <li>
                 <label class="flex items-center gap-3 py-2 {locked ? 'cursor-default' : 'cursor-pointer'}">
                   <input
                     type="checkbox"
                     class="size-4 shrink-0 accent-accent disabled:opacity-55"
                     {checked}
-                    disabled={locked}
-                    onchange={(e) => onToggleService(svc.unit, e.currentTarget.checked)}
+                    disabled={checking || !v || locked}
+                    onchange={(e) => void onToggleService(svc.unit, e.currentTarget.checked)}
                   />
-                  <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
+                  <StackIcon src={serviceIcon(s, v ?? svc)} name={label} size="sm" dim={!checked} />
                   <span class="min-w-0 flex-1">
                     <span class="block truncate">{label}</span>
                     <span class="block truncate text-xs text-muted">{sub}</span>
@@ -249,8 +265,6 @@
             <p class="mt-1.5 text-xs text-muted">
               {serviceCascade.affected.join(", ")} {serviceCascade.action === "disabled" ? "off" : "on"} · {serviceCascade.action === "disabled" ? "needs" : "needed by"} {serviceCascade.target}
             </p>
-          {:else if autoEnabledHint}
-            <p class="mt-1.5 text-xs text-muted">{autoEnabledHint}</p>
           {/if}
         </section>
       {/if}
@@ -261,7 +275,7 @@
             Access{#if accessSummary}<span class="ml-1.5 font-normal normal-case tracking-normal">{accessSummary}</span>{/if}
           </h3>
           <div class="mt-2">
-            <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
+            <GrantsTable rows={grantRows} mode="select" disabled={checking || !currentCheck} onToggle={(row, approved) => void onToggleGrant(row.key, approved)} />
           </div>
           {#if declinedMayFail.length > 0}
             <p class="mt-2 text-xs text-warn">
@@ -277,7 +291,12 @@
           <p class="mt-1.5 text-xs">{packageChannelLabel(s)} · {shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</p>
         </section>
       {/if}
-      {#if !ready}
+      {#if currentCheck?.blocker}
+        <p class="rounded-md bg-warn-soft px-3 py-2 text-warn">
+          Enable {currentCheck.blocker.disabled.join(", ")} before approving.
+        </p>
+      {/if}
+      {#if !varsReady}
         <p class="rounded-md bg-warn-soft px-3 py-2 text-warn">
           {#if s.variables_key_mismatch}
             Variables are sealed to another host's key.
@@ -297,7 +316,7 @@
       <button
         type="button"
         class="btn btn-primary"
-        disabled={approve.isPending || !ready}
+        disabled={approve.isPending || checking || !ready}
         title={!ready ? "Set required values in Settings first" : undefined}
         onclick={() => approve.mutate(s)}
       >

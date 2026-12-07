@@ -101,13 +101,33 @@ func TestNspawnArgsBindTheDisabledServicesOnlyWhenThereAreSome(t *testing.T) {
 	}
 }
 
+func setDisabled(t *testing.T, svc *Service, stack string, disabled []string) Stack {
+	t.Helper()
+	s, err := svc.SetEnabled(context.Background(), stack, StackEnabledSet{Disabled: &disabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func toggleService(ctx context.Context, svc *Service, stack, service string, on bool) error {
+	chk, err := svc.CheckEnabled(ctx, stack, StackEnabledCheckIn{
+		Toggle: &StackEnabledToggle{Service: service, On: on},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = svc.SetEnabled(ctx, stack, StackEnabledSet{Disabled: &chk.Disabled})
+	return err
+}
+
 func TestDisablingAServiceStopsItAndKeepsItStopped(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newTwoUnits(t)
 	ctx := context.Background()
 	calls := since(h)
 
-	if err := svc.MaskUnit(ctx, "immich-ml", true); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", false); err != nil {
 		t.Fatal(err)
 	}
 	// Booted without the bind: the link goes into the stack's own /run,
@@ -135,7 +155,7 @@ func TestDisablingAServiceStopsItAndKeepsItStopped(t *testing.T) {
 	}
 	// Disabling it again changes nothing.
 	calls = since(h)
-	if err := svc.MaskUnit(ctx, "immich-ml.service", true); err != nil || len(calls("systemctl", "--machine=immich", "stop")) != 0 {
+	if err := toggleService(ctx, svc, "immich", "immich-ml.service", false); err != nil || len(calls("systemctl", "--machine=immich", "stop")) != 0 {
 		t.Errorf("second disable: %v, calls %v", err, calls())
 	}
 
@@ -180,14 +200,14 @@ func TestEnablingAServiceStartsNothing(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newTwoUnits(t)
 	ctx := context.Background()
-	if err := svc.MaskUnit(ctx, "immich-ml", true); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", false); err != nil {
 		t.Fatal(err)
 	}
 	finished(t, svc, svc.Stop)
 	finished(t, svc, svc.Start) // now booted with the bind
 	calls := since(h)
 
-	if err := svc.MaskUnit(ctx, "immich-ml", false); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", true); err != nil {
 		t.Fatal(err)
 	}
 	// The bound directory changed on the host: a reload is all it takes.
@@ -224,15 +244,15 @@ func TestTheLastEnabledServiceCannotBeDisabled(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newTwoUnits(t)
 	ctx := context.Background()
-	if err := svc.MaskUnit(ctx, "immich-ml", true); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", false); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, svc.MaskUnit(ctx, "immich-server", true), 409, "last_unit")
+	wantCode(t, toggleService(ctx, svc, "immich", "immich-server", false), 409, "last_unit")
 
 	one, _, _ := newRuntime(t)
 	finished(t, one, one.Start)
-	wantCode(t, one.MaskUnit(ctx, "immich-server", true), 409, "last_unit")
-	wantCode(t, one.MaskUnit(ctx, "immich-nope", true), 404, "unknown_unit")
+	wantCode(t, toggleService(ctx, one, "immich", "immich-server", false), 409, "last_unit")
+	wantCode(t, toggleService(ctx, one, "immich", "immich-nope", false), 422, "unknown_service")
 }
 
 func TestDisablingAServiceOfAStoppedStackOnlyStoresIt(t *testing.T) {
@@ -241,7 +261,7 @@ func TestDisablingAServiceOfAStoppedStackOnlyStoresIt(t *testing.T) {
 	ctx := context.Background()
 	finished(t, svc, svc.Stop)
 	calls := since(h)
-	if err := svc.MaskUnit(ctx, "immich-ml", true); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range calls() {
@@ -262,7 +282,7 @@ func TestAnUpdateKeepsADisabledService(t *testing.T) {
 	t.Parallel()
 	svc, fs, h := newTwoUnits(t)
 	ctx := context.Background()
-	if err := svc.MaskUnit(ctx, "immich-ml", true); err != nil {
+	if err := toggleService(ctx, svc, "immich", "immich-ml", false); err != nil {
 		t.Fatal(err)
 	}
 	h.deadUnits[mlUnit] = true
@@ -298,7 +318,9 @@ func TestAFrozenStacksServiceIsNotDisabled(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newTwoUnits(t)
 	h.frozen = true
-	wantCode(t, svc.MaskUnit(context.Background(), "immich-ml", true), 409, "stack_frozen")
+	dis := []string{mlUnit}
+	_, err := svc.SetEnabled(context.Background(), "immich", StackEnabledSet{Disabled: &dis})
+	wantCode(t, err, 409, "stack_frozen")
 	if m := storedMasks(mustRow(t, svc)); len(m) != 0 {
 		t.Errorf("stored masks = %v", m)
 	}

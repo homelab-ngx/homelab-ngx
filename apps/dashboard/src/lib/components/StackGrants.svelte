@@ -2,7 +2,7 @@
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
-  import { grantMayFail, grantRequiresRestart, mayFailKinds, revisionGrants } from "#lib/stack-wizard.ts";
+  import { mayFailKinds, revisionGrants } from "#lib/stack-wizard.ts";
   import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
@@ -28,15 +28,15 @@
       subject: g.subject,
       fields: g.fields ?? [],
       reason: g.reason,
-      mayFail: grantMayFail(g),
-      requiresRestart: grantRequiresRestart(g),
+      mayFail: Boolean(g.may_fail),
+      requiresRestart: Boolean(g.requires_restart),
       declined: declinedSet.has(g.key),
     })),
   );
 
-  const setGrants = createMutation(() => ({
+  const setEnabled = createMutation(() => ({
     mutationFn: ({ declined }: { declined: string[]; needsRestart: boolean }) =>
-      call<Stack>(api.PUT("/stacks/{name}/grants", { params: { path: { name: stack.name } }, body: { declined } })),
+      call<Stack>(api.PUT("/stacks/{name}/enabled", { params: { path: { name: stack.name } }, body: { declined } })),
     onMutate: () => (error = ""),
     onSuccess: (s, vars) => {
       client.setQueryData(keys.stack(stack.name), s);
@@ -50,7 +50,7 @@
     const next = new Set(declinedSet);
     if (approved) next.delete(row.key);
     else next.add(row.key);
-    setGrants.mutate({ declined: [...next], needsRestart: Boolean(row.requiresRestart) });
+    setEnabled.mutate({ declined: [...next], needsRestart: Boolean(row.requiresRestart) });
   }
 </script>
 
@@ -67,7 +67,7 @@
 
   {#if rows.length > 0}
     <div class="mt-2">
-      <GrantsTable {rows} mode="manage" disabled={setGrants.isPending} onToggle={toggle} />
+      <GrantsTable {rows} mode="manage" disabled={setEnabled.isPending} onToggle={toggle} />
     </div>
     {#if declinedMayFail.length > 0 || restartHint}
       <p class="mt-2 text-xs text-warn">

@@ -152,6 +152,30 @@ func TestStackApproveFlagsBeforeAndAfterArgs(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(cur)
 			})
+			mux.HandleFunc("POST /api/stacks/torrent/enabled/check", func(w http.ResponseWriter, r *http.Request) {
+				var in stacks.StackEnabledCheckIn
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					t.Error(err)
+				}
+				dis := []string{}
+				if in.Disabled != nil {
+					dis = slices.Clone(*in.Disabled)
+				}
+				target := ""
+				if in.Toggle != nil && in.Toggle.Service != "" {
+					target = in.Toggle.Service
+					if !in.Toggle.On && !slices.Contains(dis, target) {
+						dis = append(dis, target)
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(stacks.StackEnabledCheck{
+					Disabled:     dis,
+					Declined:     []string{},
+					Switched:     []string{},
+					ToggleTarget: target,
+				})
+			})
 			mux.HandleFunc("POST /api/stacks/torrent/approve", func(w http.ResponseWriter, r *http.Request) {
 				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 					t.Error(err)
@@ -210,10 +234,27 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 		t.Helper()
 		var calls [][]string
 		cur := torrentFixture(false)
+		verdicts := []stacks.StackServiceVerdict{
+			{Unit: "vpn.service", Label: "VPN", On: true, Locked: true, LockReason: stacks.ServiceLockRequired},
+			{Unit: "qbittorrent.service", Label: "qBittorrent", On: false},
+			{Unit: "qui.service", Label: "qui", Needs: []string{"qbittorrent.service"}, On: false},
+			{Unit: "transmission.service", Label: "Transmission", On: true},
+			{Unit: "deluged.service", Label: "Deluge", Units: []string{"delugeweb.service"}, On: true},
+		}
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /api/stacks/torrent", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(cur)
+		})
+		mux.HandleFunc("POST /api/stacks/torrent/enabled/check", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(stacks.StackEnabledCheck{
+				Disabled:     []string{"qbittorrent.service", "qui.service"},
+				Declined:     []string{},
+				Switched:     []string{"qui.service"},
+				ToggleTarget: "qbittorrent.service",
+				Services:     verdicts,
+			})
 		})
 		mux.HandleFunc("POST /api/stacks/torrent/approve", func(w http.ResponseWriter, r *http.Request) {
 			var req stacks.StackApprove
@@ -225,12 +266,6 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 				d = *req.Disabled
 			}
 			calls = append(calls, d)
-			if slices.Contains(d, "qbittorrent.service") && !slices.Contains(d, "qui.service") {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusConflict)
-				_, _ = w.Write([]byte(`{"type":"about:blank","title":"Conflict","status":409,"code":"needed_by","detail":"disabled services are needed by qui.service","needed_by":["qui.service"]}`))
-				return
-			}
 			ans := torrentFixture(true)
 			ans.DisabledServices = d
 			w.Header().Set("Content-Type", "application/json")
@@ -262,7 +297,7 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(*calls) != 2 || !slices.Equal((*calls)[1], []string{"qbittorrent.service", "qui.service"}) {
+		if len(*calls) != 1 || !slices.Equal((*calls)[0], []string{"qbittorrent.service", "qui.service"}) {
 			t.Errorf("calls = %v", *calls)
 		}
 		if !strings.Contains(stdout, "qui (qui.service)") {
@@ -282,13 +317,13 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 			if !strings.Contains(stderr, "qui (qui.service)") || !strings.Contains(stderr, "Disable them too?") {
 				t.Errorf("stderr = %q", stderr)
 			}
-			if len(*calls) != 2 || !strings.Contains(stdout, "approved") {
+			if len(*calls) != 1 || !strings.Contains(stdout, "approved") {
 				t.Errorf("calls=%v stdout=%q", *calls, stdout)
 			}
 		})
 	})
 
-	t.Run("interactive TTY prompt cancel stops without retrying", func(t *testing.T) {
+	t.Run("interactive TTY prompt cancel stops without approving", func(t *testing.T) {
 		calls := serveNeededBy(t)
 		withTTYInput(t, "n\n", func() {
 			_, _, err := captureOutput(t, func() error {
@@ -297,8 +332,8 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "cancelled") {
 				t.Fatalf("want cancel error, got %v", err)
 			}
-			if len(*calls) != 1 {
-				t.Errorf("calls = %v, want 1", *calls)
+			if len(*calls) != 0 {
+				t.Errorf("calls = %v, want 0", *calls)
 			}
 		})
 	})
@@ -317,7 +352,6 @@ func TestStackServicesListAndMutations(t *testing.T) {
 	}
 
 	var putBodies [][]string
-	var unmasked []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/stacks/torrent", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -327,29 +361,56 @@ func TestStackServicesListAndMutations(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(unitList)
 	})
-	mux.HandleFunc("PUT /api/stacks/torrent/services", func(w http.ResponseWriter, r *http.Request) {
-		var req stacks.StackServicesSet
+	mux.HandleFunc("POST /api/stacks/torrent/enabled/check", func(w http.ResponseWriter, r *http.Request) {
+		var in stacks.StackEnabledCheckIn
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		dis := slices.Clone(cur.DisabledServices)
+		if in.Disabled != nil {
+			dis = slices.Clone(*in.Disabled)
+		}
+		switched := []string{}
+		target := ""
+		if in.Toggle != nil && in.Toggle.Service != "" {
+			switch in.Toggle.Service {
+			case "qbittorrent", "qbittorrent.service":
+				target = "qbittorrent.service"
+				if !in.Toggle.On {
+					dis = mergeUnique(dis, []string{"qbittorrent.service", "qui.service"})
+					switched = []string{"qui.service"}
+				}
+			case "delugeweb", "deluged", "deluged.service":
+				target = "deluged.service"
+				if in.Toggle.On {
+					dis = slices.DeleteFunc(dis, func(x string) bool { return x == "deluged.service" })
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(stacks.StackEnabledCheck{
+			Disabled:     dis,
+			Declined:     cur.DeclinedGrants,
+			Switched:     switched,
+			ToggleTarget: target,
+			Services: []stacks.StackServiceVerdict{
+				{Unit: "qbittorrent.service", Label: "qBittorrent"},
+				{Unit: "qui.service", Label: "qui"},
+				{Unit: "deluged.service", Label: "Deluge", Units: []string{"delugeweb.service"}},
+			},
+		})
+	})
+	mux.HandleFunc("PUT /api/stacks/torrent/enabled", func(w http.ResponseWriter, r *http.Request) {
+		var req stacks.StackEnabledSet
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 		}
-		putBodies = append(putBodies, req.Disabled)
-		if slices.Contains(req.Disabled, "qbittorrent.service") && !slices.Contains(req.Disabled, "qui.service") {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"type":"about:blank","title":"Conflict","status":409,"code":"needed_by","detail":"disabled services are needed by qui.service","needed_by":["qui.service"]}`))
-			return
+		if req.Disabled != nil {
+			putBodies = append(putBodies, *req.Disabled)
+			cur.DisabledServices = *req.Disabled
 		}
-		cur.DisabledServices = req.Disabled
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(cur)
-	})
-	mux.HandleFunc("DELETE /api/services/{unit}/mask", func(w http.ResponseWriter, r *http.Request) {
-		u := r.PathValue("unit")
-		unmasked = append(unmasked, u)
-		if u == "torrent-deluged.service" {
-			cur.DisabledServices = slices.DeleteFunc(cur.DisabledServices, func(x string) bool { return x == "deluged.service" })
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	serve(t, mux)
 
@@ -403,15 +464,12 @@ func TestStackServicesListAndMutations(t *testing.T) {
 		t.Errorf("last PUT = %v", last)
 	}
 
-	// `stacks services enable` on a secondary unit of a group resolves to the main unit.
+	// `stacks services enable` on a secondary unit of a group forwards to the daemon and prints the resolved service.
 	out, err = captureStdout(t, func() error {
 		return runApp(t, "stacks", "services", "enable", "torrent", "delugeweb")
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !slices.Equal(unmasked, []string{"torrent-deluged.service"}) {
-		t.Errorf("unmasked = %v, want [torrent-deluged.service]", unmasked)
 	}
 	if !strings.Contains(out, "Enabled Deluge (deluged.service, delugeweb.service)") || !strings.Contains(out, "homelab services start torrent-deluged.service") {
 		t.Errorf("enable output: %q", out)
@@ -437,41 +495,6 @@ func TestStackServicesListAndMutations(t *testing.T) {
 	}
 }
 
-func TestStackServicesEnableBeforeFirstBuildFollowsNeeds(t *testing.T) {
-	cur := torrentFixture(false)
-	cur.DisabledServices = []string{"qbittorrent.service", "qui.service", "deluged.service"}
-	var saved []string
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/stacks/torrent", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(cur)
-	})
-	mux.HandleFunc("PUT /api/stacks/torrent/services", func(w http.ResponseWriter, r *http.Request) {
-		var req stacks.StackServicesSet
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Error(err)
-		}
-		saved = req.Disabled
-		cur.DisabledServices = req.Disabled
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(cur)
-	})
-	serve(t, mux)
-
-	out, err := captureStdout(t, func() error {
-		return runApp(t, "stacks", "services", "enable", "torrent", "qui")
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(saved, []string{"deluged.service"}) {
-		t.Errorf("saved = %v, want [deluged.service]", saved)
-	}
-	if !strings.Contains(out, "qBittorrent (qbittorrent.service)") || !strings.Contains(out, "qui (qui.service)") {
-		t.Errorf("out = %q", out)
-	}
-}
-
 func TestStackGrantsListAndMutations(t *testing.T) {
 	cur := torrentFixture(true)
 	cur.DeclinedGrants = []string{"route:transmission"}
@@ -482,14 +505,45 @@ func TestStackGrantsListAndMutations(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(cur)
 	})
-	mux.HandleFunc("PUT /api/stacks/torrent/grants", func(w http.ResponseWriter, r *http.Request) {
-		var req stacks.StackGrantsSet
+	mux.HandleFunc("POST /api/stacks/torrent/enabled/check", func(w http.ResponseWriter, r *http.Request) {
+		var in stacks.StackEnabledCheckIn
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		dec := slices.Clone(cur.DeclinedGrants)
+		if in.Declined != nil {
+			dec = slices.Clone(*in.Declined)
+		}
+		if in.Toggle != nil && in.Toggle.Grant != "" {
+			if in.Toggle.Grant == "route:nope" {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"type":"about:blank","title":"Unprocessable Entity","status":422,"code":"unknown_grant","detail":"stack \"torrent\" has no grant \"route:nope\""}`))
+				return
+			}
+			if in.Toggle.On {
+				dec = slices.DeleteFunc(dec, func(k string) bool { return k == in.Toggle.Grant })
+			} else if !slices.Contains(dec, in.Toggle.Grant) {
+				dec = append(dec, in.Toggle.Grant)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(stacks.StackEnabledCheck{
+			Disabled: cur.DisabledServices,
+			Declined: dec,
+			Switched: []string{},
+		})
+	})
+	mux.HandleFunc("PUT /api/stacks/torrent/enabled", func(w http.ResponseWriter, r *http.Request) {
+		var req stacks.StackEnabledSet
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 		}
-		saved = req.Declined
-		cur.DeclinedGrants = req.Declined
-		cur.RestartNeeded = slices.Contains(req.Declined, "storage:DOWNLOADS")
+		if req.Declined != nil {
+			saved = *req.Declined
+			cur.DeclinedGrants = *req.Declined
+			cur.RestartNeeded = slices.Contains(*req.Declined, "storage:DOWNLOADS")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(cur)
 	})
@@ -591,8 +645,6 @@ func TestServicesStatusDisableAndEnable(t *testing.T) {
 		{Name: "frozen-app", UnitName: "frozen-app.service", Stack: "frozen", ActiveState: "active", SubState: "frozen"},
 	}
 
-	var maskedCalls []string
-	var unmaskedCalls []string
 	var putDisabled []string
 
 	mux := http.NewServeMux()
@@ -600,32 +652,43 @@ func TestServicesStatusDisableAndEnable(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(unitList)
 	})
-	mux.HandleFunc("GET /api/stacks/torrent", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(cur)
-	})
-	mux.HandleFunc("PUT /api/services/{unit}/mask", func(w http.ResponseWriter, r *http.Request) {
-		u := r.PathValue("unit")
-		maskedCalls = append(maskedCalls, u)
-		if u == "torrent-qbittorrent" || u == "torrent-qbittorrent.service" {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"type":"about:blank","title":"Conflict","status":409,"code":"needed_by","detail":"qbittorrent.service is needed by qui.service","needed_by":["qui.service"],"service":"qbittorrent.service"}`))
-			return
+	mux.HandleFunc("POST /api/stacks/torrent/enabled/check", func(w http.ResponseWriter, r *http.Request) {
+		var in stacks.StackEnabledCheckIn
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
 		}
-		w.WriteHeader(http.StatusNoContent)
+		verdicts := []stacks.StackServiceVerdict{
+			{Unit: "qbittorrent.service", Label: "qBittorrent"},
+			{Unit: "qui.service", Label: "qui"},
+			{Unit: "transmission.service", Label: "Transmission"},
+			{Unit: "deluged.service", Label: "Deluge", Units: []string{"delugeweb.service"}},
+		}
+		var out stacks.StackEnabledCheck
+		out.Services = verdicts
+		switch in.Toggle.Service {
+		case "torrent-transmission":
+			out.ToggleTarget = "transmission.service"
+			out.Disabled = []string{"transmission.service"}
+		case "torrent-qbittorrent":
+			out.ToggleTarget = "qbittorrent.service"
+			out.Switched = []string{"qui.service"}
+			out.Disabled = []string{"qbittorrent.service", "qui.service"}
+		case "torrent-deluged":
+			out.ToggleTarget = "deluged.service"
+			out.Disabled = []string{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	})
-	mux.HandleFunc("DELETE /api/services/{unit}/mask", func(w http.ResponseWriter, r *http.Request) {
-		unmaskedCalls = append(unmaskedCalls, r.PathValue("unit"))
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("PUT /api/stacks/torrent/services", func(w http.ResponseWriter, r *http.Request) {
-		var req stacks.StackServicesSet
+	mux.HandleFunc("PUT /api/stacks/torrent/enabled", func(w http.ResponseWriter, r *http.Request) {
+		var req stacks.StackEnabledSet
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 		}
-		putDisabled = req.Disabled
-		cur.DisabledServices = req.Disabled
+		if req.Disabled != nil {
+			putDisabled = *req.Disabled
+			cur.DisabledServices = *req.Disabled
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(cur)
 	})
@@ -653,8 +716,8 @@ func TestServicesStatusDisableAndEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "Disabled torrent-transmission") || !slices.Contains(maskedCalls, "torrent-transmission") {
-		t.Errorf("out=%q masked=%v", out, maskedCalls)
+	if !strings.Contains(out, "Disabled torrent-transmission") || !slices.Equal(putDisabled, []string{"transmission.service"}) {
+		t.Errorf("out=%q putDisabled=%v", out, putDisabled)
 	}
 
 	// Disable with dependents in non-TTY / --json fails with needed_by preserved.
@@ -664,7 +727,7 @@ func TestServicesStatusDisableAndEnable(t *testing.T) {
 		t.Fatalf("want needed_by APIError, got %v", err)
 	}
 
-	// Disable with dependents + --with-dependents disables both via PUT /stacks/torrent/services.
+	// Disable with dependents + --with-dependents disables both via PUT /stacks/torrent/enabled.
 	out, err = captureStdout(t, func() error {
 		return runApp(t, "services", "disable", "torrent-qbittorrent", "--with-dependents")
 	})
@@ -696,13 +759,13 @@ func TestServicesStatusDisableAndEnable(t *testing.T) {
 		}
 	})
 
-	// Enable calls DELETE /services/{unit}/mask and prints start hint.
+	// Enable calls check + PUT /stacks/torrent/enabled and prints start hint.
 	out, err = captureStdout(t, func() error { return runApp(t, "services", "enable", "torrent-deluged") })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(unmaskedCalls, []string{"torrent-deluged"}) || !strings.Contains(out, "homelab services start torrent-deluged") {
-		t.Errorf("unmasked=%v out=%q", unmaskedCalls, out)
+	if len(putDisabled) != 0 || !strings.Contains(out, "homelab services start torrent-deluged") {
+		t.Errorf("putDisabled=%v out=%q", putDisabled, out)
 	}
 }
 

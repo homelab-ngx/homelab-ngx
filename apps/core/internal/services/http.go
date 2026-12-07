@@ -22,10 +22,8 @@ type unitIn struct {
 	Unit string `path:"unit" doc:"Unit name; name and name.service both resolve."`
 }
 
-// Register adds the services operations: the lists are read, start, stop
-// and restart of a stack's unit are control, and disabling or enabling one
-// is operator: it is a setting, which a stack with the control grant must
-// not change.
+// Register adds the services operations: the lists are read, and start, stop
+// and restart of a stack's unit are control.
 func (h *HTTP) Register(a httpx.APIs) {
 	tags := []string{"services"}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
@@ -50,24 +48,6 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return nil, h.act(ctx, in.Unit, action)
 		})
 	}
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "maskService", Method: http.MethodPut, Path: "/services/{unit}/mask", Tags: tags,
-		Summary:       "Disable a service inside a stack.",
-		Description:   "Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.",
-		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *unitIn) (*struct{}, error) {
-		return nil, problem(h.svc.Mask(ctx, in.Unit, true))
-	})
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "unmaskService", Method: http.MethodDelete, Path: "/services/{unit}/mask", Tags: tags,
-		Summary:       "Enable a disabled service inside a stack.",
-		Description:   "Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.",
-		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *unitIn) (*struct{}, error) {
-		return nil, problem(h.svc.Mask(ctx, in.Unit, false))
-	})
 }
 
 func (h *HTTP) listServices(ctx context.Context, _ *struct{}) (*listOut, error) {

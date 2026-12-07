@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Stack } from "../api/client.ts";
+import { api, type Schema, type Stack } from "../api/client.ts";
 import Harness from "./ReviewDialogHarness.test.svelte";
 
 afterEach(() => {
@@ -45,26 +45,49 @@ const stack = (variables_ready: boolean): Stack =>
     variables: variables_ready ? [] : [{ name: "API_KEY", kind: "secret", required: true, set: false, secret: true, in_env: false, declared: true, source: "unset", description: "" }],
   }) as unknown as Stack;
 
+const checkResp = (overrides: Partial<Schema<"StackEnabledCheck">> = {}): Schema<"StackEnabledCheck"> => ({
+  disabled: [],
+  declined: [],
+  switched: [],
+  services: [],
+  grants: [],
+  variables_ready: true,
+  missing_variables: [],
+  restart_needed: false,
+  ...overrides,
+});
+
 describe("ReviewDialog", () => {
-  it("disables Approve and update and links to Configuration until required variables are ready", () => {
+  it("disables Approve and update and links to Settings until required variables are ready", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: checkResp({ variables_ready: false, missing_variables: ["API_KEY"] }),
+      response: new Response(null, { status: 200 }),
+    } as never);
     render(Harness, { props: { client: new QueryClient(), stack: stack(false), onClose: () => {} } });
 
-    const link = screen.getByRole("link", { name: "Open settings" });
+    const link = await screen.findByRole("link", { name: "Open settings" });
     expect(link.getAttribute("href")).toBe("/stacks/media/settings");
 
     const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
   });
 
-  it("enables Approve and update when variables are ready", () => {
+  it("enables Approve and update when variables are ready", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({ data: checkResp(), response: new Response(null, { status: 200 }) } as never);
     render(Harness, { props: { client: new QueryClient(), stack: stack(true), onClose: () => {} } });
 
+    await vi.waitFor(() => {
+      const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
     expect(screen.queryByRole("link", { name: "Open configuration" })).toBeNull();
-    const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(false);
   });
 
-  it("explains when variables are sealed to another host's key", () => {
+  it("explains when variables are sealed to another host's key", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: checkResp({ variables_ready: false }),
+      response: new Response(null, { status: 200 }),
+    } as never);
     const locked = {
       ...stack(false),
       variables_key_mismatch: true,
@@ -72,13 +95,14 @@ describe("ReviewDialog", () => {
     } as Stack;
     render(Harness, { props: { client: new QueryClient(), stack: locked, onClose: () => {} } });
 
-    expect(screen.getByText(/sealed to another host's key/)).toBeTruthy();
+    expect(await screen.findByText(/sealed to another host's key/)).toBeTruthy();
     expect(screen.queryByText(/Needs values first/)).toBeNull();
     expect(screen.getByRole("link", { name: "Open settings" }).getAttribute("href")).toBe("/stacks/media/settings");
     expect((screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("shows a package update section only when packages also moved", () => {
+  it("shows a package update section only when packages also moved", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({ data: checkResp(), response: new Response(null, { status: 200 }) } as never);
     const base = stack(true);
     render(Harness, { props: { client: new QueryClient(), stack: base, onClose: () => {} } });
     expect(screen.queryByText("Package update")).toBeNull();
@@ -98,9 +122,60 @@ describe("ReviewDialog", () => {
   });
 
   it("shows checkboxes for new services and new grants only, and sends disabled and declined on approve", async () => {
+    const initialSvcs: Schema<"StackServiceVerdict">[] = [
+      { unit: "vpn.service", label: "VPN", on: true, locked: true, lock_reason: "required" },
+      { unit: "transmission.service", label: "Transmission", on: true, locked: false },
+      { unit: "deluged.service", label: "Deluge", on: false, locked: false },
+      { unit: "flood.service", label: "Flood", needs: ["transmission.service"], on: true, locked: false },
+    ];
+    const initialGrants: Schema<"StackGrantVerdict">[] = [
+      { key: "route:flood.home.example", kind: "route", subject: "flood.home.example", fields: [{ name: "port", value: "3000" }], on: true },
+      {
+        key: "storage:EXTRA",
+        kind: "storage",
+        subject: "EXTRA",
+        fields: [
+          { name: "mount", value: "/extra" },
+          { name: "mode", value: "read-write" },
+        ],
+        may_fail: true,
+        needs_restart: true,
+        on: true,
+      },
+    ];
     const post = vi
       .spyOn(api, "POST")
+      .mockResolvedValueOnce({
+        data: checkResp({
+          disabled: ["deluged.service"],
+          declined: ["route:deluge.home.example"],
+          services: initialSvcs,
+          grants: initialGrants,
+        }),
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: checkResp({
+          disabled: ["deluged.service", "flood.service"],
+          declined: ["route:deluge.home.example"],
+          services: initialSvcs.map((v) => (v.unit === "flood.service" ? { ...v, on: false } : v)),
+          grants: initialGrants,
+          toggle_target: "flood.service",
+        }),
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: checkResp({
+          disabled: ["deluged.service", "flood.service"],
+          declined: ["route:deluge.home.example", "storage:EXTRA"],
+          services: initialSvcs.map((v) => (v.unit === "flood.service" ? { ...v, on: false } : v)),
+          grants: initialGrants.map((g) => (g.key === "storage:EXTRA" ? { ...g, on: false } : g)),
+          toggle_target: "storage:EXTRA",
+        }),
+        response: new Response(null, { status: 200 }),
+      } as never)
       .mockResolvedValue({ data: {}, response: new Response(null, { status: 200 }) } as never);
+
     const s = {
       ...stack(true),
       name: "torrent",
@@ -142,12 +217,6 @@ describe("ReviewDialog", () => {
         rev: "9c1e2ab000",
         url: "",
         at: "",
-        services: [
-          { unit: "vpn.service", label: "VPN", required: true },
-          { unit: "transmission.service", label: "Transmission" },
-          { unit: "deluged.service", label: "Deluge" },
-          { unit: "flood.service", label: "Flood", needs: ["transmission.service"] },
-        ],
         manifest: {
           name: "torrent",
           version: "1.0",
@@ -163,21 +232,18 @@ describe("ReviewDialog", () => {
     } as unknown as Stack;
 
     render(Harness, { props: { client: new QueryClient(), stack: s, onClose: () => {} } });
-    expect(screen.getByText("New services")).toBeTruthy();
-    expect(screen.getByText("Flood")).toBeTruthy();
-    expect(screen.getByText("flood · needs Transmission")).toBeTruthy();
-    // Earlier services are not shown as checkboxes.
+    expect(await screen.findByText("flood · needs Transmission")).toBeTruthy();
     expect(screen.queryByText("Deluge")).toBeNull();
 
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes).toHaveLength(3); // 1 new service + 2 new grants
-    expect(boxes.every((b) => b.checked)).toBe(true);
+    const boxes = () => screen.getAllByRole("checkbox") as HTMLInputElement[];
+    await vi.waitFor(() => expect(boxes().every((b) => !b.disabled)).toBe(true));
+    expect(boxes()).toHaveLength(3);
 
-    // Uncheck Flood and EXTRA storage grant.
-    await fireEvent.click(boxes[0]!);
-    await fireEvent.click(boxes[2]!);
-    expect(screen.getByText("off")).toBeTruthy();
-    expect(screen.getByText("may fail")).toBeTruthy();
+    await fireEvent.click(boxes()[0]!);
+    expect(await screen.findByText("off")).toBeTruthy();
+
+    await fireEvent.click(boxes()[2]!);
+    expect(await screen.findByText("may fail")).toBeTruthy();
     expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Approve and update" }));
@@ -193,50 +259,8 @@ describe("ReviewDialog", () => {
     );
   });
 
-  it("enables Approve and update when an unset required path grant is unchecked", async () => {
-    const s = {
-      ...stack(false),
-      new_services: [],
-      new_grants: [
-        {
-          key: "storage:DATA_DIR",
-          kind: "storage",
-          subject: "DATA_DIR",
-          fields: [
-            { name: "mount", value: "/data" },
-            { name: "mode", value: "read-write" },
-          ],
-          may_fail: true,
-        },
-      ],
-      grant_changes: [
-        {
-          change: "added",
-          key: "storage:DATA_DIR",
-          kind: "storage",
-          subject: "DATA_DIR",
-          fields: [
-            { name: "mount", value: "/data" },
-            { name: "mode", value: "read-write" },
-          ],
-          may_fail: true,
-          needs_approval: true,
-        },
-      ],
-      variables: [
-        { name: "DATA_DIR", kind: "path", required: true, set: false, secret: false, in_env: false, declared: true, source: "unset", description: "" },
-      ],
-    } as unknown as Stack;
-
-    render(Harness, { props: { client: new QueryClient(), stack: s, onClose: () => {} } });
-    const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-
-    await fireEvent.click(screen.getByRole("checkbox"));
-    expect(btn.disabled).toBe(false);
-  });
-
   it("renders renamed announce entries as changed rows with old → new and removed grants in the same table", () => {
+    vi.spyOn(api, "POST").mockResolvedValue({ data: checkResp(), response: new Response(null, { status: 200 }) } as never);
     const s = {
       ...stack(true),
       name: "samba",

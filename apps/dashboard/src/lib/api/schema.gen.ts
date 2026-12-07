@@ -1445,30 +1445,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/services/{unit}/mask": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Disable a service inside a stack.
-         * @description Masks the service that owns the unit (its main unit and every unit in its units list, helpers included): they stop now, stay stopped across restarts and updates of the stack, and cannot be started (409 unit_masked) until enabled again. The stack's health check leaves them out. Refuses a required service (409 required_service), the stack's last enabled service (409 last_unit), or a service other enabled services need (409 needed_by, with needed_by naming the dependents). Disabling a disabled service changes nothing.
-         */
-        put: operations["maskService"];
-        post?: never;
-        /**
-         * Enable a disabled service inside a stack.
-         * @description Unmasks the service that owns the unit (its main unit, its units list, and any disabled services it needs). Nothing is started: start it, or restart the stack.
-         */
-        delete: operations["unmaskService"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/services/{unit}/restart": {
         parameters: {
             query?: never;
@@ -1902,6 +1878,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks/{name}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set which services of a stack are disabled and which grants are declined. Works before and after the first build; absent fields keep their stored values. */
+        put: operations["setStackEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{name}/enabled/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate a proposed disabled-services and declined-grants state (or one toggle) without changing anything. Pass rev to check an approval against the fetched manifest. */
+        post: operations["checkStackEnabled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks/{name}/fetch": {
         parameters: {
             query?: never;
@@ -1987,23 +1997,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/stacks/{name}/grants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart. */
-        put: operations["setStackGrants"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/stacks/{name}/icon": {
         parameters: {
             query?: never;
@@ -2083,23 +2076,6 @@ export interface paths {
         put?: never;
         /** Switch a stack back to an earlier generation. */
         post: operations["rollbackStack"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/stacks/{name}/services": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit). */
-        put: operations["setStackServices"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5207,6 +5183,8 @@ export interface components {
             source: string;
             /** @description A local checkout had uncommitted changes at the last fetch. Only its commits are installed. */
             source_dirty: boolean;
+            /** @description Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled. */
+            update_blocker?: components["schemas"]["StackDisabledBlocker"];
             /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */
             update_reasons: ("definition" | "packages" | "app" | "dependencies" | "owners")[];
             /**
@@ -5324,6 +5302,14 @@ export interface components {
             prepare: string;
             stack: string;
         };
+        StackDisabledBlocker: {
+            /** @description True when closing disabled services over the manifest's dependencies leaves no service enabled. */
+            all_disabled?: boolean;
+            /** @description Disabled services blocking the manifest. */
+            disabled: string[];
+            /** @description Required services that are disabled or need a disabled service. */
+            required?: string[];
+        };
         StackEgress: {
             /** @description Resolved destination addresses or CIDRs on this host; empty while idle. */
             addresses?: string[];
@@ -5376,6 +5362,52 @@ export interface components {
         StackEgressSet: {
             /** @description Every added egress entry; one left out is removed. Changes take effect live without a restart. */
             egress: components["schemas"]["StackEgressIn"][];
+        };
+        StackEnabledCheck: {
+            /** @description Present when stored disabled services block the checked manifest. */
+            blocker?: components["schemas"]["StackDisabledBlocker"];
+            /** @description Resulting declined grant keys, in manifest order. */
+            declined: string[];
+            /** @description Resulting disabled services (by main unit), in manifest order. */
+            disabled: string[];
+            /** @description Verdict for every grant of the checked manifest. */
+            grants: components["schemas"]["StackGrantVerdict"][];
+            /** @description Required variables of the checked manifest (excluding declined path variables) that have no value. */
+            missing_variables: string[];
+            /** @description True when applying these choices to the running stack would need a container restart. */
+            restart_needed: boolean;
+            /** @description Verdict for every service of the checked manifest. */
+            services: components["schemas"]["StackServiceVerdict"][];
+            /** @description Other services (by main unit) switched along with toggle, in manifest order. */
+            switched: string[];
+            /** @description Resolved main unit or grant key of toggle, when toggle was given. */
+            toggle_target?: string;
+            /** @description True when every variable the checked manifest requires (excluding declined path variables) has a value. */
+            variables_ready: boolean;
+        };
+        StackEnabledCheckIn: {
+            /** @description Proposed declined grant keys. Absent uses the stack's stored declined grants. */
+            declined?: string[];
+            /** @description Proposed disabled services (by main unit). Absent uses the stack's stored disabled services. */
+            disabled?: string[];
+            /** @description Fetched commit to check an approval against. Absent checks a later change against the running generation's manifest (or the approved/fetched manifest before the first build). */
+            rev?: string;
+            /** @description One service or grant to switch on or off on top of disabled and declined. */
+            toggle?: components["schemas"]["StackEnabledToggle"];
+        };
+        StackEnabledSet: {
+            /** @description Stable grant keys to decline. Absent keeps the stored declined grants; an empty list approves every grant. */
+            declined?: string[];
+            /** @description Services (by main unit) to disable. Absent keeps the stored disabled services; an empty list enables all services. */
+            disabled?: string[];
+        };
+        StackEnabledToggle: {
+            /** @description Stable key of a grant to switch. */
+            grant?: string;
+            /** @description True to enable a service or approve a grant; false to disable or decline. */
+            on: boolean;
+            /** @description Service to switch: main unit, grouped unit, short name without .service, or host unit name. */
+            service?: string;
         };
         StackFiles: {
             /** @description Every file of the commit, by path, without .git. */
@@ -5504,9 +5536,23 @@ export interface components {
             /** @description Fetched value, or approved value when the grant was removed. */
             value: string;
         };
-        StackGrantsSet: {
-            /** @description Stable grant keys to decline. Any grant of the stack not listed here is approved. */
-            declined: string[];
+        StackGrantVerdict: {
+            /** @description Ordered fields describing this grant. */
+            fields: components["schemas"]["StackGrantField"][];
+            /** @description Stable identifier for this grant. */
+            key: string;
+            /** @enum {string} */
+            kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
+            /** @description True when declining this grant may keep the stack from starting. */
+            may_fail?: boolean;
+            /** @description True when changing this grant on a running stack applies at the next restart. */
+            needs_restart?: boolean;
+            /** @description True when the grant is approved in the checked state. */
+            on: boolean;
+            /** @description Why the stack asks for this grant. */
+            reason?: string;
+            /** @description Primary value naming this grant. */
+            subject: string;
         };
         StackHealth: {
             /**
@@ -6014,9 +6060,28 @@ export interface components {
             /** @description Dedicated deploy keys created for second or subsequent private GitHub repositories. */
             stacks: components["schemas"]["StackSSHKey"][];
         };
-        StackServicesSet: {
-            /** @description Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services. */
-            disabled: string[];
+        StackServiceVerdict: {
+            /** @description The service's icon. */
+            icon?: string;
+            /** @description The name shown for the service. */
+            label?: string;
+            /**
+             * @description Why the service cannot be disabled: required (the service or a dependent is required) or last_service (it is the last enabled service).
+             * @enum {string}
+             */
+            lock_reason?: "required" | "last_service";
+            /** @description True when the service cannot be disabled from the checked state. */
+            locked: boolean;
+            /** @description Other services (by main unit) this service cannot work without, including systemd hard dependencies when built. */
+            needs?: string[];
+            /** @description True when the service is enabled in the checked state. */
+            on: boolean;
+            /** @description Other services (by main unit) that would switch together with this service if toggled from the checked state. */
+            switches_with?: string[];
+            /** @description The service's main unit inside the stack. */
+            unit: string;
+            /** @description Other units switched together with this service, helpers included. */
+            units?: string[];
         };
         StackSettings: {
             /**
@@ -13568,200 +13633,6 @@ export interface operations {
             };
         };
     };
-    maskService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unit name; name and name.service both resolve. */
-                unit: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    unmaskService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unit name; name and name.service both resolve. */
-                unit: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
     restartService: {
         parameters: {
             query?: never;
@@ -15164,6 +15035,98 @@ export interface operations {
             };
         };
     };
+    setStackEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackEnabledSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    checkStackEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackEnabledCheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackEnabledCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     fetchStack: {
         parameters: {
             query?: never;
@@ -15347,52 +15310,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Stack"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    setStackGrants: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The stack's name, as it was installed. */
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StackGrantsSet"];
-            };
-        };
         responses: {
             /** @description OK */
             200: {
@@ -15615,52 +15532,6 @@ export interface operations {
         responses: {
             /** @description Accepted */
             202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Stack"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    setStackServices: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The stack's name, as it was installed. */
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StackServicesSet"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

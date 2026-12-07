@@ -90,7 +90,7 @@ func TestGroupDisableAndEnableActsOnWholeServiceAndHelpers(t *testing.T) {
 
 	// Disabling via a secondary grouped unit disables the whole Deluge service
 	// (main unit, grouped health unit, and helper timer/path units).
-	if err := svc.MaskUnit(ctx, "torrent-delugeweb", true); err != nil {
+	if err := toggleService(ctx, svc, "torrent", "torrent-delugeweb", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,13 +154,13 @@ func TestGroupDisableAndEnableActsOnWholeServiceAndHelpers(t *testing.T) {
 
 	// Disabling again via main unit is an idempotent no-op.
 	calls = since(h)
-	if err := svc.MaskUnit(ctx, "torrent-deluged", true); err != nil || len(calls("systemctl", "--machine=torrent", "stop")) != 0 {
+	if err := toggleService(ctx, svc, "torrent", "torrent-deluged", false); err != nil || len(calls("systemctl", "--machine=torrent", "stop")) != 0 {
 		t.Errorf("second disable: %v, calls=%v", err, calls())
 	}
 
 	// Enabling via secondary unit unmasks all 4 units and starts nothing.
 	calls = since(h)
-	if err := svc.MaskUnit(ctx, "torrent-delugeweb", false); err != nil {
+	if err := toggleService(ctx, svc, "torrent", "torrent-delugeweb", true); err != nil {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(svc.unitsDir("torrent")); len(entries) != 0 {
@@ -205,20 +205,27 @@ func TestDisableDependentsNeedsAndConfirmAndEnableWithNeeds(t *testing.T) {
 	}
 	finishedOn(t, svc, "chain", svc.Start)
 
-	// Disabling a via MaskUnit returns 409 needed_by naming both b and c.
-	p := wantNeededBy(t, svc.MaskUnit(ctx, "chain-a", true), []string{"b.service", "c.service"})
-	if p.Ext["service"] != "a.service" {
-		t.Errorf("service ext = %v, want a.service", p.Ext["service"])
+	// CheckEnabled toggling a off reports switched=[b.service, c.service] and full disabled list.
+	chk, err := svc.CheckEnabled(ctx, "chain", StackEnabledCheckIn{
+		Toggle: &StackEnabledToggle{Service: "chain-a", On: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chk.ToggleTarget != "a.service" || !slices.Equal(chk.Switched, []string{"b.service", "c.service"}) {
+		t.Fatalf("check toggle off = %+v", chk)
 	}
 
-	// SetServices without all dependents also returns 409 needed_by.
-	_, err := svc.SetServices(ctx, "chain", []string{"a.service"})
+	// SetEnabled without all dependents returns 409 needed_by.
+	onlyA := []string{"a.service"}
+	_, err = svc.SetEnabled(ctx, "chain", StackEnabledSet{Disabled: &onlyA})
 	wantNeededBy(t, err, []string{"b.service", "c.service"})
-	_, err = svc.SetServices(ctx, "chain", []string{"a.service", "b.service"})
+	ab := []string{"a.service", "b.service"}
+	_, err = svc.SetEnabled(ctx, "chain", StackEnabledSet{Disabled: &ab})
 	wantNeededBy(t, err, []string{"c.service"})
 
 	// Confirming with the full set disables a, b, c (and a-helper.timer) together.
-	s, err := svc.SetServices(ctx, "chain", []string{"a.service", "b.service", "c.service"})
+	s, err := svc.SetEnabled(ctx, "chain", StackEnabledSet{Disabled: &chk.Disabled})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +238,7 @@ func TestDisableDependentsNeedsAndConfirmAndEnableWithNeeds(t *testing.T) {
 
 	// Enabling c automatically enables what it needs (b and a) and unmasks their helpers.
 	calls := since(h)
-	if err := svc.MaskUnit(ctx, "chain-c", false); err != nil {
+	if err := toggleService(ctx, svc, "chain", "chain-c", true); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := svc.Get(ctx, "chain"); len(s.DisabledServices) != 0 {
@@ -324,21 +331,30 @@ func TestSystemdRequiredByBoundByAndUnitFileFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Live running stack: disabling base returns 409 needed_by for req, bound, chain (not nonhealth).
-	wantNeededBy(t, svc.MaskUnit(ctx, "sysdep-base", true), []string{"req.service", "bound.service", "chain.service"})
+	// 1. Live running stack: checking toggle off on base cascades to req, bound, chain (not nonhealth).
+	chk, err := svc.CheckEnabled(ctx, "sysdep", StackEnabledCheckIn{
+		Toggle: &StackEnabledToggle{Service: "sysdep-base", On: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(chk.Switched, []string{"req.service", "bound.service", "chain.service"}) {
+		t.Fatalf("switched = %v, want [req.service bound.service chain.service]", chk.Switched)
+	}
 
 	// Confirming disables all four together.
-	if _, err := svc.SetServices(ctx, "sysdep", []string{"base.service", "req.service", "bound.service", "chain.service"}); err != nil {
+	if _, err := svc.SetEnabled(ctx, "sysdep", StackEnabledSet{Disabled: &chk.Disabled}); err != nil {
 		t.Fatal(err)
 	}
 
 	// 2. While masked, real systemd returns empty RequiredBy/BoundBy; unit-file
-	// fallback still enforces needs on enable and SetServices!
+	// fallback still enforces needs on enable and SetEnabled!
 	showMuted = true
-	_, err = svc.SetServices(ctx, "sysdep", []string{"base.service", "req.service", "bound.service"})
+	partial := []string{"base.service", "req.service", "bound.service"}
+	_, err = svc.SetEnabled(ctx, "sysdep", StackEnabledSet{Disabled: &partial})
 	wantNeededBy(t, err, []string{"chain.service"})
 
-	if err := svc.MaskUnit(ctx, "sysdep-chain", false); err != nil {
+	if err := toggleService(ctx, svc, "sysdep", "sysdep-chain", true); err != nil {
 		t.Fatal(err)
 	}
 	// Enabling chain automatically enabled req and base; bound stays disabled.
@@ -346,9 +362,17 @@ func TestSystemdRequiredByBoundByAndUnitFileFallback(t *testing.T) {
 		t.Fatalf("disabled_services after enable chain = %v, want [bound.service]", s.DisabledServices)
 	}
 
-	// 3. Stopped built stack: unit-file fallback still reports needed_by.
+	// 3. Stopped built stack: unit-file fallback still reports switched dependents.
 	finishedOn(t, svc, "sysdep", svc.Stop)
-	wantNeededBy(t, svc.MaskUnit(ctx, "sysdep-base", true), []string{"req.service", "chain.service"})
+	chk, err = svc.CheckEnabled(ctx, "sysdep", StackEnabledCheckIn{
+		Toggle: &StackEnabledToggle{Service: "sysdep-base", On: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(chk.Switched, []string{"req.service", "chain.service"}) {
+		t.Fatalf("stopped switched = %v, want [req.service chain.service]", chk.Switched)
+	}
 }
 
 func TestGroupedUnitWithSystemdRequiresDoesNotSelfConflict(t *testing.T) {
@@ -361,7 +385,7 @@ func TestGroupedUnitWithSystemdRequiresDoesNotSelfConflict(t *testing.T) {
 	h.On("systemctl", "--machine=torrent", "show").Reply(
 		"Id=deluged.service\nRequiredBy=delugeweb.service\nBoundBy=\n\nId=delugeweb.service\nRequiredBy=\nBoundBy=\n",
 	)
-	if err := svc.MaskUnit(ctx, "torrent-deluged", true); err != nil {
+	if err := toggleService(ctx, svc, "torrent", "torrent-deluged", false); err != nil {
 		t.Fatalf("disabling grouped deluged failed despite same-group Requires: %v", err)
 	}
 	if s, _ := svc.Get(ctx, "torrent"); !slices.Equal(s.DisabledServices, []string{"deluged.service"}) {
@@ -374,15 +398,18 @@ func TestRequiredAndLastUnitAndUnknownServiceRefusals(t *testing.T) {
 	svc, _, _ := newTorrentStack(t)
 	ctx := context.Background()
 
-	// Required service cannot be disabled via MaskUnit or SetServices.
-	wantCode(t, svc.MaskUnit(ctx, "torrent-vpn", true), 409, "required_service")
-	_, err := svc.SetServices(ctx, "torrent", []string{"vpn.service"})
+	// Required service cannot be disabled via toggle or SetEnabled.
+	wantCode(t, toggleService(ctx, svc, "torrent", "torrent-vpn", false), 409, "required_service")
+	vpnOnly := []string{"vpn.service"}
+	_, err := svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &vpnOnly})
 	wantCode(t, err, 409, "required_service")
 
 	// Unknown service and sub-unit name are rejected with 422 unknown_service.
-	_, err = svc.SetServices(ctx, "torrent", []string{"nope.service"})
+	nope := []string{"nope.service"}
+	_, err = svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &nope})
 	wantCode(t, err, 422, "unknown_service")
-	_, err = svc.SetServices(ctx, "torrent", []string{"delugeweb.service"})
+	sub := []string{"delugeweb.service"}
+	_, err = svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &sub})
 	wantCode(t, err, 422, "unknown_service")
 
 	// A stack whose only service has two grouped health units still hits 409 last_unit.
@@ -406,9 +433,10 @@ func TestRequiredAndLastUnitAndUnknownServiceRefusals(t *testing.T) {
 	}
 	finishedOn(t, solo, "solo", solo.Start)
 
-	wantCode(t, solo.MaskUnit(ctx, "solo-deluged", true), 409, "last_unit")
-	wantCode(t, solo.MaskUnit(ctx, "solo-delugeweb", true), 409, "last_unit")
-	_, err = solo.SetServices(ctx, "solo", []string{"deluged.service"})
+	wantCode(t, toggleService(ctx, solo, "solo", "solo-deluged", false), 409, "last_unit")
+	wantCode(t, toggleService(ctx, solo, "solo", "solo-delugeweb", false), 409, "last_unit")
+	soloDis := []string{"deluged.service"}
+	_, err = solo.SetEnabled(ctx, "solo", StackEnabledSet{Disabled: &soloDis})
 	wantCode(t, err, 409, "last_unit")
 }
 
@@ -436,13 +464,16 @@ func TestPreBuildSetServicesAndApproveDisabled(t *testing.T) {
 		}
 
 		// Pre-build validation checks required and needs.
-		_, err = svc.SetServices(ctx, "torrent", []string{"vpn.service"})
+		vpnDis := []string{"vpn.service"}
+		_, err = svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &vpnDis})
 		wantCode(t, err, 409, "required_service")
-		_, err = svc.SetServices(ctx, "torrent", []string{"qbittorrent.service"})
+		qbDis := []string{"qbittorrent.service"}
+		_, err = svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &qbDis})
 		wantNeededBy(t, err, []string{"qui.service"})
 
 		// Pre-build PUT succeeds before Approve and before Start.
-		s, err = svc.SetServices(ctx, "torrent", []string{"transmission.service", "deluged.service"})
+		bothDis := []string{"transmission.service", "deluged.service"}
+		s, err = svc.SetEnabled(ctx, "torrent", StackEnabledSet{Disabled: &bothDis})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -530,7 +561,7 @@ func TestUpdateCarryOverGainedUnitsAndNewServiceApproval(t *testing.T) {
 	ctx := context.Background()
 
 	// Disable Deluge before the updates.
-	if err := svc.MaskUnit(ctx, "torrent-deluged", true); err != nil {
+	if err := toggleService(ctx, svc, "torrent", "torrent-deluged", false); err != nil {
 		t.Fatal(err)
 	}
 	h.deadUnits["deluged.service"] = true
@@ -642,24 +673,24 @@ func TestHTTPSetServicesAndApproveDisabled(t *testing.T) {
 		return w, out
 	}
 
-	// PUT /api/stacks/torrent/services returns 409 needed_by with needed_by list.
-	w, body := doJSON("PUT", "/api/stacks/torrent/services", map[string]any{"disabled": []string{"qbittorrent.service"}})
+	// PUT /api/stacks/torrent/enabled returns 409 needed_by with needed_by list.
+	w, body := doJSON("PUT", "/api/stacks/torrent/enabled", map[string]any{"disabled": []string{"qbittorrent.service"}})
 	if w.Code != 409 || body["code"] != "needed_by" {
-		t.Fatalf("PUT services needed_by: %d %s", w.Code, w.Body)
+		t.Fatalf("PUT enabled needed_by: %d %s", w.Code, w.Body)
 	}
 	deps, _ := body["needed_by"].([]any)
 	if len(deps) != 1 || deps[0] != "qui.service" {
 		t.Fatalf("needed_by = %v, want [qui.service]", body["needed_by"])
 	}
 
-	// PUT /api/stacks/torrent/services with full set succeeds before build.
-	w, _ = doJSON("PUT", "/api/stacks/torrent/services", map[string]any{"disabled": []string{"qbittorrent.service", "qui.service"}})
+	// PUT /api/stacks/torrent/enabled with full set succeeds before build.
+	w, _ = doJSON("PUT", "/api/stacks/torrent/enabled", map[string]any{"disabled": []string{"qbittorrent.service", "qui.service"}})
 	if w.Code != 200 {
-		t.Fatalf("PUT services: %d %s", w.Code, w.Body)
+		t.Fatalf("PUT enabled: %d %s", w.Code, w.Body)
 	}
 	var st Stack
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || !slices.Equal(st.DisabledServices, []string{"qbittorrent.service", "qui.service"}) {
-		t.Fatalf("PUT services body: %v, disabled=%v", err, st.DisabledServices)
+		t.Fatalf("PUT enabled body: %v, disabled=%v", err, st.DisabledServices)
 	}
 
 	// POST /api/stacks/torrent/approve with absent disabled keeps the stored set.

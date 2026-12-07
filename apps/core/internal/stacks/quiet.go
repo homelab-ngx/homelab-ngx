@@ -209,7 +209,7 @@ func (s *Service) quietEligible(ctx context.Context, r store.Stack, setting stri
 	if !slices.Equal(pendingReasons(r, *g, false), []StackUpdateReason{UpdateReasonDependencies}) {
 		return false
 	}
-	if s.variablesGate(r) != nil || !s.isRunning(ctx, r.Name) || s.frozen(ctx, r.Name) {
+	if s.variablesGate(r) != nil || s.disabledGate(r) != nil || !s.isRunning(ctx, r.Name) || s.frozen(ctx, r.Name) {
 		return false
 	}
 	return true

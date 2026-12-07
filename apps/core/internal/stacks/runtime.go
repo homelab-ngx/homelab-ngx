@@ -252,7 +252,10 @@ func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack)
 			return notApproved(name)
 		}
 		if r.Generation == 0 {
-			return s.variablesGate(r)
+			if err := s.variablesGate(r); err != nil {
+				return err
+			}
+			return s.disabledGate(r)
 		}
 		m, err := s.runningManifest(ctx, r)
 		if err != nil {
@@ -352,6 +355,9 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 			return notApproved(name)
 		}
 		if err := s.variablesGate(r); err != nil {
+			return err
+		}
+		if err := s.disabledGate(r); err != nil {
 			return err
 		}
 		if g, err := s.generation(ctx, r); err != nil {
@@ -457,7 +463,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 		if err != nil || g == nil || !pending(r, *g) {
 			continue
 		}
-		if s.variablesGate(r) != nil || s.frozen(ctx, r.Name) {
+		if s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) {
 			continue
 		}
 		queued = append(queued, r.Name)
@@ -764,6 +770,11 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	if err != nil {
 		return err
 	}
+	if cur, rerr := s.row(ctx, name); rerr != nil {
+		return rerr
+	} else if _, err := s.reconcileForStart(ctx, cur, g, m, o); err != nil {
+		return err
+	}
 	// Every start path (boot, thaw, retry) meets this before the health wait.
 	if err := s.misfitGate(name, m); err != nil {
 		return err
@@ -854,6 +865,11 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	if err != nil {
 		return err
 	}
+	prevRow := cur
+	cur, err = s.reconcileForStart(ctx, cur, &g, m, o)
+	if err != nil {
+		return err
+	}
 	booted := bootedArgs(cur)
 	if booted == nil {
 		if booted, err = s.bootArgs(ctx, name, from); err != nil {
@@ -876,7 +892,7 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 		// Sync disabled-service masks before switching in place so a unit a
 		// disabled service gained (or a newly added disabled service) is
 		// masked before switch-to-configuration starts units.
-		oldMasks := liveMasks(cur, from)
+		oldMasks := liveMasks(prevRow, from)
 		newMasks := liveMasks(cur, m)
 		added, removed := diffMasks(oldMasks, newMasks)
 		if err := s.writeMasks(name, newMasks); err != nil {
@@ -955,6 +971,15 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 	}
 	s.attemptBuilt(ctx, o, g.ID, fromSystem, g.System)
 	if prev == nil || !s.isRunning(ctx, name) {
+		if m, merr := decode(g.Manifest); merr == nil {
+			if cur, rerr := s.row(ctx, name); rerr == nil {
+				if cur, err = s.reconcileForStart(ctx, cur, &g, m, o); err != nil {
+					s.clearOp(ctx, name)
+					return err
+				}
+				_ = s.writeMasks(name, liveMasks(cur, m))
+			}
+		}
 		s.clearOp(ctx, name)
 		// It may have stopped while it was built.
 		s.replan(o, StackStepFetch, StackStepBuild)

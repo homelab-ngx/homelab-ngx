@@ -251,7 +251,7 @@
               {#if banner.action === "review"}
                 <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review…</button>
               {:else}
-                <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready} onclick={() => update.mutate()}>
+                <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready || Boolean(s.update_blocker)} onclick={() => update.mutate()}>
                   {banner.action === "rebuild" ? "Rebuild" : "Update"}
                 </button>
               {/if}
@@ -274,6 +274,11 @@
       {/if}
       {#if error}
         <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+      {/if}
+      {#if s.update_blocker}
+        <p role="alert" class="rounded-md bg-warn-soft px-3 py-2 text-warn">
+          Enable {s.update_blocker.disabled.join(", ")} before updating.
+        </p>
       {/if}
       {#if !s.variables_ready}
         {@const missing = missingVariables(s)}

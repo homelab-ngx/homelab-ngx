@@ -41,14 +41,16 @@ type approveIn struct {
 	Body StackApprove
 }
 
-type servicesSetIn struct {
+type enabledCheckIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
-	Body StackServicesSet
+	Body StackEnabledCheckIn
 }
 
-type grantsSetIn struct {
+type enabledCheckBody struct{ Body StackEnabledCheck }
+
+type enabledSetIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
-	Body StackGrantsSet
+	Body StackEnabledSet
 }
 
 type rollbackIn struct {
@@ -307,19 +309,19 @@ func (h *HTTP) Register(a httpx.APIs) {
 			}
 			return &stackBody{Body: s}, nil
 		})
-	httpx.Register(a, httpx.ScopeOperator, op("setStackServices", http.MethodPut, "/stacks/{name}/services",
-		"Set which services of a stack are disabled. Works before and after the first build. Refuses disabling a required service (409 required_service), leaving a needed service off under an enabled one (409 needed_by), or disabling every service (409 last_unit).", 0),
-		func(ctx context.Context, in *servicesSetIn) (*stackBody, error) {
-			s, err := h.svc.SetServices(ctx, in.Name, in.Body.Disabled)
+	httpx.Register(a, httpx.ScopeOperator, op("checkStackEnabled", http.MethodPost, "/stacks/{name}/enabled/check",
+		"Evaluate a proposed disabled-services and declined-grants state (or one toggle) without changing anything. Pass rev to check an approval against the fetched manifest.", 0),
+		func(ctx context.Context, in *enabledCheckIn) (*enabledCheckBody, error) {
+			res, err := h.svc.CheckEnabled(ctx, in.Name, in.Body)
 			if err != nil {
 				return nil, err
 			}
-			return &stackBody{Body: s}, nil
+			return &enabledCheckBody{Body: res}, nil
 		})
-	httpx.Register(a, httpx.ScopeOperator, op("setStackGrants", http.MethodPut, "/stacks/{name}/grants",
-		"Replace the stack's declined grants set. Works before and after the first build; route, port, egress, discovery and announce changes apply live, and storage, GPU, containers and API at the next restart.", 0),
-		func(ctx context.Context, in *grantsSetIn) (*stackBody, error) {
-			s, err := h.svc.SetGrants(ctx, in.Name, in.Body)
+	httpx.Register(a, httpx.ScopeOperator, op("setStackEnabled", http.MethodPut, "/stacks/{name}/enabled",
+		"Set which services of a stack are disabled and which grants are declined. Works before and after the first build; absent fields keep their stored values.", 0),
+		func(ctx context.Context, in *enabledSetIn) (*stackBody, error) {
+			s, err := h.svc.SetEnabled(ctx, in.Name, in.Body)
 			if err != nil {
 				return nil, err
 			}

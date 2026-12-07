@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -64,39 +63,19 @@ func stackApproveAction(c *cli.Context) error {
 	}
 	req := stacks.StackApprove{Rev: rev}
 	if vals := sliceFlags["disable"]; len(vals) > 0 {
-		disabled := slices.Clone(vals)
-		req.Disabled = &disabled
+		empty := []string{}
+		chk, _, err := checkDisableServices(c, name, rev, &empty, vals, bools["with-dependents"], "approval cancelled")
+		if err != nil {
+			return err
+		}
+		req.Disabled = &chk.Disabled
 	}
 	if vals := sliceFlags["decline"]; len(vals) > 0 {
 		declined := slices.Clone(vals)
 		req.Declined = &declined
 	}
-	withDeps := bools["with-dependents"]
 
-	var approved *stacks.Stack
-	for attempt := 0; attempt < 3; attempt++ {
-		approved, err = call[stacks.Stack](c.Context, http.MethodPost, stackPath(name, "/approve"), req)
-		if err == nil {
-			break
-		}
-		var apiErr *APIError
-		if req.Disabled == nil || !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "needed_by" {
-			return err
-		}
-		neededBy := apiErr.StringSlice("needed_by")
-		if len(neededBy) == 0 {
-			return err
-		}
-		ok, cerr := confirmDependents(c, cur.Fetched.Services, "", neededBy, withDeps, apiErr)
-		if cerr != nil {
-			return cerr
-		}
-		if !ok {
-			return fmt.Errorf("approval cancelled")
-		}
-		next := mergeUnique(*req.Disabled, neededBy)
-		req.Disabled = &next
-	}
+	approved, err := call[stacks.Stack](c.Context, http.MethodPost, stackPath(name, "/approve"), req)
 	if err != nil {
 		return err
 	}
@@ -194,9 +173,14 @@ func stackServicesSetAction(c *cli.Context) error {
 	if enableAll {
 		target = []string{}
 	} else {
-		target = mergeUnique(nil, disableVals)
+		empty := []string{}
+		chk, _, err := checkDisableServices(c, name, "", &empty, disableVals, bools["with-dependents"], "cancelled")
+		if err != nil {
+			return err
+		}
+		target = chk.Disabled
 	}
-	updated, err := setStackServicesWithDeps(c, name, cur, target, "", bools["with-dependents"])
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Disabled: &target})
 	if err != nil {
 		return err
 	}
@@ -224,20 +208,15 @@ func stackServicesDisableAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	svcs := stackServices(cur)
-	resolved := make([]string, 0, len(targets))
-	for _, raw := range targets {
-		if svc, ok := resolveService(svcs, raw); ok {
-			resolved = append(resolved, svc.Unit)
-		} else {
-			resolved = append(resolved, raw)
-		}
-	}
-	nextDisabled := mergeUnique(cur.DisabledServices, resolved)
-	updated, err := setStackServicesWithDeps(c, name, cur, nextDisabled, formatServiceList(svcs, resolved), bools["with-dependents"])
+	chk, resolved, err := checkDisableServices(c, name, "", nil, targets, bools["with-dependents"], "cancelled")
 	if err != nil {
 		return err
 	}
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Disabled: &chk.Disabled})
+	if err != nil {
+		return err
+	}
+	svcs := stackServices(*updated)
 	newlyDisabled := diffStrings(updated.DisabledServices, cur.DisabledServices)
 	if len(newlyDisabled) == 0 {
 		return emit(c, updated, fmt.Sprintf("✔ Already disabled in %s: %s.", name, formatServiceList(svcs, resolved)))
@@ -255,66 +234,18 @@ func stackServicesEnableAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	svcs := stackServices(cur)
-	mains := make([]string, 0, len(targets))
-	for _, raw := range targets {
-		svc, ok := resolveService(svcs, raw)
-		if !ok {
-			return fmt.Errorf("stack %q has no service named %q", name, raw)
-		}
-		if !slices.Contains(mains, svc.Unit) {
-			mains = append(mains, svc.Unit)
-		}
+	chk, resolved, err := checkEnableServices(c, name, targets)
+	if err != nil {
+		return err
 	}
-
-	// When a generation is built, DELETE /services/{unit}/mask lets the daemon
-	// unmask each service along with both manifest needs and systemd
-	// Requires=/BindsTo= dependencies. Fall back to PUT /stacks/{name}/services
-	// before the first build or for a service only in a pending update.
-	var updated *stacks.Stack
-	usedFallback := false
-	if cur.Generation > 0 {
-		for i, u := range mains {
-			hostUnit := hostUnitName(name, u)
-			err := send(c.Context, http.MethodDelete, "/services/"+url.PathEscape(hostUnit)+"/mask", nil)
-			if err != nil {
-				var apiErr *APIError
-				if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "unknown_unit" {
-					usedFallback = true
-					if i > 0 {
-						if refreshed, rerr := getStack(c, name); rerr == nil {
-							cur = refreshed
-						}
-					}
-					break
-				}
-				return err
-			}
-		}
-		if !usedFallback {
-			s, err := getStack(c, name)
-			if err != nil {
-				return err
-			}
-			updated = &s
-		}
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Disabled: &chk.Disabled})
+	if err != nil {
+		return err
 	}
-	if cur.Generation == 0 || usedFallback {
-		toEnable := manifestNeedsClosure(svcs, mains)
-		nextDisabled := make([]string, 0, len(cur.DisabledServices))
-		for _, u := range cur.DisabledServices {
-			if !toEnable[u] {
-				nextDisabled = append(nextDisabled, u)
-			}
-		}
-		updated, err = call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/services"), stacks.StackServicesSet{Disabled: nextDisabled})
-		if err != nil {
-			return err
-		}
-	}
+	svcs := stackServices(*updated)
 	newlyEnabled := diffStrings(cur.DisabledServices, updated.DisabledServices)
 	if len(newlyEnabled) == 0 {
-		return emit(c, updated, fmt.Sprintf("✔ Already enabled in %s: %s.", name, formatServiceList(svcs, mains)))
+		return emit(c, updated, fmt.Sprintf("✔ Already enabled in %s: %s.", name, formatServiceList(svcs, resolved)))
 	}
 	msg := fmt.Sprintf("✔ Enabled %s in %s.", formatServiceList(svcs, newlyEnabled), name)
 	if updated.Running {
@@ -327,34 +258,121 @@ func stackServicesEnableAction(c *cli.Context) error {
 	return emit(c, updated, msg)
 }
 
-func setStackServicesWithDeps(c *cli.Context, name string, cur stacks.Stack, disabled []string, subject string, withDeps bool) (*stacks.Stack, error) {
-	if disabled == nil {
-		disabled = []string{}
+func checkEnabled(c *cli.Context, name string, in stacks.StackEnabledCheckIn) (*stacks.StackEnabledCheck, error) {
+	return call[stacks.StackEnabledCheck](c.Context, http.MethodPost, stackPath(name, "/enabled/check"), in)
+}
+
+// checkDisableServices asks the daemon to disable each service in targets on
+// top of startDisabled (nil = stored set), collects any other services that
+// cascade off with them, and prompts/refuses unless withDeps is set.
+func checkDisableServices(c *cli.Context, name, rev string, startDisabled *[]string, targets []string, withDeps bool, cancelMsg string) (*stacks.StackEnabledCheck, []string, error) {
+	disabled := startDisabled
+	var (
+		last     *stacks.StackEnabledCheck
+		resolved []string
+		switched []string
+	)
+	for _, raw := range targets {
+		chk, err := checkEnabled(c, name, stacks.StackEnabledCheckIn{
+			Rev:      rev,
+			Disabled: disabled,
+			Toggle:   &stacks.StackEnabledToggle{Service: raw, On: false},
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		last = chk
+		d := slices.Clone(chk.Disabled)
+		disabled = &d
+		if chk.ToggleTarget != "" && !slices.Contains(resolved, chk.ToggleTarget) {
+			resolved = append(resolved, chk.ToggleTarget)
+		}
+		switched = mergeUnique(switched, chk.Switched)
 	}
-	svcs := stackServices(cur)
-	for attempt := 0; attempt < 3; attempt++ {
-		updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/services"), stacks.StackServicesSet{Disabled: disabled})
-		if err == nil {
-			return updated, nil
+	extra := diffStrings(switched, resolved)
+	if len(extra) > 0 {
+		svcs := verdictsToManifestServices(last.Services)
+		subject := ""
+		if len(resolved) > 0 && startDisabled == nil {
+			subject = formatServiceList(svcs, resolved)
 		}
-		var apiErr *APIError
-		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "needed_by" {
-			return nil, err
+		apiErr := &APIError{
+			Status: http.StatusConflict,
+			Code:   "needed_by",
+			Title:  "Conflict",
+			Detail: fmt.Sprintf("disabled services are needed by %s", strings.Join(extra, ", ")),
+			Ext:    map[string]any{"needed_by": extra},
 		}
-		neededBy := apiErr.StringSlice("needed_by")
-		if len(neededBy) == 0 {
-			return nil, err
-		}
-		ok, cerr := confirmDependents(c, svcs, subject, neededBy, withDeps, apiErr)
+		ok, cerr := confirmDependents(c, svcs, subject, extra, withDeps, apiErr)
 		if cerr != nil {
-			return nil, cerr
+			return nil, nil, cerr
 		}
 		if !ok {
-			return nil, fmt.Errorf("cancelled")
+			return nil, nil, errors.New(cancelMsg)
 		}
-		disabled = mergeUnique(disabled, neededBy)
 	}
-	return nil, fmt.Errorf("could not resolve service dependencies for %s", name)
+	return last, resolved, nil
+}
+
+// checkEnableServices asks the daemon to enable each service in targets (and
+// any disabled services they need).
+func checkEnableServices(c *cli.Context, name string, targets []string) (*stacks.StackEnabledCheck, []string, error) {
+	var (
+		disabled *[]string
+		last     *stacks.StackEnabledCheck
+		resolved []string
+	)
+	for _, raw := range targets {
+		chk, err := checkEnabled(c, name, stacks.StackEnabledCheckIn{
+			Disabled: disabled,
+			Toggle:   &stacks.StackEnabledToggle{Service: raw, On: true},
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		last = chk
+		d := slices.Clone(chk.Disabled)
+		disabled = &d
+		if chk.ToggleTarget != "" && !slices.Contains(resolved, chk.ToggleTarget) {
+			resolved = append(resolved, chk.ToggleTarget)
+		}
+	}
+	return last, resolved, nil
+}
+
+// checkToggleGrants asks the daemon to approve (on=true) or decline (on=false)
+// each grant key in keys.
+func checkToggleGrants(c *cli.Context, name string, keys []string, on bool) (*stacks.StackEnabledCheck, error) {
+	var (
+		declined *[]string
+		last     *stacks.StackEnabledCheck
+	)
+	for _, k := range keys {
+		chk, err := checkEnabled(c, name, stacks.StackEnabledCheckIn{
+			Declined: declined,
+			Toggle:   &stacks.StackEnabledToggle{Grant: k, On: on},
+		})
+		if err != nil {
+			return nil, err
+		}
+		last = chk
+		d := slices.Clone(chk.Declined)
+		declined = &d
+	}
+	return last, nil
+}
+
+func verdictsToManifestServices(vs []stacks.StackServiceVerdict) []stacks.StackManifestService {
+	out := make([]stacks.StackManifestService, len(vs))
+	for i, v := range vs {
+		out[i] = stacks.StackManifestService{
+			Unit:  v.Unit,
+			Label: v.Label,
+			Units: v.Units,
+			Needs: v.Needs,
+		}
+	}
+	return out
 }
 
 func printStackServices(c *cli.Context, s stacks.Stack) error {
@@ -552,7 +570,7 @@ func stackGrantsSetAction(c *cli.Context) error {
 	if !approveAll {
 		target = mergeUnique(nil, declineVals)
 	}
-	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/grants"), stacks.StackGrantsSet{Declined: target})
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Declined: &target})
 	if err != nil {
 		return err
 	}
@@ -577,8 +595,11 @@ func stackGrantsDeclineAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	next := mergeUnique(cur.DeclinedGrants, keys)
-	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/grants"), stacks.StackGrantsSet{Declined: next})
+	chk, err := checkToggleGrants(c, name, keys, false)
+	if err != nil {
+		return err
+	}
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Declined: &chk.Declined})
 	if err != nil {
 		return err
 	}
@@ -602,22 +623,11 @@ func stackGrantsApproveAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	known := map[string]bool{}
-	for _, g := range allStackGrants(cur) {
-		known[g.Key] = true
+	chk, err := checkToggleGrants(c, name, keys, true)
+	if err != nil {
+		return err
 	}
-	for _, k := range keys {
-		if !known[k] {
-			return fmt.Errorf("stack %q has no grant %q", name, k)
-		}
-	}
-	next := make([]string, 0, len(cur.DeclinedGrants))
-	for _, k := range cur.DeclinedGrants {
-		if !slices.Contains(keys, k) {
-			next = append(next, k)
-		}
-	}
-	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/grants"), stacks.StackGrantsSet{Declined: next})
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(name, "/enabled"), stacks.StackEnabledSet{Declined: &chk.Declined})
 	if err != nil {
 		return err
 	}
@@ -918,26 +928,9 @@ func printGrantChanges(changes []stacks.StackGrantChange) {
 
 func stackServices(s stacks.Stack) []stacks.StackManifestService {
 	if s.Approved != nil {
-		if len(s.Approved.Services) > 0 {
-			return s.Approved.Services
-		}
-		return synthesizeServices(s.Approved.Manifest)
+		return s.Approved.Services
 	}
-	if len(s.Fetched.Services) > 0 {
-		return s.Fetched.Services
-	}
-	return synthesizeServices(s.Fetched.Manifest)
-}
-
-func synthesizeServices(m stacks.StackManifest) []stacks.StackManifestService {
-	if len(m.Health.Units) == 0 {
-		return nil
-	}
-	out := make([]stacks.StackManifestService, 0, len(m.Health.Units))
-	for _, u := range m.Health.Units {
-		out = append(out, stacks.StackManifestService{Unit: u})
-	}
-	return out
+	return s.Fetched.Services
 }
 
 func stackGrants(s stacks.Stack) []stacks.StackGrant {
@@ -964,26 +957,6 @@ func allStackGrants(s stacks.Stack) []stacks.StackGrant {
 	add(s.Fetched.Grants)
 	add(s.NewGrants)
 	return out
-}
-
-func resolveService(svcs []stacks.StackManifestService, raw string) (stacks.StackManifestService, bool) {
-	withSvc := raw
-	if !strings.Contains(withSvc, ".") {
-		withSvc += ".service"
-	}
-	for _, svc := range svcs {
-		if svc.Unit == raw || svc.Unit == withSvc {
-			return svc, true
-		}
-	}
-	for _, svc := range svcs {
-		for _, u := range svc.Units {
-			if u == raw || u == withSvc {
-				return svc, true
-			}
-		}
-	}
-	return stacks.StackManifestService{}, false
 }
 
 func formatService(svcs []stacks.StackManifestService, mainUnit string) string {
@@ -1053,32 +1026,6 @@ func warnMayFailGrants(c *cli.Context, grants []stacks.StackGrant, keys []string
 			fmt.Fprintf(os.Stderr, "Warning: declining %s may keep the stack from starting.\n", k)
 		}
 	}
-}
-
-func manifestNeedsClosure(svcs []stacks.StackManifestService, mains []string) map[string]bool {
-	byUnit := make(map[string]stacks.StackManifestService, len(svcs))
-	for _, svc := range svcs {
-		byUnit[svc.Unit] = svc
-	}
-	seen := map[string]bool{}
-	queue := make([]string, 0, len(mains))
-	for _, u := range mains {
-		if !seen[u] {
-			seen[u] = true
-			queue = append(queue, u)
-		}
-	}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, need := range byUnit[cur].Needs {
-			if !seen[need] {
-				seen[need] = true
-				queue = append(queue, need)
-			}
-		}
-	}
-	return seen
 }
 
 func hostUnitName(stack, unit string) string {

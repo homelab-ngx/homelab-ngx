@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Stack } from "#lib/api/client.ts";
+import { api, type Schema, type Stack } from "#lib/api/client.ts";
 import Harness from "./AddHarness.test.svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(async () => {}) }));
@@ -53,11 +53,23 @@ const addedStack = (name: string): Stack =>
     variables_ready: true,
   }) as unknown as Stack;
 
+const singleCheck = (name: string): Schema<"StackEnabledCheck"> => ({
+  disabled: [],
+  declined: [],
+  switched: [],
+  services: [{ unit: `${name}.service`, on: true, locked: true, lock_reason: "last_service" }],
+  grants: [],
+  variables_ready: true,
+  missing_variables: [],
+  restart_needed: false,
+});
+
 describe("stacks/add", () => {
   it("shows nothing about SSH keys when adding a public repository", async () => {
     const post = vi
       .spyOn(api, "POST")
-      .mockResolvedValue({ data: addedStack("public-app"), response: new Response(null, { status: 201 }) } as never);
+      .mockResolvedValueOnce({ data: addedStack("public-app"), response: new Response(null, { status: 201 }) } as never)
+      .mockResolvedValueOnce({ data: singleCheck("public-app"), response: new Response(null, { status: 200 }) } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
     await fireEvent.input(screen.getByPlaceholderText("https://github.com/owner/homelab-paperless"), {
@@ -88,6 +100,10 @@ describe("stacks/add", () => {
       .mockResolvedValueOnce({
         data: addedStack("private-app"),
         response: new Response(null, { status: 201 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: singleCheck("private-app"),
+        response: new Response(null, { status: 200 }),
       } as never);
 
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -111,10 +127,10 @@ describe("stacks/add", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
-    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(3);
   });
 
-  it("walks through Services, Access and Configure, enforcing needs and declining path variables", async () => {
+  it("walks through Services, Access and Configure using daemon check verdicts", async () => {
     const torrent: Stack = {
       ...addedStack("torrent"),
       source: "github:homelab-ngx/stack-torrent",
@@ -148,28 +164,6 @@ describe("stacks/add", () => {
         at: "2026-12-07T00:00:00Z",
         rev: "4d62b0d1234567890",
         url: "github:homelab-ngx/stack-torrent",
-        services: [
-          { unit: "vpn.service", label: "VPN", required: true },
-          { unit: "qbittorrent.service", label: "qBittorrent" },
-          { unit: "qui.service", label: "qui", needs: ["qbittorrent.service"] },
-          { unit: "transmission.service", label: "Transmission" },
-          { unit: "deluged.service", label: "Deluge", units: ["delugeweb.service"] },
-        ],
-        grants: [
-          { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }] },
-          { key: "route:transmission.home.example", kind: "route", subject: "transmission.home.example", fields: [{ name: "port", value: "9091" }] },
-          {
-            key: "storage:MEDIA_DIR",
-            kind: "storage",
-            subject: "MEDIA_DIR",
-            fields: [
-              { name: "mount", value: "/pool/media" },
-              { name: "mode", value: "read-write" },
-            ],
-            may_fail: true,
-            requires_restart: true,
-          },
-        ],
         manifest: {
           name: "torrent",
           version: "1.0",
@@ -177,18 +171,62 @@ describe("stacks/add", () => {
           gpu: false,
           egress: [],
           ports: [],
-          routes: [
-            { host: "qui.home.example", port: 7476 },
-            { host: "transmission.home.example", port: 9091 },
-          ],
-          health: { units: ["vpn.service", "qbittorrent.service", "qui.service", "transmission.service", "deluged.service", "delugeweb.service"] },
+          routes: [{ host: "qui.home.example", port: 7476 }],
+          health: { units: ["vpn.service", "transmission.service"] },
         },
       },
     } as unknown as Stack;
 
+    const services: Schema<"StackServiceVerdict">[] = [
+      { unit: "vpn.service", label: "VPN", on: true, locked: true, lock_reason: "required" },
+      { unit: "transmission.service", label: "Transmission", on: true, locked: false },
+    ];
+    const grants: Schema<"StackGrantVerdict">[] = [
+      { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }], on: true },
+      {
+        key: "storage:MEDIA_DIR",
+        kind: "storage",
+        subject: "MEDIA_DIR",
+        fields: [
+          { name: "mount", value: "/pool/media" },
+          { name: "mode", value: "read-write" },
+        ],
+        may_fail: true,
+        needs_restart: true,
+        on: true,
+      },
+    ];
+    const check0: Schema<"StackEnabledCheck"> = {
+      disabled: [],
+      declined: [],
+      switched: [],
+      services,
+      grants,
+      variables_ready: false,
+      missing_variables: ["MEDIA_DIR"],
+      restart_needed: false,
+    };
+    const check1: Schema<"StackEnabledCheck"> = {
+      ...check0,
+      disabled: ["transmission.service"],
+      services: [services[0]!, { ...services[1]!, on: false }],
+      toggle_target: "transmission.service",
+    };
+    const check2: Schema<"StackEnabledCheck"> = {
+      ...check1,
+      declined: ["storage:MEDIA_DIR"],
+      grants: [grants[0]!, { ...grants[1]!, on: false }],
+      variables_ready: true,
+      missing_variables: [],
+      toggle_target: "storage:MEDIA_DIR",
+    };
+
     const post = vi
       .spyOn(api, "POST")
       .mockResolvedValueOnce({ data: torrent, response: new Response(null, { status: 201 }) } as never)
+      .mockResolvedValueOnce({ data: check0, response: new Response(null, { status: 200 }) } as never)
+      .mockResolvedValueOnce({ data: check1, response: new Response(null, { status: 200 }) } as never)
+      .mockResolvedValueOnce({ data: check2, response: new Response(null, { status: 200 }) } as never)
       .mockResolvedValueOnce({ data: torrent, response: new Response(null, { status: 200 }) } as never)
       .mockResolvedValueOnce({ data: torrent, response: new Response(null, { status: 202 }) } as never);
 
@@ -201,41 +239,20 @@ describe("stacks/add", () => {
     // Step 2: Services
     await vi.waitFor(() => expect(screen.getByText("VPN")).toBeTruthy());
     const checkboxes = () => screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(checkboxes()).toHaveLength(5);
-    expect(checkboxes()[0]!.disabled).toBe(true); // VPN required
-    expect(checkboxes().every((c) => c.checked)).toBe(true);
-
-    // Unchecking qBittorrent unchecks qui too with a hint.
+    expect(checkboxes()).toHaveLength(2);
+    expect(checkboxes()[0]!.disabled).toBe(true);
     await fireEvent.click(checkboxes()[1]!);
-    expect(checkboxes()[1]!.checked).toBe(false);
-    expect(checkboxes()[2]!.checked).toBe(false);
-    expect(screen.getByText("qui off · needs qBittorrent")).toBeTruthy();
-
-    // Checking qui re-checks qBittorrent.
-    await fireEvent.click(checkboxes()[2]!);
-    expect(checkboxes()[1]!.checked).toBe(true);
-    expect(checkboxes()[2]!.checked).toBe(true);
-
-    // Uncheck Transmission and Deluge.
-    await fireEvent.click(checkboxes()[3]!);
-    await fireEvent.click(checkboxes()[4]!);
+    await vi.waitFor(() => expect(checkboxes()[1]!.checked).toBe(false));
 
     // Next -> Step 3: Access
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("qui.home.example")).toBeTruthy();
     const grantBoxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(grantBoxes).toHaveLength(3);
-
-    // Decline Transmission's route (no warning) and MEDIA_DIR storage (may fail warning).
     await fireEvent.click(grantBoxes[1]!);
-    expect(screen.getByText("declined")).toBeTruthy();
-    expect(screen.queryByText(/may not start/)).toBeNull();
-
-    await fireEvent.click(grantBoxes[2]!);
-    expect(screen.getByText("may fail")).toBeTruthy();
+    expect(await screen.findByText("may fail")).toBeTruthy();
     expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
 
-    // Next -> Step 4: Configure; MEDIA_DIR is not asked for and Approve and install is enabled.
+    // Next -> Step 4: Configure
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.queryByText("MEDIA_DIR")).toBeNull();
     const installBtn = screen.getByRole("button", { name: "Approve and install" }) as HTMLButtonElement;
@@ -253,57 +270,11 @@ describe("stacks/add", () => {
         params: { path: { name: "torrent" } },
         body: {
           rev: "4d62b0d1234567890",
-          disabled: ["transmission.service", "deluged.service"],
-          declined: ["route:transmission.home.example", "storage:MEDIA_DIR"],
+          disabled: ["transmission.service"],
+          declined: ["storage:MEDIA_DIR"],
         },
       }),
     );
     expect(post).toHaveBeenCalledWith("/stacks/{name}/start", { params: { path: { name: "torrent" } } });
-  });
-
-  it("locks the last remaining checked service in the Services step", async () => {
-    const players: Stack = {
-      ...addedStack("players"),
-      fetched: {
-        at: "2026-12-07T00:00:00Z",
-        rev: "111222333",
-        url: "github:alice/players",
-        services: [
-          { unit: "plex.service", label: "Plex" },
-          { unit: "jellyfin.service", label: "Jellyfin" },
-        ],
-        grants: [],
-        manifest: {
-          name: "players",
-          version: "1.0",
-          containers: false,
-          gpu: false,
-          egress: [],
-          ports: [],
-          routes: [],
-          health: { units: ["plex.service", "jellyfin.service"] },
-        },
-      },
-    } as unknown as Stack;
-
-    vi.spyOn(api, "POST").mockResolvedValueOnce({ data: players, response: new Response(null, { status: 201 }) } as never);
-    render(Harness, { props: { client: new QueryClient() } });
-    await fireEvent.input(screen.getByPlaceholderText("https://github.com/owner/homelab-paperless"), {
-      target: { value: "https://github.com/alice/players" },
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Read the repo" }));
-
-    await vi.waitFor(() => expect(screen.getByText("Plex")).toBeTruthy());
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    await fireEvent.click(boxes[0]!);
-    expect(boxes[0]!.checked).toBe(false);
-    expect(boxes[1]!.checked).toBe(true);
-    expect(boxes[1]!.disabled).toBe(true);
-    expect(screen.getByText("last one")).toBeTruthy();
-    expect(screen.getByText("A stack runs at least one service.")).toBeTruthy();
-
-    // No grants -> Next skips Access straight to Configure.
-    await fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy();
   });
 });

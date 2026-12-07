@@ -118,6 +118,9 @@ type Stack struct {
 	// `commits_available`: an approved update is waiting (see update_reasons).
 	UpdateState StackUpdateState `json:"update_state" enum:"up_to_date,commits_available,needs_approval" doc:"needs_approval: the fetched commit asks for new grants or adds new services. commits_available: an approved update is waiting (see update_reasons)."`
 
+	// UpdateBlocker Stored disabled services that keep the approved manifest from starting.
+	UpdateBlocker *StackDisabledBlocker `json:"update_blocker,omitempty" doc:"Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."`
+
 	// Folders The added folders.
 	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
 
@@ -269,17 +272,96 @@ type StackApprove struct {
 	Declined *[]string `json:"declined,omitempty" doc:"Stable grant keys to decline with this approval. Absent keeps the stored declined set; an empty list approves every grant."`
 }
 
-// StackServicesSet is the body of setStackServices.
-type StackServicesSet struct {
-	// Disabled Services (by main unit) to disable. An empty list enables all services.
-	Disabled []string `json:"disabled" doc:"Services (by main unit) to disable. Disabling a service masks its main unit and every unit in its units list, helpers included. An empty list enables all services."`
+// StackEnabledToggle proposes switching one service or one grant on or off.
+// Set either Service or Grant, not both.
+type StackEnabledToggle struct {
+	// Service Service to switch: main unit, grouped unit, short name or host unit name.
+	Service string `json:"service,omitempty" doc:"Service to switch: main unit, grouped unit, short name without .service, or host unit name."`
+
+	// Grant Stable key of a grant to switch.
+	Grant string `json:"grant,omitempty" doc:"Stable key of a grant to switch."`
+
+	// On True to enable a service or approve a grant; false to disable or decline.
+	On bool `json:"on" doc:"True to enable a service or approve a grant; false to disable or decline."`
 }
 
-// StackGrantsSet is the body of setStackGrants.
-type StackGrantsSet struct {
-	// Declined Stable grant keys to decline. Any grant of the stack not listed
-	// here is approved.
-	Declined []string `json:"declined" doc:"Stable grant keys to decline. Any grant of the stack not listed here is approved."`
+// StackEnabledCheckIn is the body of checkStackEnabled.
+type StackEnabledCheckIn struct {
+	// Rev Check against the fetched commit rev (for an approval); absent checks a later change.
+	Rev string `json:"rev,omitempty" doc:"Fetched commit to check an approval against. Absent checks a later change against the running generation's manifest (or the approved/fetched manifest before the first build)."`
+
+	// Disabled Proposed disabled services (by main unit); absent uses the stored set.
+	Disabled *[]string `json:"disabled,omitempty" doc:"Proposed disabled services (by main unit). Absent uses the stack's stored disabled services."`
+
+	// Declined Proposed declined grant keys; absent uses the stored set.
+	Declined *[]string `json:"declined,omitempty" doc:"Proposed declined grant keys. Absent uses the stack's stored declined grants."`
+
+	// Toggle One service or grant to switch on or off on top of disabled and declined.
+	Toggle *StackEnabledToggle `json:"toggle,omitempty" doc:"One service or grant to switch on or off on top of disabled and declined."`
+}
+
+// StackServiceLockReason explains why a service cannot be disabled.
+type StackServiceLockReason string
+
+// Values of StackServiceLockReason.
+const (
+	ServiceLockRequired    StackServiceLockReason = "required"
+	ServiceLockLastService StackServiceLockReason = "last_service"
+)
+
+// StackServiceVerdict is the daemon's decision on one service under the checked state.
+type StackServiceVerdict struct {
+	Unit         string                 `json:"unit" doc:"The service's main unit inside the stack."`
+	Label        string                 `json:"label,omitempty" doc:"The name shown for the service."`
+	Icon         string                 `json:"icon,omitempty" doc:"The service's icon."`
+	Units        []string               `json:"units,omitempty" doc:"Other units switched together with this service, helpers included."`
+	Needs        []string               `json:"needs,omitempty" doc:"Other services (by main unit) this service cannot work without, including systemd hard dependencies when built."`
+	On           bool                   `json:"on" doc:"True when the service is enabled in the checked state."`
+	Locked       bool                   `json:"locked" doc:"True when the service cannot be disabled from the checked state."`
+	LockReason   StackServiceLockReason `json:"lock_reason,omitempty" enum:"required,last_service" doc:"Why the service cannot be disabled: required (the service or a dependent is required) or last_service (it is the last enabled service)."`
+	SwitchesWith []string               `json:"switches_with,omitempty" doc:"Other services (by main unit) that would switch together with this service if toggled from the checked state."`
+}
+
+// StackGrantVerdict is the daemon's decision on one grant under the checked state.
+type StackGrantVerdict struct {
+	Key          string            `json:"key" doc:"Stable identifier for this grant."`
+	Kind         StackGrantKind    `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Subject      string            `json:"subject" doc:"Primary value naming this grant."`
+	Fields       []StackGrantField `json:"fields" doc:"Ordered fields describing this grant."`
+	Reason       string            `json:"reason,omitempty" doc:"Why the stack asks for this grant."`
+	On           bool              `json:"on" doc:"True when the grant is approved in the checked state."`
+	MayFail      bool              `json:"may_fail,omitempty" doc:"True when declining this grant may keep the stack from starting."`
+	NeedsRestart bool              `json:"needs_restart,omitempty" doc:"True when changing this grant on a running stack applies at the next restart."`
+}
+
+// StackDisabledBlocker reports stored disabled services that keep a manifest from starting.
+type StackDisabledBlocker struct {
+	Required    []string `json:"required,omitempty" doc:"Required services that are disabled or need a disabled service."`
+	Disabled    []string `json:"disabled" doc:"Disabled services blocking the manifest."`
+	AllDisabled bool     `json:"all_disabled,omitempty" doc:"True when closing disabled services over the manifest's dependencies leaves no service enabled."`
+}
+
+// StackEnabledCheck is the answer of checkStackEnabled.
+type StackEnabledCheck struct {
+	Disabled         []string              `json:"disabled" doc:"Resulting disabled services (by main unit), in manifest order."`
+	Declined         []string              `json:"declined" doc:"Resulting declined grant keys, in manifest order."`
+	Switched         []string              `json:"switched" doc:"Other services (by main unit) switched along with toggle, in manifest order."`
+	ToggleTarget     string                `json:"toggle_target,omitempty" doc:"Resolved main unit or grant key of toggle, when toggle was given."`
+	Services         []StackServiceVerdict `json:"services" doc:"Verdict for every service of the checked manifest."`
+	Grants           []StackGrantVerdict   `json:"grants" doc:"Verdict for every grant of the checked manifest."`
+	VariablesReady   bool                  `json:"variables_ready" doc:"True when every variable the checked manifest requires (excluding declined path variables) has a value."`
+	MissingVariables []string              `json:"missing_variables" doc:"Required variables of the checked manifest (excluding declined path variables) that have no value."`
+	RestartNeeded    bool                  `json:"restart_needed" doc:"True when applying these choices to the running stack would need a container restart."`
+	Blocker          *StackDisabledBlocker `json:"blocker,omitempty" doc:"Present when stored disabled services block the checked manifest."`
+}
+
+// StackEnabledSet is the body of setStackEnabled.
+type StackEnabledSet struct {
+	// Disabled Services (by main unit) to disable. Absent keeps the stored disabled services; an empty list enables all services.
+	Disabled *[]string `json:"disabled,omitempty" doc:"Services (by main unit) to disable. Absent keeps the stored disabled services; an empty list enables all services."`
+
+	// Declined Stable grant keys to decline. Absent keeps the stored declined grants; an empty list approves every grant.
+	Declined *[]string `json:"declined,omitempty" doc:"Stable grant keys to decline. Absent keeps the stored declined grants; an empty list approves every grant."`
 }
 
 // StackCommit is one commit of a stack's source.

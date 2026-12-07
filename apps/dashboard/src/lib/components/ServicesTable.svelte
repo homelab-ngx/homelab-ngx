@@ -1,20 +1,15 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
-  import { api, call, describe, ProblemError, type ServiceInfo, type Stack } from "#lib/api/client.ts";
-  import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
+  import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
+  import { checkStackEnabled, fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
   import { bytes, cpu } from "#lib/format.ts";
   import {
-    dependentsOf,
-    isRequiredService,
     joinNames,
-    needsOf,
-    resolvedServices,
     serviceAllUnits,
     serviceDisplayName,
-    serviceForUnit,
     stripServiceSuffix,
-    wouldDisableAll,
+    type StackServiceVerdict,
   } from "#lib/stack-wizard.ts";
   import { hostUnitName, logId, serviceIcon, shortName, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import AskDialog from "./ask/AskDialog.svelte";
@@ -32,19 +27,22 @@
 
   interface DisableTarget {
     title: string;
-    unit: string;
-    mainUnit: string | null;
+    mainUnit: string;
     groupUnits: string[];
     deps: string[];
+    nextDisabled: string[];
+    verdicts: StackServiceVerdict[];
   }
   interface EnableTarget {
     title: string;
-    unit: string;
     needs: string[];
+    nextDisabled: string[];
+    verdicts: StackServiceVerdict[];
   }
 
   const client = useQueryClient();
   let actionError = $state("");
+  let checking = $state(false);
   /** The service the operator is asked to confirm disabling. */
   let disabling = $state<DisableTarget | null>(null);
   /** The disabled service whose dependencies will also be enabled on confirm. */
@@ -55,28 +53,42 @@
   const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
   const assistantOn = $derived(!!assistant.data && assistant.data.provider !== "none");
 
-  const svcList = $derived(resolvedServices(stack.approved ?? stack.fetched));
-  const svcByUnit = $derived(new Map(svcList.map((s) => [s.unit, s])));
-  const disabledSet = $derived.by(() => {
-    const set = new Set(stack.disabled_services ?? []);
-    if (set.size > 0) return set;
-    for (const u of services) {
-      if (!u.masked) continue;
-      const svc = serviceForUnit(svcList, stack.name, u.unit_name);
-      if (svc) set.add(svc.unit);
+  const enabled = createQuery(() => ({
+    queryKey: keys.stackEnabled(stack.name),
+    queryFn: () => checkStackEnabled(stack.name),
+  }));
+
+  function indexVerdicts(list: readonly StackServiceVerdict[]): Map<string, StackServiceVerdict> {
+    const map = new Map<string, StackServiceVerdict>();
+    for (const v of list) {
+      for (const u of serviceAllUnits(v)) {
+        map.set(u, v);
+        map.set(stripServiceSuffix(u), v);
+        const h = hostUnitName(stack.name, u);
+        map.set(h, v);
+        map.set(stripServiceSuffix(h), v);
+      }
     }
-    return set;
-  });
+    return map;
+  }
+
+  const verdicts = $derived(enabled.data?.services ?? []);
+  const verdictByUnit = $derived(indexVerdicts(verdicts));
+  const modalVerdictByUnit = $derived(
+    indexVerdicts(disabling?.verdicts ?? enabling?.verdicts ?? verdicts),
+  );
+
+  const verdictFor = (u: string) => verdictByUnit.get(u) ?? verdictByUnit.get(stripServiceSuffix(u));
 
   const nameOfUnit = (u: string) => {
-    const svc = svcByUnit.get(u) ?? serviceForUnit(svcList, stack.name, u);
+    const svc = modalVerdictByUnit.get(u) ?? modalVerdictByUnit.get(stripServiceSuffix(u));
     return svc ? serviceDisplayName(svc, stack.name) : shortName(stack.name, u);
   };
 
   const hostLabelOf = (u: string) => stripServiceSuffix(hostUnitName(stack.name, u));
 
   const iconOfMain = (u: string) => {
-    const svc = svcByUnit.get(u) ?? serviceForUnit(svcList, stack.name, u);
+    const svc = modalVerdictByUnit.get(u) ?? modalVerdictByUnit.get(stripServiceSuffix(u));
     return svc ? serviceIcon(stack, svc) : undefined;
   };
 
@@ -112,39 +124,9 @@
     onSettled: () => markStale(client),
   }));
 
-  function absorbNeededBy(e: unknown): boolean {
-    if (!(e instanceof ProblemError) || e.status !== 409 || e.code !== "needed_by" || !disabling) return false;
-    const raw = e.extra.needed_by;
-    if (!Array.isArray(raw)) return false;
-    const needed = raw.filter((x): x is string => typeof x === "string" && x.length > 0);
-    if (needed.length === 0) return false;
-    const main = typeof e.extra.service === "string" && e.extra.service ? e.extra.service : disabling.mainUnit;
-    disabling = { ...disabling, mainUnit: main, deps: [...new Set([...disabling.deps, ...needed])] };
-    maskError = "";
-    return true;
-  }
-
-  const mask = createMutation(() => ({
-    mutationFn: ({ unit, on }: { unit: string; on: boolean }) => {
-      const params = { params: { path: { unit } } };
-      return on ? call(api.PUT("/services/{unit}/mask", params)) : call(api.DELETE("/services/{unit}/mask", params));
-    },
-    onMutate: () => ((actionError = ""), (maskError = "")),
-    onSuccess: () => {
-      disabling = null;
-      enabling = null;
-    },
-    onError: (e, v) => {
-      if (v.on && absorbNeededBy(e)) return;
-      if (v.on || enabling) maskError = describe(e);
-      else actionError = describe(e);
-    },
-    onSettled: () => markStale(client),
-  }));
-
-  const setServices = createMutation(() => ({
+  const setEnabled = createMutation(() => ({
     mutationFn: (disabled: string[]) =>
-      call<Stack>(api.PUT("/stacks/{name}/services", { params: { path: { name: stack.name } }, body: { disabled } })),
+      call<Stack>(api.PUT("/stacks/{name}/enabled", { params: { path: { name: stack.name } }, body: { disabled } })),
     onMutate: () => ((actionError = ""), (maskError = "")),
     onSuccess: (s) => {
       client.setQueryData(keys.stack(stack.name), s);
@@ -152,48 +134,74 @@
       enabling = null;
     },
     onError: (e) => {
-      if (absorbNeededBy(e)) return;
-      maskError = describe(e);
+      if (disabling || enabling) maskError = describe(e);
+      else actionError = describe(e);
     },
-    onSettled: () => markStale(client),
+    onSettled: () => markStale(client, "stacks"),
   }));
 
-  const mutating = $derived(mask.isPending || setServices.isPending);
+  const mutating = $derived(checking || setEnabled.isPending);
 
-  function askDisable(u: ServiceInfo) {
+  async function askDisable(u: ServiceInfo) {
+    actionError = "";
     maskError = "";
-    const svc = serviceForUnit(svcList, stack.name, u.unit_name);
-    const title = svc ? serviceDisplayName(svc, stack.name) : shortName(stack.name, u.name);
-    const groupUnits = svc && serviceAllUnits(svc).length > 1 ? serviceAllUnits(svc).map((x) => shortName(stack.name, x)) : [];
-    const deps = svc ? dependentsOf(svcList, [svc.unit]).filter((d) => !disabledSet.has(d)) : [];
-    disabling = { title, unit: u.name, mainUnit: svc?.unit ?? null, groupUnits, deps };
+    checking = true;
+    try {
+      const chk = await checkStackEnabled(stack.name, { toggle: { service: u.unit_name, on: false } });
+      const target = chk.services.find((v) => v.unit === chk.toggle_target) ?? verdictFor(u.unit_name);
+      const title = target ? serviceDisplayName(target, stack.name) : shortName(stack.name, u.name);
+      const groupUnits =
+        target && serviceAllUnits(target).length > 1
+          ? serviceAllUnits(target).map((x) => shortName(stack.name, x))
+          : [];
+      disabling = {
+        title,
+        mainUnit: chk.toggle_target ?? target?.unit ?? u.unit_name,
+        groupUnits,
+        deps: chk.switched,
+        nextDisabled: chk.disabled,
+        verdicts: chk.services,
+      };
+    } catch (e) {
+      actionError = describe(e);
+    } finally {
+      checking = false;
+    }
   }
 
   function confirmDisable() {
     if (!disabling) return;
-    if (disabling.deps.length > 0) {
-      const main = disabling.mainUnit ?? shortName(stack.name, disabling.unit);
-      setServices.mutate([...new Set([...disabledSet, main, ...disabling.deps])]);
-      return;
-    }
-    mask.mutate({ unit: disabling.unit, on: true });
+    setEnabled.mutate(disabling.nextDisabled);
   }
 
-  function askEnable(u: ServiceInfo) {
+  async function askEnable(u: ServiceInfo) {
+    actionError = "";
     maskError = "";
-    const svc = serviceForUnit(svcList, stack.name, u.unit_name);
-    const disabledNeeds = svc ? needsOf(svcList, [svc.unit]).filter((n) => disabledSet.has(n)) : [];
-    if (disabledNeeds.length > 0) {
-      const title = svc ? serviceDisplayName(svc, stack.name) : shortName(stack.name, u.name);
-      enabling = { title, unit: u.name, needs: disabledNeeds };
-      return;
+    checking = true;
+    try {
+      const chk = await checkStackEnabled(stack.name, { toggle: { service: u.unit_name, on: true } });
+      if (chk.switched.length > 0) {
+        const target = chk.services.find((v) => v.unit === chk.toggle_target) ?? verdictFor(u.unit_name);
+        const title = target ? serviceDisplayName(target, stack.name) : shortName(stack.name, u.name);
+        enabling = {
+          title,
+          needs: chk.switched,
+          nextDisabled: chk.disabled,
+          verdicts: chk.services,
+        };
+        return;
+      }
+      setEnabled.mutate(chk.disabled);
+    } catch (e) {
+      actionError = describe(e);
+    } finally {
+      checking = false;
     }
-    mask.mutate({ unit: u.name, on: false });
   }
 
   /** A service's menu: a disabled one can only be enabled again. */
   function unitItems(u: ServiceInfo) {
-    if (u.masked) return [{ label: "Enable", disabled: mutating, onSelect: () => askEnable(u) }];
+    if (u.masked) return [{ label: "Enable", disabled: mutating, onSelect: () => void askEnable(u) }];
     const items =
       u.active_state === "active"
         ? [
@@ -206,19 +214,23 @@
               ? [{ label: "Ask…", onSelect: () => (askOf = { title: shortName(stack.name, u.name), unit: logId(u.name) }) }]
               : []),
           ];
-    const svc = serviceForUnit(svcList, stack.name, u.unit_name);
-    const required = svc ? isRequiredService(svcList, svc.unit) : false;
-    // The last enabled service is not disabled: that is stopping the stack.
-    const last = svc ? wouldDisableAll(svcList, disabledSet, svc.unit) : services.filter((x) => !x.masked).length <= 1;
+    const v = verdictFor(u.unit_name) ?? verdictFor(u.name);
+    const locked = v?.locked ?? false;
+    const lockReason = v?.lock_reason;
     return [
       ...items,
       { label: "Logs", onSelect: () => void goto(`/stacks/${stack.name}/logs?unit=${encodeURIComponent(logId(u.name))}`) },
       {
         label: "Disable…",
         danger: true,
-        disabled: required || last,
-        title: required ? "Required by this stack" : last ? "A stack runs at least one service" : undefined,
-        onSelect: () => askDisable(u),
+        disabled: mutating || locked,
+        title:
+          lockReason === "required"
+            ? "Required by this stack"
+            : lockReason === "last_service"
+              ? "A stack runs at least one service"
+              : undefined,
+        onSelect: () => void askDisable(u),
       },
     ];
   }
@@ -277,7 +289,7 @@
 >
   {#if disabling}
     {#if disabling.deps.length > 0}
-      {@const affected = [disabling.mainUnit ?? disabling.unit, ...disabling.deps]}
+      {@const affected = [disabling.mainUnit, ...disabling.deps]}
       <p>{depDisableText(disabling.deps)}</p>
       <ul class="mt-2.5 divide-y divide-line">
         {#each affected as item (item)}
@@ -319,7 +331,7 @@
   {/if}
   {#if maskError}<p role="alert" class="mt-2 text-bad">{maskError}</p>{/if}
   {#snippet actions()}
-    <button type="button" class="btn btn-primary" disabled={mutating} onclick={() => enabling && mask.mutate({ unit: enabling.unit, on: false })}>
+    <button type="button" class="btn btn-primary" disabled={mutating} onclick={() => enabling && setEnabled.mutate(enabling.nextDisabled)}>
       {enabling && enabling.needs.length === 1 ? "Enable both" : `Enable all ${(enabling?.needs.length ?? 0) + 1}`}
     </button>
   {/snippet}

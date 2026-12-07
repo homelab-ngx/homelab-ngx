@@ -91,7 +91,7 @@ describe("StackGrants", () => {
     await fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[0]!);
 
     await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/grants", {
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
         params: { path: { name: "torrent" } },
         body: { declined: ["route:qui.home.example"] },
       }),
@@ -99,7 +99,7 @@ describe("StackGrants", () => {
     expect(screen.queryByText(/Applies on next restart/)).toBeNull();
   });
 
-  it("approves a declined route via PUT /stacks/{name}/grants", async () => {
+  it("approves a declined route via PUT /stacks/{name}/enabled", async () => {
     const updated = grantsStack([]);
     const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
 
@@ -107,7 +107,7 @@ describe("StackGrants", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/grants", {
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
         params: { path: { name: "torrent" } },
         body: { declined: [] },
       }),
@@ -122,7 +122,7 @@ describe("StackGrants", () => {
     await fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[2]!);
 
     await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/grants", {
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
         params: { path: { name: "torrent" } },
         body: { declined: ["storage:MEDIA_DIR"] },
       }),

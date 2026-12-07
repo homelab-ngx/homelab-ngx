@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/urfave/cli/v2"
 	"homelab-ngx.com/core/internal/services"
+	"homelab-ngx.com/core/internal/stacks"
 )
 
 func serviceState(s services.ServiceInfo) string {
@@ -82,16 +82,7 @@ func servicesCmd() *cli.Command {
 				Name:      "enable",
 				Usage:     "Enable a disabled service inside a stack (and any disabled services it needs); does not start it",
 				ArgsUsage: "<unit>",
-				Action: func(c *cli.Context) error {
-					if c.NArg() < 1 {
-						return fmt.Errorf("usage: homelab services enable <unit>")
-					}
-					unit := c.Args().First()
-					if err := send(c.Context, http.MethodDelete, "/services/"+url.PathEscape(unit)+"/mask", nil); err != nil {
-						return err
-					}
-					return emit(c, nil, fmt.Sprintf("Enabled %s (start it with: homelab services start %s)", unit, unit))
-				},
+				Action:    enableServiceAction,
 			},
 			{
 				Name:      "logs",
@@ -118,53 +109,43 @@ func disableServiceAction(c *cli.Context) error {
 		return fmt.Errorf("usage: homelab services disable <unit> [--with-dependents]")
 	}
 	unit := args[0]
-	withDeps := bools["with-dependents"]
-	err = send(c.Context, http.MethodPut, "/services/"+url.PathEscape(unit)+"/mask", nil)
-	if err == nil {
-		return emit(c, nil, "Disabled "+unit)
-	}
-	var apiErr *APIError
-	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "needed_by" {
-		return err
-	}
-	neededBy := apiErr.StringSlice("needed_by")
-	if len(neededBy) == 0 {
-		return err
-	}
-	if !withDeps && (jsonFlag(c) || !stdinIsTerminal()) {
-		return fmt.Errorf("%w (pass --with-dependents to disable them too)", apiErr)
-	}
 	stackName, err := findUnitStack(c, unit)
 	if err != nil {
-		return apiErr
+		return err
 	}
-	cur, err := getStack(c, stackName)
+	chk, _, err := checkDisableServices(c, stackName, "", nil, []string{unit}, bools["with-dependents"], "disable cancelled")
 	if err != nil {
 		return err
 	}
-	svcs := stackServices(cur)
-	svcUnit := apiErr.String("service")
-	if svcUnit == "" {
-		raw := strings.TrimPrefix(unit, stackName+"-")
-		if resolved, ok := resolveService(svcs, raw); ok {
-			svcUnit = resolved.Unit
-		} else {
-			svcUnit = raw
-		}
-	}
-	ok, cerr := confirmDependents(c, svcs, formatService(svcs, svcUnit), neededBy, withDeps, apiErr)
-	if cerr != nil {
-		return cerr
-	}
-	if !ok {
-		return fmt.Errorf("disable cancelled")
-	}
-	nextDisabled := mergeUnique(cur.DisabledServices, append([]string{svcUnit}, neededBy...))
-	updated, err := setStackServicesWithDeps(c, stackName, cur, nextDisabled, formatService(svcs, svcUnit), true)
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(stackName, "/enabled"), stacks.StackEnabledSet{Disabled: &chk.Disabled})
 	if err != nil {
 		return err
 	}
-	return emit(c, updated, fmt.Sprintf("Disabled %s and %s in %s", formatService(svcs, svcUnit), formatServiceList(svcs, neededBy), stackName))
+	if len(chk.Switched) > 0 {
+		svcs := verdictsToManifestServices(chk.Services)
+		return emit(c, updated, fmt.Sprintf("Disabled %s and %s in %s", formatService(svcs, chk.ToggleTarget), formatServiceList(svcs, chk.Switched), stackName))
+	}
+	return emit(c, updated, "Disabled "+unit)
+}
+
+func enableServiceAction(c *cli.Context) error {
+	if c.NArg() < 1 {
+		return fmt.Errorf("usage: homelab services enable <unit>")
+	}
+	unit := c.Args().First()
+	stackName, err := findUnitStack(c, unit)
+	if err != nil {
+		return err
+	}
+	chk, _, err := checkEnableServices(c, stackName, []string{unit})
+	if err != nil {
+		return err
+	}
+	updated, err := call[stacks.Stack](c.Context, http.MethodPut, stackPath(stackName, "/enabled"), stacks.StackEnabledSet{Disabled: &chk.Disabled})
+	if err != nil {
+		return err
+	}
+	return emit(c, updated, fmt.Sprintf("Enabled %s (start it with: homelab services start %s)", unit, unit))
 }
 
 func findUnitStack(c *cli.Context, unit string) (string, error) {

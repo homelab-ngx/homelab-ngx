@@ -2045,92 +2045,70 @@ function setRunning(h: Host, s: Stack, running: boolean) {
   }
 }
 
-/** A stack's service disabled (stopped now, kept stopped) or enabled again (not started). */
-export function maskService(h: Host, unit: string, on: boolean) {
-  const u = h.services.find(
-    (x) => x.unit_name === unit || x.unit_name === `${unit}.service`,
-  );
-  if (!u?.stack)
-    throw new DemoProblem(
-      404,
-      "unknown_unit",
-      `No stack has a service unit named "${unit}".`,
-    );
-  if (
-    on &&
-    !u.masked &&
-    h.services.filter((x) => x.stack === u.stack && !x.masked).length <= 1
-  )
-    throw new DemoProblem(
-      409,
-      "last_unit",
-      `${unit} is the last enabled service of stack "${u.stack}"; stop the stack instead.`,
-    );
-  u.masked = on;
-  if (on) {
-    Object.assign(u, {
-      active_state: "inactive",
-      sub_state: "dead",
-      started_at: null,
-    });
-    delete u.usage;
-  }
-}
+/** Canned service verdicts for the six seeded demo stacks (no dependency rule in TypeScript). */
+const CANNED_SERVICES: Record<string, Schema<"StackServiceVerdict">[]> = {
+  photos: [
+    { unit: "immich.service", on: true, locked: false },
+    { unit: "postgres.service", on: true, locked: false },
+    { unit: "redis.service", on: true, locked: false },
+  ],
+  media: [{ unit: "jellyfin.service", on: true, locked: true, lock_reason: "last_service" }],
+  documents: [
+    { unit: "paperless.service", on: true, locked: false },
+    { unit: "postgres.service", on: true, locked: false },
+    { unit: "redis.service", on: true, locked: false },
+  ],
+  home: [
+    { unit: "home-assistant.service", on: true, locked: false },
+    { unit: "mosquitto.service", on: true, locked: false },
+  ],
+  downloads: [
+    { unit: "sonarr.service", on: true, locked: false },
+    { unit: "radarr.service", on: true, locked: false },
+    { unit: "prowlarr.service", on: false, locked: false },
+    { unit: "qbittorrent.service", on: true, locked: false },
+  ],
+  git: [{ unit: "forgejo.service", on: true, locked: true, lock_reason: "last_service" }],
+};
 
-/** Replaces a stack's disabled services set in the demo. */
-export function setStackServices(
+/** Canned enabled-state check for seeded stacks; toggles and other stacks answer not_in_demo. */
+export function checkStackEnabled(
   h: Host,
   name: string,
-  disabled: string[],
-): Stack {
-  const s = stackOf(h, name);
-  const units = h.services.filter((x) => x.stack === name);
-  const norm = (u: string) => u.replace(/\.service$/, "");
-  const set = new Set(disabled.map(norm));
-  if (units.length > 0 && units.every((u) => set.has(norm(u.name)))) {
+  body: Record<string, unknown>,
+): Schema<"StackEnabledCheck"> {
+  const services = CANNED_SERVICES[name];
+  if (!services || body.toggle !== undefined) {
     throw new DemoProblem(
-      409,
-      "last_unit",
-      `cannot disable every service of stack "${name}"; stop the stack instead`,
+      403,
+      "not_in_demo",
+      "Not in the demo. Nothing was changed.",
     );
   }
-  s.disabled_services = [...disabled];
-  for (const u of units) {
-    const off = set.has(norm(u.name));
-    u.masked = off;
-    if (off) {
-      Object.assign(u, {
-        active_state: "inactive",
-        sub_state: "dead",
-        started_at: null,
-      });
-      delete u.usage;
-    }
-  }
-  return s;
-}
-
-/** Replaces a stack's declined grants set in the demo. */
-export function setStackGrants(
-  h: Host,
-  name: string,
-  declined: string[],
-): Stack {
   const s = stackOf(h, name);
-  const prev = new Set(s.declined_grants ?? []);
-  const next = new Set(declined);
-  const needsRestart = (k: string) =>
-    k.startsWith("storage:") ||
-    k === "gpu" ||
-    k === "containers" ||
-    k.startsWith("api:");
-  for (const k of new Set([...prev, ...next])) {
-    if (prev.has(k) !== next.has(k) && needsRestart(k) && s.running) {
-      s.restart_needed = true;
-    }
-  }
-  s.declined_grants = [...next];
-  return s;
+  const revArg = typeof body.rev === "string" ? body.rev : "";
+  const target = revArg && revArg === s.fetched.rev ? s.fetched : (s.approved ?? s.fetched);
+  const declined = s.declined_grants ?? [];
+  const declinedSet = new Set(declined);
+  return {
+    disabled: services.filter((v) => !v.on).map((v) => v.unit),
+    declined: [...declined],
+    switched: [],
+    services,
+    grants: (target.grants ?? []).map((g) => ({
+      key: g.key,
+      kind: g.kind,
+      subject: g.subject,
+      fields: g.fields ?? [],
+      ...(g.reason ? { reason: g.reason } : {}),
+      on: !declinedSet.has(g.key),
+      ...(g.may_fail ? { may_fail: true } : {}),
+      ...(g.requires_restart ? { needs_restart: true } : {}),
+    })),
+    variables_ready: s.variables_ready,
+    missing_variables: [],
+    restart_needed: s.restart_needed,
+  };
 }
 
 /** Flow 1: the fetched commit's grants and services are approved. */

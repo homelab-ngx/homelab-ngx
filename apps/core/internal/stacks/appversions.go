@@ -174,7 +174,7 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 	if err != nil {
 		return nil, err
 	}
-	host, _, err := s.hostModule(r.Name, m, storedDeclined(r))
+	host, _, err := s.hostModule(r.Name, m)
 	if err != nil {
 		return nil, err
 	}

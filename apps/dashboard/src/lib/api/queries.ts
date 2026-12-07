@@ -17,4 +17,4 @@ export const fetchUpdate = (id: number) =>
   call<StackUpdate>(api.GET("/stack-updates/{id}", { params: { path: { id } } }));
 export const fetchStackSSHKeys = () => call<StackSSHKeys>(api.GET("/stacks-ssh-keys"));
 
-export { busy, markStale, fetchServices, fetchStack, fetchStacks, keys, poll, pollWhile, reread, servicesQuery, stackQuery, stacksQuery, type Change } from "./sync";
+export { busy, checkStackEnabled, markStale, fetchServices, fetchStack, fetchStacks, keys, poll, pollWhile, reread, servicesQuery, stackQuery, stacksQuery, type Change } from "./sync";

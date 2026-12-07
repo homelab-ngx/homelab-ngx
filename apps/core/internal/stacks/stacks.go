@@ -457,147 +457,7 @@ func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) 
 // grants in the same transaction. When req.Declined is absent, stored declined
 // grants carry over except for any grant newly requested by the fetched commit.
 func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprove) (Stack, error) {
-	r, err := s.row(ctx, name)
-	if err != nil {
-		return Stack{}, err
-	}
-	fetched, err := decode(r.FetchedManifest)
-	if err != nil {
-		return Stack{}, err
-	}
-	if r.FetchedRev != req.Rev {
-		return Stack{}, httpx.Conflict("stale_rev",
-			"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
-	}
-	approved, hasApproved, err := approvedManifest(r)
-	if err != nil {
-		return Stack{}, err
-	}
-	prevDeclined := storedDeclined(r)
-	nextDeclined := slices.Clone(prevDeclined)
-	updateDeclined := false
-	if req.Declined != nil {
-		validManifests := []Manifest{fetched}
-		if hasApproved {
-			validManifests = append(validManifests, approved)
-		}
-		if r.Generation != 0 {
-			if runningMan, rerr := s.runningManifest(ctx, r); rerr == nil {
-				validManifests = append(validManifests, runningMan)
-			}
-		}
-		nextDeclined, err = validateDeclined(*req.Declined, name, validManifests...)
-		if err != nil {
-			return Stack{}, err
-		}
-		updateDeclined = true
-	} else if hasApproved && len(nextDeclined) > 0 {
-		newKeys := map[string]bool{}
-		for _, g := range NewGrants(approved, fetched) {
-			newKeys[g.Key] = true
-		}
-		if len(newKeys) > 0 {
-			nextDeclined = slices.DeleteFunc(nextDeclined, func(k string) bool { return newKeys[k] })
-			updateDeclined = len(nextDeclined) != len(prevDeclined)
-		}
-	}
-	if err := s.portClash(ctx, name, filterManifest(fetched, nextDeclined)); err != nil {
-		return Stack{}, err
-	}
-	var nextDisabled []string
-	var oldGenMasks, newGenMasks []string
-	var hasGen, running bool
-	if req.Disabled != nil {
-		if s.host.UnitsDir == "" && len(*req.Disabled) > 0 {
-			return Stack{}, errors.New("no directory for disabled services is configured")
-		}
-		g, err := s.generation(ctx, r)
-		if err != nil {
-			return Stack{}, err
-		}
-		sg := newServiceGraph(fetched)
-		if g != nil {
-			hasGen = true
-			running = s.isRunning(ctx, name)
-			if g.Rev == req.Rev && (!running || !s.frozen(ctx, name)) {
-				sg = s.serviceDeps(ctx, r, fetched, g, running)
-			}
-		}
-		nextDisabled, err = sg.validateDisabled(name, *req.Disabled)
-		if err != nil {
-			return Stack{}, err
-		}
-		if hasGen {
-			gm, err := decode(g.Manifest)
-			if err != nil {
-				return Stack{}, err
-			}
-			oldGenMasks = liveMasks(r, gm)
-			newGenMasks = expandMasks(disabledServicesFor(nextDisabled, gm), gm)
-			if running && !slices.Equal(oldGenMasks, newGenMasks) && s.frozen(ctx, name) {
-				return Stack{}, stackFrozen(name)
-			}
-		}
-	}
-	now := s.now().UnixMilli()
-	err = s.st.Tx(ctx, func(q *store.Queries) error {
-		n, err := q.ApproveStackFetched(ctx, store.ApproveStackFetchedParams{
-			Name: name, Rev: req.Rev, Now: now,
-		})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return httpx.Conflict("stale_rev",
-				"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
-		}
-		if req.Disabled != nil {
-			if err := q.SetStackMaskedUnits(ctx, store.SetStackMaskedUnitsParams{
-				Name: name, MaskedUnits: encodeMasks(nextDisabled),
-			}); err != nil {
-				return err
-			}
-		}
-		if updateDeclined {
-			if err := q.SetStackDeclinedGrants(ctx, store.SetStackDeclinedGrantsParams{
-				Name: name, DeclinedGrants: encodeDeclined(nextDeclined),
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return Stack{}, err
-	}
-	if req.Disabled != nil && hasGen {
-		if err := s.writeMasks(name, newGenMasks); err != nil {
-			return Stack{}, fmt.Errorf("writing the stack's disabled services: %w", err)
-		}
-		if running {
-			if err := s.applyLiveMasks(ctx, r, oldGenMasks, newGenMasks); err != nil {
-				return Stack{}, err
-			}
-		}
-		s.mu.Lock()
-		s.unitsAt = time.Time{}
-		s.mu.Unlock()
-	}
-	s.log.Info("stack approved", "stack", name, "rev", req.Rev)
-	// Approving a path with a default chooses that directory; it stays the
-	// stack's when a later commit changes the default.
-	s.materializePathsLogged(name, filterManifest(fetched, nextDeclined))
-	s.syncAPITokenLogged(ctx, name)
-	s.refreshNixpkgs(ctx, name)
-	s.refreshHostIDs(ctx, name)
-	if updateDeclined {
-		r.DeclinedGrants = encodeDeclined(nextDeclined)
-		if err := s.applyLiveGrants(ctx, r, prevDeclined, nextDeclined); err != nil {
-			s.log.Warn("stack live grants not refreshed after approve", "stack", name, "error", err)
-		}
-	}
-	s.writeLock(ctx)
-	return s.Get(ctx, name)
+	return s.approveWithEnabled(ctx, name, req)
 }
 
 // portClash refuses a manifest that forwards a host port another stack's
@@ -883,11 +743,12 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		Operation:     s.operationView(r.Name),
 		UpdateReasons: []StackUpdateReason{},
 		UpdateState:   UpToDate, Commits: []StackCommit{},
-		SourceDirty:  readInfo(r).Dirty,
-		Usage:        s.usageOf(r.Name),
-		AppUpdates:   []StackAppUpdate{},
-		AppVersions:  []StackAppVersion{},
-		QuietUpdates: quietView(r.QuietUpdates),
+		UpdateBlocker: updateBlocker(r, approved, hasApproved),
+		SourceDirty:   readInfo(r).Dirty,
+		Usage:         s.usageOf(r.Name),
+		AppUpdates:    []StackAppUpdate{},
+		AppVersions:   []StackAppVersion{},
+		QuietUpdates:  quietView(r.QuietUpdates),
 	}
 	if units == nil {
 		units = s.unitsWith(ctx, l)

@@ -1317,6 +1317,9 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	if len(s.DisabledServices) > 0 {
 		fmt.Printf("Disabled: %s\n", formatServiceList(stackServices(s), s.DisabledServices))
 	}
+	if s.UpdateBlocker != nil {
+		fmt.Printf("Blocked:  enable %s before updating\n", strings.Join(s.UpdateBlocker.Disabled, ", "))
+	}
 	if len(s.DeclinedGrants) > 0 {
 		fmt.Printf("Declined: %s\n", strings.Join(s.DeclinedGrants, ", "))
 	}
