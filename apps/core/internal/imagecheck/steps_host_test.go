@@ -3,6 +3,7 @@
 package imagecheck
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -260,18 +261,28 @@ func hostSteps(s *S) {
 		// Nix builds the stack: the machine is busy, and one poll that fails
 		// is not the stack's failure.
 		running := false
+		var lastErr error
 		for i := 0; i < 120 && !running; i++ {
 			time.Sleep(5 * time.Second)
 			st, v, err := s.stack()
 			if err != nil {
+				var decErr *stackDecodeError
+				if errors.As(err, &decErr) {
+					s.die("GET /api/stacks/site: %v", err)
+				}
+				lastErr = err
 				continue
 			}
+			lastErr = nil
 			if e := sAt(v, "operation.error"); e != "" {
 				s.die("stack failed: %s", e)
 			}
 			running = st.Running && (st.Operation == nil || st.Operation.FinishedAt != nil)
 		}
 		if !running {
+			if lastErr != nil {
+				s.die("the stack did not start in 10 minutes (last poll error: %v)", lastErr)
+			}
 			s.die("the stack did not start in 10 minutes")
 		}
 		if !s.serves("site", "/", "image-check") {

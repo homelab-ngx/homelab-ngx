@@ -1015,16 +1015,15 @@ journalctl -b -u homelab-daemon -o cat --no-pager | grep -E '"module":"(stacks|h
 }
 
 // stack is the stack as the daemon has it.
-func (s *S) stack() (stacks.Stack, any, error) {
-	var st stacks.Stack
+func (s *S) stack() (stackState, any, error) {
 	r, err := s.try("GET", "stacks/site", nil)
 	if err != nil {
-		return st, nil, err
+		return stackState{}, nil, err
 	}
 	if r.Status != 200 {
-		return st, nil, fmt.Errorf("%s", r)
+		return stackState{}, nil, fmt.Errorf("%s", r)
 	}
-	err = json.Unmarshal(r.Body, &st)
+	st, err := decodeStackState(r.Body)
 	return st, parse(r.Body), err
 }
 
@@ -1043,6 +1042,11 @@ func (s *S) stackRunning(limit time.Duration) time.Duration {
 	start := time.Now()
 	for {
 		st, _, err := s.stack()
+		var decErr *stackDecodeError
+		if errors.As(err, &decErr) {
+			s.stackEvidence()
+			s.die("GET /api/stacks/site: %v", err)
+		}
 		if err == nil && st.Running && (st.Operation == nil || st.Operation.FinishedAt != nil) {
 			return time.Since(start).Round(time.Second)
 		}
@@ -1163,10 +1167,14 @@ func (s *S) stackFork(rev string) {
 	start := time.Now()
 	for {
 		st, v, err := s.stack()
+		var decErr *stackDecodeError
+		if errors.As(err, &decErr) {
+			s.die("GET /api/stacks/site: %v", err)
+		}
 		if err == nil {
 			runs := false
 			for _, g := range st.Generations {
-				if g.Id == st.Generation && g.Rev == saved {
+				if g.ID == st.Generation && g.Rev == saved {
 					runs = true
 				}
 			}
