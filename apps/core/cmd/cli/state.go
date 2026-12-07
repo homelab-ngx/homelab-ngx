@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/notifications"
@@ -49,7 +48,7 @@ func notifierFor(ctx context.Context, nix *config.Nix) *notifications.Notifier {
 
 // ageKeyFile is the host age key the channels' tokens are sealed with; a
 // variable for tests.
-var ageKeyFile = stacks.DefaultHost(cmdrunner.OS{}).AgeKeyFile
+var ageKeyFile = stacks.DefaultAgeKeyFile
 
 // notifierWith builds the notifier over an already opened store (nil =
 // in-memory state and no channels).

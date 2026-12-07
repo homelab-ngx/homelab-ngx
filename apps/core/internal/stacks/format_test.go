@@ -59,35 +59,29 @@ func TestFormatManifestRealManifests(t *testing.T) {
 		"health",
 	}
 
-	prevDomain := PrivateDomain()
-	t.Cleanup(func() { SetPrivateDomain(prevDomain) })
-
+	t.Parallel()
 	for _, path := range files {
 		name := filepath.Base(path)
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			// Format while PrivateDomain is set: route labels must stay labels.
-			SetPrivateDomain("private.example.test")
+			// FormatManifest does not take a domain: route labels stay labels.
 			formatted, err := FormatManifest(raw)
 			if err != nil {
 				t.Fatalf("FormatManifest: %v", err)
 			}
-			if strings.Contains(string(formatted), "private.example.test") {
-				t.Fatalf("formatted manifest leaked PrivateDomain:\n%s", formatted)
-			}
 
-			// Parsed manifests must be equal before and after, both with and without PrivateDomain.
+			// Parsed manifests must be equal before and after, both with and without a domain.
 			for _, domain := range []string{"", "private.example.test"} {
-				SetPrivateDomain(domain)
-				before, err := ParseManifest(raw)
+				before, err := ParseManifest(raw, domain)
 				if err != nil {
 					t.Fatalf("ParseManifest(raw, domain=%q): %v", domain, err)
 				}
-				after, err := ParseManifest(formatted)
+				after, err := ParseManifest(formatted, domain)
 				if err != nil {
 					t.Fatalf("ParseManifest(formatted, domain=%q): %v", domain, err)
 				}
@@ -301,11 +295,11 @@ func TestFormatManifestDropsEmptySections(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
-	before, err := ParseManifest([]byte(in))
+	before, err := ParseManifest([]byte(in), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := ParseManifest(got)
+	after, err := ParseManifest(got, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,9 +313,7 @@ func TestFormatManifestDropsEmptySections(t *testing.T) {
 // new field is added to v1Manifest without updating FormatManifest, the
 // reflection check or round-trip fails.
 func TestFormatManifestCoversAllFields(t *testing.T) {
-	prevDomain := PrivateDomain()
-	SetPrivateDomain("")
-	t.Cleanup(func() { SetPrivateDomain(prevDomain) })
+	t.Parallel()
 
 	full := `{
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
@@ -380,7 +372,7 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 
 	var decoded []v1Manifest
 	for _, raw := range []string{full, pinned} {
-		before, err := ParseManifest([]byte(raw))
+		before, err := ParseManifest([]byte(raw), "")
 		if err != nil {
 			t.Fatalf("ParseManifest(before): %v", err)
 		}
@@ -388,7 +380,7 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FormatManifest: %v", err)
 		}
-		after, err := ParseManifest(formatted)
+		after, err := ParseManifest(formatted, "")
 		if err != nil {
 			t.Fatalf("ParseManifest(after): %v\n%s", err, formatted)
 		}

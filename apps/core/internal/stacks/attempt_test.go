@@ -200,6 +200,7 @@ func TestUsageComesFromTheSampler(t *testing.T) {
 }
 
 func TestGitHistoryReadsALocalCheckout(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
@@ -226,10 +227,7 @@ func TestGitHistoryReadsALocalCheckout(t *testing.T) {
 	head := commit("third")
 
 	// The test runs as the checkout's owner; impersonating it needs root.
-	old := ownerOf
-	ownerOf = func(string) string { return "" }
-	t.Cleanup(func() { ownerOf = old })
-	h := gitHistory{r: cmdrunner.OS{}}
+	h := gitHistory{r: cmdrunner.OS{}, ownerOf: func(string) string { return "" }}
 	ctx := context.Background()
 	got, dirty, err := h.Log(ctx, "x", "git+file://"+repo, first, head)
 	if err != nil {
@@ -265,9 +263,7 @@ func TestRemoteOfASource(t *testing.T) {
 }
 
 func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
-	old := ownerOf
-	ownerOf = func(string) string { return "alice" }
-	t.Cleanup(func() { ownerOf = old })
+	t.Parallel()
 	if got := committedRef("git+file:///home/alice/repos/x"); got != "git+file:///home/alice/repos/x?ref=HEAD" {
 		t.Errorf("committedRef = %q", got)
 	}
@@ -281,7 +277,7 @@ func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
 	h := newFakeHost()
 	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
 		Reply(`{"hash":"sha256-abc+/=","storePath":"/nix/store/xyz-source","locked":{"type":"git","rev":"r1"}}`)
-	svc := &Service{r: h}
+	svc := &Service{r: h, ownerOf: func(string) string { return "alice" }}
 	ref, err := svc.buildRef(context.Background(), "git+file:///home/alice/repos/x?ref=HEAD&rev=r1")
 	if err != nil || ref != "path:/nix/store/xyz-source?narHash=sha256-abc%2B%2F%3D" {
 		t.Fatalf("buildRef = %q, %v", ref, err)

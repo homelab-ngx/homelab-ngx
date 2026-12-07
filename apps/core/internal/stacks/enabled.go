@@ -437,6 +437,7 @@ type enabledCheckInput struct {
 	Vars              []storedVar
 	VarsReadable      bool
 	Running           bool
+	StateDir          string
 	RestartNeededFn   func(declined []string) bool
 	In                StackEnabledCheckIn
 }
@@ -642,7 +643,7 @@ func evaluateEnabled(in enabledCheckInput) (StackEnabledCheck, error) {
 		})
 	}
 
-	missing := missingIn(in.Manifest, in.Vars, declined)
+	missing := missingIn(in.Manifest, in.Vars, declined, in.StateDir)
 	if missing == nil {
 		missing = []string{}
 	}
@@ -842,11 +843,11 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			return StackEnabledCheck{}, httpx.Conflict("stale_rev",
 				"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, in.Rev)
 		}
-		m, err = decode(r.FetchedManifest)
+		m, err = s.decode(r.FetchedManifest)
 		if err != nil {
 			return StackEnabledCheck{}, err
 		}
-		if approved, hasApproved, aerr := approvedManifest(r); aerr == nil && hasApproved {
+		if approved, hasApproved, aerr := s.approvedManifest(r); aerr == nil && hasApproved {
 			approvalCarryover = true
 			for _, ng := range NewGrants(approved, m) {
 				newGrantKeys = append(newGrantKeys, ng.Key)
@@ -858,7 +859,7 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			return StackEnabledCheck{}, err
 		}
 		if g != nil {
-			m, err = decode(g.Manifest)
+			m, err = s.decode(g.Manifest)
 			if err != nil {
 				return StackEnabledCheck{}, err
 			}
@@ -866,7 +867,7 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			frozen := running && s.frozen(ctx, name)
 			edges = s.extraServiceEdges(ctx, name, m, g, running, frozen)
 		} else {
-			m, err = targetManifest(r)
+			m, err = s.targetManifest(r)
 			if err != nil {
 				return StackEnabledCheck{}, err
 			}
@@ -893,6 +894,7 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 
 	return evaluateEnabled(enabledCheckInput{
 		StackName:         name,
+		StateDir:          s.host.StateDir,
 		Manifest:          m,
 		ExtraEdges:        edges,
 		StoredDisabled:    storedDis,
@@ -934,17 +936,17 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 	}
 	var m Manifest
 	if g != nil {
-		m, err = decode(g.Manifest)
+		m, err = s.decode(g.Manifest)
 		if err != nil {
 			return Stack{}, err
 		}
 	} else {
-		m, err = targetManifest(r)
+		m, err = s.targetManifest(r)
 		if err != nil {
 			return Stack{}, err
 		}
 	}
-	approved, hasApproved, err := approvedManifest(r)
+	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -1083,7 +1085,7 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 	if err != nil {
 		return Stack{}, err
 	}
-	fetched, err := decode(r.FetchedManifest)
+	fetched, err := s.decode(r.FetchedManifest)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -1091,7 +1093,7 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		return Stack{}, httpx.Conflict("stale_rev",
 			"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
 	}
-	approved, hasApproved, err := approvedManifest(r)
+	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -1105,7 +1107,7 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		frozen  bool
 	)
 	if g != nil {
-		gm, err = decode(g.Manifest)
+		gm, err = s.decode(g.Manifest)
 		if err != nil {
 			return Stack{}, err
 		}
@@ -1261,7 +1263,7 @@ func updateBlocker(r store.Stack, approved Manifest, hasApproved bool) *StackDis
 // disabledGate refuses to start or update r when its stored disabled services
 // block its approved manifest.
 func (s *Service) disabledGate(r store.Stack) error {
-	approved, hasApproved, err := approvedManifest(r)
+	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil || !hasApproved {
 		return err
 	}
@@ -1298,7 +1300,7 @@ func (s *Service) reconcileForStart(ctx context.Context, r store.Stack, g *store
 		return r, nil
 	}
 	toStore := slices.Clone(closed)
-	if approved, hasApproved, err := approvedManifest(r); err == nil && hasApproved {
+	if approved, hasApproved, err := s.approvedManifest(r); err == nil && hasApproved {
 		for _, u := range disabledServicesFor(storedDis, approved) {
 			if _, inM := sg.byUnit[u]; !inM && !slices.Contains(toStore, u) {
 				toStore = append(toStore, u)

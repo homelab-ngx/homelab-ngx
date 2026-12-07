@@ -107,7 +107,7 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 		if ev.grantDeclined(v.grantKey()) {
 			return "", fmt.Errorf("the storage grant for %s is declined", d.Variable)
 		}
-		value, src := resolve(v, vars)
+		value, src := resolve(v, vars, s.host.StateDir)
 		if src == SourceUnset {
 			return "", fmt.Errorf("the path %s has no value", d.Variable)
 		}
@@ -115,7 +115,7 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 	}
 	// The longest mount at or above the path is the bind that holds it.
 	var bind *hostBind
-	for _, b := range lenientBinds(ev.effective, vars, folders) {
+	for _, b := range lenientBinds(ev.effective, vars, folders, s.host.StateDir) {
 		if _, ok := under(d.Path, []string{b.Mount}); ok && (bind == nil || len(b.Mount) > len(bind.Mount)) {
 			bind = &b
 		}
@@ -135,10 +135,10 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 
 // lenientBinds are hostBinds without its refusal: a path variable with no
 // value simply has no bind.
-func lenientBinds(m Manifest, vars []storedVar, folders []storedFolder) []hostBind {
+func lenientBinds(m Manifest, vars []storedVar, folders []storedFolder, stateDir string) []hostBind {
 	var out []hostBind
 	for _, d := range m.pathVars() {
-		if value, src := resolve(d, vars); src != SourceUnset {
+		if value, src := resolve(d, vars, stateDir); src != SourceUnset {
 			out = append(out, hostBind{value, d.Mount, d.ReadOnly || narrowed(d, vars)})
 		}
 	}
@@ -249,13 +249,13 @@ func (s *Service) backupFoldersAdded(ctx context.Context, name string, prev *sto
 	if fn == nil {
 		return
 	}
-	next, err := decode(g.Manifest)
+	next, err := s.decode(g.Manifest)
 	if err != nil {
 		return
 	}
 	var before Manifest
 	if prev != nil {
-		if before, err = decode(prev.Manifest); err != nil {
+		if before, err = s.decode(prev.Manifest); err != nil {
 			return
 		}
 	}
@@ -282,7 +282,7 @@ func (s *Service) FolderUsers(ctx context.Context) (map[string][]string, error) 
 		if err != nil {
 			continue
 		}
-		for _, b := range lenientBinds(eff, vars, folders) {
+		for _, b := range lenientBinds(eff, vars, folders, s.host.StateDir) {
 			out[r.Name] = append(out[r.Name], b.Host)
 		}
 	}
@@ -308,7 +308,7 @@ func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		for _, b := range lenientBinds(eff, vars, folders) {
+		for _, b := range lenientBinds(eff, vars, folders, s.host.StateDir) {
 			out = append(out, b.Host)
 		}
 	}

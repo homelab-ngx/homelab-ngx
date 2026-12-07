@@ -95,7 +95,7 @@ func (s *Service) measureDisk(ctx context.Context, name string) {
 	if err != nil || g == nil {
 		return
 	}
-	m, err := decode(g.Manifest)
+	m, err := s.decode(g.Manifest)
 	if err != nil || len(m.Health.Units) == 0 {
 		return
 	}

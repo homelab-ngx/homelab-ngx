@@ -37,7 +37,7 @@ func TestV12DiscoveryProtocols(t *testing.T) {
 		{"neither", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest))
+			_, err := ParseManifest([]byte(tc.manifest), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -182,7 +182,7 @@ func tunnelFor(t *testing.T) *mcastTunnel {
 	}
 	tn.lanNets = []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
 	tn.lan = mcastLAN{Addr: netip.MustParseAddr("192.168.1.5"), Ifindex: 2}
-	for _, st := range []mcastStack{
+	for _, st := range []McastStack{
 		{Name: "a", Iface: "ve-a", Host: netip.MustParseAddr("10.99.1.1"), Addr: netip.MustParseAddr("10.99.1.2"), Protocols: []string{"ssdp"}},
 		{Name: "b", Iface: "ve-b", Host: netip.MustParseAddr("10.99.2.1"), Addr: netip.MustParseAddr("10.99.2.2"), Protocols: []string{"ssdp", "wsd"}},
 	} {
@@ -334,7 +334,7 @@ func TestTunnelWritesTheRelaysConfig(t *testing.T) {
 	// No sockets: the LAN has no address, so nothing opens; the config is
 	// written only with one.
 	path := filepath.Join(dir, "net", mcast.ConfigFile)
-	st := mcastStack{Name: "a", Iface: "ve-a", Host: netip.MustParseAddr("10.99.1.1"), Addr: netip.MustParseAddr("10.99.1.2"), Protocols: []string{"wsd"}, ConfigPath: path}
+	st := McastStack{Name: "a", Iface: "ve-a", Host: netip.MustParseAddr("10.99.1.1"), Addr: netip.MustParseAddr("10.99.1.2"), Protocols: []string{"wsd"}, ConfigPath: path}
 	nets := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
 	if err := writeRelayConfig(st, netip.MustParseAddr("192.168.1.5"), nets); err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func TestTunnelWritesTheRelaysConfig(t *testing.T) {
 		t.Errorf("config file %s", b)
 	}
 	tn.stacks["a"] = &st
-	tn.drop("a")
+	tn.Drop("a")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("the config is left after the drop: %v", err)
 	}

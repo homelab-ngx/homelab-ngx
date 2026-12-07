@@ -1121,7 +1121,7 @@ func idleRefKinds(m Manifest, vars []storedVar, nets Nets, refs []string) []Stac
 			add(NetworkCustom)
 			continue
 		}
-		value, src := resolve(d, vars)
+		value, src := resolve(d, vars, "")
 		if src == SourceUnset {
 			add(NetworkCustom)
 			continue

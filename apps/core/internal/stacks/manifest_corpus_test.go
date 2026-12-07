@@ -91,9 +91,7 @@ func snapshotManifest(m Manifest) corpusSnapshot {
 // variables and backup folders against the recorded baseline, and verifies
 // 1.x storage round-trip and formatter idempotence.
 func TestV1ManifestCorpus(t *testing.T) {
-	prevDomain := PrivateDomain()
-	SetPrivateDomain("")
-	t.Cleanup(func() { SetPrivateDomain(prevDomain) })
+	t.Parallel()
 
 	dir := filepath.Join("testdata", "manifests", "1")
 	entries, err := os.ReadDir(dir)
@@ -117,7 +115,7 @@ func TestV1ManifestCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m, err := ParseManifest(raw)
+			m, err := ParseManifest(raw, "")
 			if err != nil {
 				t.Fatalf("ParseManifest: %v", err)
 			}
@@ -147,7 +145,7 @@ func TestV1ManifestCorpus(t *testing.T) {
 			if wire["version"] != m.Version {
 				t.Errorf("encoded version = %v, want %q", wire["version"], m.Version)
 			}
-			again, err := decode(enc)
+			again, err := ParseManifest([]byte(enc), "")
 			if err != nil {
 				t.Fatalf("decode(encode): %v", err)
 			}

@@ -31,8 +31,8 @@ func localPath(ref string) string {
 	return path
 }
 
-// ownerOf is the user that owns path, or "" when that is root or unknown.
-var ownerOf = func(path string) string {
+// fileOwner is the user that owns path, or "" when that is root or unknown.
+func fileOwner(path string) string {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return ""
@@ -74,17 +74,9 @@ type prefetched struct {
 	} `json:"locked"`
 }
 
-// prefetch copies ref into the store, as the folder's owner for a local
-// source.
-func prefetch(ctx context.Context, r cmdrunner.Runner, ref string) (prefetched, error) {
-	return prefetchWithExtraEnv(ctx, r, ref, nil)
-}
-
-func prefetchWithExtraEnv(ctx context.Context, r cmdrunner.Runner, ref string, extraEnv []string) (prefetched, error) {
-	return prefetchWithEnv(ctx, r, ref, append(nixEnv(), extraEnv...))
-}
-
-func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []string) (prefetched, error) {
+// prefetchWithEnv copies ref into the store, as the folder's owner for a local
+// source. ownerFn resolves a local path's non-root owner; nil uses fileOwner.
+func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []string, ownerFn func(string) string) (prefetched, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	c := cmdrunner.Cmd{
@@ -94,7 +86,10 @@ func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []
 		Env: append([]string{"GIT_TERMINAL_PROMPT=0"}, env...),
 	}
 	if p := localPath(ref); p != "" {
-		c.AsUser = ownerOf(p)
+		if ownerFn == nil {
+			ownerFn = fileOwner
+		}
+		c.AsUser = ownerFn(p)
 	}
 	res, err := r.Run(ctx, c)
 	if err != nil {
@@ -107,15 +102,26 @@ func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []
 	return out, nil
 }
 
+func (s *Service) owner(path string) string {
+	if s.ownerOf != nil {
+		return s.ownerOf(path)
+	}
+	return fileOwner(path)
+}
+
+func (s *Service) prefetch(ctx context.Context, ref string, extraEnv []string) (prefetched, error) {
+	return prefetchWithEnv(ctx, s.r, ref, append(nixEnv(s.host.GitHubTokenFiles), extraEnv...), s.owner)
+}
+
 // buildRef is the flake reference the build reads. A local source owned by
 // another user is fetched as that user first; root then builds the store
 // copy, pinned by its hash.
 func (s *Service) buildRef(ctx context.Context, ref string) (string, error) {
 	p := localPath(ref)
-	if p == "" || ownerOf(p) == "" {
+	if p == "" || s.owner(p) == "" {
 		return ref, nil
 	}
-	f, err := prefetch(ctx, s.r, ref)
+	f, err := s.prefetch(ctx, ref, nil)
 	if err != nil {
 		return "", err
 	}

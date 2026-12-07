@@ -51,7 +51,7 @@ func TestV14Announce(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := fmt.Sprintf(base, tc.entries)
-			_, err := ParseManifest([]byte(m))
+			_, err := ParseManifest([]byte(m), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -167,7 +167,7 @@ type fakeDNSSD struct {
 }
 
 func (f *fakeDNSSD) owner() (string, error) { return f.name, f.fail }
-func (f *fakeDNSSD) register(s announceService) (dbus.ObjectPath, error) {
+func (f *fakeDNSSD) register(s AnnounceService) (dbus.ObjectPath, error) {
 	f.next++
 	f.calls = append(f.calls, "register "+s.ID+" "+s.Name)
 	return dbus.ObjectPath(fmt.Sprintf("/dnssd/%d", f.next)), nil
@@ -196,7 +196,7 @@ func TestAnnouncer(t *testing.T) {
 	m := mustParse(t, v14Manifest)
 	svcs := announceServices("samba", m, nil)
 
-	a.set("samba", "ve-samba", svcs)
+	a.Set("samba", "ve-samba", svcs)
 	want := []string{"register homelab_samba_0 samba", "register homelab_samba_1 Samba"}
 	if !slices.Equal(bus.calls, want) || !slices.Equal(bus.noMDNSd, []int{7}) {
 		t.Fatalf("calls = %v, links = %v", bus.calls, bus.noMDNSd)
@@ -204,7 +204,7 @@ func TestAnnouncer(t *testing.T) {
 
 	// The same services again change nothing; a later sync neither.
 	bus.calls = nil
-	a.set("samba", "ve-samba", svcs)
+	a.Set("samba", "ve-samba", svcs)
 	a.syncLocked()
 	if len(bus.calls) != 0 || len(bus.noMDNSd) != 1 {
 		t.Errorf("a repeat: calls = %v, links = %v", bus.calls, bus.noMDNSd)
@@ -219,7 +219,7 @@ func TestAnnouncer(t *testing.T) {
 
 	// Changed services replace the old registrations.
 	bus.calls = nil
-	a.set("samba", "ve-samba", svcs[:1])
+	a.Set("samba", "ve-samba", svcs[:1])
 	if !slices.Equal(bus.calls, []string{"unregister /dnssd/3", "unregister /dnssd/4", "register homelab_samba_0 samba"}) {
 		t.Errorf("a change: calls = %v", bus.calls)
 	}
@@ -227,7 +227,7 @@ func TestAnnouncer(t *testing.T) {
 	// A stack with no services (no LAN) only has its link's mDNS off; one
 	// whose link is not up yet gets it on a later sync.
 	bus.calls = nil
-	a.set("plain", "ve-plain", nil)
+	a.Set("plain", "ve-plain", nil)
 	if len(bus.calls) != 0 || len(bus.noMDNSd) != 2 {
 		t.Errorf("no services: calls = %v, links = %v", bus.calls, bus.noMDNSd)
 	}
@@ -239,7 +239,7 @@ func TestAnnouncer(t *testing.T) {
 
 	// The drop withdraws them.
 	bus.calls = nil
-	a.drop("samba")
+	a.Drop("samba")
 	if !slices.Equal(bus.calls, []string{"unregister /dnssd/5"}) {
 		t.Errorf("drop: calls = %v", bus.calls)
 	}
@@ -247,7 +247,7 @@ func TestAnnouncer(t *testing.T) {
 	// Without resolved nothing is registered, and it is said once.
 	bus.fail = errors.New("no bus")
 	bus.calls = nil
-	a.set("samba", "ve-samba", svcs)
+	a.Set("samba", "ve-samba", svcs)
 	if len(bus.calls) != 0 || !a.failing {
 		t.Errorf("without resolved: calls = %v", bus.calls)
 	}
@@ -317,7 +317,7 @@ func TestV14ServicesValidation(t *testing.T) {
 		{"3-node cycle", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","needs":["b.service"]},{"unit":"b.service","needs":["c.service"]},{"unit":"c.service","needs":["a.service"]}`), "needs cycle"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.in))
+			_, err := ParseManifest([]byte(tc.in), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -337,7 +337,7 @@ func TestV14ServicesValidation(t *testing.T) {
 		{"max label length", v14(`"a.service"`, `{"unit":"a.service","label":"`+strings.Repeat("x", 40)+`"}`)},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
-			m, err := ParseManifest([]byte(tc.in))
+			m, err := ParseManifest([]byte(tc.in), "")
 			if err != nil {
 				t.Fatalf("ParseManifest: %v", err)
 			}

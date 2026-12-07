@@ -59,8 +59,8 @@ const (
 	mcastTTL         = 2 // hops for what goes out to the LAN
 )
 
-// mcastStack is a running stack with discovery protocols.
-type mcastStack struct {
+// McastStack is a running stack with discovery protocols.
+type McastStack struct {
 	Name      string
 	Iface     string     // the host side of its veth
 	Host      netip.Addr // the host's address on the veth
@@ -70,7 +70,14 @@ type mcastStack struct {
 	ConfigPath string
 }
 
-func (st mcastStack) granted(g netip.AddrPort) bool {
+// McastTunnel carries a running stack's multicast discovery protocols between
+// the stack's relay and the host's LAN.
+type McastTunnel interface {
+	Set(st McastStack, lan []string)
+	Drop(name string)
+}
+
+func (st McastStack) granted(g netip.AddrPort) bool {
 	return slices.ContainsFunc(st.Protocols, func(p string) bool { return mcast.Protocols[p].Group == g })
 }
 
@@ -119,7 +126,7 @@ type mcastTunnel struct {
 	mu       sync.Mutex
 	lanNets  []netip.Prefix
 	lan      mcastLAN // zero until found
-	stacks   map[string]*mcastStack
+	stacks   map[string]*McastStack
 	buckets  map[string]*bucket
 	lanQuota bucket
 	flows    map[uint32]*mcastFlow
@@ -134,17 +141,22 @@ type mcastTunnel struct {
 	stopResync chan struct{}
 }
 
+// NewMcastTunnel returns the host's multicast discovery tunnel.
+func NewMcastTunnel(log *slog.Logger) McastTunnel {
+	return newMcastTunnel(log)
+}
+
 func newMcastTunnel(log *slog.Logger) *mcastTunnel {
 	return &mcastTunnel{
 		log: log, findLAN: findHostLAN,
-		stacks: map[string]*mcastStack{}, buckets: map[string]*bucket{}, flows: map[uint32]*mcastFlow{},
+		stacks: map[string]*McastStack{}, buckets: map[string]*bucket{}, flows: map[uint32]*mcastFlow{},
 		ports: map[uint16]*net.UDPConn{}, joined: map[netip.AddrPort]int{},
 	}
 }
 
-// set tunnels st's protocols for the host's LAN subnets lan, replacing what
+// Set tunnels st's protocols for the host's LAN subnets lan, replacing what
 // it did before. A stack with none is dropped.
-func (t *mcastTunnel) set(st mcastStack, lan []string) {
+func (t *mcastTunnel) Set(st McastStack, lan []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.lanNets = t.lanNets[:0]
@@ -161,8 +173,8 @@ func (t *mcastTunnel) set(st mcastStack, lan []string) {
 	t.syncLocked()
 }
 
-// drop stops tunnelling for the stack.
-func (t *mcastTunnel) drop(name string) {
+// Drop stops tunnelling for the stack.
+func (t *mcastTunnel) Drop(name string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.dropLocked(name)
@@ -303,7 +315,7 @@ func (t *mcastTunnel) resync(stopped chan struct{}) {
 
 // writeRelayConfig writes the stack's relay config when it differs from
 // what is there.
-func writeRelayConfig(st mcastStack, lan netip.Addr, nets []netip.Prefix) error {
+func writeRelayConfig(st McastStack, lan netip.Addr, nets []netip.Prefix) error {
 	b, err := json.Marshal(mcast.Config{Host: st.Host, Self: st.Addr, LAN: lan, LANNets: nets, Protocols: st.Protocols})
 	if err != nil {
 		return err
@@ -367,7 +379,7 @@ func (t *mcastTunnel) query(src, group netip.AddrPort, ifindex int, payload []by
 func (t *mcastTunnel) admit(src netip.Addr, iface string, b []byte, now time.Time) (dst netip.AddrPort, port uint16, payload []byte, why string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	var st *mcastStack
+	var st *McastStack
 	for _, s := range t.stacks {
 		if s.Addr == src && s.Iface == iface {
 			st = s

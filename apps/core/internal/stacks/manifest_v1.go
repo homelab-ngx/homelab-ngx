@@ -185,7 +185,7 @@ func defaultServiceHealthUnits(services []ServiceMeta) []string {
 
 // parseV1Manifest decodes, normalizes and validates a version 1.x manifest
 // and fills the daemon's Manifest model.
-func parseV1Manifest(data []byte) (Manifest, error) {
+func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
 	var v v1Manifest
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -195,17 +195,17 @@ func parseV1Manifest(data []byte) (Manifest, error) {
 	if dec.More() {
 		return Manifest{}, errors.New("decode: trailing data after the manifest")
 	}
-	v.normalize()
+	v.normalize(domain)
 	m := v.toManifest()
-	if err := v.validate(m); err != nil {
+	if err := v.validate(m, stateDir); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
 }
 
-func (v *v1Manifest) normalize() {
+func (v *v1Manifest) normalize(domain string) {
 	if g := v.Grants; g != nil {
-		if domain := PrivateDomain(); domain != "" {
+		if domain != "" {
 			for i := range g.Routes {
 				if IsLabel(g.Routes[i].Host) {
 					g.Routes[i].Host += "." + domain
@@ -643,7 +643,7 @@ func validGrantReason(field, reason string) error {
 	return nil
 }
 
-func (v v1Manifest) validate(m Manifest) error {
+func (v v1Manifest) validate(m Manifest, stateDir string) error {
 	if maj, _, ok := parseMajorMinor(v.Version); !ok || maj != ManifestMajor {
 		return fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.Version, ManifestMajor)
 	}
@@ -653,7 +653,7 @@ func (v v1Manifest) validate(m Manifest) error {
 	if !ValidNixpkgs(v.Nixpkgs) {
 		return fmt.Errorf("nixpkgs: %q must be nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit", v.Nixpkgs)
 	}
-	if err := v.validateVariables(); err != nil {
+	if err := v.validateVariables(stateDir); err != nil {
 		return err
 	}
 	if err := v.validateBackup(m); err != nil {
@@ -890,7 +890,7 @@ func (v v1Manifest) validateGrants(m Manifest) error {
 	return nil
 }
 
-func (v v1Manifest) validateVariables() error {
+func (v v1Manifest) validateVariables(stateDir string) error {
 	for i, vr := range v.Variables {
 		f := fmt.Sprintf("variables[%d]", i)
 		if !ValidVariableName(vr.Name) {
@@ -962,7 +962,7 @@ func (v v1Manifest) validateVariables() error {
 				if len(*d) > maxVarValue {
 					return fmt.Errorf("%s.default: longer than %d bytes", f, maxVarValue)
 				}
-				if err := validHostPath(*d); err != nil {
+				if err := validHostPath(*d, stateDir); err != nil {
 					return fmt.Errorf("%s.default: %w", f, err)
 				}
 			}

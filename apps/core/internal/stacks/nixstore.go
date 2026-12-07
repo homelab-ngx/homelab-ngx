@@ -35,12 +35,10 @@ const (
 	collectTime  = 2 * time.Hour
 	measureTime  = 30 * time.Minute
 	storeDataDir = "/var"
+	// defaultCollectDelay is how long a collection waits after it was asked
+	// for, so that stacks updated one after another are collected for once.
+	defaultCollectDelay = 2 * time.Minute
 )
-
-// collectDelay is how long a collection waits after it was asked for, so
-// that stacks updated one after another are collected for once. A variable
-// for tests.
-var collectDelay = 2 * time.Minute
 
 // NixStore is the Nix store's use of its disk.
 type NixStore struct {
@@ -62,11 +60,12 @@ type storeRecord struct {
 	FreedBytes  int64      `json:"freed_bytes"`
 }
 
-// storeGate keeps a collection and a build apart. A build's result is in
+// StoreGate keeps a collection and a build apart. A build's result is in
 // the store before anything refers to it (`nix build --no-link`, then the
 // profile is set), and a collection in between would delete it. Builds run
 // together; a collection waits for them, and they wait for it.
-type storeGate struct {
+type StoreGate struct {
+	delay   time.Duration
 	mu      sync.Mutex
 	cond    *sync.Cond
 	builds  int
@@ -76,18 +75,19 @@ type storeGate struct {
 	fn      func()
 }
 
-func newStoreGate() *storeGate {
-	g := &storeGate{}
+// NewStoreGate returns a gate whose garbage collection waits collectDelay
+// after a request (defaulting to 2 minutes when collectDelay <= 0).
+func NewStoreGate(collectDelay time.Duration) *StoreGate {
+	if collectDelay <= 0 {
+		collectDelay = defaultCollectDelay
+	}
+	g := &StoreGate{delay: collectDelay}
 	g.cond = sync.NewCond(&g.mu)
 	return g
 }
 
-// nixGate is the host's: builds start from more than one place (a stack's
-// update, a draft's build).
-var nixGate = newStoreGate()
-
 // hold marks a build as running until the returned function is called.
-func (g *storeGate) hold() (release func()) {
+func (g *StoreGate) hold() (release func()) {
 	g.mu.Lock()
 	for g.running {
 		g.cond.Wait()
@@ -107,7 +107,7 @@ func (g *storeGate) hold() (release func()) {
 
 // request asks for one run of fn once no build runs; asking again before it
 // starts changes nothing.
-func (g *storeGate) request(fn func()) {
+func (g *StoreGate) request(fn func()) {
 	g.mu.Lock()
 	g.fn, g.pending = fn, true
 	g.arm()
@@ -115,17 +115,17 @@ func (g *storeGate) request(fn func()) {
 }
 
 // arm starts the wait before a pending run. g.mu is held.
-func (g *storeGate) arm() {
+func (g *StoreGate) arm() {
 	if !g.pending || g.running || g.builds > 0 {
 		return
 	}
 	if g.timer != nil {
 		g.timer.Stop()
 	}
-	g.timer = time.AfterFunc(collectDelay, g.fire)
+	g.timer = time.AfterFunc(g.delay, g.fire)
 }
 
-func (g *storeGate) fire() {
+func (g *StoreGate) fire() {
 	g.mu.Lock()
 	if !g.pending || g.running || g.builds > 0 {
 		g.mu.Unlock()
@@ -142,11 +142,15 @@ func (g *storeGate) fire() {
 	g.mu.Unlock()
 }
 
-func (g *storeGate) busy() bool {
+func (g *StoreGate) busy() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.pending || g.running
 }
+
+// StoreGate returns the Nix store gate coordinating builds and garbage
+// collection for this service, so draft builds share it.
+func (s *Service) StoreGate() *StoreGate { return s.gate }
 
 // prune takes the generations a stack no longer keeps out of its profile
 // and the database: all but the one it runs and the newest keepGenerations
@@ -211,7 +215,7 @@ func (s *Service) collectSoon() {
 	if s.host.StoreDir == "" {
 		return
 	}
-	nixGate.request(s.collect)
+	s.gate.request(s.collect)
 }
 
 // collect deletes what nothing in the store refers to any more, then
@@ -300,7 +304,7 @@ func (s *Service) NixStore(context.Context) NixStore {
 	s.storeMu.Unlock()
 	out := NixStore{
 		UsedBytes: rec.UsedBytes, MeasuredAt: rec.MeasuredAt, CollectedAt: rec.CollectedAt, FreedBytes: rec.FreedBytes,
-		Collecting: nixGate.busy(),
+		Collecting: s.gate.busy(),
 	}
 	if s.host.StoreDir == "" {
 		return out

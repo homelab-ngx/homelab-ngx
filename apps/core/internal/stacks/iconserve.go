@@ -60,7 +60,7 @@ func (s *Service) Icon(ctx context.Context, name, unit string) (Icon, error) {
 	if r.ApprovedRev != "" {
 		man, url = r.ApprovedManifest, r.ApprovedUrl
 	}
-	m, err := decode(man)
+	m, err := s.decode(man)
 	if err != nil {
 		return Icon{}, fmt.Errorf("stack %s: %w", name, err)
 	}

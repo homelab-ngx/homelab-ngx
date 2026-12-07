@@ -44,7 +44,7 @@ type Service struct {
 	src     Source
 	history History
 	host    Host
-	// hostMu guards host.DashboardURL and the host networks (LAN, VPN, Tailnet), which the host settings change.
+	// hostMu guards host.Domain, host.DashboardURL and the host networks (LAN, VPN, Tailnet), which the host settings change.
 	hostMu sync.RWMutex
 	// netMu is held while a stack's firewall is loaded or removed, so rules
 	// loaded for the host's new networks are never replaced by rules an
@@ -77,13 +77,17 @@ type Service struct {
 
 	// relay carries the discovery ports' broadcasts (discovery.go); nil
 	// relays nothing, as in tests.
-	relay *discoveryRelay
+	relay DiscoveryRelay
 	// tunnel carries the discovery protocols' multicast (mcast.go); nil
-	// without Host.Relay.
-	tunnel *mcastTunnel
+	// tunnels nothing.
+	tunnel McastTunnel
 	// announcer has resolved announce the stacks' services by mDNS
-	// (announce.go); nil without Host.Relay.
-	announcer *announcer
+	// (announce.go); nil announces nothing.
+	announcer Announcer
+	// gate coordinates Nix store builds and garbage collection (nixstore.go).
+	gate *StoreGate
+	// ownerOf resolves the non-root owner username of a local git+file path.
+	ownerOf func(path string) string
 
 	varsMu  sync.Mutex // held while a stack's variables are read or written
 	linksMu sync.Mutex // held while links.json is read or written
@@ -163,11 +167,21 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	if log == nil {
 		log = slog.Default()
 	}
+	host.Domain = normalizeDomain(host.Domain)
+	gate := host.StoreGate
+	if gate == nil {
+		gate = NewStoreGate(host.CollectDelay)
+	}
+	ownerOf := host.OwnerOf
+	if ownerOf == nil {
+		ownerOf = fileOwner
+	}
 	s := &Service{
 		st: st, src: src, host: host, r: host.Runner, notifier: notifier, log: log, now: time.Now,
 		probe: httpProbe, healthTimeout: 5 * time.Minute, healthEvery: 3 * time.Second, monitorEvery: time.Minute,
 		ops: map[string]*operation{}, ctx: context.Background(), shellSlots: make(chan struct{}, shellSessions),
 		statDir: isDir, timeZone: HostTimeZone, statOwner: statOwner, statfs: diskRoom, bootID: readBootID,
+		relay: host.Relay, tunnel: host.Tunnel, announcer: host.Announcer, gate: gate, ownerOf: ownerOf,
 	}
 	s.chown = chownPath(host.Runner)
 	s.sshKeys = newSSHKeyStore(host.SSHKeysDir)
@@ -190,13 +204,8 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	if host.SystemdBus {
 		s.bus = &systemdBus{}
 	}
-	if host.Relay {
-		s.relay = newDiscoveryRelay(log)
-		s.tunnel = newMcastTunnel(log)
-		s.announcer = newAnnouncer(log, &resolvedBus{})
-	}
 	if host.MirrorsDir != "" {
-		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys}
+		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys, ownerOf: s.owner}
 	}
 	return s
 }
@@ -208,7 +217,7 @@ func (s *Service) LogEventsTo(send func(priority int, message string, fields map
 }
 
 func (s *Service) lookupTree(ctx context.Context, url string, env []string) (string, error) {
-	f, err := prefetchWithExtraEnv(ctx, s.r, url, env)
+	f, err := s.prefetch(ctx, url, env)
 	if err != nil {
 		return "", err
 	}
@@ -406,7 +415,7 @@ func (s *Service) Fetch(ctx context.Context, name string) (Stack, error) {
 
 func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKey string, f Fetched, m Manifest) (Stack, error) {
 	name := r.Name
-	approved, hasApproved, err := approvedManifest(r)
+	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -473,7 +482,7 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 		return err
 	}
 	for _, r := range rows {
-		other, ok, err := approvedManifest(r)
+		other, ok, err := s.approvedManifest(r)
 		if err != nil || !ok || r.Name == name {
 			continue
 		}
@@ -644,7 +653,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	if err != nil {
 		return Fetched{}, Manifest{}, httpx.BadGateway("fetch_failed", "fetching %s: %v", source, err)
 	}
-	m, err := ParseManifest(f.Manifest)
+	m, err := s.parseManifest(f.Manifest)
 	if err != nil {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 	}
@@ -680,22 +689,30 @@ func encode(m Manifest) string {
 	return s
 }
 
+func (s *Service) parseManifest(data []byte) (Manifest, error) {
+	return parseManifest(data, s.hostDomain(), s.host.StateDir)
+}
+
+func (s *Service) validHostPath(p string) error {
+	return validHostPath(p, s.host.StateDir)
+}
+
 // decode reads a manifest this daemon stored. It was validated on the way
 // in; it is validated again so a row edited by hand cannot grant anything
 // the validator refuses.
-func decode(s string) (Manifest, error) {
-	m, err := ParseManifest([]byte(s))
+func (s *Service) decode(raw string) (Manifest, error) {
+	m, err := s.parseManifest([]byte(raw))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("stored manifest: %w", err)
 	}
 	return m, nil
 }
 
-func approvedManifest(r store.Stack) (Manifest, bool, error) {
+func (s *Service) approvedManifest(r store.Stack) (Manifest, bool, error) {
 	if r.ApprovedRev == "" {
 		return Manifest{}, false, nil
 	}
-	m, err := decode(r.ApprovedManifest)
+	m, err := s.decode(r.ApprovedManifest)
 	return m, true, err
 }
 
@@ -712,11 +729,11 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 // stacks, l the container states the views share, and units the service
 // units already read (nil asks Units when needed).
 func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stack, l *live, units []Unit) (Stack, error) {
-	fetched, err := decode(r.FetchedManifest)
+	fetched, err := s.decode(r.FetchedManifest)
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
-	approved, hasApproved, err := approvedManifest(r)
+	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
@@ -765,7 +782,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 			v.VariablesError = varsErr.Error()
 		}
 	}
-	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets())
+	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets(), s.host.StateDir)
 	v.VariablesReady = v.VariablesReady && varsErr == nil
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)
@@ -889,12 +906,12 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		if g.ID != r.Generation {
 			continue
 		}
-		m, err := decode(g.Manifest)
+		m, err := s.decode(g.Manifest)
 		if err != nil {
 			return false
 		}
 		eff := viewEnabledRow(r, m).effective
-		binds, err := hostBinds(eff, vars, folders)
+		binds, err := hostBinds(eff, vars, folders, s.host.StateDir)
 		if err != nil {
 			return false
 		}
@@ -933,16 +950,17 @@ func manifestServiceView(s ServiceMeta) StackManifestService {
 }
 
 // SetHostValues changes what the host gives version 8 stacks from now on:
-// the dashboard's address and the networks "lan" and the address words
-// stand for. When they changed, every running stack's firewall is loaded
-// again at once, and its variables are delivered again for its next
-// restart (refreshNet).
-func (s *Service) SetHostValues(dashboardURL string, nets Nets) {
+// the private domain, the dashboard's address and the networks "lan" and the
+// address words stand for. When they changed, every running stack's firewall
+// is loaded again at once, and its variables are delivered again for its next
+// restart (refreshNets).
+func (s *Service) SetHostValues(domain, dashboardURL string, nets Nets) {
+	domain = normalizeDomain(domain)
 	s.hostMu.Lock()
-	changed := s.host.DashboardURL != dashboardURL || !slices.Equal(s.host.LAN, nets.LAN) ||
-		s.host.VPN != nets.VPN || s.host.Tailnet != nets.Tailnet
-	s.host.DashboardURL, s.host.LAN = dashboardURL, slices.Clone(nets.LAN)
-	s.host.VPN, s.host.Tailnet = nets.VPN, nets.Tailnet
+	changed := s.host.Domain != domain || s.host.DashboardURL != dashboardURL ||
+		!slices.Equal(s.host.LAN, nets.LAN) || s.host.VPN != nets.VPN || s.host.Tailnet != nets.Tailnet
+	s.host.Domain, s.host.DashboardURL = domain, dashboardURL
+	s.host.LAN, s.host.VPN, s.host.Tailnet = slices.Clone(nets.LAN), nets.VPN, nets.Tailnet
 	s.hostMu.Unlock()
 	s.mu.Lock()
 	bg := s.ctx
@@ -950,6 +968,15 @@ func (s *Service) SetHostValues(dashboardURL string, nets Nets) {
 	if changed && bg != nil {
 		s.refreshNets(bg)
 	}
+}
+
+// Domain is the host's private domain route labels are served under, or "".
+func (s *Service) Domain() string { return s.hostDomain() }
+
+func (s *Service) hostDomain() string {
+	s.hostMu.RLock()
+	defer s.hostMu.RUnlock()
+	return s.host.Domain
 }
 
 func (s *Service) hostNets() Nets {

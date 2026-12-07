@@ -61,9 +61,9 @@ func buildStack(ctx context.Context, source, name, nixpkgs string) (string, erro
 			domain = n.Stacks.Domain
 		}
 	}
-	stacks.SetPrivateDomain(domain)
 	return stacks.FileBuild{
 		Runner: cmdrunner.OS{}, Ref: ref, Name: name, Nixpkgs: nixpkgs, GPU: gpu, TimeZone: stacks.HostTimeZone(),
+		Domain: domain, GitHubTokenFiles: stacks.DefaultGitHubTokenFiles(),
 		OnLine: func(line string) { fmt.Fprintln(os.Stderr, line) },
 		OnStart: func(name, spec, rev string) {
 			fmt.Fprintf(os.Stderr, "Building %s as %q with nixpkgs %s (%s)\n", source, name, rev[:12], spec)

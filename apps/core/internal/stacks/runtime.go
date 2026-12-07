@@ -636,13 +636,13 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if r.ApprovedRev == "" {
 		return store.StackGeneration{}, notApproved(r.Name)
 	}
-	m, err := decode(r.ApprovedManifest)
+	m, err := s.decode(r.ApprovedManifest)
 	if err != nil {
 		return store.StackGeneration{}, err
 	}
 	// Until the profile names the build, only this keeps a collection of
 	// the store's garbage away from it.
-	defer nixGate.hold()()
+	defer s.gate.hold()()
 	nixpkgsRev, err := s.nixpkgsFor(ctx, r, m)
 	if err != nil {
 		s.setResult(o, resultBuildFailed)
@@ -765,7 +765,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		s.attemptBuilt(ctx, o, built.ID, "", built.System)
 		g = &built
 	}
-	m, err := decode(g.Manifest)
+	m, err := s.decode(g.Manifest)
 	if err != nil {
 		return err
 	}
@@ -857,7 +857,7 @@ func (s *Service) stop(ctx context.Context, o *operation, name string) error {
 // changed since is applied too; a container booted before they were recorded
 // is compared with what from gives.
 func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, from Manifest, g store.StackGeneration) error {
-	m, err := decode(g.Manifest)
+	m, err := s.decode(g.Manifest)
 	if err != nil {
 		return err
 	}
@@ -976,7 +976,7 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 	}
 	s.attemptBuilt(ctx, o, g.ID, fromSystem, g.System)
 	if prev == nil || !s.isRunning(ctx, name) {
-		if m, merr := decode(g.Manifest); merr == nil {
+		if m, merr := s.decode(g.Manifest); merr == nil {
 			if cur, rerr := s.row(ctx, name); rerr == nil {
 				if cur, err = s.reconcileForStart(ctx, cur, &g, m, o); err != nil {
 					s.clearOp(ctx, name)
@@ -991,7 +991,7 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 		s.phase(o, "built generation %d (%s); the stack is not running", g.ID, short(g.Rev))
 		return nil
 	}
-	from, err := decode(prev.Manifest)
+	from, err := s.decode(prev.Manifest)
 	if err != nil {
 		return err
 	}
@@ -1032,7 +1032,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 	o.undoing = true
 	s.mu.Unlock()
 	back := func() error {
-		failed, err := decode(g.Manifest)
+		failed, err := s.decode(g.Manifest)
 		if err != nil {
 			return err
 		}
@@ -1158,7 +1158,7 @@ func (s *Service) resume(ctx context.Context, o *operation, r store.Stack) error
 	}
 	var cause error
 	if running && prev != nil {
-		from, err := decode(prev.Manifest)
+		from, err := s.decode(prev.Manifest)
 		if err != nil {
 			return err
 		}
@@ -1207,7 +1207,7 @@ func (s *Service) rollback(ctx context.Context, o *operation, name string, to in
 		s.phase(o, "back on generation %d (%s); the stack is not running", prev.ID, short(prev.Rev))
 		return nil
 	}
-	from, err := decode(cur.Manifest)
+	from, err := s.decode(cur.Manifest)
 	if err != nil {
 		return err
 	}
@@ -1360,7 +1360,7 @@ func (s *Service) probeStack(ctx context.Context, r store.Stack) error {
 	if err != nil || g == nil {
 		return err
 	}
-	m, err := decode(g.Manifest)
+	m, err := s.decode(g.Manifest)
 	if err != nil {
 		return err
 	}

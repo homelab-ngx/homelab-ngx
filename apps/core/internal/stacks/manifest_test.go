@@ -21,7 +21,7 @@ const immichManifest = `{
 
 func mustParse(t *testing.T, s string) Manifest {
 	t.Helper()
-	m, err := ParseManifest([]byte(s))
+	m, err := ParseManifest([]byte(s), "example.com")
 	if err != nil {
 		t.Fatalf("ParseManifest: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestParseManifestRejects(t *testing.T) {
 		{"path default with a bind option", base(`,"variables":[{"name":"D","kind":"path","default":"/pool/x:noidmap","mount":"/x"}]`), "plain path"},
 		{"path default whole pool", base(`,"variables":[{"name":"D","kind":"path","default":"/pool","mount":"/x"}]`), "top-level"},
 		{"path default host store", base(`,"variables":[{"name":"D","kind":"path","default":"/nix/store","mount":"/x"}]`), "under /nix"},
-		{"path default another stack's state", base(`,"variables":[{"name":"D","kind":"path","default":"` + StacksStateDir + `/email","mount":"/x"}]`), "under " + StacksStateDir},
+		{"path default another stack's state", base(`,"variables":[{"name":"D","kind":"path","default":"` + defaultStateDir + `/email","mount":"/x"}]`), "under " + defaultStateDir},
 		{"path mount over the store", base(`,"variables":[{"name":"D","kind":"path","mount":"/nix/store"}]`), "under /nix"},
 		{"path mount root", base(`,"variables":[{"name":"D","kind":"path","mount":"/"}]`), "mount point"},
 		{"path mount twice", base(`,"variables":[{"name":"A","kind":"path","mount":"/x"},{"name":"B","kind":"path","mount":"/x"}]`), "used twice"},
@@ -101,7 +101,7 @@ func TestParseManifestRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tt.in))
+			_, err := ParseManifest([]byte(tt.in), "example.com")
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.want)
 			}
@@ -292,7 +292,7 @@ func TestParseManifestVariablesAndNixpkgs(t *testing.T) {
 func TestHostPathUnderMountRoot(t *testing.T) {
 	t.Parallel()
 	for _, p := range []string{"/var/mnt/pool/media", "/var/mnt/tank/a/b", "/srv/media"} {
-		if err := validHostPath(p); err != nil {
+		if err := validHostPath(p, ""); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
@@ -303,7 +303,7 @@ func TestHostPathUnderMountRoot(t *testing.T) {
 		"/var/mnt/pool/../x":  "plain path",
 		"/var/mntx/pool/data": "under /var",
 	} {
-		if err := validHostPath(p); err == nil || !strings.Contains(err.Error(), want) {
+		if err := validHostPath(p, ""); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", p, err, want)
 		}
 	}

@@ -149,13 +149,20 @@ func (m Manifest) reset6() []int {
 	return out
 }
 
-// announceService is one registration with resolved.
-type announceService struct {
+// AnnounceService is one registration with systemd-resolved.
+type AnnounceService struct {
 	ID   string // the object path's last element, unique on the host
 	Name string // the instance name, with resolved's specifiers escaped
 	Type string
 	Port uint16
 	TXT  map[string][]byte
+}
+
+// Announcer publishes a running stack's mDNS services through systemd-resolved
+// and keeps mDNS off on the stack's veth.
+type Announcer interface {
+	Set(stack, iface string, services []AnnounceService)
+	Drop(stack string)
 }
 
 // announceName is the name resolved registers for a: its text, or the
@@ -185,8 +192,8 @@ func (m Manifest) announceUses(name string) bool {
 
 // announceServices are stack's entries as resolved registers them, with
 // their name variables' values from vars.
-func announceServices(stack string, m Manifest, vars []storedVar) []announceService {
-	out := make([]announceService, 0, len(m.Announce))
+func announceServices(stack string, m Manifest, vars []storedVar) []AnnounceService {
+	out := make([]AnnounceService, 0, len(m.Announce))
 	for i, a := range m.Announce {
 		port := a.Port
 		if announceMeta[a.Type] {
@@ -197,7 +204,7 @@ func announceServices(stack string, m Manifest, vars []storedVar) []announceServ
 			k, v, _ := strings.Cut(t, "=")
 			txt[k] = []byte(v)
 		}
-		out = append(out, announceService{
+		out = append(out, AnnounceService{
 			ID:   fmt.Sprintf("homelab_%s_%d", strings.ReplaceAll(stack, "-", "_"), i),
 			Name: announceName(stack, a, vars),
 			Type: a.Type, Port: uint16(port), TXT: txt,
@@ -211,7 +218,7 @@ type dnssdBus interface {
 	// owner is resolved's unique name on the bus, which changes when
 	// resolved or the connection restarts and the registrations are gone.
 	owner() (string, error)
-	register(s announceService) (dbus.ObjectPath, error)
+	register(s AnnounceService) (dbus.ObjectPath, error)
 	unregister(p dbus.ObjectPath) error
 	// noMDNS turns mDNS off on the link.
 	noMDNS(ifindex int) error
@@ -220,7 +227,7 @@ type dnssdBus interface {
 // announceStack is what the announcer keeps for one stack.
 type announceStack struct {
 	iface    string
-	services []announceService
+	services []AnnounceService
 	paths    []dbus.ObjectPath // registered; nil until they are
 	ifindex  int               // the link whose mDNS is off; 0 until it is
 }
@@ -237,6 +244,11 @@ type announcer struct {
 	started bool
 }
 
+// NewAnnouncer returns the host's systemd-resolved mDNS announcer.
+func NewAnnouncer(log *slog.Logger) Announcer {
+	return newAnnouncer(log, &resolvedBus{})
+}
+
 func newAnnouncer(log *slog.Logger, bus dnssdBus) *announcer {
 	return &announcer{
 		log: log, bus: bus, stacks: map[string]*announceStack{},
@@ -250,9 +262,9 @@ func newAnnouncer(log *slog.Logger, bus dnssdBus) *announcer {
 	}
 }
 
-// set announces services for stack, whose link to the host is iface,
+// Set announces services for stack, whose link to the host is iface,
 // replacing what it announced before, and keeps mDNS off on iface.
-func (a *announcer) set(stack, iface string, services []announceService) {
+func (a *announcer) Set(stack, iface string, services []AnnounceService) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := a.stacks[stack]
@@ -280,8 +292,8 @@ func (a *announcer) set(stack, iface string, services []announceService) {
 	}
 }
 
-// drop withdraws stack's services.
-func (a *announcer) drop(stack string) {
+// Drop withdraws stack's services.
+func (a *announcer) Drop(stack string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if st := a.stacks[stack]; st != nil {
@@ -393,7 +405,7 @@ func (b *resolvedBus) owner() (string, error) {
 	return c.Names()[0] + " " + owner, nil
 }
 
-func (b *resolvedBus) register(s announceService) (dbus.ObjectPath, error) {
+func (b *resolvedBus) register(s AnnounceService) (dbus.ObjectPath, error) {
 	var p dbus.ObjectPath
 	err := b.call("RegisterService", &p, s.ID, s.Name, s.Type, s.Port, uint16(0), uint16(0), []map[string][]byte{s.TXT})
 	return p, err

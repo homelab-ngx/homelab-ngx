@@ -79,7 +79,7 @@ func TestV1ParseAndRoundTrip(t *testing.T) {
 	if _, hasTopPorts := wire["ports"]; hasTopPorts {
 		t.Errorf("encoded v1 leaked top-level ports: %s", enc)
 	}
-	again, err := decode(enc)
+	again, err := ParseManifest([]byte(enc), "example.com")
 	if err != nil {
 		t.Fatalf("decode(encode): %v", err)
 	}
@@ -124,7 +124,7 @@ func TestV1HealthUnitsDefaultAndOverride(t *testing.T) {
 		t.Errorf("explicit health.units = %v, want [app.service]", explicit.Health.Units)
 	}
 	// Round-trip keeps explicit health.units when it differs from the default.
-	if again, err := decode(encode(explicit)); err != nil || !slices.Equal(again.Health.Units, []string{"app.service"}) {
+	if again, err := ParseManifest([]byte(encode(explicit)), "example.com"); err != nil || !slices.Equal(again.Health.Units, []string{"app.service"}) {
 		t.Errorf("round-trip explicit health.units = %v, %v", again.Health.Units, err)
 	}
 }
@@ -232,7 +232,7 @@ func TestV1Rejects(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.in))
+			_, err := ParseManifest([]byte(tc.in), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -353,7 +353,7 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 		{`{"name":"app","nixpkgs":"nixos-unstable"}`, "is required"},
 	}
 	for _, tc := range bad {
-		_, err := ParseManifest([]byte(tc.raw))
+		_, err := ParseManifest([]byte(tc.raw), "")
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("ParseManifest(%s) err = %v, want %q", tc.raw, err, tc.want)
 		}

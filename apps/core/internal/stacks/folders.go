@@ -133,7 +133,7 @@ func (s *Service) declaredPath(ctx context.Context, name, varName string) (Varia
 		if raw == "" {
 			continue
 		}
-		m, err := ParseManifest([]byte(raw))
+		m, err := s.parseManifest([]byte(raw))
 		if err != nil {
 			continue
 		}
@@ -267,14 +267,14 @@ func (s *Service) OwnFolder(ctx context.Context, name, varName string, in StackF
 	if err != nil {
 		return Stack{}, varsUnreadable(name, err)
 	}
-	path, src := resolve(d, vars)
+	path, src := resolve(d, vars, s.host.StateDir)
 	if src == SourceUnset {
 		return Stack{}, httpx.Conflict("unset", "%s has no folder", varName)
 	}
 	if in.Confirm != path {
 		return Stack{}, httpx.Unprocessable("confirm", "type %s to change its owner", path)
 	}
-	if err := validHostPath(path); err != nil {
+	if err := s.validHostPath(path); err != nil {
 		return Stack{}, httpx.Unprocessable("invalid_path", "%v", err)
 	}
 	cur, err := s.Get(ctx, name)

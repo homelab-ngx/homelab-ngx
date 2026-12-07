@@ -27,7 +27,7 @@ func (s *Service) Measured(ctx context.Context) []Measured {
 			continue
 		}
 		mv := Measured{Name: r.Name, Iface: HostIface(r.Name)}
-		if m, err := decode(g.Manifest); err == nil {
+		if m, err := s.decode(g.Manifest); err == nil {
 			mv.Units = viewEnabledRow(r, m).enabledUnits(m.Health.Units)
 		}
 		out = append(out, mv)

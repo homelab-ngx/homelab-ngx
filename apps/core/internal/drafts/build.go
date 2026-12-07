@@ -45,7 +45,7 @@ func (s *Service) Check(ctx context.Context, name string, changes *[]DraftChange
 		}
 		parse = append(saved.changed(files), stacks.FlakeFile)
 	}
-	c.Problems = CheckFiles(name, files.text(stacks.ManifestFile), files.text(stacks.FlakeFile))
+	c.Problems = checkFiles(name, files.text(stacks.ManifestFile), files.text(stacks.FlakeFile), s.stacksDomain())
 	slices.Sort(parse)
 	for _, p := range slices.Compact(parse) {
 		f, ok := files[p]
@@ -109,10 +109,14 @@ func parseError(path, stderr string) string {
 // name: the manifest's errors as an install would report them, and a
 // flake.nix that cannot be the stack's.
 func CheckFiles(name, manifest, flake string) []DraftProblem {
+	return checkFiles(name, manifest, flake, "")
+}
+
+func checkFiles(name, manifest, flake, domain string) []DraftProblem {
 	out := []DraftProblem{}
 	if strings.TrimSpace(manifest) == "" {
 		out = append(out, DraftProblem{File: stacks.ManifestFile, Message: "homelab-stack.json is empty."})
-	} else if _, err := stacks.CheckManifest([]byte(manifest), name); err != nil {
+	} else if _, err := stacks.CheckManifest([]byte(manifest), name, domain); err != nil {
 		out = append(out, DraftProblem{File: stacks.ManifestFile, Message: err.Error()})
 	}
 	switch {
@@ -123,6 +127,20 @@ func CheckFiles(name, manifest, flake string) []DraftProblem {
 			Message: "flake.nix has to export the stack's module as nixosModules.default."})
 	}
 	return out
+}
+
+func (s *Service) stacksDomain() string {
+	if s.stacks == nil {
+		return ""
+	}
+	return s.stacks.Domain()
+}
+
+func (s *Service) stacksGate() *stacks.StoreGate {
+	if s.stacks == nil {
+		return nil
+	}
+	return s.stacks.StoreGate()
 }
 
 // Build builds the saved commit the way an install would, in the
@@ -159,6 +177,7 @@ func (s *Service) runBuild(name, rev string, b *running) {
 	line(fmt.Sprintf("%s Building commit %s of %s", time.Now().Format("15:04:05"), short(rev), name))
 	system, err := s.build(ctx, stacks.FileBuild{
 		Runner: s.r, Name: name, GPU: s.gpu, TimeZone: stacks.HostTimeZone(),
+		Domain: s.stacksDomain(), Gate: s.stacksGate(),
 		Ref:    s.source(name) + "?ref=" + branch + "&rev=" + rev,
 		OnLine: line,
 		OnStart: func(_, spec, nixpkgs string) {

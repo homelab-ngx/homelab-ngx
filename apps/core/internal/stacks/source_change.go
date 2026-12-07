@@ -23,7 +23,7 @@ func (s *Service) ApprovedTree(ctx context.Context, name string) (dir, source, r
 	if r.ApprovedRev == "" || r.ApprovedUrl == "" {
 		return "", "", "", httpx.Conflict("nothing_approved", "%s has no approved commit to copy", name)
 	}
-	f, err := prefetchWithExtraEnv(ctx, s.r, r.ApprovedUrl, s.sshEnvFor(r.SshKey))
+	f, err := s.prefetch(ctx, r.ApprovedUrl, s.sshEnvFor(r.SshKey))
 	if err != nil {
 		return "", "", "", err
 	}

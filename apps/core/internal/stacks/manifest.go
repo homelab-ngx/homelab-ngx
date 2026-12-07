@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"homelab-ngx.com/core/internal/mcast"
 	"homelab-ngx.com/core/internal/storage"
@@ -339,7 +338,7 @@ func (m Manifest) HasAPI(scope string) bool { return slices.Contains(m.API, scop
 
 // Route publishes one hostname through Caddy to a port in the stack. Host
 // may be a single label, which the host serves under its private domain
-// (SetPrivateDomain): "immich" is immich.<domain>.
+// (Host.Domain): "immich" is immich.<domain>.
 type Route struct {
 	Host string
 	Port int
@@ -438,24 +437,9 @@ func varRef(s string) (string, bool) {
 	return n, ok && ValidVariableName(n)
 }
 
-// privateDomain is the host's private domain, under which a route label is
-// served. The daemon sets it once at startup; without it a label stays a
-// label, which is fine for reading a manifest (the CLI) but not for serving
-// one.
-var privateDomain atomic.Pointer[string]
-
-// SetPrivateDomain sets the domain route labels are served under.
-func SetPrivateDomain(d string) {
-	d = strings.TrimSuffix(strings.ToLower(d), ".")
-	privateDomain.Store(&d)
-}
-
-// PrivateDomain is the domain route labels are served under, or "".
-func PrivateDomain() string {
-	if d := privateDomain.Load(); d != nil {
-		return *d
-	}
-	return ""
+// normalizeDomain canonicalizes a host private domain (lower-case, no trailing dot).
+func normalizeDomain(d string) string {
+	return strings.TrimSuffix(strings.ToLower(d), ".")
 }
 
 // IsLabel reports whether a route host is a single label, not a full
@@ -499,23 +483,12 @@ const maxBackupLabel = 300
 // maxAddedLabel bounds the added folders hint's label, a heading.
 const maxAddedLabel = 40
 
-// StacksStateDir holds every stack's container root and stored variables:
-// appdata/stacks under the host's cache directory (SetCacheDir).
-var StacksStateDir = StateDirIn("/var/lib/homelab") // config.DefaultCacheDir
-
 // StateDirIn is the stacks' state directory under the cache directory cache.
 func StateDirIn(cache string) string { return path.Join(cache, "appdata", "stacks") }
 
-// SetCacheDir puts the stacks' state under the host's cache directory. The
-// daemon and the CLI call it once at start, before any stack is touched.
-func SetCacheDir(cache string) { StacksStateDir = StateDirIn(cache) }
-
-// hostPathDenied are host trees no stack may be given: the store, the
-// host's own state and configuration, kernel filesystems, and the other
-// stacks' state.
-func hostPathDenied() []string {
-	return []string{StacksStateDir, "/nix", "/etc", "/run", "/var", "/proc", "/sys", "/dev", "/boot", "/root", "/home", "/tmp", "/usr", "/bin"}
-}
+// hostPathDenied are fixed host trees no stack may be given: the store, the
+// host's own state and configuration, and kernel filesystems.
+var hostPathDenied = []string{"/nix", "/etc", "/run", "/var", "/proc", "/sys", "/dev", "/boot", "/root", "/home", "/tmp", "/usr", "/bin"}
 
 // portDenied are host ports a stack may not take over: SSH, DNS, and
 // Caddy's HTTP and HTTPS.
@@ -612,10 +585,15 @@ func peekManifestVersion(data []byte) (manifestVersion, error) {
 }
 
 // ParseManifest validates data's version, decodes and validates the version 1.x
-// manifest, and returns the daemon's Manifest model. Unknown fields are an
-// error: a field this daemon does not know could be a grant it would otherwise
-// skip without asking.
-func ParseManifest(data []byte) (Manifest, error) {
+// manifest, and returns the daemon's Manifest model. Route labels are resolved
+// under domain when non-empty, or left as labels otherwise. Unknown fields are
+// an error: a field this daemon does not know could be a grant it would
+// otherwise skip without asking.
+func ParseManifest(data []byte, domain string) (Manifest, error) {
+	return parseManifest(data, domain, "")
+}
+
+func parseManifest(data []byte, domain, stateDir string) (Manifest, error) {
 	v, err := peekManifestVersion(data)
 	if err != nil {
 		return Manifest{}, err
@@ -629,7 +607,7 @@ func ParseManifest(data []byte) (Manifest, error) {
 	if v.major != ManifestMajor {
 		return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.raw, ManifestMajor)
 	}
-	return parseV1Manifest(data)
+	return parseV1Manifest(data, normalizeDomain(domain), stateDir)
 }
 
 // encodeManifest serializes m in the version 1.x wire shape for SQLite and
@@ -824,7 +802,7 @@ func under(p string, roots []string) (string, bool) {
 	return "", false
 }
 
-func validHostPath(p string) error {
+func validHostPath(p, stateDir string) error {
 	if err := cleanAbs(p); err != nil {
 		return err
 	}
@@ -835,7 +813,13 @@ func validHostPath(p string) error {
 		}
 		return nil
 	}
-	if r, ok := under(p, hostPathDenied()); ok {
+	if stateDir == "" {
+		stateDir = defaultStateDir
+	}
+	if r, ok := under(p, []string{stateDir}); ok {
+		return fmt.Errorf("%q is under %s, which no stack may be given", p, r)
+	}
+	if r, ok := under(p, hostPathDenied); ok {
 		return fmt.Errorf("%q is under %s, which no stack may be given", p, r)
 	}
 	// A whole top-level tree such as /srv is never the narrowest path.

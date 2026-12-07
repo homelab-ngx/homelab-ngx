@@ -214,7 +214,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if e.Rev == "" || e.URL == "" || e.Source == "" {
 		return false, errors.New("source, rev and url are required")
 	}
-	m, err := ParseManifest(e.Manifest)
+	m, err := s.parseManifest(e.Manifest)
 	if err != nil {
 		return false, fmt.Errorf("manifest: %w", err)
 	}

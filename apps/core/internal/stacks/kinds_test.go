@@ -89,7 +89,7 @@ func TestManifestVariables(t *testing.T) {
 		{"unknown field", v1(`{"name":"A","kind":"env","value":"x"}`), "unknown field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.in))
+			_, err := ParseManifest([]byte(tc.in), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -114,7 +114,7 @@ func TestResolve(t *testing.T) {
 		// default does not quietly take its place.
 		{Variable{Name: "BAD", Kind: VarPath, Mount: "/m", Default: strp("/pool/media")}, "", SourceUnset},
 	} {
-		if v, src := resolve(tc.d, stored); v != tc.value || src != tc.from {
+		if v, src := resolve(tc.d, stored, ""); v != tc.value || src != tc.from {
 			t.Errorf("resolve(%s) = %q, %s; want %q, %s", tc.d.Name, v, src, tc.value, tc.from)
 		}
 	}
@@ -138,7 +138,7 @@ func TestOnlyRequiredVariablesGateABuild(t *testing.T) {
 		{"all required stored", []storedVar{{Name: "KEY", Value: "k"}, {Name: "HOST", Value: "h"}, {Name: "DATA", Value: "/pool/data"}}, nil},
 		{"a bad stored path", []storedVar{{Name: "KEY", Value: "k"}, {Name: "HOST", Value: "h"}, {Name: "DATA", Value: "/tmp/x"}}, []string{"DATA"}},
 	} {
-		if got := missingIn(m, tc.vars, nil); !slices.Equal(got, tc.missing) {
+		if got := missingIn(m, tc.vars, nil, ""); !slices.Equal(got, tc.missing) {
 			t.Errorf("%s: missing = %v, want %v", tc.name, got, tc.missing)
 		}
 	}
@@ -178,7 +178,7 @@ func TestPathBindsGiveExpectedNspawnArguments(t *testing.T) {
 	m := mustParse(t, v7Vars(photosPath))
 	args := func(m Manifest, vars []storedVar) []string {
 		t.Helper()
-		b, err := hostBinds(m, vars, nil)
+		b, err := hostBinds(m, vars, nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +203,7 @@ func TestPathBindsGiveExpectedNspawnArguments(t *testing.T) {
 		t.Errorf("a set optional path is not bound: %v", a)
 	}
 	req := mustParse(t, v7Vars(`{"name":"DATA","kind":"path","required":true,"mount":"/data"}`))
-	if _, err := hostBinds(req, nil, nil); err == nil || !strings.Contains(err.Error(), "DATA has no value") {
+	if _, err := hostBinds(req, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "DATA has no value") {
 		t.Errorf("err = %v", err)
 	}
 }

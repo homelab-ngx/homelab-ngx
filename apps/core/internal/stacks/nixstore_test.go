@@ -12,8 +12,6 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
 
-func init() { collectDelay = time.Millisecond }
-
 func TestAStackKeepsTheGenerationItRunsAndTwoBefore(t *testing.T) {
 	t.Parallel()
 	svc, fs, h := newRuntime(t)
@@ -90,7 +88,7 @@ func TestRemovingAStackCollectsAndMeasuresTheStore(t *testing.T) {
 
 func TestACollectionWaitsForBuildsAndBuildsForIt(t *testing.T) {
 	t.Parallel()
-	g := newStoreGate()
+	g := NewStoreGate(time.Millisecond)
 	started, finish := make(chan struct{}), make(chan struct{})
 	var runs atomic.Int32
 	collect := func() {

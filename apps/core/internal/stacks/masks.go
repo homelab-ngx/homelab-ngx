@@ -103,11 +103,11 @@ func isMaskBind(arg string) bool {
 
 // targetManifest returns the stack's approved manifest when approved, else its
 // fetched manifest (before the first approval).
-func targetManifest(r store.Stack) (Manifest, error) {
-	if approved, ok, err := approvedManifest(r); err != nil || ok {
+func (s *Service) targetManifest(r store.Stack) (Manifest, error) {
+	if approved, ok, err := s.approvedManifest(r); err != nil || ok {
 		return approved, err
 	}
-	return decode(r.FetchedManifest)
+	return s.decode(r.FetchedManifest)
 }
 
 // applyLiveMasks updates a running stack's masks from oldMasks to newMasks,

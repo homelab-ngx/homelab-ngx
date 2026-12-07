@@ -76,7 +76,7 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	approved, ok, err := approvedManifest(r)
+	approved, ok, err := s.approvedManifest(r)
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,7 @@ func (s *Service) apiCallers(ctx context.Context) ([]apiCaller, error) {
 		if r.ApiTokenHash == "" {
 			continue
 		}
-		m, ok, err := approvedManifest(r)
+		m, ok, err := s.approvedManifest(r)
 		eff := viewEnabledRow(r, m).effective
 		if err != nil || !ok || len(eff.API) == 0 {
 			continue

@@ -7,6 +7,7 @@ import (
 )
 
 func TestGitHubTokenIsTheFirstFileThatHasOne(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	empty, second := filepath.Join(dir, "empty"), filepath.Join(dir, "second")
 	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
@@ -21,14 +22,10 @@ func TestGitHubTokenIsTheFirstFileThatHasOne(t *testing.T) {
 	if got := githubToken([]string{filepath.Join(dir, "missing")}); got != "" {
 		t.Fatalf("token = %q, want none", got)
 	}
-	saved := GitHubTokenFiles
-	t.Cleanup(func() { GitHubTokenFiles = saved })
-	GitHubTokenFiles = []string{second}
-	if got := nixEnv(); len(got) != 1 || got[0] != "NIX_CONFIG=access-tokens = github.com=ghp_abc" {
+	if got := nixEnv([]string{second}); len(got) != 1 || got[0] != "NIX_CONFIG=access-tokens = github.com=ghp_abc" {
 		t.Fatalf("nix env = %q", got)
 	}
-	GitHubTokenFiles = []string{empty}
-	if got := nixEnv(); got != nil {
+	if got := nixEnv([]string{empty}); got != nil {
 		t.Fatalf("nix env with no token = %q", got)
 	}
 }

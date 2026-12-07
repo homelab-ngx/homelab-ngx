@@ -422,7 +422,7 @@ func (s *Service) renderVars(ctx context.Context, name string, m Manifest) error
 	var subnet string
 	if r, err := s.row(ctx, name); err == nil {
 		subnet = r.Subnet
-		if approved, fetched, err := manifests(r); err == nil {
+		if approved, fetched, err := s.manifests(r); err == nil {
 			others = []Manifest{approved, fetched}
 		}
 	}
@@ -496,9 +496,9 @@ const (
 // resolve is the value of the declared variable d: the stored one, else an
 // env or path default, else none (source unset). A stored path that is not a
 // host path a stack may be given is no value.
-func resolve(d Variable, vars []storedVar) (value, source string) {
+func resolve(d Variable, vars []storedVar, stateDir string) (value, source string) {
 	if i := slices.IndexFunc(vars, func(v storedVar) bool { return v.Name == d.Name }); i >= 0 {
-		if fits(d, vars[i].Value) {
+		if fits(d, vars[i].Value, stateDir) {
 			return vars[i].Value, SourceStored
 		}
 		return "", SourceUnset
@@ -512,10 +512,10 @@ func resolve(d Variable, vars []storedVar) (value, source string) {
 // fits is whether a stored value suits d as declared now: a path must be a
 // valid host path, and a single address one IPv4 address. A value that does
 // not fit resolves to nothing.
-func fits(d Variable, value string) bool {
+func fits(d Variable, value, stateDir string) bool {
 	switch {
 	case d.Kind == VarPath:
-		return validHostPath(value) == nil
+		return validHostPath(value, stateDir) == nil
 	case d.Kind == VarAddress && d.Single:
 		return fitsSingle(value)
 	}
@@ -557,13 +557,13 @@ func (s *Service) misfitGate(name string, m Manifest) error {
 
 // missingIn lists the required variables of m that resolve to no value,
 // excluding path variables whose storage grant is declined.
-func missingIn(m Manifest, vars []storedVar, declined []string) []string {
+func missingIn(m Manifest, vars []storedVar, declined []string, stateDir string) []string {
 	var missing []string
 	for _, d := range m.Vars() {
 		if d.Kind == VarPath && slices.Contains(declined, d.grantKey()) {
 			continue
 		}
-		if _, src := resolve(d, vars); d.Required && src == SourceUnset {
+		if _, src := resolve(d, vars, stateDir); d.Required && src == SourceUnset {
 			missing = append(missing, d.Name)
 		}
 	}
@@ -581,13 +581,13 @@ func (s *Service) missingValues(name string, m Manifest, declined []string) ([]s
 	if err != nil {
 		return nil, varsUnreadable(name, err)
 	}
-	return missingIn(m, vars, declined), nil
+	return missingIn(m, vars, declined, s.host.StateDir), nil
 }
 
 // variablesGate refuses to build the approved commit while a variable its
 // manifest requires has no value: the stack would boot without it.
 func (s *Service) variablesGate(r store.Stack) error {
-	m, ok, err := approvedManifest(r)
+	m, ok, err := s.approvedManifest(r)
 	if err != nil || !ok {
 		return err
 	}
@@ -649,7 +649,7 @@ func (s *Service) materializePathsLogged(name string, m Manifest) {
 // every variable the fetched manifest requires has a value (excluding
 // declined path grants). Declared ones take their kind and description from
 // the fetched manifest when it declares them, else from the approved one.
-func variablesView(vars []storedVar, approved, fetched Manifest, declined []string, tokenSet bool, builtins []storedVar, nets Nets) ([]StackVariable, bool) {
+func variablesView(vars []storedVar, approved, fetched Manifest, declined []string, tokenSet bool, builtins []storedVar, nets Nets, stateDir string) ([]StackVariable, bool) {
 	stored := map[string]storedVar{}
 	for _, v := range vars {
 		stored[v.Name] = v
@@ -685,7 +685,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 			sv.ReadOnlyByOperator = !d.ReadOnly && set && v.ReadOnly
 			sv.Owner, sv.Group = d.Owner, d.Group
 		}
-		value, src := resolve(d, vars)
+		value, src := resolve(d, vars, stateDir)
 		sv.Source = StackVariableSource(src)
 		if src != SourceUnset && d.Kind != VarPath {
 			sv.InEnv = envSafe(value) && !sv.Secret
@@ -738,7 +738,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 		}
 		out = append(out, sv)
 	}
-	return out, len(missingIn(fetched, vars, declined)) == 0
+	return out, len(missingIn(fetched, vars, declined, stateDir)) == 0
 }
 
 func badVariableName(n string) *httpx.Problem {
@@ -770,7 +770,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 	if len(in.Value) > maxVarValue {
 		return Stack{}, httpx.Unprocessable("invalid_value", "the value is longer than %d bytes", maxVarValue)
 	}
-	approved, fetched, err := manifests(r)
+	approved, fetched, err := s.manifests(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -793,7 +793,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 	}
 	if declared && d.Kind == VarPath {
 		in.Value = storage.Canonical(in.Value)
-		if err := validHostPath(in.Value); err != nil {
+		if err := s.validHostPath(in.Value); err != nil {
 			return Stack{}, httpx.Unprocessable("invalid_path", "%s: %v", varName, err)
 		}
 		if err := s.statDir(in.Value); err != nil {
@@ -911,7 +911,7 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 	if err != nil {
 		return Stack{}, err
 	}
-	approved, fetched, err := manifests(r)
+	approved, fetched, err := s.manifests(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -967,19 +967,19 @@ func (s *Service) runningManifest(ctx context.Context, r store.Stack) (Manifest,
 		return Manifest{}, err
 	}
 	if g != nil {
-		return decode(g.Manifest)
+		return s.decode(g.Manifest)
 	}
-	m, _, err := approvedManifest(r)
+	m, _, err := s.approvedManifest(r)
 	return m, err
 }
 
 // manifests are the stack's approved manifest (zero when nothing is
 // approved) and its fetched one.
-func manifests(r store.Stack) (approved, fetched Manifest, err error) {
-	if approved, _, err = approvedManifest(r); err != nil {
+func (s *Service) manifests(r store.Stack) (approved, fetched Manifest, err error) {
+	if approved, _, err = s.approvedManifest(r); err != nil {
 		return
 	}
-	fetched, err = decode(r.FetchedManifest)
+	fetched, err = s.decode(r.FetchedManifest)
 	return
 }
 
@@ -1034,7 +1034,7 @@ func (s *Service) builtins(m Manifest, subnet string) []storedVar {
 		return nil
 	}
 	var out []storedVar
-	if d := PrivateDomain(); d != "" {
+	if d := s.hostDomain(); d != "" {
 		out = append(out, storedVar{Name: BuiltinDomain, Value: d})
 	}
 	if u := s.hostDashboardURL(); u != "" {

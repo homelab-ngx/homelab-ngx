@@ -14,9 +14,10 @@ import (
 
 // CheckManifest reads a manifest the way an install would under the name
 // installName: it parses and validates it, and refuses health units the host
-// would show under one name.
-func CheckManifest(raw []byte, installName string) (Manifest, error) {
-	m, err := ParseManifest(raw)
+// would show under one name. Route labels are resolved under domain when
+// non-empty.
+func CheckManifest(raw []byte, installName, domain string) (Manifest, error) {
+	m, err := ParseManifest(raw, domain)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -82,6 +83,14 @@ type FileBuild struct {
 	GPU GPU
 	// TimeZone is the host's; "" leaves NixOS's default.
 	TimeZone string
+	// Domain is the host's private domain for resolving route labels; "" leaves
+	// them as labels.
+	Domain string
+	// GitHubTokenFiles are where a GitHub access token for private repos may live.
+	GitHubTokenFiles []string
+	// Gate coordinates builds with Nix store garbage collection; nil does not
+	// coordinate with a daemon collector.
+	Gate *StoreGate
 	// OnLine gets every line nix prints while it builds; nil drops them.
 	OnLine func(string)
 	// OnStart, when set, is told what is about to be built.
@@ -93,8 +102,10 @@ type FileBuild struct {
 func (b FileBuild) Run(ctx context.Context) (string, error) {
 	// No collection of the store's garbage while the copy of the files and
 	// the build are all that name their paths.
-	defer nixGate.hold()()
-	f, err := prefetch(ctx, b.Runner, b.Ref)
+	if b.Gate != nil {
+		defer b.Gate.hold()()
+	}
+	f, err := prefetchWithEnv(ctx, b.Runner, b.Ref, nixEnv(b.GitHubTokenFiles), nil)
 	if err != nil {
 		return "", fmt.Errorf("copying the files: %w", err)
 	}
@@ -109,7 +120,7 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%s: %w", FlakeFile, err)
 	}
 	name := b.Name
-	m, err := CheckManifest(raw, name)
+	m, err := CheckManifest(raw, name, b.Domain)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}

@@ -237,9 +237,11 @@ func newSSHTestService(t *testing.T, src Source) (*Service, *fakeHost) {
 	st, _ := storetest.Open(t)
 	h := newFakeHost()
 	svc := New(st, src, Host{
-		Runner: h, StateDir: filepath.Join(dir, "state"), ProfilesDir: filepath.Join(dir, "profiles"), RoutesDir: filepath.Join(dir, "routes"),
+		Runner: h, Domain: "example.com",
+		StateDir: filepath.Join(dir, "state"), ProfilesDir: filepath.Join(dir, "profiles"), RoutesDir: filepath.Join(dir, "routes"),
 		VarsDir: filepath.Join(dir, "vars"), AgeKeyFile: hostKey(t, dir), BuildsDir: filepath.Join(dir, "builds"),
 		UnitsDir: filepath.Join(dir, "units"), MirrorsDir: filepath.Join(dir, "mirrors"), SSHKeysDir: filepath.Join(dir, "ssh-keys"),
+		CollectDelay: time.Millisecond,
 	}, h, nil)
 	svc.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
 	svc.timeZone = func() string { return "Europe/Stockholm" }
@@ -463,21 +465,26 @@ func TestAddTokenFallbackStillWorksWithoutSSH(t *testing.T) {
 	if err := os.WriteFile(tokFile, []byte("ghp_testtoken\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	saved := GitHubTokenFiles
-	GitHubTokenFiles = []string{tokFile}
-	t.Cleanup(func() { GitHubTokenFiles = saved })
-
-	src := &fakeEnvSource{fn: func(_ context.Context, source string, env []string) (Fetched, error) {
-		// Unauthenticated Fetch() still runs nixEnv() inside NixSource.
-		if env != nil {
-			t.Errorf("token fallback should not pass SSH env: %v", env)
+	runner := newFakeHost()
+	manifest := `{"version":"1.0","name":"tok-repo","nixpkgs":"nixos-unstable"}`
+	runner.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		if slices.ContainsFunc(c.Env, func(e string) bool { return strings.HasPrefix(e, "GIT_SSH_COMMAND=") }) {
+			t.Errorf("token fallback should not pass SSH env: %v", c.Env)
 		}
-		if githubToken(GitHubTokenFiles) == "ghp_testtoken" && source == "github:alice/tok-repo" {
-			return Fetched{Rev: "tok1", URL: "github:alice/tok-repo/tok1", Manifest: []byte(`{"version":"1.0","name":"tok-repo","nixpkgs":"nixos-unstable"}`)}, nil
+		if slices.Contains(c.Env, "NIX_CONFIG=access-tokens = github.com=ghp_testtoken") {
+			return ok(`{"storePath":"/nix/store/tok-repo","hash":"sha256-x","locked":{"type":"github","owner":"alice","repo":"tok-repo","rev":"tok1"}}`)
 		}
-		return Fetched{}, errors.New("404 Not Found")
-	}}
+		return fail(1, "404 Not Found")
+	})
+	src := NewNixSource(runner, tokFile)
+	src.readFile = func(p string) ([]byte, error) {
+		if strings.HasSuffix(p, ManifestFile) {
+			return []byte(manifest), nil
+		}
+		return []byte("{}"), nil
+	}
 	svc, _ := newSSHTestService(t, src)
+	svc.host.GitHubTokenFiles = []string{tokFile}
 	s, err := svc.Add(context.Background(), "github:alice/tok-repo", "")
 	if err != nil {
 		t.Fatalf("token add: %v", err)

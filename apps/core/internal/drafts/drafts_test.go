@@ -19,8 +19,6 @@ import (
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
-func init() { stacks.SetPrivateDomain("example.test") }
-
 // fakeStacks is the installed stacks; fetched records the Fetch calls.
 // tree is every stack's commit, approved or fetched; moveErr fails SetSource.
 type fakeStacks struct {
@@ -72,6 +70,8 @@ func (f *fakeStacks) Fetch(_ context.Context, name string) (stacks.Stack, error)
 	f.fetched = append(f.fetched, name)
 	return stacks.Stack{Name: name}, nil
 }
+func (f *fakeStacks) Domain() string               { return "example.test" }
+func (f *fakeStacks) StoreGate() *stacks.StoreGate { return nil }
 
 func newService(t *testing.T) (*Service, *fakeStacks) {
 	t.Helper()
@@ -205,7 +205,7 @@ func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
 	}
 
 	// A valid unformatted manifest is rewritten into the standard layout on Save,
-	// without leaking PrivateDomain into route labels.
+	// without leaking the host domain into route labels.
 	messy := `{
   "health": { "units": ["nginx.service"], "http": { "path": "/", "port": 8080 } },
   "grants": {
@@ -241,7 +241,7 @@ func TestSaveFormatsValidManifestAndKeepsInvalid(t *testing.T) {
 		t.Fatalf("saved manifest was not formatted:\ngot:\n%s\nwant:\n%s", got, want)
 	}
 	if strings.Contains(got, "example.test") {
-		t.Fatalf("saved manifest leaked PrivateDomain:\n%s", got)
+		t.Fatalf("saved manifest leaked host domain:\n%s", got)
 	}
 
 	// An invalid manifest (work in progress) still saves as written.

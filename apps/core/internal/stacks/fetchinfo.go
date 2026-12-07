@@ -93,6 +93,14 @@ type gitHistory struct {
 	dir        string   // mirrors
 	tokenFiles []string // where the host's GitHub token may be; the first that has one
 	keys       *sshKeyStore
+	ownerOf    func(string) string
+}
+
+func (h gitHistory) owner(path string) string {
+	if h.ownerOf != nil {
+		return h.ownerOf(path)
+	}
+	return fileOwner(path)
 }
 
 // maxCommits bounds the commits listed per fetch.
@@ -171,7 +179,7 @@ func (h gitHistory) logWith(ctx context.Context, name, u, ref, local string, fet
 	repo, dirty, as := local, false, ""
 	if local != "" {
 		// The operator's checkout: git runs as its owner (see local.go).
-		as = ownerOf(local)
+		as = h.owner(local)
 		out, err := h.gitAs(ctx, as, nil, "-C", local, "status", "--porcelain")
 		if err != nil {
 			return nil, false, err
@@ -242,10 +250,12 @@ func commitsView(info fetchInfo) []StackCommit {
 	return out
 }
 
-// GitHubTokenFiles is where a host keeps the token its stacks' private
-// repos are fetched with: the image host's, then the one a NixOS host's
-// secrets put in place.
-var GitHubTokenFiles = []string{"/var/lib/homelab/github-token", "/run/secrets/nix/GITHUB_TOKEN"}
+// DefaultGitHubTokenFiles returns where a host keeps the token its stacks'
+// private repos are fetched with: the image host's, then the one a NixOS
+// host's secrets put in place.
+func DefaultGitHubTokenFiles() []string {
+	return []string{"/var/lib/homelab/github-token", "/run/secrets/nix/GITHUB_TOKEN"}
+}
 
 // githubToken is the token in the first of files that holds one.
 func githubToken(files []string) string {
@@ -261,8 +271,8 @@ func githubToken(files []string) string {
 // nixEnv gives nix the host's GitHub token for a private repo, through its
 // environment: never argv, which any user on the host can read. Nix's own
 // config on a NixOS host may name the same token; the image's cannot.
-func nixEnv() []string {
-	if tok := githubToken(GitHubTokenFiles); tok != "" {
+func nixEnv(tokenFiles []string) []string {
+	if tok := githubToken(tokenFiles); tok != "" {
 		return []string{"NIX_CONFIG=access-tokens = github.com=" + tok}
 	}
 	return nil

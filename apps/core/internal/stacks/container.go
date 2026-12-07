@@ -62,6 +62,9 @@ type Host struct {
 	// DashboardURL is the homelab dashboard's address, handed to version 8
 	// stacks as HOMELAB_DASHBOARD_URL.
 	DashboardURL string
+	// Domain is the host's private domain, under which a route label is
+	// served and handed to stacks as HOMELAB_DOMAIN.
+	Domain string
 	// LAN are the host's LAN subnets, the clients a port grant from "lan"
 	// lets through. VPN is the WireGuard VPN's subnet ("" while it is off)
 	// and Tailnet whether the host is on a tailnet: what the words vpn and
@@ -84,16 +87,31 @@ type Host struct {
 	// IconsDir keeps the icons fetched from the dashboard-icons set, one
 	// file per name. Empty: they are fetched each time they are asked for.
 	IconsDir string
-	// Relay runs the discovery relay (discovery.go) and the multicast
-	// tunnel (mcast.go). False: discovery ports and protocols get their
-	// rules but nothing listens.
-	Relay bool
+	// Relay carries the discovery ports' broadcasts (discovery.go). Nil
+	// relays nothing, as in tests without a relay fake.
+	Relay DiscoveryRelay
+	// Tunnel carries the discovery protocols' multicast (mcast.go). Nil
+	// tunnels nothing.
+	Tunnel McastTunnel
+	// Announcer publishes the stacks' mDNS services (announce.go). Nil
+	// announces nothing.
+	Announcer Announcer
 	// StackRelay is the relay binary bound into a stack with discovery
 	// protocols (cmd/stack-relay). Empty: none is bound.
 	StackRelay string
 	// SystemdBus reads container and stack-unit states over D-Bus instead of
 	// running systemctl. False in tests that fake systemctl through Runner.
 	SystemdBus bool
+	// CollectDelay is how long a Nix store garbage collection waits after it
+	// was asked for. Zero uses the default (2 minutes).
+	CollectDelay time.Duration
+	// StoreGate coordinates Nix store builds and garbage collection across
+	// stack builds and draft builds. Nil creates a gate private to the
+	// Service using CollectDelay.
+	StoreGate *StoreGate
+	// OwnerOf resolves the non-root owner username of a local git+file path.
+	// Nil reads the path's uid from the OS.
+	OwnerOf func(path string) string
 }
 
 // GPU is the host's graphics stack as a version 8 stack gets it with the GPU
@@ -103,18 +121,31 @@ type GPU struct {
 	LibvaDriver string
 }
 
-// DefaultHost is the layout on the homelab host.
-func DefaultHost(r cmdrunner.Runner) Host {
+// DefaultAgeKeyFile is the host age key path on the homelab host.
+const DefaultAgeKeyFile = "/var/lib/sops-age/keys.txt"
+
+const (
+	defaultCacheDir = "/var/lib/homelab"
+	defaultStateDir = "/var/lib/homelab/appdata/stacks"
+)
+
+// DefaultHost is the layout on the homelab host. cacheDir is the host's
+// cache directory (empty uses /var/lib/homelab).
+func DefaultHost(r cmdrunner.Runner, cacheDir string) Host {
+	if cacheDir == "" {
+		cacheDir = defaultCacheDir
+	}
 	return Host{
-		Runner: r, StateDir: StacksStateDir, ProfilesDir: "/nix/var/nix/profiles/per-stack", RoutesDir: "/var/lib/homelab-stack-routes",
-		MirrorsDir: "/var/lib/homelab-daemon/stack-mirrors", GitHubTokenFiles: GitHubTokenFiles,
+		Runner: r, StateDir: StateDirIn(cacheDir), ProfilesDir: "/nix/var/nix/profiles/per-stack", RoutesDir: "/var/lib/homelab-stack-routes",
+		MirrorsDir: "/var/lib/homelab-daemon/stack-mirrors", GitHubTokenFiles: DefaultGitHubTokenFiles(),
 		SSHKeysDir: "/var/lib/homelab-daemon/stack-ssh-keys",
 		BuildsDir:  "/var/lib/homelab-daemon/stack-builds",
 		StoreDir:   "/nix/store", StoreFile: "/var/lib/homelab-daemon/nix-store.json",
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
-		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: "/var/lib/sops-age/keys.txt",
-		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units", Relay: true,
+		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: DefaultAgeKeyFile,
+		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units",
 		StackRelay: "/usr/bin/homelab-stack-relay", SystemdBus: true,
+		StoreGate: NewStoreGate(defaultCollectDelay),
 	}
 }
 
@@ -147,8 +178,8 @@ func unitName(name string) string { return "homelab-stack-" + name + ".service" 
 
 // JournalDir is a stack's persistent journal on the host, inside its root. It
 // is readable with `journalctl --directory` whether or not the stack runs.
-func JournalDir(name string) string {
-	return filepath.Join(StacksStateDir, name, "root", "var", "log", "journal")
+func (s *Service) JournalDir(name string) string {
+	return filepath.Join(s.stateDir(name), "root", "var", "log", "journal")
 }
 
 func (s *Service) stateDir(name string) string   { return filepath.Join(s.host.StateDir, name) }
@@ -180,10 +211,10 @@ type hostBind struct {
 // folders whose mount none of those claims. An optional path with no value
 // has no bind; a required one is an error, since the stack would write into
 // its own root instead.
-func hostBinds(m Manifest, vars []storedVar, folders []storedFolder) ([]hostBind, error) {
+func hostBinds(m Manifest, vars []storedVar, folders []storedFolder, stateDir string) ([]hostBind, error) {
 	var out []hostBind
 	for _, d := range m.pathVars() {
-		value, src := resolve(d, vars)
+		value, src := resolve(d, vars, stateDir)
 		if src == SourceUnset {
 			if d.Required {
 				return nil, fmt.Errorf("the path %s has no value", d.Name)
@@ -348,7 +379,7 @@ func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
 		return nil, err
 	}
 	eff := ev.effective
-	binds, err := hostBinds(eff, vars, folders)
+	binds, err := hostBinds(eff, vars, folders, s.host.StateDir)
 	if err != nil {
 		return nil, err
 	}

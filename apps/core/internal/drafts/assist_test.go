@@ -76,7 +76,7 @@ func TestPromptCarriesFilesCheckAndBuild(t *testing.T) {
 		},
 		Build: &DraftBuild{Rev: "abc", Result: BuildFailed, Error: "error: The option `services.nginxx' does not exist."}}
 	manifest := strings.Replace(tmpl["homelab-stack.json"], `"port": 8080 }]`, `"port": 0 }]`, 1)
-	p, err := prompt(d, DraftAssist{Kind: AssistFix, Open: "modules/web.nix", Changes: []DraftChange{{Path: "homelab-stack.json", Content: &manifest}}})
+	p, err := prompt(d, DraftAssist{Kind: AssistFix, Open: "modules/web.nix", Changes: []DraftChange{{Path: "homelab-stack.json", Content: &manifest}}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,10 +93,10 @@ func TestPromptCarriesFilesCheckAndBuild(t *testing.T) {
 	// Nothing to fix: refused before a request is made.
 	d.Build = nil
 	d.Files = d.Files[:2]
-	if _, err := prompt(d, DraftAssist{Kind: AssistFix}); code(err) != "nothing_to_fix" {
+	if _, err := prompt(d, DraftAssist{Kind: AssistFix}, ""); code(err) != "nothing_to_fix" {
 		t.Fatalf("fix without errors: %v", err)
 	}
-	if _, err := prompt(d, DraftAssist{Kind: AssistDraft}); code(err) != "text_required" {
+	if _, err := prompt(d, DraftAssist{Kind: AssistDraft}, ""); code(err) != "text_required" {
 		t.Fatalf("draft without a description: %v", err)
 	}
 }

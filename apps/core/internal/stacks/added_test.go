@@ -15,7 +15,7 @@ func TestAddedFoldersAreBoundAfterTheManifestsAndYieldToIt(t *testing.T) {
 		{Host: "/pool/share", Mount: "/share"},
 		{Host: "/pool/other", Mount: "/pool/immich/other", ReadOnly: true}, // under PHOTOS: left out
 	}
-	b, err := hostBinds(m, nil, folders)
+	b, err := hostBinds(m, nil, folders, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestAddedFoldersAreBoundAfterTheManifestsAndYieldToIt(t *testing.T) {
 	if slices.ContainsFunc(a, func(s string) bool { return strings.Contains(s, "/pool/other") }) {
 		t.Errorf("a shadowed folder is bound: %v", a)
 	}
-	if got := lenientBinds(m, nil, folders); len(got) != 3 {
+	if got := lenientBinds(m, nil, folders, ""); len(got) != 3 {
 		t.Errorf("lenientBinds = %v", got)
 	}
 }
@@ -36,7 +36,7 @@ func TestAddedFoldersAreBoundAfterTheManifestsAndYieldToIt(t *testing.T) {
 func TestTheOperatorNarrowsADeclaredPathToReadOnly(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, v7Vars(photosPath))
-	b, err := hostBinds(m, []storedVar{{Name: "PHOTOS", Value: "/pool/immich", ReadOnly: true}}, nil)
+	b, err := hostBinds(m, []storedVar{{Name: "PHOTOS", Value: "/pool/immich", ReadOnly: true}}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

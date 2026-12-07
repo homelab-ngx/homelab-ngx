@@ -128,7 +128,7 @@ func TestSetEgressNetworkViewAndIdleAndRestore(t *testing.T) {
 		return cmdrunner.Result{}, nil
 	})
 	ctx := context.Background()
-	svc.SetHostValues("", Nets{LAN: []string{"192.168.1.0/24"}, VPN: "", Tailnet: false})
+	svc.SetHostValues("example.com", "", Nets{LAN: []string{"192.168.1.0/24"}, VPN: "", Tailnet: false})
 	fs.set("aaaaaaa1", immichManifest)
 	finished(t, svc, svc.Start)
 

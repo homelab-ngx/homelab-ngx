@@ -407,7 +407,7 @@ func TestNetworkView(t *testing.T) {
 	t.Parallel()
 	svc, fs, _ := newRuntime(t)
 	ctx := context.Background()
-	svc.SetHostValues("https://dash.example.com", Nets{LAN: []string{"192.168.1.0/24"}})
+	svc.SetHostValues("example.com", "https://dash.example.com", Nets{LAN: []string{"192.168.1.0/24"}})
 
 	// Install a stack with route, host egress, LAN egress, VPN (idle) egress,
 	// custom egress, LAN port grant, and API grant.

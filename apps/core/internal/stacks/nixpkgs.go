@@ -92,7 +92,7 @@ func (s *Service) refreshNixpkgs(ctx context.Context, name string) {
 	if err != nil {
 		return
 	}
-	m, ok, err := approvedManifest(r)
+	m, ok, err := s.approvedManifest(r)
 	if err != nil {
 		return
 	}
@@ -173,7 +173,7 @@ func (s *Service) refreshHostIDs(ctx context.Context, name string) {
 	if err != nil {
 		return
 	}
-	m, ok, err := approvedManifest(r)
+	m, ok, err := s.approvedManifest(r)
 	if err != nil || !ok {
 		return
 	}
@@ -202,7 +202,7 @@ func (s *Service) SetNixpkgs(ctx context.Context, name, spec string, allowDowngr
 	if err != nil {
 		return Stack{}, err
 	}
-	m, ok, err := approvedManifest(r)
+	m, ok, err := s.approvedManifest(r)
 	if err != nil {
 		return Stack{}, err
 	}

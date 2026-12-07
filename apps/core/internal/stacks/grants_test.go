@@ -98,7 +98,7 @@ func TestDeclineEveryGrantKindAtApprove(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, fs, h := newServiceOn(t)
-	svc.SetHostValues("", Nets{LAN: []string{"192.168.1.0/24"}})
+	svc.SetHostValues("example.com", "", Nets{LAN: []string{"192.168.1.0/24"}})
 	svc.statDir = func(string) error { return nil }
 	svc.statOwner = func(string) (uint32, uint32, error) { return 2000, 2000, nil }
 	fs.set("aaaaaaa1", allGrantsV14Manifest)
@@ -233,7 +233,7 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, fs, h := newServiceOn(t)
-	svc.SetHostValues("", Nets{LAN: []string{"192.168.1.0/24"}})
+	svc.SetHostValues("example.com", "", Nets{LAN: []string{"192.168.1.0/24"}})
 	svc.statDir = func(string) error { return nil }
 	svc.statOwner = func(string) (uint32, uint32, error) { return 2000, 2000, nil }
 	fs.set("aaaaaaa1", allGrantsV14Manifest)

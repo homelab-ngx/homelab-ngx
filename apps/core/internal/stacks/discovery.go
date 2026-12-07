@@ -49,13 +49,20 @@ const RelayMark = 0xd15
 // unanswered UDP flow.
 const relayAnswerWindow = 30 * time.Second
 
-// relayStack is a running stack as the relay sees it.
-type relayStack struct {
+// RelayStack is a running stack as the discovery relay sees it.
+type RelayStack struct {
 	Name  string
 	Iface string       // the host side of its veth
 	Addr  netip.Addr   // the stack's address
 	Net   netip.Prefix // its subnet
 	Ports []int
+}
+
+// DiscoveryRelay carries a running stack's IPv4 broadcast discovery ports
+// between the stack and the host's LAN.
+type DiscoveryRelay interface {
+	Set(st RelayStack, lan []string)
+	Drop(name string)
 }
 
 // relayPacket is one packet the relay received: its source, its
@@ -78,7 +85,7 @@ const (
 // relays. lan are the host's LAN subnets; local reports whether an address
 // is the host's own. answering is whether the stack broadcast on the port
 // within relayAnswerWindow.
-func classify(p relayPacket, owner relayStack, lan []netip.Prefix, local func(netip.Addr) bool, answering bool) relayAction {
+func classify(p relayPacket, owner RelayStack, lan []netip.Prefix, local func(netip.Addr) bool, answering bool) relayAction {
 	src, dst := p.Src.Addr(), p.Dst.Addr()
 	limited := dst == netip.AddrFrom4([4]byte{255, 255, 255, 255})
 	if p.Iface == owner.Iface {
@@ -150,14 +157,14 @@ func udpPacket(src, dst netip.AddrPort, payload []byte) []byte {
 	return b
 }
 
-// discoveryRelay runs the relay's listeners. set and drop keep it in step
+// discoveryRelay runs the relay's listeners. Set and Drop keep it in step
 // with the stacks' firewalls.
 type discoveryRelay struct {
 	log *slog.Logger
 
 	mu     sync.Mutex
 	lan    []netip.Prefix
-	stacks map[string]relayStack
+	stacks map[string]RelayStack
 	ports  map[int]*relayPort
 	raw    int // the raw socket, -1 until the first write
 }
@@ -171,13 +178,18 @@ type relayPort struct {
 	lastAt time.Time
 }
 
-func newDiscoveryRelay(log *slog.Logger) *discoveryRelay {
-	return &discoveryRelay{log: log, stacks: map[string]relayStack{}, ports: map[int]*relayPort{}, raw: -1}
+// NewDiscoveryRelay returns the host's UDP broadcast discovery relay.
+func NewDiscoveryRelay(log *slog.Logger) DiscoveryRelay {
+	return newDiscoveryRelay(log)
 }
 
-// set relays st's ports for the LAN subnets lan, replacing what it relayed
+func newDiscoveryRelay(log *slog.Logger) *discoveryRelay {
+	return &discoveryRelay{log: log, stacks: map[string]RelayStack{}, ports: map[int]*relayPort{}, raw: -1}
+}
+
+// Set relays st's ports for the LAN subnets lan, replacing what it relayed
 // before. A stack with no ports relays nothing.
-func (r *discoveryRelay) set(st relayStack, lan []string) {
+func (r *discoveryRelay) Set(st RelayStack, lan []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lan = r.lan[:0]
@@ -194,8 +206,8 @@ func (r *discoveryRelay) set(st relayStack, lan []string) {
 	r.syncLocked()
 }
 
-// drop stops relaying for the stack.
-func (r *discoveryRelay) drop(name string) {
+// Drop stops relaying for the stack.
+func (r *discoveryRelay) Drop(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.stacks, name)
@@ -302,7 +314,7 @@ func pktinfo(oob []byte) (netip.Addr, int, bool) {
 
 func (r *discoveryRelay) handle(port int, l *relayPort, p relayPacket, ifc *net.Interface, payload []byte) error {
 	r.mu.Lock()
-	var owner relayStack
+	var owner RelayStack
 	found := false
 	for _, st := range r.stacks {
 		if slices.Contains(st.Ports, port) {

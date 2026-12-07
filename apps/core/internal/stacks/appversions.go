@@ -264,7 +264,7 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 	if err != nil {
 		return
 	}
-	m, ok, err := approvedManifest(r)
+	m, ok, err := s.approvedManifest(r)
 	if err != nil || !ok {
 		return
 	}
@@ -277,7 +277,7 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 		a := readAppVersions(g.AppVersions)
 		changed := false
 		if !a.covers(g.Rev, g.NixpkgsRev, pkgs) || !a.ImagesRead {
-			if gm, err := decode(g.Manifest); err == nil {
+			if gm, err := s.decode(g.Manifest); err == nil {
 				a, changed = s.readStackVersions(ctx, r, a, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs, true), true
 			}
 		}
@@ -341,8 +341,11 @@ const (
 // appChanges compares the named apps' versions an update of r would build
 // with those of its running generation g.
 func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCompare) {
-	m, has, err := approvedManifest(r)
-	if err != nil || !has {
+	if r.ApprovedRev == "" {
+		return nil, appUnknown
+	}
+	m, err := ParseManifest([]byte(r.ApprovedManifest), "")
+	if err != nil {
 		return nil, appUnknown
 	}
 	if m.AppsPinned {

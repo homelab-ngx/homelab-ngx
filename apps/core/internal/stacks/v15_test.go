@@ -27,7 +27,7 @@ func TestV15AnnounceNameVariable(t *testing.T) {
 		{"a number", strings.Replace(v15Manifest, `"kind": "env"`, `"kind": "env", "type": "number"`, 1), "must be a declared env variable of type string"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest))
+			_, err := ParseManifest([]byte(tc.manifest), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}

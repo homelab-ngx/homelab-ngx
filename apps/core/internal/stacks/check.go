@@ -259,8 +259,8 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 	if r.FetchedRev != r.ApprovedRev {
 		reasons := pendingReasons(r, g, true)
 		detail := fmt.Sprintf("Commit %s asks for more than was approved.", short(r.FetchedRev))
-		if fetched, err := decode(r.FetchedManifest); err == nil {
-			approved, hasApproved, _ := approvedManifest(r)
+		if fetched, err := s.decode(r.FetchedManifest); err == nil {
+			approved, hasApproved, _ := s.approvedManifest(r)
 			var asks []string
 			for _, n := range NewGrants(approved, fetched) {
 				asks = append(asks, n.Kind+" "+n.Summary())
@@ -329,7 +329,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		titleText = fmt.Sprintf("Stack %s has had dependency updates waiting for a month", title(r))
 	}
 
-	approved, hasApproved, appErr := approvedManifest(r)
+	approved, hasApproved, appErr := s.approvedManifest(r)
 	var parts []string
 	if hasDef {
 		parts = append(parts, fmt.Sprintf("Stack definition moved from %s to %s (approved).", short(g.Rev), short(r.ApprovedRev)))
@@ -376,7 +376,10 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 // 3.32": the stack's title stands for its app when it names one, and each
 // app is named when it names more.
 func appUpdateTitle(r store.Stack, changes []StackAppUpdate) string {
-	m, _, _ := approvedManifest(r)
+	var m Manifest
+	if r.ApprovedRev != "" {
+		m, _ = ParseManifest([]byte(r.ApprovedManifest), "")
+	}
 	if len(m.appPackages()) == 1 && len(changes) == 1 {
 		return fmt.Sprintf("%s %s → %s", capitalize(title(r)), changes[0].From, changes[0].To)
 	}

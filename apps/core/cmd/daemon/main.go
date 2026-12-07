@@ -96,8 +96,6 @@ func run(configPath string) error {
 	if err := os.MkdirAll(filepath.Dir(nix.Paths.DB), 0o750); err != nil {
 		return fmt.Errorf("create state dir: %w", err)
 	}
-	// Stack state lives under the host's cache directory.
-	stacks.SetCacheDir(nix.Paths.Cache())
 	st, err := store.Open(ctx, nix.Paths.DB, store.Options{Migrate: true})
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
@@ -120,17 +118,22 @@ func run(configPath string) error {
 	}
 
 	// ── Build ───────────────────────────────────────────────────────────
+	r := cmdrunner.OS{}
+	stackLog := logging.Logger("stacks")
+	stackHost := stacks.DefaultHost(r, nix.Paths.Cache())
+	stackHost.Relay = stacks.NewDiscoveryRelay(stackLog)
+	stackHost.Tunnel = stacks.NewMcastTunnel(stackLog)
+	stackHost.Announcer = stacks.NewAnnouncer(stackLog)
 	// Notifications always populate the dashboard tray; configured external
 	// channels deliver off-host as well. The age key seals channel tokens.
 	linkBase := os.Getenv("HOMELAB_LINK_BASE")
-	channels := notifications.NewChannels(st, stacks.DefaultHost(cmdrunner.OS{}).AgeKeyFile)
+	channels := notifications.NewChannels(st, stackHost.AgeKeyFile)
 	notify := notifications.New(notifications.Config{Targets: channels, LinkBase: linkBase}, notifications.NewDBStore(st), nil)
 	if notify.Enabled() {
 		log.Info("notifier configured")
 	} else {
 		log.Info("notifier not configured")
 	}
-	r := cmdrunner.OS{}
 
 	sd := systemd.New(r)
 	sysMod := sysupdates.New(r, nix.Paths.StateDir)
@@ -144,10 +147,9 @@ func run(configPath string) error {
 	}
 	// The host's own settings: kept and applied by the daemon on the image.
 	// The stacks follow their domain, dashboard address and LAN.
-	hostSvc := hostcfg.New(st, stacks.DefaultHost(r).AgeKeyFile, hostcfg.Detect("/etc/os-release"), nix,
+	hostSvc := hostcfg.New(st, stackHost.AgeKeyFile, hostcfg.Detect("/etc/os-release"), nix,
 		&hostcfg.ImageApplier{Runner: r}, logging.Logger("hostcfg"))
 	hostSvc.SetRunner(r)
-	stackHost := stacks.DefaultHost(r)
 	// A fresh host has no age key yet: stack variables, channel tokens and
 	// backup keys are sealed to it.
 	if made, err := agefile.EnsureKey(stackHost.AgeKeyFile); err != nil {
@@ -156,14 +158,14 @@ func run(configPath string) error {
 		log.Info("host age key created", "path", stackHost.AgeKeyFile)
 	}
 	if v, err := hostSvc.Values(ctx); err == nil {
-		stacks.SetPrivateDomain(v.Domain)
+		stackHost.Domain = v.Domain
 		stackHost.DashboardURL, stackHost.LAN, stackHost.VPN, stackHost.Tailnet = v.DashboardURL, v.LAN, v.VPN, v.Tailnet
 	} else {
 		log.Error("host settings unreadable", "error", err)
 	}
 	stackHost.IconsDir = filepath.Join(nix.Paths.StateDir, "icons")
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
-	stacksSvc := stacks.New(st, stacks.NewNixSource(r), stackHost, notify, logging.Logger("stacks"))
+	stacksSvc := stacks.New(st, stacks.NewNixSource(r, stackHost.GitHubTokenFiles...), stackHost, notify, stackLog)
 	stacksSvc.LogEventsTo(journal.Send)
 	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
 		list, err := stacksSvc.List(ctx)
@@ -182,18 +184,17 @@ func run(configPath string) error {
 		return out
 	})
 	hostSvc.OnChange(func(v hostcfg.Values) {
-		stacks.SetPrivateDomain(v.Domain)
-		stacksSvc.SetHostValues(v.DashboardURL, stacks.Nets{LAN: v.LAN, VPN: v.VPN, Tailnet: v.Tailnet})
+		stacksSvc.SetHostValues(v.Domain, v.DashboardURL, stacks.Nets{LAN: v.LAN, VPN: v.VPN, Tailnet: v.Tailnet})
 	})
 	svcs := services.New(sd, cfg, notify, nil)
 	svcs.SetStacks(stackUnits{stacksSvc})
 	bkCfg := backups.DefaultConfig()
 	bkCfg.Runner = nix.Paths.BackupRunner
-	bkCfg.KeyFile = stacks.DefaultHost(r).AgeKeyFile
-	assistant := llm.NewSettings(st, stacks.DefaultHost(r).AgeKeyFile, logging.Logger("llm"))
+	bkCfg.KeyFile = stackHost.AgeKeyFile
+	assistant := llm.NewSettings(st, stackHost.AgeKeyFile, logging.Logger("llm"))
 	draftsSvc := drafts.New(filepath.Join(nix.Paths.StateDir, "drafts"), r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
-	bkCfg.DBBackupDir, bkCfg.StacksDir, bkCfg.DraftsDir = nix.Paths.DBBackupDir, stacks.StacksStateDir, draftsSvc.Dir()
+	bkCfg.DBBackupDir, bkCfg.StacksDir, bkCfg.DraftsDir = nix.Paths.DBBackupDir, stackHost.StateDir, draftsSvc.Dir()
 	bkCfg.Snapshot = func(ctx context.Context) error {
 		_, err := st.Snapshot(ctx, nix.Paths.DBBackupDir, nix.DB.SnapshotKeep)
 		return err
@@ -236,7 +237,7 @@ func run(configPath string) error {
 		hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage, logging.Logger("powerprofile"))
 	// The power meter's watts and the profile go into every sample, so the
 	// profiles can be compared at the wall.
-	pm := powermeter.New(st, stacks.DefaultHost(r).AgeKeyFile, logging.Logger("powermeter"))
+	pm := powermeter.New(st, stackHost.AgeKeyFile, logging.Logger("powermeter"))
 	met.SetWall(pm.Wall)
 	met.SetProfile(pp.Profile)
 
@@ -558,7 +559,7 @@ func (a stackUnits) LogUnits(ctx context.Context) []system.StackUnit {
 	in := a.Service.Units(ctx)
 	out := make([]system.StackUnit, 0, len(in))
 	for _, u := range in {
-		out = append(out, system.StackUnit{Name: u.Name, Unit: u.Unit, JournalDir: stacks.JournalDir(u.Stack)})
+		out = append(out, system.StackUnit{Name: u.Name, Unit: u.Unit, JournalDir: a.Service.JournalDir(u.Stack)})
 	}
 	// Each stack's own log: its container on the host and what the daemon
 	// did with it. It is there for a stack that is stopped too.

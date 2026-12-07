@@ -42,7 +42,7 @@ func TestNetsResolve(t *testing.T) {
 
 func TestConcreteNetWords(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestConcreteNetWords(t *testing.T) {
 
 func TestResolveAddressesDelivered(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}

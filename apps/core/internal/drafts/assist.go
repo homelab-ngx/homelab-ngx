@@ -123,7 +123,7 @@ func (s *Service) Assist(ctx context.Context, name string, in DraftAssist, send,
 	if err != nil {
 		return DraftAnswer{}, err
 	}
-	user, err := prompt(d, in)
+	user, err := prompt(d, in, s.stacksDomain())
 	if err != nil {
 		return DraftAnswer{}, err
 	}
@@ -159,7 +159,7 @@ const maxPromptFiles = 1 << 20
 
 // prompt is the user text of a question: what is asked, the files, and what
 // Check and Build said.
-func prompt(d Draft, in DraftAssist) (string, error) {
+func prompt(d Draft, in DraftAssist, domain string) (string, error) {
 	text := strings.TrimSpace(in.Text)
 	saved := tree{}
 	for _, f := range d.Files {
@@ -170,7 +170,7 @@ func prompt(d Draft, in DraftAssist) (string, error) {
 		return "", err
 	}
 	edited := len(saved.changed(files)) > 0
-	problems := CheckFiles(d.Name, files.text(stacks.ManifestFile), files.text(stacks.FlakeFile))
+	problems := checkFiles(d.Name, files.text(stacks.ManifestFile), files.text(stacks.FlakeFile), domain)
 	failed := d.Build != nil && d.Build.Result == BuildFailed
 	var b strings.Builder
 	switch in.Kind {

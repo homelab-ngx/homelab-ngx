@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,26 +44,29 @@ func ValidSource(s string) bool { return sourceRE.MatchString(s) }
 
 // NixSource fetches a stack's source with the host's nix.
 type NixSource struct {
-	r cmdrunner.Runner
+	r          cmdrunner.Runner
+	tokenFiles []string
+	ownerOf    func(string) string
 	// readFile is os.ReadFile; a seam for tests, which have no store path.
 	readFile func(string) ([]byte, error)
 }
 
-// NewNixSource returns the fetcher.
-func NewNixSource(r cmdrunner.Runner) *NixSource {
-	return &NixSource{r: r, readFile: os.ReadFile}
+// NewNixSource returns the fetcher. tokenFiles are where a GitHub access token
+// for private repos may live; the first non-empty file wins.
+func NewNixSource(r cmdrunner.Runner, tokenFiles ...string) *NixSource {
+	return &NixSource{r: r, tokenFiles: slices.Clone(tokenFiles), readFile: os.ReadFile}
 }
 
 // Fetch resolves source to its newest commit, copies that commit into the
 // store and reads the manifest from it. Nothing from the repo is evaluated.
 func (n *NixSource) Fetch(ctx context.Context, source string) (Fetched, error) {
-	return n.FetchWithEnv(ctx, source, nixEnv())
+	return n.FetchWithEnv(ctx, source, nixEnv(n.tokenFiles))
 }
 
 // FetchWithEnv resolves source to its newest commit using extra environment
 // variables (such as GIT_SSH_COMMAND for a private repository).
 func (n *NixSource) FetchWithEnv(ctx context.Context, source string, env []string) (Fetched, error) {
-	out, err := prefetchWithEnv(ctx, n.r, committedRef(source), env)
+	out, err := prefetchWithEnv(ctx, n.r, committedRef(source), env, n.ownerOf)
 	if err != nil {
 		return Fetched{}, err
 	}

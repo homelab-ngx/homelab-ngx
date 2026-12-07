@@ -32,14 +32,14 @@ func TestV11Discovery(t *testing.T) {
 		{"a protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027,"proto":"udp"}]}}`, "proto"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest))
+			_, err := ParseManifest([]byte(tc.manifest), "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
 		})
 	}
 
-	m, err := ParseManifest([]byte(v11Manifest))
+	m, err := ParseManifest([]byte(v11Manifest), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestV11Discovery(t *testing.T) {
 	}
 
 	// Empty discovery list normalizes away when encoded.
-	plain, err := ParseManifest([]byte(`{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[]}}`))
+	plain, err := ParseManifest([]byte(`{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[]}}`), "")
 	if err != nil || strings.Contains(encode(plain), "discovery") || plain.Discovery != nil {
 		t.Errorf("an empty discovery list: %s, %v", encode(plain), err)
 	}
@@ -165,7 +165,7 @@ func TestRelayMarkIsTheHostTables(t *testing.T) {
 
 func TestClassifyRelayPackets(t *testing.T) {
 	t.Parallel()
-	owner := relayStack{Name: "sync", Iface: "ve-sync", Addr: netip.MustParseAddr("10.99.4.2"), Net: netip.MustParsePrefix("10.99.4.0/24"), Ports: []int{21027}}
+	owner := RelayStack{Name: "sync", Iface: "ve-sync", Addr: netip.MustParseAddr("10.99.4.2"), Net: netip.MustParsePrefix("10.99.4.0/24"), Ports: []int{21027}}
 	lan := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
 	local := func(a netip.Addr) bool {
 		return a == netip.MustParseAddr("192.168.1.5") || a == netip.MustParseAddr("10.99.4.1")

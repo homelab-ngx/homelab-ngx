@@ -23,7 +23,7 @@ const v9Manifest = `{
 
 func TestV9Parses(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v9Manifest))
+	m, err := ParseManifest([]byte(v9Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestV9IconsRefused(t *testing.T) {
 		`"services": [{"unit": "a.service", "icon": "a"}, {"unit": "a.service", "icon": "b"}]}`: "listed twice",
 		`"services": [{"unit": "a.service", "icon": "a", "x": 1}]}`:                             "unknown field",
 	} {
-		_, err := ParseManifest([]byte(base + in))
+		_, err := ParseManifest([]byte(base+in), "")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err %v, want it to mention %q", in, err, want)
 		}
@@ -124,7 +124,7 @@ func TestV9AddedFoldersHint(t *testing.T) {
   "version": "1.0", "name": "samba", "nixpkgs": "nixos-unstable",
   "added_folders": {"under": "/shares", "label": "Shares", "description": "Each is one share.", "read_only": false},
   "health": {"units": ["samba-smbd.service"]}
-}`))
+}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestV9AddedFoldersRefused(t *testing.T) {
 		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "a\nb"}, `:        "one line",
 		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "S", "x": 1}, `:   "unknown field",
 	} {
-		_, err := ParseManifest([]byte(in + `"name": "app", "nixpkgs": "nixos-unstable", "health": {"units": ["a.service"]}}`))
+		_, err := ParseManifest([]byte(in+`"name": "app", "nixpkgs": "nixos-unstable", "health": {"units": ["a.service"]}}`), "")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", in, err, want)
 		}

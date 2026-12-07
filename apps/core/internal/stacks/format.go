@@ -29,7 +29,7 @@ const formatMaxWidth = 140
 // Invalid or non-1.x manifests are refused. Formatting does not depend on the
 // host's private domain, so route labels stay labels.
 func FormatManifest(data []byte) ([]byte, error) {
-	if _, err := ParseManifest(data); err != nil {
+	if _, err := ParseManifest(data, ""); err != nil {
 		return nil, err
 	}
 	var v v1Manifest

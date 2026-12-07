@@ -89,12 +89,12 @@ func TestManifestPackageNeedsAnAttributePath(t *testing.T) {
 		{svc("a.b.c.d.e.f.g.h.i"), "is not a nixpkgs attribute"},
 		{strings.Replace(svc("mealie"), `"name"`, `"apps_pinned":true,"name"`, 1), "give one or the other"},
 	} {
-		if _, err := ParseManifest([]byte(c.json)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := ParseManifest([]byte(c.json), ""); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", c.json, err, c.want)
 		}
 	}
 	for _, pkg := range []string{"mealie", "python3Packages.example", "config.services.mealie.package"} {
-		m, err := ParseManifest([]byte(svc(pkg)))
+		m, err := ParseManifest([]byte(svc(pkg)), "")
 		if err != nil {
 			t.Fatalf("%s: %v", pkg, err)
 		}
@@ -459,7 +459,7 @@ func TestEvalStackVersionsReadsTheStacksOwnSystem(t *testing.T) {
 		return cmdrunner.Result{Stdout: `{"immich":"1.2","config.services.immich.package":null}`}, nil
 	})
 	svc.r = f
-	m, err := ParseManifest([]byte(v13Manifest))
+	m, err := ParseManifest([]byte(v13Manifest), "")
 	if err != nil {
 		t.Fatal(err)
 	}

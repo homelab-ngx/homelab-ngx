@@ -334,7 +334,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 	eff := ev.effective
 	api := len(eff.API) > 0
 	if api {
-		approved, ok, err := approvedManifest(r)
+		approved, ok, err := s.approvedManifest(r)
 		effApproved := viewEnabledRow(r, approved).effective
 		api = err == nil && ok && len(effApproved.API) > 0
 	}
@@ -366,7 +366,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 	if s.relay != nil {
 		_, addr, _ := addrs(subnet)
 		pfx, _ := netip.ParsePrefix(subnet)
-		s.relay.set(relayStack{Name: name, Iface: HostIface(name), Addr: addr, Net: pfx.Masked(), Ports: disc.Ports}, nets.LAN)
+		s.relay.Set(RelayStack{Name: name, Iface: HostIface(name), Addr: addr, Net: pfx.Masked(), Ports: disc.Ports}, nets.LAN)
 	}
 	if s.tunnel != nil {
 		if slices.ContainsFunc(disc.Protocols, func(p string) bool { return mcast.Protocols[p].LANAddress }) {
@@ -377,17 +377,17 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 			}
 		}
 		host, addr, _ := addrs(subnet)
-		s.tunnel.set(mcastStack{
+		s.tunnel.Set(McastStack{
 			Name: name, Iface: HostIface(name), Host: host, Addr: addr, Protocols: disc.Protocols,
 			ConfigPath: filepath.Join(s.netDir(name), mcast.ConfigFile),
 		}, nets.LAN)
 	}
 	if s.announcer != nil {
-		var services []announceService
+		var services []AnnounceService
 		if len(nets.LAN) > 0 {
 			services = announceServices(name, eff, stored.Variables)
 		}
-		s.announcer.set(name, HostIface(name), services)
+		s.announcer.Set(name, HostIface(name), services)
 	}
 	return nil
 }
@@ -443,7 +443,7 @@ func netRef(m Manifest, vars []storedVar, nets Nets, ref string) []string {
 	if !ok || d.Kind != VarAddress {
 		return nil
 	}
-	value, src := resolve(d, vars)
+	value, src := resolve(d, vars, "")
 	if src == SourceUnset {
 		return nil
 	}
@@ -471,7 +471,7 @@ func whyNothingCauses(m Manifest, vars []storedVar, nets Nets, ref string) []idl
 	if !ok || d.Kind != VarAddress {
 		return []idleCause{{reason: n + " is not an address variable", code: IdleReasonVariableInvalid, variable: n}}
 	}
-	value, src := resolve(d, vars)
+	value, src := resolve(d, vars, "")
 	if src == SourceUnset {
 		return []idleCause{{reason: n + " has no value", code: IdleReasonVariableUnset, variable: n}}
 	}
@@ -713,13 +713,13 @@ func (s *Service) removeRules(ctx context.Context, name string) error {
 	s.netMu.Lock()
 	defer s.netMu.Unlock()
 	if s.relay != nil {
-		s.relay.drop(name)
+		s.relay.Drop(name)
 	}
 	if s.tunnel != nil {
-		s.tunnel.drop(name)
+		s.tunnel.Drop(name)
 	}
 	if s.announcer != nil {
-		s.announcer.drop(name)
+		s.announcer.Drop(name)
 	}
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nft", Args: []string{"destroy", "table", "inet", nftTable(name)},

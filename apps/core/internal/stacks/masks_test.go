@@ -77,7 +77,7 @@ func lastBoot(t *testing.T, h *fakeHost) string {
 
 func TestNspawnArgsBindTheDisabledServicesOnlyWhenThereAreSome(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(twoUnitManifest))
+	m, err := ParseManifest([]byte(twoUnitManifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}

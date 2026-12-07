@@ -47,7 +47,7 @@ func TestParseManifestReadsTheBackupSection(t *testing.T) {
 		t.Errorf("keys = %v", keys)
 	}
 	// It survives the stored form, and the API's mirror of it.
-	again, err := decode(encode(m))
+	again, err := ParseManifest([]byte(encode(m)), "example.com")
 	if err != nil || !reflect.DeepEqual(again, m) {
 		t.Errorf("decode(encode) = %+v, %v", again, err)
 	}
@@ -94,7 +94,7 @@ func TestParseManifestRefusesABadBackupSection(t *testing.T) {
 		"newline":    {backupManifest("", folder(`{"label": "a", "path": "/x", "exclude": [{"pattern": "/a\nb", "reason": "r"}]}`)), "only plain characters"},
 		"unknown":    {backupManifest("", `{"folders": [], "restore": true}`), "unknown field"},
 	} {
-		if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := ParseManifest([]byte(tc.manifest), ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", name, err, tc.want)
 		}
 	}

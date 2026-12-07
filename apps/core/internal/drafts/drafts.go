@@ -40,6 +40,8 @@ type Stacks interface {
 	Tree(ctx context.Context, name string) (dir, source, rev string, err error)
 	ApprovedTree(ctx context.Context, name string) (dir, source, rev string, err error)
 	SetSource(ctx context.Context, name, source string) (stacks.Stack, error)
+	Domain() string
+	StoreGate() *stacks.StoreGate
 }
 
 // branch is the one branch of a draft's repo.

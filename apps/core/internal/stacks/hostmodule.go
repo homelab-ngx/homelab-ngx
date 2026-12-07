@@ -116,10 +116,10 @@ func sortedInts(set map[int]bool) []int {
 // pathValues are the host directories m's path variables resolve to with the
 // stored values vars, by name. Declined path grants keep their ids in the
 // build so toggling a grant never triggers a rebuild.
-func pathValues(m Manifest, vars []storedVar) map[string]string {
+func pathValues(m Manifest, vars []storedVar, stateDir string) map[string]string {
 	out := map[string]string{}
 	for _, d := range m.pathVars() {
-		if value, src := resolve(d, vars); src != SourceUnset {
+		if value, src := resolve(d, vars, stateDir); src != SourceUnset {
 			out[d.Name] = value
 		}
 	}
@@ -135,5 +135,5 @@ func (s *Service) hostModule(name string, m Manifest) (*HostModule, string, erro
 	if err != nil {
 		return nil, "", err
 	}
-	return BuildHostModule(m, pathValues(m, vars), s.statOwner, s.host.GPU)
+	return BuildHostModule(m, pathValues(m, vars, s.host.StateDir), s.statOwner, s.host.GPU)
 }

@@ -441,7 +441,7 @@ func (s *Service) sshEnvFor(sshKey string) []string {
 }
 
 func (s *Service) nixEnvFor(sshKey string) []string {
-	return append(nixEnv(), s.sshEnvFor(sshKey)...)
+	return append(nixEnv(s.host.GitHubTokenFiles), s.sshEnvFor(sshKey)...)
 }
 
 func (s *Service) hostKeyUsedByOtherGitHubRepo(ctx context.Context, owner, repo, excludeStack string) (bool, error) {

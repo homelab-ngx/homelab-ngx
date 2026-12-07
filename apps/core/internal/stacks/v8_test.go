@@ -14,10 +14,6 @@ import (
 	"homelab-ngx.com/core/internal/notifications"
 )
 
-// The host's private domain for every test in the package. Tests run in
-// parallel, so it is set once and never changed.
-func init() { SetPrivateDomain("example.com") }
-
 // v8Manifest is a generic stack: a route label, an address variable its
 // egress and a port grant name, and a media folder whose owner and group the
 // stack takes.
@@ -42,7 +38,7 @@ const v8Manifest = `{
 
 func TestV8Parses(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +86,7 @@ func TestV8Refuses(t *testing.T) {
 		{"lan as egress", base(`,"grants":{"egress":[{"to":"lan","port":1}]}`), "CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest))
+			_, err := ParseManifest([]byte(tc.manifest), "example.com")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -116,7 +112,7 @@ func TestParseAddresses(t *testing.T) {
 
 func TestConcreteNet(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +137,7 @@ func TestConcreteNet(t *testing.T) {
 
 func TestBuildHostModule(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +340,7 @@ func TestAChangedOwnerIsAnUpdate(t *testing.T) {
 
 func TestIdleGrants(t *testing.T) {
 	t.Parallel()
-	m, err := ParseManifest([]byte(v8Manifest))
+	m, err := ParseManifest([]byte(v8Manifest), "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +393,7 @@ func TestHostNetworksReachARunningStack(t *testing.T) {
 
 	// The LAN goes: the port only for it is dropped at once, and the stack
 	// says so.
-	svc.SetHostValues("https://homelab.example.com", Nets{})
+	svc.SetHostValues("example.com", "https://homelab.example.com", Nets{})
 	if r := rules(); strings.Contains(r, "192.168.1.0/24") || strings.Contains(r, "dport 8555") {
 		t.Errorf("rules still open to the old LAN:\n%s", r)
 	}
@@ -412,7 +408,7 @@ func TestHostNetworksReachARunningStack(t *testing.T) {
 	}
 
 	// A new LAN opens the port to it, with no restart.
-	svc.SetHostValues("https://homelab.example.com", Nets{LAN: []string{"10.1.0.0/24"}})
+	svc.SetHostValues("example.com", "https://homelab.example.com", Nets{LAN: []string{"10.1.0.0/24"}})
 	if r := rules(); !strings.Contains(r, "ip saddr { 10.1.0.0/24 } fib daddr type local udp dport 8555") {
 		t.Errorf("rules not loaded for the new LAN:\n%s", r)
 	}
@@ -424,7 +420,7 @@ func TestHostNetworksReachARunningStack(t *testing.T) {
 	if r := rules(); !strings.Contains(r, "ip daddr 10.1.0.0/24 tcp dport 1883 accept") {
 		t.Errorf("rules not loaded for the changed variable:\n%s", r)
 	}
-	svc.SetHostValues("https://homelab.example.com", Nets{LAN: []string{"10.2.0.0/24"}})
+	svc.SetHostValues("example.com", "https://homelab.example.com", Nets{LAN: []string{"10.2.0.0/24"}})
 	env, err := os.ReadFile(filepath.Join(svc.host.VarsDir, "players", varsEnvName))
 	if err != nil {
 		t.Fatal(err)

@@ -56,7 +56,7 @@ func (s *Service) SetFolders(ctx context.Context, name string, in StackFoldersSe
 	if len(in.Folders) > maxFolders {
 		return Stack{}, httpx.Unprocessable("too_many_folders", "a stack takes at most %d added folders", maxFolders)
 	}
-	approved, fetched, err := manifests(r)
+	approved, fetched, err := s.manifests(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -68,7 +68,7 @@ func (s *Service) SetFolders(ctx context.Context, name string, in StackFoldersSe
 	out := make([]storedFolder, 0, len(in.Folders))
 	for _, f := range in.Folders {
 		host := storage.Canonical(f.Path)
-		if err := validHostPath(host); err != nil {
+		if err := s.validHostPath(host); err != nil {
 			return Stack{}, httpx.Unprocessable("invalid_path", "%v", err)
 		}
 		if err := s.statDir(host); err != nil {
