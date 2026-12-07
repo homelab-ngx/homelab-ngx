@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clock } from "./clock.svelte.ts";
 import {
   backupState,
   byDestination,
   covers,
   dayMarks,
   describeKeep,
-  describeSchedule,
   destinationDraft,
   destinationInput,
   destinationProblem,
@@ -17,6 +15,7 @@ import {
   parseSchedule,
   percent,
   presetOf,
+  scheduleInfo,
   toCron,
   uncovered,
   type Backup,
@@ -70,33 +69,29 @@ describe("schedule", () => {
     expect(toCron({ mode: "weekly", time: "07:05", weekday: 1, cron: "" })).toBe("5 7 * * 1");
   });
 
-  it("says it in words", () => {
-    clock.format = "24h";
-    expect(describeSchedule("0 4 * * *")).toBe("Daily at 04:00");
-    expect(describeSchedule("0 4 * * 1")).toBe("Mondays at 04:00");
-    expect(describeSchedule("")).toBe("Manual");
-    expect(describeSchedule("30 2 1 * *")).toBe("Monthly on the 1st at 02:30");
-    expect(describeSchedule("30 02 1 * *")).toBe("Monthly on the 1st at 02:30");
-    expect(describeSchedule("0 3 22 * *")).toBe("Monthly on the 22nd at 03:00");
-    expect(describeSchedule("0 3 12 * *")).toBe("Monthly on the 12th at 03:00");
-    expect(describeSchedule("0 3 * * 1-5")).toBe("Weekdays at 03:00");
-    expect(describeSchedule("0 3 * * 6,0")).toBe("Weekends at 03:00");
-    expect(describeSchedule("0 3 * * 0,6")).toBe("Weekends at 03:00");
-    expect(describeSchedule("0 3 * * 5,1,3")).toBe("Mon, Wed, Fri at 03:00");
-    expect(describeSchedule("0 3 * * 0-6")).toBe("Daily at 03:00");
-    expect(describeSchedule("0 * * * *")).toBe("Hourly");
-    expect(describeSchedule("15 * * * *")).toBe("Hourly at :15");
-    expect(describeSchedule("0 */6 * * *")).toBe("Every 6 hours");
-    expect(describeSchedule("@hourly")).toBe("Hourly");
-    expect(describeSchedule("@daily")).toBe("Daily at 00:00");
-    expect(describeSchedule("@monthly")).toBe("Monthly on the 1st at 00:00");
-    expect(describeSchedule("0 3 1 1 *")).toBe("0 3 1 1 *");
-    expect(describeSchedule("0 3 1 * 1")).toBe("0 3 1 * 1");
-    expect(describeSchedule("*/5 * * * *")).toBe("*/5 * * * *");
-    expect(describeSchedule("0 3 * * 5-1")).toBe("0 3 * * 5-1");
-    clock.format = "12h";
-    expect(describeSchedule("0 16 * * *")).not.toContain("16");
-    clock.format = "";
+  it("parses common cron shapes into structured schedule info", () => {
+    expect(scheduleInfo("0 4 * * *")).toEqual({ kind: "daily", time: "04:00" });
+    expect(scheduleInfo("0 4 * * 1")).toEqual({ kind: "weekly", weekday: 1, time: "04:00" });
+    expect(scheduleInfo("")).toEqual({ kind: "manual" });
+    expect(scheduleInfo("30 2 1 * *")).toEqual({ kind: "monthly", day: 1, time: "02:30" });
+    expect(scheduleInfo("30 02 1 * *")).toEqual({ kind: "monthly", day: 1, time: "02:30" });
+    expect(scheduleInfo("0 3 22 * *")).toEqual({ kind: "monthly", day: 22, time: "03:00" });
+    expect(scheduleInfo("0 3 12 * *")).toEqual({ kind: "monthly", day: 12, time: "03:00" });
+    expect(scheduleInfo("0 3 * * 1-5")).toEqual({ kind: "weekdays", time: "03:00" });
+    expect(scheduleInfo("0 3 * * 6,0")).toEqual({ kind: "weekends", time: "03:00" });
+    expect(scheduleInfo("0 3 * * 0,6")).toEqual({ kind: "weekends", time: "03:00" });
+    expect(scheduleInfo("0 3 * * 5,1,3")).toEqual({ kind: "days", weekdays: [1, 3, 5], time: "03:00" });
+    expect(scheduleInfo("0 3 * * 0-6")).toEqual({ kind: "daily", time: "03:00" });
+    expect(scheduleInfo("0 * * * *")).toEqual({ kind: "hourly", minute: 0 });
+    expect(scheduleInfo("15 * * * *")).toEqual({ kind: "hourly", minute: 15 });
+    expect(scheduleInfo("0 */6 * * *")).toEqual({ kind: "every_hours", hours: 6 });
+    expect(scheduleInfo("@hourly")).toEqual({ kind: "hourly", minute: 0 });
+    expect(scheduleInfo("@daily")).toEqual({ kind: "daily", time: "00:00" });
+    expect(scheduleInfo("@monthly")).toEqual({ kind: "monthly", day: 1, time: "00:00" });
+    expect(scheduleInfo("0 3 1 1 *")).toEqual({ kind: "raw", cron: "0 3 1 1 *" });
+    expect(scheduleInfo("0 3 1 * 1")).toEqual({ kind: "raw", cron: "0 3 1 * 1" });
+    expect(scheduleInfo("*/5 * * * *")).toEqual({ kind: "raw", cron: "*/5 * * * *" });
+    expect(scheduleInfo("0 3 * * 5-1")).toEqual({ kind: "raw", cron: "0 3 * * 5-1" });
   });
 });
 

@@ -225,16 +225,21 @@
         </legend>
         <div class="flex flex-wrap gap-2">
           {#each Object.entries(KEEP_PRESETS) as [name, p] (name)}
-            <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 {preset === name ? 'border-accent bg-accent-soft' : 'border-line'}" title={p.hint}>
-              <input type="radio" class="accent-accent" name="{id}-keep" checked={preset === name} onchange={() => (draft.keep = { ...KEEP_PRESETS[name as KeepPreset].keep })} />
-              {p.label}
+            {@const summary = [
+              p.keep.daily ? `${p.keep.daily}d` : "",
+              p.keep.weekly ? `${p.keep.weekly}w` : "",
+              p.keep.monthly ? `${p.keep.monthly}m` : "",
+              p.keep.yearly ? `${p.keep.yearly}y` : "",
+            ].filter(Boolean).join(" · ")}
+            <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {preset === name ? 'border-accent bg-accent-soft' : 'border-line'}">
+              <input type="radio" class="mt-0.5 accent-accent" name="{id}-keep" checked={preset === name} onchange={() => (draft.keep = { ...KEEP_PRESETS[name as KeepPreset].keep })} />
+              <span>{p.label}<span class="block text-xs text-muted tabular-nums">{summary}</span></span>
             </label>
           {/each}
           {#if preset === "custom"}
             <span class="self-center text-muted">Custom</span>
           {/if}
         </div>
-        {#if preset !== "custom"}<p class="text-xs text-muted">{KEEP_PRESETS[preset].hint}</p>{/if}
         <Disclosure label="Advanced" summary={describeKeep(draft.keep)} bind:open={keepOpen}>
           {#snippet help()}How many daily, weekly, monthly and yearly snapshots stay. With all four at zero, every snapshot is kept.{/snippet}
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">

@@ -71,7 +71,7 @@
     <div class="grid gap-3">
       <p>Without this password nobody can read the backups in {destination.name}.</p>
       <p>Keep a copy off this host, for example in a password manager.</p>
-      <output class="block rounded-md border border-line bg-sunken px-3 py-2 break-all select-all" aria-label="Repository password">{password}</output>
+      <output class="block overflow-x-auto rounded-md border border-line bg-sunken px-3 py-2 whitespace-nowrap select-all" aria-label="Repository password">{password}</output>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn" onclick={copy}>{copied ? "Copied" : "Copy"}</button>
         <a class="btn" href={fileHref} download="{destination.name}-restic-password.txt">Download</a>

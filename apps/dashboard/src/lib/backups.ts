@@ -1,7 +1,7 @@
 /** Backups: the pure logic behind the Backups page and its forms. */
 import type { Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
-import { bytes, duration, wallTime } from "./format.ts";
+import { bytes, duration } from "./format.ts";
 import { keys } from "#lib/api/sync.ts";
 
 export type Backup = Schema<"Backup">;
@@ -65,12 +65,6 @@ const DESCRIPTORS: Record<string, string> = {
   "@monthly": "0 0 1 * *",
 };
 
-const ordinal = (n: number) => {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
-};
-
 /** The days a cron weekday field names (lists and ranges of 0-7), Sunday as 0; null if it isn't one. */
 function weekdaySet(field: string): Set<number> | null {
   const days = new Set<number>();
@@ -85,64 +79,67 @@ function weekdaySet(field: string): Set<number> | null {
   return days;
 }
 
-/** Weekdays in words, Monday first: "Weekdays", "Weekends", "Mondays" or "Mon, Wed, Fri". */
-function describeDays(days: Set<number>): string {
-  const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  const key = sorted.join(",");
-  if (key === "1,2,3,4,5") return "Weekdays";
-  if (key === "6,0") return "Weekends";
-  const names = sorted.map((d) => WEEKDAYS[d] ?? "");
-  return names.length === 1 ? `${names[0]}s` : names.map((n) => n.slice(0, 3)).join(", ");
-}
-
 const num = (field: string, max: number) => (/^\d{1,2}$/.test(field) && Number(field) <= max ? Number(field) : null);
 
-/** A schedule in words, its time in the host's clock format. Covers the common shapes; any other cron is shown as is. */
-export function describeSchedule(cron: string): string {
+export type ScheduleInfo =
+  | { kind: "manual" }
+  | { kind: "daily"; time: string }
+  | { kind: "weekly"; weekday: number; time: string }
+  | { kind: "weekdays"; time: string }
+  | { kind: "weekends"; time: string }
+  | { kind: "days"; weekdays: number[]; time: string }
+  | { kind: "hourly"; minute: number }
+  | { kind: "every_hours"; hours: number }
+  | { kind: "monthly"; day: number; time: string }
+  | { kind: "raw"; cron: string };
+
+/** Parses a cron string into structured schedule fields for display; unknown shapes return kind "raw". */
+export function scheduleInfo(cron: string): ScheduleInfo {
   const raw = cron.trim();
   const expanded = DESCRIPTORS[raw.toLowerCase()] ?? raw;
   const s = parseSchedule(expanded);
-  if (s.mode === "manual") return "Manual";
-  if (s.mode === "daily") return `Daily at ${wallTime(s.time)}`;
-  if (s.mode === "weekly") return `${WEEKDAYS[s.weekday]}s at ${wallTime(s.time)}`;
+  if (s.mode === "manual") return { kind: "manual" };
+  if (s.mode === "daily") return { kind: "daily", time: s.time };
+  if (s.mode === "weekly") return { kind: "weekly", weekday: s.weekday, time: s.time };
 
   const f = expanded.split(/\s+/);
   const [min = "", hour = "", dom = "", month, dow = ""] = f;
-  if (f.length !== 5 || month !== "*") return raw;
+  if (f.length !== 5 || month !== "*") return { kind: "raw", cron: raw };
   const minute = num(min, 59);
-  if (minute === null) return raw;
+  if (minute === null) return { kind: "raw", cron: raw };
 
   if (dom === "*" && dow === "*") {
-    if (hour === "*" || hour === "*/1") return minute === 0 ? "Hourly" : `Hourly at :${pad(minute)}`;
+    if (hour === "*" || hour === "*/1") return { kind: "hourly", minute };
     const every = /^\*\/(\d{1,2})$/.exec(hour);
-    if (every && Number(every[1]) >= 2 && Number(every[1]) <= 23) return `Every ${Number(every[1])} hours`;
-    return raw;
+    if (every && Number(every[1]) >= 2 && Number(every[1]) <= 23) return { kind: "every_hours", hours: Number(every[1]) };
+    return { kind: "raw", cron: raw };
   }
 
   const h = num(hour, 23);
-  if (h === null) return raw;
-  const at = wallTime(`${pad(h)}:${pad(minute)}`);
+  if (h === null) return { kind: "raw", cron: raw };
+  const time = `${pad(h)}:${pad(minute)}`;
   const day = num(dom, 31);
-  if (day !== null && day >= 1 && dow === "*") return `Monthly on the ${ordinal(day)} at ${at}`;
-  if (dom !== "*") return raw;
+  if (day !== null && day >= 1 && dow === "*") return { kind: "monthly", day, time };
+  if (dom !== "*") return { kind: "raw", cron: raw };
   const days = weekdaySet(dow);
-  if (!days) return raw;
-  if (days.size === 7) return `Daily at ${at}`;
-  return `${describeDays(days)} at ${at}`;
+  if (!days) return { kind: "raw", cron: raw };
+  if (days.size === 7) return { kind: "daily", time };
+  const sorted = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const key = sorted.join(",");
+  if (key === "1,2,3,4,5") return { kind: "weekdays", time };
+  if (key === "6,0") return { kind: "weekends", time };
+  if (sorted.length === 1) return { kind: "weekly", weekday: sorted[0]!, time };
+  return { kind: "days", weekdays: sorted, time };
 }
 
 // ---- restic keep ----
 
 export type KeepPreset = "short" | "standard" | "long";
 
-export const KEEP_PRESETS: Record<KeepPreset, { label: string; hint: string; keep: Keep }> = {
-  short: { label: "Short", hint: "Daily for a week.", keep: { daily: 7, weekly: 0, monthly: 0, yearly: 0 } },
-  standard: {
-    label: "Standard",
-    hint: "Daily for a week, weekly for a month, monthly for half a year.",
-    keep: { daily: 7, weekly: 4, monthly: 6, yearly: 0 },
-  },
-  long: { label: "Long", hint: "Standard, plus yearly for three years.", keep: { daily: 7, weekly: 4, monthly: 6, yearly: 3 } },
+export const KEEP_PRESETS: Record<KeepPreset, { label: string; keep: Keep }> = {
+  short: { label: "Short", keep: { daily: 7, weekly: 0, monthly: 0, yearly: 0 } },
+  standard: { label: "Standard", keep: { daily: 7, weekly: 4, monthly: 6, yearly: 0 } },
+  long: { label: "Long", keep: { daily: 7, weekly: 4, monthly: 6, yearly: 3 } },
 };
 
 /** The preset whose numbers these are, or "custom". */

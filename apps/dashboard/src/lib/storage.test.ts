@@ -60,9 +60,9 @@ describe("disk health", () => {
     expect(diskState(disk("x", { passed: false, bad_sectors: 3 }))).toEqual({ tone: "bad", word: "failing" });
   });
   it("summarises the worst first", () => {
-    expect(disksSummary([disk("a", {}), disk("b", {})]).text).toBe("all healthy");
-    expect(disksSummary([disk("a", { bad_sectors: 1 }), disk("b", { passed: false })]).text).toBe("1 disk failing");
-    expect(disksSummary([disk("a"), disk("b", {})]).text).toBe("");
+    expect(disksSummary([disk("a", {}), disk("b", {})])).toEqual({ tone: "ok", failing: 0, worn: 0, allChecked: true, total: 2 });
+    expect(disksSummary([disk("a", { bad_sectors: 1 }), disk("b", { passed: false })])).toEqual({ tone: "bad", failing: 1, worn: 1, allChecked: true, total: 2 });
+    expect(disksSummary([disk("a"), disk("b", {})])).toEqual({ tone: "idle", failing: 0, worn: 0, allChecked: false, total: 2 });
   });
 });
 
@@ -208,10 +208,10 @@ describe("making and changing a pool", () => {
     disks: [d("sda", "ssd", "ssd.ssd1"), d("sdb", "hdd", "hdd.hdd1"), d("sdc", "hdd", "hdd.hdd2")],
   } as Schema<"Pool">;
 
-  it("says what a mix of disks does, and nothing for one kind", () => {
-    expect(tiering([d("a", "ssd"), d("b", "hdd"), d("c", "hdd")])).toBe("1 SSD caches for 2 HDDs");
-    expect(tiering([d("a", "ssd"), d("b", "ssd"), d("c", "hdd")])).toBe("2 SSDs cache for 1 HDD");
-    expect(tiering([d("b", "hdd"), d("c", "hdd")])).toBe("");
+  it("counts SSD and HDD disks when both are present, else null", () => {
+    expect(tiering([d("a", "ssd"), d("b", "hdd"), d("c", "hdd")])).toEqual({ ssd: 1, hdd: 2 });
+    expect(tiering([d("a", "ssd"), d("b", "ssd"), d("c", "hdd")])).toEqual({ ssd: 2, hdd: 1 });
+    expect(tiering([d("b", "hdd"), d("c", "hdd")])).toBeNull();
   });
 
   it("offers a copy per disk, three at most", () => {
@@ -233,10 +233,9 @@ describe("making and changing a pool", () => {
 
   it("says how far a removal is", () => {
     const op = { kind: "remove", disk: "/dev/sdc", phase: "moving", started_at: "", total_bytes: 4000, left_bytes: 1000 } as Schema<"PoolOperation">;
-    const size = (n: number) => `${n} B`;
-    expect(removal(op, size)).toEqual({ percent: 75, text: "Removing sdc · 3000 B of 4000 B moved · 75%" });
-    expect(removal({ ...op, phase: "erasing", left_bytes: 0 }, size).text).toBe("Removing sdc · erasing…");
-    expect(removal({ ...op, phase: "failed" }, size).text).toBe("Removing sdc failed");
+    expect(removal(op)).toEqual({ disk: "sdc", phase: "moving", moved: 3000, total: 4000, percent: 75 });
+    expect(removal({ ...op, phase: "erasing", left_bytes: 0 })).toMatchObject({ disk: "sdc", phase: "erasing", percent: 100 });
+    expect(removal({ ...op, phase: "failed" })).toMatchObject({ disk: "sdc", phase: "failed", percent: 100 });
     expect([running(op), running({ ...op, finished_at: "x" }), running(undefined)]).toEqual([true, false, false]);
   });
 });

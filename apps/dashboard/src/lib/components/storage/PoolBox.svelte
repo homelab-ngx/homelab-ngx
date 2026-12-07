@@ -51,10 +51,20 @@
 </script>
 
 {#snippet removalLine(o: NonNullable<Pool["operation"]>, track = "bg-sunken")}
-  {@const r = removal(o, bytes)}
+  {@const r = removal(o)}
   <div role="status">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span class="tabular-nums {o.phase === 'failed' ? 'text-bad' : ''}">{r.text}</span>
+      <span class="tabular-nums {o.phase === 'failed' ? 'text-bad' : ''}">
+        {#if r.phase === "moving"}
+          Removing {r.disk} · {bytes(r.moved)} / {bytes(r.total)} · {r.percent}%
+        {:else if r.phase === "failed"}
+          Removing {r.disk} · failed
+        {:else if r.phase === "done"}
+          {r.disk} · removed
+        {:else}
+          Removing {r.disk} · {r.phase}…
+        {/if}
+      </span>
       {#if running(o)}
         <div class="h-1.5 min-w-40 flex-1 overflow-hidden rounded-full {track}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={r.percent} aria-label="Data moved off the disk">
           <div class="h-full rounded-full bg-accent transition-[width] duration-700" style:width="{r.percent}%"></div>

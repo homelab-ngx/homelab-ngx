@@ -166,10 +166,10 @@
                     disabled={!!f.problem && !has(st.stack, f.key)}
                     onchange={(e) => setFolder(st.stack, f.key, e.currentTarget.checked)}
                   />
-                  <span class="min-w-0">
+                  <span class="min-w-0 flex-1">
                     {f.label}
                     {#if others.length > 0}<span class="text-muted"> · also in {others.join(", ")}</span>{/if}
-                    <span class="block text-xs break-all text-muted">{f.host_path || "–"}</span>
+                    <span class="block truncate text-xs text-muted" title={f.host_path || undefined}>{f.host_path || "–"}</span>
                     {#if f.problem}<span class="block text-xs text-warn">{f.problem}</span>{/if}
                   </span>
                 </label>
@@ -191,7 +191,7 @@
           <ul class="mt-1 grid gap-1.5">
             {#each orphans as s (s.stack + s.folder)}
               <li class="flex flex-wrap items-center gap-3">
-                <span class="break-all">{s.stack}: {s.folder}</span>
+                <span class="min-w-0 truncate" title="{s.stack}: {s.folder}">{s.stack}: {s.folder}</span>
                 <Pill tone="warn">Missing</Pill>
                 <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove</button>
               </li>
@@ -310,7 +310,7 @@
               {#if s.kind !== "path" || s.path.trim()}
                 {@const declared = s.kind === "stack" ? (folderOf(s.stack, s.folder)?.excludes ?? []) : []}
                 <div class="grid gap-2 rounded-md border border-line px-3 py-2">
-                  <h4 class="font-semibold break-all">{sourceLabel(s)}</h4>
+                  <h4 class="truncate font-semibold" title={sourceLabel(s)}>{sourceLabel(s)}</h4>
                   <div class="grid gap-1">
                     <label for="{id}-remote-{i}" class="text-muted">
                       <Help label="Folder at the destination (optional)">

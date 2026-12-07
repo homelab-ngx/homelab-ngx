@@ -73,7 +73,7 @@
           <DiskLine disk={d} />
         </label>
       {/each}
-      {#if tiers}<p class="text-xs text-muted">{tiers}</p>{/if}
+      {#if tiers}<p class="text-xs text-muted">Cache: {tiers.ssd} SSD · Storage: {tiers.hdd} HDD</p>{/if}
     </fieldset>
 
     <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1">

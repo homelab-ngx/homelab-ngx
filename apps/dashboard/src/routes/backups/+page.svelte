@@ -10,7 +10,7 @@
   import Modal from "#lib/components/Modal.svelte";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
-  import { ago, bytes, duration, stamp } from "#lib/format.ts";
+  import { ago, bytes, duration, stamp, wallTime } from "#lib/format.ts";
   import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import {
@@ -20,14 +20,41 @@
     canPreview,
     dayMarks,
     describeKeep,
-    describeSchedule,
     destinationWhere,
     KIND_LABEL,
+    scheduleInfo,
     uncovered,
+    WEEKDAYS,
     type Backup,
     type Coverage,
     type Destination,
   } from "#lib/backups.ts";
+
+  function formatSchedule(cron: string): string {
+    const s = scheduleInfo(cron);
+    switch (s.kind) {
+      case "manual":
+        return "Manual";
+      case "daily":
+        return `Daily · ${wallTime(s.time)}`;
+      case "weekly":
+        return `${WEEKDAYS[s.weekday]}s · ${wallTime(s.time)}`;
+      case "weekdays":
+        return `Weekdays · ${wallTime(s.time)}`;
+      case "weekends":
+        return `Weekends · ${wallTime(s.time)}`;
+      case "days":
+        return `${s.weekdays.map((d) => WEEKDAYS[d]!.slice(0, 3)).join(", ")} · ${wallTime(s.time)}`;
+      case "hourly":
+        return s.minute === 0 ? "Hourly" : `Hourly · :${String(s.minute).padStart(2, "0")}`;
+      case "every_hours":
+        return `Every ${s.hours}h`;
+      case "monthly":
+        return `Monthly · day ${s.day} · ${wallTime(s.time)}`;
+      case "raw":
+        return s.cron;
+    }
+  }
 
   const client = useQueryClient();
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
@@ -286,7 +313,7 @@
             </td>
             <td class="px-3 py-2.5 max-md:hidden" title={stamp(b.next_run)}>
               <span class="whitespace-nowrap">{b.next_run ? ago(b.next_run) : "–"}</span>
-              <div class="text-xs text-muted">{describeSchedule(b.schedule)}</div>
+              <div class="text-xs text-muted">{formatSchedule(b.schedule)}</div>
             </td>
             <td class="px-3 py-2.5">
               <div class="flex flex-wrap items-center justify-end gap-2">
@@ -358,14 +385,14 @@
                 <div class="text-xs text-muted">
                   {KIND_LABEL[d.kind]}{#if d.kind === "restic" && !d.password_confirmed}{" · "}<span class="text-warn">password not saved</span>{/if}
                 </div>
-                <div class="text-xs break-all text-muted md:hidden">{destinationWhere(d)}</div>
+                <div class="max-w-[13rem] truncate text-xs text-muted md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</div>
               </td>
               <td class="px-3 py-2.5">
                 <Pill tone={st.tone}>{st.label}</Pill>
                 {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
               </td>
               <td class="px-3 py-2.5 max-md:hidden">
-                <span class="break-all">{destinationWhere(d)}</span>
+                <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
                 <div class="text-xs text-muted">
                   {#if d.kind === "restic"}
                     {describeKeep(d.keep)}

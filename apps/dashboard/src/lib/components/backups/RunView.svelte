@@ -90,10 +90,10 @@
                 <tr class="border-b border-line align-baseline last:border-0">
                   <td class="px-3 py-1.5">
                     {#if it.label === it.path}
-                      <span class="break-all">{it.path}</span>
+                      <span class="block max-w-[14rem] truncate sm:max-w-sm" title={it.path}>{it.path}</span>
                     {:else}
                       {it.label}
-                      <div class="text-xs break-all text-muted">{it.path}</div>
+                      <div class="max-w-[14rem] truncate text-xs text-muted sm:max-w-sm" title={it.path}>{it.path}</div>
                     {/if}
                     {#if it.error}<div class="mt-0.5 text-xs break-words text-bad">{it.error}</div>{/if}
                     {#if it.note}<div class="mt-0.5 text-xs text-muted">{it.note}</div>{/if}

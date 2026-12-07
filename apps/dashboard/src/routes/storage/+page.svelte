@@ -52,7 +52,15 @@
     if (storage.isPending) return "Reading the disks…";
     const where = pools.length === 1 ? pools[0]!.mountdir || pools[0]!.name : `${pools.length} pools`;
     const n = allDisks.length;
-    return [where, `${n} disk${n === 1 ? "" : "s"}`, disks.text].filter(Boolean).join(" · ");
+    const health =
+      disks.failing > 0
+        ? `${disks.failing} failing`
+        : disks.worn > 0
+          ? `${disks.worn} with bad sectors`
+          : disks.allChecked
+            ? "all healthy"
+            : "";
+    return [where, `${n} disk${n === 1 ? "" : "s"}`, health].filter(Boolean).join(" · ");
   });
 
   let error = $state("");

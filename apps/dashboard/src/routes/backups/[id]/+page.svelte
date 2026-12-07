@@ -14,8 +14,34 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { ago, stamp } from "#lib/format.ts";
-  import { backupKeys, backupState, busy, canPreview, covers, dayMarks, describeSchedule, KIND_LABEL, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
+  import { ago, stamp, wallTime } from "#lib/format.ts";
+  import { backupKeys, backupState, busy, canPreview, covers, dayMarks, KIND_LABEL, scheduleInfo, WEEKDAYS, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
+
+  function formatSchedule(cron: string): string {
+    const s = scheduleInfo(cron);
+    switch (s.kind) {
+      case "manual":
+        return "Manual";
+      case "daily":
+        return `Daily · ${wallTime(s.time)}`;
+      case "weekly":
+        return `${WEEKDAYS[s.weekday]}s · ${wallTime(s.time)}`;
+      case "weekdays":
+        return `Weekdays · ${wallTime(s.time)}`;
+      case "weekends":
+        return `Weekends · ${wallTime(s.time)}`;
+      case "days":
+        return `${s.weekdays.map((d) => WEEKDAYS[d]!.slice(0, 3)).join(", ")} · ${wallTime(s.time)}`;
+      case "hourly":
+        return s.minute === 0 ? "Hourly" : `Hourly · :${String(s.minute).padStart(2, "0")}`;
+      case "every_hours":
+        return `Every ${s.hours}h`;
+      case "monthly":
+        return `Monthly · day ${s.day} · ${wallTime(s.time)}`;
+      case "raw":
+        return s.cron;
+    }
+  }
 
   const id = $derived(Number(page.params.id));
   const client = useQueryClient();
@@ -59,7 +85,7 @@
 
   /** Where a backup goes and when, in one line. */
   const whereWhen = (b: Backup) =>
-    [b.destinations.map((d) => d.name).join(", ") || "No destination", describeSchedule(b.schedule), b.enabled ? "" : "off"].filter(Boolean).join(" · ");
+    [b.destinations.map((d) => d.name).join(", ") || "No destination", formatSchedule(b.schedule), b.enabled ? "" : "off"].filter(Boolean).join(" · ");
 
   const refresh = () => markStale(client, "backups");
   const at = () => ({ params: { path: { id } } });
@@ -186,10 +212,10 @@
             {#if s.kind === "core"}
               Server settings
             {:else if s.kind === "path"}
-              <span class="break-all">{s.path}</span>
+              <span class="block truncate" title={s.path}>{s.path}</span>
             {:else}
               {s.label}
-              {#if s.host_path}<span class="text-xs break-all text-muted"> · {s.host_path}</span>{/if}
+              {#if s.host_path}<span class="block truncate text-xs text-muted" title={s.host_path}>{s.host_path}</span>{/if}
             {/if}
             {#if s.problem}<div class="text-xs text-warn">{s.problem}</div>{/if}
           </li>
@@ -212,7 +238,7 @@
         {:else}
           <li class="py-1.5 text-warn">No destination. Edit the backup to pick one.</li>
         {/each}
-        <li class="py-1.5">{describeSchedule(b.schedule)}{#if !b.enabled}<span class="text-muted"> · off</span>{/if}</li>
+        <li class="py-1.5">{formatSchedule(b.schedule)}{#if !b.enabled}<span class="text-muted"> · off</span>{/if}</li>
       </ul>
     </Disclosure>
   </section>

@@ -45,29 +45,14 @@ const LIB_ERROR_SYMBOLS = new Set([
  * shrink: adding a new phrase fails, and removing one fails until its count is
  * lowered or its entry removed.
  */
-const LIB_PHRASE_ALLOW: Record<string, number> = {
-  // Existing phrases on other surfaces (emptied as each surface is swept).
-  "lib/backups.ts:KEEP_PRESETS": 3,
-  "lib/backups.ts:describeSchedule": 1,
-  "lib/storage.ts:disksSummary": 1,
-  "lib/storage.ts:removal": 1,
-  "lib/storage.ts:tiering": 1,
-};
+const LIB_PHRASE_ALLOW: Record<string, number> = {};
 
 /**
  * Existing break-all classes in .svelte files. This list may only shrink:
  * adding break-all anywhere fails, and removing one fails until its count is
  * lowered or its entry removed.
  */
-const BREAK_ALL_ALLOW: Record<string, number> = {
-  // Other existing surfaces (emptied as each surface is swept).
-  "lib/components/backups/BackupForm.svelte": 3,
-  "lib/components/backups/PasswordDialog.svelte": 1,
-  "lib/components/backups/PreviewView.svelte": 3,
-  "lib/components/backups/RunView.svelte": 2,
-  "routes/backups/+page.svelte": 2,
-  "routes/backups/[id]/+page.svelte": 2,
-};
+const BREAK_ALL_ALLOW: Record<string, number> = {};
 
 interface Run {
   words: number;

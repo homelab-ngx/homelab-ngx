@@ -106,15 +106,21 @@ export function flaggedDisks(disks: Disk[]): Disk[] {
   });
 }
 
-/** One line on the disks as a whole: the worst first, or "all healthy". */
-export function disksSummary(disks: Disk[]): { tone: Tone; text: string } {
+export interface DisksSummary {
+  tone: Tone;
+  failing: number;
+  worn: number;
+  allChecked: boolean;
+  total: number;
+}
+
+/** Health counts across all disks: failing, bad sectors, or all checked and healthy. */
+export function disksSummary(disks: Disk[]): DisksSummary {
   const failing = disks.filter((d) => diskState(d).tone === "bad").length;
   const worn = disks.filter((d) => diskState(d).tone === "warn").length;
-  const plural = (n: number) => `${n} disk${n === 1 ? "" : "s"}`;
-  if (failing > 0) return { tone: "bad", text: `${plural(failing)} failing` };
-  if (worn > 0) return { tone: "warn", text: `${plural(worn)} with bad sectors` };
-  if (disks.length > 0 && disks.every((d) => d.health)) return { tone: "ok", text: "all healthy" };
-  return { tone: "idle", text: "" };
+  const allChecked = disks.length > 0 && disks.every((d) => d.health);
+  const tone: Tone = failing > 0 ? "bad" : worn > 0 ? "warn" : allChecked ? "ok" : "idle";
+  return { tone, failing, worn, allChecked, total: disks.length };
 }
 
 /** The folders (subvolumes) on a mounted pool. */
@@ -363,13 +369,11 @@ export const kindWord = (d: Disk): string => (d.kind === "ssd" ? "SSD" : "HDD");
 /** The most copies a pool of n disks can keep: one per disk, three at most. */
 export const maxCopies = (n: number): number => Math.max(1, Math.min(3, n));
 
-/** What the picked disks do together: SSDs cache for HDDs when both are there. */
-export function tiering(disks: Disk[]): string {
+/** Counts of SSD and HDD disks when both are present, else null. */
+export function tiering(disks: Disk[]): { ssd: number; hdd: number } | null {
   const ssd = disks.filter((d) => d.kind === "ssd").length;
   const hdd = disks.length - ssd;
-  if (ssd === 0 || hdd === 0) return "";
-  const n = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  return `${n(ssd, "SSD")} ${ssd === 1 ? "caches" : "cache"} for ${n(hdd, "HDD")}`;
+  return ssd > 0 && hdd > 0 ? { ssd, hdd } : null;
 }
 
 /** The picked disks that hold something: a pool erases them. */
@@ -390,21 +394,20 @@ export function removeBlocked(p: Pool, d: Disk): string {
 }
 
 export interface Removal {
+  disk: string;
+  phase: PoolOperation["phase"];
+  moved: number;
+  total: number;
   percent: number;
-  /** One line: the disk and how far it is. */
-  text: string;
 }
 
 /** How far the removal of a disk is. */
-export function removal(op: PoolOperation, size: (n: number) => string): Removal {
+export function removal(op: PoolOperation): Removal {
   const disk = op.disk.replace("/dev/", "");
   const total = Math.max(op.total_bytes, 0);
   const moved = Math.min(total, Math.max(0, total - op.left_bytes));
   const percent = op.phase === "moving" ? (total > 0 ? Math.floor((moved / total) * 100) : 0) : 100;
-  if (op.phase === "moving") return { percent, text: `Removing ${disk} · ${size(moved)} of ${size(total)} moved · ${percent}%` };
-  if (op.phase === "failed") return { percent, text: `Removing ${disk} failed` };
-  if (op.phase === "done") return { percent, text: `${disk} removed` };
-  return { percent, text: `Removing ${disk} · ${op.phase}…` };
+  return { disk, phase: op.phase, moved, total, percent };
 }
 
 /** Where a typed path's suggestions come from: the folder it is in, and the start of the name being typed. */

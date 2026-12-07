@@ -105,10 +105,10 @@
                   <tr class="border-b border-line align-baseline last:border-0">
                     <td class="px-3 py-1.5">
                       {#if it.label === it.path}
-                        <span class="break-all">{it.path}</span>
+                        <span class="block max-w-[14rem] truncate sm:max-w-sm" title={it.path}>{it.path}</span>
                       {:else}
                         {it.label}
-                        <div class="text-xs break-all text-muted">{it.path}</div>
+                        <div class="max-w-[14rem] truncate text-xs text-muted sm:max-w-sm" title={it.path}>{it.path}</div>
                       {/if}
                       {#if it.result !== "success"}<div class="mt-0.5"><Pill tone={is.tone}>{is.label}</Pill></div>{/if}
                       {#if it.error}<div class="mt-0.5 text-xs break-words text-bad">{it.error}</div>{/if}
@@ -118,8 +118,8 @@
                         <Disclosure label="Files" class="mt-1">
                           {#each samples(it) as s (s.label)}
                             <p class="label mt-2">{s.label} · {s.paths.length} of {s.total}</p>
-                            <ul class="mt-1 text-xs break-all text-muted">
-                              {#each s.paths as path (path)}<li>{path}</li>{/each}
+                            <ul class="mt-1 max-w-[16rem] text-xs text-muted sm:max-w-md">
+                              {#each s.paths as path (path)}<li class="truncate" title={path}>{path}</li>{/each}
                             </ul>
                           {/each}
                         </Disclosure>
