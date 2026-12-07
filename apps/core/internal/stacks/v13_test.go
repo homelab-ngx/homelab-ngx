@@ -89,6 +89,8 @@ func TestManifestPackageNeedsVersion13AndAnAttributePath(t *testing.T) {
 		{svc(13, `x\"y`), "is not a nixpkgs attribute"},
 		{svc(13, "${x}"), "is not a nixpkgs attribute"},
 		{svc(13, "a.b.c.d.e.f.g.h.i"), "is not a nixpkgs attribute"},
+		{strings.Replace(svc(13, "mealie"), `"name"`, `"apps_pinned":true,"name"`, 1), "give one or the other"},
+		{`{"version":12,"name":"a","nixpkgs":"nixos-unstable","apps_pinned":true}`, "apps_pinned needs version 13"},
 	} {
 		if _, err := ParseManifest([]byte(c.json)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", c.json, err, c.want)
@@ -221,27 +223,103 @@ func TestAManualCheckWaitsForTheVersionsBeforeNotifying(t *testing.T) {
 	}
 }
 
-func TestAFailedEvaluationIsAPackageUpdateAndNotTriedAgain(t *testing.T) {
+func TestAFailingVersionCheckIsTriedAgainAndToldOnce(t *testing.T) {
 	t.Parallel()
 	svc, _, h, fv := newV13Runtime(t)
 	ctx := context.Background()
-	svc.evalAppVersions = func(context.Context, store.Stack, string, string, Manifest, []string) (map[string]string, error) {
+	fail := true
+	svc.evalAppVersions = func(_ context.Context, _ store.Stack, _, nixpkgsRev string, _ Manifest, pkgs []string) (map[string]string, error) {
 		fv.mu.Lock()
 		defer fv.mu.Unlock()
 		fv.evals++
-		return nil, os.ErrDeadlineExceeded
+		if fail {
+			return nil, os.ErrDeadlineExceeded
+		}
+		return map[string]string{pkgs[0]: fv.at[nixpkgsRev]}, nil
 	}
-	moveNixpkgs(svc, strings.Repeat("b", 40))
+	moved := strings.Repeat("b", 40)
+	moveNixpkgs(svc, moved)
+	fv.set(moved, "1.0")
+	for i := 1; i < appFailLimit; i++ {
+		if _, err := svc.checkUpdates(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := updateNotifications(h); len(n) != 0 {
+		t.Fatalf("notified before %d failed checks: %+v", appFailLimit, n)
+	}
+	// Both the running generation's read and the waiting one's, each check.
+	if fv.count() != 2*(appFailLimit-1) {
+		t.Errorf("evaluations = %d", fv.count())
+	}
 	for range 2 {
 		if _, err := svc.checkUpdates(ctx, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, _ := svc.Get(ctx, "immich")
-	if !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonPackages}) || fv.count() != 2 {
-		t.Fatalf("reasons=%v evaluations=%d", s.UpdateReasons, fv.count())
+	n := updateNotifications(h)
+	if len(n) != 1 || n[0].Title != "Stack immich: its app version check fails" || !strings.Contains(n[0].Body, "could not be read for 4 checks") {
+		t.Fatalf("notifications = %+v", n)
 	}
-	if n := updateNotifications(h); len(n) != 1 || n[0].Title != "Stack immich has a package update" {
+
+	fail = false
+	if _, err := svc.checkUpdates(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := svc.Get(ctx, "immich")
+	if !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDependencies}) {
+		t.Fatalf("reasons = %v", s.UpdateReasons)
+	}
+	if n := updateNotifications(h); len(n) != 1 {
+		t.Fatalf("notified after the versions were read: %+v", n)
+	}
+}
+
+func TestAPackageWithoutAVersionIsAFailedRead(t *testing.T) {
+	t.Parallel()
+	svc, _, h, fv := newV13Runtime(t)
+	ctx := context.Background()
+	moved := strings.Repeat("b", 40)
+	moveNixpkgs(svc, moved)
+	fv.set(moved, "")
+	for range appFailLimit {
+		if _, err := svc.checkUpdates(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := updateNotifications(h)
+	if len(n) != 1 || !strings.Contains(n[0].Body, "immich has no version") {
+		t.Fatalf("notifications = %+v", n)
+	}
+}
+
+func TestPinnedAppsMakeANixpkgsMoveDependencies(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newServiceOn(t)
+	evals := 0
+	svc.evalAppVersions = func(context.Context, store.Stack, string, string, Manifest, []string) (map[string]string, error) {
+		evals++
+		return nil, os.ErrInvalid
+	}
+	fs.set("aaaaaaa1", `{"version": 13, "name": "immich", "nixpkgs": "nixos-unstable", "apps_pinned": true,
+	  "services": [{"unit": "immich-server.service", "icon": "immich"}], "health": {"units": ["immich-server.service"]}}`)
+	ctx := context.Background()
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	finished(t, svc, svc.Start)
+	moveNixpkgs(svc, strings.Repeat("b", 40))
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := svc.Get(ctx, "immich")
+	if !slices.Equal(s.UpdateReasons, []StackUpdateReason{UpdateReasonDependencies}) || evals != 0 {
+		t.Fatalf("reasons=%v evaluations=%d", s.UpdateReasons, evals)
+	}
+	if n := updateNotifications(h); len(n) != 0 {
 		t.Fatalf("notifications = %+v", n)
 	}
 }

@@ -139,13 +139,16 @@ func updateNotifySignature(r store.Stack, g store.StackGeneration, stale bool) s
 	hasPkg := slices.Contains(reasons, UpdateReasonPackages)
 	hasOwn := slices.Contains(reasons, UpdateReasonOwners)
 	changes, compare := appChanges(r, g)
+	fails := false
 	if compare == appPending {
 		// Its apps' versions are read at the next scheduled check, which
-		// says whether this is worth a notice.
+		// says whether this is worth a notice. Reads that keep failing are
+		// told once.
 		hasPkg = false
+		fails = appCheckFails(r, g)
 	}
 	stale = stale && slices.Contains(reasons, UpdateReasonDependencies)
-	if !slices.Contains(reasons, UpdateReasonDefinition) && !hasPkg && !hasOwn && len(changes) == 0 && !stale {
+	if !slices.Contains(reasons, UpdateReasonDefinition) && !hasPkg && !hasOwn && len(changes) == 0 && !stale && !fails {
 		return ""
 	}
 	defRev := ""
@@ -166,6 +169,9 @@ func updateNotifySignature(r store.Stack, g store.StackGeneration, stale bool) s
 	}
 	if stale {
 		sig += "|stale"
+	}
+	if fails {
+		sig += "|appfail"
 	}
 	return sig
 }
@@ -292,8 +298,10 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		changes, _ = appChanges(r, g)
 	}
 	hasApp := len(changes) > 0
+	fails := false
 	if _, c := appChanges(r, g); c == appPending {
 		hasPkg = false
+		fails = appCheckFails(r, g)
 	}
 
 	titleText := fmt.Sprintf("Stack %s has an update", title(r))
@@ -308,6 +316,8 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		titleText = fmt.Sprintf("Stack %s has a package update", title(r))
 	case hasOwn:
 		titleText = fmt.Sprintf("Stack %s needs a rebuild", title(r))
+	case fails:
+		titleText = fmt.Sprintf("Stack %s: its app version check fails", title(r))
 	case hasDeps:
 		titleText = fmt.Sprintf("Stack %s has had dependency updates waiting for a month", title(r))
 	}
@@ -317,7 +327,11 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 	if hasDef {
 		parts = append(parts, fmt.Sprintf("Stack definition moved from %s to %s (approved).", short(g.Rev), short(r.ApprovedRev)))
 	}
-	if hasPkg || hasApp || hasDeps {
+	if fails {
+		parts = append(parts, fmt.Sprintf("The versions of the apps it names could not be read for %d checks: %s. The check tries again every 6 hours.",
+			appFailLimit, appFailReason(r, g)))
+	}
+	if hasPkg || hasApp || hasDeps || fails {
 		if spec := nixpkgsSpec(r, approved); hasApproved && spec != "" {
 			parts = append(parts, fmt.Sprintf("Packages (%s) moved from %s to %s.", spec, short(g.NixpkgsRev), short(r.NixpkgsRev)))
 		} else {

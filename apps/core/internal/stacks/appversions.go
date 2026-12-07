@@ -38,6 +38,12 @@ import (
 // interpolation, so a path can be written into a Nix string as it is.
 var packageRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$`)
 
+// appFailLimit is how many scheduled checks in a row may fail to read a
+// stack's app versions for the same commits before the operator hears of
+// it, once: four is about a day. Until then, and after, the update is not
+// notified as a package update; each check tries again.
+const appFailLimit = 4
+
 // appEvalTimeout bounds one evaluation: it may fetch nixpkgs's source first.
 const appEvalTimeout = 10 * time.Minute
 
@@ -53,14 +59,22 @@ func (m Manifest) appPackages() []string {
 }
 
 // appVersions is what is stored in app_versions: the named apps' versions
-// in the system of one stack commit and nixpkgs commit. A version is ""
-// when it could not be read; Error says why the whole evaluation failed,
-// which is not tried again for the same commits.
+// in the system of one stack commit and nixpkgs commit. Error says why the
+// last read failed (an evaluation error, or a package without a version),
+// and Failures how many reads in a row failed for these commits; such a
+// record is read again at the next scheduled check.
 type appVersions struct {
 	Rev        string            `json:"rev"`
 	NixpkgsRev string            `json:"nixpkgs_rev"`
 	Versions   map[string]string `json:"versions"`
 	Error      string            `json:"error,omitempty"`
+	Failures   int               `json:"failures,omitempty"`
+}
+
+// failing reports whether a's reads for rev and nixpkgsRev failed
+// appFailLimit times or more.
+func (a appVersions) failing(rev, nixpkgsRev string) bool {
+	return a.Error != "" && a.Rev == rev && a.NixpkgsRev == nixpkgsRev && a.Failures >= appFailLimit
 }
 
 func readAppVersions(s string) appVersions {
@@ -79,7 +93,7 @@ func (a appVersions) encode() string {
 // covers reports whether a was read for the commits rev and nixpkgsRev,
 // for every package of pkgs.
 func (a appVersions) covers(rev, nixpkgsRev string, pkgs []string) bool {
-	if a.Rev != rev || a.NixpkgsRev != nixpkgsRev {
+	if a.Error != "" || a.Rev != rev || a.NixpkgsRev != nixpkgsRev {
 		return false
 	}
 	for _, p := range pkgs {
@@ -169,26 +183,34 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 }
 
 // readStackVersions is one evaluation as it is stored: its versions, or
-// every package at "" and the error. Evaluations run one at a time.
-func (s *Service) readStackVersions(ctx context.Context, r store.Stack, rev, url, nixpkgsRev string, m Manifest, pkgs []string) appVersions {
+// the error, counted on from prev when that failed for the same commits.
+// A package without a version is a failure too. Evaluations run one at a
+// time.
+func (s *Service) readStackVersions(ctx context.Context, r store.Stack, prev appVersions, rev, url, nixpkgsRev string, m Manifest, pkgs []string) appVersions {
 	s.evalMu.Lock()
 	defer s.evalMu.Unlock()
 	start := s.now()
 	a := appVersions{Rev: rev, NixpkgsRev: nixpkgsRev, Versions: map[string]string{}}
 	v, err := s.evalAppVersions(ctx, r, url, nixpkgsRev, m, pkgs)
-	if err != nil {
-		s.log.Warn("stack app versions not read", "stack", r.Name, "rev", short(rev), "nixpkgs", short(nixpkgsRev), "error", err)
-		a.Error = err.Error()
+	if err == nil {
 		for _, p := range pkgs {
-			a.Versions[p] = ""
+			if v[p] == "" {
+				err = fmt.Errorf("%s has no version", p)
+				break
+			}
 		}
+	}
+	if err != nil {
+		a.Error, a.Failures = err.Error(), 1
+		if prev.Error != "" && prev.Rev == rev && prev.NixpkgsRev == nixpkgsRev {
+			a.Failures = prev.Failures + 1
+		}
+		s.log.Warn("stack app versions not read", "stack", r.Name, "rev", short(rev), "nixpkgs", short(nixpkgsRev),
+			"failures", a.Failures, "error", err)
 		return a
 	}
 	for _, p := range pkgs {
 		a.Versions[p] = v[p]
-		if v[p] == "" {
-			s.log.Warn("stack app has no version", "stack", r.Name, "package", p, "nixpkgs", short(nixpkgsRev))
-		}
 	}
 	s.log.Info("stack app versions read", "stack", r.Name, "nixpkgs", short(nixpkgsRev), "versions", a.Versions, "took", s.now().Sub(start))
 	return a
@@ -197,8 +219,7 @@ func (s *Service) readStackVersions(ctx context.Context, r store.Stack, rev, url
 // refreshAppVersions reads the named apps' versions for what an update of
 // the stack would build now, and for its running generation when that has
 // none (one built before they were read). Each pair of commits is read
-// once, a failure included: the update is then told as a package update,
-// as for a stack that names no app.
+// until it is read once; a failed read is tried again at the next check.
 func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 	r, err := s.row(ctx, name)
 	if err != nil {
@@ -219,17 +240,18 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 	if err != nil || g == nil {
 		return // nothing runs to compare with
 	}
-	if !readAppVersions(g.AppVersions).covers(g.Rev, g.NixpkgsRev, pkgs) && g.NixpkgsRev != "" {
+	if prev := readAppVersions(g.AppVersions); !prev.covers(g.Rev, g.NixpkgsRev, pkgs) && g.NixpkgsRev != "" {
 		gm, err := decode(g.Manifest)
 		if err == nil {
-			a := s.readStackVersions(ctx, r, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs)
+			a := s.readStackVersions(ctx, r, prev, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs)
 			s.storeGenerationVersions(ctx, *g, a)
 		}
 	}
-	if !pendingNixpkgs(r, *g) || readAppVersions(r.AppVersions).covers(r.ApprovedRev, r.NixpkgsRev, pkgs) {
+	prev := readAppVersions(r.AppVersions)
+	if !pendingNixpkgs(r, *g) || prev.covers(r.ApprovedRev, r.NixpkgsRev, pkgs) {
 		return
 	}
-	a := s.readStackVersions(ctx, r, r.ApprovedRev, r.ApprovedUrl, r.NixpkgsRev, m, pkgs)
+	a := s.readStackVersions(ctx, r, prev, r.ApprovedRev, r.ApprovedUrl, r.NixpkgsRev, m, pkgs)
 	if err := s.st.Queries().SetStackAppVersions(ctx, store.SetStackAppVersionsParams{Name: name, AppVersions: a.encode()}); err != nil {
 		s.log.Warn("stack app versions not stored", "stack", name, "error", err)
 	}
@@ -262,10 +284,11 @@ func (s *Service) builtAppVersions(ctx context.Context, r store.Stack, g store.S
 type appCompare int
 
 const (
-	// appUnknown: no app is named, or a version could not be read.
+	// appUnknown: no app is named: a moved nixpkgs is a package update.
 	appUnknown appCompare = iota
 	// appPending: apps are named and the versions of the waiting commits
-	// are not read yet; the next scheduled check reads them.
+	// are not read yet, or the last read failed; the next scheduled check
+	// reads them.
 	appPending
 	// appKnown: every named app's version is known on both sides.
 	appKnown
@@ -278,6 +301,11 @@ func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCo
 	if err != nil || !has {
 		return nil, appUnknown
 	}
+	if m.AppsPinned {
+		// Its apps come from its own definition: nixpkgs brings only
+		// dependencies.
+		return nil, appKnown
+	}
 	pkgs := m.appPackages()
 	if len(pkgs) == 0 {
 		return nil, appUnknown
@@ -289,14 +317,19 @@ func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCo
 	var changes []StackAppUpdate
 	for _, p := range pkgs {
 		from, to := then.Versions[p], now.Versions[p]
-		if from == "" || to == "" {
-			return nil, appUnknown
-		}
 		if from != to {
 			changes = append(changes, StackAppUpdate{Package: p, From: from, To: to})
 		}
 	}
 	return changes, appKnown
+}
+
+// appCheckFails reports whether reading the versions for r's waiting
+// update or for its running generation g failed appFailLimit checks in a
+// row.
+func appCheckFails(r store.Stack, g store.StackGeneration) bool {
+	return readAppVersions(r.AppVersions).failing(r.ApprovedRev, r.NixpkgsRev) ||
+		readAppVersions(g.AppVersions).failing(g.Rev, g.NixpkgsRev)
 }
 
 // appChangeText is changes as the operator reads them, such as
@@ -316,4 +349,12 @@ func appVersionsView(g store.StackGeneration) map[string]string {
 		return nil
 	}
 	return a.Versions
+}
+
+// appFailReason is the error of the failing read for r or g.
+func appFailReason(r store.Stack, g store.StackGeneration) string {
+	if a := readAppVersions(r.AppVersions); a.failing(r.ApprovedRev, r.NixpkgsRev) {
+		return a.Error
+	}
+	return readAppVersions(g.AppVersions).Error
 }

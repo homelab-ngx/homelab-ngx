@@ -397,8 +397,11 @@ type StackManifest struct {
 
 	// Services What the manifest says about the stack's services, each by its unit (version 9).
 	Services []StackManifestService `json:"services,omitempty" doc:"What the manifest says about the stack's services, each by its unit inside the stack (version 9)."`
-	Storage  []StackManifestStorage `json:"storage"`
-	Version  int                    `json:"version"`
+
+	// AppsPinned The stack's apps come from its own definition (version 13).
+	AppsPinned bool                   `json:"apps_pinned,omitempty" doc:"The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update."`
+	Storage    []StackManifestStorage `json:"storage"`
+	Version    int                    `json:"version"`
 }
 
 // StackManifestAddedFolders is a manifest's hint for added folders.

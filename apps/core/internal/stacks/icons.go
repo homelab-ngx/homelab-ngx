@@ -75,8 +75,16 @@ func validIcon(s string) error {
 	return nil
 }
 
-// validateIcons checks the version 9 icon and services.
+// validateIcons checks apps_pinned and the version 9 icon and services.
 func (m Manifest) validateIcons() error {
+	if m.AppsPinned {
+		if m.Version < 13 {
+			return errors.New("version: apps_pinned needs version 13")
+		}
+		if len(m.appPackages()) > 0 {
+			return errors.New("apps_pinned: the stack names a service's package, which comes from nixpkgs; give one or the other")
+		}
+	}
 	if m.Version < 9 {
 		if m.Icon != "" || len(m.Services) > 0 {
 			return errors.New("version: icon and services need version 9")

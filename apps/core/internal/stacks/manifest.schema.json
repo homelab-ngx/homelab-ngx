@@ -26,6 +26,10 @@
       "description": "The stack's icon on the dashboard.",
       "$ref": "#/definitions/icon"
     },
+    "apps_pinned": {
+      "description": "The stack's apps come from its own definition, such as a container image pinned by digest or a package in the repo, so a moved nixpkgs brings only dependencies: it is not notified, and quiet updates may apply it. Not with a service's package.",
+      "type": "boolean"
+    },
     "services": {
       "description": "The stack's services as the dashboard shows them, each by its unit inside the stack.",
       "type": "array",

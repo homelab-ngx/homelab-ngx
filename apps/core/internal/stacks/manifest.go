@@ -29,7 +29,8 @@ const ManifestFile = "homelab-stack.json"
 // from the host; version 9 adds the icons of the stack and its services, and
 // a hint for the folders the operator adds; version 10 adds address variables
 // that take a single address; version 11 adds discovery; version 12 adds
-// discovery protocols; version 13 adds the nixpkgs package of a service.
+// discovery protocols; version 13 adds the nixpkgs package of a service
+// and apps_pinned.
 const ManifestVersion = 13
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
@@ -88,6 +89,11 @@ type Manifest struct {
 	// Services (version 9) describe the stack's services, each by its unit
 	// inside the stack. Not a grant. Absent when there are none.
 	Services []ServiceMeta `json:"services,omitempty"`
+	// AppsPinned (version 13) says the stack's apps come from its own
+	// definition, such as a container image pinned by digest or a package
+	// in the repo, so a moved nixpkgs brings only dependencies
+	// (appversions.go). Not a grant. Refused beside a service's package.
+	AppsPinned bool `json:"apps_pinned,omitempty"`
 	// Discovery (version 11) is the UDP ports whose broadcasts the host
 	// relays between its LAN and the stack (discovery.go). A grant. Absent
 	// when there are none.

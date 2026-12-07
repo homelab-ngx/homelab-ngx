@@ -5510,6 +5510,8 @@ export interface components {
             added_folders?: components["schemas"]["StackManifestAddedFolders"];
             /** @description Scopes of the daemon API the stack may call on the stack listener (version 3). */
             api?: ("read" | "control")[];
+            /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update. */
+            apps_pinned?: boolean;
             /** @description What the stack recommends backing up, and the unit that prepares it (version 6). */
             backup?: components["schemas"]["StackManifestBackup"];
             /** @description The stack may run podman (version 2). */
