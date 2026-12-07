@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -41,6 +42,9 @@ const (
 	pollConfig   = 5 * time.Second
 	// lanLink is the dummy interface that holds the host's LAN address.
 	lanLink = "homelab-lan"
+	// lanTable is the nft table that moves the LAN's connections to the
+	// stack's own address onto the host's LAN address.
+	lanTable = "homelab_relay"
 )
 
 var log = slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -48,9 +52,10 @@ var log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 func main() {
 	configPath := flag.String("config", "/run/homelab/net/"+mcast.ConfigFile, "the host's config for the relay")
 	ipBin := flag.String("ip", "ip", "the ip command, for the dummy interface")
+	nftBin := flag.String("nft", "", "the nft command, for the LAN's connections to the LAN address; none leaves them on the stack's own")
 	link := flag.String("link", "host0", "the stack's link to the host")
 	flag.Parse()
-	r := &relay{ipBin: *ipBin, link: *link}
+	r := &relay{ipBin: *ipBin, nftBin: *nftBin, link: *link}
 	if err := r.run(*configPath); err != nil {
 		log.Error("relay stopped", "error", err)
 		os.Exit(1)
@@ -58,7 +63,7 @@ func main() {
 }
 
 type relay struct {
-	ipBin, link string
+	ipBin, nftBin, link string
 
 	mu    sync.Mutex
 	cfg   mcast.Config // zero until read
@@ -151,6 +156,9 @@ func (r *relay) lanAddress(cfg mcast.Config) error {
 	_, err := net.InterfaceByName(lanLink)
 	exists := err == nil
 	if !need {
+		if err := r.nft(lanRules(cfg, r.link, false)); err != nil {
+			return err
+		}
 		if exists {
 			return r.ip("link", "del", lanLink)
 		}
@@ -167,7 +175,47 @@ func (r *relay) lanAddress(cfg mcast.Config) error {
 	if err := r.ip("addr", "add", cfg.LAN.String()+"/32", "dev", lanLink); err != nil {
 		return err
 	}
-	return r.ip("link", "set", lanLink, "up")
+	if err := r.ip("link", "set", lanLink, "up"); err != nil {
+		return err
+	}
+	return r.nft(lanRules(cfg, r.link, true))
+}
+
+// lanRules is the nft script for lanTable. With on, a connection from the
+// LAN to the stack's own address goes to the host's LAN address on the
+// dummy interface instead: the host forwards the LAN's connections to the
+// stack's own address, and a DLNA server builds its stream URLs from the
+// address a request came in on, which must be one the LAN can reach.
+// Without on, the table is removed.
+func lanRules(cfg mcast.Config, link string, on bool) string {
+	s := fmt.Sprintf("table ip %[1]s\ndelete table ip %[1]s\n", lanTable)
+	if !on || len(cfg.LANNets) == 0 {
+		return s
+	}
+	nets := make([]string, len(cfg.LANNets))
+	for i, n := range cfg.LANNets {
+		nets[i] = n.String()
+	}
+	return s + fmt.Sprintf(`table ip %s {
+	chain lan_in {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifname %q ip saddr { %s } ip daddr %s dnat to %s
+	}
+}
+`, lanTable, link, strings.Join(nets, ", "), cfg.Self, cfg.LAN)
+}
+
+func (r *relay) nft(script string) error {
+	if r.nftBin == "" {
+		return nil
+	}
+	cmd := exec.Command(r.nftBin, "-f", "-")
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("nft: %w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
 }
 
 func (r *relay) ip(args ...string) error {

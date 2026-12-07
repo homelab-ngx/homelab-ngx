@@ -195,6 +195,10 @@ type Config struct {
 	Self netip.Addr `json:"self"`
 	// LAN is the host's address on its LAN: what goes in place of Self.
 	LAN netip.Addr `json:"lan"`
+	// LANNets are the host's LAN subnets. With a protocol that needs
+	// LANAddress, a connection from one of them to Self is moved to LAN,
+	// so the service sees the address the client used.
+	LANNets []netip.Prefix `json:"lanNets,omitempty"`
 	// Protocols are the stack's granted protocols, by name.
 	Protocols []string `json:"protocols"`
 }
@@ -214,6 +218,11 @@ func ReadConfig(path string) (Config, error) {
 	}
 	if !c.Host.Is4() || !c.Self.Is4() || !c.LAN.Is4() {
 		return Config{}, fmt.Errorf("%s: host, self and lan must be IPv4 addresses", path)
+	}
+	for _, n := range c.LANNets {
+		if !n.Addr().Is4() {
+			return Config{}, fmt.Errorf("%s: lanNets must be IPv4 subnets", path)
+		}
 	}
 	for _, p := range c.Protocols {
 		if _, ok := Protocols[p]; !ok {

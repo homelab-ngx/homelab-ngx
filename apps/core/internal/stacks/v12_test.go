@@ -324,11 +324,12 @@ func TestTunnelWritesTheRelaysConfig(t *testing.T) {
 	// written only with one.
 	path := filepath.Join(dir, "net", mcast.ConfigFile)
 	st := mcastStack{Name: "a", Iface: "ve-a", Host: netip.MustParseAddr("10.99.1.1"), Addr: netip.MustParseAddr("10.99.1.2"), Protocols: []string{"wsd"}, ConfigPath: path}
-	if err := writeRelayConfig(st, netip.MustParseAddr("192.168.1.5")); err != nil {
+	nets := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	if err := writeRelayConfig(st, netip.MustParseAddr("192.168.1.5"), nets); err != nil {
 		t.Fatal(err)
 	}
 	c, err := mcast.ReadConfig(path)
-	if err != nil || c.LAN != netip.MustParseAddr("192.168.1.5") || c.Self != st.Addr || c.Host != st.Host || !slices.Equal(c.Protocols, []string{"wsd"}) {
+	if err != nil || c.LAN != netip.MustParseAddr("192.168.1.5") || c.Self != st.Addr || c.Host != st.Host || !slices.Equal(c.Protocols, []string{"wsd"}) || !slices.Equal(c.LANNets, nets) {
 		t.Errorf("config %+v, %v", c, err)
 	}
 	b, _ := os.ReadFile(path)

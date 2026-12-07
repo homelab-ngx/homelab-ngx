@@ -50,7 +50,9 @@
     # (relay.json). The relay brings LAN searches into the stack and its
     # answers and announcements out. With SSDP it gives the stack the
     # host's LAN address on a dummy interface, homelab-lan, before the
-    # stack's services start.
+    # stack's services start, and moves the LAN's connections to the
+    # stack's own address onto it, so a DLNA server's stream URLs name an
+    # address the LAN can reach.
     systemd.services.homelab-stack-relay = {
       description = "Relay the LAN's discovery multicast for this stack";
       wantedBy = [ "multi-user.target" ];
@@ -58,7 +60,7 @@
       wants = [ "network.target" ];
       unitConfig.ConditionPathExists = "/run/homelab/stack-relay";
       serviceConfig = {
-        ExecStart = "/run/homelab/stack-relay -config /run/homelab/net/relay.json -ip ${pkgs.iproute2}/bin/ip";
+        ExecStart = "/run/homelab/stack-relay -config /run/homelab/net/relay.json -ip ${pkgs.iproute2}/bin/ip -nft ${pkgs.nftables}/bin/nft";
         # Ready once the dummy interface is set up, or at once without one.
         Type = "notify";
         TimeoutStartSec = 15;

@@ -198,7 +198,7 @@ func (t *mcastTunnel) syncLocked() {
 		if !ok {
 			continue
 		}
-		if err := writeRelayConfig(*st, lan.Addr); err != nil {
+		if err := writeRelayConfig(*st, lan.Addr, t.lanNets); err != nil {
 			t.log.Error("multicast tunnel: writing the relay's config", "stack", st.Name, "error", err)
 		}
 	}
@@ -291,7 +291,7 @@ func (t *mcastTunnel) resync(stopped chan struct{}) {
 			// A stack's config may be missing or changed underneath.
 			for _, st := range t.stacks {
 				if t.lan.Addr.IsValid() {
-					if err := writeRelayConfig(*st, t.lan.Addr); err != nil {
+					if err := writeRelayConfig(*st, t.lan.Addr, t.lanNets); err != nil {
 						t.log.Error("multicast tunnel: writing the relay's config", "stack", st.Name, "error", err)
 					}
 				}
@@ -303,8 +303,8 @@ func (t *mcastTunnel) resync(stopped chan struct{}) {
 
 // writeRelayConfig writes the stack's relay config when it differs from
 // what is there.
-func writeRelayConfig(st mcastStack, lan netip.Addr) error {
-	b, err := json.Marshal(mcast.Config{Host: st.Host, Self: st.Addr, LAN: lan, Protocols: st.Protocols})
+func writeRelayConfig(st mcastStack, lan netip.Addr, nets []netip.Prefix) error {
+	b, err := json.Marshal(mcast.Config{Host: st.Host, Self: st.Addr, LAN: lan, LANNets: nets, Protocols: st.Protocols})
 	if err != nil {
 		return err
 	}

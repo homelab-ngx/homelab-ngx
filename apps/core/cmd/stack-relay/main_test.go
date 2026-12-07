@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -132,5 +133,30 @@ func TestAnnounceFilter(t *testing.T) {
 	tcp[9] = unix.IPPROTO_TCP
 	if runBPF(t, prog, tcp, unix.PACKET_OUTGOING) != 0 {
 		t.Error("TCP kept")
+	}
+}
+
+func TestLANRules(t *testing.T) {
+	t.Parallel()
+	cfg := mcast.Config{
+		Host: netip.MustParseAddr("10.99.2.1"), Self: netip.MustParseAddr("10.99.2.2"), LAN: netip.MustParseAddr("192.168.1.5"),
+		LANNets:   []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("192.168.2.0/24")},
+		Protocols: []string{"ssdp"},
+	}
+	reset := "table ip homelab_relay\ndelete table ip homelab_relay\n"
+	on := lanRules(cfg, "host0", true)
+	if !strings.HasPrefix(on, reset) {
+		t.Errorf("the rules do not replace the table:\n%s", on)
+	}
+	want := `iifname "host0" ip saddr { 192.168.1.0/24, 192.168.2.0/24 } ip daddr 10.99.2.2 dnat to 192.168.1.5`
+	if !strings.Contains(on, want) {
+		t.Errorf("rules\n%s\nlack\n%s", on, want)
+	}
+	if off := lanRules(cfg, "host0", false); off != reset {
+		t.Errorf("off: %q", off)
+	}
+	cfg.LANNets = nil
+	if none := lanRules(cfg, "host0", true); none != reset {
+		t.Errorf("without LAN subnets: %q", none)
 	}
 }
