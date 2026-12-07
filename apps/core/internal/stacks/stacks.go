@@ -816,7 +816,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	}
 	if r.FetchedRev != r.ApprovedRev {
 		for _, n := range NewGrants(approved, fetched) {
-			v.NewGrants = append(v.NewGrants, StackGrant{Kind: StackGrantKind(n.Kind), Detail: n.Detail})
+			v.NewGrants = append(v.NewGrants, StackGrant{Key: n.Key, Kind: StackGrantKind(n.Kind), Detail: n.Detail})
 		}
 	}
 	var runningGen *store.StackGeneration
@@ -889,7 +889,23 @@ func revision(rev, url string, m Manifest, at int64) StackRevision {
 	if err := json.Unmarshal([]byte(encode(m)), &am); err != nil {
 		panic(fmt.Sprintf("stacks: manifest does not fit the API schema: %v", err))
 	}
-	return StackRevision{Rev: rev, Url: url, Manifest: am, At: time.UnixMilli(at)}
+	var grants []StackGrant
+	for _, g := range m.Grants() {
+		grants = append(grants, StackGrant{Key: g.Key, Kind: StackGrantKind(g.Kind), Detail: g.Detail})
+	}
+	var svcs []StackManifestService
+	for _, s := range m.ResolvedServices() {
+		svcs = append(svcs, StackManifestService{
+			Unit:     s.Unit,
+			Icon:     s.Icon,
+			Package:  s.Package,
+			Label:    s.Label,
+			Units:    s.Units,
+			Needs:    s.Needs,
+			Required: s.Required,
+		})
+	}
+	return StackRevision{Rev: rev, Url: url, Manifest: am, Grants: grants, Services: svcs, At: time.UnixMilli(at)}
 }
 
 // SetHostValues changes what the host gives version 8 stacks from now on:

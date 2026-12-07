@@ -7378,6 +7378,10 @@
             "description": "What is asked, for the operator to read.",
             "type": "string"
           },
+          "key": {
+            "description": "Stable identifier for this grant: route:\u003chost\u003e, port:\u003cport\u003e/\u003cproto\u003e, storage:\u003cvariable\u003e (or the host path before version 5), egress:\u003cto\u003e:\u003cport\u003e/\u003cproto\u003e, discovery:\u003cport|protocol\u003e, announce:\u003ctype\u003e[:\u003cname\u003e], gpu, containers or api:\u003cscope\u003e.",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "route",
@@ -7394,6 +7398,7 @@
           }
         },
         "required": [
+          "key",
           "detail",
           "kind"
         ],
@@ -8105,17 +8110,38 @@
             "description": "The service's icon, in the same forms as the stack's.",
             "type": "string"
           },
+          "label": {
+            "description": "The name shown for the service, such as Deluge (version 14).",
+            "type": "string"
+          },
+          "needs": {
+            "description": "Other services (by main unit) this service cannot work without (version 14).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "package": {
             "description": "The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update.",
             "type": "string"
           },
+          "required": {
+            "description": "The service cannot be disabled (version 14).",
+            "type": "boolean"
+          },
           "unit": {
-            "description": "The service's unit inside the stack, such as plex.service.",
+            "description": "The service's main unit inside the stack, such as plex.service.",
             "type": "string"
+          },
+          "units": {
+            "description": "Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "icon",
           "unit"
         ],
         "type": "object"
@@ -8603,12 +8629,26 @@
             "format": "date-time",
             "type": "string"
           },
+          "grants": {
+            "description": "Everything this commit's manifest asks of the host, each with its stable key.",
+            "items": {
+              "$ref": "#/components/schemas/StackGrant"
+            },
+            "type": "array"
+          },
           "manifest": {
             "$ref": "#/components/schemas/StackManifest"
           },
           "rev": {
             "description": "Commit hash.",
             "type": "string"
+          },
+          "services": {
+            "description": "The resolved services of this manifest, in health.units order: each health unit not grouped into another service stands on its own.",
+            "items": {
+              "$ref": "#/components/schemas/StackManifestService"
+            },
+            "type": "array"
           },
           "url": {
             "description": "Locked flake reference of that commit.",

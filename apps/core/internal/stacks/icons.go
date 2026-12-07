@@ -75,7 +75,10 @@ func validIcon(s string) error {
 	return nil
 }
 
-// validateIcons checks apps_pinned and the version 9 icon and services.
+// maxServiceLabel bounds a service's display label.
+const maxServiceLabel = 40
+
+// validateIcons checks apps_pinned, icon and per-service fields of services[].
 func (m Manifest) validateIcons() error {
 	if m.AppsPinned {
 		if m.Version < 13 {
@@ -105,9 +108,10 @@ func (m Manifest) validateIcons() error {
 			return fmt.Errorf("%s.unit: %q is listed twice", f, s.Unit)
 		}
 		if s.Icon == "" {
-			return fmt.Errorf("%s.icon: a service needs an icon", f)
-		}
-		if err := validIcon(s.Icon); err != nil {
+			if m.Version < 14 {
+				return fmt.Errorf("%s.icon: a service needs an icon", f)
+			}
+		} else if err := validIcon(s.Icon); err != nil {
 			return fmt.Errorf("%s.icon: %w", f, err)
 		}
 		if s.Package != "" {
@@ -116,6 +120,142 @@ func (m Manifest) validateIcons() error {
 			}
 			if !packageRE.MatchString(s.Package) {
 				return fmt.Errorf("%s.package: %q is not a nixpkgs attribute, such as mealie or python3Packages.example", f, s.Package)
+			}
+		}
+		if s.Label != "" {
+			if m.Version < 14 {
+				return fmt.Errorf("version: %s.label needs version 14", f)
+			}
+			if strings.TrimSpace(s.Label) == "" {
+				return fmt.Errorf("%s.label: label cannot be blank", f)
+			}
+			if len(s.Label) > maxServiceLabel || !plainText(s.Label) {
+				return fmt.Errorf("%s.label: must be one line of at most %d bytes without control characters", f, maxServiceLabel)
+			}
+		}
+		if len(s.Units) > 0 {
+			if m.Version < 14 {
+				return fmt.Errorf("version: %s.units needs version 14", f)
+			}
+			for j, u := range s.Units {
+				if !serviceUnitRE.MatchString(u) {
+					return fmt.Errorf("%s.units[%d]: %q is not a .service, .timer, .path or .socket unit name", f, j, u)
+				}
+				if u == s.Unit {
+					return fmt.Errorf("%s.units[%d]: %q is the service's own unit", f, j, u)
+				}
+				if slices.Contains(s.Units[:j], u) {
+					return fmt.Errorf("%s.units[%d]: %q is listed twice", f, j, u)
+				}
+			}
+		}
+		if len(s.Needs) > 0 {
+			if m.Version < 14 {
+				return fmt.Errorf("version: %s.needs needs version 14", f)
+			}
+			for j, n := range s.Needs {
+				if !unitRE.MatchString(n) {
+					return fmt.Errorf("%s.needs[%d]: %q is not a .service unit name", f, j, n)
+				}
+				if n == s.Unit {
+					return fmt.Errorf("%s.needs[%d]: a service cannot need itself", f, j)
+				}
+				if slices.Contains(s.Needs[:j], n) {
+					return fmt.Errorf("%s.needs[%d]: %q is listed twice", f, j, n)
+				}
+			}
+		}
+		if s.Required && m.Version < 14 {
+			return fmt.Errorf("version: %s.required needs version 14", f)
+		}
+	}
+	return nil
+}
+
+// validateServiceGraph checks the version 14 relationships across services[]
+// and health.units: every declared service's main unit is in health.units,
+// no unit belongs to two services, needs name services of the manifest, a
+// required service only needs required services, and needs have no cycles.
+func (m Manifest) validateServiceGraph() error {
+	if m.Version < 14 || len(m.Services) == 0 {
+		return nil
+	}
+	healthSet := make(map[string]bool, len(m.Health.Units))
+	for _, u := range m.Health.Units {
+		healthSet[u] = true
+	}
+	owner := make(map[string]string, len(m.Services))
+	for i, s := range m.Services {
+		if !healthSet[s.Unit] {
+			return fmt.Errorf("services[%d].unit: %q is not in health.units", i, s.Unit)
+		}
+		owner[s.Unit] = s.Unit
+	}
+	for i, s := range m.Services {
+		for j, u := range s.Units {
+			if prev, ok := owner[u]; ok {
+				return fmt.Errorf("services[%d].units[%d]: %q already belongs to service %q", i, j, u, prev)
+			}
+			owner[u] = s.Unit
+		}
+	}
+	serviceSet := make(map[string]bool, len(m.Health.Units))
+	requiredSet := map[string]bool{}
+	needsOf := make(map[string][]string, len(m.Services))
+	for _, s := range m.Services {
+		serviceSet[s.Unit] = true
+		if s.Required {
+			requiredSet[s.Unit] = true
+		}
+		if len(s.Needs) > 0 {
+			needsOf[s.Unit] = s.Needs
+		}
+	}
+	for _, u := range m.Health.Units {
+		if _, claimed := owner[u]; !claimed {
+			serviceSet[u] = true
+		}
+	}
+	for i, s := range m.Services {
+		for j, n := range s.Needs {
+			if !serviceSet[n] {
+				if own, ok := owner[n]; ok {
+					return fmt.Errorf("services[%d].needs[%d]: %q belongs to service %q; name %q instead", i, j, n, own, own)
+				}
+				return fmt.Errorf("services[%d].needs[%d]: %q is not a service of this manifest", i, j, n)
+			}
+			if s.Required && !requiredSet[n] {
+				return fmt.Errorf("services[%d].needs[%d]: required service %q needs %q, which must also be required", i, j, s.Unit, n)
+			}
+		}
+	}
+	// Cycle check on needs (0 = unvisited, 1 = visiting, 2 = done).
+	state := make(map[string]int, len(m.Services))
+	var path []string
+	var visit func(u string) error
+	visit = func(u string) error {
+		state[u] = 1
+		path = append(path, u)
+		for _, n := range needsOf[u] {
+			if state[n] == 1 {
+				start := slices.Index(path, n)
+				cycle := append(slices.Clone(path[start:]), n)
+				return fmt.Errorf("services: needs cycle: %s", strings.Join(cycle, " -> "))
+			}
+			if state[n] == 0 {
+				if err := visit(n); err != nil {
+					return err
+				}
+			}
+		}
+		path = path[:len(path)-1]
+		state[u] = 2
+		return nil
+	}
+	for _, s := range m.Services {
+		if state[s.Unit] == 0 {
+			if err := visit(s.Unit); err != nil {
+				return err
 			}
 		}
 	}
@@ -129,7 +269,7 @@ func (m Manifest) iconFiles() (fields, files []string) {
 		fields, files = append(fields, "icon"), append(files, m.Icon)
 	}
 	for i, s := range m.Services {
-		if IconKind(s.Icon) == IconFile {
+		if s.Icon != "" && IconKind(s.Icon) == IconFile {
 			fields, files = append(fields, fmt.Sprintf("services[%d].icon", i)), append(files, s.Icon)
 		}
 	}

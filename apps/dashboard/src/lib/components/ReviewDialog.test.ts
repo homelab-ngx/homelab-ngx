@@ -13,7 +13,7 @@ const stack = (variables_ready: boolean): Stack =>
     generation: 2,
     variables_ready,
     commits: [{ rev: "abcdef12", subject: "Bump version" }],
-    new_grants: [{ kind: "storage", detail: "/srv at /data, read-only" }],
+    new_grants: [{ key: "storage:/srv", kind: "storage", detail: "/srv at /data, read-only" }],
     fetched: { rev: "abcdef123456", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
     approved: { rev: "111111111111", manifest: { routes: [], storage: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
     variables: variables_ready ? [] : [{ name: "API_KEY", kind: "secret", required: true, set: false, secret: true, in_env: false, declared: true, source: "unset", description: "" }],

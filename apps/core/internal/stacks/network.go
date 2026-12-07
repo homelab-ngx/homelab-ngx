@@ -520,22 +520,22 @@ func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
 			continue
 		}
 		if why, ok := idle([]string{e.To}); ok {
-			out = append(out, IdleGrant{Grant{GrantEgress, e.detail()}, why})
+			out = append(out, IdleGrant{Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail()}, why})
 		}
 	}
 	for _, p := range m.Ports {
 		if why, ok := idle(p.From); ok {
-			out = append(out, IdleGrant{Grant{GrantPort, p.detail()}, why})
+			out = append(out, IdleGrant{Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail()}, why})
 		}
 	}
 	for _, d := range m.Discovery {
 		if why, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant{GrantDiscovery, d.detail()}, why})
+			out = append(out, IdleGrant{Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail()}, why})
 		}
 	}
 	for _, a := range m.Announce {
 		if why, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant{GrantAnnounce, a.detail()}, why})
+			out = append(out, IdleGrant{Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail()}, why})
 		}
 	}
 	return out

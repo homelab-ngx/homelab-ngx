@@ -280,7 +280,7 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       fetched: revOf("ddddddd444"),
       nixpkgs_rev: "2222222bbb",
       commits: [{ rev: "ddddddd444", at: "", subject: "new route" }],
-      new_grants: [{ kind: "route", detail: "app.example.com" }],
+      new_grants: [{ key: "route:app.example.com", kind: "route", detail: "app.example.com" }],
       update_state: "needs_approval",
       update_reasons: ["definition", "packages"],
     });
@@ -344,6 +344,29 @@ describe("icons", () => {
     expect(unitIcon(withIcons(), svc("players-plex.service"))).toBe("/api/stacks/players/icon?unit=plex.service&rev=a");
     expect(unitIcon(withIcons(), svc("players-watch.service"))).toBe("/api/stacks/players/icon?unit=players-watch.service&rev=a");
     expect(unitIcon(withIcons(), svc("players-jellyfin.service"))).toBeUndefined();
+    const v14 = stack({
+      name: "torrent",
+      approved: {
+        rev: "a",
+        url: "",
+        at: "",
+        manifest: {
+          version: 14,
+          name: "torrent",
+          routes: [],
+          storage: [],
+          egress: [],
+          gpu: false,
+          health: { units: ["vpn.service", "deluged.service", "delugeweb.service"] },
+          services: [
+            { unit: "vpn.service", label: "VPN", required: true },
+            { unit: "deluged.service", icon: "deluge", label: "Deluge", units: ["delugeweb.service"] },
+          ],
+        },
+      },
+    } as unknown as Partial<Stack>);
+    expect(unitIcon(v14, svc("torrent-vpn.service"))).toBeUndefined();
+    expect(unitIcon(v14, svc("torrent-delugeweb.service"))).toBe("/api/stacks/torrent/icon?unit=deluged.service&rev=a");
   });
 
   it("says a disabled service is disabled", () => {

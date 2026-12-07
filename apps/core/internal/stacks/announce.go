@@ -78,6 +78,13 @@ func (a Announce) instance(stack string) string {
 	return stack
 }
 
+func (a Announce) grantKey() string {
+	if a.Name != "" {
+		return "announce:" + a.Type + ":" + a.Name
+	}
+	return "announce:" + a.Type
+}
+
 func (a Announce) detail() string {
 	name := "the stack's name"
 	if a.Name != "" {

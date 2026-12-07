@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,8 +62,8 @@ func TestV14Announce(t *testing.T) {
 	m := mustParse(t, v14Manifest)
 	g := m.Grants()
 	want := []Grant{
-		{GrantAnnounce, "the stack's name as _smb._tcp on host port 445 on the LAN"},
-		{GrantAnnounce, `"Samba" as _device-info._tcp (model=RackMac) on the LAN`},
+		{"announce:_smb._tcp", GrantAnnounce, "the stack's name as _smb._tcp on host port 445 on the LAN"},
+		{"announce:_device-info._tcp:Samba", GrantAnnounce, `"Samba" as _device-info._tcp (model=RackMac) on the LAN`},
 	}
 	if !slices.Equal(g[len(g)-2:], want) {
 		t.Errorf("grants = %+v", g)
@@ -249,5 +250,256 @@ func TestAnnouncer(t *testing.T) {
 	a.syncLocked()
 	if !slices.Equal(bus.calls, want) {
 		t.Errorf("resolved back: calls = %v", bus.calls)
+	}
+}
+
+const v14TorrentManifest = `{
+  "version": 14,
+  "name": "torrent",
+  "nixpkgs": "nixos-unstable",
+  "routes": [
+    {"host": "qui.home.example", "port": 7476},
+    {"host": "transmission.home.example", "port": 9091},
+    {"host": "deluge.home.example", "port": 8112}
+  ],
+  "variables": [
+    {"name": "MEDIA_DIR", "kind": "path", "description": "Media tree.", "required": true, "mount": "/pool/media"}
+  ],
+  "health": {
+    "units": [
+      "vpn.service",
+      "qbittorrent.service",
+      "qui.service",
+      "transmission.service",
+      "deluged.service",
+      "delugeweb.service"
+    ]
+  },
+  "services": [
+    {"unit": "vpn.service", "label": "VPN", "required": true},
+    {"unit": "qbittorrent.service", "label": "qBittorrent", "icon": "qbittorrent", "package": "config.services.qbittorrent.package"},
+    {"unit": "qui.service", "label": "qui", "icon": "qui", "needs": ["qbittorrent.service"]},
+    {"unit": "deluged.service", "label": "Deluge", "icon": "deluge", "units": ["delugeweb.service", "deluge-cleanup.timer"]}
+  ]
+}`
+
+func TestV14ServicesValidation(t *testing.T) {
+	t.Parallel()
+	v14 := func(health, svcs string) string {
+		return fmt.Sprintf(`{"version":14,"name":"a","nixpkgs":"nixos-unstable","health":{"units":[%s]},"services":[%s]}`, health, svcs)
+	}
+	for _, tc := range []struct{ name, in, want string }{
+		{"label before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service","icon":"a","label":"A"}]}`, "label needs version 14"},
+		{"units before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service","b.service"]},"services":[{"unit":"a.service","icon":"a","units":["b.service"]}]}`, "units needs version 14"},
+		{"needs before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service","b.service"]},"services":[{"unit":"a.service","icon":"a","needs":["b.service"]}]}`, "needs needs version 14"},
+		{"required before v14", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service","icon":"a","required":true}]}`, "required needs version 14"},
+		{"missing icon still refused in v13", `{"version":13,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]},"services":[{"unit":"a.service"}]}`, "needs an icon"},
+		{"blank label", v14(`"a.service"`, `{"unit":"a.service","label":"   "}`), "services[0].label: label cannot be blank"},
+		{"control in label", v14(`"a.service"`, `{"unit":"a.service","label":"a\nb"}`), "services[0].label"},
+		{"long label", v14(`"a.service"`, `{"unit":"a.service","label":"`+strings.Repeat("a", 41)+`"}`), "services[0].label"},
+		{"service unit not in health.units", v14(`"a.service"`, `{"unit":"b.service","label":"B"}`), `services[0].unit: "b.service" is not in health.units`},
+		{"bad helper suffix", v14(`"a.service"`, `{"unit":"a.service","units":["a.mount"]}`), "services[0].units[0]"},
+		{"path traversal in units", v14(`"a.service"`, `{"unit":"a.service","units":["../a.service"]}`), "services[0].units[0]"},
+		{"own unit in units", v14(`"a.service"`, `{"unit":"a.service","units":["a.service"]}`), "is the service's own unit"},
+		{"duplicate in units", v14(`"a.service"`, `{"unit":"a.service","units":["h.timer","h.timer"]}`), "listed twice"},
+		{"unit owned by another service (later)", v14(`"a.service","b.service"`, `{"unit":"a.service","units":["b.service"]},{"unit":"b.service"}`), `services[0].units[0]: "b.service" already belongs to service "b.service"`},
+		{"unit owned by another service (earlier)", v14(`"a.service","b.service"`, `{"unit":"b.service"},{"unit":"a.service","units":["b.service"]}`), `services[1].units[0]: "b.service" already belongs to service "b.service"`},
+		{"unit claimed by two services", v14(`"a.service","b.service"`, `{"unit":"a.service","units":["h.timer"]},{"unit":"b.service","units":["h.timer"]}`), `services[1].units[0]: "h.timer" already belongs to service "a.service"`},
+		{"bad needs suffix", v14(`"a.service"`, `{"unit":"a.service","needs":["b.timer"]}`), "services[0].needs[0]"},
+		{"self need", v14(`"a.service"`, `{"unit":"a.service","needs":["a.service"]}`), "cannot need itself"},
+		{"duplicate need", v14(`"a.service","b.service"`, `{"unit":"a.service","needs":["b.service","b.service"]}`), "listed twice"},
+		{"unknown need", v14(`"a.service"`, `{"unit":"a.service","needs":["b.service"]}`), `services[0].needs[0]: "b.service" is not a service of this manifest`},
+		{"need points at secondary unit", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","units":["b.service"]},{"unit":"c.service","needs":["b.service"]}`), `services[1].needs[0]: "b.service" belongs to service "a.service"; name "a.service" instead`},
+		{"required needs non-required", v14(`"a.service","b.service"`, `{"unit":"a.service","required":true,"needs":["b.service"]}`), `required service "a.service" needs "b.service", which must also be required`},
+		{"2-node cycle", v14(`"a.service","b.service"`, `{"unit":"a.service","needs":["b.service"]},{"unit":"b.service","needs":["a.service"]}`), "needs cycle"},
+		{"3-node cycle", v14(`"a.service","b.service","c.service"`, `{"unit":"a.service","needs":["b.service"]},{"unit":"b.service","needs":["c.service"]},{"unit":"c.service","needs":["a.service"]}`), "needs cycle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseManifest([]byte(tc.in))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+
+	// Valid cases: minimal v14 with no services[], helpers of every allowed
+	// suffix, needs pointing at an unnamed health unit, required needing
+	// required, and a diamond DAG (not a cycle).
+	for _, tc := range []struct{ name, in string }{
+		{"minimal v14", `{"version":14,"name":"a","nixpkgs":"nixos-unstable","health":{"units":["a.service"]}}`},
+		{"all helper suffixes", v14(`"a.service"`, `{"unit":"a.service","units":["a-init.service","a.timer","a.path","a.socket"]}`)},
+		{"needs unnamed health unit", v14(`"a.service","b.service"`, `{"unit":"b.service","needs":["a.service"]}`)},
+		{"required needs required", v14(`"a.service","b.service"`, `{"unit":"a.service","required":true},{"unit":"b.service","required":true,"needs":["a.service"]}`)},
+		{"diamond DAG", v14(`"a.service","b.service","c.service","d.service"`, `{"unit":"a.service","needs":["b.service","c.service"]},{"unit":"b.service","needs":["d.service"]},{"unit":"c.service","needs":["d.service"]}`)},
+		{"empty slices normalize away", v14(`"a.service"`, `{"unit":"a.service","units":[],"needs":[]}`)},
+		{"max label length", v14(`"a.service"`, `{"unit":"a.service","label":"`+strings.Repeat("x", 40)+`"}`)},
+	} {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			m, err := ParseManifest([]byte(tc.in))
+			if err != nil {
+				t.Fatalf("ParseManifest: %v", err)
+			}
+			if tc.name == "empty slices normalize away" && (m.Services[0].Units != nil || m.Services[0].Needs != nil || !strings.Contains(encode(m), `"services":[{"unit":"a.service"}]`)) {
+				t.Errorf("empty slices encoded: %s", encode(m))
+			}
+		})
+	}
+}
+
+func TestV14ResolvedServicesAndAPI(t *testing.T) {
+	t.Parallel()
+	m := mustParse(t, v14TorrentManifest)
+	// Round-trip preserves v14 fields cleanly.
+	if again := mustParse(t, encode(m)); !reflect.DeepEqual(again, m) {
+		t.Errorf("round trip changed manifest:\ngot  %+v\nwant %+v", again, m)
+	}
+
+	got := m.ResolvedServices()
+	want := []ServiceMeta{
+		{Unit: "vpn.service", Label: "VPN", Required: true},
+		{Unit: "qbittorrent.service", Label: "qBittorrent", Icon: "qbittorrent", Package: "config.services.qbittorrent.package"},
+		{Unit: "qui.service", Label: "qui", Icon: "qui", Needs: []string{"qbittorrent.service"}},
+		{Unit: "transmission.service"}, // unnamed health unit stands as a service of its own
+		{Unit: "deluged.service", Label: "Deluge", Icon: "deluge", Units: []string{"delugeweb.service", "deluge-cleanup.timer"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ResolvedServices =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// AllUnits and ServiceFor cover main, grouped health and helper units.
+	for _, u := range []string{"deluged.service", "delugeweb.service", "deluge-cleanup.timer"} {
+		svc, ok := m.ServiceFor(u)
+		if !ok || svc.Unit != "deluged.service" {
+			t.Errorf("ServiceFor(%q) = %+v, %v", u, svc, ok)
+		}
+	}
+	if !slices.Equal(got[4].AllUnits(), []string{"deluged.service", "delugeweb.service", "deluge-cleanup.timer"}) {
+		t.Errorf("AllUnits = %v", got[4].AllUnits())
+	}
+	if svc, ok := m.ServiceFor("transmission.service"); !ok || svc.Unit != "transmission.service" {
+		t.Errorf("ServiceFor(transmission) = %+v, %v", svc, ok)
+	}
+	if _, ok := m.ServiceFor("unknown.service"); ok {
+		t.Error("ServiceFor(unknown) returned true")
+	}
+
+	// API revision carries both raw Manifest.Services and resolved Services + keyed Grants.
+	rev := revision("abc", "github:o/r/abc", m, 0)
+	if len(rev.Manifest.Services) != 4 || rev.Manifest.Services[0].Label != "VPN" || !rev.Manifest.Services[0].Required {
+		t.Errorf("API manifest.services = %+v", rev.Manifest.Services)
+	}
+	if len(rev.Services) != 5 || rev.Services[3].Unit != "transmission.service" || !slices.Equal(rev.Services[4].Units, []string{"delugeweb.service", "deluge-cleanup.timer"}) {
+		t.Errorf("API resolved services = %+v", rev.Services)
+	}
+	wantGrantKeys := []string{"route:qui.home.example", "route:transmission.home.example", "route:deluge.home.example", "storage:MEDIA_DIR"}
+	gotKeys := make([]string, len(rev.Grants))
+	for i, g := range rev.Grants {
+		gotKeys[i] = g.Key
+	}
+	if !slices.Equal(gotKeys, wantGrantKeys) {
+		t.Errorf("API revision grant keys = %v, want %v", gotKeys, wantGrantKeys)
+	}
+
+	// Grouped unit resolves its service's icon; a service without an icon returns no_icon.
+	ic := newIconCache("", nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mURL := mustParse(t, strings.Replace(v14TorrentManifest, `"icon": "deluge"`, `"icon": "https://example.org/deluge.svg"`, 1))
+	gotIcon, err := ic.icon(context.Background(), mURL, "", "delugeweb.service")
+	if err != nil || gotIcon.URL != "https://example.org/deluge.svg" {
+		t.Errorf("icon(delugeweb) = %+v, %v", gotIcon, err)
+	}
+	if _, err := ic.icon(context.Background(), mURL, "", "vpn.service"); err == nil {
+		t.Error("icon(vpn without icon) succeeded")
+	}
+
+	// Pre-v14 manifest: every health unit is a service of its own, ungrouped and optional.
+	v13 := mustParse(t, `{
+	  "version": 13, "name": "torrent", "nixpkgs": "nixos-unstable",
+	  "health": {"units": ["vpn.service", "deluged.service", "delugeweb.service"]},
+	  "services": [{"unit": "deluged.service", "icon": "deluge", "package": "deluge"}]
+	}`)
+	wantV13 := []ServiceMeta{
+		{Unit: "vpn.service"},
+		{Unit: "deluged.service", Icon: "deluge", Package: "deluge"},
+		{Unit: "delugeweb.service"},
+	}
+	if gotV13 := v13.ResolvedServices(); !reflect.DeepEqual(gotV13, wantV13) {
+		t.Errorf("v13 ResolvedServices = %+v, want %+v", gotV13, wantV13)
+	}
+}
+
+func TestGrantKeys(t *testing.T) {
+	t.Parallel()
+	m := mustParse(t, `{
+	  "version": 14,
+	  "name": "all",
+	  "nixpkgs": "nixos-unstable",
+	  "routes": [{"host": "app.home.example", "port": 8080}],
+	  "variables": [
+	    {"name": "DATA_DIR", "kind": "path", "description": "App data.", "required": true, "mount": "/data"},
+	    {"name": "PEER", "kind": "address", "description": "Peer host.", "required": false}
+	  ],
+	  "gpu": true,
+	  "egress": [
+	    {"to": "host", "port": 25, "proto": "tcp"},
+	    {"to": "$PEER", "port": 1883, "proto": "tcp"},
+	    {"to": "10.0.0.5/32", "port": 53, "proto": "udp"}
+	  ],
+	  "ports": [
+	    {"port": 445, "to": 445, "proto": "tcp", "from": ["lan"]},
+	    {"port": 22000, "to": 22000, "proto": "udp", "from": ["lan"]}
+	  ],
+	  "discovery": [
+	    {"port": 21027},
+	    {"protocol": "ssdp"}
+	  ],
+	  "announce": [
+	    {"type": "_smb._tcp", "port": 445},
+	    {"name": "Files", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
+	  ],
+	  "containers": true,
+	  "api": ["read", "control"]
+	}`)
+	var keys []string
+	for _, g := range m.Grants() {
+		keys = append(keys, g.Key)
+	}
+	want := []string{
+		"route:app.home.example",
+		"storage:DATA_DIR",
+		"gpu",
+		"egress:host:25/tcp",
+		"egress:$PEER:1883/tcp",
+		"egress:10.0.0.5/32:53/udp",
+		"port:445/tcp",
+		"port:22000/udp",
+		"discovery:21027",
+		"discovery:ssdp",
+		"announce:_smb._tcp",
+		"announce:_device-info._tcp:Files",
+		"containers",
+		"api:read",
+		"api:control",
+	}
+	if !slices.Equal(keys, want) {
+		t.Errorf("grant keys =\n%v\nwant\n%v", keys, want)
+	}
+
+	// Pre-v5 storage uses the host path as its key.
+	v4 := mustParse(t, `{"version":4,"name":"old","storage":[{"host_path":"/pool/photos","mount":"/photos"}]}`)
+	if g := v4.Grants(); len(g) != 1 || g[0].Key != "storage:/pool/photos" {
+		t.Errorf("v4 storage grant = %+v", g)
+	}
+
+	// Changing a description, route port or max_body keeps the grant key stable.
+	changed := mustParse(t, strings.NewReplacer(
+		`"port": 8080`, `"port": 9090, "max_body": "50GB"`,
+		`"App data."`, `"New description."`,
+	).Replace(encode(m)))
+	var changedKeys []string
+	for _, g := range changed.Grants() {
+		changedKeys = append(changedKeys, g.Key)
+	}
+	if !slices.Equal(changedKeys, want) {
+		t.Errorf("keys changed after non-key edits: %v", changedKeys)
 	}
 }

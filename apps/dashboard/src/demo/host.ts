@@ -646,7 +646,7 @@ export function newHost(now: () => number = Date.now): Host {
     at: home.commits[0]!.at,
     manifest: asked,
   };
-  home.new_grants = [{ kind: "port", detail: "5353/udp from $IOT" }];
+  home.new_grants = [{ key: "port:5353/udp", kind: "port", detail: "5353/udp from $IOT" }];
 
   // The operator disabled one of Downloads' services.
   const disabled = (stack: string, u: string) =>

@@ -5403,6 +5403,8 @@ export interface components {
         StackGrant: {
             /** @description What is asked, for the operator to read. */
             detail: string;
+            /** @description Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>. */
+            key: string;
             /** @enum {string} */
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
         };
@@ -5651,11 +5653,19 @@ export interface components {
         };
         StackManifestService: {
             /** @description The service's icon, in the same forms as the stack's. */
-            icon: string;
+            icon?: string;
+            /** @description The name shown for the service, such as Deluge (version 14). */
+            label?: string;
+            /** @description Other services (by main unit) this service cannot work without (version 14). */
+            needs?: string[];
             /** @description The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update. */
             package?: string;
-            /** @description The service's unit inside the stack, such as plex.service. */
+            /** @description The service cannot be disabled (version 14). */
+            required?: boolean;
+            /** @description The service's main unit inside the stack, such as plex.service. */
             unit: string;
+            /** @description Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14). */
+            units?: string[];
         };
         StackManifestStorage: {
             host_path: string;
@@ -5850,9 +5860,13 @@ export interface components {
              * @description When it was fetched or approved.
              */
             at: string;
+            /** @description Everything this commit's manifest asks of the host, each with its stable key. */
+            grants?: components["schemas"]["StackGrant"][];
             manifest: components["schemas"]["StackManifest"];
             /** @description Commit hash. */
             rev: string;
+            /** @description The resolved services of this manifest, in health.units order: each health unit not grouped into another service stands on its own. */
+            services?: components["schemas"]["StackManifestService"][];
             /** @description Locked flake reference of that commit. */
             url: string;
         };

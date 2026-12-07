@@ -292,6 +292,8 @@ type StackOwnNixpkgs struct {
 
 // StackGrant One thing a manifest asks of the host.
 type StackGrant struct {
+	// Key Stable identifier for this grant.
+	Key string `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable> (or the host path before version 5), egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
 	// Detail What is asked, for the operator to read.
 	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
 	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
@@ -439,13 +441,25 @@ type StackManifestAddedFolders struct {
 // StackManifestService is what a manifest says about one of its services.
 type StackManifestService struct {
 	// Icon The service's icon, in the same forms as the stack's.
-	Icon string `json:"icon" doc:"The service's icon, in the same forms as the stack's."`
+	Icon string `json:"icon,omitempty" doc:"The service's icon, in the same forms as the stack's."`
 
-	// Unit The service's unit inside the stack, such as plex.service.
-	Unit string `json:"unit" doc:"The service's unit inside the stack, such as plex.service."`
+	// Unit The service's main unit inside the stack, such as plex.service.
+	Unit string `json:"unit" doc:"The service's main unit inside the stack, such as plex.service."`
 
 	// Package The nixpkgs attribute the service's app is (version 13).
 	Package string `json:"package,omitempty" doc:"The nixpkgs attribute the service's app is, such as mealie (version 13). The update check reads its version at each nixpkgs commit: a change is an app update, any other move of nixpkgs a dependency update."`
+
+	// Label The name shown for the service (version 14).
+	Label string `json:"label,omitempty" doc:"The name shown for the service, such as Deluge (version 14)."`
+
+	// Units Other units switched together with this service, helpers included (version 14).
+	Units []string `json:"units,omitempty" doc:"Other units switched together with this service, including helper units such as .timer, .path or .socket (version 14)."`
+
+	// Needs Other services (by main unit) this service cannot work without (version 14).
+	Needs []string `json:"needs,omitempty" doc:"Other services (by main unit) this service cannot work without (version 14)."`
+
+	// Required The service cannot be disabled (version 14).
+	Required bool `json:"required,omitempty" doc:"The service cannot be disabled (version 14)."`
 }
 
 // StackManifestBackup is a manifest's backup section.
@@ -751,12 +765,18 @@ type StackRevision struct {
 	// At When it was fetched or approved.
 	At time.Time `json:"at" doc:"When it was fetched or approved."`
 
+	// Grants Everything this commit's manifest asks of the host, each with its stable key.
+	Grants []StackGrant `json:"grants,omitempty" doc:"Everything this commit's manifest asks of the host, each with its stable key."`
+
 	// Manifest The validated `homelab-stack.json` of a commit, with defaults filled
 	// in. The system built is its `nixosModules.default` on the daemon's base module; manifests older than version 7 still parse but are not built.
 	Manifest StackManifest `json:"manifest"`
 
 	// Rev Commit hash.
 	Rev string `json:"rev" doc:"Commit hash."`
+
+	// Services The resolved services of this manifest, in health.units order: each health unit not grouped into another service stands on its own.
+	Services []StackManifestService `json:"services,omitempty" doc:"The resolved services of this manifest, in health.units order: each health unit not grouped into another service stands on its own."`
 
 	// Url Locked flake reference of that commit.
 	Url string `json:"url" doc:"Locked flake reference of that commit."`

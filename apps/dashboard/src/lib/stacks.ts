@@ -253,8 +253,10 @@ export function stackIcon(s: Stack): string | undefined {
 
 /** The address of a service's icon, when the stack's manifest names one for it. */
 export function unitIcon(s: Stack, u: ServiceInfo): string | undefined {
-  const e = shownManifest(s)?.services?.find((m) => hostUnitName(s.name, m.unit) === u.unit_name);
-  return e ? iconHref(s, e.unit) : undefined;
+  const e = shownManifest(s)?.services?.find(
+    (m) => hostUnitName(s.name, m.unit) === u.unit_name || (m.units ?? []).some((x) => hostUnitName(s.name, x) === u.unit_name),
+  );
+  return e?.icon ? iconHref(s, e.unit) : undefined;
 }
 
 /**

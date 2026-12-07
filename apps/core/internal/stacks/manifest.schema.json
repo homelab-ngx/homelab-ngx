@@ -163,11 +163,25 @@
     "service": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["unit", "icon"],
+      "required": ["unit"],
       "properties": {
-        "unit": { "description": "The service's unit inside the stack, such as plex.service.", "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
+        "unit": { "description": "The service's main unit inside the stack, such as plex.service; must be listed in health.units.", "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" },
         "icon": { "description": "The service's icon.", "$ref": "#/definitions/icon" },
-        "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,3}$" }
+        "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$" },
+        "label": { "description": "The name shown for the service, such as Deluge: one line of at most 40 bytes.", "type": "string", "minLength": 1, "maxLength": 40 },
+        "units": {
+          "description": "Other units switched together with this service, including helper units (.service, .timer, .path or .socket).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.(service|timer|path|socket)$" }
+        },
+        "needs": {
+          "description": "Other services (by main unit) this service cannot work without.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9:_.@-]+\\.service$" }
+        },
+        "required": { "description": "The service cannot be disabled.", "type": "boolean" }
       }
     },
     "portNumber": { "type": "integer", "minimum": 1, "maximum": 65535 },

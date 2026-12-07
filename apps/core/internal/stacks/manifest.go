@@ -30,7 +30,8 @@ const ManifestFile = "homelab-stack.json"
 // a hint for the folders the operator adds; version 10 adds address variables
 // that take a single address; version 11 adds discovery; version 12 adds
 // discovery protocols; version 13 adds the nixpkgs package of a service
-// and apps_pinned; version 14 adds announce.
+// and apps_pinned; version 14 adds announce and service labels, grouped
+// units, needs and required.
 const ManifestVersion = 14
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
@@ -121,19 +122,89 @@ type AddedFoldersHint struct {
 	ReadOnly bool `json:"read_only"`
 }
 
-// ServiceMeta is what a version 9 manifest says about one of its services,
-// for the dashboard.
+// ServiceMeta is what a manifest says about one of its services. From
+// version 9 it carries an icon (required before version 14); version 13
+// adds package; version 14 adds label, units, needs and required, all
+// optional.
 type ServiceMeta struct {
-	// Unit is the service's unit inside the stack, such as plex.service.
+	// Unit is the service's main unit inside the stack, such as plex.service.
 	Unit string `json:"unit"`
 	// Icon is the service's icon, in the same forms as Manifest.Icon.
-	Icon string `json:"icon"`
+	// Required before version 14; optional from version 14.
+	Icon string `json:"icon,omitempty"`
 	// Package (version 13) is the nixpkgs attribute the service's app is,
 	// such as mealie or python3Packages.example. The update check reads its
 	// version at each nixpkgs commit (appversions.go), so a moved channel
 	// that changes no named app is told apart from one that does. Not a
 	// grant. Empty: not named.
 	Package string `json:"package,omitempty"`
+	// Label (version 14) is the name shown for the service, such as "Deluge".
+	Label string `json:"label,omitempty"`
+	// Units (version 14) are other units switched together with Unit,
+	// including helper units (.service, .timer, .path, .socket).
+	Units []string `json:"units,omitempty"`
+	// Needs (version 14) are other services (by main unit) this service
+	// cannot work without.
+	Needs []string `json:"needs,omitempty"`
+	// Required (version 14) marks a service the operator cannot disable.
+	Required bool `json:"required,omitempty"`
+}
+
+// AllUnits returns the service's main unit followed by any units switched
+// with it.
+func (s ServiceMeta) AllUnits() []string {
+	out := make([]string, 0, 1+len(s.Units))
+	out = append(out, s.Unit)
+	return append(out, s.Units...)
+}
+
+// ResolvedServices returns every service of m in health.units order: each
+// health unit is covered by its declared ServiceMeta, or stands as a service
+// of its own when no service names it. From version 14 a health unit listed
+// in another service's Units belongs to that service rather than standing on
+// its own. Before version 14 every health unit is its own ungrouped,
+// optional service.
+func (m Manifest) ResolvedServices() []ServiceMeta {
+	byUnit := make(map[string]ServiceMeta, len(m.Services))
+	grouped := map[string]bool{}
+	for _, s := range m.Services {
+		byUnit[s.Unit] = s
+		if m.Version >= 14 {
+			for _, u := range s.Units {
+				grouped[u] = true
+			}
+		}
+	}
+	out := make([]ServiceMeta, 0, len(m.Health.Units))
+	for _, u := range m.Health.Units {
+		if grouped[u] {
+			continue
+		}
+		if s, ok := byUnit[u]; ok {
+			cp := ServiceMeta{Unit: s.Unit, Icon: s.Icon, Package: s.Package}
+			if m.Version >= 14 {
+				cp.Label = s.Label
+				cp.Units = slices.Clone(s.Units)
+				cp.Needs = slices.Clone(s.Needs)
+				cp.Required = s.Required
+			}
+			out = append(out, cp)
+		} else {
+			out = append(out, ServiceMeta{Unit: u})
+		}
+	}
+	return out
+}
+
+// ServiceFor returns the resolved service that owns unit (either as its main
+// Unit or, from version 14, in its Units).
+func (m Manifest) ServiceFor(unit string) (ServiceMeta, bool) {
+	for _, s := range m.ResolvedServices() {
+		if s.Unit == unit || slices.Contains(s.Units, unit) {
+			return s, true
+		}
+	}
+	return ServiceMeta{}, false
 }
 
 // Backup is a version 6 manifest's backup section.
@@ -427,9 +498,10 @@ var (
 	hostRE  = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`)
 	labelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// A user or group name inside the stack.
-	accountRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	unitRE    = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\.service$`)
-	maxBodyRE = regexp.MustCompile(`^[1-9][0-9]{0,5}(KB|MB|GB)$`)
+	accountRE     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	unitRE        = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\.service$`)
+	serviceUnitRE = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\.(service|timer|path|socket)$`)
+	maxBodyRE     = regexp.MustCompile(`^[1-9][0-9]{0,5}(KB|MB|GB)$`)
 	// A stack variable's name is also a file name, a URL segment and an
 	// environment variable.
 	varNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
@@ -540,6 +612,15 @@ func (m *Manifest) normalize() {
 	}
 	if len(m.Services) == 0 {
 		m.Services = nil
+	} else {
+		for i := range m.Services {
+			if len(m.Services[i].Units) == 0 {
+				m.Services[i].Units = nil
+			}
+			if len(m.Services[i].Needs) == 0 {
+				m.Services[i].Needs = nil
+			}
+		}
 	}
 	if len(m.Discovery) == 0 {
 		m.Discovery = nil
@@ -786,6 +867,9 @@ func (m Manifest) Validate() error {
 		}
 	}
 	if err := hostUnitsClash(m.Name, m); err != nil {
+		return err
+	}
+	if err := m.validateServiceGraph(); err != nil {
 		return err
 	}
 	if h := m.Health.HTTP; h != nil {
@@ -1158,48 +1242,63 @@ const (
 )
 
 // Grant is one thing a manifest asks of the host, in a form the operator
-// reads before approving.
+// reads before approving. Key is a stable identifier for the grant.
 type Grant struct {
+	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Detail string `json:"detail"`
+}
+
+func (r Route) grantKey() string    { return "route:" + r.Host }
+func (s Storage) grantKey() string  { return "storage:" + s.HostPath }
+func (v Variable) grantKey() string { return "storage:" + v.Name }
+func (e Egress) grantKey() string {
+	return "egress:" + e.To + ":" + FormatPortSpec(e.Port, e.PortEnd, e.Proto)
+}
+func (p Port) grantKey() string { return fmt.Sprintf("port:%d/%s", p.Port, p.Proto) }
+func (d Discovery) grantKey() string {
+	if d.Protocol != "" {
+		return "discovery:" + d.Protocol
+	}
+	return fmt.Sprintf("discovery:%d", d.Port)
 }
 
 // Grants lists everything m asks for, in manifest order.
 func (m Manifest) Grants() []Grant {
 	out := []Grant{}
 	for _, r := range m.Routes {
-		out = append(out, Grant{GrantRoute, r.Host})
+		out = append(out, Grant{Key: r.grantKey(), Kind: GrantRoute, Detail: r.Host})
 	}
 	for _, s := range m.Storage {
 		mode := "read-write"
 		if s.ReadOnly {
 			mode = "read-only"
 		}
-		out = append(out, Grant{GrantStorage, fmt.Sprintf("%s at %s, %s", s.HostPath, s.Mount, mode)})
+		out = append(out, Grant{Key: s.grantKey(), Kind: GrantStorage, Detail: fmt.Sprintf("%s at %s, %s", s.HostPath, s.Mount, mode)})
 	}
 	for _, v := range m.pathVars() {
-		out = append(out, Grant{GrantStorage, v.grantDetail()})
+		out = append(out, Grant{Key: v.grantKey(), Kind: GrantStorage, Detail: v.grantDetail()})
 	}
 	if m.GPU {
-		out = append(out, Grant{GrantGPU, "/dev/dri"})
+		out = append(out, Grant{Key: "gpu", Kind: GrantGPU, Detail: "/dev/dri"})
 	}
 	for _, e := range m.Egress {
-		out = append(out, Grant{GrantEgress, e.detail()})
+		out = append(out, Grant{Key: e.grantKey(), Kind: GrantEgress, Detail: e.detail()})
 	}
 	for _, p := range m.Ports {
-		out = append(out, Grant{GrantPort, p.detail()})
+		out = append(out, Grant{Key: p.grantKey(), Kind: GrantPort, Detail: p.detail()})
 	}
 	for _, d := range m.Discovery {
-		out = append(out, Grant{GrantDiscovery, d.detail()})
+		out = append(out, Grant{Key: d.grantKey(), Kind: GrantDiscovery, Detail: d.detail()})
 	}
 	for _, a := range m.Announce {
-		out = append(out, Grant{GrantAnnounce, a.detail()})
+		out = append(out, Grant{Key: a.grantKey(), Kind: GrantAnnounce, Detail: a.detail()})
 	}
 	if m.Containers {
-		out = append(out, Grant{GrantContainers, "podman (system calls bpf, add_key, keyctl)"})
+		out = append(out, Grant{Key: "containers", Kind: GrantContainers, Detail: "podman (system calls bpf, add_key, keyctl)"})
 	}
 	for _, a := range m.API {
-		out = append(out, Grant{GrantAPI, a})
+		out = append(out, Grant{Key: "api:" + a, Kind: GrantAPI, Detail: a})
 	}
 	return out
 }

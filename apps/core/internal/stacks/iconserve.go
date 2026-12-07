@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -106,8 +107,9 @@ func (c *iconCache) iconWithEnv(ctx context.Context, m Manifest, url, unit strin
 	if unit != "" {
 		ref = ""
 		for _, s := range m.Services {
-			if s.Unit == unit {
+			if s.Unit == unit || (m.Version >= 14 && slices.Contains(s.Units, unit)) {
 				ref = s.Icon
+				break
 			}
 		}
 		if ref == "" {
