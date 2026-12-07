@@ -58,6 +58,22 @@ describe("grants", () => {
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "UDP broadcasts on port 21027 between the LAN and the stack" }]);
   });
 
+  it("words an announce entry", () => {
+    const m = {
+      version: 14,
+      name: "samba",
+      routes: [],
+      announce: [{ type: "_smb._tcp", port: 445 }, { name: "Samba", type: "_device-info._tcp", txt: ["model=RackMac"] }],
+      gpu: false,
+      containers: false,
+      health: { units: [] },
+    };
+    expect(grants(m as never)).toEqual([
+      { kind: "announce", detail: "the stack's name as _smb._tcp on host port 445 on the LAN" },
+      { kind: "announce", detail: '"Samba" as _device-info._tcp (model=RackMac) on the LAN' },
+    ]);
+  });
+
   it("words a discovery protocol", () => {
     const m = { version: 12, name: "media", routes: [], discovery: [{ protocol: "ssdp" }], gpu: false, containers: false, health: { units: [] } };
     expect(grants(m as never)).toEqual([{ kind: "discovery", detail: "SSDP (DLNA, UPnP) searches and announcements between the LAN and the stack" }]);

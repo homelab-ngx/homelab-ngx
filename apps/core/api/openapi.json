@@ -7386,6 +7386,7 @@
               "egress",
               "port",
               "discovery",
+              "announce",
               "containers",
               "api"
             ],
@@ -7508,6 +7509,7 @@
               "egress",
               "port",
               "discovery",
+              "announce",
               "link"
             ],
             "type": "string"
@@ -7708,6 +7710,13 @@
             "$ref": "#/components/schemas/StackManifestAddedFolders",
             "description": "How the dashboard asks for added folders (version 9): each is named and mounted under one directory. A hint, not a grant."
           },
+          "announce": {
+            "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number.",
+            "items": {
+              "$ref": "#/components/schemas/StackManifestAnnounce"
+            },
+            "type": "array"
+          },
           "api": {
             "description": "Scopes of the daemon API the stack may call on the stack listener (version 3).",
             "items": {
@@ -7843,6 +7852,35 @@
           "under",
           "label",
           "read_only"
+        ],
+        "type": "object"
+      },
+      "StackManifestAnnounce": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance name a client shows; the stack's name when absent.",
+            "type": "string"
+          },
+          "port": {
+            "description": "The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "txt": {
+            "description": "The text record, as key=value strings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "description": "The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
         ],
         "type": "object"
       },
@@ -24707,7 +24745,7 @@
             "description": "Error"
           }
         },
-        "summary": "The JSON Schema of homelab-stack.json, version 13, for editors. Check and an install stay the authority.",
+        "summary": "The JSON Schema of homelab-stack.json, version 14, for editors. Check and an install stay the authority.",
         "tags": [
           "stacks"
         ]

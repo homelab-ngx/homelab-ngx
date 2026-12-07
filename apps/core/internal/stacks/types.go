@@ -294,7 +294,7 @@ type StackOwnNixpkgs struct {
 type StackGrant struct {
 	// Detail What is asked, for the operator to read.
 	Detail string         `json:"detail" doc:"What is asked, for the operator to read."`
-	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,containers,api"`
+	Kind   StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
 }
 
 // TransformSchema documents the schema.
@@ -303,11 +303,11 @@ func (StackGrant) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema 
 	return s
 }
 
-// StackIdleGrant A port, egress, discovery or link grant that opens nothing on this host now.
+// StackIdleGrant A port, egress, discovery, announce or link grant that opens nothing on this host now.
 type StackIdleGrant struct {
 	// Detail The grant, as the operator approved it.
 	Detail string         `json:"detail" doc:"The grant, as the operator approved it."`
-	Kind   StackGrantKind `json:"kind" enum:"egress,port,discovery,link"`
+	Kind   StackGrantKind `json:"kind" enum:"egress,port,discovery,announce,link"`
 	// Reason What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen.
 	Reason string `json:"reason" doc:"What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen."`
 }
@@ -325,6 +325,7 @@ const (
 	StackGrantKindGpu        StackGrantKind = GrantGPU
 	StackGrantKindPort       StackGrantKind = GrantPort
 	StackGrantKindDiscovery  StackGrantKind = GrantDiscovery
+	StackGrantKindAnnounce   StackGrantKind = GrantAnnounce
 	StackGrantKindRoute      StackGrantKind = GrantRoute
 	StackGrantKindStorage    StackGrantKind = GrantStorage
 )
@@ -403,6 +404,9 @@ type StackManifest struct {
 
 	// Discovery How LAN devices find the stack: broadcast ports (version 11) and multicast protocols (version 12).
 	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways (version 11), and multicast discovery protocols relayed with the host's LAN address in place of the stack's (version 12)."`
+
+	// Announce DNS-SD services the host announces by mDNS on its LAN for the stack (version 14).
+	Announce []StackManifestAnnounce `json:"announce,omitempty" doc:"DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number."`
 
 	// Ports Host ports forwarded to the stack for the named clients (version 2).
 	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients (version 2)."`
@@ -535,6 +539,18 @@ type StackManifestDiscovery struct {
 	Port int `json:"port,omitempty" doc:"The UDP port of a broadcast grant, the same on the LAN and in the stack."`
 	// Protocol The multicast discovery protocol of a protocol grant (version 12).
 	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant (version 12)."`
+}
+
+// StackManifestAnnounce is an announce grant.
+type StackManifestAnnounce struct {
+	// Name The instance name a client shows.
+	Name string `json:"name,omitempty" doc:"The instance name a client shows; the stack's name when absent."`
+	// Type The DNS-SD service type.
+	Type string `json:"type" doc:"The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp."`
+	// Port The host port.
+	Port int `json:"port,omitempty" doc:"The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service."`
+	// TXT The text record.
+	TXT []string `json:"txt,omitempty" doc:"The text record, as key=value strings."`
 }
 
 // StackManifestPort is a port grant.

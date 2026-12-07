@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "homelab-stack.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 13: what the stack asks of the host. Each route, path, egress, port, discovery, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "description": "A stack's manifest, version 14: what the stack asks of the host. Each route, path, egress, port, discovery, announce, GPU, containers and API entry is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
   "properties": {
     "version": {
-      "description": "The manifest format. Write 13.",
-      "const": 13
+      "description": "The manifest format. Write 14.",
+      "const": 14
     },
     "name": {
       "description": "The stack's suggested name: 1-32 characters of a-z, 0-9 and '-', starting with a letter. The operator picks the installed name.",
@@ -67,8 +67,27 @@
       "type": "array",
       "items": { "$ref": "#/definitions/port" }
     },
+    "announce": {
+      "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, with the host's name as their target, such as _smb._tcp for a Mac's Finder. A port needs a ports grant from lan on the same number and protocol; _adisk._tcp (Time Machine) and _device-info._tcp (the Finder icon) take no port.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "name": { "description": "The instance name a client shows; the stack's name when absent.", "type": "string", "minLength": 1, "maxLength": 63 },
+          "type": { "type": "string", "pattern": "^_[a-z0-9-]{1,15}\\._(tcp|udp)$" },
+          "port": { "$ref": "#/definitions/portNumber" },
+          "txt": {
+            "description": "The text record, as key=value strings.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[ -<>-~]+(=.*)?$", "maxLength": 255 }
+          }
+        }
+      }
+    },
     "discovery": {
-      "description": "How LAN devices find the stack. {\"port\": N}: the host relays IPv4 broadcasts on UDP port N both ways between its LAN and the stack, for discovery such as Syncthing's (21027); one stack per host may relay a port. {\"protocol\": P}: the host carries multicast protocol P (ssdp for DLNA and UPnP, wsd for the Windows network, gdm for Plex) to and from the stack's relay, which puts the host's LAN address in place of the stack's; the port a payload names needs a ports grant on the same number. mDNS is not relayed.",
+      "description": "How LAN devices find the stack. {\"port\": N}: the host relays IPv4 broadcasts on UDP port N both ways between its LAN and the stack, for discovery such as Syncthing's (21027); one stack per host may relay a port. {\"protocol\": P}: the host carries multicast protocol P (ssdp for DLNA and UPnP, wsd for the Windows network, gdm for Plex) to and from the stack's relay, which puts the host's LAN address in place of the stack's; the port a payload names needs a ports grant on the same number. mDNS is not relayed: see announce.",
       "type": "array",
       "items": {
         "type": "object",

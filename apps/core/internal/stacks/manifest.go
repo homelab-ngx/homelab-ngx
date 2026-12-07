@@ -30,8 +30,8 @@ const ManifestFile = "homelab-stack.json"
 // a hint for the folders the operator adds; version 10 adds address variables
 // that take a single address; version 11 adds discovery; version 12 adds
 // discovery protocols; version 13 adds the nixpkgs package of a service
-// and apps_pinned.
-const ManifestVersion = 13
+// and apps_pinned; version 14 adds announce.
+const ManifestVersion = 14
 
 // MinBuildVersion is the oldest manifest a stack is built from. Older
 // manifests still parse, since stored generations carry them.
@@ -98,6 +98,10 @@ type Manifest struct {
 	// relays between its LAN and the stack (discovery.go). A grant. Absent
 	// when there are none.
 	Discovery []Discovery `json:"discovery,omitempty"`
+	// Announce (version 14) is the DNS-SD services the host announces by
+	// mDNS on its LAN for the stack (announce.go). A grant. Absent when
+	// there are none.
+	Announce []Announce `json:"announce,omitempty"`
 	// AddedFolders (version 9) tells the dashboard what the folders the
 	// operator adds are to the stack, such as shares, and where they go.
 	// A hint, not a grant: the daemon checks added folders as before.
@@ -540,6 +544,9 @@ func (m *Manifest) normalize() {
 	if len(m.Discovery) == 0 {
 		m.Discovery = nil
 	}
+	if len(m.Announce) == 0 {
+		m.Announce = nil
+	}
 	if b := m.Backup; b != nil {
 		if b.Prepare == "" && len(b.Folders) == 0 {
 			m.Backup = nil
@@ -769,6 +776,9 @@ func (m Manifest) Validate() error {
 		if slices.Contains(m.Discovery[:i], d) {
 			return fmt.Errorf("%s: %d is listed twice", f, d.Port)
 		}
+	}
+	if err := m.validAnnounce(); err != nil {
+		return err
 	}
 	for i, u := range m.Health.Units {
 		if !unitRE.MatchString(u) {
@@ -1144,6 +1154,7 @@ const (
 	GrantContainers = "containers"
 	GrantAPI        = "api"
 	GrantDiscovery  = "discovery"
+	GrantAnnounce   = "announce"
 )
 
 // Grant is one thing a manifest asks of the host, in a form the operator
@@ -1180,6 +1191,9 @@ func (m Manifest) Grants() []Grant {
 	}
 	for _, d := range m.Discovery {
 		out = append(out, Grant{GrantDiscovery, d.detail()})
+	}
+	for _, a := range m.Announce {
+		out = append(out, Grant{GrantAnnounce, a.detail()})
 	}
 	if m.Containers {
 		out = append(out, Grant{GrantContainers, "podman (system calls bpf, add_key, keyctl)"})
@@ -1306,6 +1320,11 @@ func NewGrants(approved, next Manifest) []Grant {
 	}
 	for _, d := range next.Discovery {
 		if g := take(); !slices.Contains(approved.Discovery, d) {
+			out = append(out, g)
+		}
+	}
+	for _, a := range next.Announce {
+		if g := take(); !slices.ContainsFunc(approved.Announce, a.equal) {
 			out = append(out, g)
 		}
 	}

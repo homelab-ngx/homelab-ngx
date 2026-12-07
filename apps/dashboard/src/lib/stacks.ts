@@ -54,6 +54,12 @@ export function grants(m: StackManifest | undefined): Grant[] {
     const p = d.protocol ? discoveryProtocols[d.protocol] : undefined;
     out.push({ kind: "discovery", detail: p ? `${p} between the LAN and the stack` : `UDP broadcasts on port ${d.port} between the LAN and the stack` });
   }
+  for (const a of m.announce ?? []) {
+    let detail = `${a.name ? JSON.stringify(a.name) : "the stack's name"} as ${a.type}`;
+    if (a.port) detail += ` on host port ${a.port}`;
+    if (a.txt?.length) detail += ` (${a.txt.join(", ")})`;
+    out.push({ kind: "announce", detail: `${detail} on the LAN` });
+  }
   if (m.containers) out.push({ kind: "containers", detail: "podman" });
   return out;
 }

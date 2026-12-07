@@ -80,6 +80,9 @@ type Service struct {
 	// tunnel carries the discovery protocols' multicast (mcast.go); nil
 	// without Host.Relay.
 	tunnel *mcastTunnel
+	// announcer has resolved announce the stacks' services by mDNS
+	// (announce.go); nil without Host.Relay.
+	announcer *announcer
 
 	varsMu  sync.Mutex // held while a stack's variables are read or written
 	linksMu sync.Mutex // held while links.json is read or written
@@ -186,6 +189,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	if host.Relay {
 		s.relay = newDiscoveryRelay(log)
 		s.tunnel = newMcastTunnel(log)
+		s.announcer = newAnnouncer(log, &resolvedBus{})
 	}
 	if host.MirrorsDir != "" {
 		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys}
@@ -476,9 +480,10 @@ func (s *Service) Approve(ctx context.Context, name, rev string) (Stack, error) 
 
 // portClash refuses a manifest that forwards a host port another stack's
 // approved manifest already forwards: only one of them could get it. The
-// same goes for a discovery port, since the LAN's answers go to one stack.
+// same goes for a discovery port, since the LAN's answers go to one stack,
+// and for an mDNS service another stack announces under the same name.
 func (s *Service) portClash(ctx context.Context, name string, m Manifest) error {
-	if len(m.Ports) == 0 && len(m.Discovery) == 0 {
+	if len(m.Ports) == 0 && len(m.Discovery) == 0 && len(m.Announce) == 0 {
 		return nil
 	}
 	rows, err := s.st.Queries().ListStacks(ctx)
@@ -503,6 +508,9 @@ func (s *Service) portClash(ctx context.Context, name string, m Manifest) error 
 			if d.Protocol == "" && slices.Contains(other.Discovery, d) {
 				return httpx.Conflict("discovery_taken", "broadcasts on UDP port %d are already relayed to stack %q", d.Port, r.Name)
 			}
+		}
+		if err := announceClash(name, m, r.Name, other); err != nil {
+			return err
 		}
 	}
 	return nil

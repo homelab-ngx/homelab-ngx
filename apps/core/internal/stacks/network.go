@@ -119,6 +119,9 @@ type discoveryRules struct {
 	Ports     []int
 	Protocols []string
 	LAN       []string
+	// Reset6 are the TCP ports the stack announces by mDNS, which the
+	// host answers over IPv6 with a reset (announce.go).
+	Reset6 []int
 }
 
 func (d discoveryRules) on() bool    { return len(d.Ports) > 0 && len(d.LAN) > 0 }
@@ -274,6 +277,12 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 		}
 		line(1, "}")
 	}
+	if len(disc.LAN) > 0 && len(disc.Reset6) > 0 {
+		line(1, "chain announce_v6 {")
+		line(2, "type filter hook input priority filter - 10; policy accept;")
+		line(2, "iifname != \"ve-*\" meta nfproto ipv6 tcp dport %s reject with tcp reset", nftSet(disc.Reset6))
+		line(1, "}")
+	}
 	if disc.on() {
 		line(1, "chain discovery_untracked {")
 		line(2, "type filter hook output priority raw; policy accept;")
@@ -348,7 +357,7 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 	if err != nil {
 		return err
 	}
-	disc := discoveryRules{LAN: nets.LAN, Ports: m.discoveryPorts(), Protocols: m.discoveryProtocols()}
+	disc := discoveryRules{LAN: nets.LAN, Ports: m.discoveryPorts(), Protocols: m.discoveryProtocols(), Reset6: m.reset6()}
 	rules, err := nftRuleset(name, subnet, egress, ports, api, links, disc)
 	if err != nil {
 		return err
@@ -376,6 +385,13 @@ func (s *Service) applyRulesLocked(ctx context.Context, name, subnet string, m M
 			Name: name, Iface: HostIface(name), Host: host, Addr: addr, Protocols: disc.Protocols,
 			ConfigPath: filepath.Join(s.netDir(name), mcast.ConfigFile),
 		}, nets.LAN)
+	}
+	if s.announcer != nil {
+		var services []announceService
+		if len(nets.LAN) > 0 {
+			services = announceServices(name, m)
+		}
+		s.announcer.set(name, HostIface(name), services)
 	}
 	return nil
 }
@@ -517,6 +533,11 @@ func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
 			out = append(out, IdleGrant{Grant{GrantDiscovery, d.detail()}, why})
 		}
 	}
+	for _, a := range m.Announce {
+		if why, ok := idle([]string{FromLAN}); ok {
+			out = append(out, IdleGrant{Grant{GrantAnnounce, a.detail()}, why})
+		}
+	}
 	return out
 }
 
@@ -654,6 +675,9 @@ func (s *Service) removeRules(ctx context.Context, name string) error {
 	}
 	if s.tunnel != nil {
 		s.tunnel.drop(name)
+	}
+	if s.announcer != nil {
+		s.announcer.drop(name)
 	}
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nft", Args: []string{"destroy", "table", "inet", nftTable(name)},

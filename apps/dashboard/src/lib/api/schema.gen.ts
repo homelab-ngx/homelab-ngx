@@ -1753,7 +1753,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The JSON Schema of homelab-stack.json, version 13, for editors. Check and an install stay the authority. */
+        /** The JSON Schema of homelab-stack.json, version 14, for editors. Check and an install stay the authority. */
         get: operations["getManifestSchema"];
         put?: never;
         post?: never;
@@ -5404,7 +5404,7 @@ export interface components {
             /** @description What is asked, for the operator to read. */
             detail: string;
             /** @enum {string} */
-            kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "containers" | "api";
+            kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
         };
         StackHealth: {
             /**
@@ -5445,7 +5445,7 @@ export interface components {
             /** @description The grant, as the operator approved it. */
             detail: string;
             /** @enum {string} */
-            kind: "egress" | "port" | "discovery" | "link";
+            kind: "egress" | "port" | "discovery" | "announce" | "link";
             /** @description What it waits for: a host setting, such as the LAN's subnets, a variable's value, or a linked stack that is stopped or frozen. */
             reason: string;
         };
@@ -5518,6 +5518,8 @@ export interface components {
         StackManifest: {
             /** @description How the dashboard asks for added folders (version 9): each is named and mounted under one directory. A hint, not a grant. */
             added_folders?: components["schemas"]["StackManifestAddedFolders"];
+            /** @description DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder (version 14). Each port needs a ports grant from lan on the same number. */
+            announce?: components["schemas"]["StackManifestAnnounce"][];
             /** @description Scopes of the daemon API the stack may call on the stack listener (version 3). */
             api?: ("read" | "control")[];
             /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo (version 13): a moved nixpkgs is a dependency update. */
@@ -5558,6 +5560,19 @@ export interface components {
             read_only: boolean;
             /** @description The directory in the stack each named folder is mounted in, as <under>/<name>. */
             under: string;
+        };
+        StackManifestAnnounce: {
+            /** @description The instance name a client shows; the stack's name when absent. */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.
+             */
+            port?: number;
+            /** @description The text record, as key=value strings. */
+            txt?: string[];
+            /** @description The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp. */
+            type: string;
         };
         StackManifestBackup: {
             /** @description Directories worth backing up. None is backed up until it is added to a backup. */
