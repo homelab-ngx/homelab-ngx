@@ -4,7 +4,19 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import HostCard from "#lib/components/host/HostCard.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { appliedState, PROFILES, sameDrivers, TUNABLES, tunableRow, wiredDrivers, type PowerProfileStatus } from "#lib/power-profile.ts";
+  import { appliedState, PROFILES, sameDrivers, TUNABLES, tunableRow, wiredDrivers, type PowerProfile, type PowerProfileStatus, type TunableRow } from "#lib/power-profile.ts";
+
+  const PROFILE_NOTE: Record<PowerProfile, string> = {
+    "power-saver": "Links & USB sleep",
+    balanced: "Safe savings",
+    performance: "Full speed",
+  };
+
+  function tunableValue(r: TunableRow): string {
+    if (r.unsupported) return "–";
+    if (r.refused > 0) return `${r.refused}/${r.files} refused${r.detail ? `: ${r.detail}` : ""}`;
+    return r.value || r.detail || "as booted";
+  }
 
   interface Props {
     current: PowerProfileStatus;
@@ -43,7 +55,7 @@
       {#each PROFILES as p (p.value)}
         <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {profile === p.value ? 'border-accent bg-accent-soft' : 'border-line'}">
           <input type="radio" class="mt-0.5 accent-accent" name="{id}-profile" value={p.value} bind:group={profile} />
-          <span>{p.label} <span class="block text-xs text-muted">{p.note}</span></span>
+          <span>{p.label} <span class="block text-xs text-muted">{PROFILE_NOTE[p.value]}</span></span>
         </label>
       {/each}
     </div>
@@ -73,10 +85,11 @@
       <ul class="mt-2 grid gap-1">
         {#each current.tunables as t (t.name)}
           {@const row = tunableRow(t)}
+          {@const val = tunableValue(row)}
           <li class="grid grid-cols-[minmax(0,10rem)_6rem_minmax(0,1fr)] items-baseline gap-x-3 max-sm:grid-cols-[minmax(0,1fr)_auto]">
             <span>{TUNABLES[t.name]}</span>
             <Pill tone={row.tone}>{row.word}</Pill>
-            <span class="truncate text-muted max-sm:col-span-2" title={row.value}>{row.value}</span>
+            <span class="truncate text-muted max-sm:col-span-2" title={val}>{val}</span>
           </li>
         {/each}
       </ul>

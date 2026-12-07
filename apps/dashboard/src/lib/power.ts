@@ -6,7 +6,7 @@
  */
 import { api, call, type Schema } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
-import { deployOutcome, deployStep, stepsOf, type CoreDeploy } from "#lib/components/core/core.ts";
+import { deployError, deployStep, stepsOf, type CoreDeploy } from "#lib/components/core/core.ts";
 import type { Bar, Row } from "#lib/steps.ts";
 import { keys } from "#lib/api/sync.ts";
 
@@ -141,7 +141,7 @@ export function powerView(i: PowerInput): PowerView {
   if (i.install && !i.install.past && i.install.deploy?.result !== "healthy") {
     const d = i.install.deploy;
     const share = at(seg.install, installShare(d));
-    if (d && d.result !== "running" && d.result !== "healthy") return { ...base, steps: [], stage: "install_failed", share, error: deployOutcome(d) };
+    if (d && d.result !== "running" && d.result !== "healthy") return { ...base, steps: [], stage: "install_failed", share, error: deployError(d) };
     if (d || i.reachable) return { ...base, steps: [], stage: d ? "installing" : "starting", share };
     if (!i.checked || i.start?.pending) return { ...base, steps: [], stage: "starting" };
     // Not reachable and the install unknown: the daemon restarts in it.
@@ -216,8 +216,8 @@ export interface PhaseInput {
 
 const row = (key: string, name: string, tone: Tone, word: string, bar: Bar, extra: Partial<Row> = {}): Row => ({ key, name, tone, word, bar, ...extra });
 
-// What the install is doing, by the phase it last named.
-const installWord: Record<string, string> = { Restart: "restarting", "Health check": "checking", "Roll back": "going back" };
+// What the install is doing, by the step it last reported.
+const installStepWord: Partial<Record<CoreDeploy["steps"][number], string>> = { restart: "restarting", health: "checking" };
 
 /**
  * The whole run as rows, every one there from the start: the install (when
@@ -236,7 +236,11 @@ export function phaseRows(i: PhaseInput): Row[] {
     } else if (stage === "install_failed" || stage === "refused") {
       out.push(row("install", "Install", "bad", "failed", "bad"));
     } else {
-      const word = !i.install.reachable ? "restarting" : (installWord[d?.phase ?? ""] ?? (stage === "starting" ? "starting" : "installing"));
+      const word = !i.install.reachable
+        ? "restarting"
+        : d?.rolling_back
+          ? "going back"
+          : (d?.step && installStepWord[d.step]) || (stage === "starting" ? "starting" : "installing");
       out.push(row("install", "Install", "info", word, "run"));
     }
     if (out[0]!.word !== "done") {

@@ -147,19 +147,21 @@ export function largestFree(segs: Segment[]): Segment | undefined {
   return segs.filter((s) => s.holds === "free").sort((a, b) => b.size - a.size)[0];
 }
 
+export type StageId = "partition" | "copy" | "format" | "boot" | "configure";
+
 /** The install's stages, in order, and where each starts on the progress bar. */
-export const STAGES = [
-  { label: "Partitioning", at: 2 },
-  { label: "Copying the system", at: 15 },
-  { label: "Formatting", at: 55 },
-  { label: "Installing the boot loader", at: 80 },
-  { label: "Setting name and network", at: 92 },
-] as const;
+export const STAGES: readonly { id: StageId; at: number }[] = [
+  { id: "partition", at: 2 },
+  { id: "copy", at: 15 },
+  { id: "format", at: 55 },
+  { id: "boot", at: 80 },
+  { id: "configure", at: 92 },
+];
 
 export interface Progress {
   /** 1-based stage, STAGES.length + 1 when done. */
   stage: number;
-  label: string;
+  id: StageId | "done";
   percent: number;
 }
 
@@ -168,14 +170,14 @@ export interface Progress {
  * its log (systemd-repart prints no percentage: the bar moves by stage).
  */
 export function installProgress(step: string, phase: string | undefined, log: readonly string[]): Progress {
-  if (step === "installed") return { stage: STAGES.length + 1, label: "Installed", percent: 100 };
+  if (step === "installed") return { stage: STAGES.length + 1, id: "done", percent: 100 };
   let i = 0;
   if (phase === "finish") i = 4;
   else if (phase === "boot") i = 3;
   else if (log.some((l) => l.startsWith("Formatting future partition"))) i = 2;
   else if (log.some((l) => l.startsWith("Copying in "))) i = 1;
-  const s = STAGES[i] ?? STAGES[0];
-  return { stage: i + 1, label: s.label, percent: s.at };
+  const s = STAGES[i] ?? STAGES[0]!;
+  return { stage: i + 1, id: s.id, percent: s.at };
 }
 
 /** Direct IPv4 address for the installed host once DNS or .local is unavailable. */

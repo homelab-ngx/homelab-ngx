@@ -15,7 +15,6 @@
     hostKeys,
     tailscaleNeedsPoll,
     tailscalePending,
-    tailscalePendingMessage,
     tailscaleState,
     type TailscaleLoginInput,
     type TailscaleStatus,
@@ -32,7 +31,14 @@
   const st = $derived(status.data);
   const mark = $derived(tailscaleState(st));
   const pending = $derived(tailscalePending(st));
-  const pendingMsg = $derived(tailscalePendingMessage(st));
+  const pendingItems = $derived(
+    pending.device
+      ? ["Device"]
+      : [
+          ...(pending.routes > 0 ? [`${pending.routes} ${pending.routes === 1 ? "subnet" : "subnets"}`] : []),
+          ...(pending.exitNode ? ["exit node"] : []),
+        ],
+  );
   const loggedIn = $derived(
     st !== undefined && (st.state === "running" || st.state === "needs-approval" || st.state === "stopped" || st.state === "expired"),
   );
@@ -131,9 +137,10 @@
   {#snippet above()}
     {#if pending.any && st}
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
-        <span class="flex items-center gap-2">
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <StatusMark tone="warn" />
-          <span>{pendingMsg}</span>
+          <span class="font-medium">Approval pending</span>
+          <span class="text-muted">{pendingItems.join(" · ")}</span>
         </span>
         {#if st.admin_url}
           <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open admin console</a>

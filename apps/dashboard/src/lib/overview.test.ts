@@ -55,20 +55,20 @@ describe("attentionItems", () => {
     });
 
     expect(items).toEqual([
-      { id: "failed-services", tone: "bad", label: "1 failed service", href: "/stacks/media" },
-      { id: "failed-host-services", tone: "bad", label: "1 failed host service", href: "/settings/logs?unit=caddy" },
-      { id: "failing-channels", tone: "bad", label: "1 failing channel", href: "/settings/notifications" },
-      { id: "open-problems", tone: "bad", label: "1 open problem", action: "notifications" },
-      { id: "degraded-disks", tone: "bad", label: "2 degraded disks", href: "/storage" },
-      { id: "stack-updates", tone: "warn", label: "2 stack updates", href: "/stacks" },
-      { id: "uncovered-backups", tone: "warn", label: "1 not backed up", href: "/backups" },
-      { id: "core-update", tone: "info", label: "Core update ready", href: "/settings/updates" },
+      { id: "failed-services", tone: "bad", count: 1, href: "/stacks/media" },
+      { id: "failed-host-services", tone: "bad", count: 1, href: "/settings/logs?unit=caddy" },
+      { id: "failing-channels", tone: "bad", count: 1, href: "/settings/notifications" },
+      { id: "open-problems", tone: "bad", count: 1, action: "notifications" },
+      { id: "degraded-disks", tone: "bad", count: 2, href: "/storage" },
+      { id: "stack-updates", tone: "warn", count: 2, href: "/stacks" },
+      { id: "uncovered-backups", tone: "warn", count: 1, href: "/backups" },
+      { id: "core-update", tone: "info", href: "/settings/updates" },
     ]);
   });
 
   it("reports a fallback core update as bad", () => {
     expect(attentionItems({ settingsStatus: { tiles: { updates: { state: "bad" } } } })).toEqual([
-      { id: "core-update-failed", tone: "bad", label: "Update fell back", href: "/settings/updates" },
+      { id: "core-update-failed", tone: "bad", href: "/settings/updates" },
     ]);
   });
 });
@@ -98,10 +98,10 @@ describe("setupChecklist", () => {
       backups: [],
     });
     expect(steps).toEqual([
-      { id: "storage", label: "Create a storage pool", href: "/storage", done: false },
-      { id: "remote", label: "Set up a domain or VPN", href: "/settings/domain", done: false },
-      { id: "stack", label: "Add a stack", href: "/stacks/add", done: false },
-      { id: "backup", label: "Configure a backup", href: "/backups", done: false },
+      { id: "storage", href: "/storage", done: false },
+      { id: "remote", href: "/settings/domain", done: false },
+      { id: "stack", href: "/stacks/add", done: false },
+      { id: "backup", href: "/backups", done: false },
     ]);
   });
 

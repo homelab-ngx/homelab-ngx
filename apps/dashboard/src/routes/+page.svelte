@@ -13,7 +13,39 @@
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import { notificationKeys, type Snapshot } from "#lib/notifications.ts";
   import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
-  import { attentionItems, setupChecklist } from "#lib/overview.ts";
+  import { attentionItems, setupChecklist, type AttentionItem, type SetupStepId } from "#lib/overview.ts";
+
+  const SETUP_LABEL: Record<SetupStepId, string> = {
+    storage: "Create a storage pool",
+    remote: "Set up a domain or VPN",
+    stack: "Add a stack",
+    backup: "Configure a backup",
+  };
+
+  function attentionLabel(item: AttentionItem): string {
+    const n = item.count ?? 0;
+    const plural = (s: string) => `${n} ${n === 1 ? s : `${s}s`}`;
+    switch (item.id) {
+      case "failed-services":
+        return plural("failed service");
+      case "failed-host-services":
+        return plural("failed host service");
+      case "core-update-failed":
+        return "Update fell back";
+      case "failing-channels":
+        return plural("failing channel");
+      case "open-problems":
+        return plural("open problem");
+      case "degraded-disks":
+        return plural("degraded disk");
+      case "stack-updates":
+        return plural("stack update");
+      case "core-update":
+        return "Core update ready";
+      case "uncovered-backups":
+        return `${n} not backed up`;
+    }
+  }
   import { profileMarks } from "#lib/power-meter.ts";
   import { watts } from "#lib/power-profile.ts";
   import { LiveMetrics } from "#lib/live-metrics.svelte.ts";
@@ -236,7 +268,7 @@
                 class="inline-flex items-center gap-1.5 rounded-sm text-fg hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 <StatusMark tone={item.tone} />
-                <span>{item.label}</span>
+                <span>{attentionLabel(item)}</span>
                 <ChevronRight class="size-3.5 text-muted" aria-hidden="true" />
               </a>
             {:else}
@@ -246,7 +278,7 @@
                 onclick={() => (notificationsTray.open = true)}
               >
                 <StatusMark tone={item.tone} />
-                <span>{item.label}</span>
+                <span>{attentionLabel(item)}</span>
                 <ChevronRight class="size-3.5 text-muted" aria-hidden="true" />
               </button>
             {/if}
@@ -276,7 +308,7 @@
               {:else}
                 <span class="size-4 shrink-0 rounded-full border border-muted" aria-hidden="true"></span>
               {/if}
-              <span>{step.label}</span>
+              <span>{SETUP_LABEL[step.id]}</span>
             </span>
             {#if !step.done}<ChevronRight class="size-3.5 shrink-0 text-muted" aria-hidden="true" />{/if}
           </a>

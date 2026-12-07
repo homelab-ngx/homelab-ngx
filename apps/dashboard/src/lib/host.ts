@@ -44,18 +44,6 @@ export function tailscalePending(st: TailscaleStatus | undefined): { routes: num
   return { routes, exitNode, device, any: device || routes > 0 || exitNode };
 }
 
-/** Short summary of pending admin-console approvals, or "". */
-export function tailscalePendingMessage(st: TailscaleStatus | undefined): string {
-  const p = tailscalePending(st);
-  if (!p.any) return "";
-  if (p.device) return "Device waits for approval in the admin console.";
-  const parts: string[] = [];
-  if (p.routes > 0) parts.push(`${p.routes} ${p.routes === 1 ? "subnet" : "subnets"}`);
-  if (p.exitNode) parts.push("the exit node");
-  const verb = p.routes === 1 && !p.exitNode ? "waits" : "wait";
-  return `${parts.join(" and ")} ${verb} for approval in the admin console.`;
-}
-
 /** Polling cadence in milliseconds while waiting on login, approvals, or warnings. */
 export function tailscaleNeedsPoll(st: TailscaleStatus | undefined, now = Date.now()): number | false {
   if (!st) return false;

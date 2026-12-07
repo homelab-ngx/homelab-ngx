@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newHost, powerProfile } from "../demo/host.ts";
 import {
   appliedState,
-  blockerRow,
+  blockerName,
   sameDrivers,
   share,
   tunableRow,
@@ -42,7 +42,11 @@ describe("power profile", () => {
     expect(tunableRow(refused.tunables[2]!)).toEqual({
       tone: "bad",
       word: "refused",
-      value: "1 of 1 refused: not allowed by firmware",
+      value: "",
+      refused: 1,
+      files: 1,
+      detail: "not allowed by firmware",
+      unsupported: false,
     });
   });
 
@@ -58,12 +62,17 @@ describe("power profile", () => {
     expect(tunableRow(t)).toEqual({
       tone: "idle",
       word: "default",
-      value: "set by the performance governor",
+      value: "",
+      refused: 0,
+      files: 8,
+      detail: "set by the performance governor",
+      unsupported: false,
     });
-    expect(tunableRow({ ...t, detail: "" }).value).toBe("as booted");
-    expect(tunableRow({ ...t, state: "unsupported", files: 0 }).word).toBe(
-      "none",
-    );
+    expect(tunableRow({ ...t, detail: "" }).value).toBe("");
+    expect(tunableRow({ ...t, state: "unsupported", files: 0 })).toMatchObject({
+      word: "none",
+      unsupported: true,
+    });
     expect(
       tunableRow({ ...t, name: "aspm_links", value: "1", state: "set" }).value,
     ).toBe("on");
@@ -73,17 +82,11 @@ describe("power profile", () => {
     ).toBe("off");
   });
 
-  it("names a blocker and its fix", () => {
+  it("names a blocker by name, driver, or id", () => {
     const [nic, , ups] = status().blockers;
-    expect(blockerRow(nic!)).toEqual({
-      name: "r8169",
-      detail:
-        "0000:05:00.0 · 10ec:8125 · wired card kept awake · let r8169 cards sleep",
-    });
-    expect(blockerRow({ ...nic!, kind: "aspm" }).detail).toBe(
-      "0000:05:00.0 · 10ec:8125 · PCIe link L1 off · Power saver turns it off",
-    );
-    expect(blockerRow(ups!).name).toBe("Back-UPS ES 700");
+    expect(blockerName(nic!)).toBe("r8169");
+    expect(blockerName({ ...nic!, driver: "" })).toBe("10ec:8125");
+    expect(blockerName(ups!)).toBe("Back-UPS ES 700");
   });
 
   it("groups wired cards by driver", () => {

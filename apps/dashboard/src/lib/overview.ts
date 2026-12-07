@@ -7,10 +7,21 @@ import { failingOf, openOf, type Snapshot } from "./notifications.ts";
 import { logId } from "./stacks.ts";
 import { diskState, flaggedDisks } from "./storage.ts";
 
+export type AttentionId =
+  | "failed-services"
+  | "failed-host-services"
+  | "core-update-failed"
+  | "failing-channels"
+  | "open-problems"
+  | "degraded-disks"
+  | "stack-updates"
+  | "core-update"
+  | "uncovered-backups";
+
 export interface AttentionItem {
-  id: string;
+  id: AttentionId;
   tone: Tone;
-  label: string;
+  count?: number;
   href?: string;
   action?: "notifications";
 }
@@ -25,8 +36,6 @@ export interface AttentionInput {
   coverage?: Coverage;
 }
 
-const plural = (n: number, singular: string, pluralWord = `${singular}s`) => `${n} ${n === 1 ? singular : pluralWord}`;
-
 /** Items shown in Overview's Needs attention strip, ordered worst first. */
 export function attentionItems(input: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
@@ -35,18 +44,18 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   if (failedStacks.length > 0) {
     const stackNames = [...new Set(failedStacks.map((u) => u.stack).filter((s): s is string => !!s))];
     const href = stackNames.length === 1 ? `/stacks/${stackNames[0]}` : "/stacks";
-    items.push({ id: "failed-services", tone: "bad", label: plural(failedStacks.length, "failed service"), href });
+    items.push({ id: "failed-services", tone: "bad", count: failedStacks.length, href });
   }
 
   const failedCore = (input.coreServices ?? []).filter((u) => !u.masked && u.active_state === "failed");
   if (failedCore.length > 0) {
     const href =
       failedCore.length === 1 ? `/settings/logs?unit=${encodeURIComponent(logId(failedCore[0]!.unit_name))}` : "/settings/logs";
-    items.push({ id: "failed-host-services", tone: "bad", label: plural(failedCore.length, "failed host service"), href });
+    items.push({ id: "failed-host-services", tone: "bad", count: failedCore.length, href });
   }
 
   if (input.settingsStatus?.tiles?.updates?.state === "bad") {
-    items.push({ id: "core-update-failed", tone: "bad", label: "Update fell back", href: "/settings/updates" });
+    items.push({ id: "core-update-failed", tone: "bad", href: "/settings/updates" });
   }
 
   const failingChannels = failingOf(input.notifications);
@@ -54,7 +63,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "failing-channels",
       tone: "bad",
-      label: plural(failingChannels.length, "failing channel"),
+      count: failingChannels.length,
       href: "/settings/notifications",
     });
   }
@@ -64,7 +73,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "open-problems",
       tone: "bad",
-      label: plural(openProblems.length, "open problem"),
+      count: openProblems.length,
       action: "notifications",
     });
   }
@@ -82,7 +91,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "degraded-disks",
       tone: hasBad ? "bad" : "warn",
-      label: plural(totalDegraded, "degraded disk"),
+      count: totalDegraded,
       href: "/storage",
     });
   }
@@ -94,13 +103,13 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "stack-updates",
       tone: needsApproval ? "warn" : "info",
-      label: plural(stackUpdates.length, "stack update"),
+      count: stackUpdates.length,
       href,
     });
   }
 
   if (input.settingsStatus?.tiles?.updates?.state === "info") {
-    items.push({ id: "core-update", tone: "info", label: "Core update ready", href: "/settings/updates" });
+    items.push({ id: "core-update", tone: "info", href: "/settings/updates" });
   }
 
   const unbacked = uncovered(input.coverage);
@@ -108,7 +117,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       id: "uncovered-backups",
       tone: "warn",
-      label: `${unbacked.length} not backed up`,
+      count: unbacked.length,
       href: "/backups",
     });
   }
@@ -117,9 +126,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   return items.sort((a, b) => rank[a.tone] - rank[b.tone]);
 }
 
+export type SetupStepId = "storage" | "remote" | "stack" | "backup";
+
 export interface SetupStep {
-  id: string;
-  label: string;
+  id: SetupStepId;
   href: string;
   done: boolean;
 }
@@ -135,15 +145,14 @@ export interface SetupInput {
 export function setupChecklist(input: SetupInput): SetupStep[] {
   if (!input.storage || !input.host || !input.stacks || !input.backups) return [];
   const steps: SetupStep[] = [
-    { id: "storage", label: "Create a storage pool", href: "/storage", done: input.storage.pools.length > 0 },
+    { id: "storage", href: "/storage", done: input.storage.pools.length > 0 },
     {
       id: "remote",
-      label: "Set up a domain or VPN",
       href: "/settings/domain",
       done: Boolean(input.host.domain?.domain || input.host.wireguard?.enabled || input.host.tunnel?.enabled || input.host.tailscale?.enabled),
     },
-    { id: "stack", label: "Add a stack", href: "/stacks/add", done: input.stacks.length > 0 },
-    { id: "backup", label: "Configure a backup", href: "/backups", done: input.backups.length > 0 },
+    { id: "stack", href: "/stacks/add", done: input.stacks.length > 0 },
+    { id: "backup", href: "/backups", done: input.backups.length > 0 },
   ];
   return steps.every((s) => s.done) ? [] : steps;
 }

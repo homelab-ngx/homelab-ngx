@@ -96,11 +96,11 @@ describe("the installer's disk view", () => {
 describe("the install's progress", () => {
   it("moves by stage from the daemon's step and the log's markers", () => {
     const at = (phase: string, log: string[]) => installProgress("installing", phase, log);
-    expect(at("partition", ["Partitioning /dev/nvme0n1"])).toMatchObject({ stage: 1, label: "Partitioning" });
+    expect(at("partition", ["Partitioning /dev/nvme0n1"])).toMatchObject({ stage: 1, id: "partition" });
     expect(at("partition", ["Partitioning /dev/nvme0n1", "Copying in '/dev/sda2' (4G) on block level into future partition 1."]).stage).toBe(2);
     expect(at("partition", ["Copying in '/dev/sda2'", "Formatting future partition 5."]).stage).toBe(3);
-    expect(at("boot", []).label).toBe("Installing the boot loader");
-    expect(installProgress("installed", "finish", []).percent).toBe(100);
+    expect(at("boot", []).id).toBe("boot");
+    expect(installProgress("installed", "finish", [])).toMatchObject({ id: "done", percent: 100 });
   });
 });
 

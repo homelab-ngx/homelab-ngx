@@ -7,7 +7,7 @@
   import StepBars from "#lib/components/StepBars.svelte";
   import { duration, shortRev } from "#lib/format.ts";
   import { clock } from "#lib/power.ts";
-  import { type CoreDeploy, deployOutcome, deployRows, deployShare, deployTitle } from "./core.ts";
+  import { type CoreDeploy, deployError, deployRows, deployShare, deployStepWord, deployTitle } from "./core.ts";
   import { followEnd } from "#lib/follow.ts";
 
   interface Props {
@@ -46,7 +46,7 @@
     </h3>
     <div class="flex items-center gap-2">
       {#if running}
-        <Pill tone="info">{deploy.phase.toLowerCase()}</Pill>
+        <Pill tone="info">{deploy.rolling_back ? "going back" : deploy.step ? deployStepWord[deploy.step].toLowerCase() : "starting"}</Pill>
       {:else if ok}
         <Pill tone="ok">done</Pill>
       {:else if deploy.result === "rolled_back"}
@@ -69,8 +69,8 @@
   <p class="mt-2 text-xs text-muted tabular-nums">
     {duration(deploy.started_at, deploy.finished_at, now)}{#if left >= 1}
       · about {clock(left)} left{/if}{#if running && away}
-      · restarting, still checking{:else if !running}
-      · {deployOutcome(deploy)}{/if}
+      · restarting, still checking{:else if !running && !ok}
+      · {deployError(deploy)}{/if}
   </p>
   {#if deploy.reason}
     <pre class="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-bad-soft px-3 py-2 font-mono text-xs text-bad">{deploy.reason}</pre>

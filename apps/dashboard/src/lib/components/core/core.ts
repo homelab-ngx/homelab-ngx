@@ -14,7 +14,7 @@ export const deployStepWord: Record<DeployStep, string> = {
   prepare: "Prepare",
   verify: "Verify signature",
   download: "Download",
-  install: "Install for next reboot",
+  install: "Install",
   apply: "Apply core",
   restart: "Restart",
   health: "Health check",
@@ -93,13 +93,9 @@ export function deployShare(d: CoreDeploy, now: number, typical?: number): numbe
   return Math.min(hi - 0.02, Math.max(lo + 0.02, t));
 }
 
-/** One line for how an update ended. */
-export function deployOutcome(d: CoreDeploy): string {
+/** One line for why a failed update did not finish. */
+export function deployError(d: CoreDeploy): string {
   switch (d.result) {
-    case "running":
-      return d.rolling_back ? "Going back to the version before" : d.phase;
-    case "healthy":
-      return d.phase;
     case "rolled_back":
       return "Didn't come up, so the homelab went back to the version before";
     case "build_failed":
@@ -169,31 +165,41 @@ export function headline(image: ImageStatus): Headline {
   return { tone: "ok", state: "up to date", detail: "" };
 }
 
-/** One terse line for a completed healthy operation triggered in the current session. */
-export function deployNotice(d: CoreDeploy, short: (rev: string) => string, image?: ImageStatus): string {
+export type DeployNotice =
+  | { code: "reboot_pending" }
+  | { code: "already_ready"; version: string }
+  | { code: "image_up_to_date" }
+  | { code: "downloaded"; version?: string }
+  | { code: "already_on_main"; rev?: string }
+  | { code: "built"; version?: string }
+  | { code: "core_up_to_date" }
+  | { code: "core_updated"; version?: string }
+  | { code: "installed"; version?: string }
+  | { code: "done" };
+
+/** Structured outcome for a completed healthy operation triggered in the current session. */
+export function deployNotice(d: CoreDeploy, image?: ImageStatus): DeployNotice {
   switch (d.kind) {
     case "download":
       if (d.unchanged) {
-        if (image?.pending_reboot) return "No newer release. Reboot to finish.";
+        if (image?.pending_reboot) return { code: "reboot_pending" };
         const ready = image ? updateOf(image) : null;
-        if (ready) return `${ready.version} is already ready to update.`;
-        return "Image is up to date.";
+        if (ready) return { code: "already_ready", version: ready.version };
+        return { code: "image_up_to_date" };
       }
-      return d.version ? `Downloaded ${d.version}. Ready to update.` : "Update downloaded.";
+      return { code: "downloaded", ...(d.version ? { version: d.version } : {}) };
     case "build":
-      if (d.unchanged) {
-        return d.rev ? `Already on main (${short(d.rev)}).` : "Already up to date with main.";
-      }
-      return d.version ? `Built ${d.version}. Ready to update.` : "Build finished.";
+      if (d.unchanged) return { code: "already_on_main", ...(d.rev ? { rev: d.rev } : {}) };
+      return { code: "built", ...(d.version ? { version: d.version } : {}) };
     case "core-update":
-      if (d.unchanged) return "Dashboard is up to date.";
-      return d.version ? `Updated to ${d.version}.` : "Update finished.";
+      if (d.unchanged) return { code: "core_up_to_date" };
+      return { code: "core_updated", ...(d.version ? { version: d.version } : {}) };
     case "image-update":
     case "install":
-      if (d.unchanged) return "Image is up to date.";
-      return d.version ? `Installed ${d.version}. Boots on next reboot.` : "Update installed.";
+      if (d.unchanged) return { code: "image_up_to_date" };
+      return { code: "installed", ...(d.version ? { version: d.version } : {}) };
   }
-  return "Done.";
+  return { code: "done" };
 }
 
 /** An installed version's role label and mark tone. */

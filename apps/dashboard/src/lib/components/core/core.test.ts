@@ -3,8 +3,8 @@ import {
   type CoreDeploy,
   type ImageStatus,
   compareVersions,
+  deployError,
   deployNotice,
-  deployOutcome,
   deployRows,
   deployShare,
   deployStep,
@@ -58,35 +58,39 @@ describe("deployStep", () => {
   });
 });
 
-describe("stepsOf, deployOutcome and deployNotice", () => {
+describe("stepsOf, deployError and deployNotice", () => {
   it("gives distinct steps to each update operation", () => {
     expect(stepsOf(d({ kind: "download" }))).toEqual(["Verify signature", "Download", "Prepare"]);
     expect(stepsOf(d({ kind: "build" }))).toEqual(["Fetch", "Build", "Prepare"]);
-    expect(stepsOf(d({ kind: "image-update" }))).toEqual(["Install for next reboot"]);
+    expect(stepsOf(d({ kind: "image-update" }))).toEqual(["Install"]);
     expect(stepsOf(d({ kind: "core-update" }))).toEqual(["Apply core", "Restart", "Health check"]);
-    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install for next reboot", "Apply core", "Restart", "Health check"]);
+    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install", "Apply core", "Restart", "Health check"]);
   });
   it("says nothing changed when the build failed", () => {
-    expect(deployOutcome(d({ result: "build_failed" }))).toMatch(/Nothing on the homelab changed/);
+    expect(deployError(d({ result: "build_failed" }))).toMatch(/Nothing on the homelab changed/);
   });
-  it("formats a quiet one-line notice for healthy outcomes", () => {
-    const short = (rev: string) => rev.slice(0, 7);
-    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.2)", unchanged: true, result: "healthy" }), short)).toBe("Image is up to date.");
-    expect(deployNotice(d({ kind: "download", phase: "Up to date (0.2.3)", unchanged: true, result: "healthy" }), short, img({ available: ["0.2.3"] }))).toBe(
-      "0.2.3 is already ready to update.",
-    );
-    expect(deployNotice(d({ kind: "download", phase: "Downloaded 0.2.3", version: "0.2.3", result: "healthy" }), short)).toBe(
-      "Downloaded 0.2.3. Ready to update.",
-    );
-    expect(deployNotice(d({ kind: "build", phase: "Already up to date", unchanged: true, rev: "abcdef123456", result: "healthy" }), short)).toBe(
-      "Already on main (abcdef1).",
-    );
-    expect(deployNotice(d({ kind: "build", phase: "Prepared 0.2.3", version: "0.2.3", result: "healthy" }), short)).toBe(
-      "Built 0.2.3. Ready to update.",
-    );
-    expect(deployNotice(d({ kind: "image-update", phase: "Installed 0.2.3", version: "0.2.3", result: "healthy" }), short)).toBe(
-      "Installed 0.2.3. Boots on next reboot.",
-    );
+  it("returns structured notices for healthy outcomes", () => {
+    expect(deployNotice(d({ kind: "download", unchanged: true, result: "healthy" }))).toEqual({ code: "image_up_to_date" });
+    expect(deployNotice(d({ kind: "download", unchanged: true, result: "healthy" }), img({ available: ["0.2.3"] }))).toEqual({
+      code: "already_ready",
+      version: "0.2.3",
+    });
+    expect(deployNotice(d({ kind: "download", version: "0.2.3", result: "healthy" }))).toEqual({
+      code: "downloaded",
+      version: "0.2.3",
+    });
+    expect(deployNotice(d({ kind: "build", unchanged: true, rev: "abcdef123456", result: "healthy" }))).toEqual({
+      code: "already_on_main",
+      rev: "abcdef123456",
+    });
+    expect(deployNotice(d({ kind: "build", version: "0.2.3", result: "healthy" }))).toEqual({
+      code: "built",
+      version: "0.2.3",
+    });
+    expect(deployNotice(d({ kind: "image-update", version: "0.2.3", result: "healthy" }))).toEqual({
+      code: "installed",
+      version: "0.2.3",
+    });
   });
 });
 

@@ -168,6 +168,8 @@ describe("phaseRows", () => {
   it("puts the install first, and keeps the rest waiting while it runs", () => {
     const d = install();
     expect(rows({ stage: "installing", phase: "idle", install: { deploy: d, past: false, reachable: true } }).slice(0, 2)).toEqual(["Install:installing", "Stop stacks:waiting"]);
+    expect(rows({ stage: "installing", phase: "idle", install: { deploy: install({ step: "health", phase: "reworded" }), past: false, reachable: true } })[0]).toBe("Install:checking");
+    expect(rows({ stage: "installing", phase: "idle", install: { deploy: install({ step: "health", rolling_back: true, phase: "reworded" }), past: false, reachable: true } })[0]).toBe("Install:going back");
     expect(rows({ stage: "installing", phase: "idle", install: { deploy: d, past: false, reachable: false } })[0]).toBe("Install:restarting");
     expect(rows({ stage: "stopping", install: { past: true, reachable: true }, steps: stacks("working") }).slice(0, 2)).toEqual(["Install:done", "Stop stacks:0 of 1"]);
   });
@@ -242,25 +244,25 @@ describe("the request and the install", () => {
   it("names the install's steps, the restart included", () => {
     const words = (d: CoreDeploy | undefined, away: boolean) => deployRows(d, away).map((r) => `${r.name}:${r.word}`);
     expect(words(install({ step: "restart", phase: "Restart" }), true)).toEqual([
-      "Install for next reboot:done",
+      "Install:done",
       "Apply core:done",
       "Restart:restarting",
       "Health check:waiting",
     ]);
     expect(words(install({ step: "install" }), true)).toEqual([
-      "Install for next reboot:done",
+      "Install:done",
       "Apply core:done",
       "Restart:restarting",
       "Health check:waiting",
     ]);
     expect(words(install({ result: "healthy", phase: "Installed 0.5.0; rebooting" }), false)).toEqual([
-      "Install for next reboot:done",
+      "Install:done",
       "Apply core:done",
       "Restart:done",
       "Health check:done",
     ]);
     expect(words(install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), false)).toEqual([
-      "Install for next reboot:done",
+      "Install:done",
       "Apply core:done",
       "Restart:done",
       "Health check:failed",

@@ -164,7 +164,7 @@
       <Help label="Router">The host's own firewall lets the VPN's port in. The home router forwards it from the internet to the host; without that, devices away from home do not reach it.</Help>
     </dt>
     <dd>Forward UDP {port} to {lan || "the host"}</dd>
-    {#if w.public_key}<dt class="text-muted">Host key</dt><dd class="break-all">{w.public_key}</dd>{/if}
+    {#if w.public_key}<dt class="text-muted">Host key</dt><dd class="min-w-0 truncate" title={w.public_key}>{w.public_key}</dd>{/if}
   </dl>
 
   <h4 class="label">Devices</h4>

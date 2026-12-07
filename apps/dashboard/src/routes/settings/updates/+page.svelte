@@ -9,7 +9,7 @@
   import { changelogKey, fetchChangelog } from "#lib/components/core/changelog.ts";
   import DeployCard from "#lib/components/core/DeployCard.svelte";
   import ImageCard from "#lib/components/core/ImageCard.svelte";
-  import { type CoreDeploy, deployNotice, pendingVersion, typicalSeconds } from "#lib/components/core/core.ts";
+  import { type CoreDeploy, type DeployNotice, deployNotice, pendingVersion, typicalSeconds } from "#lib/components/core/core.ts";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime, shortRev } from "#lib/format.ts";
   import { fetchPower, powerKey } from "#lib/power.ts";
@@ -45,7 +45,7 @@
   // one-line notice; DeployCard stays only while running or on failure.
   let trackedId = $state<number | null>(null);
   let dismissedId = $state<number | null>(null);
-  let instantNotice = $state("");
+  let instantNotice = $state<DeployNotice | null>(null);
 
   const tracked = $derived(trackedId !== null ? deploys.data?.find((d) => d.id === trackedId) : undefined);
   const failedRecent = $derived(
@@ -57,28 +57,53 @@
   );
   const showDeploy = $derived(deploying || failedRecent);
 
-  const notice = $derived.by(() => {
-    if (deploying) return "";
+  const notice = $derived.by<DeployNotice | null>(() => {
+    if (deploying) return null;
     if (tracked && tracked.result === "healthy" && dismissedId !== tracked.id) {
-      return deployNotice(tracked, shortRev, image.data);
+      return deployNotice(tracked, image.data);
     }
     return instantNotice;
   });
+
+  function formatNotice(n: DeployNotice): string {
+    switch (n.code) {
+      case "reboot_pending":
+        return "No newer release · reboot to finish";
+      case "already_ready":
+        return `${n.version} · ready to update`;
+      case "image_up_to_date":
+        return "Image up to date";
+      case "downloaded":
+        return n.version ? `Downloaded ${n.version} · ready to update` : "Update downloaded";
+      case "already_on_main":
+        return n.rev ? `Already on main (${shortRev(n.rev)})` : "Already on main";
+      case "built":
+        return n.version ? `Built ${n.version} · ready to update` : "Build finished";
+      case "core_up_to_date":
+        return "Dashboard up to date";
+      case "core_updated":
+        return n.version ? `Updated to ${n.version}` : "Update finished";
+      case "installed":
+        return n.version ? `Installed ${n.version} · boots on next reboot` : "Update installed";
+      case "done":
+        return "Done";
+    }
+  }
 
   function onStarted(d: CoreDeploy) {
     dismissedId = null;
     if (d.result === "healthy") {
       trackedId = null;
-      instantNotice = deployNotice(d, shortRev, image.data);
+      instantNotice = deployNotice(d, image.data);
     } else {
-      instantNotice = "";
+      instantNotice = null;
       trackedId = d.id;
     }
   }
 
   function dismissNotice() {
     if (tracked) dismissedId = tracked.id;
-    instantNotice = "";
+    instantNotice = null;
   }
 
   // A reboot set for a time (the install's choice) shows until it happens.
@@ -132,7 +157,7 @@
   {/if}
   {#if notice}
     <p role="status" class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5">
-      <span class="inline-flex items-center gap-2"><StatusMark tone="ok" />{notice}</span>
+      <span class="inline-flex items-center gap-2"><StatusMark tone="ok" />{formatNotice(notice)}</span>
       <button type="button" class="btn btn-sm" onclick={dismissNotice}>Dismiss</button>
     </p>
   {/if}

@@ -3,7 +3,16 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import { bytes } from "#lib/format.ts";
-  import { diskSegments, HOLDS_WORD, installAddress, installProgress, largestFree, planSegments, STAGES, type Segment } from "#lib/installer.ts";
+  import { diskSegments, HOLDS_WORD, installAddress, installProgress, largestFree, planSegments, STAGES, type Segment, type StageId } from "#lib/installer.ts";
+
+  const STAGE_LABEL: Record<StageId | "done", string> = {
+    partition: "Partitioning",
+    copy: "Copying system",
+    format: "Formatting",
+    boot: "Boot loader",
+    configure: "Name and network",
+    done: "Installed",
+  };
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
@@ -277,15 +286,15 @@
           <div class="h-full rounded-full {st.step === 'installed' ? 'bg-ok' : 'bg-accent'} transition-[width] duration-700" style="width: {progress.percent}%"></div>
         </div>
         <p class="text-muted">
-          {st.step === "installed" ? "Done" : `Step ${progress.stage} of ${STAGES.length} · ${progress.label}…`}
+          {st.step === "installed" ? "Done" : `Step ${progress.stage} of ${STAGES.length} · ${STAGE_LABEL[progress.id]}…`}
         </p>
       </div>
       <Disclosure label="Details">
         <div class="grid gap-3">
           <ol class="grid gap-1">
-            {#each STAGES as s, i (s.label)}
+            {#each STAGES as s, i (s.id)}
               <li class="flex items-center gap-2 {i + 1 > progress.stage ? 'text-muted' : ''}">
-                <span class="w-3 font-semibold text-ok">{i + 1 < progress.stage ? "✓" : i + 1 === progress.stage ? "•" : ""}</span>{s.label}
+                <span class="w-3 font-semibold text-ok">{i + 1 < progress.stage ? "✓" : i + 1 === progress.stage ? "•" : ""}</span>{STAGE_LABEL[s.id]}
               </li>
             {/each}
           </ol>

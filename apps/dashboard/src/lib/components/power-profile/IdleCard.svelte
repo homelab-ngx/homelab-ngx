@@ -2,7 +2,14 @@
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
-  import { blockerRow, share, watts, type PowerProfileStatus } from "#lib/power-profile.ts";
+  import { blockerName, profileLabel, share, watts, type PowerBlocker, type PowerProfileStatus } from "#lib/power-profile.ts";
+
+  const BLOCKER_REASON: Record<PowerBlocker["kind"], string> = {
+    aspm: "ASPM L1 off",
+    runtime_pm: "Runtime PM on",
+    usb_autosuspend: "Autosuspend off",
+    aspm_wired: "Wired sleep off",
+  };
 
   interface Props {
     current: PowerProfileStatus;
@@ -60,12 +67,48 @@
       <Help label="Awake">Devices that keep the package out of deeper states, and the profile that lets them sleep.</Help>
     </h4>
     {#if current.blockers.length}
-      <ul class="grid gap-1.5">
+      <div class="hidden overflow-x-auto rounded-md border border-line sm:block">
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="border-b border-line bg-sunken">
+              <th scope="col" class="label px-3 py-1.5">Device</th>
+              <th scope="col" class="label px-3 py-1.5">Reason</th>
+              <th scope="col" class="label px-3 py-1.5">Fix</th>
+              <th scope="col" class="label px-3 py-1.5 text-right">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each current.blockers as b (b.kind + b.device)}
+              {@const fix = b.kind === "aspm_wired" ? `Wired · ${b.driver}` : profileLabel(b.fix)}
+              <tr class="border-b border-line align-baseline last:border-0">
+                <td class="px-3 py-2">
+                  <div>{blockerName(b)}</div>
+                  <div class="text-xs text-muted">{b.device}{#if b.id} · {b.id}{/if}</div>
+                </td>
+                <td class="px-3 py-2 text-muted">{BLOCKER_REASON[b.kind]}</td>
+                <td class="px-3 py-2 text-muted">{fix}</td>
+                <td class="px-3 py-2 text-right"><Pill tone="warn">awake</Pill></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <ul class="grid gap-2 sm:hidden">
         {#each current.blockers as b (b.kind + b.device)}
-          {@const row = blockerRow(b)}
-          <li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
-            <span class="min-w-0">{row.name}<span class="block truncate text-xs text-muted" title={row.detail}>{row.detail}</span></span>
-            <Pill tone="warn">awake</Pill>
+          {@const fix = b.kind === "aspm_wired" ? `Wired · ${b.driver}` : profileLabel(b.fix)}
+          <li class="rounded-md border border-line px-3 py-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="min-w-0 truncate font-medium" title={blockerName(b)}>{blockerName(b)}</span>
+              <Pill tone="warn">awake</Pill>
+            </div>
+            <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+              <dt class="label">Device</dt>
+              <dd class="min-w-0 truncate text-muted" title="{b.device}{b.id ? ` · ${b.id}` : ''}">{b.device}{#if b.id} · {b.id}{/if}</dd>
+              <dt class="label">Reason</dt>
+              <dd class="text-muted">{BLOCKER_REASON[b.kind]}</dd>
+              <dt class="label">Fix</dt>
+              <dd class="text-muted">{fix}</dd>
+            </dl>
           </li>
         {/each}
       </ul>

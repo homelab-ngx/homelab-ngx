@@ -13,20 +13,11 @@ export const powerProfileKey = keys.powerProfile;
 export const fetchPowerProfile = () =>
   call<PowerProfileStatus>(api.GET("/system/power-profile"));
 
-export const PROFILES: { value: PowerProfile; label: string; note: string }[] =
-  [
-    {
-      value: "power-saver",
-      label: "Power saver",
-      note: "every link and device sleeps",
-    },
-    { value: "balanced", label: "Balanced", note: "safe savings" },
-    {
-      value: "performance",
-      label: "Performance",
-      note: "highest clocks, links awake",
-    },
-  ];
+export const PROFILES: { value: PowerProfile; label: string }[] = [
+  { value: "power-saver", label: "Power saver" },
+  { value: "balanced", label: "Balanced" },
+  { value: "performance", label: "Performance" },
+];
 
 export const profileLabel = (p: PowerProfile) =>
   PROFILES.find((x) => x.value === p)?.label ?? p;
@@ -69,52 +60,48 @@ export const TUNABLES: Record<PowerTunable["name"], string> = {
   dirty_writeback: "Disk write-back",
 };
 
-/** A tunable's state as one mark and word, and its value line. */
-export function tunableRow(t: PowerTunable): {
+export interface TunableRow {
   tone: Tone;
   word: string;
   value: string;
-} {
+  refused: number;
+  files: number;
+  detail: string;
+  unsupported: boolean;
+}
+
+/** A tunable's state as structured fields for the table row. */
+export function tunableRow(t: PowerTunable): TunableRow {
   // Switches are written as 1 and 0.
-  const shown =
+  const value =
     t.name === "aspm_links" ||
     t.name === "aspm_wired" ||
     t.name === "nmi_watchdog"
       ? ({ "1": "on", "0": "off" }[t.value] ?? t.value)
       : t.value;
-  const value =
-    t.refused > 0
-      ? `${t.refused} of ${t.files} refused${t.detail ? `: ${t.detail}` : ""}`
-      : shown || t.detail || "as booted";
+  const base = {
+    value,
+    refused: t.refused,
+    files: t.files,
+    detail: t.detail,
+    unsupported: false,
+  };
   switch (t.state) {
     case "set":
-      return { tone: "ok", word: "set", value };
+      return { tone: "ok", word: "set", ...base };
     case "boot":
-      return { tone: "idle", word: "default", value };
+      return { tone: "idle", word: "default", ...base };
     case "partial":
-      return { tone: "warn", word: "partial", value };
+      return { tone: "warn", word: "partial", ...base };
     case "refused":
-      return { tone: "bad", word: "refused", value };
+      return { tone: "bad", word: "refused", ...base };
   }
-  return { tone: "idle", word: "none", value: "not on this host" };
+  return { tone: "idle", word: "none", ...base, unsupported: true };
 }
 
-const BLOCKS: Record<PowerBlocker["kind"], string> = {
-  aspm: "PCIe link L1 off",
-  runtime_pm: "runtime PM on",
-  usb_autosuspend: "autosuspend off",
-  aspm_wired: "wired card kept awake",
-};
-
-/** A blocker's name and what keeps it awake. */
-export function blockerRow(b: PowerBlocker): { name: string; detail: string } {
-  const name = b.name || b.driver || b.id;
-  const fix =
-    b.kind === "aspm_wired"
-      ? `let ${b.driver} cards sleep`
-      : `${profileLabel(b.fix)} turns it off`;
-  return { name, detail: [b.device, b.id, BLOCKS[b.kind], fix].join(" · ") };
-}
+/** A blocker's display name: device name, driver, or hardware id. */
+export const blockerName = (b: PowerBlocker): string =>
+  b.name || b.driver || b.id;
 
 /** The wired cards grouped by driver, for one switch each; drivers in order. */
 export function wiredDrivers(
