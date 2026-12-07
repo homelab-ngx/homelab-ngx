@@ -3,7 +3,7 @@
  * directional edges, and SVG layout geometry for the Access page chart.
  */
 import type { Schema } from "./api/client.ts";
-import { stackTitle } from "./stacks.ts";
+import { idleReasonLabel, stackTitle, type StackIdleReasonCode } from "./stacks.ts";
 
 export type StackNetwork = Schema<"StackNetwork">;
 export type StackNetworkNode = Schema<"StackNetworkNode">;
@@ -19,6 +19,8 @@ export interface ChartPath {
   lines: string[];
   added: boolean;
   idle: boolean;
+  idleReasonCode?: StackIdleReasonCode;
+  idleVariable?: string;
   idleReason: string;
   source: StackNetworkPath["source"];
 }
@@ -42,8 +44,6 @@ export interface ChartNode {
   outbound: ChartEdge;
   inbound: ChartEdge;
   paths: ChartPath[];
-  /** Screen-reader summary of this node's reachability. */
-  ariaLabel: string;
   /** Desktop SVG layout box. */
   y: number;
   height: number;
@@ -62,8 +62,6 @@ export interface ChartModel {
   stackBox: { x: number; y: number; width: number; height: number };
   nodeX: number;
   nodeWidth: number;
-  /** Plain-text summary for screen readers. */
-  summary: string;
 }
 
 const SVG_WIDTH = 920;
@@ -115,7 +113,7 @@ function formatPort(p: StackNetworkPath): string {
   if (p.port) {
     return p.port_end && p.port_end > p.port ? `${p.port}-${p.port_end}/${p.protocol}` : `${p.port}/${p.protocol}`;
   }
-  return p.detail.replace(/->/g, "→");
+  return p.protocol;
 }
 
 function summarizeEdge(kind: StackNetworkKind, direction: "out" | "in", paths: StackNetworkPath[], state: EdgeState): string {
@@ -134,13 +132,30 @@ function summarizeEdge(kind: StackNetworkKind, direction: "out" | "in", paths: S
 }
 
 function formatPathLabel(kind: StackNetworkKind, direction: "out" | "in", p: StackNetworkPath): string {
-  const detail = p.detail.replace(/->/g, "→");
-  // Inbound port grants list the host/target ports in detail and resolved client CIDRs in addresses.
-  if (direction === "in" && (kind === "lan" || kind === "vpn" || kind === "tailnet" || kind === "custom") && p.addresses?.length) {
-    const missing = p.addresses.filter((a) => !detail.includes(a));
-    if (missing.length > 0) return `${detail} · ${missing.join(", ")}`;
+  if (p.protocol === "all") {
+    return kind === "internet" && direction === "out" ? "IPv4" : "all ports";
   }
-  return detail;
+  if (p.protocol === "https" && p.hostname) {
+    return p.target_port ? `${p.hostname} → :${p.target_port}` : p.hostname;
+  }
+  const portSpec = formatPort(p);
+  if (kind === "reverse_proxy" && direction === "out" && p.source === "builtin") {
+    return `${portSpec} · Caddy`;
+  }
+  if (p.scopes?.length) {
+    return `${portSpec} · API: ${p.scopes.join(", ")}`;
+  }
+  if (direction === "in" && p.target_port) {
+    const base = `${portSpec} → :${p.target_port}`;
+    return p.addresses?.length ? `${base} · ${p.addresses.join(", ")}` : base;
+  }
+  if (p.target) {
+    return `${p.target} · ${portSpec}`;
+  }
+  if (p.addresses?.length && kind !== "host") {
+    return `${p.addresses.join(", ")} · ${portSpec}`;
+  }
+  return portSpec;
 }
 
 function nodeHref(node: StackNetworkNode): string {
@@ -175,30 +190,6 @@ function nodeSubtitle(node: StackNetworkNode): string {
   return parts.join(" · ");
 }
 
-function describeNode(label: string, out: ChartEdge, inn: ChartEdge, paths: ChartPath[]): string {
-  if (out.state === "blocked" && inn.state === "blocked") {
-    return `${label}: blocked in both directions`;
-  }
-  const parts: string[] = [];
-  const outPaths = paths.filter((p) => p.direction === "out");
-  const inPaths = paths.filter((p) => p.direction === "in");
-  if (outPaths.length > 0) {
-    parts.push(
-      `outbound ${outPaths.map((p) => `${p.label}${p.added ? " (added here)" : ""}${p.idle && p.idleReason ? ` (idle: ${p.idleReason})` : ""}`).join(", ")}`,
-    );
-  } else {
-    parts.push("outbound blocked");
-  }
-  if (inPaths.length > 0) {
-    parts.push(
-      `inbound ${inPaths.map((p) => `${p.label}${p.added ? " (added here)" : ""}${p.idle && p.idleReason ? ` (idle: ${p.idleReason})` : ""}`).join(", ")}`,
-    );
-  } else {
-    parts.push("inbound blocked");
-  }
-  return `${label}: ${parts.join("; ")}`;
-}
-
 /** Builds the complete chart view model and desktop SVG layout from a stack's network view. */
 export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" | "network">): ChartModel {
   const title = stackTitle(stack);
@@ -222,31 +213,24 @@ export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" |
       added: node.inbound.some((p) => p.source === "added"),
     };
 
+    const toPath = (direction: "out" | "in", p: StackNetworkPath): ChartPath => {
+      const label = formatPathLabel(node.kind, direction, p);
+      return {
+        direction,
+        label,
+        lines: wrapText(label, p.source === "added" ? MAX_LINE_CHARS - 12 : MAX_LINE_CHARS),
+        added: p.source === "added",
+        idle: Boolean(p.idle),
+        idleReasonCode: p.idle_reason_code,
+        idleVariable: p.idle_variable,
+        idleReason: idleReasonLabel(p.idle_reason_code, p.idle_variable),
+        source: p.source,
+      };
+    };
+
     const paths: ChartPath[] = [
-      ...node.outbound.map((p) => {
-        const label = formatPathLabel(node.kind, "out", p);
-        return {
-          direction: "out" as const,
-          label,
-          lines: wrapText(label, p.source === "added" ? MAX_LINE_CHARS - 12 : MAX_LINE_CHARS),
-          added: p.source === "added",
-          idle: Boolean(p.idle),
-          idleReason: p.idle_reason ?? "",
-          source: p.source,
-        };
-      }),
-      ...node.inbound.map((p) => {
-        const label = formatPathLabel(node.kind, "in", p);
-        return {
-          direction: "in" as const,
-          label,
-          lines: wrapText(label, p.source === "added" ? MAX_LINE_CHARS - 12 : MAX_LINE_CHARS),
-          added: p.source === "added",
-          idle: Boolean(p.idle),
-          idleReason: p.idle_reason ?? "",
-          source: p.source,
-        };
-      }),
+      ...node.outbound.map((p) => toPath("out", p)),
+      ...node.inbound.map((p) => toPath("in", p)),
     ];
 
     const bodyHeight =
@@ -274,7 +258,6 @@ export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" |
       outbound,
       inbound,
       paths,
-      ariaLabel: describeNode(label, outbound, inbound, paths),
       y,
       height,
       outY: midY - 11,
@@ -284,11 +267,6 @@ export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" |
 
   const totalHeight = Math.max(STACK_HEIGHT + TOP_PAD + BOTTOM_PAD, cursorY - (nodes.length > 0 ? NODE_GAP : 0) + BOTTOM_PAD);
   const stackBoxY = Math.round((totalHeight - STACK_HEIGHT) / 2);
-
-  const summary =
-    nodes.length === 0
-      ? `${title}: no network view available.`
-      : `${title}${net.address ? ` (${net.address})` : ""}: ${nodes.map((n) => n.ariaLabel).join(". ")}.`;
 
   return {
     stackLabel: title,
@@ -300,6 +278,5 @@ export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" |
     stackBox: { x: STACK_X, y: stackBoxY, width: STACK_WIDTH, height: STACK_HEIGHT },
     nodeX: NODE_X,
     nodeWidth: NODE_WIDTH,
-    summary,
   };
 }

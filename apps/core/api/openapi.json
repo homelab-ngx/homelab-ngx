@@ -7137,8 +7137,17 @@
             "description": "True when the destination word stands for a network that is off on this host.",
             "type": "boolean"
           },
-          "idle_reason": {
-            "description": "Why an idle entry opens nothing now.",
+          "idle_reason_code": {
+            "description": "Machine-readable reason an idle entry opens nothing now.",
+            "enum": [
+              "no_lan",
+              "vpn_off",
+              "no_tailnet",
+              "variable_unset",
+              "variable_invalid",
+              "stack_stopped",
+              "stack_frozen"
+            ],
             "type": "string"
           },
           "port": {
@@ -7778,8 +7787,17 @@
             "description": "True when the linked stack is stopped or frozen.",
             "type": "boolean"
           },
-          "idle_reason": {
-            "description": "Why the link opens nothing now.",
+          "idle_reason_code": {
+            "description": "Machine-readable reason the link opens nothing now.",
+            "enum": [
+              "no_lan",
+              "vpn_off",
+              "no_tailnet",
+              "variable_unset",
+              "variable_invalid",
+              "stack_stopped",
+              "stack_frozen"
+            ],
             "type": "string"
           },
           "running": {
@@ -8601,10 +8619,6 @@
             },
             "type": "array"
           },
-          "detail": {
-            "description": "Short description of the path.",
-            "type": "string"
-          },
           "hostname": {
             "description": "Route hostname for reverse proxy inbound paths.",
             "type": "string"
@@ -8613,8 +8627,21 @@
             "description": "True when this path currently opens nothing.",
             "type": "boolean"
           },
-          "idle_reason": {
-            "description": "Why an idle path opens nothing.",
+          "idle_reason_code": {
+            "description": "Machine-readable reason an idle path opens nothing.",
+            "enum": [
+              "no_lan",
+              "vpn_off",
+              "no_tailnet",
+              "variable_unset",
+              "variable_invalid",
+              "stack_stopped",
+              "stack_frozen"
+            ],
+            "type": "string"
+          },
+          "idle_variable": {
+            "description": "Address variable name when the path waits on a variable.",
             "type": "string"
           },
           "port": {
@@ -8637,6 +8664,13 @@
             ],
             "type": "string"
           },
+          "scopes": {
+            "description": "Approved daemon API scopes for host API paths.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "source": {
             "description": "Where this path came from: builtin (default), manifest (grant), or added (operator addition).",
             "enum": [
@@ -8644,6 +8678,10 @@
               "manifest",
               "added"
             ],
+            "type": "string"
+          },
+          "target": {
+            "description": "Unresolved destination name or address ref (e.g. lan, vpn, or variable name).",
             "type": "string"
           },
           "target_port": {
@@ -8654,7 +8692,6 @@
         },
         "required": [
           "protocol",
-          "detail",
           "source"
         ],
         "type": "object"

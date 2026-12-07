@@ -52,7 +52,7 @@ describe("StackLinks", () => {
             running: false,
             frozen: false,
             idle: true,
-            idle_reason: "media is stopped",
+            idle_reason_code: "stack_stopped",
             updated_at: "2026-12-01T10:00:00Z",
           },
         ]),
@@ -61,7 +61,7 @@ describe("StackLinks", () => {
 
     expect(screen.getByRole("link", { name: "Media" }).getAttribute("href")).toBe("/stacks/media/access");
     expect(screen.getByText(/Outbound →/)).toBeTruthy();
-    expect(screen.getByText(/Idle: media is stopped/)).toBeTruthy();
+    expect(screen.getByText(/Idle: stopped/)).toBeTruthy();
     expect(screen.getByText("stopped")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Media two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Media" })).toBeTruthy();

@@ -53,37 +53,8 @@ export function groupVariables(vars: StackVariable[]): VariableGroups {
 /** A declared variable is unfilled and the stack cannot be installed or updated without it. */
 export const needsValue = (v: StackVariable) => v.required && v.source === "unset";
 
-/** Where a path is mounted in the stack, and how. */
-export const mountText = (v: StackVariable) =>
-  `${v.mount ?? "?"} · ${v.read_only_by_operator ? "read-only (set on this host)" : v.read_only ? "read-only" : "read-write"}`;
-
 /** The manifest itself binds the path read-only, so it cannot be made writable here. */
 export const declaredReadOnly = (v: StackVariable) => !!v.read_only && !v.read_only_by_operator;
-
-/** Who in the stack takes a path's owner and group, in words; "" when nobody does. */
-export function ownerText(v: StackVariable): string {
-  if (v.owner && v.group) return `The stack's user ${v.owner} and group ${v.group} take the folder's owner and group.`;
-  if (v.owner) return `The stack's user ${v.owner} takes this folder's owner.`;
-  if (v.group) return `The stack's group ${v.group} takes this folder's group.`;
-  return "";
-}
-
-/** Who owns a path's folder now, in words; "" when the stack takes no owner from it or it has none yet. */
-export function ownedText(v: StackVariable): string {
-  const who = `${v.folder_uid ?? "?"}:${v.folder_gid ?? "?"}`;
-  switch (v.owner_state) {
-    case "ok":
-      return `The folder has this host's ids for them (${who}).`;
-    case "own":
-      return `The folder came with ids of its own (${who}), and the stack uses those.`;
-    case "root":
-      return `The folder is owned by root (${who}), which the stack cannot use. Change owner, in the row's menu, gives it this host's ids.`;
-    case "group_differs":
-      return `Another stack's folder has another id for the group ${v.group} than this one (${who}), so the two do not share files.`;
-    default:
-      return "";
-  }
-}
 
 const kindWords: Record<VariableKind, string> = { env: "a setting", secret: "a secret", path: "a path", address: "an address" };
 

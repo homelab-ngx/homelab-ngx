@@ -2,6 +2,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
+  import { idleReasonLabel } from "#lib/stacks.ts";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
 
@@ -145,13 +146,14 @@
           e.addresses?.length && !(e.addresses.length === 1 && (e.addresses[0] === e.to || e.addresses[0] === `${e.to}/32`))
             ? e.addresses.join(", ")
             : ""}
+        {@const idleText = e.idle ? idleReasonLabel(e.idle_reason_code) : ""}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
           <span class="min-w-0 flex-1">
             <span class="font-medium">{label}</span>
             <span class="ml-1.5 text-muted">{portSpec}</span>
-            {#if addrLine || (e.idle && e.idle_reason)}
+            {#if addrLine || idleText}
               <span class="block text-xs text-muted">
-                {[addrLine, e.idle && e.idle_reason ? `Idle: ${e.idle_reason}` : ""].filter(Boolean).join(" · ")}
+                {[addrLine, idleText ? `Idle: ${idleText}` : ""].filter(Boolean).join(" · ")}
               </span>
             {/if}
           </span>

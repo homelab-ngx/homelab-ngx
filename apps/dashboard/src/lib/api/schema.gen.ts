@@ -5329,8 +5329,11 @@ export interface components {
             addresses?: string[];
             /** @description True when the destination word stands for a network that is off on this host. */
             idle?: boolean;
-            /** @description Why an idle entry opens nothing now. */
-            idle_reason?: string;
+            /**
+             * @description Machine-readable reason an idle entry opens nothing now.
+             * @enum {string}
+             */
+            idle_reason_code?: "no_lan" | "vpn_off" | "no_tailnet" | "variable_unset" | "variable_invalid" | "stack_stopped" | "stack_frozen";
             /**
              * Format: int64
              * @description Port number, or the start of a port range.
@@ -5571,8 +5574,11 @@ export interface components {
             frozen?: boolean;
             /** @description True when the linked stack is stopped or frozen. */
             idle?: boolean;
-            /** @description Why the link opens nothing now. */
-            idle_reason?: string;
+            /**
+             * @description Machine-readable reason the link opens nothing now.
+             * @enum {string}
+             */
+            idle_reason_code?: "no_lan" | "vpn_off" | "no_tailnet" | "variable_unset" | "variable_invalid" | "stack_stopped" | "stack_frozen";
             /** @description The linked stack is running. */
             running: boolean;
             /** @description Installed name of the linked stack. */
@@ -5856,14 +5862,17 @@ export interface components {
         StackNetworkPath: {
             /** @description Resolved destination addresses (outbound) or client addresses (inbound). */
             addresses?: string[];
-            /** @description Short description of the path. */
-            detail: string;
             /** @description Route hostname for reverse proxy inbound paths. */
             hostname?: string;
             /** @description True when this path currently opens nothing. */
             idle?: boolean;
-            /** @description Why an idle path opens nothing. */
-            idle_reason?: string;
+            /**
+             * @description Machine-readable reason an idle path opens nothing.
+             * @enum {string}
+             */
+            idle_reason_code?: "no_lan" | "vpn_off" | "no_tailnet" | "variable_unset" | "variable_invalid" | "stack_stopped" | "stack_frozen";
+            /** @description Address variable name when the path waits on a variable. */
+            idle_variable?: string;
             /**
              * Format: int64
              * @description Port number, or the start of a port range; absent when all ports are open.
@@ -5879,11 +5888,15 @@ export interface components {
              * @enum {string}
              */
             protocol: "tcp" | "udp" | "https" | "all";
+            /** @description Approved daemon API scopes for host API paths. */
+            scopes?: string[];
             /**
              * @description Where this path came from: builtin (default), manifest (grant), or added (operator addition).
              * @enum {string}
              */
             source: "builtin" | "manifest" | "added";
+            /** @description Unresolved destination name or address ref (e.g. lan, vpn, or variable name). */
+            target?: string;
             /**
              * Format: int64
              * @description Port inside the stack when forwarding from a host port or reverse proxy route.

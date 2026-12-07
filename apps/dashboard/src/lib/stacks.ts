@@ -304,13 +304,62 @@ export function packageChannelLabel(s: Pick<Stack, "nixpkgs" | "approved" | "fet
   return `NixOS ${nixpkgsLabel(spec)}`;
 }
 
-export interface UpdateBanner {
-  heading: string;
-  details: string[];
-  action: "review" | "update" | "rebuild";
+export type StackIdleReasonCode = Schema<"StackIdleGrant">["reason_code"];
+
+/** Terse label for a daemon idle reason code (1-3 words, no sentence). */
+export function idleReasonLabel(code?: StackIdleReasonCode, variable?: string): string {
+  switch (code) {
+    case "no_lan":
+      return "no LAN subnet";
+    case "vpn_off":
+      return "VPN off";
+    case "no_tailnet":
+      return "no tailnet";
+    case "variable_unset":
+      return variable ? `${variable} unset` : "variable unset";
+    case "variable_invalid":
+      return variable ? `${variable} invalid` : "variable invalid";
+    case "stack_stopped":
+      return "stopped";
+    case "stack_frozen":
+      return "frozen";
+    default:
+      return "";
+  }
 }
 
-/** Heading, revision summary lines and action button for the stack page's update banner. */
+export type UpdateBannerKind =
+  | "definition_app"
+  | "definition_packages"
+  | "definition"
+  | "app"
+  | "dependencies"
+  | "packages"
+  | "owners"
+  | "ready";
+
+export type UpdateAccessChange = "new_services_and_access" | "new_services" | "new_access" | "less_access" | "unchanged";
+
+export interface UpdateBanner {
+  kind: UpdateBannerKind;
+  action: "review" | "update" | "rebuild";
+  definition?: {
+    from: string;
+    to: string;
+    commits: number;
+    access: UpdateAccessChange;
+  };
+  apps: { name: string; from: string; to: string }[];
+  packages?: {
+    channel: string;
+    from: string;
+    to: string;
+    dependenciesOnly: boolean;
+  };
+  ownersChanged: boolean;
+}
+
+/** Structured update facts for the stack page's update banner. */
 export function updateBanner(s: Stack): UpdateBanner {
   const reasons = updateReasons(s);
   const needsApproval = s.update_state === "needs_approval";
@@ -320,43 +369,43 @@ export function updateBanner(s: Stack): UpdateBanner {
   const hasPkg = reasons.includes("packages") || hasApp || hasDeps;
   const hasOwn = reasons.includes("owners");
 
-  let heading = "Update ready";
-  if (hasDef && hasApp) heading = "Stack definition + app update";
-  else if (hasDef && hasPkg) heading = "Stack definition + package update";
-  else if (hasDef) heading = "Stack definition update";
-  else if (hasApp) heading = "App update";
-  else if (hasDeps) heading = "Dependency update";
-  else if (hasPkg) heading = "Package update";
-  else if (hasOwn) heading = "Rebuild needed";
+  let kind: UpdateBannerKind = "ready";
+  if (hasDef && hasApp) kind = "definition_app";
+  else if (hasDef && hasPkg) kind = "definition_packages";
+  else if (hasDef) kind = "definition";
+  else if (hasApp) kind = "app";
+  else if (hasDeps) kind = "dependencies";
+  else if (hasPkg) kind = "packages";
+  else if (hasOwn) kind = "owners";
 
-  const details: string[] = [];
+  let definition: UpdateBanner["definition"];
   if (hasDef) {
-    const from = runningRev(s) ?? s.approved?.rev;
+    const from = runningRev(s) ?? s.approved?.rev ?? "";
     const to = needsApproval ? s.fetched.rev : (s.approved?.rev ?? s.fetched.rev);
-    const commits = `${s.commits.length || "new"} commit${s.commits.length === 1 ? "" : "s"}`;
     const hasNewGrants = (s.new_grants?.length ?? 0) > 0;
     const hasNewServices = (s.new_services?.length ?? 0) > 0;
-    const access = needsApproval
+    const access: UpdateAccessChange = needsApproval
       ? hasNewGrants && hasNewServices
-        ? "new services and access"
+        ? "new_services_and_access"
         : hasNewServices
-          ? "adds new services"
-          : "asks for new access"
+          ? "new_services"
+          : "new_access"
       : (s.grant_changes ?? []).some((c) => c.change === "removed")
-        ? "less access"
-        : "no new access";
-    const line = `${shortRev(from)} → ${shortRev(to)} · ${commits} · ${access}`;
-    details.push(hasPkg || hasOwn ? `definition ${line}` : line);
-  }
-  for (const a of s.app_updates ?? []) details.push(`${a.package} ${a.from} → ${a.to}`);
-  if (hasPkg) {
-    details.push(`${packageChannelLabel(s)} · ${shortRev(runningNixpkgs(s))} → ${shortRev(s.nixpkgs_rev)}`);
-  }
-  if (hasDeps && !hasApp) details.push("No named app changes version");
-  if (hasOwn) {
-    details.push("Folder owners changed");
+        ? "less_access"
+        : "unchanged";
+    definition = { from, to, commits: s.commits.length, access };
   }
 
+  const apps = (s.app_updates ?? []).map((a) => ({ name: a.package, from: a.from, to: a.to }));
+  const packages = hasPkg
+    ? {
+        channel: packageChannelLabel(s),
+        from: runningNixpkgs(s) ?? "",
+        to: s.nixpkgs_rev ?? "",
+        dependenciesOnly: hasDeps && !hasApp,
+      }
+    : undefined;
+
   const action: UpdateBanner["action"] = needsApproval ? "review" : hasOwn && !hasDef && !hasPkg ? "rebuild" : "update";
-  return { heading, details, action };
+  return { kind, action, definition, apps, packages, ownersChanged: hasOwn };
 }

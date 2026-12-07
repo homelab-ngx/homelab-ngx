@@ -14,6 +14,25 @@
     [chart.stackName !== chart.stackLabel ? chart.stackName : "", chart.stackAddress].filter(Boolean).join(" · "),
   );
 
+  function nodeAria(node: ChartNode): string {
+    if (node.outbound.state === "blocked" && node.inbound.state === "blocked") {
+      return `${node.label}: blocked`;
+    }
+    const fmt = (list: ChartPath[]) =>
+      list.map((p) => [p.label, p.added ? "added here" : "", p.idle && p.idleReason ? `idle: ${p.idleReason}` : ""].filter(Boolean).join(", ")).join("; ");
+    const outPaths = node.paths.filter((p) => p.direction === "out");
+    const inPaths = node.paths.filter((p) => p.direction === "in");
+    const outPart = outPaths.length > 0 ? `out ${fmt(outPaths)}` : "out blocked";
+    const inPart = inPaths.length > 0 ? `in ${fmt(inPaths)}` : "in blocked";
+    return `${node.label}: ${outPart}; ${inPart}`;
+  }
+
+  const chartSummary = $derived(
+    chart.nodes.length === 0
+      ? `${chart.stackLabel}: no network data.`
+      : `${chart.stackLabel}${chart.stackAddress ? ` (${chart.stackAddress})` : ""}: ${chart.nodes.map(nodeAria).join(". ")}.`,
+  );
+
   /** Distribute curve anchors evenly along the stack box's right edge so curves fan cleanly. */
   function stackAnchorY(index: number, total: number, offset: number): number {
     const { y, height } = chart.stackBox;
@@ -93,7 +112,7 @@
     </div>
   </div>
 
-  <p class="sr-only">{chart.summary}</p>
+  <p class="sr-only">{chartSummary}</p>
 
   {#if chart.nodes.length === 0}
     <p class="mt-3 text-muted">No network data.</p>
@@ -239,7 +258,7 @@
           {@const offsets = pathOffsets(node.paths)}
           <a
             href={node.href}
-            aria-label={node.ariaLabel}
+            aria-label={nodeAria(node)}
             class="access-node focus:outline-none"
           >
             <g>
@@ -367,7 +386,7 @@
           <li>
             <a
               href={node.href}
-              aria-label={node.ariaLabel}
+              aria-label={nodeAria(node)}
               class="block rounded-lg border px-3 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {node.tone === 'linked'
                 ? 'border-ok bg-ok-soft'
                 : node.tone === 'open'
@@ -377,7 +396,7 @@
               <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                 <span class="font-semibold {node.tone === 'linked' ? 'text-ok' : node.tone === 'blocked' ? 'text-muted' : 'text-fg'}">{node.label}</span>
                 {#if node.subtitle}
-                  <span class="text-xs text-muted break-all">{node.subtitle}</span>
+                  <span class="text-xs break-words text-muted">{node.subtitle}</span>
                 {/if}
               </div>
 
@@ -421,7 +440,7 @@
                     <li class={path.idle ? "opacity-70" : ""}>
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="font-semibold {path.idle ? 'text-muted' : 'text-ok'}">{path.direction === "out" ? "→" : "←"}</span>
-                        <span class="break-all {path.idle ? 'text-muted' : 'text-fg'}">{path.label}</span>
+                        <span class="break-words {path.idle ? 'text-muted' : 'text-fg'}">{path.label}</span>
                         {#if path.added}
                           <span class="rounded-full bg-accent-soft px-1.5 py-0.5 text-xs text-accent">added here</span>
                         {/if}

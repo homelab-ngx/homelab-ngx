@@ -193,24 +193,28 @@ export function toggleServiceChoice(
   return { disabled: next, cascaded: needs };
 }
 
-/** The section hint after a service toggle cascaded to other services. */
-export function serviceToggleHint(
+export interface ServiceCascade {
+  target: string;
+  action: "enabled" | "disabled";
+  affected: string[];
+}
+
+/** Structured cascade details after a service toggle affected other services; null when none cascaded. */
+export function serviceToggleCascade(
   services: readonly StackManifestService[],
   targetUnit: string,
   checked: boolean,
   cascaded: readonly string[],
   stackName?: string,
-): string {
-  if (cascaded.length === 0) return "";
+): ServiceCascade | null {
+  if (cascaded.length === 0) return null;
   const byUnit = new Map(services.map((s) => [s.unit, s]));
   const nameOf = (u: string) => serviceDisplayName(byUnit.get(u) ?? { unit: u }, stackName);
-  const target = nameOf(targetUnit);
-  const names = joinNames(cascaded.map(nameOf));
-  const plural = cascaded.length > 1;
-  if (!checked) {
-    return `${names} ${plural ? "are off too: they need" : "is off too: it needs"} ${target}.`;
-  }
-  return `${names} ${plural ? "are on too:" : "is on too:"} ${target} needs ${plural ? "them" : "it"}.`;
+  return {
+    target: nameOf(targetUnit),
+    action: checked ? "enabled" : "disabled",
+    affected: cascaded.map(nameOf),
+  };
 }
 
 // ---- grants ----
@@ -230,19 +234,14 @@ export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
   return rev?.grants ?? [];
 }
 
-const mayFailWord: Record<string, string> = { storage: "storage", gpu: "the GPU", containers: "containers" };
-
-/** Section hint when one or more storage, GPU or containers grants are declined. */
-export function mayFailHint(declined: readonly StackGrant[], withRollback = true): string {
-  const kinds: string[] = [];
+/** Deduplicated grant kinds among declined grants whose absence may keep the stack from starting. */
+export function mayFailKinds(declined: readonly StackGrant[]): StackGrant["kind"][] {
+  const kinds: StackGrant["kind"][] = [];
   for (const g of declined) {
     if (!grantMayFail(g)) continue;
-    const w = mayFailWord[g.kind] ?? g.kind;
-    if (!kinds.includes(w)) kinds.push(w);
+    if (!kinds.includes(g.kind)) kinds.push(g.kind);
   }
-  if (kinds.length === 0) return "";
-  const base = `Without ${joinNames(kinds)}, the stack may not start.`;
-  return withRollback ? `${base} A failed start rolls back.` : base;
+  return kinds;
 }
 
 /**

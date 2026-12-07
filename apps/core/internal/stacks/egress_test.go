@@ -172,7 +172,7 @@ func TestSetEgressNetworkViewAndIdleAndRestore(t *testing.T) {
 
 	// Verify idle VPN entry is reported in AddedEgress and IdleGrants.
 	if !slices.ContainsFunc(s.AddedEgress, func(e StackEgress) bool {
-		return e.To == "vpn" && e.Idle && e.IdleReason == "the VPN is off"
+		return e.To == "vpn" && e.Idle && e.IdleReasonCode == IdleReasonVPNOff
 	}) {
 		t.Errorf("expected idle vpn entry in AddedEgress: %+v", s.AddedEgress)
 	}
@@ -205,7 +205,7 @@ func TestSetEgressNetworkViewAndIdleAndRestore(t *testing.T) {
 	}
 	vpnNode := findNode(NetworkVPN)
 	if vpnNode == nil || !slices.ContainsFunc(vpnNode.Outbound, func(p StackNetworkPath) bool {
-		return p.Port == 5432 && p.Source == NetworkSourceAdded && p.Idle && p.IdleReason == "the VPN is off"
+		return p.Port == 5432 && p.Source == NetworkSourceAdded && p.Idle && p.IdleReasonCode == IdleReasonVPNOff
 	}) {
 		t.Errorf("vpn node missing idle added 5432/tcp: %+v", vpnNode)
 	}

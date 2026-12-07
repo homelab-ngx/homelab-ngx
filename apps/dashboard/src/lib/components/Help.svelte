@@ -5,10 +5,11 @@
   interface Props {
     /** The label on the page; clicking it unfolds the help under it. */
     label: string;
+    title?: string;
     class?: string;
     children: Snippet;
   }
-  let { label, class: cls = "", children }: Props = $props();
+  let { label, title, class: cls = "", children }: Props = $props();
 
   const id = $props.id();
   /** This label's own click, on top of the header's Help switch. */
@@ -21,6 +22,7 @@
      so the label can sit in a heading; it takes a full row in a flex parent. -->
 <button
   type="button"
+  {title}
   class="cursor-help rounded-sm text-left underline decoration-muted/45 decoration-dotted underline-offset-4 hover:decoration-muted focus-visible:decoration-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [letter-spacing:inherit] [text-transform:inherit] {cls}"
   aria-expanded={open}
   aria-controls={open ? id : undefined}

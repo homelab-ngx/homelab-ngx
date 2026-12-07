@@ -14,10 +14,7 @@
     declaredReadOnly,
     generateKey,
     groupVariables,
-    mountText,
     nameProblem,
-    ownerText,
-    ownedText,
     needsValue,
     variableError,
     type StackVariable,
@@ -352,7 +349,38 @@
 
 {#snippet helpFor(v: StackVariable)}
   {#if v.description}<span class="block">{v.description}</span>{/if}
-  {#if v.kind === "path"}<span class="block">Mounts at {mountText(v)}.</span>{/if}
+  {#if v.kind === "path"}
+    <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+      <dt class="label self-baseline">Mount</dt>
+      <dd class="min-w-0 break-words">
+        {v.mount ?? "?"} · {v.read_only ? "read-only" : "read-write"}{#if v.read_only_by_operator} · host override{/if}
+      </dd>
+      {#if v.owner || v.group}
+        <dt class="label self-baseline">Stack id</dt>
+        <dd class="min-w-0">
+          {[v.owner, v.group].filter(Boolean).join(":")}
+        </dd>
+      {/if}
+      {#if v.owner_state}
+        <dt class="label self-baseline">Folder ids</dt>
+        <dd class="min-w-0">
+          {ids(v.folder_uid, v.folder_gid)} ·
+          {#if v.owner_state === "ok"}
+            host ids
+          {:else if v.owner_state === "own"}
+            folder's own
+          {:else if v.owner_state === "root"}
+            root (use Change owner in the row menu)
+          {:else if v.owner_state === "group_differs"}
+            group {v.group} differs from another stack's folder
+          {/if}
+        </dd>
+      {/if}
+    </dl>
+    {#if v.owner || v.group}
+      <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this folder's ids.</span>
+    {/if}
+  {/if}
   {#if v.builtin}<span class="block">This host fills it in{v.secret ? ", and issues a new one when the stack's API access changes" : ""}.</span>{/if}
   {#if v.kind === "address" && v.single}
     <span class="block">One IPv4 address. The stack gets it, and its network access to or from it follows.</span>
@@ -360,8 +388,6 @@
     <span class="block">The ticked networks and the custom addresses add up: the stack gets all of them, and its network access to or from them follows. A network that is off adds nothing.</span>
     <span class="block">The line under the boxes is what the stack gets.</span>
   {/if}
-  {#if ownerText(v)}<span class="block">{ownerText(v)}</span>{/if}
-  {#if ownedText(v)}<span class="block">{ownedText(v)}</span>{/if}
   {#if fileOnly(v)}<span class="block">Delivered only as /run/secrets/{v.name}, not in /run/secrets/env.</span>{/if}
   {#if v.secret && !v.builtin}<span class="block">Generate, in the row's menu, fills in a random 32-byte key.</span>{/if}
   {#if v.updated_at}<span class="block">Set {stamp(v.updated_at)}</span>{/if}
@@ -374,13 +400,13 @@
   <!-- One line from lg up: name, state, field, actions. On a phone the name and state share a line above the field. -->
   <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
     {#if hasAbout(v)}
-      <Help label={v.name} class="break-all">{@render helpFor(v)}</Help>
+      <Help label={v.name} title={v.name} class="min-w-0 max-w-full truncate">{@render helpFor(v)}</Help>
     {:else}
-      <span class="break-all">{v.name}</span>
+      <span class="min-w-0 truncate" title={v.name}>{v.name}</span>
     {/if}
     <Pill tone={st.tone}>{st.word}</Pill>
     {#if v.builtin}
-      <span class="break-all">{v.secret ? (v.set ? "issued" : "not issued") : v.value}</span>
+      <span class="min-w-0 truncate" title={v.secret ? undefined : v.value}>{v.secret ? (v.set ? "issued" : "not issued") : v.value}</span>
       <span></span>
     {:else}
       {#if v.secret}
@@ -469,7 +495,7 @@
               />
             {/if}
           </span>
-          {#if gets}<span class="break-all text-muted">Gets {gets}</span>{/if}
+          {#if gets}<span class="break-words text-muted">Gets {gets}</span>{/if}
         </span>
       {:else if v.kind === "path"}
         <PathInput
@@ -509,7 +535,7 @@
 {#snippet folderRow(f: Schema<"StackFolder">)}
   {@const err = errors[`folder ${f.mount}`] ?? ""}
   <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
-    <Help label={folderLabel(f)} class="break-all">
+    <Help label={folderLabel(f)} title={folderLabel(f)} class="min-w-0 max-w-full truncate">
       {#if folderName(f)}
         <span class="block">Mounted at {f.mount} in the stack.</span>
       {:else}
@@ -523,7 +549,7 @@
     {:else}
       <Pill tone="ok">{f.read_only ? "read-only" : "writable"}</Pill>
     {/if}
-    <span class="break-all">{f.path}</span>
+    <span class="min-w-0 truncate" title={f.path}>{f.path}</span>
     <span class="flex justify-end gap-1">
       <a class="btn btn-sm px-1.5" href={browseHref(f.path)} aria-label="Browse {f.path}" title="Browse files">
         <FolderOpen class="size-4" aria-hidden="true" />

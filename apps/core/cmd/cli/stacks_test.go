@@ -563,7 +563,7 @@ func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 					ID:       "internet",
 					Label:    "Internet",
 					Active:   true,
-					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Detail: "IPv4 outbound", Source: stacks.NetworkSourceBuiltin}},
+					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Source: stacks.NetworkSourceBuiltin}},
 				},
 				{
 					Kind:     stacks.NetworkStack,
@@ -571,7 +571,7 @@ func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 					Label:    "Media",
 					Stack:    "media",
 					Active:   true,
-					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Detail: "all ports", Source: stacks.NetworkSourceAdded}},
+					Outbound: []stacks.StackNetworkPath{{Protocol: "all", Source: stacks.NetworkSourceAdded}},
 				},
 				{
 					Kind:   stacks.NetworkOtherStacks,
@@ -671,7 +671,7 @@ func TestStackEgressCommands(t *testing.T) {
 					ID:       "host",
 					Label:    "Host",
 					Active:   true,
-					Outbound: []stacks.StackNetworkPath{{Protocol: "tcp", Port: 25, Detail: "25/tcp", Source: stacks.NetworkSourceAdded}},
+					Outbound: []stacks.StackNetworkPath{{Protocol: "tcp", Port: 25, Source: stacks.NetworkSourceAdded}},
 				},
 			},
 		},

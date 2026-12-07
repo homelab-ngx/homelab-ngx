@@ -22,6 +22,7 @@
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import {
     describeSource,
+    idleReasonLabel,
     routeLinks,
     servicesOf,
     sourceHref,
@@ -30,6 +31,8 @@
     stateLabel,
     stateTone,
     updateBanner,
+    type UpdateAccessChange,
+    type UpdateBannerKind,
   } from "#lib/stacks.ts";
   import { openShellWindow } from "#lib/shell.ts";
   import { missingVariables } from "#lib/variables.ts";
@@ -138,26 +141,24 @@
     ];
   }
 
-  function idleReasonLabel(g: Stack["idle_grants"][number]): string {
-    switch (g.reason_code) {
-      case "no_lan":
-        return "no LAN subnet";
-      case "vpn_off":
-        return "VPN off";
-      case "no_tailnet":
-        return "no tailnet";
-      case "variable_unset":
-        return g.variable ? `${g.variable} unset` : "variable unset";
-      case "variable_invalid":
-        return g.variable ? `${g.variable} invalid` : "variable invalid";
-      case "stack_stopped":
-        return "stopped";
-      case "stack_frozen":
-        return "frozen";
-      default:
-        return g.reason ?? "";
-    }
-  }
+  const BANNER_HEADING: Record<UpdateBannerKind, string> = {
+    definition_app: "Definition + app update",
+    definition_packages: "Definition + package update",
+    definition: "Definition update",
+    app: "App update",
+    dependencies: "Dependency update",
+    packages: "Package update",
+    owners: "Rebuild needed",
+    ready: "Update ready",
+  };
+
+  const ACCESS_CHANGE_LABEL: Record<UpdateAccessChange, string> = {
+    new_services_and_access: "new services & access",
+    new_services: "new services",
+    new_access: "new access",
+    less_access: "less access",
+    unchanged: "same access",
+  };
 
   /** The host directories a removal leaves alone: fixed storage, the paths' values and the added folders. */
   function keptPaths(s: Stack): string[] {
@@ -222,16 +223,31 @@
           <div class="border-t border-accent/40 bg-accent-soft px-5 py-2.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <div class="min-w-48 flex-1">
-                <span class="font-semibold">{banner.heading}</span>
-                {#if banner.details.length === 1}
-                  <span class="text-muted"> {banner.details[0]}</span>
-                {:else if banner.details.length > 1}
-                  <ul class="mt-0.5 text-muted">
-                    {#each banner.details as d (d)}
-                      <li>{d}</li>
-                    {/each}
-                  </ul>
-                {/if}
+                <span class="font-semibold">{BANNER_HEADING[banner.kind]}</span>
+                <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+                  {#if banner.definition}
+                    {@const def = banner.definition}
+                    <dt class="label self-baseline">Definition</dt>
+                    <dd class="min-w-0 text-muted">
+                      {shortRev(def.from)} → {shortRev(def.to)} · {def.commits || "new"} commit{def.commits === 1 ? "" : "s"} · {ACCESS_CHANGE_LABEL[def.access]}
+                    </dd>
+                  {/if}
+                  {#each banner.apps as a (a.name)}
+                    <dt class="label self-baseline">{a.name}</dt>
+                    <dd class="min-w-0 text-muted">{a.from} → {a.to}</dd>
+                  {/each}
+                  {#if banner.packages}
+                    {@const pkg = banner.packages}
+                    <dt class="label self-baseline">{pkg.channel}</dt>
+                    <dd class="min-w-0 text-muted">
+                      {shortRev(pkg.from)} → {shortRev(pkg.to)}{#if pkg.dependenciesOnly}{" · "}dependencies only{/if}
+                    </dd>
+                  {/if}
+                  {#if banner.ownersChanged}
+                    <dt class="label self-baseline">Owners</dt>
+                    <dd class="min-w-0 text-muted">folder ids changed</dd>
+                  {/if}
+                </dl>
               </div>
               {#if banner.action === "review"}
                 <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review…</button>
@@ -286,10 +302,11 @@
           <p>Open nothing now:</p>
           <ul class="grid gap-1">
             {#each s.idle_grants as g (`${g.kind}:${g.key ?? g.subject}`)}
+              {@const idleWhy = idleReasonLabel(g.reason_code, g.variable) || g.reason}
               <li>
                 <span class="label mr-1.5 text-warn">{g.kind}</span>
                 <span>{g.subject}</span>{#each g.fields ?? [] as f (f.name)}{#if f.value}<span class="text-warn/80"> · {f.value}</span>{/if}{/each}
-                {#if idleReasonLabel(g)}<span class="text-warn/80"> · {idleReasonLabel(g)}</span>{/if}
+                {#if idleWhy}<span class="text-warn/80"> · {idleWhy}</span>{/if}
               </li>
             {/each}
           </ul>
@@ -362,7 +379,7 @@
         <dd>{s.running ? bytes(s.usage?.memory_bytes) : "–"}</dd>
         {#if s.address}
           <dt class="text-muted">Address</dt>
-          <dd class="break-all">{s.address}</dd>
+          <dd class="truncate" title={s.address}>{s.address}</dd>
         {/if}
         <dt class="text-muted">Stack repo</dt>
         <dd class="break-words">{src.branch}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
@@ -384,7 +401,7 @@
       <div>
         <p class="label">Kept</p>
         <p>Data folder, variables and host folders.</p>
-        <ul class="mt-1">{#each keptPaths(s) as p (p)}<li class="break-all">{p}</li>{/each}</ul>
+        <ul class="mt-1">{#each keptPaths(s) as p (p)}<li class="break-words">{p}</li>{/each}</ul>
       </div>
       {#if s.running}<p class="text-warn">Stop the stack first.</p>{/if}
     </div>

@@ -2,7 +2,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
-  import { stackTitle, stackTitles } from "#lib/stacks.ts";
+  import { idleReasonLabel, stackTitle, stackTitles } from "#lib/stacks.ts";
   import Help from "./Help.svelte";
   import Pill, { type Tone } from "./Pill.svelte";
 
@@ -107,7 +107,8 @@
       {#each links as l (l.target)}
         {@const st = peerState(l)}
         {@const label = titleOf(l.target)}
-        {@const meta = [directionLabel(l.direction), l.address, l.idle && l.idle_reason ? `Idle: ${l.idle_reason}` : ""].filter(Boolean).join(" · ")}
+        {@const idleText = l.idle ? idleReasonLabel(l.idle_reason_code) : ""}
+        {@const meta = [directionLabel(l.direction), l.address, idleText ? `Idle: ${idleText}` : ""].filter(Boolean).join(" · ")}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
           <span class="min-w-0 flex-1">
             <a class="link font-medium" href="/stacks/{l.target}/access">{label}</a>

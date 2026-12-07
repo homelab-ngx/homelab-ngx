@@ -41,7 +41,7 @@ describe("StackEgress", () => {
             port: 8443,
             proto: "tcp",
             idle: true,
-            idle_reason: "the host is not on a tailnet",
+            idle_reason_code: "no_tailnet",
             updated_at: "2026-12-01T10:00:00Z",
           },
         ]),
@@ -51,7 +51,7 @@ describe("StackEgress", () => {
     expect(screen.getByText("25/tcp")).toBeTruthy();
     expect(screen.getByText("8000-8100/udp")).toBeTruthy();
     expect(screen.getByText("192.0.2.0/24")).toBeTruthy();
-    expect(screen.getByText(/Idle: the host is not on a tailnet/)).toBeTruthy();
+    expect(screen.getByText(/Idle: no tailnet/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Host 25/tcp" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove LAN 8000-8100/udp" })).toBeTruthy();
   });

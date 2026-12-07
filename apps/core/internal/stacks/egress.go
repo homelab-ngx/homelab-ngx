@@ -281,7 +281,7 @@ func addedEgressView(added []storedEgress, gw string, nets Nets) []StackEgress {
 			if cidrs, ok := nets.Word(e.To); ok {
 				if len(cidrs) == 0 {
 					v.Idle = true
-					v.IdleReason = nets.why(e.To)
+					v.IdleReasonCode = nets.whyCode(e.To)
 				} else {
 					v.Addresses = cidrs
 				}

@@ -179,7 +179,7 @@ describe("ReviewDialog", () => {
     await fireEvent.click(boxes[2]!);
     expect(screen.getByText("off")).toBeTruthy();
     expect(screen.getByText("may fail")).toBeTruthy();
-    expect(screen.getByText("Without storage, the stack may not start. A failed start rolls back.")).toBeTruthy();
+    expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Approve and update" }));
     await vi.waitFor(() =>

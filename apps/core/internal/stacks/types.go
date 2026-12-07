@@ -1071,14 +1071,14 @@ const (
 
 // StackLink is an added link between this stack and another installed stack.
 type StackLink struct {
-	Target     string             `json:"target" doc:"Installed name of the linked stack."`
-	Direction  StackLinkDirection `json:"direction" enum:"outbound,inbound,two_way" doc:"Direction from this stack's perspective: outbound, inbound, or two_way."`
-	Address    string             `json:"address,omitempty" doc:"Linked stack's address on its private network; empty until allocated."`
-	Running    bool               `json:"running" doc:"The linked stack is running."`
-	Frozen     bool               `json:"frozen,omitempty" doc:"The linked stack is frozen."`
-	Idle       bool               `json:"idle,omitempty" doc:"True when the linked stack is stopped or frozen."`
-	IdleReason string             `json:"idle_reason,omitempty" doc:"Why the link opens nothing now."`
-	UpdatedAt  time.Time          `json:"updated_at"`
+	Target         string              `json:"target" doc:"Installed name of the linked stack."`
+	Direction      StackLinkDirection  `json:"direction" enum:"outbound,inbound,two_way" doc:"Direction from this stack's perspective: outbound, inbound, or two_way."`
+	Address        string              `json:"address,omitempty" doc:"Linked stack's address on its private network; empty until allocated."`
+	Running        bool                `json:"running" doc:"The linked stack is running."`
+	Frozen         bool                `json:"frozen,omitempty" doc:"The linked stack is frozen."`
+	Idle           bool                `json:"idle,omitempty" doc:"True when the linked stack is stopped or frozen."`
+	IdleReasonCode StackIdleReasonCode `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason the link opens nothing now."`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 // StackLinkPeer is an installed stack that links to this stack.
@@ -1098,14 +1098,14 @@ type StackLinkAdd struct {
 // StackEgress is an added egress entry: an outbound destination, port or
 // port range, and protocol opened by the operator on top of the manifest.
 type StackEgress struct {
-	To         string                   `json:"to" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
-	Port       int                      `json:"port" doc:"Port number, or the start of a port range."`
-	PortEnd    int                      `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port."`
-	Proto      StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
-	Addresses  []string                 `json:"addresses,omitempty" doc:"Resolved destination addresses or CIDRs on this host; empty while idle."`
-	Idle       bool                     `json:"idle,omitempty" doc:"True when the destination word stands for a network that is off on this host."`
-	IdleReason string                   `json:"idle_reason,omitempty" doc:"Why an idle entry opens nothing now."`
-	UpdatedAt  time.Time                `json:"updated_at"`
+	To             string                   `json:"to" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
+	Port           int                      `json:"port" doc:"Port number, or the start of a port range."`
+	PortEnd        int                      `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port."`
+	Proto          StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
+	Addresses      []string                 `json:"addresses,omitempty" doc:"Resolved destination addresses or CIDRs on this host; empty while idle."`
+	Idle           bool                     `json:"idle,omitempty" doc:"True when the destination word stands for a network that is off on this host."`
+	IdleReasonCode StackIdleReasonCode      `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason an idle entry opens nothing now."`
+	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
 // StackEgressIn is one added egress entry in StackEgressSet.
@@ -1149,16 +1149,18 @@ const (
 
 // StackNetworkPath is one open or idle path between a stack and a network.
 type StackNetworkPath struct {
-	Protocol   string             `json:"protocol" enum:"tcp,udp,https,all" doc:"Protocol: tcp, udp, https (reverse proxy route), or all."`
-	Port       int                `json:"port,omitempty" doc:"Port number, or the start of a port range; absent when all ports are open."`
-	PortEnd    int                `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port or all ports."`
-	TargetPort int                `json:"target_port,omitempty" doc:"Port inside the stack when forwarding from a host port or reverse proxy route."`
-	Addresses  []string           `json:"addresses,omitempty" doc:"Resolved destination addresses (outbound) or client addresses (inbound)."`
-	Hostname   string             `json:"hostname,omitempty" doc:"Route hostname for reverse proxy inbound paths."`
-	Detail     string             `json:"detail" doc:"Short description of the path."`
-	Source     StackNetworkSource `json:"source" enum:"builtin,manifest,added" doc:"Where this path came from: builtin (default), manifest (grant), or added (operator addition)."`
-	Idle       bool               `json:"idle,omitempty" doc:"True when this path currently opens nothing."`
-	IdleReason string             `json:"idle_reason,omitempty" doc:"Why an idle path opens nothing."`
+	Protocol       string              `json:"protocol" enum:"tcp,udp,https,all" doc:"Protocol: tcp, udp, https (reverse proxy route), or all."`
+	Port           int                 `json:"port,omitempty" doc:"Port number, or the start of a port range; absent when all ports are open."`
+	PortEnd        int                 `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port or all ports."`
+	TargetPort     int                 `json:"target_port,omitempty" doc:"Port inside the stack when forwarding from a host port or reverse proxy route."`
+	Addresses      []string            `json:"addresses,omitempty" doc:"Resolved destination addresses (outbound) or client addresses (inbound)."`
+	Hostname       string              `json:"hostname,omitempty" doc:"Route hostname for reverse proxy inbound paths."`
+	Target         string              `json:"target,omitempty" doc:"Unresolved destination name or address ref (e.g. lan, vpn, or variable name)."`
+	Scopes         []string            `json:"scopes,omitempty" doc:"Approved daemon API scopes for host API paths."`
+	Source         StackNetworkSource  `json:"source" enum:"builtin,manifest,added" doc:"Where this path came from: builtin (default), manifest (grant), or added (operator addition)."`
+	Idle           bool                `json:"idle,omitempty" doc:"True when this path currently opens nothing."`
+	IdleReasonCode StackIdleReasonCode `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason an idle path opens nothing."`
+	IdleVariable   string              `json:"idle_variable,omitempty" doc:"Address variable name when the path waits on a variable."`
 }
 
 // StackNetworkNode is one network around the stack and its open paths in both directions.

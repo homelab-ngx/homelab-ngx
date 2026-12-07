@@ -14,15 +14,16 @@
   import {
     grantMayFail,
     isRequiredService,
-    mayFailHint,
+    mayFailKinds,
     resolvedServices,
     revisionGrants,
     serviceDisplayName,
-    serviceToggleHint,
+    serviceToggleCascade,
     serviceUnitsLine,
     toggleServiceChoice,
     variablesReadyWithDeclined,
     wouldDisableAll,
+    type ServiceCascade,
   } from "#lib/stack-wizard.ts";
   import { describeSource, draftOf, folderSource, gitSource, serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
@@ -59,7 +60,7 @@
   let installing = $state(false);
   let disabledServices = $state<string[]>([]);
   let declinedGrants = $state<string[]>([]);
-  let serviceHint = $state("");
+  let serviceCascade = $state<ServiceCascade | null>(null);
   /** Remembers the last source submitted so Back → Next reuses the fetched stack. */
   let addedSource = $state<string | null>(null);
   let addedChosenName = $state("");
@@ -126,11 +127,11 @@
       declined: declinedSet.has(g.key),
     })),
   );
-  const accessWarn = $derived(mayFailHint(declinedGrantItems, true));
+  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
+  const declinedMayFail = $derived(mayFailKinds(declinedGrantItems));
   const hasLastLocked = $derived(
     svcList.some((svc) => !disabledSet.has(svc.unit) && !isRequiredService(svcList, svc.unit) && wouldDisableAll(svcList, disabledSet, svc.unit)),
   );
-  const activeServiceHint = $derived(hasLastLocked ? "A stack runs at least one service." : serviceHint);
 
   /** First wizard step after Source for a given stack revision. */
   function firstStepAfterSource(s: Stack): Step {
@@ -146,7 +147,7 @@
     initializedFor = s.name;
     disabledServices = [...(s.disabled_services ?? [])];
     declinedGrants = [...(s.declined_grants ?? [])];
-    serviceHint = "";
+    serviceCascade = null;
     if (!installing && currentStep === 0) currentStep = firstStepAfterSource(s);
   });
 
@@ -181,7 +182,7 @@
   function onToggleService(unit: string, checked: boolean) {
     const res = toggleServiceChoice(svcList, disabledSet, unit, checked);
     disabledServices = [...res.disabled];
-    serviceHint = serviceToggleHint(svcList, unit, checked, res.cascaded, stack.data?.name);
+    serviceCascade = serviceToggleCascade(svcList, unit, checked, res.cascaded, stack.data?.name);
   }
 
   function onToggleGrant(key: string, checked: boolean) {
@@ -228,7 +229,7 @@
       initializedFor = s.name;
       disabledServices = [...(s.disabled_services ?? [])];
       declinedGrants = [...(s.declined_grants ?? [])];
-      serviceHint = "";
+      serviceCascade = null;
       client.setQueryData(keys.stack(s.name), s);
       currentStep = firstStepAfterSource(s);
       await markStale(client, "stacks");
@@ -461,7 +462,13 @@
           </li>
         {/each}
       </ul>
-      {#if activeServiceHint}<p class="mt-2 text-xs text-muted">{activeServiceHint}</p>{/if}
+      {#if hasLastLocked}
+        <p class="mt-2 text-xs text-muted">A stack runs at least one service.</p>
+      {:else if serviceCascade}
+        <p class="mt-2 text-xs text-muted">
+          {serviceCascade.affected.join(", ")} {serviceCascade.action === "disabled" ? "off" : "on"} · {serviceCascade.action === "disabled" ? "needs" : "needed by"} {serviceCascade.target}
+        </p>
+      {/if}
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={goBack}>Back</button>
@@ -478,7 +485,11 @@
       <div class="mt-2">
         <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
       </div>
-      {#if accessWarn}<p class="mt-2 text-xs text-warn">{accessWarn}</p>{/if}
+      {#if declinedMayFail.length > 0}
+        <p class="mt-2 text-xs text-warn">
+          May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}. Failed starts roll back.
+        </p>
+      {/if}
       {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
     </section>
     <div class="mt-4 flex flex-wrap gap-2">

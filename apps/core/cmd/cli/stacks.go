@@ -685,7 +685,7 @@ func printStackLinks(s stacks.Stack) {
 		}
 		notes := ""
 		if l.Idle {
-			notes = "idle: " + l.IdleReason
+			notes = "idle: " + idleReasonLabel(l.IdleReasonCode, "", l.Target)
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", l.Target, linkDirArrow(l.Direction), addr, state, notes)
 	}
@@ -831,7 +831,7 @@ func printStackEgress(s stacks.Stack) {
 		}
 		notes := ""
 		if e.Idle {
-			notes = "idle: " + e.IdleReason
+			notes = "idle: " + idleReasonLabel(e.IdleReasonCode, "", "")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.To, ports, addrs, notes)
 	}
@@ -1431,25 +1431,94 @@ func printStackNetwork(n stacks.StackNetwork) {
 		}
 		var parts []string
 		if len(node.Outbound) > 0 {
-			parts = append(parts, "out: "+formatNetworkPaths(node.Outbound))
+			parts = append(parts, "out: "+formatNetworkPaths(node.Kind, node.Stack, "out", node.Outbound))
 		}
 		if len(node.Inbound) > 0 {
-			parts = append(parts, "in: "+formatNetworkPaths(node.Inbound))
+			parts = append(parts, "in: "+formatNetworkPaths(node.Kind, node.Stack, "in", node.Inbound))
 		}
 		fmt.Fprintf(w, "  %s\t%s\n", label, strings.Join(parts, "  |  "))
 	}
 	_ = w.Flush()
 }
 
-func formatNetworkPaths(paths []stacks.StackNetworkPath) string {
+func idleReasonLabel(code stacks.StackIdleReasonCode, variable, peer string) string {
+	switch code {
+	case stacks.IdleReasonNoLAN:
+		return "no LAN subnet"
+	case stacks.IdleReasonVPNOff:
+		return "VPN off"
+	case stacks.IdleReasonNoTailnet:
+		return "no tailnet"
+	case stacks.IdleReasonVariableUnset:
+		if variable != "" {
+			return variable + " unset"
+		}
+		return "variable unset"
+	case stacks.IdleReasonVariableInvalid:
+		if variable != "" {
+			return variable + " invalid"
+		}
+		return "variable invalid"
+	case stacks.IdleReasonStackStopped:
+		if peer != "" {
+			return peer + " stopped"
+		}
+		return "stopped"
+	case stacks.IdleReasonStackFrozen:
+		if peer != "" {
+			return peer + " frozen"
+		}
+		return "frozen"
+	default:
+		return string(code)
+	}
+}
+
+func formatNetworkPath(kind stacks.StackNetworkKind, dir string, p stacks.StackNetworkPath) string {
+	if p.Protocol == "all" {
+		if kind == stacks.NetworkInternet && dir == "out" {
+			return "IPv4"
+		}
+		return "all ports"
+	}
+	if p.Protocol == "https" && p.Hostname != "" {
+		if p.TargetPort > 0 {
+			return fmt.Sprintf("%s -> :%d", p.Hostname, p.TargetPort)
+		}
+		return p.Hostname
+	}
+	portSpec := stacks.FormatPortSpec(p.Port, p.PortEnd, p.Protocol)
+	if kind == stacks.NetworkReverseProxy && dir == "out" && p.Source == stacks.NetworkSourceBuiltin {
+		return portSpec + " (Caddy)"
+	}
+	if len(p.Scopes) > 0 {
+		return fmt.Sprintf("%s (API: %s)", portSpec, strings.Join(p.Scopes, ", "))
+	}
+	if dir == "in" && p.TargetPort > 0 {
+		s := fmt.Sprintf("%s -> :%d", portSpec, p.TargetPort)
+		if len(p.Addresses) > 0 {
+			return s + " " + strings.Join(p.Addresses, ", ")
+		}
+		return s
+	}
+	if p.Target != "" {
+		return p.Target + " " + portSpec
+	}
+	if len(p.Addresses) > 0 && kind != stacks.NetworkHost {
+		return strings.Join(p.Addresses, ", ") + " " + portSpec
+	}
+	return portSpec
+}
+
+func formatNetworkPaths(kind stacks.StackNetworkKind, peer, dir string, paths []stacks.StackNetworkPath) string {
 	parts := make([]string, len(paths))
 	for i, p := range paths {
-		s := p.Detail
+		s := formatNetworkPath(kind, dir, p)
 		if p.Source == stacks.NetworkSourceAdded {
 			s += " (added)"
 		}
-		if p.Idle && p.IdleReason != "" {
-			s += fmt.Sprintf(" [idle: %s]", p.IdleReason)
+		if p.Idle && p.IdleReasonCode != "" {
+			s += fmt.Sprintf(" [idle: %s]", idleReasonLabel(p.IdleReasonCode, p.IdleVariable, peer))
 		}
 		parts[i] = s
 	}

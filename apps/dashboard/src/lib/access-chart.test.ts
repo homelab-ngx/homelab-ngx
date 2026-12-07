@@ -21,7 +21,7 @@ describe("buildAccessChart", () => {
             id: "internet",
             label: "Internet",
             active: true,
-            outbound: [{ protocol: "all", detail: "IPv4 outbound", source: "builtin" }],
+            outbound: [{ protocol: "all", source: "builtin" }],
             inbound: [],
           },
           {
@@ -29,9 +29,9 @@ describe("buildAccessChart", () => {
             id: "reverse_proxy",
             label: "Reverse proxy",
             active: true,
-            outbound: [{ protocol: "tcp", port: 443, addresses: ["10.99.4.1"], detail: "443/tcp (Caddy)", source: "builtin" }],
+            outbound: [{ protocol: "tcp", port: 443, addresses: ["10.99.4.1"], source: "builtin" }],
             inbound: [
-              { protocol: "https", port: 443, target_port: 8123, hostname: "home", detail: "home -> :8123", source: "manifest" },
+              { protocol: "https", port: 443, target_port: 8123, hostname: "home", source: "manifest" },
             ],
           },
           {
@@ -40,7 +40,7 @@ describe("buildAccessChart", () => {
             label: "Host",
             active: true,
             addresses: ["10.99.4.1"],
-            outbound: [{ protocol: "tcp", port: 7781, addresses: ["10.99.4.1"], detail: "7781/tcp (API: read)", source: "manifest" }],
+            outbound: [{ protocol: "tcp", port: 7781, addresses: ["10.99.4.1"], scopes: ["read"], source: "manifest" }],
             inbound: [],
           },
           {
@@ -49,8 +49,8 @@ describe("buildAccessChart", () => {
             label: "LAN",
             active: true,
             addresses: ["192.0.2.0/24"],
-            outbound: [{ protocol: "tcp", port: 80, addresses: ["192.0.2.40/32"], detail: "192.0.2.40/32 80/tcp", source: "manifest" }],
-            inbound: [{ protocol: "tcp", port: 1883, target_port: 1883, addresses: ["192.0.2.0/26"], detail: "1883/tcp -> :1883", source: "manifest" }],
+            outbound: [{ protocol: "tcp", port: 80, addresses: ["192.0.2.40/32"], source: "manifest" }],
+            inbound: [{ protocol: "tcp", port: 1883, target_port: 1883, addresses: ["192.0.2.0/26"], source: "manifest" }],
           },
           {
             kind: "vpn",
@@ -59,7 +59,7 @@ describe("buildAccessChart", () => {
             active: true,
             addresses: ["10.99.0.0/24"],
             outbound: [],
-            inbound: [{ protocol: "tcp", port: 1883, target_port: 1883, addresses: ["10.99.0.0/24"], detail: "1883/tcp -> :1883", source: "manifest" }],
+            inbound: [{ protocol: "tcp", port: 1883, target_port: 1883, addresses: ["10.99.0.0/24"], source: "manifest" }],
           },
           {
             kind: "stack",
@@ -68,7 +68,7 @@ describe("buildAccessChart", () => {
             stack: "media",
             active: true,
             addresses: ["10.99.2.2"],
-            outbound: [{ protocol: "all", addresses: ["10.99.2.2"], detail: "all ports", source: "added" }],
+            outbound: [{ protocol: "all", addresses: ["10.99.2.2"], source: "added" }],
             inbound: [],
           },
           {
@@ -79,7 +79,7 @@ describe("buildAccessChart", () => {
             active: true,
             addresses: ["10.99.5.2"],
             outbound: [],
-            inbound: [{ protocol: "all", addresses: ["10.99.5.2"], detail: "all ports", source: "added" }],
+            inbound: [{ protocol: "all", addresses: ["10.99.5.2"], source: "added" }],
           },
           {
             kind: "other_stacks",
@@ -137,14 +137,11 @@ describe("buildAccessChart", () => {
     expect(other.tone).toBe("blocked");
     expect(other.label).toBe("3 other stacks: blocked");
     expect(other.href).toBe("#links");
-
-    // Summary text includes stack and node reachability for screen readers
-    expect(model.summary).toContain("Home (10.99.4.2)");
-    expect(model.summary).toContain("Media: outbound all ports (added here)");
-    expect(model.summary).toContain("3 other stacks: blocked: blocked in both directions");
+    expect(byId.get("host")!.paths[0]!.label).toBe("7781/tcp · API: read");
+    expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "out")!.label).toBe("443/tcp · Caddy");
   });
 
-  it("marks idle grants and idle links with their reasons", () => {
+  it("marks idle grants and idle links with their structured reason codes", () => {
     const model = buildAccessChart(
       makeStack({
         address: "10.99.4.2",
@@ -161,10 +158,11 @@ describe("buildAccessChart", () => {
               {
                 protocol: "tcp",
                 port: 8443,
-                detail: "$REMOTE port 8443/tcp",
+                target: "REMOTE",
                 source: "manifest",
                 idle: true,
-                idle_reason: "REMOTE is tailnet, and Tailscale is off",
+                idle_reason_code: "no_tailnet",
+                idle_variable: "REMOTE",
               },
             ],
             inbound: [],
@@ -180,10 +178,9 @@ describe("buildAccessChart", () => {
               {
                 protocol: "all",
                 addresses: ["10.99.2.2"],
-                detail: "all ports",
                 source: "added",
                 idle: true,
-                idle_reason: "media is stopped",
+                idle_reason_code: "stack_stopped",
               },
             ],
             inbound: [],
@@ -196,15 +193,16 @@ describe("buildAccessChart", () => {
     expect(tailnet.tone).toBe("idle");
     expect(tailnet.outbound).toMatchObject({ state: "idle", summary: "idle" });
     expect(tailnet.paths[0]).toMatchObject({
+      label: "REMOTE · 8443/tcp",
       idle: true,
-      idleReason: "REMOTE is tailnet, and Tailscale is off",
+      idleReasonCode: "no_tailnet",
+      idleReason: "no tailnet",
     });
 
     const media = model.nodes[1]!;
     expect(media.tone).toBe("idle");
     expect(media.outbound).toMatchObject({ state: "idle", summary: "idle", added: true });
-    expect(media.paths[0]).toMatchObject({ idle: true, idleReason: "media is stopped", added: true });
-    expect(media.ariaLabel).toContain("idle: media is stopped");
+    expect(media.paths[0]).toMatchObject({ idle: true, idleReasonCode: "stack_stopped", idleReason: "stopped", added: true });
   });
 
   it("handles a stack with no links and blocked defaults", () => {
@@ -221,7 +219,7 @@ describe("buildAccessChart", () => {
               id: "internet",
               label: "Internet",
               active: true,
-              outbound: [{ protocol: "all", detail: "IPv4 outbound", source: "builtin" }],
+              outbound: [{ protocol: "all", source: "builtin" }],
               inbound: [],
             },
             {
@@ -290,7 +288,7 @@ describe("buildAccessChart", () => {
                 port: 8000,
                 port_end: 8100,
                 addresses: ["192.0.2.50/32"],
-                detail: "192.0.2.50 8000-8100/udp",
+                target: "192.0.2.50",
                 source: "added",
               },
             ],
@@ -303,7 +301,6 @@ describe("buildAccessChart", () => {
     const lan = model.nodes[0]!;
     expect(lan.href).toBe("#outbound");
     expect(lan.outbound).toMatchObject({ state: "open", summary: "8000-8100/udp", added: true });
-    expect(lan.paths[0]).toMatchObject({ added: true, label: "192.0.2.50 8000-8100/udp" });
-    expect(lan.ariaLabel).toContain("(added here)");
+    expect(lan.paths[0]).toMatchObject({ added: true, label: "192.0.2.50 · 8000-8100/udp" });
   });
 });

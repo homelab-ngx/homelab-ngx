@@ -924,16 +924,18 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, rows, l, effRunning, effApproved, hasApproved, vars, addedEgress, varsErr == nil)
 	for _, l := range v.Links {
 		if l.Idle && l.Direction != StackLinkInbound {
-			code := IdleReasonStackStopped
-			if l.Frozen {
-				code = IdleReasonStackFrozen
+			code := l.IdleReasonCode
+			if code == "" {
+				code = IdleReasonStackStopped
+				if l.Frozen {
+					code = IdleReasonStackFrozen
+				}
 			}
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{
 				Kind:       StackGrantKindLink,
 				Subject:    l.Target,
 				Fields:     []StackGrantField{},
 				ReasonCode: code,
-				Reason:     l.IdleReason,
 			})
 		}
 	}
@@ -943,8 +945,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 				Kind:       StackGrantKindEgress,
 				Subject:    e.To,
 				Fields:     []StackGrantField{{Name: "port", Value: FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))}},
-				ReasonCode: nets.whyCode(e.To),
-				Reason:     e.IdleReason,
+				ReasonCode: e.IdleReasonCode,
 			})
 		}
 	}

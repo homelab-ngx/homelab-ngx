@@ -592,14 +592,30 @@ func (s *Service) linksAndNetworkView(
 		return p, true
 	}
 
-	linkIdle := func(p peerState) (bool, string) {
+	linkIdle := func(p peerState) (bool, StackIdleReasonCode) {
 		if !p.running {
-			return true, p.row.Name + " is stopped"
+			return true, IdleReasonStackStopped
 		}
 		if p.frozen {
-			return true, p.row.Name + " is frozen"
+			return true, IdleReasonStackFrozen
 		}
 		return false, ""
+	}
+
+	bestIdleCause := func(refs []string, nets Nets) (StackIdleReasonCode, string) {
+		var code StackIdleReasonCode
+		var variable string
+		bestRank := 99
+		for _, ref := range refs {
+			for _, c := range whyNothingCauses(m, vars, nets, ref) {
+				if rank := idleCodeRank(c.code); rank < bestRank {
+					bestRank = rank
+					code = c.code
+					variable = c.variable
+				}
+			}
+		}
+		return code, variable
 	}
 
 	recs, err := s.loadLinkRecords(ctx)
@@ -636,16 +652,16 @@ func (s *Service) linksAndNetworkView(
 		if !ok {
 			continue
 		}
-		idle, reason := linkIdle(p)
+		idle, reasonCode := linkIdle(p)
 		v := StackLink{
-			Target:     peerName,
-			Direction:  dir,
-			Address:    p.addr,
-			Running:    p.running,
-			Frozen:     p.frozen,
-			Idle:       idle,
-			IdleReason: reason,
-			UpdatedAt:  time.UnixMilli(rec.UpdatedAt),
+			Target:         peerName,
+			Direction:      dir,
+			Address:        p.addr,
+			Running:        p.running,
+			Frozen:         p.frozen,
+			Idle:           idle,
+			IdleReasonCode: reasonCode,
+			UpdatedAt:      time.UnixMilli(rec.UpdatedAt),
 		}
 		linksView = append(linksView, v)
 		if dir == StackLinkOutbound || dir == StackLinkTwoWay {
@@ -675,7 +691,7 @@ func (s *Service) linksAndNetworkView(
 		ID:       "internet",
 		Label:    "Internet",
 		Active:   true,
-		Outbound: []StackNetworkPath{{Protocol: "all", Detail: "IPv4 outbound", Source: NetworkSourceBuiltin}},
+		Outbound: []StackNetworkPath{{Protocol: "all", Source: NetworkSourceBuiltin}},
 		Inbound:  []StackNetworkPath{},
 	}
 
@@ -687,7 +703,6 @@ func (s *Service) linksAndNetworkView(
 			Port:       443,
 			TargetPort: rt.Port,
 			Hostname:   rt.Host,
-			Detail:     fmt.Sprintf("%s -> :%d", rt.Host, rt.Port),
 			Source:     NetworkSourceManifest,
 		})
 	}
@@ -700,7 +715,6 @@ func (s *Service) linksAndNetworkView(
 			Protocol:  "tcp",
 			Port:      443,
 			Addresses: gwSlice,
-			Detail:    "443/tcp (Caddy)",
 			Source:    NetworkSourceBuiltin,
 		}},
 		Inbound: rpInbound,
@@ -713,7 +727,7 @@ func (s *Service) linksAndNetworkView(
 			Protocol:  "tcp",
 			Port:      APIPort,
 			Addresses: gwSlice,
-			Detail:    fmt.Sprintf("%d/tcp (API: %s)", APIPort, strings.Join(m.API, ", ")),
+			Scopes:    slices.Clone(m.API),
 			Source:    NetworkSourceManifest,
 		})
 	}
@@ -723,7 +737,6 @@ func (s *Service) linksAndNetworkView(
 				Protocol:  e.Proto,
 				Port:      e.Port,
 				Addresses: gwSlice,
-				Detail:    fmt.Sprintf("%d/%s", e.Port, e.Proto),
 				Source:    NetworkSourceManifest,
 			})
 		}
@@ -798,16 +811,18 @@ func (s *Service) linksAndNetworkView(
 				resolved = []string{e.To}
 			}
 			if len(resolved) == 0 {
-				why := strings.Join(whyNothing(m, vars, nets, e.To), "; ")
+				code, variable := bestIdleCause([]string{e.To}, nets)
 				for _, k := range idleRefKinds(m, vars, nets, []string{e.To}) {
 					n := nodeFor(k)
 					n.Outbound = append(n.Outbound, StackNetworkPath{
-						Protocol:   e.Proto,
-						Port:       e.Port,
-						Detail:     fmt.Sprintf("%s %s", addrValue(e.To), FormatPortSpec(e.Port, e.PortEnd, e.Proto)),
-						Source:     NetworkSourceManifest,
-						Idle:       true,
-						IdleReason: why,
+						Protocol:       e.Proto,
+						Port:           e.Port,
+						PortEnd:        e.PortEnd,
+						Target:         addrValue(e.To),
+						Source:         NetworkSourceManifest,
+						Idle:           true,
+						IdleReasonCode: code,
+						IdleVariable:   variable,
 					})
 				}
 				continue
@@ -822,8 +837,8 @@ func (s *Service) linksAndNetworkView(
 				n.Outbound = append(n.Outbound, StackNetworkPath{
 					Protocol:  e.Proto,
 					Port:      e.Port,
+					PortEnd:   e.PortEnd,
 					Addresses: cidrs,
-					Detail:    fmt.Sprintf("%s %d/%s", strings.Join(cidrs, ", "), e.Port, e.Proto),
 					Source:    NetworkSourceManifest,
 				})
 			}
@@ -843,25 +858,17 @@ func (s *Service) linksAndNetworkView(
 				}
 			}
 			if len(resolved) == 0 {
-				var why []string
-				for _, c := range p.From {
-					for _, w := range whyNothing(m, vars, nets, c) {
-						if !slices.Contains(why, w) {
-							why = append(why, w)
-						}
-					}
-				}
-				reason := strings.Join(why, "; ")
+				code, variable := bestIdleCause(p.From, nets)
 				for _, k := range idleRefKinds(m, vars, nets, p.From) {
 					n := nodeFor(k)
 					n.Inbound = append(n.Inbound, StackNetworkPath{
-						Protocol:   p.Proto,
-						Port:       p.Port,
-						TargetPort: p.To,
-						Detail:     fmt.Sprintf("%d/%s -> :%d", p.Port, p.Proto, p.To),
-						Source:     NetworkSourceManifest,
-						Idle:       true,
-						IdleReason: reason,
+						Protocol:       p.Proto,
+						Port:           p.Port,
+						TargetPort:     p.To,
+						Source:         NetworkSourceManifest,
+						Idle:           true,
+						IdleReasonCode: code,
+						IdleVariable:   variable,
 					})
 				}
 				continue
@@ -878,21 +885,18 @@ func (s *Service) linksAndNetworkView(
 					Port:       p.Port,
 					TargetPort: p.To,
 					Addresses:  cidrs,
-					Detail:     fmt.Sprintf("%d/%s -> :%d", p.Port, p.Proto, p.To),
 					Source:     NetworkSourceManifest,
 				})
 			}
 		}
 
 		for _, e := range addedEgress {
-			portSpec := FormatPortSpec(e.Port, e.PortEnd, e.Proto)
 			if e.To == EgressHost {
 				hostNode.Outbound = append(hostNode.Outbound, StackNetworkPath{
 					Protocol:  e.Proto,
 					Port:      e.Port,
 					PortEnd:   e.PortEnd,
 					Addresses: gwSlice,
-					Detail:    portSpec,
 					Source:    NetworkSourceAdded,
 				})
 				continue
@@ -912,13 +916,13 @@ func (s *Service) linksAndNetworkView(
 				n := nodeFor(k)
 				if len(cidrs) == 0 {
 					n.Outbound = append(n.Outbound, StackNetworkPath{
-						Protocol:   e.Proto,
-						Port:       e.Port,
-						PortEnd:    e.PortEnd,
-						Detail:     fmt.Sprintf("%s %s", e.To, portSpec),
-						Source:     NetworkSourceAdded,
-						Idle:       true,
-						IdleReason: nets.why(e.To),
+						Protocol:       e.Proto,
+						Port:           e.Port,
+						PortEnd:        e.PortEnd,
+						Target:         e.To,
+						Source:         NetworkSourceAdded,
+						Idle:           true,
+						IdleReasonCode: nets.whyCode(e.To),
 					})
 				} else {
 					n.Outbound = append(n.Outbound, StackNetworkPath{
@@ -926,7 +930,6 @@ func (s *Service) linksAndNetworkView(
 						Port:      e.Port,
 						PortEnd:   e.PortEnd,
 						Addresses: cidrs,
-						Detail:    fmt.Sprintf("%s %s", strings.Join(cidrs, ", "), portSpec),
 						Source:    NetworkSourceAdded,
 					})
 				}
@@ -939,7 +942,7 @@ func (s *Service) linksAndNetworkView(
 				Port:      e.Port,
 				PortEnd:   e.PortEnd,
 				Addresses: []string{cidr},
-				Detail:    fmt.Sprintf("%s %s", e.To, portSpec),
+				Target:    e.To,
 				Source:    NetworkSourceAdded,
 			})
 		}
@@ -978,23 +981,21 @@ func (s *Service) linksAndNetworkView(
 		}
 		if ol, ok := outMap[peerName]; ok {
 			sn.Outbound = append(sn.Outbound, StackNetworkPath{
-				Protocol:   "all",
-				Addresses:  nonEmptySlice(p.addr),
-				Detail:     "all ports",
-				Source:     NetworkSourceAdded,
-				Idle:       ol.Idle,
-				IdleReason: ol.IdleReason,
+				Protocol:       "all",
+				Addresses:      nonEmptySlice(p.addr),
+				Source:         NetworkSourceAdded,
+				Idle:           ol.Idle,
+				IdleReasonCode: ol.IdleReasonCode,
 			})
 		}
 		if ip, ok := inMap[peerName]; ok {
-			idle, reason := linkIdle(ip)
+			idle, reasonCode := linkIdle(ip)
 			sn.Inbound = append(sn.Inbound, StackNetworkPath{
-				Protocol:   "all",
-				Addresses:  nonEmptySlice(ip.addr),
-				Detail:     "all ports",
-				Source:     NetworkSourceAdded,
-				Idle:       idle,
-				IdleReason: reason,
+				Protocol:       "all",
+				Addresses:      nonEmptySlice(ip.addr),
+				Source:         NetworkSourceAdded,
+				Idle:           idle,
+				IdleReasonCode: reasonCode,
 			})
 		}
 		nodes = append(nodes, sn)

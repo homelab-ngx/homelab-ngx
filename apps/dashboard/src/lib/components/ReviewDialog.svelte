@@ -9,14 +9,15 @@
     grantRequiresRestart,
     isRequiredService,
     joinNames,
-    mayFailHint,
+    mayFailKinds,
     needsOf,
     resolvedServices,
     serviceDisplayName,
-    serviceToggleHint,
+    serviceToggleCascade,
     serviceUnitsLine,
     variablesReadyWithDeclined,
     wouldDisableAll,
+    type ServiceCascade,
   } from "#lib/stack-wizard.ts";
   import { packageChannelLabel, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
@@ -37,12 +38,12 @@
   let choiceKey = $state("");
   let uncheckedServicesRaw = $state<string[]>([]);
   let uncheckedGrantsRaw = $state<string[]>([]);
-  let serviceHintRaw = $state("");
+  let serviceCascadeRaw = $state<ServiceCascade | null>(null);
 
   const reviewKey = $derived(stack ? `${stack.name}:${stack.fetched.rev}` : "");
   const uncheckedServices = $derived(choiceKey === reviewKey ? uncheckedServicesRaw : []);
   const uncheckedGrants = $derived(choiceKey === reviewKey ? uncheckedGrantsRaw : []);
-  const serviceHint = $derived(choiceKey === reviewKey ? serviceHintRaw : "");
+  const serviceCascade = $derived(choiceKey === reviewKey ? serviceCascadeRaw : null);
 
   const fetchedSvcs = $derived(stack ? resolvedServices(stack.fetched) : []);
   const fetchedByUnit = $derived(new Map(fetchedSvcs.map((svc) => [svc.unit, svc])));
@@ -130,7 +131,8 @@
     return parts.join(", ");
   });
 
-  const accessWarn = $derived(mayFailHint(newGrants.filter((g) => uncheckedGrantSet.has(g.key)), true));
+  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
+  const declinedMayFail = $derived(mayFailKinds(newGrants.filter((g) => uncheckedGrantSet.has(g.key))));
 
   function onToggleService(unit: string, checked: boolean) {
     if (!stack) return;
@@ -148,7 +150,7 @@
       for (const n of cascaded) next.delete(n);
     }
     uncheckedServicesRaw = [...next];
-    serviceHintRaw = serviceToggleHint(fetchedSvcs, unit, checked, cascaded, stack.name);
+    serviceCascadeRaw = serviceToggleCascade(fetchedSvcs, unit, checked, cascaded, stack.name);
   }
 
   function onToggleGrant(key: string, checked: boolean) {
@@ -164,7 +166,7 @@
     choiceKey = "";
     uncheckedServicesRaw = [];
     uncheckedGrantsRaw = [];
-    serviceHintRaw = "";
+    serviceCascadeRaw = null;
     onClose();
   }
 
@@ -243,8 +245,12 @@
               </li>
             {/each}
           </ul>
-          {#if serviceHint || autoEnabledHint}
-            <p class="mt-1.5 text-xs text-muted">{serviceHint || autoEnabledHint}</p>
+          {#if serviceCascade}
+            <p class="mt-1.5 text-xs text-muted">
+              {serviceCascade.affected.join(", ")} {serviceCascade.action === "disabled" ? "off" : "on"} · {serviceCascade.action === "disabled" ? "needs" : "needed by"} {serviceCascade.target}
+            </p>
+          {:else if autoEnabledHint}
+            <p class="mt-1.5 text-xs text-muted">{autoEnabledHint}</p>
           {/if}
         </section>
       {/if}
@@ -257,8 +263,10 @@
           <div class="mt-2">
             <GrantsTable rows={grantRows} mode="select" onToggle={(row, approved) => onToggleGrant(row.key, approved)} />
           </div>
-          {#if accessWarn}
-            <p class="mt-2 text-xs text-warn">{accessWarn}</p>
+          {#if declinedMayFail.length > 0}
+            <p class="mt-2 text-xs text-warn">
+              May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}. Failed starts roll back.
+            </p>
           {/if}
         </section>
       {/if}

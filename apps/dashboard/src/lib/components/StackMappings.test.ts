@@ -85,9 +85,9 @@ describe("StackMappings", () => {
     });
     for (const h of ["Env mappings", "Path mappings"]) expect(screen.getByRole("heading", { name: h })).toBeTruthy();
     // The mount is in the label's help; the row keeps one button, Browse, once it has a path.
-    expect(screen.queryByText(/Mounts at/)).toBeNull();
+    expect(screen.queryByText(/\/media · read-write/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "MEDIA_DIR" }));
-    expect(screen.getByText(/Mounts at \/media · read-write/)).toBeTruthy();
+    expect(screen.getByText("/media · read-write")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /^Browse/ })).toHaveLength(1);
     const media = screen.getByLabelText("Host path for MEDIA_DIR") as HTMLInputElement;
     expect(media.value).toBe("/pool/media");

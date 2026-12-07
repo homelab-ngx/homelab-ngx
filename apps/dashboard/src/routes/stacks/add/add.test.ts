@@ -211,7 +211,7 @@ describe("stacks/add", () => {
     await fireEvent.click(checkboxes()[1]!);
     expect(checkboxes()[1]!.checked).toBe(false);
     expect(checkboxes()[2]!.checked).toBe(false);
-    expect(screen.getByText("qui is off too: it needs qBittorrent.")).toBeTruthy();
+    expect(screen.getByText("qui off · needs qBittorrent")).toBeTruthy();
 
     // Checking qui re-checks qBittorrent.
     await fireEvent.click(checkboxes()[2]!);
@@ -235,7 +235,7 @@ describe("stacks/add", () => {
 
     await fireEvent.click(grantBoxes[2]!);
     expect(screen.getByText("may fail")).toBeTruthy();
-    expect(screen.getByText("Without storage, the stack may not start. A failed start rolls back.")).toBeTruthy();
+    expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
 
     // Next -> Step 4: Configure; MEDIA_DIR is not asked for and Approve and install is enabled.
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));

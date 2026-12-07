@@ -1475,11 +1475,11 @@ export function refreshNetworks(h: Host) {
       const peer = byName.get(peerName);
       if (!peer) continue;
       const idle = !peer.running || peer.frozen;
-      const idle_reason = !peer.running
-        ? `${peer.name} is stopped`
+      const idle_reason_code: Schema<"StackLink">["idle_reason_code"] = !peer.running
+        ? "stack_stopped"
         : peer.frozen
-          ? `${peer.name} is frozen`
-          : "";
+          ? "stack_frozen"
+          : undefined;
       const link: Schema<"StackLink"> = {
         target: peerName,
         direction,
@@ -1487,7 +1487,7 @@ export function refreshNetworks(h: Host) {
         running: peer.running,
         frozen: peer.frozen,
         idle,
-        idle_reason,
+        ...(idle_reason_code ? { idle_reason_code } : {}),
         updated_at: rec.updated_at,
       };
       linksView.push(link);
@@ -1514,9 +1514,7 @@ export function refreshNetworks(h: Host) {
         id: "internet",
         label: "Internet",
         active: true,
-        outbound: [
-          { protocol: "all", detail: "IPv4 outbound", source: "builtin" },
-        ],
+        outbound: [{ protocol: "all", source: "builtin" }],
         inbound: [],
       },
       {
@@ -1529,7 +1527,6 @@ export function refreshNetworks(h: Host) {
             protocol: "tcp",
             port: 443,
             addresses: [gw],
-            detail: "443/tcp (Caddy)",
             source: "builtin",
           },
         ],
@@ -1538,7 +1535,6 @@ export function refreshNetworks(h: Host) {
           port: 443,
           target_port: rt.port,
           hostname: rt.host,
-          detail: `${rt.host} -> :${rt.port}`,
           source: "manifest" as const,
         })),
       },
@@ -1550,7 +1546,7 @@ export function refreshNetworks(h: Host) {
         protocol: "tcp",
         port: 7781,
         addresses: [gw],
-        detail: `7781/tcp (API: ${m.api.join(", ")})`,
+        scopes: [...m.api],
         source: "manifest",
       });
     }
@@ -1560,7 +1556,6 @@ export function refreshNetworks(h: Host) {
           protocol: e.proto ?? "tcp",
           port: e.port,
           addresses: [gw],
-          detail: `${e.port}/${e.proto ?? "tcp"}`,
           source: "manifest",
         });
       }
@@ -1624,14 +1619,14 @@ export function refreshNetworks(h: Host) {
       const proto = e.proto ?? "tcp";
       const res = resolveDemoRef(s, e.to);
       if (res.cidrs.length === 0) {
-        const detail = `${e.to} port ${e.port}/${proto}`;
         nodeFor(res.idleKind ?? "custom").outbound.push({
           protocol: proto,
           port: e.port,
-          detail,
+          target: demoAddrValue(e.to),
           source: "manifest",
           idle: true,
-          idle_reason: res.idleReason ?? "no addresses",
+          idle_reason_code: res.idleCode ?? "variable_unset",
+          ...(res.idleVariable ? { idle_variable: res.idleVariable } : {}),
         });
         idleGrants.push({
           key: `egress:${e.to}:${e.port}/${proto}`,
@@ -1640,7 +1635,6 @@ export function refreshNetworks(h: Host) {
           fields: [{ name: "port", value: `${e.port}/${proto}` }],
           reason_code: res.idleCode ?? "variable_unset",
           ...(res.idleVariable ? { variable: res.idleVariable } : {}),
-          reason: res.idleReason ?? "no addresses",
         });
       } else {
         const grouped: Record<string, string[]> = {};
@@ -1651,7 +1645,6 @@ export function refreshNetworks(h: Host) {
             protocol: proto,
             port: e.port,
             addresses: cidrs,
-            detail: `${cidrs.join(", ")} ${e.port}/${proto}`,
             source: "manifest",
           });
         }
@@ -1663,7 +1656,6 @@ export function refreshNetworks(h: Host) {
       const to = p.to ?? p.port;
       const cidrs: string[] = [];
       let idleKind: Schema<"StackNetworkNode">["kind"] | undefined;
-      let idleReason: string | undefined;
       let idleCode: Schema<"StackIdleGrant">["reason_code"] | undefined;
       let idleVariable: string | undefined;
       for (const f of p.from ?? []) {
@@ -1671,21 +1663,19 @@ export function refreshNetworks(h: Host) {
         cidrs.push(...res.cidrs);
         if (!idleKind && res.idleKind) {
           idleKind = res.idleKind;
-          idleReason = res.idleReason;
           idleCode = res.idleCode;
           idleVariable = res.idleVariable;
         }
       }
       if (cidrs.length === 0) {
-        const detail = `${p.port}/${proto} -> :${to}`;
         nodeFor(idleKind ?? "custom").inbound.push({
           protocol: proto,
           port: p.port,
           target_port: to,
-          detail,
           source: "manifest",
           idle: true,
-          idle_reason: idleReason ?? "no clients",
+          idle_reason_code: idleCode ?? "variable_unset",
+          ...(idleVariable ? { idle_variable: idleVariable } : {}),
         });
         idleGrants.push({
           key: `port:${p.port}/${proto}`,
@@ -1697,7 +1687,6 @@ export function refreshNetworks(h: Host) {
           ],
           reason_code: idleCode ?? "variable_unset",
           ...(idleVariable ? { variable: idleVariable } : {}),
-          reason: idleReason ?? "no clients",
         });
       } else {
         const grouped: Record<string, string[]> = {};
@@ -1708,7 +1697,6 @@ export function refreshNetworks(h: Host) {
             port: p.port,
             target_port: to,
             addresses: list,
-            detail: `${p.port}/${proto} -> :${to}`,
             source: "manifest",
           });
         }
@@ -1724,7 +1712,7 @@ export function refreshNetworks(h: Host) {
       if (e.to === "host") {
         e.addresses = gw ? [gw] : undefined;
         e.idle = false;
-        e.idle_reason = undefined;
+        e.idle_reason_code = undefined;
         hostOut.push({
           protocol: proto,
           port: e.port,
@@ -1732,13 +1720,12 @@ export function refreshNetworks(h: Host) {
             ? { port_end: e.port_end }
             : {}),
           addresses: gw ? [gw] : undefined,
-          detail: portSpec,
           source: "added",
         });
       } else if (e.to === "lan") {
         e.addresses = [...DEMO_LAN];
         e.idle = false;
-        e.idle_reason = undefined;
+        e.idle_reason_code = undefined;
         lan.outbound.push({
           protocol: proto,
           port: e.port,
@@ -1746,13 +1733,12 @@ export function refreshNetworks(h: Host) {
             ? { port_end: e.port_end }
             : {}),
           addresses: [...DEMO_LAN],
-          detail: `${DEMO_LAN.join(", ")} ${portSpec}`,
           source: "added",
         });
       } else if (e.to === "vpn") {
         e.addresses = [DEMO_VPN];
         e.idle = false;
-        e.idle_reason = undefined;
+        e.idle_reason_code = undefined;
         vpn.outbound.push({
           protocol: proto,
           port: e.port,
@@ -1760,36 +1746,34 @@ export function refreshNetworks(h: Host) {
             ? { port_end: e.port_end }
             : {}),
           addresses: [DEMO_VPN],
-          detail: `${DEMO_VPN} ${portSpec}`,
           source: "added",
         });
       } else if (e.to === "tailnet") {
         e.addresses = undefined;
         e.idle = true;
-        e.idle_reason = "the host is not on a tailnet";
+        e.idle_reason_code = "no_tailnet";
         tailnet.outbound.push({
           protocol: proto,
           port: e.port,
           ...(e.port_end && e.port_end > e.port
             ? { port_end: e.port_end }
             : {}),
-          detail: `tailnet ${portSpec}`,
+          target: "tailnet",
           source: "added",
           idle: true,
-          idle_reason: e.idle_reason,
+          idle_reason_code: "no_tailnet",
         });
         idleGrants.push({
           kind: "egress",
           subject: "tailnet",
           fields: [{ name: "port", value: portSpec }],
           reason_code: "no_tailnet",
-          reason: e.idle_reason,
         });
       } else {
         const cidr = e.to.includes("/") ? e.to : `${e.to}/32`;
         e.addresses = [cidr];
         e.idle = false;
-        e.idle_reason = undefined;
+        e.idle_reason_code = undefined;
         nodeFor(classifyDemoCidr(cidr)).outbound.push({
           protocol: proto,
           port: e.port,
@@ -1797,7 +1781,7 @@ export function refreshNetworks(h: Host) {
             ? { port_end: e.port_end }
             : {}),
           addresses: [cidr],
-          detail: `${e.to} ${portSpec}`,
+          target: e.to,
           source: "added",
         });
       }
@@ -1831,26 +1815,24 @@ export function refreshNetworks(h: Host) {
         sn.outbound.push({
           protocol: "all",
           addresses: peer.address ? [peer.address] : undefined,
-          detail: "all ports",
           source: "added",
           idle: out.idle,
-          idle_reason: out.idle_reason || undefined,
+          ...(out.idle_reason_code ? { idle_reason_code: out.idle_reason_code } : {}),
         });
       }
       if (inn) {
         const idle = !peer.running || peer.frozen;
-        const idle_reason = !peer.running
-          ? `${peer.name} is stopped`
+        const idle_reason_code: Schema<"StackNetworkPath">["idle_reason_code"] = !peer.running
+          ? "stack_stopped"
           : peer.frozen
-            ? `${peer.name} is frozen`
+            ? "stack_frozen"
             : undefined;
         sn.inbound.push({
           protocol: "all",
           addresses: peer.address ? [peer.address] : undefined,
-          detail: "all ports",
           source: "added",
           idle,
-          idle_reason,
+          ...(idle_reason_code ? { idle_reason_code } : {}),
         });
       }
       nodes.push(sn);

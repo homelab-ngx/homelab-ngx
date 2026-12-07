@@ -2,7 +2,7 @@
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
-  import { grantMayFail, grantRequiresRestart, mayFailHint, revisionGrants } from "#lib/stack-wizard.ts";
+  import { grantMayFail, grantRequiresRestart, mayFailKinds, revisionGrants } from "#lib/stack-wizard.ts";
   import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
@@ -16,13 +16,10 @@
   let error = $state("");
   let restartHint = $state(false);
 
+  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
   const list = $derived(revisionGrants(stack.approved ?? stack.fetched));
   const declinedSet = $derived(new Set(stack.declined_grants ?? []));
-  const declinedItems = $derived(list.filter((g) => declinedSet.has(g.key)));
-  const warnText = $derived.by(() => {
-    const parts = [mayFailHint(declinedItems, false), restartHint ? "Applies on next restart." : ""].filter(Boolean);
-    return parts.join(" ");
-  });
+  const declinedMayFail = $derived(mayFailKinds(list.filter((g) => declinedSet.has(g.key))));
 
   const rows = $derived<GrantRow[]>(
     list.map((g) => ({
@@ -72,8 +69,10 @@
     <div class="mt-2">
       <GrantsTable {rows} mode="manage" disabled={setGrants.isPending} onToggle={toggle} />
     </div>
-    {#if warnText}
-      <p class="mt-2 text-xs text-warn">{warnText}</p>
+    {#if declinedMayFail.length > 0 || restartHint}
+      <p class="mt-2 text-xs text-warn">
+        {#if declinedMayFail.length > 0}May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}.{/if}{#if declinedMayFail.length > 0 && restartHint}{" "}{/if}{#if restartHint}Applies on next restart.{/if}
+      </p>
     {/if}
   {:else}
     <p class="mt-2 text-muted">None</p>

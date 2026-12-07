@@ -47,8 +47,6 @@ const LIB_ERROR_SYMBOLS = new Set([
  */
 const LIB_PHRASE_ALLOW: Record<string, number> = {
   // Existing phrases on other surfaces (emptied as each surface is swept).
-  "lib/access-chart.ts:buildAccessChart": 1,
-  "lib/access-chart.ts:describeNode": 1,
   "lib/backups.ts:KEEP_PRESETS": 3,
   "lib/backups.ts:describeSchedule": 1,
   "lib/components/core/core.ts:deployNotice": 10,
@@ -62,15 +60,9 @@ const LIB_PHRASE_ALLOW: Record<string, number> = {
   "lib/power-profile.ts:PROFILES": 2,
   "lib/power-profile.ts:blockerRow": 2,
   "lib/power-profile.ts:tunableRow": 2,
-  "lib/stack-wizard.ts:mayFailHint": 2,
-  "lib/stack-wizard.ts:serviceToggleHint": 3,
-  "lib/stacks.ts:updateBanner": 5,
   "lib/storage.ts:disksSummary": 1,
   "lib/storage.ts:removal": 1,
   "lib/storage.ts:tiering": 1,
-  "lib/variables.ts:mountText": 1,
-  "lib/variables.ts:ownedText": 4,
-  "lib/variables.ts:ownerText": 3,
 };
 
 /**
@@ -80,9 +72,6 @@ const LIB_PHRASE_ALLOW: Record<string, number> = {
  */
 const BREAK_ALL_ALLOW: Record<string, number> = {
   // Other existing surfaces (emptied as each surface is swept).
-  "lib/components/AccessChart.svelte": 2,
-  "lib/components/OperationCard.svelte": 1,
-  "lib/components/StackMappings.svelte": 6,
   "lib/components/backups/BackupForm.svelte": 3,
   "lib/components/backups/PasswordDialog.svelte": 1,
   "lib/components/backups/PreviewView.svelte": 3,
@@ -90,7 +79,6 @@ const BREAK_ALL_ALLOW: Record<string, number> = {
   "lib/components/host/VpnCard.svelte": 1,
   "routes/backups/+page.svelte": 2,
   "routes/backups/[id]/+page.svelte": 2,
-  "routes/stacks/[name]/+page.svelte": 2,
 };
 
 interface Run {

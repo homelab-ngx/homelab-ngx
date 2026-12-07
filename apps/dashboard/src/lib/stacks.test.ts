@@ -147,14 +147,20 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       update_state: "commits_available" as const,
     };
     expect(updateBanner(stack({ ...base, update_reasons: ["app"], app_updates: [{ package: "mealie", from: "3.31", to: "3.32" }] }))).toEqual({
-      heading: "App update",
-      details: ["mealie 3.31 → 3.32", "NixOS 26.11 · 1111111 → 2222222"],
+      kind: "app",
       action: "update",
+      definition: undefined,
+      apps: [{ name: "mealie", from: "3.31", to: "3.32" }],
+      packages: { channel: "NixOS 26.11", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: false },
+      ownersChanged: false,
     });
     expect(updateBanner(stack({ ...base, update_reasons: ["dependencies"] }))).toEqual({
-      heading: "Dependency update",
-      details: ["NixOS 26.11 · 1111111 → 2222222", "No named app changes version"],
+      kind: "dependencies",
       action: "update",
+      definition: undefined,
+      apps: [],
+      packages: { channel: "NixOS 26.11", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: true },
+      ownersChanged: false,
     });
   });
 
@@ -176,9 +182,12 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
     });
     expect(runningRev(defOnly)).toBe("aaaaaaa111");
     expect(updateBanner(defOnly)).toEqual({
-      heading: "Stack definition update",
-      details: ["aaaaaaa → bbbbbbb · 2 commits · no new access"],
+      kind: "definition",
       action: "update",
+      definition: { from: "aaaaaaa111", to: "bbbbbbb222", commits: 2, access: "unchanged" },
+      apps: [],
+      packages: undefined,
+      ownersChanged: false,
     });
 
     const pkgOnly = stack({
@@ -192,9 +201,12 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       update_reasons: ["packages"],
     });
     expect(updateBanner(pkgOnly)).toEqual({
-      heading: "Package update",
-      details: ["NixOS 26.11 · 1111111 → 2222222"],
+      kind: "packages",
       action: "update",
+      definition: undefined,
+      apps: [],
+      packages: { channel: "NixOS 26.11", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: false },
+      ownersChanged: false,
     });
 
     const both = stack({
@@ -208,9 +220,12 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       update_reasons: ["definition", "packages"],
     });
     expect(updateBanner(both)).toEqual({
-      heading: "Stack definition + package update",
-      details: ["definition aaaaaaa → bbbbbbb · 1 commit · no new access", "NixOS Unstable · 1111111 → 2222222"],
+      kind: "definition_packages",
       action: "update",
+      definition: { from: "aaaaaaa111", to: "bbbbbbb222", commits: 1, access: "unchanged" },
+      apps: [],
+      packages: { channel: "NixOS Unstable", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: false },
+      ownersChanged: false,
     });
 
     const approvalAndPkg = stack({
@@ -225,9 +240,12 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       update_reasons: ["definition", "packages"],
     });
     expect(updateBanner(approvalAndPkg)).toEqual({
-      heading: "Stack definition + package update",
-      details: ["definition aaaaaaa → ddddddd · 1 commit · asks for new access", "NixOS Unstable · 1111111 → 2222222"],
+      kind: "definition_packages",
       action: "review",
+      definition: { from: "aaaaaaa111", to: "ddddddd444", commits: 1, access: "new_access" },
+      apps: [],
+      packages: { channel: "NixOS Unstable", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: false },
+      ownersChanged: false,
     });
 
     const ownersOnly = stack({
@@ -239,9 +257,12 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       update_reasons: ["owners"],
     });
     expect(updateBanner(ownersOnly)).toEqual({
-      heading: "Rebuild needed",
-      details: ["Folder owners changed"],
+      kind: "owners",
       action: "rebuild",
+      definition: undefined,
+      apps: [],
+      packages: undefined,
+      ownersChanged: true,
     });
   });
 });

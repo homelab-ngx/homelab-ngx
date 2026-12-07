@@ -130,7 +130,7 @@ describe("StackGrants", () => {
       }),
     );
     await rerender({ client: new QueryClient(), stack: updated });
-    expect(screen.getByText(/Without storage, the stack may not start\./)).toBeTruthy();
+    expect(screen.getByText(/May not start without storage\./)).toBeTruthy();
     expect(screen.getByText(/Applies on next restart\./)).toBeTruthy();
   });
 });

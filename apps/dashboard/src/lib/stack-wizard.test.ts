@@ -6,13 +6,13 @@ import {
   grantRequiresRestart,
   isRequiredService,
   joinNames,
-  mayFailHint,
+  mayFailKinds,
   needsOf,
   resolvedServices,
   revisionGrants,
   serviceDisplayName,
   serviceForUnit,
-  serviceToggleHint,
+  serviceToggleCascade,
   serviceUnitsLine,
   toggleServiceChoice,
   variablesReadyWithDeclined,
@@ -105,13 +105,21 @@ describe("stack-wizard service helpers", () => {
     const step1 = toggleServiceChoice(torrentServices, new Set(), "qbittorrent.service", false);
     expect([...step1.disabled]).toEqual(["qbittorrent.service", "qui.service"]);
     expect(step1.cascaded).toEqual(["qui.service"]);
-    expect(serviceToggleHint(torrentServices, "qbittorrent.service", false, step1.cascaded)).toBe("qui is off too: it needs qBittorrent.");
+    expect(serviceToggleCascade(torrentServices, "qbittorrent.service", false, step1.cascaded)).toEqual({
+      target: "qBittorrent",
+      action: "disabled",
+      affected: ["qui"],
+    });
 
     // Checking qui re-checks qBittorrent.
     const step2 = toggleServiceChoice(torrentServices, step1.disabled, "qui.service", true);
     expect([...step2.disabled]).toEqual([]);
     expect(step2.cascaded).toEqual(["qbittorrent.service"]);
-    expect(serviceToggleHint(torrentServices, "qui.service", true, step2.cascaded)).toBe("qBittorrent is on too: qui needs it.");
+    expect(serviceToggleCascade(torrentServices, "qui.service", true, step2.cascaded)).toEqual({
+      target: "qui",
+      action: "enabled",
+      affected: ["qBittorrent"],
+    });
 
     // Required VPN cannot be unchecked.
     const req = toggleServiceChoice(torrentServices, new Set(), "vpn.service", false);
@@ -173,8 +181,8 @@ describe("stack-wizard grant helpers", () => {
       ["containers", true, true],
       ["api:read", false, true],
     ]);
-    expect(mayFailHint([gs[1]!, gs[2]!])).toBe("Without storage and the GPU, the stack may not start. A failed start rolls back.");
-    expect(mayFailHint([gs[1]!], false)).toBe("Without storage, the stack may not start.");
+    expect(mayFailKinds([gs[1]!, gs[2]!])).toEqual(["storage", "gpu"]);
+    expect(mayFailKinds([gs[1]!, gs[1]!])).toEqual(["storage"]);
   });
 
   it("treats a required path variable as satisfied when its storage grant is declined", () => {

@@ -4,7 +4,7 @@
   import { fetchUpdate, keys, poll } from "#lib/api/queries.ts";
   import { failedPackage, logOf, logPackages, logTotals, phaseLabel } from "#lib/buildlog.ts";
   import { bytes, duration, shortRev } from "#lib/format.ts";
-  import { operationSteps, stackTitle } from "#lib/stacks.ts";
+  import { operationSteps, stackTitle, stepWord } from "#lib/stacks.ts";
   import AskButton from "./ask/AskButton.svelte";
   import Disclosure from "./Disclosure.svelte";
   import Pill from "./Pill.svelte";
@@ -80,11 +80,11 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="font-semibold">{running ? title : `${title}: ${op.error ? "failed" : "done"}`}</h3>
     {#if running}
-      <span class="text-xs text-muted tabular-nums" aria-live="off">{op.phase} · {duration(op.started_at, op.finished_at, now)}</span>
+      <span class="text-xs text-muted tabular-nums" aria-live="off">{op.step ? stepWord[op.step] : "Starting"} · {duration(op.started_at, op.finished_at, now)}</span>
     {:else if op.error}
       <Pill tone="bad">Failed</Pill>
     {:else}
-      <Pill tone="ok">{op.phase}</Pill>
+      <Pill tone="ok">done</Pill>
     {/if}
   </div>
   {#if steps.length > 0}
@@ -126,7 +126,7 @@
         <tbody>
           {#each build.building as b (b.name)}
             <tr class="border-b border-line">
-              <td class="py-1.5 break-all">{b.name}</td>
+              <td class="max-w-xs truncate py-1.5" title={b.name}>{b.name}</td>
               <td class="px-3 py-1.5 text-muted">{phaseLabel(b.phase) || "–"}</td>
               <td class="py-1.5 text-right whitespace-nowrap text-muted">{duration(b.started_at, undefined, now)}</td>
             </tr>

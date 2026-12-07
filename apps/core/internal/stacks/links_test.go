@@ -156,7 +156,7 @@ func TestAddRemoveLinksLifecycleAndTwoWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Links) != 1 || s.Links[0].Target != "media" || s.Links[0].Direction != StackLinkOutbound || !s.Links[0].Idle || s.Links[0].IdleReason != "media is stopped" {
+	if len(s.Links) != 1 || s.Links[0].Target != "media" || s.Links[0].Direction != StackLinkOutbound || !s.Links[0].Idle || s.Links[0].IdleReasonCode != IdleReasonStackStopped {
 		t.Errorf("links = %+v", s.Links)
 	}
 	if !slices.ContainsFunc(s.IdleGrants, func(g StackIdleGrant) bool {
