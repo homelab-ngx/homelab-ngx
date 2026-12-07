@@ -61,6 +61,13 @@ func (f *fakeStacks) SetSource(_ context.Context, name, source string) (stacks.S
 }
 
 func (f *fakeStacks) List(context.Context) ([]stacks.Stack, error) { return f.list, nil }
+func (f *fakeStacks) Sources(context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	for _, st := range f.list {
+		out[st.Name] = st.Source
+	}
+	return out, nil
+}
 func (f *fakeStacks) Fetch(_ context.Context, name string) (stacks.Stack, error) {
 	f.fetched = append(f.fetched, name)
 	return stacks.Stack{Name: name}, nil

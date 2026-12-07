@@ -556,35 +556,40 @@ func (s *Service) pruneMissingLinks(ctx context.Context, names []string) map[str
 func (s *Service) linksAndNetworkView(
 	ctx context.Context,
 	r store.Stack,
+	rows []store.Stack,
+	l *live,
 	m, approved Manifest,
 	hasApproved bool,
 	vars []storedVar,
 	addedEgress []storedEgress,
 	varsOK bool,
 ) ([]StackLink, []StackEgress, StackNetwork) {
-	rows, err := s.st.Queries().ListStacks(ctx)
-	if err != nil {
-		rows = nil
-	}
 	type peerState struct {
 		row     store.Stack
 		addr    string
 		running bool
 		frozen  bool
 	}
-	peers := make(map[string]peerState, len(rows))
+	others := make(map[string]store.Stack, len(rows))
 	for _, row := range rows {
-		if row.Name == r.Name {
-			continue
+		if row.Name != r.Name {
+			others[row.Name] = row
 		}
-		run := s.isRunning(ctx, row.Name)
-		frz := run && s.frozen(ctx, row.Name)
-		peers[row.Name] = peerState{
-			row:     row,
-			addr:    stackAddr(row.Subnet),
-			running: run,
-			frozen:  frz,
+	}
+	// A peer's state is read only for a stack this one is linked with.
+	peers := map[string]peerState{}
+	peer := func(name string) (peerState, bool) {
+		if p, ok := peers[name]; ok {
+			return p, true
 		}
+		row, ok := others[name]
+		if !ok {
+			return peerState{}, false
+		}
+		p := peerState{row: row, addr: stackAddr(row.Subnet)}
+		p.running, p.frozen = l.state(ctx, name)
+		peers[name] = p
+		return p, true
 	}
 
 	linkIdle := func(p peerState) (bool, string) {
@@ -627,7 +632,7 @@ func (s *Service) linksAndNetworkView(
 		default:
 			continue
 		}
-		p, ok := peers[peerName]
+		p, ok := peer(peerName)
 		if !ok {
 			continue
 		}
@@ -997,7 +1002,7 @@ func (s *Service) linksAndNetworkView(
 
 	// 6. Other stacks (blocked in both directions).
 	otherStacks := 0
-	for peerName := range peers {
+	for peerName := range others {
 		if !linkedNames[peerName] {
 			otherStacks++
 		}

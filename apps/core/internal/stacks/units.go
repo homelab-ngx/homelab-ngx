@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/services"
+	"homelab-ngx.com/core/internal/store"
 )
 
 // Unit is one service inside a stack, as the host's service views show it.
@@ -53,41 +56,57 @@ func (s *Service) Units(ctx context.Context) []Unit {
 		s.log.Warn("cannot list stacks for their units", "error", err)
 		return nil
 	}
-	var out []Unit
-	for _, r := range rows {
-		g, err := s.generation(ctx, r)
-		if err != nil || g == nil {
-			continue
-		}
-		m, err := decode(g.Manifest)
-		if err != nil || len(m.Health.Units) == 0 {
-			continue
-		}
-		masks := liveMasks(r, m)
-		state := map[string]Unit{}
-		if s.isRunning(ctx, r.Name) {
-			if s.frozen(ctx, r.Name) {
-				for _, u := range m.Health.Units {
-					state[u] = Unit{ActiveState: "active", SubState: "frozen"}
-				}
-			} else {
-				state = s.unitStates(ctx, r.Name, m.Health.Units)
-			}
-		}
-		for _, u := range m.Health.Units {
-			st, ok := state[u]
-			if !ok {
-				st = Unit{ActiveState: "inactive", SubState: "dead"}
-			}
-			st.Stack, st.Unit, st.Masked = r.Name, u, slices.Contains(masks, u)
-			out = append(out, st)
-		}
+	// One stack's units are read from its own systemd, so the stacks are
+	// read several at a time.
+	perStack := make([][]Unit, len(rows))
+	var g errgroup.Group
+	g.SetLimit(stateReads)
+	for i, r := range rows {
+		g.Go(func() error {
+			perStack[i] = s.stackUnits(ctx, r)
+			return nil
+		})
 	}
+	_ = g.Wait()
+	out := slices.Concat(perStack...)
 	qualify(out)
 	s.mu.Lock()
 	s.units, s.unitsAt = out, time.Now()
 	s.mu.Unlock()
 	return s.withUsage(slices.Clone(out))
+}
+
+// stackUnits is the state of one stack's service units.
+func (s *Service) stackUnits(ctx context.Context, r store.Stack) []Unit {
+	g, err := s.generation(ctx, r)
+	if err != nil || g == nil {
+		return nil
+	}
+	m, err := decode(g.Manifest)
+	if err != nil || len(m.Health.Units) == 0 {
+		return nil
+	}
+	masks := liveMasks(r, m)
+	state := map[string]Unit{}
+	if s.isRunning(ctx, r.Name) {
+		if s.frozen(ctx, r.Name) {
+			for _, u := range m.Health.Units {
+				state[u] = Unit{ActiveState: "active", SubState: "frozen"}
+			}
+		} else {
+			state = s.unitStates(ctx, r.Name, m.Health.Units)
+		}
+	}
+	out := make([]Unit, 0, len(m.Health.Units))
+	for _, u := range m.Health.Units {
+		st, ok := state[u]
+		if !ok {
+			st = Unit{ActiveState: "inactive", SubState: "dead"}
+		}
+		st.Stack, st.Unit, st.Masked = r.Name, u, slices.Contains(masks, u)
+		out = append(out, st)
+	}
+	return out
 }
 
 // healthOf is a stack's state from its container and its service units. A

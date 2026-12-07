@@ -216,13 +216,36 @@ func (s *Service) List(ctx context.Context) ([]Stack, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Every container's state is read once, several at a time: read one
+	// stack after another, with each view asking about every other stack,
+	// the list took seconds on a host with twenty stacks.
+	l := s.newLive()
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = r.Name
+	}
+	l.read(ctx, names)
 	out := make([]Stack, 0, len(rows))
 	for _, r := range rows {
-		v, err := s.view(ctx, r)
+		v, err := s.viewWith(ctx, r, rows, l)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Sources maps each installed stack to its source, without reading any
+// stack's state.
+func (s *Service) Sources(ctx context.Context) (map[string]string, error) {
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.Name] = r.Source
 	}
 	return out, nil
 }
@@ -690,7 +713,18 @@ func approvedManifest(r store.Stack) (Manifest, bool, error) {
 	return m, true, err
 }
 
+// view is one stack as the API shows it.
 func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		rows = nil
+	}
+	return s.viewWith(ctx, r, rows, s.newLive())
+}
+
+// viewWith is view for a caller that shows several stacks: rows are all the
+// stacks and l the container states the views share.
+func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stack, l *live) (Stack, error) {
 	fetched, err := decode(r.FetchedManifest)
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
@@ -699,11 +733,12 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
+	isRunning, isFrozen := l.state(ctx, r.Name)
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
 		Fetched:   revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
 		NewGrants: []StackGrant{}, IdleGrants: []StackIdleGrant{},
-		Running: s.isRunning(ctx, r.Name), WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
+		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
 		Operation:     s.operationView(r.Name),
@@ -715,7 +750,6 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 		AppVersions:  []StackAppVersion{},
 		QuietUpdates: quietView(r.QuietUpdates),
 	}
-	v.Frozen = v.Running && s.frozen(ctx, r.Name)
 	v.Health = healthOf(v, s.Units(ctx))
 	stored, varsErr := s.loadStored(r.Name)
 	vars, folders, addedEgress := stored.Variables, stored.Folders, stored.Egress
@@ -740,7 +774,7 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKind(g.Kind), Detail: g.Detail, Reason: g.Reason})
 		}
 	}
-	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, runningMan, approved, hasApproved, vars, addedEgress, varsErr == nil)
+	v.Links, v.AddedEgress, v.Network = s.linksAndNetworkView(ctx, r, rows, l, runningMan, approved, hasApproved, vars, addedEgress, varsErr == nil)
 	for _, l := range v.Links {
 		if l.Idle && l.Direction != StackLinkInbound {
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{Kind: StackGrantKindLink, Detail: l.Target, Reason: l.IdleReason})

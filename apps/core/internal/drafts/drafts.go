@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,8 @@ import (
 // the draft.
 type Stacks interface {
 	List(ctx context.Context) ([]stacks.Stack, error)
+	// Sources maps each installed stack to its source.
+	Sources(ctx context.Context) (map[string]string, error)
 	Fetch(ctx context.Context, name string) (stacks.Stack, error)
 	Tree(ctx context.Context, name string) (dir, source, rev string, err error)
 	ApprovedTree(ctx context.Context, name string) (dir, source, rev string, err error)
@@ -209,15 +212,18 @@ func (s *Service) installed(ctx context.Context) map[string][]string {
 	if s.stacks == nil {
 		return out
 	}
-	list, err := s.stacks.List(ctx)
+	sources, err := s.stacks.Sources(ctx)
 	if err != nil {
 		s.log.Warn("stacks not listed", "error", err)
 		return out
 	}
-	for _, st := range list {
-		if name := s.draftOf(st.Source); name != "" {
-			out[name] = append(out[name], st.Name)
+	for stack, source := range sources {
+		if name := s.draftOf(source); name != "" {
+			out[name] = append(out[name], stack)
 		}
+	}
+	for _, names := range out {
+		slices.Sort(names)
 	}
 	return out
 }
@@ -280,11 +286,9 @@ func (s *Service) create(ctx context.Context, name string, fill func(dir string)
 		return err
 	}
 	if s.stacks != nil {
-		if list, err := s.stacks.List(ctx); err == nil {
-			for _, st := range list {
-				if st.Name == name && st.Name != ownStack {
-					return httpx.Conflict("stack_exists", "a stack named %q is already installed; pick another name", name)
-				}
+		if sources, err := s.stacks.Sources(ctx); err == nil {
+			if _, taken := sources[name]; taken && name != ownStack {
+				return httpx.Conflict("stack_exists", "a stack named %q is already installed; pick another name", name)
 			}
 		}
 	}
