@@ -1,15 +1,20 @@
 // @vitest-environment node
 /**
- * The dashboard's copy and type rules, checked over every .svelte file. A failure here means a page grew text or type styles past what
- * the design allows: cut the text or move it into a HelpTip. The limits are
- * part of the design; raise one only when the operator asks for it.
+ * The dashboard's copy and type rules, checked over every .svelte file and
+ * every .ts file under src/lib. A failure here means a page grew text or type
+ * styles past what the design allows, src/lib built a phrase outside errors
+ * and blockers, or markup used break-all. Cut the text, return structured
+ * fields, or move the explanation into Help. The limits are part of the
+ * design; raise one only when the operator asks for it.
  *
  * `COPY_REPORT=1 make dashboard-test FILE=src/ui-rules.test.ts` prints the
- * words each page shows; add `COPY_LIST=stacks/add` to list a page's phrases.
+ * words each page shows and the phrases left in src/lib; add
+ * `COPY_LIST=stacks/add` or `COPY_LIST=lib/stacks` to list phrases.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parse } from "svelte/compiler";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /** The most words one piece of fixed text may have outside help. */
@@ -23,6 +28,78 @@ const DIALOG_BUDGET = 90;
 /** Mono is for logs and the stack editor: a pre element, or one of these files. */
 const MONO_FILES = /(LogViewer|CodeEditor|DiffView|FileList)\.svelte$/;
 const SRC = resolve(import.meta.dirname);
+const LIB = join(SRC, "lib");
+
+/**
+ * Error and blocker helpers in src/lib whose declaration names do not end in
+ * Error, Problem, Blocked or Refusal. Only genuine errors and blockers belong
+ * here.
+ */
+const LIB_ERROR_SYMBOLS = new Set([
+  "lib/api/client.ts:describe",
+  "lib/lsp.svelte.ts:NixLanguageServer",
+]);
+
+/**
+ * Existing phrases in src/lib outside errors and blockers. This list may only
+ * shrink: adding a new phrase fails, and removing one fails until its count is
+ * lowered or its entry removed.
+ */
+const LIB_PHRASE_ALLOW: Record<string, number> = {
+  // Grant builders (removed when grants move to structured fields).
+  "lib/stack-wizard.ts:discoveryProtocols": 2,
+  "lib/stack-wizard.ts:revisionGrants": 10,
+  "lib/stacks.ts:discoveryProtocols": 2,
+  "lib/stacks.ts:grants": 9,
+  // Existing phrases on other surfaces (emptied as each surface is swept).
+  "lib/access-chart.ts:buildAccessChart": 1,
+  "lib/access-chart.ts:describeNode": 1,
+  "lib/backups.ts:KEEP_PRESETS": 3,
+  "lib/backups.ts:describeSchedule": 1,
+  "lib/components/core/core.ts:deployNotice": 10,
+  "lib/components/core/core.ts:deployOutcome": 4,
+  "lib/components/core/core.ts:deployStepWord": 1,
+  "lib/host.ts:tailscalePendingMessage": 2,
+  "lib/installer.ts:STAGES": 2,
+  "lib/overview.ts:attentionItems": 1,
+  "lib/overview.ts:setupChecklist": 2,
+  "lib/power-profile.ts:BLOCKS": 2,
+  "lib/power-profile.ts:PROFILES": 2,
+  "lib/power-profile.ts:blockerRow": 2,
+  "lib/power-profile.ts:tunableRow": 2,
+  "lib/stack-wizard.ts:mayFailHint": 2,
+  "lib/stack-wizard.ts:serviceToggleHint": 3,
+  "lib/stacks.ts:updateBanner": 5,
+  "lib/storage.ts:disksSummary": 1,
+  "lib/storage.ts:removal": 1,
+  "lib/storage.ts:tiering": 1,
+  "lib/variables.ts:mountText": 1,
+  "lib/variables.ts:ownedText": 4,
+  "lib/variables.ts:ownerText": 3,
+};
+
+/**
+ * Existing break-all classes in .svelte files. This list may only shrink:
+ * adding break-all anywhere fails, and removing one fails until its count is
+ * lowered or its entry removed.
+ */
+const BREAK_ALL_ALLOW: Record<string, number> = {
+  // Grant rows (removed when grants move to a structured table).
+  "lib/components/ReviewDialog.svelte": 1,
+  "routes/stacks/add/+page.svelte": 1,
+  // Other existing surfaces (emptied as each surface is swept).
+  "lib/components/AccessChart.svelte": 2,
+  "lib/components/OperationCard.svelte": 1,
+  "lib/components/StackMappings.svelte": 6,
+  "lib/components/backups/BackupForm.svelte": 3,
+  "lib/components/backups/PasswordDialog.svelte": 1,
+  "lib/components/backups/PreviewView.svelte": 3,
+  "lib/components/backups/RunView.svelte": 2,
+  "lib/components/host/VpnCard.svelte": 1,
+  "routes/backups/+page.svelte": 2,
+  "routes/backups/[id]/+page.svelte": 2,
+  "routes/stacks/[name]/+page.svelte": 2,
+};
 
 interface Run {
   words: number;
@@ -31,7 +108,7 @@ interface Run {
 }
 interface Scan {
   file: string;
-  /** Fixed text on show, HelpTip content left out. */
+  /** Fixed text on show, Help content left out. */
   runs: Run[];
   /** Fixed text inside a Modal in this file. */
   dialogRuns: Run[];
@@ -39,21 +116,33 @@ interface Scan {
   messages: Run[];
   /** Mono outside a pre element. */
   mono: Run[];
-  /** Font sizes written as arbitrary values, and raw details elements. */
+  /** Font sizes written as arbitrary values. */
   sizes: Run[];
+  /** Mid-word break classes (`break-all`) or `word-break: break-all` rules. */
+  breakAll: Run[];
   details: number[];
   imports: string[];
 }
 
+interface LibPhrase extends Run {
+  file: string;
+  symbol: string;
+  errorOrBlocker: boolean;
+}
+
 type Node = { type?: string; start?: number; [k: string]: unknown };
 
-function files(dir: string): string[] {
+function files(dir: string, match: (name: string) => boolean): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    if (e.isDirectory()) return files(p);
-    return e.name.endsWith(".svelte") && !e.name.endsWith(".test.svelte") ? [p] : [];
+    if (e.isDirectory()) return files(p, match);
+    return match(e.name) ? [p] : [];
   });
 }
+
+const svelteFiles = (dir: string) => files(dir, (n) => n.endsWith(".svelte") && !n.endsWith(".test.svelte"));
+const libTsFiles = (dir: string) => files(dir, (n) => n.endsWith(".ts") && !n.endsWith(".test.ts") && !n.endsWith(".gen.ts"));
+const cssFiles = (dir: string) => files(dir, (n) => n.endsWith(".css"));
 
 const tokens = (s: string) => s.split(/\s+/).filter((t) => /[A-Za-z]/.test(t));
 /** Prose, as opposed to a class list, a key or a format: mostly plain words. */
@@ -77,15 +166,21 @@ function literals(node: unknown, out: { text: string; start: number }[]) {
   } else for (const [k, v] of Object.entries(n)) if (k !== "loc" && k !== "leadingComments" && k !== "trailingComments") literals(v, out);
 }
 
-function scan(path: string): Scan {
-  const source = readFileSync(path, "utf8");
-  const ast = parse(source, { modern: true }) as unknown as { fragment: Node; instance?: { content: Node }; module?: { content: Node } };
+function scanSvelteSource(path: string, source: string, relFile = relative(SRC, path)): Scan {
+  const ast = parse(source, { modern: true }) as unknown as { fragment: Node; instance?: { content: Node }; module?: { content: Node }; css?: { start?: number; end?: number } };
   const line = (pos: number) => source.slice(0, pos).split("\n").length;
-  const s: Scan = { file: relative(SRC, path), runs: [], dialogRuns: [], messages: [], mono: [], sizes: [], details: [], imports: [] };
+  const s: Scan = { file: relFile, runs: [], dialogRuns: [], messages: [], mono: [], sizes: [], breakAll: [], details: [], imports: [] };
 
   for (const m of source.matchAll(/from\s+"([^"]+\.svelte)"/g)) {
     const spec = m[1]!;
     s.imports.push(spec.startsWith("#lib/") ? join(SRC, "lib", spec.slice(5)) : resolve(dirname(path), spec));
+  }
+
+  if (ast.css && typeof ast.css.start === "number" && typeof ast.css.end === "number") {
+    const cssText = source.slice(ast.css.start, ast.css.end);
+    for (const m of cssText.matchAll(/word-break\s*:\s*break-all/g)) {
+      s.breakAll.push({ words: 0, text: m[0], line: line(ast.css.start + (m.index ?? 0)) });
+    }
   }
 
   interface Ctx {
@@ -111,7 +206,12 @@ function scan(path: string): Scan {
         else literals(part.expression, out);
       }
     }
-    if (record) for (const o of out) for (const m of o.text.matchAll(/text-\[[^\]]+\]/g)) s.sizes.push({ words: 0, text: m[0], line: line(o.start) });
+    if (record) {
+      for (const o of out) {
+        for (const m of o.text.matchAll(/text-\[[^\]]+\]/g)) s.sizes.push({ words: 0, text: m[0], line: line(o.start) });
+        for (const m of o.text.matchAll(/(?:^|[\s:!])(break-all)(?=\s|$)/g)) s.breakAll.push({ words: 0, text: m[1]!, line: line(o.start) });
+      }
+    }
     return out.map((o) => o.text).join(" ");
   };
 
@@ -165,8 +265,161 @@ function scan(path: string): Scan {
   return s;
 }
 
-const scans = new Map(files(SRC).map((f) => [f, scan(f)]));
+const scan = (path: string) => scanSvelteSource(path, readFileSync(path, "utf8"));
+
+const ERROR_DECL_NAME = /(?:Error|Problem|Blocked|Refusal|REFUSED)$|^refusal$/;
+const SELECTOR_CALL = new Set(["querySelector", "querySelectorAll", "closest", "matches"]);
+const CSS_FONT_STACK = /,\s*(?:ui-monospace|monospace|sans-serif|serif|system-ui)\b/;
+const UNIT_QUASI = /^[\s,.:/·–-]*((?:ms|min|sec|hr|hrs|B|KB|MB|GB|TB|W|Hz|MHz|GHz|[smhd%])[\s,.:/·–-]*)*$/;
+
+function topDeclName(sf: ts.SourceFile, node: ts.Node): string {
+  let cur: ts.Node | undefined = node;
+  let varDecl: ts.VariableDeclaration | undefined;
+  let top: ts.Node | undefined;
+  while (cur && cur !== sf) {
+    if (ts.isVariableDeclaration(cur) && ts.isIdentifier(cur.name)) varDecl = cur;
+    if (cur.parent === sf) {
+      top = cur;
+      break;
+    }
+    cur = cur.parent;
+  }
+  if (!top) return "<top>";
+  if (ts.isFunctionDeclaration(top) && top.name) return top.name.text;
+  if (ts.isClassDeclaration(top) && top.name) return top.name.text;
+  if (ts.isVariableStatement(top)) {
+    if (varDecl && ts.isIdentifier(varDecl.name)) return varDecl.name.text;
+    const first = top.declarationList.declarations[0];
+    if (first && ts.isIdentifier(first.name)) return first.name.text;
+  }
+  if (ts.isExportAssignment(top)) return "default";
+  return "<top>";
+}
+
+function isErrorOrBlocker(relFile: string, declName: string, node: ts.Node): boolean {
+  if (ERROR_DECL_NAME.test(declName) || LIB_ERROR_SYMBOLS.has(`${relFile}:${declName}`)) return true;
+  let cur: ts.Node | undefined = node.parent;
+  while (cur) {
+    if (ts.isThrowStatement(cur)) return true;
+    if (ts.isNewExpression(cur) && ts.isIdentifier(cur.expression) && cur.expression.text.endsWith("Error")) return true;
+    if (
+      ts.isBinaryExpression(cur) &&
+      cur.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(cur.left) &&
+      cur.left.name.text === "error"
+    ) {
+      return true;
+    }
+    if (ts.isFunctionLike(cur) || ts.isClassLike(cur)) break;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function isSelectorArg(node: ts.Node): boolean {
+  const p = node.parent;
+  return (
+    !!p &&
+    ts.isCallExpression(p) &&
+    ts.isPropertyAccessExpression(p.expression) &&
+    SELECTOR_CALL.has(p.expression.name.text) &&
+    p.arguments.includes(node as ts.Expression)
+  );
+}
+
+function flattenPlus(node: ts.BinaryExpression): ts.Expression[] {
+  const left = ts.isBinaryExpression(node.left) && node.left.operatorToken.kind === ts.SyntaxKind.PlusToken ? flattenPlus(node.left) : [node.left];
+  const right = ts.isBinaryExpression(node.right) && node.right.operatorToken.kind === ts.SyntaxKind.PlusToken ? flattenPlus(node.right) : [node.right];
+  return [...left, ...right];
+}
+
+function scanLibSource(relFile: string, source: string): LibPhrase[] {
+  const sf = ts.createSourceFile(relFile, source, ts.ScriptTarget.Latest, true);
+  const out: LibPhrase[] = [];
+  const handled = new Set<ts.Node>();
+
+  const record = (node: ts.Node, text: string) => {
+    const words = tokens(text).length;
+    if (words < PHRASE || !prose(text)) return;
+    if (CSS_FONT_STACK.test(text) || isSelectorArg(node)) return;
+    const decl = topDeclName(sf, node);
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    out.push({
+      file: relFile,
+      symbol: `${relFile}:${decl}`,
+      errorOrBlocker: isErrorOrBlocker(relFile, decl, node),
+      words,
+      text: text.trim().replace(/\s+/g, " "),
+      line: line + 1,
+    });
+  };
+
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isImportDeclaration(node) ||
+      ts.isExportDeclaration(node) ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isTypeNode(node)
+    ) {
+      return;
+    }
+
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+      !(ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    ) {
+      const parts = flattenPlus(node);
+      const lits = parts.filter((p) => ts.isStringLiteral(p) || ts.isNoSubstitutionTemplateLiteral(p));
+      if (lits.length > 0) {
+        const joined = parts.map((p) => (ts.isStringLiteral(p) || ts.isNoSubstitutionTemplateLiteral(p) ? p.text : "x")).join("");
+        const litWords = tokens(lits.map((p) => p.text).join(" ")).length;
+        if (litWords >= 1 && !lits.every((p) => UNIT_QUASI.test(p.text))) {
+          record(node, joined);
+        }
+        for (const p of lits) handled.add(p);
+      }
+    } else if (!handled.has(node) && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))) {
+      record(node, node.text);
+    } else if (ts.isTemplateExpression(node)) {
+      const quasis = [node.head.text, ...node.templateSpans.map((sp) => sp.literal.text)];
+      const litWords = tokens(quasis.join(" ")).length;
+      if (litWords >= 1 && !quasis.every((q) => UNIT_QUASI.test(q))) {
+        record(node, quasis.join("x"));
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+function diffAllowList(actual: Map<string, number>, allowed: Record<string, number>): { extra: string[]; stale: string[] } {
+  const extra: string[] = [];
+  const stale: string[] = [];
+  for (const [key, count] of [...actual.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const limit = allowed[key] ?? 0;
+    if (count > limit) extra.push(`${key}: ${count} (allowed ${limit})`);
+  }
+  for (const [key, limit] of Object.entries(allowed).sort(([a], [b]) => a.localeCompare(b))) {
+    const count = actual.get(key) ?? 0;
+    if (count < limit) stale.push(`${key}: ${count} (allow list has ${limit})`);
+  }
+  return { extra, stale };
+}
+
+const scans = new Map(svelteFiles(SRC).map((f) => [f, scan(f)]));
 const all = scans;
+const libPhrases = libTsFiles(LIB).flatMap((f) => scanLibSource(relative(SRC, f), readFileSync(f, "utf8")));
+const nonErrorLibPhrases = libPhrases.filter((p) => !p.errorOrBlocker);
+const cssBreakAll = cssFiles(SRC).flatMap((f) => {
+  const src = readFileSync(f, "utf8");
+  const rel = relative(SRC, f);
+  return [...src.matchAll(/word-break\s*:\s*break-all/g)].map((m) => `${rel}:${src.slice(0, m.index ?? 0).split("\n").length} ${m[0]}`);
+});
+
 const sum = (runs: Run[]) => runs.reduce((n, r) => n + (r.words >= PHRASE ? r.words : 0), 0);
 const isDialog = (f: string) => /(Dialog|Form)\.svelte$/.test(f);
 
@@ -184,24 +437,47 @@ function closure(route: string): string[] {
 
 const routes = [...scans.keys()].filter((f) => f.endsWith("+page.svelte"));
 const at = (s: Scan, r: Run) => `${s.file}:${r.line} (${r.words} words) ${r.text.slice(0, 90)}`;
+const atLib = (p: LibPhrase) => `${p.symbol}:${p.line} (${p.words} words) ${p.text.slice(0, 90)}`;
+
+function countBy<T>(items: T[], keyOf: (item: T) => string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const k = keyOf(item);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return counts;
+}
 
 describe("copy and type rules", () => {
+  const libCounts = countBy(nonErrorLibPhrases, (p) => p.symbol);
+  const breakAllCounts = countBy(
+    [...scans.values()].flatMap((s) => s.breakAll.map((r) => ({ file: s.file, r }))),
+    (x) => x.file,
+  );
+
   if (process.env.COPY_REPORT) {
     const rows = routes.map((r) => ({ page: relative(SRC, r), words: sum(closure(r).flatMap((f) => scans.get(f)!.runs)) }));
     for (const [f, s] of scans) if (isDialog(f) || s.dialogRuns.length) rows.push({ page: `dialog ${s.file}`, words: sum([...s.dialogRuns, ...(isDialog(f) ? s.runs : [])]) });
     console.table(rows.sort((a, b) => b.words - a.words));
     console.log("total words on show", sum([...scans.values()].flatMap((s) => [...s.runs, ...s.dialogRuns])));
+    const libRows = [...libCounts.entries()]
+      .map(([symbol, phrases]) => ({ symbol, phrases }))
+      .sort((a, b) => b.phrases - a.phrases || a.symbol.localeCompare(b.symbol));
+    if (libRows.length) console.table(libRows);
+    else console.log("src/lib phrases outside errors and blockers: 0");
   }
 
-  // COPY_LIST=<part of a route's path> prints every phrase that counts toward that page.
+  // COPY_LIST=<part of a route's or lib file's path> prints every matching phrase.
   if (process.env.COPY_LIST) {
     for (const r of routes.filter((r) => r.includes(process.env.COPY_LIST!)))
       for (const f of closure(r)) for (const run of all.get(f)!.runs.filter((x) => x.words >= PHRASE)) console.log(at(all.get(f)!, run));
+    for (const p of nonErrorLibPhrases.filter((p) => p.file.includes(process.env.COPY_LIST!))) console.log(atLib(p));
   }
 
   it(`no fixed text runs past ${MAX_WORDS} words outside help`, () => {
-    const long = [...scans.values()].flatMap((s) => [...s.runs, ...s.dialogRuns, ...s.messages].filter((r) => r.words > MAX_WORDS).map((r) => at(s, r)));
-    expect(long, "shorten these, or move the explanation into Help").toEqual([]);
+    const longSvelte = [...scans.values()].flatMap((s) => [...s.runs, ...s.dialogRuns, ...s.messages].filter((r) => r.words > MAX_WORDS).map((r) => at(s, r)));
+    const longLibErrors = libPhrases.filter((p) => p.errorOrBlocker && p.words > MAX_WORDS).map(atLib);
+    expect([...longSvelte, ...longLibErrors], "shorten these, or move the explanation into Help").toEqual([]);
   });
 
   it(`a page shows at most ${PAGE_BUDGET} words of phrases and sentences`, () => {
@@ -220,6 +496,31 @@ describe("copy and type rules", () => {
     expect(over).toEqual([]);
   });
 
+  it("src/lib does not build phrases outside errors and blockers", () => {
+    const { extra, stale } = diffAllowList(libCounts, LIB_PHRASE_ALLOW);
+    const extraDetails = extra.flatMap((entry) => {
+      const sym = entry.slice(0, entry.indexOf(": "));
+      return [entry, ...nonErrorLibPhrases.filter((p) => p.symbol === sym).map((p) => `  ${atLib(p)}`)];
+    });
+    expect(extraDetails, "return fields, codes or enums from src/lib and put labels in the component").toEqual([]);
+    expect(stale, "lower or remove fixed entries from LIB_PHRASE_ALLOW so the allow list only shrinks").toEqual([]);
+    const errorSymbolsSeen = new Set(libPhrases.filter((p) => p.errorOrBlocker).map((p) => p.symbol));
+    const staleErrors = [...LIB_ERROR_SYMBOLS].filter((sym) => !errorSymbolsSeen.has(sym));
+    expect(staleErrors, "remove unused entries from LIB_ERROR_SYMBOLS").toEqual([]);
+  });
+
+  it("no mid-word breaks (break-all)", () => {
+    expect(cssBreakAll, "do not use word-break: break-all in CSS").toEqual([]);
+    const { extra, stale } = diffAllowList(breakAllCounts, BREAK_ALL_ALLOW);
+    const extraDetails = extra.flatMap((entry) => {
+      const file = entry.slice(0, entry.indexOf(": "));
+      const s = [...scans.values()].find((x) => x.file === file);
+      return [entry, ...(s ? s.breakAll.map((r) => `  ${s.file}:${r.line} ${r.text}`) : [])];
+    });
+    expect(extraDetails, "truncate long tokens with a title or wrap on separators instead of break-all").toEqual([]);
+    expect(stale, "lower or remove fixed entries from BREAK_ALL_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
   it("font sizes come from the scale, not arbitrary values", () => {
     const found = [...scans.values()].flatMap((s) => s.sizes.map((r) => `${s.file}:${r.line} ${r.text}`));
     expect(found, "use the body size, text-xs or .label").toEqual([]);
@@ -233,5 +534,79 @@ describe("copy and type rules", () => {
   it("things fold with Disclosure, not a raw details element", () => {
     const found = [...scans.values()].filter((s) => !s.file.endsWith("Disclosure.svelte")).flatMap((s) => s.details.map((l) => `${s.file}:${l}`));
     expect(found).toEqual([]);
+  });
+});
+
+describe("copy rule scanner", () => {
+  it("catches phrases built in src/lib and allows errors, blockers and unit formats", () => {
+    const sample = `
+      export function grantLine(name: string, port: number) {
+        return \`the value of \${name} on host port \${port}\`;
+      }
+      export function joinedLine(name: string, port: number) {
+        return "published as " + name + " on port " + port;
+      }
+      export function plainSentence() {
+        return "This stack runs on the host network.";
+      }
+      export function shortLabel(n: number) {
+        return \`\${n} routes\`;
+      }
+      export function duration(m: number, s: number) {
+        return \`\${m} min \${s} s\`;
+      }
+      export function nameProblem(v: string) {
+        return v ? "" : "Enter a valid stack name.";
+      }
+      export function removeBlocked() {
+        return "It is the pool's only disk.";
+      }
+      export function fail() {
+        throw new Error("The daemon closed the stream early.");
+      }
+      export class Runner {
+        error = "";
+        run() {
+          this.error = "The answer stopped before it finished.";
+        }
+      }
+      export function strip(doc: Document) {
+        doc.querySelectorAll("script, style, iframe, object, embed, link, meta, form");
+      }
+    `;
+    const found = scanLibSource("lib/sample.ts", sample);
+    expect(found.filter((p) => !p.errorOrBlocker).map((p) => p.symbol)).toEqual([
+      "lib/sample.ts:grantLine",
+      "lib/sample.ts:joinedLine",
+      "lib/sample.ts:plainSentence",
+    ]);
+    expect(found.filter((p) => p.errorOrBlocker).map((p) => p.symbol)).toEqual([
+      "lib/sample.ts:nameProblem",
+      "lib/sample.ts:removeBlocked",
+      "lib/sample.ts:fail",
+      "lib/sample.ts:Runner",
+    ]);
+  });
+
+  it("catches break-all classes and CSS rules in svelte files", () => {
+    const sample = `
+      <span class="min-w-0 break-all">x</span>
+      <Help label="x" class="sm:break-all">help</Help>
+      <span class="break-words">ok</span>
+      <style>.x { word-break: break-all; }</style>
+    `;
+    const s = scanSvelteSource("/tmp/Sample.svelte", sample, "Sample.svelte");
+    expect(s.breakAll.map((r) => r.text)).toEqual(["word-break: break-all", "break-all", "break-all"]);
+  });
+
+  it("allow list diff catches both new violations and stale entries", () => {
+    const actual = new Map([
+      ["a", 2],
+      ["b", 1],
+    ]);
+    expect(diffAllowList(actual, { a: 1, b: 2, c: 1 })).toEqual({
+      extra: ["a: 2 (allowed 1)"],
+      stale: ["b: 1 (allow list has 2)", "c: 0 (allow list has 1)"],
+    });
   });
 });

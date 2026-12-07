@@ -64,12 +64,14 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 - The output is `api/openapi.json`, `schema.gen.ts` and the sqlc `*.gen.go`.
 - **Dashboard copy and type** follow these rules:
   - labels and values instead of sentences;
+  - a fact with several values as a row of fields (the daemon sends fields, not a phrase);
   - explanations in the label's `Help`;
   - one font family.
 
-  `src/ui-rules.test.ts` fails when a page grows past its word limits or
-  uses a font size, mono or a fold outside the system. Cut the text instead
-  of raising a limit. The dashboard is Svelte 5 with runes.
+  `src/ui-rules.test.ts` fails when a page grows past its word limits,
+  `src/lib` builds a phrase outside errors and blockers, or markup uses
+  `break-all`, a font size, mono or a fold outside the system. Cut the text
+  instead of raising a limit. The dashboard is Svelte 5 with runes.
 - **Dashboard data** is kept current by `src/lib/api/sync.ts`. It holds
   every query key, the three refresh speeds (`poll`) and what each change
   makes stale. A page calls `markStale(client, "stacks")` after an action.
