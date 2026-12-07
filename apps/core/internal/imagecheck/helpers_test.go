@@ -1122,6 +1122,15 @@ func (s *S) stackFreeze() bool {
 	if bAt(s.post("stacks/site/thaw", `{}`, "the thaw was refused"), "frozen") {
 		s.die("the stack is still frozen after a thaw")
 	}
+	// Thaw clears the service units cache, so this is a cold read of the
+	// container's systemd and must succeed over D-Bus without falling back.
+	svcs := s.getJ("services")
+	if svc := find(svcs, "", "unit_name", "site-nginx.service"); sAt(svc, "active_state") != "active" || sAt(svc, "started_at") == "" {
+		s.die("site-nginx.service is not active with started_at after thaw: %s", compact(svcs))
+	}
+	if fb := s.out(`journalctl -b -u homelab-daemon --no-pager -o cat | grep -F "over D-Bus failed" || true`); fb != "" {
+		s.die("daemon fell back from D-Bus to systemctl: %s", fb)
+	}
 	if !s.serves("site", "/", "image-check") {
 		s.die("the thawed stack does not serve its page")
 	}

@@ -46,6 +46,22 @@ const unitsTTL = 5 * time.Second
 // units its manifest's health check names. They are the stack's own choice
 // of what its services are. A stopped stack's units are inactive.
 func (s *Service) Units(ctx context.Context) []Unit {
+	return s.unitsWith(ctx, nil)
+}
+
+// unitsWith is Units reusing container states already read in l (when non-nil)
+// so a cold stack list does not read host container states twice.
+func (s *Service) unitsWith(ctx context.Context, l *live) []Unit {
+	s.mu.Lock()
+	if s.unitsAt.Add(unitsTTL).After(time.Now()) {
+		out := slices.Clone(s.units)
+		s.mu.Unlock()
+		return s.withUsage(out)
+	}
+	s.mu.Unlock()
+
+	s.unitsRefreshMu.Lock()
+	defer s.unitsRefreshMu.Unlock()
 	s.mu.Lock()
 	if s.unitsAt.Add(unitsTTL).After(time.Now()) {
 		out := slices.Clone(s.units)
@@ -59,18 +75,55 @@ func (s *Service) Units(ctx context.Context) []Unit {
 		s.log.Warn("cannot list stacks for their units", "error", err)
 		return nil
 	}
-	// One stack's units are read from its own systemd, so the stacks are
-	// read several at a time.
-	perStack := make([][]Unit, len(rows))
-	var g errgroup.Group
-	g.SetLimit(stateReads)
-	for i, r := range rows {
-		g.Go(func() error {
-			perStack[i] = s.stackUnits(ctx, r)
-			return nil
-		})
+	type target struct {
+		r     store.Stack
+		m     Manifest
+		masks []string
 	}
-	_ = g.Wait()
+	targets := make([]target, 0, len(rows))
+	names := make([]string, 0, len(rows))
+	for _, r := range rows {
+		g, err := s.generation(ctx, r)
+		if err != nil || g == nil {
+			continue
+		}
+		m, err := decode(g.Manifest)
+		if err != nil || len(m.Health.Units) == 0 {
+			continue
+		}
+		targets = append(targets, target{r: r, m: m, masks: liveMasks(r, m)})
+		names = append(names, r.Name)
+	}
+	perStack := make([][]Unit, len(targets))
+	if len(targets) > 0 {
+		if l == nil {
+			l = s.newLive()
+		}
+		l.read(ctx, names)
+		var g errgroup.Group
+		g.SetLimit(stateReads)
+		for i, t := range targets {
+			running, isFrozen := l.state(ctx, t.r.Name)
+			if !running {
+				perStack[i] = buildStackUnits(t.r.Name, t.m.Health.Units, t.masks, nil)
+				continue
+			}
+			if isFrozen {
+				frozenState := make(map[string]Unit, len(t.m.Health.Units))
+				for _, u := range t.m.Health.Units {
+					frozenState[u] = Unit{ActiveState: "active", SubState: "frozen"}
+				}
+				perStack[i] = buildStackUnits(t.r.Name, t.m.Health.Units, t.masks, frozenState)
+				continue
+			}
+			g.Go(func() error {
+				state := s.unitStates(ctx, t.r.Name, t.m.Health.Units)
+				perStack[i] = buildStackUnits(t.r.Name, t.m.Health.Units, t.masks, state)
+				return nil
+			})
+		}
+		_ = g.Wait()
+	}
 	out := slices.Concat(perStack...)
 	qualify(out)
 	s.mu.Lock()
@@ -79,34 +132,14 @@ func (s *Service) Units(ctx context.Context) []Unit {
 	return s.withUsage(slices.Clone(out))
 }
 
-// stackUnits is the state of one stack's service units.
-func (s *Service) stackUnits(ctx context.Context, r store.Stack) []Unit {
-	g, err := s.generation(ctx, r)
-	if err != nil || g == nil {
-		return nil
-	}
-	m, err := decode(g.Manifest)
-	if err != nil || len(m.Health.Units) == 0 {
-		return nil
-	}
-	masks := liveMasks(r, m)
-	state := map[string]Unit{}
-	if s.isRunning(ctx, r.Name) {
-		if s.frozen(ctx, r.Name) {
-			for _, u := range m.Health.Units {
-				state[u] = Unit{ActiveState: "active", SubState: "frozen"}
-			}
-		} else {
-			state = s.unitStates(ctx, r.Name, m.Health.Units)
-		}
-	}
-	out := make([]Unit, 0, len(m.Health.Units))
-	for _, u := range m.Health.Units {
+func buildStackUnits(stack string, units, masks []string, state map[string]Unit) []Unit {
+	out := make([]Unit, 0, len(units))
+	for _, u := range units {
 		st, ok := state[u]
 		if !ok {
 			st = Unit{ActiveState: "inactive", SubState: "dead"}
 		}
-		st.Stack, st.Unit, st.Masked = r.Name, u, slices.Contains(masks, u)
+		st.Stack, st.Unit, st.Masked = stack, u, slices.Contains(masks, u)
 		if st.Masked {
 			st.Skipped = false
 		}
@@ -175,8 +208,21 @@ func hostUnitName(stack, unit string) string {
 	return stack + "-" + unit
 }
 
-// unitStates reads the state of units inside a running stack in one call.
+// unitStates reads the state of units inside a running stack: over the
+// container's D-Bus socket on a host, or with `systemctl --machine= show`
+// otherwise.
 func (s *Service) unitStates(ctx context.Context, stack string, units []string) map[string]Unit {
+	if s.bus != nil {
+		out, err := s.bus.unitStates(ctx, stack, units)
+		if err == nil {
+			return out
+		}
+		s.log.Warn("reading stack units over D-Bus failed, falling back to systemctl", "stack", stack, "error", err)
+	}
+	return s.unitStatesExec(ctx, stack, units)
+}
+
+func (s *Service) unitStatesExec(ctx context.Context, stack string, units []string) map[string]Unit {
 	args := append([]string{"--machine=" + stack, "show",
 		"--property=Id,LoadState,ActiveState,SubState,Result,ConditionResult,ConditionTimestampMonotonic,ActiveEnterTimestampMonotonic,ActiveEnterTimestamp", "--timestamp=unix", "--"}, units...)
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "stacks", Name: "systemctl", Args: args})

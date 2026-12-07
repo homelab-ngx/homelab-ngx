@@ -27,6 +27,11 @@ func scopeName(name string) string { return name + ".scope" }
 
 // frozen reports whether the stack's container is frozen, or freezing.
 func (s *Service) frozen(ctx context.Context, name string) bool {
+	if s.bus != nil {
+		if f, err := s.bus.frozen(ctx, name); err == nil {
+			return f
+		}
+	}
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "systemctl", Args: []string{"show", "--property=FreezerState", "--value", "--", scopeName(name)},
 	})
@@ -43,9 +48,15 @@ func (s *Service) Frozen(ctx context.Context) []string {
 	if err != nil {
 		return nil
 	}
+	l := s.newLive()
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = r.Name
+	}
+	l.read(ctx, names)
 	out := []string{}
 	for _, r := range rows {
-		if s.isRunning(ctx, r.Name) && s.frozen(ctx, r.Name) {
+		if running, isFrozen := l.state(ctx, r.Name); running && isFrozen {
 			out = append(out, r.Name)
 		}
 	}

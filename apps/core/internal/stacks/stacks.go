@@ -61,12 +61,14 @@ type Service struct {
 	healthEvery   time.Duration
 	monitorEvery  time.Duration
 
-	mu      sync.Mutex
-	ops     map[string]*operation // latest operation per stack
-	units   []Unit                // the last Units answer
-	unitsAt time.Time
-	usageFn func(key string) *services.Usage // the metrics sampler's latest figures
-	ctx     context.Context                  // lifetime of background operations
+	mu             sync.Mutex
+	ops            map[string]*operation // latest operation per stack
+	units          []Unit                // the last Units answer
+	unitsAt        time.Time
+	unitsRefreshMu sync.Mutex                       // serializes cold Units refreshes
+	bus            stateBus                         // reads systemd state over D-Bus; nil in tests
+	usageFn        func(key string) *services.Usage // the metrics sampler's latest figures
+	ctx            context.Context                  // lifetime of background operations
 	// goingDown: the host is shutting down. No operation begins and no
 	// container boots (power.go).
 	goingDown bool
@@ -185,6 +187,9 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)
 	}
+	if host.SystemdBus {
+		s.bus = &systemdBus{}
+	}
 	if host.Relay {
 		s.relay = newDiscoveryRelay(log)
 		s.tunnel = newMcastTunnel(log)
@@ -219,18 +224,19 @@ func (s *Service) List(ctx context.Context) ([]Stack, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Every container's state is read once, several at a time: read one
-	// stack after another, with each view asking about every other stack,
-	// the list took seconds on a host with twenty stacks.
+	// Every container's state is read once in a batch: read one stack after
+	// another, with each view asking about every other stack, the list took
+	// seconds on a host with twenty stacks.
 	l := s.newLive()
 	names := make([]string, len(rows))
 	for i, r := range rows {
 		names[i] = r.Name
 	}
 	l.read(ctx, names)
+	units := s.unitsWith(ctx, l)
 	out := make([]Stack, 0, len(rows))
 	for _, r := range rows {
-		v, err := s.viewWith(ctx, r, rows, l)
+		v, err := s.viewWith(ctx, r, rows, l, units)
 		if err != nil {
 			return nil, err
 		}
@@ -844,12 +850,13 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 	if err != nil {
 		rows = nil
 	}
-	return s.viewWith(ctx, r, rows, s.newLive())
+	return s.viewWith(ctx, r, rows, s.newLive(), nil)
 }
 
 // viewWith is view for a caller that shows several stacks: rows are all the
-// stacks and l the container states the views share.
-func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stack, l *live) (Stack, error) {
+// stacks, l the container states the views share, and units the service
+// units already read (nil asks Units when needed).
+func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stack, l *live, units []Unit) (Stack, error) {
 	fetched, err := decode(r.FetchedManifest)
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
@@ -887,7 +894,10 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		AppVersions:  []StackAppVersion{},
 		QuietUpdates: quietView(r.QuietUpdates),
 	}
-	v.Health = healthOf(v, s.Units(ctx))
+	if units == nil {
+		units = s.unitsWith(ctx, l)
+	}
+	v.Health = healthOf(v, units)
 	stored, varsErr := s.loadStored(r.Name)
 	vars, folders, addedEgress := stored.Variables, stored.Folders, stored.Egress
 	if varsErr != nil {

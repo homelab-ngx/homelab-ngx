@@ -190,17 +190,39 @@ func newFakeHost() *fakeHost {
 		return ok("")
 	}))
 	h.On("systemctl", "reset-failed").Reply("")
-	h.On("systemctl", "is-active").Do(locked(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
-		if h.running {
-			return ok("active\n")
+	h.On("systemctl", "is-active").Do(locked(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		n := 0
+		for _, a := range c.Args[1:] {
+			if !strings.HasPrefix(a, "-") {
+				n++
+			}
 		}
-		return fail(3, "inactive\n")
+		if n == 0 {
+			n = 1
+		}
+		if h.running {
+			return ok(strings.Repeat("active\n", n))
+		}
+		return fail(3, strings.Repeat("inactive\n", n))
 	}))
 	h.On("systemctl", "show", "--property=FreezerState").Do(locked(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		if h.frozen {
 			return ok("frozen\n")
 		}
 		return ok("running\n")
+	}))
+	h.On("systemctl", "show", "--property=Id,FreezerState").Do(locked(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		state := "running"
+		if h.frozen {
+			state = "frozen"
+		}
+		var blocks []string
+		for _, a := range c.Args {
+			if strings.HasSuffix(a, ".scope") {
+				blocks = append(blocks, "Id="+a+"\nFreezerState="+state)
+			}
+		}
+		return ok(strings.Join(blocks, "\n\n") + "\n")
 	}))
 	h.On("systemctl", "freeze").Do(locked(func(cmdrunner.Cmd) (cmdrunner.Result, error) { h.frozen = true; return ok("") }))
 	h.On("systemctl", "thaw").Do(locked(func(cmdrunner.Cmd) (cmdrunner.Result, error) { h.frozen = false; return ok("") }))

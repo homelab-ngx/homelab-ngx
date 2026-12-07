@@ -91,6 +91,9 @@ type Host struct {
 	// StackRelay is the relay binary bound into a stack with discovery
 	// protocols (cmd/stack-relay). Empty: none is bound.
 	StackRelay string
+	// SystemdBus reads container and stack-unit states over D-Bus instead of
+	// running systemctl. False in tests that fake systemctl through Runner.
+	SystemdBus bool
 }
 
 // GPU is the host's graphics stack as a version 8 stack gets it with the GPU
@@ -111,7 +114,7 @@ func DefaultHost(r cmdrunner.Runner) Host {
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: "/var/lib/sops-age/keys.txt",
 		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units", Relay: true,
-		StackRelay: "/usr/bin/homelab-stack-relay",
+		StackRelay: "/usr/bin/homelab-stack-relay", SystemdBus: true,
 	}
 }
 
@@ -445,6 +448,15 @@ func exists(path string) bool {
 // unitState is systemd's state of the stack's unit ("active", "inactive",
 // "failed", "activating", …), or "" when systemd did not answer.
 func (s *Service) unitState(ctx context.Context, name string) string {
+	if s.bus != nil {
+		if st, err := s.bus.unitState(ctx, name); err == nil {
+			return st
+		}
+	}
+	return s.unitStateExec(ctx, name)
+}
+
+func (s *Service) unitStateExec(ctx context.Context, name string) string {
 	res, _ := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "systemctl", Args: []string{"is-active", unitName(name)}, ExpectExit: []int{3, 4},
 	})

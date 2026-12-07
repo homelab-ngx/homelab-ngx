@@ -623,6 +623,20 @@ func (s *Service) linksAndNetworkView(
 		s.log.Warn("reading stack links failed", "stack", r.Name, "error", err)
 		recs = nil
 	}
+	var linkedPeers []string
+	for _, rec := range recs {
+		switch {
+		case rec.From == r.Name:
+			if _, ok := others[rec.To]; ok {
+				linkedPeers = append(linkedPeers, rec.To)
+			}
+		case rec.To == r.Name:
+			if _, ok := others[rec.From]; ok {
+				linkedPeers = append(linkedPeers, rec.From)
+			}
+		}
+	}
+	l.read(ctx, linkedPeers)
 
 	linksView := make([]StackLink, 0)
 	outMap := make(map[string]StackLink)
