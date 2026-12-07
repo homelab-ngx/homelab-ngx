@@ -1,10 +1,13 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, render, screen } from "@testing-library/svelte";
-import { afterEach, describe, expect, it } from "vitest";
-import type { Stack } from "../api/client.ts";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, type Stack } from "../api/client.ts";
 import Harness from "./ReviewDialogHarness.test.svelte";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const stack = (variables_ready: boolean): Stack =>
   ({
@@ -69,5 +72,94 @@ describe("ReviewDialog", () => {
     render(Harness, { props: { client: new QueryClient(), stack: withPackages, onClose: () => {} } });
     expect(screen.getByText("Package update")).toBeTruthy();
     expect(screen.getByText("NixOS 26.11 · 1111111 → 2222222")).toBeTruthy();
+  });
+
+  it("shows checkboxes for new services and new grants only, and sends disabled and declined on approve", async () => {
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValue({ data: {}, response: new Response(null, { status: 200 }) } as never);
+    const s = {
+      ...stack(true),
+      name: "torrent",
+      label: "Torrent",
+      disabled_services: ["deluged.service"],
+      declined_grants: ["route:deluge.home.example"],
+      new_services: [{ unit: "flood.service", label: "Flood", needs: ["transmission.service"] }],
+      new_grants: [
+        { key: "route:flood.home.example", kind: "route", detail: "flood.home.example" },
+        { key: "storage:EXTRA", kind: "storage", detail: "EXTRA at /extra, read-write", may_fail: true, requires_restart: true },
+      ],
+      fetched: {
+        rev: "9c1e2ab000",
+        url: "",
+        at: "",
+        services: [
+          { unit: "vpn.service", label: "VPN", required: true },
+          { unit: "transmission.service", label: "Transmission" },
+          { unit: "deluged.service", label: "Deluge" },
+          { unit: "flood.service", label: "Flood", needs: ["transmission.service"] },
+        ],
+        manifest: {
+          name: "torrent",
+          version: 14,
+          routes: [],
+          storage: [],
+          variables: [],
+          egress: [],
+          ports: [],
+          gpu: false,
+          containers: false,
+          health: { units: ["vpn.service", "transmission.service", "deluged.service", "flood.service"] },
+        },
+      },
+    } as unknown as Stack;
+
+    render(Harness, { props: { client: new QueryClient(), stack: s, onClose: () => {} } });
+    expect(screen.getByText("New services")).toBeTruthy();
+    expect(screen.getByText("Flood")).toBeTruthy();
+    expect(screen.getByText("flood · needs Transmission")).toBeTruthy();
+    // Earlier services are not shown as checkboxes.
+    expect(screen.queryByText("Deluge")).toBeNull();
+
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes).toHaveLength(3); // 1 new service + 2 new grants
+    expect(boxes.every((b) => b.checked)).toBe(true);
+
+    // Uncheck Flood and EXTRA storage grant.
+    await fireEvent.click(boxes[0]!);
+    await fireEvent.click(boxes[2]!);
+    expect(screen.getByText("off")).toBeTruthy();
+    expect(screen.getByText("may fail")).toBeTruthy();
+    expect(screen.getByText("Without storage, the stack may not start. A failed start rolls back.")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Approve and update" }));
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/stacks/{name}/approve", {
+        params: { path: { name: "torrent" } },
+        body: {
+          rev: "9c1e2ab000",
+          disabled: ["deluged.service", "flood.service"],
+          declined: ["route:deluge.home.example", "storage:EXTRA"],
+        },
+      }),
+    );
+  });
+
+  it("enables Approve and update when an unset required path grant is unchecked", async () => {
+    const s = {
+      ...stack(false),
+      new_services: [],
+      new_grants: [{ key: "storage:DATA_DIR", kind: "storage", detail: "DATA_DIR at /data, read-write", may_fail: true }],
+      variables: [
+        { name: "DATA_DIR", kind: "path", required: true, set: false, secret: false, in_env: false, declared: true, source: "unset", description: "" },
+      ],
+    } as unknown as Stack;
+
+    render(Harness, { props: { client: new QueryClient(), stack: s, onClose: () => {} } });
+    const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("checkbox"));
+    expect(btn.disabled).toBe(false);
   });
 });

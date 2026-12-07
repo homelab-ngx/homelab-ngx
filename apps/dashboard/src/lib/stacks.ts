@@ -88,9 +88,10 @@ export function servicesOf(all: ServiceInfo[] | undefined, stack: string): Servi
   return (all ?? []).filter((s) => s.stack === stack).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The https links of a stack's routes. */
-export function routeLinks(m: StackManifest | undefined): string[] {
-  return (m?.routes ?? []).map((r) => `https://${r.host}`);
+/** The https links of a stack's approved (non-declined) routes. */
+export function routeLinks(m: StackManifest | undefined, declined?: readonly string[]): string[] {
+  const skip = declined?.length ? new Set(declined) : null;
+  return (m?.routes ?? []).filter((r) => !skip?.has(`route:${r.host}`)).map((r) => `https://${r.host}`);
 }
 
 /**
@@ -264,6 +265,11 @@ export function unitIcon(s: Stack, u: ServiceInfo): string | undefined {
   return e?.icon ? iconHref(s, e.unit) : undefined;
 }
 
+/** The address of a manifest service's icon, when it names one. */
+export function serviceIcon(s: Stack, svc: Pick<Schema<"StackManifestService">, "unit" | "icon">): string | undefined {
+  return svc.icon ? iconHref(s, svc.unit) : undefined;
+}
+
 /**
  * A stack's title by name, for places that only hold the name (metrics,
  * backups, storage). A name with no stack loaded is shown as it is.
@@ -394,7 +400,17 @@ export function updateBanner(s: Stack): UpdateBanner {
     const from = runningRev(s) ?? s.approved?.rev;
     const to = needsApproval ? s.fetched.rev : (s.approved?.rev ?? s.fetched.rev);
     const commits = `${s.commits.length || "new"} commit${s.commits.length === 1 ? "" : "s"}`;
-    const access = needsApproval ? "asks for new access" : removedGrants(s).length > 0 ? "less access" : "no new access";
+    const hasNewGrants = (s.new_grants?.length ?? 0) > 0;
+    const hasNewServices = (s.new_services?.length ?? 0) > 0;
+    const access = needsApproval
+      ? hasNewGrants && hasNewServices
+        ? "new services and access"
+        : hasNewServices
+          ? "adds new services"
+          : "asks for new access"
+      : removedGrants(s).length > 0
+        ? "less access"
+        : "no new access";
     const line = `${shortRev(from)} → ${shortRev(to)} · ${commits} · ${access}`;
     details.push(hasPkg || hasOwn ? `definition ${line}` : line);
   }

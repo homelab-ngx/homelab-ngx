@@ -1946,8 +1946,70 @@ export function maskService(h: Host, unit: string, on: boolean) {
   }
 }
 
-/** Flow 1: the fetched commit's grants are approved. */
-export function approve(h: Host, name: string, at: string): Stack {
+/** Replaces a stack's disabled services set in the demo. */
+export function setStackServices(
+  h: Host,
+  name: string,
+  disabled: string[],
+): Stack {
+  const s = stackOf(h, name);
+  const units = h.services.filter((x) => x.stack === name);
+  const norm = (u: string) => u.replace(/\.service$/, "");
+  const set = new Set(disabled.map(norm));
+  if (units.length > 0 && units.every((u) => set.has(norm(u.name)))) {
+    throw new DemoProblem(
+      409,
+      "last_unit",
+      `cannot disable every service of stack "${name}"; stop the stack instead`,
+    );
+  }
+  s.disabled_services = [...disabled];
+  for (const u of units) {
+    const off = set.has(norm(u.name));
+    u.masked = off;
+    if (off) {
+      Object.assign(u, {
+        active_state: "inactive",
+        sub_state: "dead",
+        started_at: null,
+      });
+      delete u.usage;
+    }
+  }
+  return s;
+}
+
+/** Replaces a stack's declined grants set in the demo. */
+export function setStackGrants(
+  h: Host,
+  name: string,
+  declined: string[],
+): Stack {
+  const s = stackOf(h, name);
+  const prev = new Set(s.declined_grants ?? []);
+  const next = new Set(declined);
+  const needsRestart = (k: string) =>
+    k.startsWith("storage:") ||
+    k === "gpu" ||
+    k === "containers" ||
+    k.startsWith("api:");
+  for (const k of new Set([...prev, ...next])) {
+    if (prev.has(k) !== next.has(k) && needsRestart(k) && s.running) {
+      s.restart_needed = true;
+    }
+  }
+  s.declined_grants = [...next];
+  return s;
+}
+
+/** Flow 1: the fetched commit's grants and services are approved. */
+export function approve(
+  h: Host,
+  name: string,
+  at: string,
+  disabled?: string[],
+  declined?: string[],
+): Stack {
   const s = stackOf(h, name);
   if (at !== s.fetched.rev)
     throw new DemoProblem(
@@ -1955,8 +2017,11 @@ export function approve(h: Host, name: string, at: string): Stack {
       "stale_rev",
       "The stack has a newer commit. Review it again.",
     );
+  if (disabled !== undefined) s.disabled_services = [...disabled];
+  if (declined !== undefined) s.declined_grants = [...declined];
   s.approved = s.fetched;
   s.new_grants = [];
+  s.new_services = [];
   const upToDate = s.generations.some((g) => g.rev === s.fetched.rev);
   s.update_state = upToDate ? "up_to_date" : "commits_available";
   s.update_reasons = upToDate ? [] : ["definition"];

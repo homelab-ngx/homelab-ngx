@@ -181,9 +181,9 @@
               {#if href.repo}<a class="link" href={href.repo} target="_blank" rel="noreferrer">{src.repo}</a>{:else}{src.repo}{/if}
             </p>
           </div>
-          {#if routeLinks(s.approved?.manifest).length > 0}
+          {#if routeLinks(s.approved?.manifest, s.declined_grants).length > 0}
             <ul class="flex flex-wrap gap-1.5" aria-label="Addresses">
-              {#each routeLinks(s.approved?.manifest) as l (l)}
+              {#each routeLinks(s.approved?.manifest, s.declined_grants) as l (l)}
                 <li>
                   <a
                     href={l}
@@ -257,7 +257,7 @@
       {/if}
       {#if s.restart_needed}
         <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>Restart to apply changed values, folders or API access.</p>
+          <p>Restart to apply changed values, folders or grants.</p>
           <button type="button" class="btn btn-sm" disabled={working} onclick={() => restart.mutate()}>Restart</button>
         </div>
       {/if}

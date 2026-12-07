@@ -2,17 +2,33 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, describe, ProblemError, type Draft, type Stack } from "#lib/api/client.ts";
+  import { api, call, describe, ProblemError, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
   import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
+  import Pill from "#lib/components/Pill.svelte";
+  import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
-  import { describeSource, draftOf, folderSource, gitSource, grants, stackTitle, validStackName } from "#lib/stacks.ts";
+  import {
+    grantMayFail,
+    isRequiredService,
+    mayFailHint,
+    resolvedServices,
+    revisionGrants,
+    serviceDisplayName,
+    serviceToggleHint,
+    serviceUnitsLine,
+    toggleServiceChoice,
+    variablesReadyWithDeclined,
+    wouldDisableAll,
+  } from "#lib/stack-wizard.ts";
+  import { describeSource, draftOf, folderSource, gitSource, serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
 
   type Kind = "git" | "folder" | "write";
-  const STEPS = ["Source", "Configure and approve", "Install"] as const;
+  type Step = 0 | 1 | 2 | 3;
+  const STEPS = ["Source", "Services", "Access", "Configure"] as const;
   const STARTERS = [
     { name: "immich", label: "Immich", url: "https://github.com/homelab-ngx/stack-immich" },
     { name: "navidrome", label: "Navidrome", url: "https://github.com/homelab-ngx/stack-navidrome" },
@@ -38,7 +54,16 @@
   let working = $state(false);
   /** The added stack; set once the daemon has read its source, or from ?stack= when a written stack continues here. */
   let name = $state<string | null>(page.url.searchParams.get("stack"));
+  let currentStep = $state<Step>(0);
   let installing = $state(false);
+  let disabledServices = $state<string[]>([]);
+  let declinedGrants = $state<string[]>([]);
+  let serviceHint = $state("");
+  /** Remembers the last source submitted so Back → Next reuses the fetched stack. */
+  let addedSource = $state<string | null>(null);
+  let addedChosenName = $state("");
+  let initializedFor = $state<string | null>(null);
+
   interface PrivateKeyPrompt {
     source: string;
     publicKey: string;
@@ -79,7 +104,79 @@
     refetchInterval: stack.data && busy(stack.data) ? poll.live : false,
   }));
 
-  const step = $derived(installing ? 2 : name ? 1 : 0);
+  const svcList = $derived(stack.data ? resolvedServices(stack.data.fetched) : []);
+  const svcByUnit = $derived(new Map(svcList.map((svc) => [svc.unit, svc])));
+  const grantList = $derived(stack.data ? revisionGrants(stack.data.fetched) : []);
+  const hasServicesStep = $derived(svcList.length > 1);
+  const hasAccessStep = $derived(grantList.length > 0);
+
+  const disabledSet = $derived(new Set(disabledServices));
+  const declinedSet = $derived(new Set(declinedGrants));
+  const declinedGrantItems = $derived(grantList.filter((g) => declinedSet.has(g.key)));
+  const accessWarn = $derived(mayFailHint(declinedGrantItems, true));
+  const hasLastLocked = $derived(
+    svcList.some((svc) => !disabledSet.has(svc.unit) && !isRequiredService(svcList, svc.unit) && wouldDisableAll(svcList, disabledSet, svc.unit)),
+  );
+  const activeServiceHint = $derived(hasLastLocked ? "A stack runs at least one service." : serviceHint);
+
+  /** First wizard step after Source for a given stack revision. */
+  function firstStepAfterSource(s: Stack): Step {
+    if (resolvedServices(s.fetched).length > 1) return 1;
+    if (revisionGrants(s.fetched).length > 0) return 2;
+    return 3;
+  }
+
+  // When opened via ?stack=<name> (e.g. from the draft editor), advance once the stack loads.
+  $effect(() => {
+    const s = stack.data;
+    if (!s || initializedFor === s.name) return;
+    initializedFor = s.name;
+    disabledServices = [...(s.disabled_services ?? [])];
+    declinedGrants = [...(s.declined_grants ?? [])];
+    serviceHint = "";
+    if (!installing && currentStep === 0) currentStep = firstStepAfterSource(s);
+  });
+
+  function stepStatus(i: number): "done" | "current" | "upcoming" {
+    if (installing) {
+      if (i === 1 && !hasServicesStep) return "upcoming";
+      if (i === 2 && !hasAccessStep) return "upcoming";
+      return "done";
+    }
+    if (i === currentStep) return "current";
+    if (i < currentStep) {
+      if (i === 1 && !hasServicesStep) return "upcoming";
+      if (i === 2 && !hasAccessStep) return "upcoming";
+      return "done";
+    }
+    return "upcoming";
+  }
+
+  function goBack() {
+    error = "";
+    if (currentStep === 3) currentStep = hasAccessStep ? 2 : hasServicesStep ? 1 : 0;
+    else if (currentStep === 2) currentStep = hasServicesStep ? 1 : 0;
+    else if (currentStep === 1) currentStep = 0;
+  }
+
+  function goNext() {
+    error = "";
+    if (currentStep === 1) currentStep = hasAccessStep ? 2 : 3;
+    else if (currentStep === 2) currentStep = 3;
+  }
+
+  function onToggleService(unit: string, checked: boolean) {
+    const res = toggleServiceChoice(svcList, disabledSet, unit, checked);
+    disabledServices = [...res.disabled];
+    serviceHint = serviceToggleHint(svcList, unit, checked, res.cascaded, stack.data?.name);
+  }
+
+  function onToggleGrant(key: string, checked: boolean) {
+    const next = new Set(declinedSet);
+    if (checked) next.delete(key);
+    else next.add(key);
+    declinedGrants = [...next];
+  }
 
   /** Starts a draft from the template and opens the editor. */
   async function write() {
@@ -101,13 +198,26 @@
 
   async function submitAdd() {
     if (!source || nameHint) return;
+    // Going Back to Source and continuing unchanged reuses the fetched stack.
+    if (stack.data && addedSource === source && addedChosenName === chosenName.trim()) {
+      error = "";
+      currentStep = firstStepAfterSource(stack.data);
+      return;
+    }
     error = "";
     working = true;
     try {
       const s = await call<Stack>(api.POST("/stacks", { body: { source, name: chosenName.trim() || undefined } }));
       privateKey = null;
       name = s.name;
+      addedSource = source;
+      addedChosenName = chosenName.trim();
+      initializedFor = s.name;
+      disabledServices = [...(s.disabled_services ?? [])];
+      declinedGrants = [...(s.declined_grants ?? [])];
+      serviceHint = "";
       client.setQueryData(keys.stack(s.name), s);
+      currentStep = firstStepAfterSource(s);
       await markStale(client, "stacks");
     } catch (err) {
       if (err instanceof ProblemError && err.code === "private_repo" && typeof err.extra.public_key === "string" && err.extra.public_key) {
@@ -151,7 +261,12 @@
     working = true;
     try {
       const path = { params: { path: { name: s.name } } };
-      await call(api.POST("/stacks/{name}/approve", { ...path, body: { rev: s.fetched.rev } }));
+      const body: Schema<"StackApprove"> = {
+        rev: s.fetched.rev,
+        disabled: disabledServices,
+        declined: declinedGrants,
+      };
+      await call(api.POST("/stacks/{name}/approve", { ...path, body }));
       await call(api.POST("/stacks/{name}/start", path));
       installing = true;
       await markStale(client);
@@ -170,11 +285,12 @@
 
 <ol class="mt-4 flex flex-wrap gap-2" aria-label="Steps">
   {#each STEPS as label, i (label)}
+    {@const st = stepStatus(i)}
     <li
-      aria-current={i === step ? "step" : undefined}
-      class="rounded-full border px-3 py-0.5 text-xs {i === step
+      aria-current={st === "current" ? "step" : undefined}
+      class="rounded-full border px-3 py-0.5 text-xs {st === 'current'
         ? 'border-accent font-semibold text-accent'
-        : i < step
+        : st === 'done'
           ? 'border-line text-ok'
           : 'border-line text-muted'}"
     >
@@ -187,7 +303,11 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
 {/if}
 
-{#if step === 0}
+{#if installing && stack.data?.operation}
+  {@const s = stack.data}
+  <div class="mt-5 max-w-2xl"><OperationCard stack={s} attempt={attempts.data?.[0]} /></div>
+  <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open {s.name}</a>
+{:else if currentStep === 0}
   <form class="mt-5 flex max-w-2xl flex-col gap-4" onsubmit={add}>
     <fieldset class="grid gap-3 sm:grid-cols-3">
       <legend class="label mb-2">
@@ -286,36 +406,98 @@
   {/if}
 {:else if stack.data}
   {@const s = stack.data}
-  {#if step === 1}
-    {@const missing = missingVariables(s)}
-    {@const asks = s.approved ? grants(s.fetched.manifest) : s.new_grants}
-    <section class="card mt-5" aria-labelledby="asks-h">
-      <h2 id="asks-h" class="font-semibold">
-        <Help label="Access">
-          What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Everything else is
-          blocked, including the LAN, Tailscale and other ports on the host.
+  {@const summaryLine = `${stackTitle(s)} · ${draftOf(s.source) ? "written in the dashboard" : describeSource(s.source).repo} · ${s.fetched.rev.slice(0, 7)}`}
+  {#if currentStep === 1}
+    <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
+      <h2 id="services-step-h" class="font-semibold">
+        <Help label="Services">
+          Services this stack runs. Unchecked ones start disabled and stay stopped across restarts and updates. They can be enabled later on the stack page.
         </Help>
       </h2>
-      <p class="mt-0.5 text-xs text-muted">
-        {stackTitle(s)} · {draftOf(s.source) ? "written in the dashboard" : describeSource(s.source).repo} · {s.fetched.rev.slice(0, 7)}
-      </p>
+      <p class="mt-0.5 text-xs text-muted">{summaryLine}</p>
       <ul class="mt-2 divide-y divide-line">
-        {#each asks as g (g.kind + g.detail)}
-          <li class="flex gap-3 py-1.5">
-            <span class="label w-20 shrink-0 pt-0.5">{g.kind}</span>
-            <span class="break-all">{g.detail}</span>
+        {#each svcList as svc (svc.unit)}
+          {@const checked = !disabledSet.has(svc.unit)}
+          {@const required = isRequiredService(svcList, svc.unit)}
+          {@const lastOne = !required && checked && wouldDisableAll(svcList, disabledSet, svc.unit)}
+          {@const locked = required || lastOne}
+          {@const label = serviceDisplayName(svc, s.name)}
+          {@const sub = serviceUnitsLine(svc, svcByUnit, s.name)}
+          <li>
+            <label class="flex items-center gap-3 py-2 {locked ? 'cursor-default' : 'cursor-pointer'}">
+              <input
+                type="checkbox"
+                class="size-4 shrink-0 accent-accent disabled:opacity-55"
+                {checked}
+                disabled={locked}
+                onchange={(e) => onToggleService(svc.unit, e.currentTarget.checked)}
+              />
+              <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{label}</span>
+                <span class="block truncate text-xs text-muted">{sub}</span>
+              </span>
+              {#if required}
+                <span class="shrink-0 text-xs text-muted">required</span>
+              {:else if lastOne}
+                <span class="shrink-0 text-xs text-muted">last one</span>
+              {:else if !checked}
+                <Pill tone="idle">off</Pill>
+              {/if}
+            </label>
           </li>
-        {:else}
-          <li class="py-1.5 text-muted">None. The stack reaches only its own network.</li>
         {/each}
       </ul>
-      {#if s.source_dirty}<p class="mt-2 text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+      {#if activeServiceHint}<p class="mt-2 text-xs text-muted">{activeServiceHint}</p>{/if}
     </section>
-
-    <div class="mt-4"><StackMappings stack={s} /></div>
-
-    {#if !s.variables_ready}
-      <p class="mt-4 text-warn">
+    <div class="mt-4 flex flex-wrap gap-2">
+      <button type="button" class="btn" onclick={goBack}>Back</button>
+      <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
+    </div>
+  {:else if currentStep === 2}
+    <section class="card mt-5 max-w-2xl" aria-labelledby="asks-h">
+      <h2 id="asks-h" class="font-semibold">
+        <Help label="Access">
+          What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
+        </Help>
+      </h2>
+      {#if !hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
+      <ul class="mt-2 divide-y divide-line">
+        {#each grantList as g (g.key)}
+          {@const checked = !declinedSet.has(g.key)}
+          {@const risky = grantMayFail(g)}
+          <li>
+            <label class="flex cursor-pointer items-center gap-3 py-2">
+              <input
+                type="checkbox"
+                class="size-4 shrink-0 accent-accent"
+                {checked}
+                onchange={(e) => onToggleGrant(g.key, e.currentTarget.checked)}
+              />
+              <span class="label w-20 shrink-0 max-sm:w-16">{g.kind}</span>
+              <span class="min-w-0 flex-1 break-all">{g.detail}</span>
+              {#if !checked}
+                <Pill tone={risky ? "warn" : "idle"}>{risky ? "may fail" : "declined"}</Pill>
+              {/if}
+            </label>
+          </li>
+        {/each}
+      </ul>
+      {#if accessWarn}<p class="mt-2 text-xs text-warn">{accessWarn}</p>{/if}
+      {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+    </section>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <button type="button" class="btn" onclick={goBack}>Back</button>
+      <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
+    </div>
+  {:else if currentStep === 3}
+    {@const missing = missingVariables(s, declinedSet)}
+    {@const ready = variablesReadyWithDeclined(s, declinedSet)}
+    <div class="mt-5 max-w-2xl">
+      <StackMappings stack={s} declinedGrants={declinedGrants} hideDeclinedPaths />
+    </div>
+    {#if !ready}
+      <p class="mt-3 text-xs text-warn">
         {#if s.variables_key_mismatch}
           Variables are sealed to another host's key. Unlock them from the stack page first.
         {:else if s.variables_error}
@@ -327,13 +509,12 @@
         {/if}
       </p>
     {/if}
-    <div class="mt-4 flex gap-2">
+    {#if !hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+    <div class="mt-4 flex flex-wrap gap-2">
+      <button type="button" class="btn" onclick={goBack}>Back</button>
       <a class="btn" href="/stacks/{s.name}">Later</a>
-      <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready} onclick={() => install(s)}>Approve and install</button>
+      <button type="button" class="btn btn-primary" disabled={working || !ready} onclick={() => install(s)}>Approve and install</button>
     </div>
-  {:else if s.operation}
-    <div class="mt-5 max-w-2xl"><OperationCard stack={s} attempt={attempts.data?.[0]} /></div>
-    <a class="btn mt-3 {!busy(s) && !s.operation.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open {s.name}</a>
   {/if}
 {:else if name}
   <p class="mt-5 text-muted">Loading…</p>

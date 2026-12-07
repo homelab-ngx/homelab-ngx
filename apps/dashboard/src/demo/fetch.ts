@@ -35,6 +35,8 @@ import {
   rollback,
   runBackup,
   setStackEgress,
+  setStackGrants,
+  setStackServices,
   stackOf,
   startStop,
   tick,
@@ -736,7 +738,13 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 const posts: Acts<"post"> = {
   "/stacks/{name}/approve": (h, c) => ({
     status: 200,
-    body: approve(h, c.path.name!, String(c.body.rev ?? "")),
+    body: approve(
+      h,
+      c.path.name!,
+      String(c.body.rev ?? ""),
+      Array.isArray(c.body.disabled) ? c.body.disabled.map(String) : undefined,
+      Array.isArray(c.body.declined) ? c.body.declined.map(String) : undefined,
+    ),
   }),
   "/stacks/{name}/update": (h, c) => ({
     status: 202,
@@ -871,6 +879,22 @@ const puts: Acts<"put"> = {
       Array.isArray(c.body.egress)
         ? (c.body.egress as Schema<"StackEgressIn">[])
         : [],
+    ),
+  }),
+  "/stacks/{name}/grants": (h, c) => ({
+    status: 200,
+    body: setStackGrants(
+      h,
+      c.path.name!,
+      Array.isArray(c.body.declined) ? c.body.declined.map(String) : [],
+    ),
+  }),
+  "/stacks/{name}/services": (h, c) => ({
+    status: 200,
+    body: setStackServices(
+      h,
+      c.path.name!,
+      Array.isArray(c.body.disabled) ? c.body.disabled.map(String) : [],
     ),
   }),
   "/notification-channels/{id}": (h, c) => {

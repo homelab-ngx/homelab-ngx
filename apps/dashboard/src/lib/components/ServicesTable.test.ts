@@ -91,4 +91,117 @@ describe("ServicesTable", () => {
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }]);
     expect(screen.getByText("skipped")).toBeTruthy();
   });
+
+  describe("manifest v14 services, groups, dependencies and enable needs", () => {
+    const v14Services = [
+      { unit: "vpn.service", label: "VPN", required: true },
+      { unit: "qbittorrent.service", label: "qBittorrent" },
+      { unit: "qui.service", label: "qui", needs: ["qbittorrent.service"] },
+      { unit: "deluged.service", label: "Deluge", units: ["delugeweb.service"] },
+    ];
+    const v14Manifest = {
+      version: 14,
+      name: "torrent",
+      routes: [],
+      storage: [],
+      egress: [],
+      gpu: false,
+      health: { units: ["vpn.service", "qbittorrent.service", "qui.service", "deluged.service", "delugeweb.service"] },
+      services: v14Services,
+    };
+    const v14Stack = (disabled: string[] = []): Stack =>
+      ({
+        ...stack("torrent"),
+        disabled_services: disabled,
+        fetched: { rev: "abcdef0123", url: "", at: "", manifest: v14Manifest, services: v14Services },
+        approved: { rev: "abcdef0123", url: "", at: "", manifest: v14Manifest, services: v14Services },
+      }) as unknown as Stack;
+    const rows = () => [
+      unit("torrent-vpn", "active", "torrent"),
+      unit("torrent-qbittorrent", "active", "torrent"),
+      unit("torrent-qui", "active", "torrent"),
+      unit("torrent-deluged", "active", "torrent"),
+      unit("torrent-delugeweb", "active", "torrent"),
+    ];
+
+    it("locks Disable on a required service", async () => {
+      render(Harness, { props: { client: new QueryClient(), stack: v14Stack(), services: rows() } });
+      await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for vpn" }), { key: "Enter" });
+      expect((await screen.findByRole("menuitem", { name: "Disable…" })).hasAttribute("data-disabled")).toBe(true);
+    });
+
+    it("names a service group and its units when disabling any unit of the group", async () => {
+      render(Harness, { props: { client: new QueryClient(), stack: v14Stack(), services: rows() } });
+      await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for delugeweb" }), { key: "Enter" });
+      await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
+      expect(await screen.findByText("Disable Deluge?")).toBeTruthy();
+      expect(screen.getByText("Disables deluged and delugeweb. Both stop now and stay stopped until enabled.")).toBeTruthy();
+    });
+
+    it("names manifest dependents and disables them together on confirm", async () => {
+      const put = vi
+        .spyOn(api, "PUT")
+        .mockResolvedValue({ data: v14Stack(["qbittorrent.service", "qui.service"]), response: new Response(null, { status: 200 }) } as never);
+      try {
+        render(Harness, { props: { client: new QueryClient(), stack: v14Stack(), services: rows() } });
+        await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for qbittorrent" }), { key: "Enter" });
+        await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
+        expect(await screen.findByText("Disable qBittorrent?")).toBeTruthy();
+        expect(screen.getByText("qui needs it and is disabled too. Both stop now and stay stopped until enabled.")).toBeTruthy();
+        expect(screen.getByText("torrent-qbittorrent")).toBeTruthy();
+        expect(screen.getByText("torrent-qui")).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "Disable both" }));
+        expect(put).toHaveBeenCalledWith("/stacks/{name}/services", {
+          params: { path: { name: "torrent" } },
+          body: { disabled: ["qbittorrent.service", "qui.service"] },
+        });
+      } finally {
+        put.mockRestore();
+      }
+    });
+
+    it("confirms enabling needed disabled services when enabling a dependent", async () => {
+      const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) } as never);
+      try {
+        const disabledRows = [
+          unit("torrent-vpn", "active", "torrent"),
+          { ...unit("torrent-qbittorrent", "inactive", "torrent"), masked: true },
+          { ...unit("torrent-qui", "inactive", "torrent"), masked: true },
+        ];
+        render(Harness, { props: { client: new QueryClient(), stack: v14Stack(["qbittorrent.service", "qui.service"]), services: disabledRows } });
+        await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for qui" }), { key: "Enter" });
+        await fireEvent.click(await screen.findByRole("menuitem", { name: "Enable" }));
+        expect(await screen.findByText("Enable qui?")).toBeTruthy();
+        expect(screen.getByText("qui needs qBittorrent, which is enabled too.")).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "Enable both" }));
+        expect(del).toHaveBeenCalledWith("/services/{unit}/mask", { params: { path: { unit: "torrent-qui" } } });
+      } finally {
+        del.mockRestore();
+      }
+    });
+
+    it("transitions the Disable dialog to offer dependents on 409 needed_by from systemd", async () => {
+      const put = vi
+        .spyOn(api, "PUT")
+        .mockResolvedValueOnce({
+          error: { code: "needed_by", detail: "plex.service is needed by sonarr.service", needed_by: ["sonarr.service"], service: "plex.service" },
+          response: new Response(null, { status: 409 }),
+        } as never)
+        .mockResolvedValueOnce({ data: stack(), response: new Response(null, { status: 200 }) } as never);
+      try {
+        show([unit("media-plex", "active"), unit("media-sonarr", "active"), unit("media-radarr", "active")]);
+        await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for plex" }), { key: "Enter" });
+        await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
+        await fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+        expect(await screen.findByRole("button", { name: "Disable both" })).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "Disable both" }));
+        expect(put).toHaveBeenLastCalledWith("/stacks/{name}/services", {
+          params: { path: { name: "media" } },
+          body: { disabled: ["plex.service", "sonarr.service"] },
+        });
+      } finally {
+        put.mockRestore();
+      }
+    });
+  });
 });

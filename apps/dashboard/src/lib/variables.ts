@@ -27,9 +27,12 @@ export function generateKey(bytes = 32): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/** Required variables with no value, stored or a default: what an install or update waits for. */
-export function missingVariables(s: Stack): string[] {
-  return s.variables.filter((v) => v.required && v.source === "unset").map((v) => v.name);
+/** Required variables with no value, stored or a default: what an install or update waits for. Declined path grants need no value. */
+export function missingVariables(s: Stack, declined?: Iterable<string>): string[] {
+  const skip = new Set(declined ?? s.declined_grants ?? []);
+  return s.variables
+    .filter((v) => v.required && v.source === "unset" && !(v.kind === "path" && skip.has(`storage:${v.name}`)))
+    .map((v) => v.name);
 }
 
 export interface VariableGroups {

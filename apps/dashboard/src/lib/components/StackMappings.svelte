@@ -30,18 +30,27 @@
 
   interface Props {
     stack: Stack;
+    /** Declined grant keys to treat as declined (defaults to stack.declined_grants). */
+    declinedGrants?: readonly string[];
+    /** Omit declared path variables whose storage grant is declined (used in the Add stack wizard). */
+    hideDeclinedPaths?: boolean;
   }
-  let { stack }: Props = $props();
+  let { stack, declinedGrants, hideDeclinedPaths = false }: Props = $props();
 
   const id = $props.id();
   const client = useQueryClient();
+  const declinedSet = $derived(new Set(declinedGrants ?? stack.declined_grants ?? []));
+  const isDeclinedPath = (v: StackVariable) => v.kind === "path" && v.declared && declinedSet.has(`storage:${v.name}`);
   /** Values this host fills in have their own fold; the rest group by kind. */
   const groups = $derived(groupVariables(stack.variables.filter((v) => !v.builtin)));
   const host = $derived(stack.variables.filter((v) => v.builtin));
   /** Env mappings: values the stack reads; settings, addresses and secrets it declares, then the operator's own. */
   const envRows = $derived([...groups.env, ...groups.address, ...groups.secret, ...groups.own.filter((v) => v.kind !== "path")]);
   /** Path mappings: host folders bound into the stack, the declared ones first, then the added folders. */
-  const pathRows = $derived([...groups.path, ...groups.own.filter((v) => v.kind === "path")]);
+  const pathRows = $derived([
+    ...groups.path.filter((v) => !(hideDeclinedPaths && isDeclinedPath(v))),
+    ...groups.own.filter((v) => v.kind === "path"),
+  ]);
   const folders = $derived(stack.folders ?? []);
   /** The manifest's hint for added folders (version 9): each is named and mounted at <under>/<name>. */
   const hint = $derived((stack.approved ?? stack.fetched)?.manifest.added_folders);
@@ -304,6 +313,7 @@
   /** A row's state: one mark and one word. */
   function stateOf(v: StackVariable): { tone: Tone; word: string } {
     if (v.builtin) return { tone: "info", word: "host" };
+    if (isDeclinedPath(v)) return { tone: "idle", word: "declined" };
     if (needsValue(v)) return { tone: "warn", word: "required" };
     if (v.owner_state === "root") return { tone: "warn", word: "root's" };
     if (v.owner_state === "group_differs") return { tone: "warn", word: "own group" };

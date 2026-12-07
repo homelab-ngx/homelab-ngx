@@ -4,10 +4,10 @@
   import { describe } from "#lib/api/client.ts";
   import { stackQuery, stacksQuery } from "#lib/api/queries.ts";
   import AccessChart from "#lib/components/AccessChart.svelte";
-  import Help from "#lib/components/Help.svelte";
   import StackEgress from "#lib/components/StackEgress.svelte";
+  import StackGrants from "#lib/components/StackGrants.svelte";
   import StackLinks from "#lib/components/StackLinks.svelte";
-  import { grants, stackTitle } from "#lib/stacks.ts";
+  import { stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
   const stack = createQuery(() => stackQuery(name));
@@ -29,24 +29,7 @@
     <StackEgress stack={s} />
   </div>
 
-  <section id="grants" class="card mt-4" aria-labelledby="grants-h">
-    <h2 id="grants-h" class="font-semibold">
-      <Help label="Approved grants">
-        What this stack may reach outside its own container: host folders, web addresses, outbound destinations, ports, the GPU. Each was approved here.
-        Anything not listed is blocked, including the LAN and Tailscale.
-      </Help>
-    </h2>
-    <ul class="mt-2 divide-y divide-line">
-      {#each grants(s.approved?.manifest) as g (g.kind + g.detail)}
-        <li class="flex gap-3 py-1.5">
-          <span class="label w-20 shrink-0 pt-0.5">{g.kind}</span>
-          <span class="break-all">{g.detail}</span>
-        </li>
-      {:else}
-        <li class="py-1.5 text-muted">None</li>
-      {/each}
-    </ul>
-  </section>
+  <StackGrants stack={s} />
 {:else}
   <p class="text-muted">Loading…</p>
 {/if}

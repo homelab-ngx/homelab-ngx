@@ -20,7 +20,7 @@
   const cards = $derived(
     stacks.map((s) => {
       const units = servicesOf(services, s.name);
-      return { stack: s, units, health: s.health, links: routeLinks(s.approved?.manifest) };
+      return { stack: s, units, health: s.health, links: routeLinks(s.approved?.manifest, s.declined_grants) };
     }),
   );
 </script>

@@ -1,11 +1,27 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
-  import { api, call, describe, type Stack } from "#lib/api/client.ts";
+  import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { markStale } from "#lib/api/queries.ts";
   import { shortRev } from "#lib/format.ts";
-  import { packageChannelLabel, removedGrants, runningNixpkgs, stackTitle, updateReasons } from "#lib/stacks.ts";
+  import {
+    dependentsOf,
+    grantMayFail,
+    isRequiredService,
+    joinNames,
+    mayFailHint,
+    needsOf,
+    resolvedServices,
+    serviceDisplayName,
+    serviceToggleHint,
+    serviceUnitsLine,
+    variablesReadyWithDeclined,
+    wouldDisableAll,
+  } from "#lib/stack-wizard.ts";
+  import { packageChannelLabel, removedGrants, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
   import { missingVariables } from "#lib/variables.ts";
   import Modal from "./Modal.svelte";
+  import Pill from "./Pill.svelte";
+  import StackIcon from "./StackIcon.svelte";
 
   interface Props {
     /** The stack whose fetched commit to review; null closes the dialog. */
@@ -16,15 +32,101 @@
 
   const client = useQueryClient();
   let error = $state("");
+  let choiceKey = $state("");
+  let uncheckedServicesRaw = $state<string[]>([]);
+  let uncheckedGrantsRaw = $state<string[]>([]);
+  let serviceHintRaw = $state("");
 
-  /** Approve the fetched commit, then update to it if the stack is installed. */
+  const reviewKey = $derived(stack ? `${stack.name}:${stack.fetched.rev}` : "");
+  const uncheckedServices = $derived(choiceKey === reviewKey ? uncheckedServicesRaw : []);
+  const uncheckedGrants = $derived(choiceKey === reviewKey ? uncheckedGrantsRaw : []);
+  const serviceHint = $derived(choiceKey === reviewKey ? serviceHintRaw : "");
+
+  const fetchedSvcs = $derived(stack ? resolvedServices(stack.fetched) : []);
+  const fetchedByUnit = $derived(new Map(fetchedSvcs.map((svc) => [svc.unit, svc])));
+  const newSvcs = $derived(stack?.new_services ?? []);
+  const newSvcUnits = $derived(new Set(newSvcs.map((svc) => svc.unit)));
+  const newGrants = $derived(stack?.new_grants ?? []);
+  const uncheckedSvcSet = $derived(new Set(uncheckedServices));
+  const uncheckedGrantSet = $derived(new Set(uncheckedGrants));
+
+  /** Full disabled set if approved now: stored disables + unchecked new services, minus needs of checked new services. */
+  const effectiveDisabled = $derived.by(() => {
+    const set = new Set((stack?.disabled_services ?? []).filter((u) => fetchedByUnit.has(u)));
+    for (const u of uncheckedServices) set.add(u);
+    for (const svc of newSvcs) {
+      if (uncheckedSvcSet.has(svc.unit)) continue;
+      set.delete(svc.unit);
+      for (const n of needsOf(fetchedSvcs, [svc.unit])) set.delete(n);
+    }
+    return set;
+  });
+
+  /** Existing disabled services that will be re-enabled because a checked new service needs them. */
+  const autoEnabledHint = $derived.by(() => {
+    if (!stack || newSvcs.length === 0) return "";
+    const stored = new Set(stack.disabled_services ?? []);
+    const enabled = [...stored].filter((u) => fetchedByUnit.has(u) && !effectiveDisabled.has(u));
+    if (enabled.length === 0) return "";
+    const names = joinNames(enabled.map((u) => serviceDisplayName(fetchedByUnit.get(u) ?? { unit: u }, stack.name)));
+    return enabled.length === 1 ? `${names} will be enabled too.` : `${names} will be enabled too.`;
+  });
+
+  const effectiveDeclined = $derived.by(() => {
+    const newKeys = new Set(newGrants.map((g) => g.key));
+    const kept = (stack?.declined_grants ?? []).filter((k) => !newKeys.has(k));
+    return new Set([...kept, ...uncheckedGrants]);
+  });
+
+  const accessWarn = $derived(mayFailHint(newGrants.filter((g) => uncheckedGrantSet.has(g.key)), true));
+
+  function onToggleService(unit: string, checked: boolean) {
+    if (!stack) return;
+    choiceKey = reviewKey;
+    const next = new Set(uncheckedServices);
+    let cascaded: string[] = [];
+    if (!checked) {
+      if (isRequiredService(fetchedSvcs, unit) || wouldDisableAll(fetchedSvcs, effectiveDisabled, unit)) return;
+      cascaded = dependentsOf(fetchedSvcs, [unit]).filter((d) => newSvcUnits.has(d) && !next.has(d));
+      next.add(unit);
+      for (const d of cascaded) next.add(d);
+    } else {
+      cascaded = needsOf(fetchedSvcs, [unit]).filter((n) => newSvcUnits.has(n) && next.has(n));
+      next.delete(unit);
+      for (const n of cascaded) next.delete(n);
+    }
+    uncheckedServicesRaw = [...next];
+    serviceHintRaw = serviceToggleHint(fetchedSvcs, unit, checked, cascaded, stack.name);
+  }
+
+  function onToggleGrant(key: string, checked: boolean) {
+    choiceKey = reviewKey;
+    const next = new Set(uncheckedGrants);
+    if (checked) next.delete(key);
+    else next.add(key);
+    uncheckedGrantsRaw = [...next];
+  }
+
+  function close() {
+    error = "";
+    choiceKey = "";
+    uncheckedServicesRaw = [];
+    uncheckedGrantsRaw = [];
+    serviceHintRaw = "";
+    onClose();
+  }
+
+  /** Approve the fetched commit with any declined new grants or disabled new services, then update if installed. */
   const approve = createMutation(() => ({
     mutationFn: async (s: Stack) => {
-      await call(api.POST("/stacks/{name}/approve", { params: { path: { name: s.name } }, body: { rev: s.fetched.rev } }));
+      const body: Schema<"StackApprove"> = { rev: s.fetched.rev };
+      if ((s.new_services?.length ?? 0) > 0) body.disabled = [...effectiveDisabled];
+      if (s.new_grants.length > 0) body.declined = [...effectiveDeclined];
+      await call(api.POST("/stacks/{name}/approve", { params: { path: { name: s.name } }, body }));
       if (s.generation > 0) await call(api.POST("/stacks/{name}/update", { params: { path: { name: s.name } } }));
     },
     onMutate: () => (error = ""),
-    onSuccess: () => onClose(),
+    onSuccess: () => close(),
     onError: (e: unknown) => (error = describe(e)),
     onSettled: () => markStale(client),
   }));
@@ -33,10 +135,12 @@
 {#if stack}
   {@const s = stack}
   {@const removed = removedGrants(s)}
+  {@const missing = missingVariables(s, effectiveDeclined)}
+  {@const ready = variablesReadyWithDeclined(s, effectiveDeclined)}
   <Modal
     open={true}
-    onOpenChange={(o) => !o && onClose()}
-    title="Update {stackTitle(s)} to {shortRev(s.fetched.rev)}?"
+    onOpenChange={(o) => !o && close()}
+    title="Approve {stackTitle(s)} {shortRev(s.fetched.rev)}?"
     description="Nothing is built before approval."
   >
     <div class="flex flex-col gap-4">
@@ -50,30 +154,102 @@
           </ul>
         </section>
       {/if}
-      <section aria-labelledby="review-access">
-        <h3 id="review-access" class="label">Access changes</h3>
-        <ul class="mt-1.5 text-xs">
-          {#each s.new_grants as g (g.kind + g.detail)}<li class="py-0.5 text-ok">+ {g.kind} {g.detail}</li>{/each}
-          {#each removed as g (g.kind + g.detail)}<li class="py-0.5 text-bad">− {g.kind} {g.detail}</li>{/each}
-        </ul>
-        <p class="mt-1.5 text-xs text-muted">Anything not listed stays blocked.</p>
-      </section>
+
+      {#if newSvcs.length > 0}
+        <section aria-labelledby="review-services">
+          <h3 id="review-services" class="label">New services</h3>
+          <ul class="mt-1 divide-y divide-line">
+            {#each newSvcs as svc (svc.unit)}
+              {@const checked = !uncheckedSvcSet.has(svc.unit)}
+              {@const required = isRequiredService(fetchedSvcs, svc.unit)}
+              {@const lastOne = !required && checked && wouldDisableAll(fetchedSvcs, effectiveDisabled, svc.unit)}
+              {@const locked = required || lastOne}
+              {@const label = serviceDisplayName(svc, s.name)}
+              {@const sub = serviceUnitsLine(svc, fetchedByUnit, s.name)}
+              <li>
+                <label class="flex items-center gap-3 py-2 {locked ? 'cursor-default' : 'cursor-pointer'}">
+                  <input
+                    type="checkbox"
+                    class="size-4 shrink-0 accent-accent disabled:opacity-55"
+                    {checked}
+                    disabled={locked}
+                    onchange={(e) => onToggleService(svc.unit, e.currentTarget.checked)}
+                  />
+                  <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate">{label}</span>
+                    <span class="block truncate text-xs text-muted">{sub}</span>
+                  </span>
+                  {#if required}
+                    <span class="shrink-0 text-xs text-muted">required</span>
+                  {:else if lastOne}
+                    <span class="shrink-0 text-xs text-muted">last one</span>
+                  {:else if !checked}
+                    <Pill tone="idle">off</Pill>
+                  {/if}
+                </label>
+              </li>
+            {/each}
+          </ul>
+          {#if serviceHint || autoEnabledHint}
+            <p class="mt-1.5 text-xs text-muted">{serviceHint || autoEnabledHint}</p>
+          {/if}
+        </section>
+      {/if}
+
+      {#if newGrants.length > 0 || removed.length > 0}
+        <section aria-labelledby="review-access">
+          <h3 id="review-access" class="label">New access</h3>
+          {#if newGrants.length > 0}
+            <ul class="mt-1 divide-y divide-line">
+              {#each newGrants as g (g.key)}
+                {@const checked = !uncheckedGrantSet.has(g.key)}
+                {@const risky = grantMayFail(g)}
+                <li>
+                  <label class="flex cursor-pointer items-center gap-3 py-2">
+                    <input
+                      type="checkbox"
+                      class="size-4 shrink-0 accent-accent"
+                      {checked}
+                      onchange={(e) => onToggleGrant(g.key, e.currentTarget.checked)}
+                    />
+                    <span class="label w-20 shrink-0 max-sm:w-16">{g.kind}</span>
+                    <span class="min-w-0 flex-1 break-all">{g.detail}</span>
+                    {#if !checked}
+                      <Pill tone={risky ? "warn" : "idle"}>{risky ? "may fail" : "declined"}</Pill>
+                    {/if}
+                  </label>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if removed.length > 0}
+            <ul class="mt-1.5 text-xs">
+              {#each removed as g (g.kind + g.detail)}<li class="py-0.5 text-bad">− {g.kind} {g.detail}</li>{/each}
+            </ul>
+          {/if}
+          {#if accessWarn}
+            <p class="mt-1.5 text-xs text-warn">{accessWarn}</p>
+          {/if}
+        </section>
+      {/if}
+
       {#if updateReasons(s).some((r) => r === "packages" || r === "app" || r === "dependencies")}
         <section aria-labelledby="review-packages">
           <h3 id="review-packages" class="label">Package update</h3>
           <p class="mt-1.5 text-xs">{packageChannelLabel(s)} · {shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</p>
         </section>
       {/if}
-      {#if !s.variables_ready}
+      {#if !ready}
         <p class="rounded-md bg-warn-soft px-3 py-2 text-warn">
           {#if s.variables_key_mismatch}
             Variables are sealed to another host's key.
           {:else if s.variables_error}
             {s.variables_error}
           {:else}
-            Needs values first: {missingVariables(s).join(", ") || "its variables"}.
+            Needs values first: {missing.join(", ") || "its variables"}.
           {/if}
-          <a class="underline" href="/stacks/{s.name}/settings" onclick={onClose}>Open settings</a>
+          <a class="underline" href="/stacks/{s.name}/settings" onclick={close}>Open settings</a>
         </p>
       {/if}
       {#if error}
@@ -84,8 +260,8 @@
       <button
         type="button"
         class="btn btn-primary"
-        disabled={approve.isPending || !s.variables_ready}
-        title={!s.variables_ready ? "Set required values in Configuration first" : undefined}
+        disabled={approve.isPending || !ready}
+        title={!ready ? "Set required values in Settings first" : undefined}
         onclick={() => approve.mutate(s)}
       >
         {approve.isPending ? "Approving…" : s.generation > 0 ? "Approve and update" : "Approve"}
