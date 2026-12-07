@@ -59,6 +59,7 @@ type StackUnit struct {
 	StartedAt             time.Time // zero unless active
 	Usage                 *Usage    // nil unless running
 	Masked                bool      // the operator disabled it
+	Skipped               bool      // systemd skipped it via Condition*= or ExecCondition=
 	DiskBytes             *int64    // what its user owns in the stack's root; nil when unknown
 }
 

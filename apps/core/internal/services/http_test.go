@@ -146,3 +146,18 @@ func TestHTTPListShowsADisabledUnit(t *testing.T) {
 		t.Errorf("list = %+v", got)
 	}
 }
+
+func TestHTTPListShowsASkippedUnit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil,
+		StackUnit{Stack: "media", Unit: "plex.service", Name: "media-plex.service", ActiveState: "active"},
+		StackUnit{Stack: "media", Unit: "sonarr.service", Name: "media-sonarr.service", Skipped: true})
+	w, _ := serveAPI(t, NewHTTP(h.svc), "", "GET", "/api/services")
+	var got []ServiceInfo
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 2 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got[0].Skipped || !got[1].Skipped || got[1].Masked || got[1].ActiveState != "inactive" {
+		t.Errorf("list = %+v", got)
+	}
+}

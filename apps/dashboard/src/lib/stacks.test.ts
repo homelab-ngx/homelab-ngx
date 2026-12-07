@@ -369,8 +369,10 @@ describe("icons", () => {
     expect(unitIcon(v14, svc("torrent-delugeweb.service"))).toBe("/api/stacks/torrent/icon?unit=deluged.service&rev=a");
   });
 
-  it("says a disabled service is disabled", () => {
+  it("says a disabled service is disabled and a condition-skipped one is skipped", () => {
     expect(unitWord({ ...unit("media-plex", "inactive"), masked: true } as ServiceInfo)).toBe("disabled");
+    expect(unitWord({ ...unit("media-plex", "inactive"), skipped: true } as ServiceInfo)).toBe("skipped");
+    expect(unitWord({ ...unit("media-plex", "inactive"), masked: true, skipped: true } as ServiceInfo)).toBe("disabled");
     expect(unitWord(unit("media-plex", "failed"))).toBe("failed");
   });
 });

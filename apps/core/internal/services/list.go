@@ -41,6 +41,7 @@ func (s *Service) List(ctx context.Context) []ServiceInfo {
 			Usage:       u.Usage,
 			DiskBytes:   u.DiskBytes,
 			Masked:      u.Masked,
+			Skipped:     u.Skipped,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

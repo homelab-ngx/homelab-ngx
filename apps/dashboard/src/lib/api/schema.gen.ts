@@ -5044,6 +5044,8 @@ export interface components {
             /** @description The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a core unit. */
             masked: boolean;
             name: string;
+            /** @description A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a core unit. */
+            skipped: boolean;
             /** @description The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a core unit on the host. */
             stack?: string;
             /**
@@ -5411,19 +5413,19 @@ export interface components {
         StackHealth: {
             /**
              * Format: int64
-             * @description How many of its services are active. A disabled service is not counted, here or in total.
+             * @description How many of its services are active. Disabled and condition-skipped services are not counted, here or in total.
              */
             active: number;
             /** @description The services that failed, by the name the host calls them. */
             failed: string[];
             /**
-             * @description running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.
+             * @description running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.
              * @enum {string}
              */
             state: "running" | "frozen" | "degraded" | "stopped" | "starting" | "not-installed";
             /**
              * Format: int64
-             * @description How many services it has that are not disabled.
+             * @description How many services it has that are not disabled or skipped.
              */
             total: number;
         };

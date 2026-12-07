@@ -30,6 +30,9 @@ type Unit struct {
 	Usage *services.Usage
 	// Masked: the operator disabled it (masks.go).
 	Masked bool
+	// Skipped: a systemd condition (Condition*= or ExecCondition=) kept it
+	// from starting. Left out of the health check, like a masked unit.
+	Skipped bool
 	// DiskBytes is what its user owns in the stack's root at the last
 	// measurement (disk.go); nil when unknown or when it runs as root.
 	DiskBytes *int64
@@ -104,17 +107,20 @@ func (s *Service) stackUnits(ctx context.Context, r store.Stack) []Unit {
 			st = Unit{ActiveState: "inactive", SubState: "dead"}
 		}
 		st.Stack, st.Unit, st.Masked = r.Name, u, slices.Contains(masks, u)
+		if st.Masked {
+			st.Skipped = false
+		}
 		out = append(out, st)
 	}
 	return out
 }
 
 // healthOf is a stack's state from its container and its service units. A
-// disabled unit is left out: it is meant to be stopped.
+// disabled or condition-skipped unit is left out: it is meant not to run.
 func healthOf(v Stack, units []Unit) StackHealth {
 	h := StackHealth{Failed: []string{}}
 	for _, u := range units {
-		if u.Stack != v.Name || u.Masked {
+		if u.Stack != v.Name || u.Masked || u.Skipped {
 			continue
 		}
 		h.Total++
@@ -172,7 +178,7 @@ func hostUnitName(stack, unit string) string {
 // unitStates reads the state of units inside a running stack in one call.
 func (s *Service) unitStates(ctx context.Context, stack string, units []string) map[string]Unit {
 	args := append([]string{"--machine=" + stack, "show",
-		"--property=Id,ActiveState,SubState,ActiveEnterTimestampMonotonic,ActiveEnterTimestamp", "--timestamp=unix", "--"}, units...)
+		"--property=Id,LoadState,ActiveState,SubState,Result,ConditionResult,ConditionTimestampMonotonic,ActiveEnterTimestampMonotonic,ActiveEnterTimestamp", "--timestamp=unix", "--"}, units...)
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "stacks", Name: "systemctl", Args: args})
 	out := map[string]Unit{}
 	if err != nil {
@@ -188,13 +194,43 @@ func (s *Service) unitStates(ctx context.Context, stack string, units []string) 
 		if p["Id"] == "" {
 			continue
 		}
-		u := Unit{ActiveState: p["ActiveState"], SubState: p["SubState"]}
+		u := Unit{
+			ActiveState: p["ActiveState"],
+			SubState:    p["SubState"],
+			Skipped:     unitConditionSkipped(p),
+		}
 		if sec, err := strconv.ParseInt(strings.TrimPrefix(p["ActiveEnterTimestamp"], "@"), 10, 64); err == nil && sec > 0 && u.ActiveState == "active" {
 			u.StartedAt = time.Unix(sec, 0)
 		}
 		out[p["Id"]] = u
 	}
 	return out
+}
+
+// unitConditionSkipped reports whether systemd's properties show a loaded unit
+// whose start was skipped by Condition*= or ExecCondition=.
+//
+// Proved in a NixOS stack container (systemd 261.3):
+//   - Condition*= unmet leaves LoadState=loaded, ActiveState=inactive,
+//     ConditionResult=no, and ConditionTimestampMonotonic > 0 (Result=success).
+//   - ExecCondition= exiting 1..254 leaves LoadState=loaded, ActiveState=inactive,
+//     Result=exec-condition, ConditionResult=no, ConditionTimestampMonotonic > 0.
+//   - Both a nonexistent unit (LoadState=not-found) and a unit systemd has not
+//     attempted to start yet (e.g. still booting) also report
+//     ActiveState=inactive and ConditionResult=no, but with
+//     ConditionTimestampMonotonic=0. Checking LoadState=loaded and a non-zero
+//     ConditionTimestampMonotonic (or Result=exec-condition) avoids treating
+//     those as skipped.
+//   - Failed, ExecCondition=255, Assert*=-failed, exited-0, and manually
+//     stopped units all return false.
+func unitConditionSkipped(p map[string]string) bool {
+	if p["LoadState"] != "loaded" || p["ActiveState"] != "inactive" {
+		return false
+	}
+	if p["Result"] == "exec-condition" {
+		return true
+	}
+	return p["ConditionResult"] == "no" && p["ConditionTimestampMonotonic"] != "" && p["ConditionTimestampMonotonic"] != "0"
 }
 
 // UnitStack returns the stack a service unit belongs to and the unit's name

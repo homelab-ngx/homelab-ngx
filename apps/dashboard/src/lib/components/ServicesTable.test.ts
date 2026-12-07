@@ -85,4 +85,9 @@ describe("ServicesTable", () => {
     expect(await screen.findByRole("menuitem", { name: "Logs" })).toBeTruthy();
     expect((await screen.findByRole("menuitem", { name: "Disable…" })).hasAttribute("data-disabled")).toBe(true);
   });
+
+  it("shows a condition-skipped service as skipped", () => {
+    show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }]);
+    expect(screen.getByText("skipped")).toBeTruthy();
+  });
 });

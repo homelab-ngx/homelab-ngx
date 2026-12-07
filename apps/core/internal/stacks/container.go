@@ -655,18 +655,26 @@ func (s *Service) switchSystem(ctx context.Context, name string) error {
 
 // checkHealth runs the manifest's health check once. A manifest without one
 // is healthy as soon as the container is up. A disabled service is not
-// checked: it is meant to be stopped.
+// checked: it is meant to be stopped. A unit systemd skipped via Condition*=
+// or ExecCondition= also passes without running.
 func (s *Service) checkHealth(ctx context.Context, name, addr string, h Health) error {
 	for _, u := range enabled(h.Units, s.stackMasks(ctx, name, Manifest{Health: h})) {
 		res, _ := s.r.Run(ctx, cmdrunner.Cmd{
 			Module: "stacks", Name: "systemctl", Args: []string{"--machine=" + name, "is-active", "--", u}, ExpectExit: []int{1, 3, 4},
 		})
-		if st := strings.TrimSpace(res.Stdout); st != "active" {
-			if st == "" {
-				st = "unknown"
-			}
-			return fmt.Errorf("%s is %s", u, st)
+		st := strings.TrimSpace(res.Stdout)
+		if st == "active" {
+			continue
 		}
+		if st == "inactive" {
+			if state, ok := s.unitStates(ctx, name, []string{u})[u]; ok && (state.ActiveState == "active" || state.Skipped) {
+				continue
+			}
+		}
+		if st == "" {
+			st = "unknown"
+		}
+		return fmt.Errorf("%s is %s", u, st)
 	}
 	if h.HTTP != nil {
 		url := fmt.Sprintf("http://%s:%d%s", addr, h.HTTP.Port, h.HTTP.Path)

@@ -68,6 +68,14 @@ describe("StackGrid", () => {
     expect(within(card("media")).getByText("disabled")).toBeTruthy();
   });
 
+  it("shows a condition-skipped service as skipped in detail", () => {
+    const services = [unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }];
+    render(StackGrid, { props: { stacks: [stack("media", { health: { state: "running", active: 1, total: 1, failed: [] } })], services, view: "detailed" } });
+    expect(within(card("media")).getByText(/running/i)).toBeTruthy();
+    expect(within(card("media")).getByText("sonarr")).toBeTruthy();
+    expect(within(card("media")).getByText("skipped")).toBeTruthy();
+  });
+
   it("says what kind of update is waiting and when one needs approval", () => {
     const stacks = [
       stack("email", { update_state: "commits_available", update_reasons: ["definition"] } as Partial<Stack>),

@@ -679,14 +679,14 @@ type StackOperation struct {
 // StackHealth is a stack's state and its services' in one answer, so a
 // reader does not have to join the stacks and the services itself.
 type StackHealth struct {
-	// State degraded: the container is up and a service that is not disabled is not active.
-	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,not-installed" doc:"running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read."`
+	// State degraded: the container is up and a service that is not disabled or skipped is not active.
+	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,not-installed" doc:"running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read."`
 
 	// Active How many of its services are active.
-	Active int `json:"active" doc:"How many of its services are active. A disabled service is not counted, here or in total."`
+	Active int `json:"active" doc:"How many of its services are active. Disabled and condition-skipped services are not counted, here or in total."`
 
-	// Total How many services it has that are not disabled.
-	Total int `json:"total" doc:"How many services it has that are not disabled."`
+	// Total How many services it has that are not disabled or skipped.
+	Total int `json:"total" doc:"How many services it has that are not disabled or skipped."`
 
 	// Failed The services that failed, by the name the host calls them.
 	Failed []string `json:"failed" doc:"The services that failed, by the name the host calls them."`

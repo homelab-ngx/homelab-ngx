@@ -659,6 +659,7 @@ export function newHost(now: () => number = Date.now): Host {
       stack: s.name,
       type: "Native" as const,
       masked: disabled(s.name, u),
+      skipped: false,
       active_state: disabled(s.name, u) ? "inactive" : "active",
       sub_state: disabled(s.name, u) ? "dead" : "running",
       started_at: disabled(s.name, u)
@@ -1222,7 +1223,7 @@ const busy = (s: Stack) => !!s.operation && !s.operation.finished_at;
  * its services each time it is read, so it is never behind either.
  */
 function healthOf(h: Host, s: Stack): Stack["health"] {
-  const units = h.services.filter((u) => u.stack === s.name && !u.masked);
+  const units = h.services.filter((u) => u.stack === s.name && !u.masked && !u.skipped);
   const active = units.filter((u) => u.active_state === "active").length;
   const failed = units
     .filter((u) => u.active_state === "failed")

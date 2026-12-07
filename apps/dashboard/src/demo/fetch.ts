@@ -404,6 +404,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       description: name,
       type: "Native" as const,
       masked: false,
+      skipped: false,
       active_state: "active",
       sub_state: "running",
       started_at: iso(h.now() - 6 * DAY),

@@ -6434,6 +6434,10 @@
           "name": {
             "type": "string"
           },
+          "skipped": {
+            "description": "A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a core unit.",
+            "type": "boolean"
+          },
           "stack": {
             "description": "The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a core unit on the host.",
             "type": "string"
@@ -6468,6 +6472,7 @@
           "description",
           "masked",
           "name",
+          "skipped",
           "started_at",
           "sub_state",
           "type",
@@ -7408,7 +7413,7 @@
         "additionalProperties": false,
         "properties": {
           "active": {
-            "description": "How many of its services are active. A disabled service is not counted, here or in total.",
+            "description": "How many of its services are active. Disabled and condition-skipped services are not counted, here or in total.",
             "format": "int64",
             "type": "integer"
           },
@@ -7420,7 +7425,7 @@
             "type": "array"
           },
           "state": {
-            "description": "running: every service that is not disabled is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.",
+            "description": "running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.",
             "enum": [
               "running",
               "frozen",
@@ -7432,7 +7437,7 @@
             "type": "string"
           },
           "total": {
-            "description": "How many services it has that are not disabled.",
+            "description": "How many services it has that are not disabled or skipped.",
             "format": "int64",
             "type": "integer"
           }

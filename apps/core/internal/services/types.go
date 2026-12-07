@@ -15,6 +15,9 @@ type ServiceInfo struct {
 	Masked bool   `json:"masked" doc:"The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a core unit."`
 	Name   string `json:"name"`
 
+	// Skipped A systemd condition kept the unit from starting.
+	Skipped bool `json:"skipped" doc:"A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a core unit."`
+
 	// Stack The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a core unit on the host.
 	Stack string `json:"stack,omitempty" doc:"The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a core unit on the host."`
 

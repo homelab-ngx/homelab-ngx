@@ -212,17 +212,17 @@ export const stateLabel: Record<StackState, string> = {
   "not-installed": "Not installed",
 };
 
-/** The tone of a service's state mark; a disabled service is idle. */
+/** The tone of a service's state mark; a disabled or skipped service is idle. */
 export function unitTone(u: ServiceInfo): Tone {
-  if (u.masked) return "idle";
+  if (u.masked || u.skipped) return "idle";
   if (u.active_state === "active") return "ok";
   if (u.active_state === "failed") return "bad";
   if (u.active_state === "activating" || u.active_state === "reloading") return "info";
   return "idle";
 }
 
-/** A service's state in one word: its systemd state, or disabled. */
-export const unitWord = (u: ServiceInfo) => (u.masked ? "disabled" : u.active_state);
+/** A service's state in one word: disabled, skipped, or its systemd state. */
+export const unitWord = (u: ServiceInfo) => (u.masked ? "disabled" : u.skipped ? "skipped" : u.active_state);
 
 /** The manifest a stack is shown with: the approved one, else the fetched one. */
 const shownManifest = (s: Stack): StackManifest | undefined => s.approved?.manifest ?? s.fetched?.manifest;

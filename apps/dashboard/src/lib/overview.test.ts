@@ -5,7 +5,7 @@ import type { HostSettings } from "./host.ts";
 import { attentionItems, setupChecklist } from "./overview.ts";
 
 const svc = (unit_name: string, active_state: string, extra: Partial<ServiceInfo> = {}): ServiceInfo =>
-  ({ name: unit_name, unit_name, active_state, sub_state: "", type: "Native", description: "", masked: false, started_at: null, ...extra }) as ServiceInfo;
+  ({ name: unit_name, unit_name, active_state, sub_state: "", type: "Native", description: "", masked: false, skipped: false, started_at: null, ...extra }) as ServiceInfo;
 
 const stack = (name: string, update_state: Stack["update_state"], generation = 1): Stack =>
   ({ name, generation, update_state } as unknown as Stack);
