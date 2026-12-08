@@ -33,11 +33,11 @@
   <div class="grid gap-4">
     <Ipv4Fields bind:value={ipv4} disabled={readOnly} />
     <div class="grid gap-1">
-      <label for="{id}-lan" class="text-muted">LAN subnets</label>
+      <label for="{id}-lan" class="text-muted">LAN Subnets</label>
       <input id="{id}-lan" class="input" autocomplete="off" placeholder="192.168.1.0/24" bind:value={lan} />
       {#if !lan.trim()}
         <p class="flex flex-wrap items-center gap-2 text-muted">
-          Port grants from the LAN open nothing until it's set.
+          Port grants from the LAN open nothing until the LAN subnets are set.
           {#if wiredSubnet && !readOnly}
             <button type="button" class="btn btn-sm" onclick={() => (lan = wiredSubnet)}>Use {wiredSubnet}</button>
           {/if}
@@ -45,14 +45,17 @@
       {/if}
     </div>
     {#if settings.wired.length > 0}
-      <dl class="flex flex-wrap gap-x-6 gap-y-1">
-        <dt class="text-muted">
-          <Help label="MAC address">A powered-off host starts on a Wake-on-LAN packet sent to this address, where its firmware allows it.</Help>
-        </dt>
-        {#each settings.wired as nic (nic.name)}
-          <dd>{nic.mac} <span class="text-muted">{nic.name}</span></dd>
-        {/each}
-      </dl>
+      <div class="grid gap-1">
+        <div class="text-muted">
+          <Help label="MAC Addresses">A powered-off host starts on a Wake-on-LAN packet sent to this address, where its firmware allows it.</Help>
+        </div>
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          {#each settings.wired as nic (nic.name)}
+            <dt class="text-muted">{nic.name}</dt>
+            <dd>{nic.mac}</dd>
+          {/each}
+        </dl>
+      </div>
     {/if}
   </div>
 </HostCard>

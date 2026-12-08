@@ -44,7 +44,7 @@
   <PasswordForm />
 
   <section class="card" aria-labelledby="browser-h">
-    <h2 id="browser-h" class="font-semibold">This browser</h2>
+    <h2 id="browser-h" class="font-semibold">This Browser</h2>
     <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <span id="theme-h" class="text-muted">Theme</span>
@@ -62,7 +62,7 @@
           {/each}
         </span>
       </div>
-      <button type="button" class="btn" onclick={signOut}>Sign out</button>
+      <button type="button" class="btn" onclick={signOut}>Sign Out</button>
     </div>
     {#if signOutError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{signOutError}</p>{/if}
   </section>

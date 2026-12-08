@@ -37,9 +37,9 @@ describe("StackKeysCard", () => {
     expect(screen.getByText(/user or machine account/)).toBeTruthy();
     expect(screen.getByText(/every repository that account reaches/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "photos" }).getAttribute("href")).toBe("/stacks/photos");
-    expect(screen.getByText("SHA256:photosfp456")).toBeTruthy();
+    expect(screen.getAllByText("SHA256:photosfp456").length).toBeGreaterThan(0);
 
-    const copyButtons = screen.getAllByRole("button", { name: "Copy" });
+    const copyButtons = screen.getAllByRole("button", { name: "Copy Key" });
     await fireEvent.click(copyButtons[0]!);
     expect(writeText).toHaveBeenCalledWith(payload.host.public_key);
     await fireEvent.click(copyButtons[1]!);

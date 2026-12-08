@@ -28,7 +28,7 @@
   </div>
   <pre class="overflow-x-auto rounded-md bg-sunken p-3 text-xs">{config}</pre>
   <div class="flex flex-wrap gap-2">
-    <a class="btn btn-sm" {href} download="{name}.conf">Download</a>
-    <button type="button" class="btn btn-sm" onclick={copy}>{copied ? "Copied" : "Copy"}</button>
+    <a class="btn btn-sm" {href} download="{name}.conf">Download Config</a>
+    <button type="button" class="btn btn-sm" onclick={copy}>{copied ? "Copied" : "Copy Config"}</button>
   </div>
 </div>

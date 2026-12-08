@@ -14,9 +14,9 @@ afterEach(cleanup);
 describe("NetworkCard", () => {
   it("offers the wired subnet while no LAN is set", async () => {
     render(NetworkCard, { props: { settings: settings([]), readOnly: false, onSaved: () => {} } });
-    expect(screen.getByText(/open nothing until it's set/)).toBeTruthy();
+    expect(screen.getByText(/open nothing until the LAN subnets are set/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Use 192.0.2.0/24" }));
-    expect((screen.getByLabelText("LAN subnets") as HTMLInputElement).value).toBe("192.0.2.0/24");
+    expect((screen.getByLabelText("LAN Subnets") as HTMLInputElement).value).toBe("192.0.2.0/24");
     expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
   });
 

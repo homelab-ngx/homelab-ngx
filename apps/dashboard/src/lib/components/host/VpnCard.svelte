@@ -129,7 +129,7 @@
         bind:value={draft.endpoint}
       />
       {#if !readOnly}
-        <div><button type="button" class="btn btn-sm" disabled={lookingUp} onclick={usePublicAddress}>{lookingUp ? "Asking…" : "Use public address"}</button></div>
+        <div><button type="button" class="btn btn-sm" disabled={lookingUp} onclick={usePublicAddress}>{lookingUp ? "Asking…" : "Use Public Address"}</button></div>
       {/if}
       {#if lookupError}<p role="alert" class="text-bad">{lookupError}</p>{/if}
     </div>
@@ -145,55 +145,75 @@
       </label>
       {#if settings.domain.dns_provider !== "duckdns"}
         <span class="flex items-center gap-1">
-          <input class="input w-28" aria-label="Dynamic DNS name" autocomplete="off" placeholder="vpn" bind:value={draft.ddns.name} />
+          <input class="input w-28" aria-label="Dynamic DNS Name" autocomplete="off" placeholder="vpn" bind:value={draft.ddns.name} />
           {#if settings.domain.domain}<span class="text-muted">.{settings.domain.domain}</span>{/if}
         </span>
       {/if}
     </div>
-    {#if settings.ddns.enabled && ddnsStatus}
-      {#if ddnsStatus.error}
-        <p class="break-words text-bad">{ddnsStatus.error}</p>
-      {:else}
-        <p class="break-words text-muted">{ddnsStatus.record} → {ddnsStatus.ips.join(", ")}{#if ddnsStatus.at}{" · "}{ago(ddnsStatus.at)}{/if}</p>
-      {/if}
+    {#if settings.ddns.enabled && ddnsStatus?.error}
+      <p class="break-words text-bad">{ddnsStatus.error}</p>
     {/if}
   </div>
 
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+    {#if settings.ddns.enabled && ddnsStatus && !ddnsStatus.error}
+      <dt class="text-muted">DNS Record</dt>
+      <dd class="truncate">{ddnsStatus.record}</dd>
+      <dt class="text-muted">Points To</dt>
+      <dd class="truncate">{ddnsStatus.ips.join(", ")}</dd>
+      {#if ddnsStatus.at}
+        <dt class="text-muted">Last Checked</dt>
+        <dd>{ago(ddnsStatus.at)}</dd>
+      {/if}
+    {/if}
     <dt class="text-muted">
-      <Help label="Router">The host's own firewall lets the VPN's port in. The home router forwards it from the internet to the host; without that, devices away from home do not reach it.</Help>
+      <Help label="Router Port">The host's own firewall lets the VPN's port in. The home router forwards it from the internet to the host; without that, devices away from home do not reach it.</Help>
     </dt>
-    <dd>Forward UDP {port} to {lan || "the host"}</dd>
-    {#if w.public_key}<dt class="text-muted">Host key</dt><dd class="min-w-0 truncate" title={w.public_key}>{w.public_key}</dd>{/if}
+    <dd>UDP {port}</dd>
+    {#if lan}
+      <dt class="text-muted">Forward To</dt>
+      <dd>{lan}</dd>
+    {/if}
+    {#if w.public_key}<dt class="text-muted">Host Key</dt><dd class="min-w-0 truncate" title={w.public_key}>{w.public_key}</dd>{/if}
   </dl>
 
   <h4 class="label">Devices</h4>
+  {#if draft.peers.length > 0}
+    <!-- Column labels over the rows from sm up; the buttons' twins keep the columns in line. -->
+    <div class="-mb-1 flex items-center gap-2 max-sm:hidden" aria-hidden="true">
+      <span class="label w-32">Name</span>
+      <span class="label min-w-0 flex-1">Public Key</span>
+      <span class="label w-36">Address</span>
+      {#if w.public_key}<span class="btn btn-sm invisible">View Config</span>{/if}
+      {#if !readOnly}<span class="btn btn-sm invisible">Remove Device</span>{/if}
+    </div>
+  {/if}
   {#each draft.peers as p, i (i)}
     <div class="flex flex-wrap items-center gap-2">
       <!-- On a phone: name and address, then the key on its own line, then the buttons. -->
       <input class="input w-32 max-sm:min-w-0 max-sm:flex-1" aria-label="Name" placeholder="phone" autocomplete="off" bind:value={p.name} />
-      <input class="input min-w-0 flex-1 max-sm:order-1 max-sm:basis-full" aria-label="Public key" placeholder="public key" autocomplete="off" bind:value={p.public_key} />
+      <input class="input min-w-0 flex-1 max-sm:order-1 max-sm:basis-full" aria-label="Public Key" placeholder="public key" autocomplete="off" bind:value={p.public_key} />
       <input class="input w-36 max-sm:w-32" aria-label="Address" placeholder="10.10.0.2" autocomplete="off" bind:value={p.address} />
-      {#if w.public_key}<button type="button" class="btn btn-sm max-sm:order-2" onclick={() => (shown = p)}>Config</button>{/if}
-      {#if !readOnly}<button type="button" class="btn btn-sm max-sm:order-2" onclick={() => draft.peers.splice(i, 1)}>Remove</button>{/if}
+      {#if w.public_key}<button type="button" class="btn btn-sm max-sm:order-2" onclick={() => (shown = p)}>View Config</button>{/if}
+      {#if !readOnly}<button type="button" class="btn btn-sm max-sm:order-2" onclick={() => draft.peers.splice(i, 1)}>Remove Device</button>{/if}
     </div>
   {/each}
   {#if !readOnly}
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn btn-sm" disabled={!!addBlocked} title={addBlocked} onclick={() => (adding = true)}>Add a device…</button>
-      <button type="button" class="btn btn-sm" onclick={() => draft.peers.push({ name: "", public_key: "", address: "" })}>Add by public key</button>
+      <button type="button" class="btn btn-sm" disabled={!!addBlocked} title={addBlocked} onclick={() => (adding = true)}>Add Device</button>
+      <button type="button" class="btn btn-sm" onclick={() => draft.peers.push({ name: "", public_key: "", address: "" })}>Add by Public Key</button>
     </div>
     {#if addBlocked && w.enabled}<p class="text-muted">{addBlocked}</p>{/if}
   {/if}
 </HostCard>
 
 {#if shown}
-  <Modal open={true} onOpenChange={(o) => !o && (shown = null)} title="Config for {shown.name}" description="The device's own private key goes in.">
+  <Modal open={true} onOpenChange={(o) => !o && (shown = null)} title="Config for {shown.name}" description="The device's own private key goes in the PrivateKey line.">
     <pre class="overflow-x-auto rounded-md bg-sunken p-3 text-xs">{peerConfig(settings.wireguard, shown)}</pre>
   </Modal>
 {/if}
 
-<Modal open={adding} onOpenChange={(o) => !o && closeAdd()} title={added ? `Config for ${deviceName.trim()}` : "Add a device"} description={added ? "Shown once: the host keeps no copy of the private key." : undefined}>
+<Modal open={adding} onOpenChange={(o) => !o && closeAdd()} title={added ? `Config for ${deviceName.trim()}` : "Add Device"} description={added ? "This config is shown once. The host keeps no copy of the private key." : undefined}>
   {#if added}
     <DeviceConfig config={added.config} name={`${settings.host.hostname || "homelab"}-${deviceName.trim()}`} />
   {:else}
@@ -204,6 +224,6 @@
     </form>
   {/if}
   {#snippet actions()}
-    {#if !added}<button type="submit" form="{id}-add" class="btn btn-primary" disabled={addPending || !deviceName.trim()}>{addPending ? "Adding…" : "Add"}</button>{/if}
+    {#if !added}<button type="submit" form="{id}-add" class="btn btn-primary" disabled={addPending || !deviceName.trim()}>{addPending ? "Adding…" : "Add Device"}</button>{/if}
   {/snippet}
 </Modal>

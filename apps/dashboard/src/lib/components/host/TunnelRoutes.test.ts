@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "#lib/api/client.ts";
 import type { HostSettings, TunnelStatus } from "#lib/host.ts";
@@ -64,24 +64,23 @@ describe("TunnelRoutes", () => {
     expect(screen.getByText("protected")).toBeTruthy();
     expect(screen.getByText("open")).toBeTruthy();
     expect(screen.getByText(/1 route answers without Cloudflare Access/)).toBeTruthy();
-    expect(screen.getByText("No Cloudflare Access")).toBeTruthy();
+    
+    await fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
 
-    await fireEvent.click(screen.getByRole("button", { name: "Add a route" }));
-
-    const hostInput = screen.getByLabelText("Public name");
+    const hostInput = screen.getByLabelText("Public Name");
     await fireEvent.input(hostInput, { target: { value: "status.other.org" } });
     expect(screen.getByText("Not in example.net.")).toBeTruthy();
 
     await fireEvent.input(hostInput, { target: { value: "status" } });
     const serves = screen.getByLabelText("Serves");
     await fireEvent.change(serves, { target: { value: "__other__" } });
-    const custom = screen.getByLabelText("Private host name");
+    const custom = screen.getByLabelText("Private Host Name");
     await fireEvent.input(custom, { target: { value: "homelab" } });
     expect(screen.getByText("The dashboard cannot be published through the tunnel.")).toBeTruthy();
 
     await fireEvent.change(serves, { target: { value: "calibre" } });
-    await fireEvent.click(screen.getByLabelText("Open to anyone"));
-    await fireEvent.click(screen.getByRole("button", { name: "Add route" }));
+    await fireEvent.click(screen.getByLabelText("Open to Anyone"));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add Route" }));
 
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     const body = put.mock.calls[0]![1] as { body: { enabled: boolean; routes: Array<{ hostname: string; target: string; public?: boolean }> } };
@@ -98,8 +97,9 @@ describe("TunnelRoutes", () => {
     render(TunnelRoutes, { props: { tunnel, domain, status, stacks, readOnly: false, onSaved, onRecheck: vi.fn() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.example.net" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
 
+    expect(screen.getByText('Remove Route "photos.example.net"')).toBeTruthy();
     expect(screen.getByText(/DNS CNAME record stays at Cloudflare/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
 
@@ -118,7 +118,7 @@ describe("TunnelRoutes", () => {
 
     render(TunnelRoutes, { props: { tunnel, domain, status, stacks, readOnly: false, onSaved, onRecheck: vi.fn() } });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Mark public" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Mark Public" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     const markBody = put.mock.calls[0]![1] as { body: { enabled: boolean; routes: Array<{ hostname: string; public?: boolean }> } };
     expect(markBody.body.routes).toEqual([
@@ -147,10 +147,10 @@ describe("TunnelRoutes", () => {
     });
 
     expect(screen.queryByText(/without Cloudflare Access/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Mark public" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark Public" })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for books.example.net" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Unmark public" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Unmark Public" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
     const unmarkBody = put.mock.calls[1]![1] as { body: { routes: Array<{ hostname: string; public?: boolean }> } };
     expect(unmarkBody.body.routes[1]).toEqual({ hostname: "books.example.net", target: "calibre", path: "^/opds" });

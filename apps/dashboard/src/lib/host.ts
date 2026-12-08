@@ -161,20 +161,20 @@ export function ddnsName(s: Pick<HostSettings, "domain">, label: string): string
 
 /** The credential fields each DNS provider takes. */
 export const DNS_FIELDS: Record<string, { key: string; label: string }[]> = {
-  cloudflare: [{ key: "api_token", label: "API token" }],
+  cloudflare: [{ key: "api_token", label: "API Token" }],
   porkbun: [
-    { key: "api_key", label: "API key" },
-    { key: "api_secret_key", label: "Secret API key" },
+    { key: "api_key", label: "API Key" },
+    { key: "api_secret_key", label: "Secret API Key" },
   ],
   duckdns: [{ key: "api_token", label: "Token" }],
   route53: [
-    { key: "access_key_id", label: "Access key id" },
-    { key: "secret_access_key", label: "Secret access key" },
+    { key: "access_key_id", label: "Access Key ID" },
+    { key: "secret_access_key", label: "Secret Access Key" },
   ],
 };
 
 export const DNS_LABEL: Record<string, string> = {
-  "": "None: local certificate",
+  "": "None",
   cloudflare: "Cloudflare",
   porkbun: "Porkbun",
   duckdns: "DuckDNS",

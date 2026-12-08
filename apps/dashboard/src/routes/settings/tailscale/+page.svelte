@@ -33,7 +33,7 @@
   const pending = $derived(tailscalePending(st));
   const pendingItems = $derived(
     pending.device
-      ? ["Device"]
+      ? ["this device"]
       : [
           ...(pending.routes > 0 ? [`${pending.routes} ${pending.routes === 1 ? "subnet" : "subnets"}`] : []),
           ...(pending.exitNode ? ["exit node"] : []),
@@ -100,7 +100,7 @@
                 onSelect={() => void runLogin({ force_reauth: true })}
                 class="cursor-default rounded-sm px-2.5 py-1.5 outline-none data-disabled:opacity-50 data-highlighted:bg-sunken"
               >
-                Log in again
+                Log In Again
               </DropdownMenu.Item>
             {/if}
             {#if st?.admin_url}
@@ -113,7 +113,7 @@
                     rel="noopener noreferrer"
                     class="block rounded-sm px-2.5 py-1.5 text-fg outline-none hover:bg-sunken data-highlighted:bg-sunken"
                   >
-                    Open admin console
+                    Open Admin Console
                   </a>
                 {/snippet}
               </DropdownMenu.Item>
@@ -125,7 +125,7 @@
                 onSelect={() => (confirmLogout = true)}
                 class="cursor-default rounded-sm px-2.5 py-1.5 text-bad outline-none data-disabled:opacity-50 data-highlighted:bg-bad-soft"
               >
-                Log out…
+                Log Out…
               </DropdownMenu.Item>
             {/if}
           </DropdownMenu.Content>
@@ -139,11 +139,11 @@
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
         <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <StatusMark tone="warn" />
-          <span class="font-medium">Approval pending</span>
-          <span class="text-muted">{pendingItems.join(" · ")}</span>
+          <span class="font-medium">Awaiting Approval</span>
+          <span class="text-muted">{pendingItems.join(", ")}</span>
         </span>
         {#if st.admin_url}
-          <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open admin console</a>
+          <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
         {/if}
       </div>
     {/if}
@@ -170,9 +170,11 @@
   {/snippet}
 </HostSettingsPage>
 
-<Modal open={confirmLogout} onOpenChange={(o) => (confirmLogout = o)} title="Log the host out of Tailscale?">
-  <p>The tailnet's devices lose their way to the host until it logs in again.</p>
+<Modal open={confirmLogout} onOpenChange={(o) => (confirmLogout = o)} title="Log Out of Tailscale">
+  <p>You are about to log the host out of Tailscale.</p>
+  <p class="mt-2">The tailnet's devices cannot reach the host until it logs in again.</p>
+  <p class="mt-2 text-muted">The subnet, exit node and DNS settings are kept.</p>
   {#snippet actions()}
-    <button type="button" class="btn btn-danger" disabled={loginPending} onclick={() => void runLogout()}>Log out</button>
+    <button type="button" class="btn btn-danger" disabled={loginPending} onclick={() => void runLogout()}>Log Out</button>
   {/snippet}
 </Modal>

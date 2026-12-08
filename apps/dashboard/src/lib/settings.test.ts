@@ -8,9 +8,9 @@ describe("tileLabel", () => {
     expect(tileLabel(byKey("wireguard"), { state: "ok", count: 2 })).toBe("WireGuard VPN, on, 2 devices");
     expect(tileLabel(byKey("ssh"), { count: 1 })).toBe("SSH, 1 key");
     expect(tileLabel(byKey("notifications"), { state: "bad", count: 1 })).toBe("Notifications, failing, 1 channel");
-    expect(tileLabel(byKey("mail"), { state: "ok" })).toBe("Mail relay, on");
-    expect(tileLabel(byKey("mail"), { state: "bad" })).toBe("Mail relay, not applied");
-    expect(tileLabel(byKey("mail"), { state: "off" })).toBe("Mail relay, off");
+    expect(tileLabel(byKey("mail"), { state: "ok" })).toBe("Mail Relay, on");
+    expect(tileLabel(byKey("mail"), { state: "bad" })).toBe("Mail Relay, not applied");
+    expect(tileLabel(byKey("mail"), { state: "off" })).toBe("Mail Relay, off");
     expect(tileLabel(byKey("tailscale"), { state: "ok", count: 4 })).toBe("Tailscale, connected, 4 devices");
     expect(tileLabel(byKey("tailscale"), { state: "warn", count: 1 })).toBe("Tailscale, needs attention, 1 device");
     expect(tileLabel(byKey("tailscale"), { state: "bad" })).toBe("Tailscale, needs attention");
@@ -45,8 +45,8 @@ describe("movedTile", () => {
 });
 
 describe("SECTIONS", () => {
-  it("groups Settings into This host and Network with unique tile pages", () => {
-    expect(SECTIONS.map((s) => s.title)).toEqual(["This host", "Network"]);
+  it("groups Settings into This Host and Network with unique tile pages", () => {
+    expect(SECTIONS.map((s) => s.title)).toEqual(["This Host", "Network"]);
     const hostKeys = SECTIONS[0]!.tiles.map((t) => t.key);
     expect(hostKeys).toContain("system");
     expect(hostKeys).toContain("mail");

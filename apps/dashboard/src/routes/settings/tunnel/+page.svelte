@@ -153,16 +153,16 @@
     const items: MenuItem[] = [];
     if (!readOnly) {
       items.push({
-        label: "Restart",
+        label: "Restart Tunnel",
         disabled: pending || !s.tunnel.enabled,
         title: s.tunnel.enabled ? undefined : "Turn the tunnel on first.",
         onSelect: () => void restart(),
       });
     }
-    items.push({ label: "Logs", onSelect: () => void goto("/settings/logs?unit=homelab-cloudflared") });
+    items.push({ label: "View Logs", onSelect: () => void goto("/settings/logs?unit=homelab-cloudflared") });
     if (!readOnly) {
-      items.push({ label: "Connect again…", disabled: pending, onSelect: () => void connect() });
-      items.push({ label: "Forget…", danger: true, disabled: pending, onSelect: () => (confirmForget = true) });
+      items.push({ label: "Connect Again", disabled: pending, onSelect: () => void connect() });
+      items.push({ label: "Forget Tunnel…", danger: true, disabled: pending, onSelect: () => (confirmForget = true) });
     }
     return items;
   });
@@ -211,8 +211,9 @@
   <p class="mt-4 text-muted">Loading…</p>
 {/if}
 
-<Modal open={confirmForget} onOpenChange={(o) => (confirmForget = o)} title="Forget the tunnel?">
-  <p>Drops the tunnel's credentials and stops it. Routes stay here.</p>
+<Modal open={confirmForget} onOpenChange={(o) => (confirmForget = o)} title={s?.tunnel.name ? `Forget Tunnel "${s.tunnel.name}"` : "Forget Tunnel"}>
+  <p>You are about to forget the tunnel. Its credentials are removed and it stops.</p>
+  <p class="mt-2 text-muted">The routes are kept here.</p>
   <p class="mt-2 text-muted">The tunnel and its DNS records stay at Cloudflare until deleted there.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={pending} onclick={forget}>Forget</button>

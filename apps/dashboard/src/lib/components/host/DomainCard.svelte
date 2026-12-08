@@ -23,7 +23,7 @@
   const typed = $derived(fields.some((f) => draft.creds[f.key]));
   const problem = $derived(
     needCreds && fields.some((f) => !draft.creds[f.key]?.trim())
-      ? `${DNS_LABEL[draft.dns_provider ?? ""]} needs ${fields.map((f) => f.label.toLowerCase()).join(" and ")}.`
+      ? `Enter the ${DNS_LABEL[draft.dns_provider ?? ""]} credentials.`
       : "",
   );
 
@@ -49,21 +49,21 @@
     </div>
     <div class="grid gap-1">
       <label for="{id}-label" class="text-muted">
-        <Help label="Dashboard name">The dashboard is served at this name under the domain.</Help>
+        <Help label="Dashboard Name">The dashboard is served at this name under the domain.</Help>
       </label>
       <input id="{id}-label" class="input" autocomplete="off" placeholder="homelab" bind:value={draft.dashboard_label} />
       {#if dashboardHost(draft)}<span class="text-xs text-muted">{dashboardHost(draft)}</span>{/if}
     </div>
     <div class="grid gap-1">
       <label for="{id}-dns" class="text-muted">
-        <Help label="DNS provider">Where the domain's DNS is hosted. Caddy proves the domain there for a wildcard certificate (DNS-01).</Help>
+        <Help label="DNS Provider">Where the domain's DNS is hosted. Caddy proves the domain there for a wildcard certificate (DNS-01). With none, the certificate is a local one.</Help>
       </label>
       <select id="{id}-dns" class="input" bind:value={draft.dns_provider}>
         {#each Object.entries(DNS_LABEL) as [v, l] (v)}<option value={v}>{l}</option>{/each}
       </select>
     </div>
     <div class="grid gap-1">
-      <label for="{id}-email" class="text-muted">Contact email (optional)</label>
+      <label for="{id}-email" class="text-muted">Contact Email (optional)</label>
       <input id="{id}-email" class="input" type="email" autocomplete="off" bind:value={draft.acme_email} />
     </div>
     {#each fields as f (f.key)}

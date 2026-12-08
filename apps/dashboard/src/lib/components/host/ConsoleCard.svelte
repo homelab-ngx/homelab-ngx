@@ -29,7 +29,7 @@
   reset={() => (keyboard = settings.console.keyboard ?? "")}
 >
   <div class="grid gap-1 sm:max-w-xs">
-    <label for="{id}-kb" class="text-muted">Keyboard layout</label>
+    <label for="{id}-kb" class="text-muted">Keyboard Layout</label>
     <select id="{id}-kb" class="input" bind:value={keyboard}>
       <option value="">English (US)</option>
       {#each layouts.data?.layouts ?? [] as l (l.name)}

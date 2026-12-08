@@ -72,16 +72,16 @@ describe("TailscaleCard", () => {
     expect(screen.getByText("example.github")).toBeTruthy();
     expect(screen.getByText("homelab.tail1234.ts.net")).toBeTruthy();
     expect(screen.getByText("1.104.7")).toBeTruthy();
-    expect(screen.getByText(/Key expires in 5 days/)).toBeTruthy();
+    expect(screen.getByText(/node key expires in 5 days/)).toBeTruthy();
     expect(screen.getByText("Tailscale could not reach the control server.")).toBeTruthy();
     expect(screen.getByText("approved")).toBeTruthy();
 
     // Quick-pick button skips 192.168.1.0/24 (already offered) and offers enp6s0's subnet.
-    expect(screen.queryByRole("button", { name: /\+ 192\.168\.1\.0\/24/ })).toBeNull();
-    const pick = screen.getByRole("button", { name: "+ 10.0.20.0/24 · enp6s0" });
+    expect(screen.queryByRole("button", { name: /^Add 192\.168\.1\.0\/24/ })).toBeNull();
+    const pick = screen.getByRole("button", { name: "Add 10.0.20.0/24 enp6s0" });
     await fireEvent.click(pick);
     expect(screen.getByText("pending")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /\+ 10\.0\.20\.0\/24/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add 10\.0\.20\.0\/24/ })).toBeNull();
   });
 
   it("blocks Apply with an invalid CIDR message", async () => {
@@ -94,7 +94,7 @@ describe("TailscaleCard", () => {
       },
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Add a subnet" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add Subnet" }));
     const input = screen.getByLabelText("Subnet 1") as HTMLInputElement;
     await fireEvent.input(input, { target: { value: "not-a-cidr" } });
 
@@ -114,10 +114,10 @@ describe("TailscaleCard", () => {
       },
     });
 
-    await fireEvent.click(screen.getByText("Other ways to log in"));
-    await fireEvent.input(screen.getByLabelText("Auth key"), { target: { value: "tskey-auth-123" } });
-    await fireEvent.input(screen.getByLabelText("Login server"), { target: { value: "https://hs.example.net" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Log in with key" }));
+    await fireEvent.click(screen.getByText("Other Ways to Log In"));
+    await fireEvent.input(screen.getByLabelText("Auth Key"), { target: { value: "tskey-auth-123" } });
+    await fireEvent.input(screen.getByLabelText("Login Server"), { target: { value: "https://hs.example.net" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Log In with Key" }));
 
     expect(onLogin).toHaveBeenCalledWith({
       auth_key: "tskey-auth-123",
@@ -125,7 +125,7 @@ describe("TailscaleCard", () => {
       force_reauth: true,
     });
     // Secret key clears after successful login.
-    await vi.waitFor(() => expect((screen.getByLabelText("Auth key") as HTMLInputElement).value).toBe(""));
+    await vi.waitFor(() => expect((screen.getByLabelText("Auth Key") as HTMLInputElement).value).toBe(""));
   });
 
   it("shows expired alert and re-auth CTA when node key expired", async () => {
@@ -140,12 +140,12 @@ describe("TailscaleCard", () => {
       },
     });
 
-    expect(screen.getByText(/Node key expired/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Log in again" }));
+    expect(screen.getByText(/node key has expired/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Log In Again" }));
     expect(onLogin).toHaveBeenCalledWith({ force_reauth: true });
   });
 
-  it("shows re-auth link while running and formats tag prefix", () => {
+  it("shows re-auth link while running and labels the tags without their prefix", () => {
     render(TailscaleCard, {
       props: {
         settings: makeSettings(),
@@ -159,9 +159,10 @@ describe("TailscaleCard", () => {
       },
     });
 
-    const link = screen.getByRole("link", { name: "Open Tailscale login" });
+    const link = screen.getByRole("link", { name: "Open Tailscale Login" });
     expect(link.getAttribute("href")).toBe("https://login.tailscale.com/a/reauth");
-    expect(screen.getByText(/tagged: server/)).toBeTruthy();
-    expect(screen.queryByText(/tagged: tag:server/)).toBeNull();
+    expect(screen.getByText("Tags")).toBeTruthy();
+    expect(screen.getByText("server")).toBeTruthy();
+    expect(screen.queryByText(/tag:server/)).toBeNull();
   });
 });

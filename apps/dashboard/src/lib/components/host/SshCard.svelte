@@ -29,7 +29,7 @@
   reset={() => (text = stored())}
 >
   <div class="grid gap-1">
-    <label for="{id}-keys" class="text-muted">Public keys</label>
+    <label for="{id}-keys" class="text-muted">Public Keys</label>
     <textarea id="{id}-keys" class="input min-h-24" autocomplete="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… user@laptop" bind:value={text}></textarea>
   </div>
 </HostCard>

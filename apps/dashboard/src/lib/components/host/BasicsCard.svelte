@@ -32,7 +32,7 @@
       <input id="{id}-name" class="input" autocomplete="off" placeholder="homelab" bind:value={draft.hostname} />
     </div>
     <div class="grid gap-1">
-      <label for="{id}-tz" class="text-muted">Time zone</label>
+      <label for="{id}-tz" class="text-muted">Time Zone</label>
       <input id="{id}-tz" class="input" autocomplete="off" placeholder="UTC" list="{id}-zones" bind:value={draft.timezone} />
       <datalist id="{id}-zones">
         {#each zones as z (z)}<option value={z}></option>{/each}

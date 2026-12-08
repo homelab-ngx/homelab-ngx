@@ -97,10 +97,10 @@
   }
 </script>
 
-<Modal {open} {onOpenChange} title={editIndex === null ? "Add a route" : "Edit route"}>
+<Modal {open} {onOpenChange} title={editIndex === null ? "Add Route" : "Edit Route"}>
   <form id="tunnel-route-form" onsubmit={submit} class="space-y-4">
     <div>
-      <label class="mb-1 block text-muted" for="tunnel-route-host">Public name</label>
+      <label class="mb-1 block text-muted" for="tunnel-route-host">Public Name</label>
       {#if zone}
         <div class="flex items-center gap-1.5">
           <input
@@ -132,12 +132,12 @@
           {#each options as opt (opt.host)}
             <option value={opt.target}>{opt.stackTitle} — {opt.host}</option>
           {/each}
-          <option value={OTHER}>Other host name…</option>
+          <option value={OTHER}>Other host name</option>
         </select>
       {/if}
       {#if selectedTarget === OTHER || options.length === 0}
         <input
-          aria-label="Private host name"
+          aria-label="Private Host Name"
           class="input w-full {options.length > 0 ? 'mt-2' : ''}"
           placeholder={domain.domain ? `photos` : "photos.home.example"}
           autocomplete="off"
@@ -147,8 +147,8 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-x-2">
-      <input type="checkbox" class="accent-accent" aria-label="Open to anyone" bind:checked={isPublic} />
-      <Help label="Open to anyone">Allows visitors without Cloudflare Access and clears the open warning.</Help>
+      <input type="checkbox" class="accent-accent" aria-label="Open to Anyone" bind:checked={isPublic} />
+      <Help label="Open to Anyone">Allows visitors without Cloudflare Access and clears the open warning.</Help>
     </div>
 
     <Disclosure label="Advanced" open={Boolean(path)}>
@@ -177,7 +177,7 @@
       disabled={saving || Boolean(problem)}
       title={problem || undefined}
     >
-      {saving ? "Saving…" : editIndex === null ? "Add route" : "Save"}
+      {saving ? "Saving…" : editIndex === null ? "Add Route" : "Save Route"}
     </button>
   {/snippet}
 </Modal>

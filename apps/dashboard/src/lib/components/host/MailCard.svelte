@@ -17,9 +17,9 @@
   const id = $props.id();
 
   const TLS_OPTIONS: { value: TLSMode; label: string }[] = [
-    { value: "starttls", label: "STARTTLS (port 587)" },
-    { value: "tls", label: "Implicit TLS (port 465)" },
-    { value: "none", label: "Plaintext (no TLS)" },
+    { value: "starttls", label: "STARTTLS" },
+    { value: "tls", label: "Implicit TLS" },
+    { value: "none", label: "Plaintext" },
   ];
 
   const stored = () => {
@@ -92,7 +92,7 @@
     </div>
     <div class="grid gap-1 sm:col-span-2">
       <label for="{id}-tls" class="text-muted">
-        <Help label="Security">How the host connects to your upstream mail server.</Help>
+        <Help label="Security">How the host connects to the upstream mail server: STARTTLS on port 587, implicit TLS on 465, or no TLS.</Help>
       </label>
       <select id="{id}-tls" class="input" bind:value={draft.tls} onchange={onSecurityChange}>
         {#each TLS_OPTIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}

@@ -104,30 +104,30 @@
 
   function rowItems(r: Route, i: number): MenuItem[] {
     const items: MenuItem[] = [];
-    if (!readOnly) items.push({ label: "Edit…", onSelect: () => openEdit(i) });
+    if (!readOnly) items.push({ label: "Edit Route", onSelect: () => openEdit(i) });
     if (!readOnly && r.public) {
       items.push({
-        label: "Unmark public",
+        label: "Unmark Public",
         disabled: markingIndex !== null,
         onSelect: () => void setPublic(i, false),
       });
     }
     items.push({
-      label: checkingHost === r.hostname ? "Checking…" : "Recheck",
+      label: checkingHost === r.hostname ? "Checking…" : "Check Again",
       disabled: !tunnelOn || checkingHost === r.hostname,
       title: tunnelOn ? undefined : "Turn the tunnel on first.",
       onSelect: () => void recheck(r.hostname),
     });
-    if (!readOnly) items.push({ label: "Remove…", danger: true, onSelect: () => (removeIndex = i) });
+    if (!readOnly) items.push({ label: "Remove Route…", danger: true, onSelect: () => (removeIndex = i) });
     return items;
   }
 </script>
 
 <section>
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="label">Routes ({tunnel.routes.length})</h2>
+    <h2 class="label">Routes</h2>
     {#if !readOnly}
-      <button type="button" class="btn btn-sm" onclick={openAdd}>Add a route</button>
+      <button type="button" class="btn btn-sm" onclick={openAdd}>Add Route</button>
     {/if}
   </div>
 
@@ -141,17 +141,19 @@
   {/if}
 
   {#if tunnel.routes.length === 0}
-    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No routes yet.</p>
+    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No tunnel routes.</p>
   {:else}
     <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
       <table class="w-full border-collapse text-left">
         <thead>
           <tr class="border-b border-line bg-sunken">
-            <th class="label px-3 py-2">Public name</th>
+            <th class="label px-3 py-2">Public Name</th>
             <th class="label px-3 py-2 max-sm:hidden">Serves</th>
+            <th class="label px-3 py-2 max-sm:hidden">Path</th>
             <th class="label px-3 py-2">
               <Help label="State">
-                Protected: behind Cloudflare Access. Public: marked open to anyone. Open: reachable without Cloudflare Access.
+                Protected: behind Cloudflare Access. Public: marked open to anyone. Open: reachable without Cloudflare Access. No target:
+                the target matches no stack route.
               </Help>
             </th>
             <th class="w-10 px-3 py-2"><span class="sr-only">Actions</span></th>
@@ -166,14 +168,20 @@
                 <a class="link inline-flex items-center gap-1" href="https://{r.hostname}" target="_blank" rel="noopener noreferrer">
                   {r.hostname}<ExternalLink class="size-3 shrink-0" aria-hidden="true" />
                 </a>
-                <div class="text-xs text-muted sm:hidden">{r.target}{r.path ? ` · ${r.path}` : ""}</div>
+                <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs sm:hidden">
+                  <dt class="text-muted">Serves</dt>
+                  <dd class="truncate">{r.target}</dd>
+                  {#if r.path}
+                    <dt class="text-muted">Path</dt>
+                    <dd class="truncate">{r.path}</dd>
+                  {/if}
+                </dl>
                 {#if rs?.dns === "failed" && rs.dns_error}
                   <div class="mt-0.5 text-xs text-bad">{rs.dns_error}</div>
                 {/if}
               </td>
-              <td class="px-3 py-2.5 max-sm:hidden">
-                {r.target}{#if r.path}<span class="text-muted"> · {r.path}</span>{/if}
-              </td>
+              <td class="px-3 py-2.5 max-sm:hidden">{r.target}</td>
+              <td class="px-3 py-2.5 max-sm:hidden">{#if r.path}{r.path}{:else}<span class="text-muted">all</span>{/if}</td>
               <td class="px-3 py-2.5">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Pill tone={pill.tone}>{pill.word}</Pill>
@@ -184,15 +192,10 @@
                       disabled={markingIndex !== null}
                       onclick={() => void setPublic(i, true)}
                     >
-                      {markingIndex === i ? "Saving…" : "Mark public"}
+                      {markingIndex === i ? "Saving…" : "Mark Public"}
                     </button>
                   {/if}
                 </div>
-                {#if pill.word === "open"}
-                  <div class="mt-0.5 text-xs text-muted">No Cloudflare Access</div>
-                {:else if pill.word === "no target"}
-                  <div class="mt-0.5 text-xs text-muted">Target matches no stack route</div>
-                {/if}
               </td>
               <td class="px-3 py-2.5 text-right">
                 <RowMenu name={r.hostname} items={rowItems(r, i)} />
@@ -217,9 +220,13 @@
   />
 {/if}
 
-<Modal open={removeIndex !== null} onOpenChange={(o) => !o && (removeIndex = null)} title="Remove route?">
+<Modal
+  open={removeIndex !== null}
+  onOpenChange={(o) => !o && (removeIndex = null)}
+  title={removeTarget ? `Remove Route "${removeTarget.hostname}"` : "Remove Route"}
+>
   {#if removeTarget}
-    <p>Stops serving {removeTarget.hostname} through the tunnel.</p>
+    <p>You are about to remove the route. The tunnel stops serving {removeTarget.hostname}.</p>
     <p class="mt-2 text-muted">The DNS CNAME record stays at Cloudflare until removed there.</p>
   {/if}
   {#snippet actions()}

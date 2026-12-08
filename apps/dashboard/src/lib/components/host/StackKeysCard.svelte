@@ -20,12 +20,12 @@
 <!-- Host SSH deploy key and per-stack keys used for private stack repositories. -->
 <section id="stack-keys" class="card scroll-mt-16" aria-labelledby="stack-keys-h">
   <h2 id="stack-keys-h" class="font-semibold">
-    <Help label="Private stack repositories">
+    <Help label="Private Stack Repositories">
       This host fetches private stack repositories over SSH with its own read-only deploy key. Adding this key to a user or
       machine account covers every repository that account reaches, with that account's permissions.
     </Help>
   </h2>
-  <p class="mt-1 text-xs text-muted">Add per repository as a deploy key, or to a user or machine account.</p>
+  <p class="mt-1 text-xs text-muted">Add it to each repository as a deploy key, or to a user or machine account.</p>
   <p class="mt-1 text-xs text-muted">An account key grants read access to every repository that account reaches.</p>
 
   {#if sshKeys.error}
@@ -34,12 +34,12 @@
     {@const data = sshKeys.data}
     <div class="mt-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0">
-          <span class="label">Host key</span>
-          <span class="ml-2 text-xs text-muted">{data.host.fingerprint}</span>
-        </div>
+        <dl class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <dt class="text-muted">Host Key Fingerprint</dt>
+          <dd class="truncate" title={data.host.fingerprint}>{data.host.fingerprint}</dd>
+        </dl>
         <button type="button" class="btn btn-sm" onclick={() => copy("host", data.host.public_key)}>
-          {copied === "host" ? "Copied" : "Copy"}
+          {copied === "host" ? "Copied" : "Copy Key"}
         </button>
       </div>
       <pre class="mt-2 overflow-x-auto rounded-md bg-sunken p-3 text-xs">{data.host.public_key}</pre>
@@ -47,23 +47,44 @@
 
     {#if data.stacks.length > 0}
       <div class="mt-4">
-        <h3 class="label">Per-stack keys</h3>
-        <ul class="mt-2 divide-y divide-line">
-          {#each data.stacks as k (k.stack ?? k.fingerprint)}
-            <li class="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div class="min-w-0">
-                {#if k.stack}
-                  <a class="link font-medium" href="/stacks/{encodeURIComponent(k.stack)}">{k.stack}</a>
-                {/if}
-                {#if k.repo}<span class="ml-2 text-xs text-muted">{k.repo}</span>{/if}
-                <p class="text-xs text-muted">{k.fingerprint}</p>
-              </div>
-              <button type="button" class="btn btn-sm" onclick={() => copy(k.stack ?? k.fingerprint, k.public_key)}>
-                {copied === (k.stack ?? k.fingerprint) ? "Copied" : "Copy"}
-              </button>
-            </li>
-          {/each}
-        </ul>
+        <h3 class="label">Per-Stack Keys</h3>
+        <div class="mt-2 overflow-x-auto rounded-lg border border-line">
+          <table class="w-full text-left">
+            <thead>
+              <tr class="border-b border-line bg-sunken">
+                <th class="label px-3 py-2">Stack</th>
+                <th class="label px-3 py-2 max-sm:hidden">Repository</th>
+                <th class="label px-3 py-2 max-sm:hidden">Fingerprint</th>
+                <th class="w-10 px-3 py-2"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              {#each data.stacks as k (k.stack ?? k.fingerprint)}
+                <tr>
+                  <td class="px-3 py-2 align-top">
+                    {#if k.stack}
+                      <a class="link font-medium" href="/stacks/{encodeURIComponent(k.stack)}">{k.stack}</a>
+                    {:else}
+                      <span class="text-muted">—</span>
+                    {/if}
+                    <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs sm:hidden">
+                      {#if k.repo}<dt class="text-muted">Repository</dt><dd class="truncate" title={k.repo}>{k.repo}</dd>{/if}
+                      <dt class="text-muted">Fingerprint</dt>
+                      <dd class="truncate" title={k.fingerprint}>{k.fingerprint}</dd>
+                    </dl>
+                  </td>
+                  <td class="max-w-56 truncate px-3 py-2 align-top max-sm:hidden" title={k.repo}>{k.repo ?? "—"}</td>
+                  <td class="max-w-56 truncate px-3 py-2 align-top max-sm:hidden" title={k.fingerprint}>{k.fingerprint}</td>
+                  <td class="px-3 py-2 text-right align-top">
+                    <button type="button" class="btn btn-sm" onclick={() => copy(k.stack ?? k.fingerprint, k.public_key)}>
+                      {copied === (k.stack ?? k.fingerprint) ? "Copied" : "Copy Key"}
+                    </button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       </div>
     {/if}
   {:else}

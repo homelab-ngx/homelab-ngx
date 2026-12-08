@@ -4,7 +4,7 @@
 </script>
 
 <HostSettingsPage
-  title="Mail relay"
+  title="Mail Relay"
   help="Outbound SMTP relay for the host and stacks on port 25."
   section={(s) => s.smtp}
 >

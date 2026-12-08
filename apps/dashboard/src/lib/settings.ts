@@ -41,17 +41,17 @@ const tile = (key: string, name: string, icon: Icon, more: Partial<Tile> = {}): 
 export const SECTIONS: Section[] = [
   {
     id: "host",
-    title: "This host",
+    title: "This Host",
     tiles: [
       tile("system", "System Settings", SlidersHorizontal, { words: { ...notApplied, info: "scheduled" } }),
       tile("clock", "Clock", Clock, { words: { warn: "not synced" } }),
       tile("console", "Console", Keyboard),
       tile("updates", "Updates", RefreshCw, { core: true, words: { info: "update waiting", bad: "fell back" } }),
       tile("notifications", "Notifications", Bell, { words: { ok: "on", bad: "failing", off: "no channels" }, noun: ["channel", "channels"] }),
-      tile("mail", "Mail relay", Mail, { words: { ok: "on", ...notApplied } }),
+      tile("mail", "Mail Relay", Mail, { words: { ok: "on", ...notApplied } }),
       tile("logs", "Logs", ScrollText),
-      tile("security", "Security audit", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
-      tile("assistant", "AI assistant", Sparkles, { words: { ok: "on" } }),
+      tile("security", "Security Audit", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
+      tile("assistant", "AI Assistant", Sparkles, { words: { ok: "on" } }),
       tile("account", "Account", CircleUser),
     ],
   },

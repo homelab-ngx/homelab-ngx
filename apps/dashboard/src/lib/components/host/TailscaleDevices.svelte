@@ -43,7 +43,8 @@
               <th class="px-3 py-2"><span class="label">Name</span></th>
               <th class="px-3 py-2"><span class="label">State</span></th>
               <th class="px-3 py-2 max-sm:hidden"><span class="label">Path</span></th>
-              <th class="px-3 py-2"><span class="label">Last seen</span></th>
+              <th class="px-3 py-2 max-sm:hidden"><span class="label">Relay</span></th>
+              <th class="px-3 py-2"><span class="label">Last Seen</span></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-line">
@@ -57,11 +58,12 @@
                   {:else if p.direct}
                     direct
                   {:else if p.relay}
-                    relay · {p.relay}
+                    relay
                   {:else}
                     —
                   {/if}
                 </td>
+                <td class="px-3 py-2 text-muted max-sm:hidden">{p.online && !p.direct && p.relay ? p.relay : "—"}</td>
                 <td class="px-3 py-2 text-muted tabular-nums">{p.online ? "now" : ago(p.last_seen)}</td>
               </tr>
             {/each}

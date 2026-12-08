@@ -21,8 +21,8 @@
   const sample = (hourCycle?: "h12" | "h23") => new Date(2000, 0, 1, 15, 45).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hourCycle });
   const FORMATS: { value: Clock; label: string; example: string }[] = [
     { value: "", label: "Automatic", example: `${sample()} here` },
-    { value: "12h", label: "12-hour", example: sample("h12") },
-    { value: "24h", label: "24-hour", example: sample("h23") },
+    { value: "12h", label: "12-Hour", example: sample("h12") },
+    { value: "24h", label: "24-Hour", example: sample("h23") },
   ];
 </script>
 
@@ -50,9 +50,9 @@
       </div>
     </fieldset>
     <div class="grid gap-1">
-      <label for="{id}-ntp" class="text-muted">Time servers</label>
+      <label for="{id}-ntp" class="text-muted">Time Servers</label>
       <input id="{id}-ntp" class="input" autocomplete="off" placeholder="Arch's pool" bind:value={ntp} />
-      {#if sync.server}<p class="text-xs text-muted">Set from {sync.server}</p>{/if}
+      {#if sync.server}<p class="text-xs text-muted">Current server: {sync.server}</p>{/if}
     </div>
   </div>
 </HostCard>
