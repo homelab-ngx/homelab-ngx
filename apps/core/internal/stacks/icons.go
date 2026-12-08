@@ -113,6 +113,8 @@ func CheckIconFiles(root string, m Manifest) error {
 	return nil
 }
 
+var errNotPlain = errors.New("is not a plain file")
+
 // lstatNoLinks stats rel under root, refusing a symbolic link at any step.
 // The last step's link is returned for the caller to refuse.
 func lstatNoLinks(root, rel string) (fs.FileInfo, error) {
@@ -125,7 +127,7 @@ func lstatNoLinks(root, rel string) (fs.FileInfo, error) {
 			return fi, err
 		}
 		if !fi.IsDir() {
-			return nil, fmt.Errorf("%s is not a plain file", rel)
+			return nil, fmt.Errorf("%s %w", rel, errNotPlain)
 		}
 	}
 	return nil, fs.ErrNotExist // rel is never empty

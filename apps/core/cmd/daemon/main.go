@@ -37,6 +37,7 @@ import (
 	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/llm"
 	logging "homelab-ngx.com/core/internal/logging"
+	"homelab-ngx.com/core/internal/marketplace"
 	"homelab-ngx.com/core/internal/metrics"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
@@ -165,7 +166,9 @@ func run(configPath string) error {
 	}
 	stackHost.IconsDir = filepath.Join(nix.Paths.StateDir, "icons")
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
-	stacksSvc := stacks.New(st, stacks.NewNixSource(r, stackHost.GitHubTokenFiles...), stackHost, notify, stackLog)
+	nixSrc := stacks.NewNixSource(r, stackHost.GitHubTokenFiles...)
+	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
+	marketplaceSvc := marketplace.New(st, nixSrc, logging.Logger("marketplace"))
 	stacksSvc.LogEventsTo(journal.Send)
 	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
 		list, err := stacksSvc.List(ctx)
@@ -266,7 +269,7 @@ func run(configPath string) error {
 	}, notify, logging.Logger("llm"))
 
 	handler, webHandler, stackHandler := handlers(deps{
-		services: svcs, backups: bk, storage: stor, stacks: stacksSvc,
+		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, marketplace: marketplaceSvc,
 		sysupdates: sysMod, notifications: notify, channels: channels, hostcfg: hostSvc, config: cfg, runner: r, metrics: met,
 		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc,
 		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, powerMeter: pm,
@@ -315,6 +318,7 @@ func run(configPath string) error {
 	// mount would otherwise leave the dashboard without the system timeline
 	// or DB snapshots).
 	g.Go(func() error { sysMod.Start(gctx); return nil })
+	g.Go(func() error { marketplaceSvc.Run(gctx); return nil })
 	// The shutdown lock is taken at once: a shutdown while the pools are
 	// still mounting stops what started.
 	g.Go(func() error { pw.Run(gctx); return nil })

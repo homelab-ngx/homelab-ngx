@@ -477,8 +477,8 @@ func TestAddTokenFallbackStillWorksWithoutSSH(t *testing.T) {
 		return fail(1, "404 Not Found")
 	})
 	src := NewNixSource(runner, tokFile)
-	src.readFile = func(p string) ([]byte, error) {
-		if strings.HasSuffix(p, ManifestFile) {
+	src.readFile = func(_, rel string, _ int64) ([]byte, error) {
+		if rel == ManifestFile {
 			return []byte(manifest), nil
 		}
 		return []byte("{}"), nil

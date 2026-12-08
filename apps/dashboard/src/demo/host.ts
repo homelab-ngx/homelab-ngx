@@ -42,6 +42,7 @@ export interface DemoLinkRecord {
 export interface Host {
   now: () => number;
   stacks: Stack[];
+  marketplaces: Schema<"Marketplace">[];
   linkRecords: DemoLinkRecord[];
   services: Schema<"ServiceInfo">[];
   updates: Schema<"StackUpdate">[];
@@ -1183,6 +1184,17 @@ export function newHost(now: () => number = Date.now): Host {
       idle_only: false,
     },
     notifications: seedNotifications(t),
+    marketplaces: [
+      {
+        id: 1,
+        source: "github:homelab-ngx/marketplace",
+        name: "homelab-ngx/marketplace",
+        stacks: 23,
+        skipped: 0,
+        fetched_at: iso(t - 2 * HOUR),
+        state: "fetched",
+      },
+    ],
     ignoredFolders: new Set<string>(),
     downUntil: 0,
     pending: [],

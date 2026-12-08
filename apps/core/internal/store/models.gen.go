@@ -123,6 +123,18 @@ type HostSetting struct {
 	UpdatedAt int64
 }
 
+type Marketplace struct {
+	ID        int64
+	Source    string
+	AddedAt   int64
+	FetchedAt int64
+	IndexJson string
+	Skipped   int64
+	Error     string
+	ErrorAt   int64
+	NextTry   int64
+}
+
 type Meta struct {
 	Key   string
 	Value string

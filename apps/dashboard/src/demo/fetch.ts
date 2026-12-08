@@ -579,6 +579,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   }),
   "/logs": (h, c) =>
     logs(h, c.query.get("unit") ?? "", Number(c.query.get("lines"))),
+  "/marketplaces": (h) => h.marketplaces,
   "/metrics/history": (h, c) => history(h, c.query.get("range") ?? "24h"),
   "/notification-channels": (h) => listNotificationChannels(h),
   "/notifications": (h) => snapshotOf(h),

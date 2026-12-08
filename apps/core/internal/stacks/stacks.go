@@ -608,7 +608,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	} else {
 		f, err = s.src.Fetch(ctx, source)
 	}
-	if errors.Is(err, ErrNoManifest) {
+	if errors.Is(err, ErrNoManifest) || errors.Is(err, ErrFileInvalid) {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%v", err)
 	}
 	if err != nil {

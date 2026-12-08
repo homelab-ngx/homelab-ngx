@@ -236,9 +236,12 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	f := cmdrunnertest.NewFake()
 	f.On("nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"stack-immich","rev":"abc123","type":"github"},"storePath":"/nix/store/xxx-source"}`)
 	n := NewNixSource(f)
-	n.readFile = func(p string) ([]byte, error) {
-		if p != "/nix/store/xxx-source/homelab-stack.json" && p != "/nix/store/xxx-source/flake.nix" {
-			t.Errorf("read %s", p)
+	n.readFile = func(root, rel string, maxBytes int64) ([]byte, error) {
+		if root != "/nix/store/xxx-source" || (rel != ManifestFile && rel != FlakeFile) {
+			t.Errorf("read %s/%s", root, rel)
+		}
+		if maxBytes != MaxManifestSize {
+			t.Errorf("maxBytes = %d, want %d", maxBytes, MaxManifestSize)
 		}
 		return []byte("{}"), nil
 	}
@@ -257,12 +260,12 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	git := cmdrunnertest.NewFake()
 	git.On("nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"ssh://git@github.com/example/stack-immich"},"storePath":"/nix/store/yyy-source"}`)
 	n = NewNixSource(git)
-	n.readFile = func(string) ([]byte, error) { return []byte("{}"), nil }
+	n.readFile = func(string, string, int64) ([]byte, error) { return []byte("{}"), nil }
 	got, err = n.Fetch(context.Background(), "git+ssh://git@github.com/example/stack-immich")
 	if err != nil || got.URL != "git+ssh://git@github.com/example/stack-immich?ref=main&rev=def456" {
 		t.Errorf("git source: %+v, %v", got, err)
 	}
-	n.readFile = func(string) ([]byte, error) { return nil, fs.ErrNotExist }
+	n.readFile = func(string, string, int64) ([]byte, error) { return nil, fs.ErrNotExist }
 	if _, err := n.Fetch(context.Background(), "git+ssh://git@github.com/example/stack-immich"); !errors.Is(err, ErrNoManifest) {
 		t.Errorf("err = %v, want ErrNoManifest", err)
 	}
