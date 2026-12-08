@@ -469,10 +469,19 @@ export function draftProblem(d: BackupDraft): string {
   return "";
 }
 
-/** The recommended folders no backup includes, as "stack: label". */
+/** The recommended folders of running stacks that no backup includes and that are not ignored. */
 export function uncovered(c: Coverage | undefined): { stack: string; key: string; label: string }[] {
+  return (c?.stacks ?? [])
+    .filter((s) => s.running)
+    .flatMap((s) =>
+      s.folders.filter((f) => !f.ignored && f.covered_by.length === 0).map((f) => ({ stack: s.stack, key: f.key, label: f.label })),
+    );
+}
+
+/** Recommended folders the operator chose to permanently ignore. */
+export function ignoredFolders(c: Coverage | undefined): { stack: string; key: string; label: string }[] {
   return (c?.stacks ?? []).flatMap((s) =>
-    s.folders.filter((f) => f.covered_by.length === 0).map((f) => ({ stack: s.stack, key: f.key, label: f.label })),
+    s.folders.filter((f) => f.ignored).map((f) => ({ stack: s.stack, key: f.key, label: f.label })),
   );
 }
 

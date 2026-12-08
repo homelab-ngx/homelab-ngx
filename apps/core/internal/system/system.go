@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -31,10 +32,11 @@ import (
 // release's version. coreLink points at the extension in use (sysupdates
 // keeps it), so that name is the version this daemon runs as.
 var (
-	version    = "dev"
-	commit     = ""
-	commitFile = "/etc/homelab-daemon/commit"
-	coreLink   = "/var/lib/extensions/homelab-core.raw"
+	version      = "dev"
+	commit       = ""
+	commitFile   = "/etc/homelab-daemon/commit"
+	coreLink     = "/var/lib/extensions/homelab-core.raw"
+	procStatPath = "/proc/stat"
 )
 
 var coreFileRE = regexp.MustCompile(`^homelab-core_(.+)\.raw$`)
@@ -79,6 +81,32 @@ var running = sync.OnceValues(BuildInfo)
 // Running returns the version and commit this process started as.
 func Running() (string, string) {
 	return running()
+}
+
+var bootedAt = sync.OnceValue(func() int64 { return readBootTime(procStatPath) })
+
+// BootedAt returns the host's boot time in Unix seconds (from /proc/stat btime),
+// or 0 when unavailable.
+func BootedAt() int64 {
+	return bootedAt()
+}
+
+func readBootTime(path string) int64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "btime" {
+			v, err := strconv.ParseInt(fields[1], 10, 64)
+			if err == nil && v > 0 {
+				return v
+			}
+			return 0
+		}
+	}
+	return 0
 }
 
 func buildVersion() string {

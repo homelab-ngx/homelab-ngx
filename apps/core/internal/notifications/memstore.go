@@ -105,5 +105,15 @@ func (m *memStore) CountUnread(_ context.Context, readUpTo int64) (int, error) {
 func (m *memStore) LatestID(context.Context) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.nextID - 1, nil
+	if len(m.entries) == 0 {
+		return 0, nil
+	}
+	return m.entries[len(m.entries)-1].ID, nil
+}
+
+func (m *memStore) ClearLog(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries = nil
+	return nil
 }

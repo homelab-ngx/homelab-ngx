@@ -28,7 +28,26 @@ describe("attentionItems", () => {
         stacks: [stack("media", "up_to_date")],
         settingsStatus: { tiles: { domain: { state: "ok" } } },
         storage: { pools: [{ name: "tank", disks: [disk("sda", "rw", { passed: true, bad_sectors: 0 })] } as Schema<"Pool">], unassigned: [] } as unknown as Schema<"StorageStatus">,
-        coverage: { stacks: [{ stack: "media", prepare: "", folders: [{ key: "d", label: "Data", host_path: "/pool/data", covered_by: ["daily"], excludes: [], problem: "" }] }], uncovered: 0 },
+        coverage: {
+          stacks: [
+            {
+              stack: "media",
+              running: true,
+              prepare: "",
+              folders: [
+                { key: "d", label: "Data", host_path: "/pool/data", covered_by: ["daily"], excludes: [], problem: "", ignored: false },
+                { key: "c", label: "Cache", host_path: "/pool/cache", covered_by: [], excludes: [], problem: "", ignored: true },
+              ],
+            },
+            {
+              stack: "stopped",
+              running: false,
+              prepare: "",
+              folders: [{ key: "s", label: "State", host_path: "/pool/s", covered_by: [], excludes: [], problem: "", ignored: false }],
+            },
+          ],
+          uncovered: 0,
+        },
       }),
     ).toEqual([]);
   });
@@ -51,7 +70,7 @@ describe("attentionItems", () => {
         pools: [{ name: "tank", disks: [disk("sdb", "rw", { passed: true, bad_sectors: 4 })] } as Schema<"Pool">],
         unassigned: [disk("sdc", "", { passed: false, bad_sectors: 0 })],
       } as unknown as Schema<"StorageStatus">,
-      coverage: { stacks: [{ stack: "home", prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "" }] }], uncovered: 1 },
+      coverage: { stacks: [{ stack: "home", running: true, prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "", ignored: false }] }], uncovered: 1 },
     });
 
     expect(items).toEqual([

@@ -104,3 +104,29 @@ func TestHTTPEmptyLog(t *testing.T) {
 		t.Fatalf("empty log = %s, want []", raw)
 	}
 }
+
+func TestHTTPClearLogPreservesOpenProblems(t *testing.T) {
+	t.Parallel()
+	srv, _ := newHook(t, 200)
+	h := newAPI(t, srv.URL)
+
+	var r NotifyResponse
+	if code, _ := do(t, h, "POST", "/api/notifications", `{"action":"report","key":"unit:x","title":"x failing"}`, &r); code != 200 {
+		t.Fatalf("report = %d", code)
+	}
+	if code, _ := do(t, h, "POST", "/api/notifications", `{"action":"send","title":"Info note"}`, &r); code != 200 {
+		t.Fatalf("send = %d", code)
+	}
+
+	if code, _ := do(t, h, "DELETE", "/api/notifications/log", "", nil); code != http.StatusNoContent {
+		t.Fatalf("clear = %d, want 204", code)
+	}
+	var log []NotificationLogEntry
+	if code, _ := do(t, h, "GET", "/api/notifications/log", "", &log); code != 200 || len(log) != 0 {
+		t.Fatalf("log after clear = %d %+v", code, log)
+	}
+	var snap NotificationsSnapshot
+	if code, _ := do(t, h, "GET", "/api/notifications", "", &snap); code != 200 || len(snap.Open) != 1 || snap.Open["unit:x"].Title != "x failing" || snap.Unread != 0 {
+		t.Fatalf("snapshot after clear = %d %+v", code, snap)
+	}
+}

@@ -59,13 +59,28 @@
   let pending = $state(false);
 
   const problem = $derived(draftProblem(draft));
-  const stacks = $derived(coverage?.stacks ?? []);
-  const folderOf = (stack: string, key: string) => stacks.find((s) => s.stack === stack)?.folders.find((f) => f.key === key);
+  const allStacks = $derived(coverage?.stacks ?? []);
+  const folderOf = (stack: string, key: string) => allStacks.find((s) => s.stack === stack)?.folders.find((f) => f.key === key);
+  /** Stack folders this backup already included when opened: kept visible even when their stack is stopped. */
+  const initialStackFolders = untrack(
+    () => new Set(draft.sources.filter((s) => s.kind === "stack").map((s) => `${s.stack}\u0000${s.folder}`)),
+  );
   /** Stack folders this backup includes that their stack no longer recommends, or whose stack is gone. */
   const orphans = $derived(draft.sources.filter((s) => s.kind === "stack" && !folderOf(s.stack, s.folder)));
   const custom = $derived(draft.sources.filter((s) => s.kind === "path"));
   const hasCore = $derived(draft.sources.some((s) => s.kind === "core"));
   const has = (stack: string, key: string) => draft.sources.some((s) => s.kind === "stack" && s.stack === stack && s.folder === key);
+  /** Running stacks, plus any folder of a stopped stack that this backup already includes. */
+  const stacks = $derived(
+    allStacks
+      .map((st) => ({
+        ...st,
+        folders: st.running
+          ? st.folders
+          : st.folders.filter((f) => initialStackFolders.has(`${st.stack}\u0000${f.key}`) || has(st.stack, f.key)),
+      }))
+      .filter((st) => st.folders.length > 0),
+  );
 
   function setCore(on: boolean) {
     if (on && !hasCore) draft.sources.unshift(newSource("core"));

@@ -76,6 +76,10 @@ func (h *HTTP) Register(a httpx.APIs) {
 		OperationID: "listNotificationLog", Method: http.MethodGet, Path: "/notifications/log", Tags: tags,
 		Summary: "Notification history with delivery attempts (newest first).",
 	}, h.listNotificationLog)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "clearNotificationLog", Method: http.MethodDelete, Path: "/notifications/log", Tags: tags,
+		Summary: "Clear notification history; open problems stay.", DefaultStatus: http.StatusNoContent,
+	}, h.clearNotificationLog)
 
 	chTags := []string{"notifications"}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
@@ -228,4 +232,8 @@ func (h *HTTP) listNotificationLog(ctx context.Context, in *logIn) (*logOut, err
 		out = append(out, logEntryOf(e))
 	}
 	return &logOut{Body: out}, nil
+}
+
+func (h *HTTP) clearNotificationLog(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	return nil, h.n.ClearLog(ctx)
 }

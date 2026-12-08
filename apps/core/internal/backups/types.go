@@ -370,13 +370,15 @@ type BackupProgress struct {
 // include them.
 type Coverage struct {
 	Stacks []StackCoverage `json:"stacks"`
-	// Uncovered How many recommended folders no enabled backup with a destination includes.
-	Uncovered int `json:"uncovered" doc:"How many recommended folders no enabled backup with a destination includes."`
+	// Uncovered How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.
+	Uncovered int `json:"uncovered" doc:"How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination."`
 }
 
 // StackCoverage is one stack's recommended folders.
 type StackCoverage struct {
 	Stack string `json:"stack"`
+	// Running Whether the stack's container is running.
+	Running bool `json:"running" doc:"Whether the stack's container is running."`
 	// Prepare The unit the stack asks to run before its folders are copied; empty for none.
 	Prepare string           `json:"prepare" doc:"The unit the stack asks to run before its folders are copied; empty for none."`
 	Folders []FolderCoverage `json:"folders"`
@@ -392,6 +394,14 @@ type FolderCoverage struct {
 	Problem string `json:"problem" doc:"Why the folder cannot be resolved; empty when it can."`
 	// CoveredBy The enabled backups with a destination that include the folder; empty means not backed up.
 	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include the folder; empty means not backed up."`
+	// Ignored The operator chose to permanently ignore warnings for this folder.
+	Ignored bool `json:"ignored" doc:"The operator chose to permanently ignore warnings for this folder."`
+}
+
+// IgnoredFolderInput identifies one recommended stack folder to ignore.
+type IgnoredFolderInput struct {
+	Stack  string `json:"stack" minLength:"1"`
+	Folder string `json:"folder" minLength:"1"`
 }
 
 // BackupRunTrigger is what started a run.

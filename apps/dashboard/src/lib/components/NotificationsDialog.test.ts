@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client.ts";
 import type { Entry, Snapshot } from "../notifications.ts";
@@ -8,7 +8,7 @@ import Harness from "./NotificationsDialogHarness.test.svelte";
 afterEach(cleanup);
 
 describe("NotificationsDialog", () => {
-  it("links open problems and history entries and expands truncated text", async () => {
+  it("links open problems and history rows directly, shows urgency pills, hides not sent, and expands only expandable rows", async () => {
     const logEntries: Entry[] = [
       {
         id: 12,
@@ -27,7 +27,17 @@ describe("NotificationsDialog", () => {
         kind: "sent",
         severity: "info",
         title: "Updated to 0.2.5",
-        body: "Image updated cleanly.",
+        body: "",
+        deliveries: [],
+      },
+      {
+        id: 10,
+        at: "2026-11-21T08:00:00Z",
+        key: "backup:4",
+        kind: "resolved",
+        severity: "info",
+        title: "Resolved: Backup 4 failed",
+        body: "",
         deliveries: [],
       },
     ];
@@ -51,22 +61,34 @@ describe("NotificationsDialog", () => {
     const problemLink = await screen.findByRole("link", { name: "Backup 4 failed" });
     expect(problemLink.getAttribute("href")).toBe("/backups/4");
 
-    await screen.findByText("Stack media failed with a very long headline that truncates");
-    const openLinks = screen.getAllByRole("link", { name: "Open" });
-    expect(openLinks.map((a) => a.getAttribute("href"))).toEqual(["/stacks/media", "/settings/updates"]);
+    // History rows link directly instead of showing a separate "Open" link.
+    const mediaLink = await screen.findByRole("link", { name: /Stack media failed with a very long headline/ });
+    expect(mediaLink.getAttribute("href")).toBe("/stacks/media");
+    const updateLink = screen.getByRole("link", { name: /Updated to 0\.2\.5/ });
+    expect(updateLink.getAttribute("href")).toBe("/settings/updates");
+    expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
 
+    // Urgency labels replace raw kind/sent pills, and "not sent" is hidden when no channels are configured.
+    expect(screen.getByText("error")).toBeTruthy();
+    expect(screen.getByText("info")).toBeTruthy();
+    expect(screen.getByText("resolved")).toBeTruthy();
+    expect(screen.queryByText(/not sent/i)).toBeNull();
+
+    // Only the row with extra body / delivery errors gets a chevron expand button.
+    expect(screen.queryByRole("button", { name: /Expand Updated to 0\.2\.5/ })).toBeNull();
     expect(screen.queryByText(/Detailed container error line/)).toBeNull();
-    const expandBtn = screen.getByRole("button", { name: /Stack media failed/ });
+    const expandBtn = screen.getByRole("button", { name: /Expand Stack media failed/ });
     await fireEvent.click(expandBtn);
     expect(screen.getByText(/Detailed container error line/)).toBeTruthy();
+    expect(screen.getByText(/ntfy: 502 bad gateway/)).toBeTruthy();
 
-    await fireEvent.click(problemLink);
+    await fireEvent.click(mediaLink);
     expect(onClose).toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
-  it("marks entries read on open, shows unread dots, uses entry.path, and formats filtered delivery without error tone", async () => {
-    const logEntries: Entry[] = [
+  it("marks entries read on open, formats filtered delivery without error tone, and clears history while keeping open problems", async () => {
+    let logEntries: Entry[] = [
       {
         id: 14,
         at: "2026-11-28T10:00:00Z",
@@ -85,7 +107,7 @@ describe("NotificationsDialog", () => {
         key: "stack:media",
         kind: "sent",
         path: "/",
-        severity: "info",
+        severity: "alert",
         title: "Stack media updated",
         body: "",
         deliveries: [{ channel: "Phone", ok: true, error: "", at: "2026-11-27T10:00:01Z" }],
@@ -99,11 +121,15 @@ describe("NotificationsDialog", () => {
       data: { read_up_to: 14, unread: 0 },
       response: new Response(null, { status: 200 }),
     } as never);
+    const deleteSpy = vi.spyOn(api, "DELETE").mockImplementation(async () => {
+      logEntries = [];
+      return { data: undefined, response: new Response(null, { status: 204 }) } as never;
+    });
 
     const snapshot: Snapshot = {
       history: [],
       failing_channels: {},
-      open: {},
+      open: { "backup:4": { count: 1, opened_at: "2026-11-28T09:00:00Z", title: "Backup 4 failed" } },
       latest_id: 14,
       read_up_to: 12,
       unread: 1,
@@ -111,15 +137,22 @@ describe("NotificationsDialog", () => {
 
     render(Harness, { props: { client: new QueryClient(), snapshot, onClose: vi.fn() } });
 
-    await screen.findByText("Host rebooting");
+    const rebootLink = await screen.findByRole("link", { name: /Host rebooting/ });
+    expect(rebootLink.getAttribute("href")).toBe("/settings/system");
     expect(postSpy).toHaveBeenCalledWith("/notifications/read", { body: { up_to: 14 } });
 
     expect(screen.getAllByLabelText("Unread")).toHaveLength(1);
-    const filteredText = screen.getByText("not sent: filtered");
+    const filteredText = screen.getByText("filtered");
     expect(filteredText.className).not.toContain("text-bad");
+    expect(screen.getByText("warning")).toBeTruthy();
 
-    const openLinks = screen.getAllByRole("link", { name: "Open" });
-    expect(openLinks.map((a) => a.getAttribute("href"))).toEqual(["/settings/system", "/stacks/media"]);
+    // Clear button clears history while leaving Open problems intact and expandable.
+    await fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("/notifications/log"));
+    expect(await screen.findByText("No notifications in the last 90 days.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Backup 4 failed" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Expand notification" }));
+    expect(screen.getAllByText("Backup 4 failed").length).toBeGreaterThanOrEqual(2);
     vi.restoreAllMocks();
   });
 });

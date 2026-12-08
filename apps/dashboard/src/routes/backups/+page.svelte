@@ -6,6 +6,7 @@
   import PasswordDialog from "#lib/components/backups/PasswordDialog.svelte";
   import LiveProgress from "#lib/components/backups/LiveProgress.svelte";
   import RunStrip from "#lib/components/backups/RunStrip.svelte";
+  import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
@@ -21,6 +22,7 @@
     dayMarks,
     describeKeep,
     destinationWhere,
+    ignoredFolders,
     KIND_LABEL,
     scheduleInfo,
     uncovered,
@@ -78,6 +80,7 @@
   const list = $derived(backups.data ?? []);
   const dests = $derived(destinations.data ?? []);
   const missing = $derived(uncovered(coverage.data));
+  const ignored = $derived(ignoredFolders(coverage.data));
   const summary = $derived.by(() => {
     if (backups.isPending) return "Loading…";
     if (list.length === 0) return "No backups";
@@ -139,6 +142,10 @@
     });
 
   const duplicate = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/duplicate", at(d.id))));
+  const ignoreFolder = (stack: string, folder: string) =>
+    op.mutate(() => call(api.POST("/backup-coverage/ignored", { body: { stack, folder } })));
+  const unignoreFolder = (stack: string, folder: string) =>
+    op.mutate(() => call(api.DELETE("/backup-coverage/ignored", { params: { query: { stack, folder } } })));
 
   async function test(d: Destination) {
     tests[d.id] = "running";
@@ -233,10 +240,44 @@
     </div>
     <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
       {#each missing as m (m.stack + m.key)}
-        <li>{title(m.stack)}: {m.label}</li>
+        <li class="inline-flex items-center gap-1.5">
+          <span>{title(m.stack)}: {m.label}</span>
+          <button
+            type="button"
+            class="link text-xs"
+            disabled={op.isPending}
+            aria-label="Ignore {title(m.stack)}: {m.label}"
+            onclick={() => ignoreFolder(m.stack, m.key)}
+          >
+            Ignore
+          </button>
+        </li>
       {/each}
     </ul>
   </section>
+{/if}
+
+{#if ignored.length > 0}
+  <div class="mt-3">
+    <Disclosure label="Ignored" summary="{ignored.length} folder{ignored.length === 1 ? '' : 's'}">
+      <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
+        {#each ignored as m (m.stack + m.key)}
+          <li class="inline-flex items-center gap-1.5">
+            <span>{title(m.stack)}: {m.label}</span>
+            <button
+              type="button"
+              class="link text-xs"
+              disabled={op.isPending}
+              aria-label="Restore {title(m.stack)}: {m.label}"
+              onclick={() => unignoreFolder(m.stack, m.key)}
+            >
+              Restore
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </Disclosure>
+  </div>
 {/if}
 
 {#if backups.data && list.length === 0}

@@ -45,6 +45,12 @@ type BackupDestination struct {
 	UpdatedAt           int64
 }
 
+type BackupIgnoredFolder struct {
+	Stack     string
+	FolderKey string
+	IgnoredAt int64
+}
+
 type BackupPreview struct {
 	BackupID   int64
 	StartedAt  int64

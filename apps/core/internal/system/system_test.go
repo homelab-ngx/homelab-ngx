@@ -140,6 +140,24 @@ func TestVersionCommitFromDeployFile(t *testing.T) {
 	}
 }
 
+func TestVersionBootedAt(t *testing.T) {
+	noCore(t)
+	statFile := filepath.Join(t.TempDir(), "stat")
+	if err := os.WriteFile(statFile, []byte("cpu 1 2 3\nbtime 1765000000\nprocesses 42\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	procStatPath = statFile
+	bootedAt = sync.OnceValue(func() int64 { return readBootTime(procStatPath) })
+	t.Cleanup(func() {
+		procStatPath = "/proc/stat"
+		bootedAt = sync.OnceValue(func() int64 { return readBootTime(procStatPath) })
+	})
+	var v Version
+	if serve(t, New(&fakeCfg{}, nil, nil), "/api/version", &v); v.BootedAt != 1765000000 {
+		t.Fatalf("booted_at = %d, want 1765000000", v.BootedAt)
+	}
+}
+
 func TestGetConfigView(t *testing.T) {
 	t.Parallel()
 	var v config.ConfigView

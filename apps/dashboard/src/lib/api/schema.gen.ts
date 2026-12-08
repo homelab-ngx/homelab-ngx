@@ -136,6 +136,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-coverage/ignored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permanently ignore a recommended stack folder for backup coverage warnings. */
+        post: operations["ignoreBackupFolder"];
+        /** Restore backup coverage warnings for an ignored recommended stack folder. */
+        delete: operations["unignoreBackupFolder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations": {
         parameters: {
             query?: never;
@@ -1353,7 +1371,8 @@ export interface paths {
         get: operations["listNotificationLog"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Clear notification history; open problems stay. */
+        delete: operations["clearNotificationLog"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3415,7 +3434,7 @@ export interface components {
             stacks: components["schemas"]["StackCoverage"][];
             /**
              * Format: int64
-             * @description How many recommended folders no enabled backup with a destination includes.
+             * @description How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.
              */
             uncovered: number;
         };
@@ -3807,6 +3826,8 @@ export interface components {
             covered_by: string[];
             excludes: components["schemas"]["Exclude"][];
             host_path: string;
+            /** @description The operator chose to permanently ignore warnings for this folder. */
+            ignored: boolean;
             key: string;
             label: string;
             /** @description Why the folder cannot be resolved; empty when it can. */
@@ -3917,6 +3938,10 @@ export interface components {
              * @enum {string}
              */
             mode: "dhcp" | "static";
+        };
+        IgnoredFolderInput: {
+            folder: string;
+            stack: string;
         };
         ImageStatus: {
             /** @description The time of day (HH:MM, the host's time zone) a downloaded release installs by itself, with a reboot for a new image; empty: only when asked. */
@@ -5300,6 +5325,8 @@ export interface components {
             folders: components["schemas"]["FolderCoverage"][];
             /** @description The unit the stack asks to run before its folders are copied; empty for none. */
             prepare: string;
+            /** @description Whether the stack's container is running. */
+            running: boolean;
             stack: string;
         };
         StackDisabledBlocker: {
@@ -6424,6 +6451,11 @@ export interface components {
             memory_bytes: number;
         };
         Version: {
+            /**
+             * Format: int64
+             * @description Host boot time as Unix seconds; 0 when unknown.
+             */
+            booted_at: number;
             commit: string;
             version: string;
         };
@@ -7108,6 +7140,163 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    ignoreBackupFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IgnoredFolderInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    unignoreBackupFolder: {
+        parameters: {
+            query: {
+                stack: string;
+                folder: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13268,6 +13457,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationLogEntry"][];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    clearNotificationLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

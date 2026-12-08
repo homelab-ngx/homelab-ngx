@@ -49,7 +49,7 @@
   import { profileMarks } from "#lib/power-meter.ts";
   import { watts } from "#lib/power-profile.ts";
   import { LiveMetrics } from "#lib/live-metrics.svelte.ts";
-  import { byScope, CORE_HUE, latest, machineLine, mood, PAIR_HUES, PARTS, stackHues, type Frames, type Line, type Mood, type Resource } from "#lib/metrics.ts";
+  import { assignStackHues, byScope, CORE_HUE, latest, mood, PAIR_HUES, PARTS, stackTableRows, topStacks, type Frames, type Line, type Mood, type Resource } from "#lib/metrics.ts";
   import { fetchSettingsStatus, settingsStatusKey } from "#lib/settings.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import { fullness, poolsSummary } from "#lib/storage.ts";
@@ -171,17 +171,22 @@
   const shown: Frames | undefined = $derived(range === "live" ? live.frames : history.data?.frames);
   const reloading = $derived(range !== "live" && history.isPlaceholderData);
 
-  // A stack keeps its colour whichever range is shown: hues follow the
-  // installed stacks by name, plus any removed one still in the history.
-  const hues = $derived(
-    stackHues([...new Set([...(stacks.data ?? []).map((s) => s.name), ...Object.keys(shown?.stacks ?? {})])]),
-  );
+  // Each chart independently picks the top 6 running/sampled stacks by usage;
+  // stacks appearing in both charts share the same colour.
+  const cpuHues = $derived(shown ? assignStackHues(topStacks(shown, "cpu")) : new Map());
+  const memHues = $derived(shown ? assignStackHues(topStacks(shown, "memory"), cpuHues) : new Map());
+  const liveCpuHues = $derived(assignStackHues(topStacks(now, "cpu")));
+  const liveTableHues = $derived.by(() => {
+    const m = new Map(assignStackHues(topStacks(now, "memory"), liveCpuHues));
+    for (const [k, v] of liveCpuHues) m.set(k, v);
+    return m;
+  });
 
   const title = $derived(stackTitles(stacks.data));
 
   const cores = $derived(live.info?.cores ?? 0);
   const memTotal = $derived(live.info?.memory_total ?? 0);
-  const machine = $derived(live.info ? machineLine(live.info) : "");
+  const model = $derived(live.info?.model.trim() ?? "");
   const cpuNow = $derived(latest(now.host.cpu));
   const memNow = $derived(latest(now.host.memory));
   const tempCpu = $derived(latest(now.temp_cpu));
@@ -217,16 +222,17 @@
   /** The meter's line and the CPU package's, each only where it has readings. */
   const powerLines = (f: Frames) => two("Wall", f.power_wall, "CPU", f.power_cpu).filter((l) => any(l.values));
 
-  /** Rows of the "who uses what" table, from the latest live point. */
-  const rows = $derived(
-    byScope(now, "cpu", hues, title).map((l) => {
-      const s = l.series;
-      return { ...l, cpu: latest(l.values), memory: latest(s?.memory), rx: latest(s?.net_rx), tx: latest(s?.net_tx) };
-    }),
+  /** Core's parts fold into one row above the running stacks. */
+  const parts = $derived(
+    PARTS.map((p) => ({
+      key: p.key,
+      label: p.short,
+      hue: p.hue,
+      cpu: latest(now[p.key].cpu),
+      memory: latest(now[p.key].memory),
+    })),
   );
-  /** Core's parts (byScope's last lines) fold into one row above the stacks. */
-  const parts = $derived(rows.slice(-PARTS.length).map((r, i) => ({ ...r, label: PARTS[i]!.short })));
-  const stackRows = $derived(rows.slice(0, -PARTS.length));
+  const stackRows = $derived(stackTableRows(now, liveTableHues, stacks.data, title));
   const total = (vs: (number | undefined)[]) =>
     vs.some((v) => v !== undefined) ? vs.reduce<number>((t, v) => t + (v ?? 0), 0) : undefined;
   const core = $derived({ cpu: total(parts.map((p) => p.cpu)), memory: total(parts.map((p) => p.memory)) });
@@ -247,11 +253,18 @@
         </Help>
       </h1>
       {#if health}
-        <Pill tone={MOOD[health.mood].tone}>{MOOD[health.mood].word}</Pill>
+        {#if health.mood === "idle"}
+          <span class="inline-flex items-center" title="Idle">
+            <StatusMark tone="ok" />
+            <span class="sr-only">Idle</span>
+          </span>
+        {:else}
+          <Pill tone={MOOD[health.mood].tone}>{MOOD[health.mood].word}</Pill>
+        {/if}
       {/if}
     </div>
     {#if line}<p class="mt-0.5 text-muted">{line}</p>{/if}
-    {#if machine}<p class="mt-0.5 text-xs text-muted">{machine}</p>{/if}
+    {#if model}<p class="mt-0.5 text-xs text-muted">{model}</p>{/if}
   </div>
 </div>
 
@@ -405,7 +418,7 @@
           system's services and this dashboard, User Sessions are logins and what they start, Kernel is the system's own work.
         </Help>
       </h2>
-      <Chart at={shown.at} lines={byScope(shown, "cpu", hues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
+      <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
     </section>
     <section class="card min-w-0">
       <h2 class="font-semibold">
@@ -416,7 +429,7 @@
       </h2>
       <Chart
         at={shown.at}
-        lines={byScope(shown, "memory", hues, title)}
+        lines={byScope(shown, "memory", memHues, title)}
         stacked
         format={bytes}
         floor={1e9}
@@ -477,7 +490,7 @@
   <div class="card mt-4 text-center text-muted">Nothing stored for this range yet.</div>
 {/if}
 
-{#if rows.length > 1}
+{#if stackRows.length > 0 || core.cpu !== undefined || core.memory !== undefined}
   <section class="mt-5" aria-labelledby="who">
     <h2 id="who" class="font-semibold">Now, by stack</h2>
     <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
@@ -511,8 +524,8 @@
             <td class="px-3 py-2 text-right tabular-nums">{core.memory === undefined ? "–" : bytes(core.memory)}</td>
             <td class="px-3 py-2 text-right tabular-nums max-md:hidden">–</td>
           </tr>
-          {#each parts as r, i (r.label)}
-            <tr id="part-{PARTS[i]!.key}" class="border-t border-line bg-sunken" hidden={!coreOpen}>
+          {#each parts as r (r.key)}
+            <tr id="part-{r.key}" class="border-t border-line bg-sunken" hidden={!coreOpen}>
               <td class="py-1.5 pr-3 pl-8">
                 <span class="inline-flex items-center gap-2">
                   <span aria-hidden="true" class="swatch size-2 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
@@ -524,12 +537,12 @@
               <td class="px-3 py-1.5 text-right tabular-nums max-md:hidden">–</td>
             </tr>
           {/each}
-          {#each stackRows as r (r.label)}
+          {#each stackRows as r (r.name)}
             <tr class="border-t border-line">
               <td class="px-3 py-2">
                 <span class="inline-flex items-center gap-2">
                   <span aria-hidden="true" class="swatch size-2.5 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
-                  {#if r.href}<a class="link" href={r.href}>{r.label}</a>{:else}{r.label}{/if}
+                  <a class="link" href={r.href}>{r.label}</a>
                 </span>
               </td>
               <td class="px-3 py-2 text-right tabular-nums">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>

@@ -48,6 +48,13 @@ type revealIn struct {
 	Body RevealRequest
 }
 
+type ignoreFolderIn struct{ Body IgnoredFolderInput }
+
+type unignoreFolderIn struct {
+	Stack  string `query:"stack" required:"true" minLength:"1"`
+	Folder string `query:"folder" required:"true" minLength:"1"`
+}
+
 type listOut struct{ Body []Backup }
 type backupOut struct{ Body Backup }
 type startedOut struct{ Body BackupRunStarted }
@@ -136,6 +143,16 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.getBackupRun)
 	httpx.Register(a, httpx.ScopeRead, read("getBackupCoverage", http.MethodGet, "/backup-coverage",
 		"Every stack's recommended folders and the backups that include them."), h.getBackupCoverage)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "ignoreBackupFolder", Method: http.MethodPost, Path: "/backup-coverage/ignored", Tags: tags,
+		Summary: "Permanently ignore a recommended stack folder for backup coverage warnings.", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusBadRequest},
+	}, h.ignoreBackupFolder)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "unignoreBackupFolder", Method: http.MethodDelete, Path: "/backup-coverage/ignored", Tags: tags,
+		Summary: "Restore backup coverage warnings for an ignored recommended stack folder.", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusBadRequest},
+	}, h.unignoreBackupFolder)
 
 	httpx.Register(a, httpx.ScopeOperator, read("listBackupDestinations", http.MethodGet, "/backup-destinations",
 		"Backup destinations, without their secrets."), h.listDestinations)
@@ -307,6 +324,14 @@ func (h *HTTP) getBackupCoverage(ctx context.Context, _ *struct{}) (*coverageOut
 		return nil, problem(err)
 	}
 	return &coverageOut{Body: c}, nil
+}
+
+func (h *HTTP) ignoreBackupFolder(ctx context.Context, in *ignoreFolderIn) (*struct{}, error) {
+	return nil, problem(h.svc.IgnoreFolder(ctx, in.Body.Stack, in.Body.Folder))
+}
+
+func (h *HTTP) unignoreBackupFolder(ctx context.Context, in *unignoreFolderIn) (*struct{}, error) {
+	return nil, problem(h.svc.UnignoreFolder(ctx, in.Stack, in.Folder))
 }
 
 func (h *HTTP) listDestinations(ctx context.Context, _ *struct{}) (*destsOut, error) {

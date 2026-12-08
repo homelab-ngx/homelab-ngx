@@ -1065,11 +1065,43 @@ func TestCoverageAndFoldersAdded(t *testing.T) {
 		"immich/UPLOAD_DIR": {"Photos", "Also photos"}, "immich//var/backup/postgresql": {},
 		"media//config": {}, "media/BROKEN": {}, "plain//data": {},
 	}
-	if !reflect.DeepEqual(got, want) || cov.Uncovered != 4 {
-		t.Errorf("coverage = %v, uncovered %d", got, cov.Uncovered)
+	// media is stopped (Running: false), so only running stacks' uncovered folders count.
+	if !reflect.DeepEqual(got, want) || cov.Uncovered != 2 {
+		t.Errorf("coverage = %v, uncovered %d, want 2", got, cov.Uncovered)
+	}
+	if !cov.Stacks[0].Running || cov.Stacks[1].Running || !cov.Stacks[2].Running {
+		t.Errorf("running flags = %v, %v, %v", cov.Stacks[0].Running, cov.Stacks[1].Running, cov.Stacks[2].Running)
 	}
 	if cov.Stacks[0].Prepare != "postgresqlBackup.service" || cov.Stacks[1].Folders[1].Problem == "" {
 		t.Errorf("coverage detail = %+v", cov.Stacks)
+	}
+
+	// Ignoring a folder excludes it from uncovered counts and FoldersAdded notifications.
+	if err := h.svc.IgnoreFolder(ctx, "plain", "/data"); err != nil {
+		t.Fatal(err)
+	}
+	cov, err = h.svc.Coverage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov.Uncovered != 1 || !cov.Stacks[2].Folders[0].Ignored {
+		t.Errorf("after ignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Folders[0].Ignored)
+	}
+	h.svc.FoldersAdded(ctx, "plain", []string{"/data"})
+	// Stopped stack raises no FoldersAdded notification.
+	h.svc.FoldersAdded(ctx, "media", []string{"/config"})
+	if got := titles(); len(got) != 0 {
+		t.Fatalf("notified for ignored or stopped folders: %v", got)
+	}
+	if err := h.svc.UnignoreFolder(ctx, "plain", "/data"); err != nil {
+		t.Fatal(err)
+	}
+	cov, err = h.svc.Coverage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov.Uncovered != 2 || cov.Stacks[2].Folders[0].Ignored {
+		t.Errorf("after unignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Folders[0].Ignored)
 	}
 
 	// One message when a new folder is not backed up; none when all are.

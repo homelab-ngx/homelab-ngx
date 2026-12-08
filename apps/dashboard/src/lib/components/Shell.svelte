@@ -4,14 +4,15 @@
   import type { Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, DEMO } from "#lib/api/client.ts";
-  import { poll, stacksQuery } from "#lib/api/queries.ts";
+  import { api, call, DEMO, type Schema } from "#lib/api/client.ts";
+  import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
   import { clock } from "#lib/clock.svelte.ts";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { help, toggleHelp } from "#lib/help.svelte.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
+  import { uptime } from "#lib/metrics.ts";
   import type { NavItem } from "#lib/nav.ts";
   import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
   import { attention, notificationKeys, problemCount, type Snapshot } from "#lib/notifications.ts";
@@ -77,6 +78,22 @@
   const settingsHint = $derived(settingsTone === "bad" ? "needs attention" : settingsTone === "warn" ? "warning" : settingsTone === "info" ? "update ready" : "");
 
   const pending = $derived((stacks.data ?? []).filter((s) => s.generation > 0 && s.update_state !== "up_to_date").length);
+
+  // Global version and host boot time for the page footer; uptime ticks client-side so
+  // non-Overview pages never open the metrics stream.
+  const version = createQuery(() => ({
+    queryKey: keys.version,
+    queryFn: () => call<Schema<"Version">>(api.GET("/version")),
+    staleTime: poll.slow,
+    retry: false,
+  }));
+  let nowMs = $state(Date.now());
+  $effect(() => {
+    const id = setInterval(() => (nowMs = Date.now()), poll.slow);
+    return () => clearInterval(id);
+  });
+  const uiBuild = __DASHBOARD_BUILD__;
+  const uptimeText = $derived(version.data?.booted_at ? uptime(version.data.booted_at, nowMs) : "");
 </script>
 
 <svelte:window {onkeydown} />
@@ -145,7 +162,9 @@
   <main class="mx-auto w-full min-w-0 flex-1 {wide ? 'px-2 py-2 sm:px-3' : 'max-w-6xl px-4 py-6'}">
     {@render children()}
   </main>
-  <footer class="px-4 py-4 text-center text-xs text-muted">homelab-ngx</footer>
+  <footer class="px-4 py-4 text-center text-xs text-muted tabular-nums">
+    homelab-ngx{#if version.data?.version}&nbsp;· core {version.data.version}{/if}&nbsp;· ui {uiBuild}{#if uptimeText}&nbsp;· up {uptimeText}{/if}
+  </footer>
 </div>
 
 {#if notificationsTray.open}<NotificationsDialog snapshot={notes.data} onClose={() => (notificationsTray.open = false)} />{/if}

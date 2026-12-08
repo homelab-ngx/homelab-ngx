@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   appendFrames,
-  cpuShort,
-  machineLine,
-  uptime,
+  assignStackHues,
   byScope,
   CORE_HUE,
   emptyFrames,
   mood,
   OTHER_HUE,
   PARTS,
-  stackHues,
   STACK_HUES,
+  stackTableRows,
+  topStacks,
+  uptime,
   type Frames,
   type Series,
 } from "./metrics.ts";
@@ -65,38 +65,73 @@ describe("appendFrames", () => {
   });
 });
 
-describe("byScope", () => {
-  it("puts stacks by name first, folding the ones past the palette, then the parts of core", () => {
-    const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    const f = frames([0], Object.fromEntries(names.map((n) => [n, [1]])));
-    const lines = byScope(f, "cpu", stackHues(names));
-    expect(lines.map((l) => l.label)).toEqual([
+describe("byScope and stackTableRows", () => {
+  it("picks top 6 running/sampled stacks independently per metric and folds the rest into All other stacks", () => {
+    const f: Frames = {
+      ...frames([0, 2]),
+      stacks: {
+        a: series([1, 1], { memory: [900, 900] }),
+        b: series([2, 2], { memory: [800, 800] }),
+        c: series([3, 3], { memory: [700, 700] }),
+        d: series([4, 4], { memory: [600, 600] }),
+        e: series([5, 5], { memory: [500, 500] }),
+        f: series([6, 6], { memory: [400, 400] }),
+        g: series([7, 7], { memory: [300, 300] }),
+        h: series([8, 8], { memory: [200, 200] }),
+        stopped: series([null, null], { memory: [null, null] }),
+      },
+    };
+    const cpuHues = assignStackHues(topStacks(f, "cpu"));
+    const memHues = assignStackHues(topStacks(f, "memory"), cpuHues);
+
+    const cpuLines = byScope(f, "cpu", cpuHues);
+    expect(cpuLines.map((l) => l.label)).toEqual([
+      "h",
+      "g",
+      "f",
+      "e",
+      "d",
+      "c",
+      "All other stacks",
+      "Core (System Services)",
+      "Core (User Sessions)",
+      "Core (Kernel)",
+    ]);
+    expect(cpuLines[6]?.hue).toBe(OTHER_HUE);
+    expect(cpuLines[6]?.values).toEqual([3, 3]); // a (1) + b (2), stopped ignored
+    expect(cpuLines.at(-3)?.hue).toBe(CORE_HUE);
+
+    const memLines = byScope(f, "memory", memHues);
+    expect(memLines.map((l) => l.label)).toEqual([
       "a",
       "b",
       "c",
       "d",
       "e",
       "f",
-      "Other",
+      "All other stacks",
       "Core (System Services)",
       "Core (User Sessions)",
       "Core (Kernel)",
     ]);
-    expect(lines.slice(-3).map((l) => l.values)).toEqual([[1], [3], [4]]);
-    expect(lines.at(-3)?.hue).toBe(CORE_HUE);
-    expect(lines[6]?.hue).toBe(OTHER_HUE);
-    expect(lines[6]?.values).toEqual([2]);
+    expect(memLines[6]?.values).toEqual([500, 500]); // g (300) + h (200)
+    // Shared stacks keep the same colour across CPU and Memory charts.
+    for (const shared of ["c", "d", "e", "f"]) {
+      expect(memHues.get(shared)).toBe(cpuHues.get(shared));
+    }
   });
 
   it("carries each line's series, so a stack named like a part is still itself", () => {
-    const lines = byScope(frames([0], { "Core (System Services)": [9] }), "cpu", stackHues(["Core (System Services)"]));
+    const f = frames([0], { "Core (System Services)": [9] });
+    const lines = byScope(f, "cpu");
     expect(lines[0]?.series?.cpu).toEqual([9]);
     expect(lines[1]?.series?.cpu).toEqual([1]);
   });
 
-  it("labels a stack with its title, and keeps its link and hue on the name", () => {
-    const hues = stackHues(["media"]);
-    const line = byScope(frames([0], { media: [1] }), "cpu", hues, (n) => (n === "media" ? "Movies & TV" : n))[0];
+  it("labels a stack with its title, and keeps its link and hue", () => {
+    const f = frames([0], { media: [1] });
+    const hues = assignStackHues(["media"]);
+    const line = byScope(f, "cpu", hues, (n) => (n === "media" ? "Movies & TV" : n))[0];
     expect(line?.label).toBe("Movies & TV");
     expect(line?.href).toBe("/stacks/media");
     expect(line?.hue).toBe(hues.get("media"));
@@ -109,10 +144,17 @@ describe("byScope", () => {
     expect(hues).not.toContain(OTHER_HUE);
   });
 
-  it("gives a stack the same hue whichever stacks are in the chart", () => {
-    const hues = stackHues(["media", "immich", "email"]);
-    expect(hues.get("email")).toBe(STACK_HUES[0]);
-    expect(byScope(frames([0], { media: [1] }), "cpu", hues)[0]?.hue).toBe(STACK_HUES[2]);
+  it("lists every running stack in stackTableRows without collapsing past 6", () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const f = frames([0], Object.fromEntries(names.map((n, i) => [n, [i + 1]])));
+    const installed = [
+      ...names.map((name) => ({ name, running: true })),
+      { name: "stopped", running: false },
+    ];
+    const hues = assignStackHues(topStacks(f, "cpu"));
+    const rows = stackTableRows(f, hues, installed);
+    expect(rows.map((r) => r.name)).toEqual(names);
+    expect(rows.every((r) => r.href === `/stacks/${r.name}`)).toBe(true);
   });
 });
 
@@ -143,23 +185,10 @@ describe("mood", () => {
   });
 });
 
-describe("the machine line", () => {
-  it("shortens processor names", () => {
-    expect(cpuShort("Intel(R) Core(TM) i5-8259U CPU @ 2.30GHz")).toBe("Intel Core i5-8259U");
-    expect(cpuShort("AMD Ryzen 7 5700G with Radeon Graphics")).toBe("AMD Ryzen 7 5700G");
-    expect(cpuShort("AMD Ryzen 5 3600 6-Core Processor")).toBe("AMD Ryzen 5 3600");
-    expect(cpuShort("Cortex-A76")).toBe("Cortex-A76");
-  });
+describe("uptime", () => {
   it("counts uptime in its largest unit", () => {
     expect(uptime(0, 6.5 * 86400 * 1000)).toBe("6 d");
     expect(uptime(0, 3 * 3600 * 1000 + 5)).toBe("3 h");
     expect(uptime(0, 12 * 60 * 1000)).toBe("12 min");
-  });
-  it("leaves out what the host does not say", () => {
-    const info = { cores: 16, memory_total: 32e9, booted_at: 0, model: "", cpu: "" };
-    expect(machineLine(info, 3600 * 1000)).toBe("16 threads · 32.0 GB");
-    expect(machineLine({ ...info, model: "ASRock B550M Pro4", cpu: "AMD Ryzen 7 5700G with Radeon Graphics", booted_at: 1 }, 2 * 86400 * 1000)).toBe(
-      "ASRock B550M Pro4 · AMD Ryzen 7 5700G, 16 threads · 32.0 GB · up 1 d",
-    );
   });
 });

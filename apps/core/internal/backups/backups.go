@@ -603,19 +603,26 @@ func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
 	if err != nil {
 		return Coverage{}, err
 	}
+	ignored, err := s.ignoredSet(ctx)
+	if err != nil {
+		return Coverage{}, err
+	}
 	out := Coverage{Stacks: []StackCoverage{}}
 	for _, sf := range s.stackFolders(ctx) {
-		sc := StackCoverage{Stack: sf.Stack, Prepare: sf.Prepare, Folders: []FolderCoverage{}}
+		sc := StackCoverage{Stack: sf.Stack, Running: sf.Running, Prepare: sf.Prepare, Folders: []FolderCoverage{}}
 		for _, f := range sf.Folders {
+			k := sf.Stack + "\x00" + f.Key
 			fc := FolderCoverage{
 				Key: f.Key, Label: f.Label, HostPath: f.HostPath, Excludes: f.Excludes, Problem: f.Problem,
-				CoveredBy: covered[sf.Stack+"\x00"+f.Key],
+				CoveredBy: covered[k], Ignored: ignored[k],
 			}
 			if fc.Excludes == nil {
 				fc.Excludes = []Exclude{}
 			}
 			if fc.CoveredBy == nil {
 				fc.CoveredBy = []string{}
+			}
+			if sf.Running && !fc.Ignored && len(fc.CoveredBy) == 0 {
 				out.Uncovered++
 			}
 			sc.Folders = append(sc.Folders, fc)
@@ -625,6 +632,44 @@ func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) ignoredSet(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.q.ListIgnoredBackupFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		out[r.Stack+"\x00"+r.FolderKey] = true
+	}
+	return out, nil
+}
+
+// IgnoreFolder permanently suppresses "Not backed up" warnings and
+// notifications for one recommended stack folder.
+func (s *Service) IgnoreFolder(ctx context.Context, stack, folder string) error {
+	stack = strings.TrimSpace(stack)
+	folder = strings.TrimSpace(folder)
+	if stack == "" || folder == "" {
+		return invalid("invalid_folder", "stack and folder are required")
+	}
+	return s.q.InsertIgnoredBackupFolder(ctx, store.InsertIgnoredBackupFolderParams{
+		Stack: stack, FolderKey: folder, IgnoredAt: s.now().UnixMilli(),
+	})
+}
+
+// UnignoreFolder restores "Not backed up" warnings for a previously ignored
+// recommended stack folder.
+func (s *Service) UnignoreFolder(ctx context.Context, stack, folder string) error {
+	stack = strings.TrimSpace(stack)
+	folder = strings.TrimSpace(folder)
+	if stack == "" || folder == "" {
+		return invalid("invalid_folder", "stack and folder are required")
+	}
+	return s.q.DeleteIgnoredBackupFolder(ctx, store.DeleteIgnoredBackupFolderParams{
+		Stack: stack, FolderKey: folder,
+	})
 }
 
 // coveredBy maps "stack\x00folder" to the names of the enabled backups with a
@@ -662,8 +707,9 @@ func (s *Service) coveredBy(ctx context.Context) (map[string][]string, error) {
 	return out, nil
 }
 
-// FoldersAdded tells the operator, once, that a stack now recommends folders
-// no backup includes. The stacks service calls it after an install or update.
+// FoldersAdded tells the operator, once, that a running stack now recommends
+// non-ignored folders no backup includes. The stacks service calls it after an
+// install or update.
 func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string) {
 	s.mu.Lock()
 	s.folders = nil
@@ -671,14 +717,27 @@ func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string)
 	if len(keys) == 0 || s.notify == nil {
 		return
 	}
+	if s.stacks != nil {
+		for _, sf := range s.stackFolders(ctx) {
+			if sf.Stack == stack && !sf.Running {
+				return
+			}
+		}
+	}
 	covered, err := s.coveredBy(ctx)
 	if err != nil {
 		s.log.Warn("read backup coverage", "error", err)
 		return
 	}
+	ignored, err := s.ignoredSet(ctx)
+	if err != nil {
+		s.log.Warn("read ignored backup folders", "error", err)
+		return
+	}
 	n := 0
 	for _, k := range keys {
-		if len(covered[stack+"\x00"+k]) == 0 {
+		full := stack + "\x00" + k
+		if len(covered[full]) == 0 && !ignored[full] {
 			n++
 		}
 	}

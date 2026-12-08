@@ -1643,7 +1643,7 @@
             "type": "array"
           },
           "uncovered": {
-            "description": "How many recommended folders no enabled backup with a destination includes.",
+            "description": "How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.",
             "format": "int64",
             "type": "integer"
           }
@@ -2799,6 +2799,10 @@
           "host_path": {
             "type": "string"
           },
+          "ignored": {
+            "description": "The operator chose to permanently ignore warnings for this folder.",
+            "type": "boolean"
+          },
           "key": {
             "type": "string"
           },
@@ -2816,7 +2820,8 @@
           "host_path",
           "excludes",
           "problem",
-          "covered_by"
+          "covered_by",
+          "ignored"
         ],
         "type": "object"
       },
@@ -3102,6 +3107,24 @@
         },
         "required": [
           "mode"
+        ],
+        "type": "object"
+      },
+      "IgnoredFolderInput": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "stack": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "stack",
+          "folder"
         ],
         "type": "object"
       },
@@ -7116,12 +7139,17 @@
             "description": "The unit the stack asks to run before its folders are copied; empty for none.",
             "type": "string"
           },
+          "running": {
+            "description": "Whether the stack's container is running.",
+            "type": "boolean"
+          },
           "stack": {
             "type": "string"
           }
         },
         "required": [
           "stack",
+          "running",
           "prepare",
           "folders"
         ],
@@ -10077,6 +10105,11 @@
       "Version": {
         "additionalProperties": false,
         "properties": {
+          "booted_at": {
+            "description": "Host boot time as Unix seconds; 0 when unknown.",
+            "format": "int64",
+            "type": "integer"
+          },
           "commit": {
             "type": "string"
           },
@@ -10085,6 +10118,7 @@
           }
         },
         "required": [
+          "booted_at",
           "commit",
           "version"
         ],
@@ -11403,6 +11437,292 @@
           }
         },
         "summary": "Every stack's recommended folders and the backups that include them.",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/backup-coverage/ignored": {
+      "delete": {
+        "operationId": "unignoreBackupFolder",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "stack",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restore backup coverage warnings for an ignored recommended stack folder.",
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "operationId": "ignoreBackupFolder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoredFolderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Permanently ignore a recommended stack folder for backup coverage warnings.",
         "tags": [
           "backups"
         ]
@@ -22617,6 +22937,56 @@
       }
     },
     "/notifications/log": {
+      "delete": {
+        "operationId": "clearNotificationLog",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Clear notification history; open problems stay.",
+        "tags": [
+          "notifications"
+        ]
+      },
       "get": {
         "operationId": "listNotificationLog",
         "parameters": [

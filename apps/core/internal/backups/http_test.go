@@ -109,3 +109,26 @@ func TestHTTPBackups(t *testing.T) {
 	expect("DELETE", one, "", 204, "")
 	expect("GET", one, "", 404, "unknown_backup")
 }
+
+func TestHTTPIgnoredFolders(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	stackFixture(h)
+
+	if code, m := call(t, h, "POST", "/api/backup-coverage/ignored", `{"stack":"immich","folder":"/var/backup/postgresql"}`, nil); code != 204 {
+		t.Fatalf("ignore = %d %v", code, m)
+	}
+	var cov Coverage
+	if code, _ := call(t, h, "GET", "/api/backup-coverage", "", &cov); code != 200 || cov.Uncovered != 2 {
+		t.Fatalf("after ignore: %d uncovered=%d", code, cov.Uncovered)
+	}
+	if !cov.Stacks[0].Folders[0].Ignored {
+		t.Fatalf("expected immich /var/backup/postgresql ignored: %+v", cov.Stacks[0].Folders[0])
+	}
+	if code, m := call(t, h, "DELETE", "/api/backup-coverage/ignored?stack=immich&folder=%2Fvar%2Fbackup%2Fpostgresql", "", nil); code != 204 {
+		t.Fatalf("unignore = %d %v", code, m)
+	}
+	if code, _ := call(t, h, "GET", "/api/backup-coverage", "", &cov); code != 200 || cov.Uncovered != 3 || cov.Stacks[0].Folders[0].Ignored {
+		t.Fatalf("after unignore: %d uncovered=%d ignored=%v", code, cov.Uncovered, cov.Stacks[0].Folders[0].Ignored)
+	}
+}

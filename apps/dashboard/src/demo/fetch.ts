@@ -44,6 +44,7 @@ import {
 } from "./host.ts";
 import { history } from "./metrics.ts";
 import {
+  clearNotificationLog,
   createNotificationChannel,
   deleteNotificationChannel,
   listNotificationChannels,
@@ -165,26 +166,32 @@ function coverage(h: Host): Schema<"Coverage"> {
     .filter((s) => s.approved?.manifest.backup?.folders?.length)
     .map((s) => ({
       stack: s.name,
+      running: s.running,
       prepare: s.approved!.manifest.backup!.prepare ?? "",
-      folders: s.approved!.manifest.backup!.folders!.map((f) => ({
-        key: `${s.name}/${f.label}`,
-        label: f.label,
-        host_path:
-          f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
-        covered_by: h.backups
-          .filter((b) =>
-            b.sources.some((x) => x.stack === s.name && x.label === f.label),
-          )
-          .map((b) => b.name),
-        excludes: [],
-        problem: "",
-      })),
+      folders: s.approved!.manifest.backup!.folders!.map((f) => {
+        const key = `${s.name}/${f.label}`;
+        return {
+          key,
+          label: f.label,
+          host_path:
+            f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
+          covered_by: h.backups
+            .filter((b) =>
+              b.sources.some((x) => x.stack === s.name && x.label === f.label),
+            )
+            .map((b) => b.name),
+          excludes: [],
+          problem: "",
+          ignored: h.ignoredFolders.has(`${s.name}\0${key}`),
+        };
+      }),
     }));
   return {
     stacks,
     uncovered: stacks
+      .filter((s) => s.running)
       .flatMap((s) => s.folders)
-      .filter((f) => f.covered_by.length === 0).length,
+      .filter((f) => !f.ignored && f.covered_by.length === 0).length,
   };
 }
 
@@ -729,7 +736,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       c.query.get("range") ?? "7d",
       c.query.get("idle_only") === "true",
     ),
-  "/version": (h) => ({ version: h.image.core.active, commit: "demo" }),
+  "/version": (h) => ({ version: h.image.core.active, commit: "demo", booted_at: Math.floor(h.now() / 1000) - 6 * 86400 }),
 };
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
@@ -797,6 +804,13 @@ const posts: Acts<"post"> = {
     cancelBackup(h, Number(c.path.id)),
     { status: 204 }
   ),
+  "/backup-coverage/ignored": (h, c) => {
+    const stack = String(c.body.stack ?? "").trim();
+    const folder = String(c.body.folder ?? "").trim();
+    if (!stack || !folder) throw new DemoProblem(400, "invalid_folder", "stack and folder are required");
+    h.ignoredFolders.add(`${stack}\0${folder}`);
+    return { status: 204 };
+  },
   "/system-updates/image/download": (h) => ({
     status: 202,
     body: downloadImage(h),
@@ -945,6 +959,17 @@ const deletes: Acts<"delete"> = {
   "/notification-channels/{id}": (h, c) => {
     if (!deleteNotificationChannel(h, Number(c.path.id)))
       throw missing("channel");
+    return { status: 204 };
+  },
+  "/notifications/log": (h) => (
+    clearNotificationLog(h),
+    { status: 204 }
+  ),
+  "/backup-coverage/ignored": (h, c) => {
+    const stack = (c.query.get("stack") ?? "").trim();
+    const folder = (c.query.get("folder") ?? "").trim();
+    if (!stack || !folder) throw new DemoProblem(400, "invalid_folder", "stack and folder are required");
+    h.ignoredFolders.delete(`${stack}\0${folder}`);
     return { status: 204 };
   },
   "/storage/pools/{uuid}": (h, c) => (

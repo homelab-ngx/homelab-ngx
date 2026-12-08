@@ -32,7 +32,12 @@ function buildVersion(): string {
   return h.digest("hex").slice(0, 16);
 }
 
+const BUILD_VERSION = buildVersion();
+
 export default defineConfig({
+  define: {
+    __DASHBOARD_BUILD__: JSON.stringify(BUILD_VERSION.slice(0, 8)),
+  },
   plugins: [
     tailwindcss(),
     sveltekit({
@@ -44,7 +49,7 @@ export default defineConfig({
       // static/sw.js is registered by the layout; kit does not build one.
       serviceWorker: { register: false },
       // Derived from the dashboard source tree instead of Date.now() so builds are reproducible.
-      version: { name: buildVersion() },
+      version: { name: BUILD_VERSION },
     }),
   ],
   server: {

@@ -21,6 +21,9 @@ SELECT * FROM notifications ORDER BY at DESC, id DESC LIMIT ?;
 -- name: PruneNotifications :execrows
 DELETE FROM notifications WHERE at < ?;
 
+-- name: ClearNotifications :exec
+DELETE FROM notifications;
+
 -- name: InsertNotificationDelivery :exec
 INSERT INTO notification_deliveries (notification_id, at, channel, ok, filtered, error)
 VALUES (?, ?, ?, ?, ?, ?);

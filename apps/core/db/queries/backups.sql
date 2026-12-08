@@ -153,3 +153,14 @@ DELETE FROM backup_previews WHERE backup_id = ?;
 
 -- name: ListBackupPreviewIDs :many
 SELECT backup_id FROM backup_previews;
+
+-- ---- ignored recommended folders ----
+
+-- name: ListIgnoredBackupFolders :many
+SELECT stack, folder_key, ignored_at FROM backup_ignored_folders ORDER BY stack, folder_key;
+
+-- name: InsertIgnoredBackupFolder :exec
+INSERT OR IGNORE INTO backup_ignored_folders (stack, folder_key, ignored_at) VALUES (?, ?, ?);
+
+-- name: DeleteIgnoredBackupFolder :exec
+DELETE FROM backup_ignored_folders WHERE stack = ? AND folder_key = ?;

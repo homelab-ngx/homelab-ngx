@@ -7,12 +7,11 @@ import {
   channelProblem,
   channelState,
   channelWhere,
-  delivery,
-  deliveryHasError,
+  deliveryStatus,
   detail,
   entryHref,
+  entryUrgency,
   failingOf,
-  kindTone,
   notificationHref,
   openOf,
   problemCount,
@@ -120,22 +119,27 @@ describe("the tray", () => {
   });
 
   const entry = (over: Partial<Entry>): Entry => ({ id: 1, at: "", body: "", deliveries: [], key: null, kind: "sent", severity: "info", title: "T", ...over });
-  it("marks a row by what happened", () => {
-    expect(kindTone(entry({ kind: "opened" }))).toBe("bad");
-    expect(kindTone(entry({ kind: "reminded" }))).toBe("warn");
-    expect(kindTone(entry({ kind: "resolved" }))).toBe("ok");
-    expect(kindTone(entry({ kind: "sent", severity: "alert" }))).toBe("warn");
-    expect(kindTone(entry({ kind: "sent" }))).toBe("idle");
+  it("derives urgency mark and level from kind and severity", () => {
+    expect(entryUrgency(entry({ kind: "opened" }))).toEqual({ tone: "bad", level: "error" });
+    expect(entryUrgency(entry({ kind: "reminded" }))).toEqual({ tone: "warn", level: "warning" });
+    expect(entryUrgency(entry({ kind: "resolved" }))).toEqual({ tone: "ok", level: "resolved" });
+    expect(entryUrgency(entry({ kind: "sent", severity: "alert" }))).toEqual({ tone: "warn", level: "warning" });
+    expect(entryUrgency(entry({ kind: "sent" }))).toEqual({ tone: "info", level: "info" });
   });
-  it("reports delivery status and distinguishes filtered skips from failures", () => {
-    expect(delivery(entry({}))).toBe("not sent");
-    expect(deliveryHasError(entry({}))).toBe(false);
+  it("returns structured delivery status, hiding empty and fully delivered entries", () => {
+    expect(deliveryStatus(entry({}))).toEqual({ kind: "none" });
+    expect(
+      deliveryStatus(
+        entry({
+          deliveries: [{ channel: "Phone", ok: true, error: "", at: "" }],
+        }),
+      ),
+    ).toEqual({ kind: "none" });
 
     const allFiltered = entry({
       deliveries: [{ channel: "Phone", ok: false, filtered: true, error: "", at: "" }],
     });
-    expect(delivery(allFiltered)).toBe("not sent: filtered");
-    expect(deliveryHasError(allFiltered)).toBe(false);
+    expect(deliveryStatus(allFiltered)).toEqual({ kind: "all_filtered" });
 
     const mixed = entry({
       deliveries: [
@@ -144,8 +148,26 @@ describe("the tray", () => {
         { channel: "Desk", ok: true, error: "", at: "" },
       ],
     });
-    expect(delivery(mixed)).toBe("Phone failed, Hub filtered");
-    expect(deliveryHasError(mixed)).toBe(true);
+    expect(deliveryStatus(mixed)).toEqual({
+      kind: "issues",
+      hasError: true,
+      items: [
+        { channel: "Phone", outcome: "failed" },
+        { channel: "Hub", outcome: "filtered" },
+      ],
+    });
+
+    const filteredOnly = entry({
+      deliveries: [
+        { channel: "Hub", ok: false, filtered: true, error: "", at: "" },
+        { channel: "Desk", ok: true, error: "", at: "" },
+      ],
+    });
+    expect(deliveryStatus(filteredOnly)).toEqual({
+      kind: "issues",
+      hasError: false,
+      items: [{ channel: "Hub", outcome: "filtered" }],
+    });
 
     expect(detail(entry({ title: "Disk", body: "Disk · 12 bad sectors\nmore" }))).toBe("12 bad sectors");
     expect(detail(entry({ title: "Disk", body: "Disk" }))).toBe("");

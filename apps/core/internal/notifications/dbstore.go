@@ -165,3 +165,7 @@ func (d dbStore) CountUnread(ctx context.Context, readUpTo int64) (int, error) {
 func (d dbStore) LatestID(ctx context.Context) (int64, error) {
 	return d.s.Queries().LatestNotificationID(ctx)
 }
+
+func (d dbStore) ClearLog(ctx context.Context) error {
+	return d.s.Queries().ClearNotifications(ctx)
+}

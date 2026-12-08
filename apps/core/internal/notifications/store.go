@@ -72,4 +72,6 @@ type Store interface {
 	CountUnread(ctx context.Context, readUpTo int64) (int, error)
 	// LatestID returns the highest entry ID stored, or 0 when empty.
 	LatestID(ctx context.Context) (int64, error)
+	// ClearLog removes all notification log entries while leaving open problems intact.
+	ClearLog(ctx context.Context) error
 }

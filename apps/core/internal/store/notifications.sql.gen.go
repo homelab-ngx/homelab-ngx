@@ -10,6 +10,15 @@ import (
 	"strings"
 )
 
+const clearNotifications = `-- name: ClearNotifications :exec
+DELETE FROM notifications
+`
+
+func (q *Queries) ClearNotifications(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearNotifications)
+	return err
+}
+
 const countUnreadNotifications = `-- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM notifications n
 WHERE n.id > ?

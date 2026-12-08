@@ -4,7 +4,6 @@
  * chart lines, and the plain-words mood of the host.
  */
 import type { Schema } from "./api/client.ts";
-import { bytes } from "./format.ts";
 
 export type Frames = Schema<"MetricFrames">;
 export type Series = Schema<"MetricSeries">;
@@ -144,19 +143,63 @@ export const STACK_HUES: Hue[] = [
   { light: "#e87ba4", dark: "#d55181" }, // magenta
   { light: "#008300", dark: "#0ca30c" }, // green
 ];
-/** Stacks past the palette fold into one slate grey "Other". */
+/** Stacks past the top palette fold into one slate grey "All other stacks". */
 export const OTHER_HUE: Hue = { light: "#56606c", dark: "#a3adb9" };
 
 /** Two or three lines of one scope (read and write, CPU and memory and disk). */
 export const PAIR_HUES: Hue[] = [BLUE, ORANGE, AQUA];
 
+function mean(col: Col): number | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const v of col) {
+    if (v !== null && v !== undefined) {
+      sum += v;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : undefined;
+}
+
 /**
- * A stack's hue follows its name, not its rank in a chart: the installed
- * stacks sorted by name take the palette in order.
+ * Picks up to `limit` running/sampled stacks with the highest mean usage for `fig`
+ * across the shown window, tie-breaking alphabetically by stack name.
  */
-export function stackHues(names: string[]): Map<string, Hue> {
+export function topStacks(f: Frames, fig: "cpu" | "memory", limit = STACK_HUES.length): string[] {
+  const scored: { name: string; avg: number }[] = [];
+  for (const [name, s] of Object.entries(f.stacks)) {
+    const avg = mean(s[fig]);
+    if (avg !== undefined) scored.push({ name, avg });
+  }
+  scored.sort((a, b) => b.avg - a.avg || a.name.localeCompare(b.name));
+  return scored.slice(0, limit).map((x) => x.name);
+}
+
+/**
+ * Assigns distinct STACK_HUES to `names`, preserving any hue already chosen in
+ * `preferred` so stacks appearing in both charts keep the same colour.
+ */
+export function assignStackHues(names: string[], preferred?: Map<string, Hue>): Map<string, Hue> {
   const sorted = [...names].sort();
-  return new Map(sorted.map((n, i) => [n, STACK_HUES[i] ?? OTHER_HUE]));
+  const out = new Map<string, Hue>();
+  const used = new Set<Hue>();
+  if (preferred) {
+    for (const n of sorted) {
+      const h = preferred.get(n);
+      if (h && STACK_HUES.includes(h) && !used.has(h)) {
+        out.set(n, h);
+        used.add(h);
+      }
+    }
+  }
+  const free = STACK_HUES.filter((h) => !used.has(h));
+  let idx = 0;
+  for (const n of sorted) {
+    if (!out.has(n)) {
+      out.set(n, free[idx++] ?? OTHER_HUE);
+    }
+  }
+  return out;
 }
 
 /**
@@ -173,27 +216,87 @@ export const PARTS: { key: "services" | "sessions" | "kernel"; label: string; sh
 export type Line = { label: string; hue: Hue; values: Col; href?: string; series?: Series };
 
 /**
- * One line per scope for a figure that adds up (CPU, memory): each stack by
- * name, labelled with its title, then the parts of core. Stacks past the
- * palette are summed into "Other".
+ * One line per scope for a figure that adds up (CPU, memory): the top 6
+ * running/sampled stacks by usage for `fig` (labelled with their title), the
+ * remaining sampled stacks summed into "All other stacks", then the parts of core.
  */
-export function byScope(f: Frames, fig: "cpu" | "memory", hues: Map<string, Hue>, title: (stack: string) => string = (n) => n): Line[] {
+export function byScope(
+  f: Frames,
+  fig: "cpu" | "memory",
+  hues?: Map<string, Hue>,
+  title: (stack: string) => string = (n) => n,
+  otherLabel = "All other stacks",
+): Line[] {
+  const top = topStacks(f, fig, STACK_HUES.length);
+  const topSet = new Set(top);
+  const resolvedHues = assignStackHues(top, hues);
   const lines: Line[] = [];
+  for (const name of top) {
+    const s = f.stacks[name]!;
+    lines.push({ label: title(name), hue: resolvedHues.get(name) ?? OTHER_HUE, values: s[fig], href: `/stacks/${name}`, series: s });
+  }
   let other: Col | undefined;
   for (const name of Object.keys(f.stacks).sort()) {
-    const hue = hues.get(name);
+    if (topSet.has(name)) continue;
     const values = f.stacks[name]![fig];
-    if (hue && hue !== OTHER_HUE) {
-      lines.push({ label: title(name), hue, values, href: `/stacks/${name}`, series: f.stacks[name] });
-    } else {
-      other = (other ?? nulls(values.length)).map((v, i) =>
-        v === null && values[i] === null ? null : (v ?? 0) + (values[i] ?? 0),
-      );
-    }
+    if (mean(values) === undefined) continue;
+    other = (other ?? nulls(values.length)).map((v, i) =>
+      v === null && values[i] === null ? null : (v ?? 0) + (values[i] ?? 0),
+    );
   }
-  if (other) lines.push({ label: "Other", hue: OTHER_HUE, values: other });
+  if (other) lines.push({ label: otherLabel, hue: OTHER_HUE, values: other });
   for (const p of PARTS) lines.push({ label: p.label, hue: p.hue, values: f[p.key][fig], series: f[p.key] });
   return lines;
+}
+
+export interface StackRow {
+  name: string;
+  label: string;
+  href: string;
+  hue: Hue;
+  cpu: number | undefined;
+  memory: number | undefined;
+  rx: number | undefined;
+  tx: number | undefined;
+}
+
+/**
+ * One row per running stack for the Overview "Now, by stack" table, without
+ * collapsing any stack into "All other stacks".
+ */
+export function stackTableRows(
+  f: Frames,
+  hues: Map<string, Hue>,
+  installed: { name: string; running: boolean; usage?: { cpu_percent: number; memory_bytes: number } }[] | undefined,
+  title: (stack: string) => string = (n) => n,
+): StackRow[] {
+  const byName = new Map((installed ?? []).map((s) => [s.name, s]));
+  const names = new Set<string>();
+  if (installed) {
+    for (const s of installed) {
+      if (s.running) names.add(s.name);
+    }
+  } else {
+    for (const [name, s] of Object.entries(f.stacks)) {
+      if (latest(s.cpu) !== undefined || latest(s.memory) !== undefined) names.add(name);
+    }
+  }
+  return [...names]
+    .sort((a, b) => title(a).localeCompare(title(b)) || a.localeCompare(b))
+    .map((name) => {
+      const s = f.stacks[name];
+      const st = byName.get(name);
+      return {
+        name,
+        label: title(name),
+        href: `/stacks/${name}`,
+        hue: hues.get(name) ?? OTHER_HUE,
+        cpu: latest(s?.cpu) ?? st?.usage?.cpu_percent,
+        memory: latest(s?.memory) ?? st?.usage?.memory_bytes,
+        rx: latest(s?.net_rx),
+        tx: latest(s?.net_tx),
+      };
+    });
 }
 
 export type Mood = "idle" | "light" | "medium" | "heavy";
@@ -226,28 +329,10 @@ export function mood(f: Frames): { mood: Mood; waits?: Resource; share: number }
   return { mood: use >= 80 ? "medium" : use >= 10 ? "light" : "idle", share: use };
 }
 
-/** A processor's name without the maker's marks, clock speed and graphics. */
-export function cpuShort(name: string): string {
-  return name
-    .replace(/\((R|TM|tm)\)/g, "")
-    .replace(/\s+@\s*[\d.]+\s*GHz/i, "")
-    .replace(/\s+with\s+.*Graphics$/i, "")
-    .replace(/\s+\d+-Core Processor$/i, "")
-    .replace(/\s+CPU\b/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** How long since boot, in its largest unit: 6 d, 3 h, 12 min. */
 export function uptime(bootedAt: number, now = Date.now()): string {
   const s = Math.max(0, now / 1000 - bootedAt);
   if (s >= 86400) return `${Math.floor(s / 86400)} d`;
   if (s >= 3600) return `${Math.floor(s / 3600)} h`;
   return `${Math.floor(s / 60)} min`;
-}
-
-/** The machine in one line: model · processor, threads · memory · uptime. */
-export function machineLine(info: HostInfo, now = Date.now()): string {
-  const cpu = info.cpu ? `${cpuShort(info.cpu)}, ${info.cores} threads` : `${info.cores} threads`;
-  return [info.model, cpu, bytes(info.memory_total), info.booted_at ? `up ${uptime(info.booted_at, now)}` : ""].filter(Boolean).join(" · ");
 }

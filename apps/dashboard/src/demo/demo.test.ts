@@ -290,5 +290,30 @@ describe("the demo's API", () => {
     });
     expect(put.status).toBe(200);
     expect(put.body.filter).toEqual({ min_severity: "alert", muted: ["updates", "security"] });
+
+    // Clearing history empties the log while leaving open problems intact.
+    expect((await d.send("DELETE", "/notifications/log")).status).toBe(204);
+    expect(await d.get<Schema<"NotificationLogEntry">[]>("/notifications/log")).toEqual([]);
+    const afterClear = await d.get<Schema<"NotificationsSnapshot">>("/notifications");
+    expect(Object.keys(afterClear.open).length).toBeGreaterThan(0);
+    expect(afterClear.unread).toBe(0);
+  });
+
+  it("ignores and restores recommended backup folders and exposes booted_at on /version", async () => {
+    const d = demo();
+    const before = await d.get<Schema<"Coverage">>("/backup-coverage");
+    expect(before.uncovered).toBe(1);
+    const homeFolder = before.stacks.find((s) => s.stack === "home")!.folders[0]!;
+    expect((await d.post("/backup-coverage/ignored", { stack: "home", folder: homeFolder.key })).status).toBe(204);
+    const afterIgnore = await d.get<Schema<"Coverage">>("/backup-coverage");
+    expect(afterIgnore.uncovered).toBe(0);
+    expect(afterIgnore.stacks.find((s) => s.stack === "home")!.folders[0]!.ignored).toBe(true);
+
+    expect((await d.send("DELETE", `/backup-coverage/ignored?stack=home&folder=${encodeURIComponent(homeFolder.key)}`)).status).toBe(204);
+    const afterRestore = await d.get<Schema<"Coverage">>("/backup-coverage");
+    expect(afterRestore.uncovered).toBe(1);
+
+    const ver = await d.get<Schema<"Version">>("/version");
+    expect(ver.booted_at).toBeGreaterThan(0);
   });
 });

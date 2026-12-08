@@ -24,7 +24,7 @@ func RegisterVersion(a httpx.APIs) {
 			"changes when the daemon restarts into the new core.",
 	}, func(context.Context, *struct{}) (*versionOut, error) {
 		v, c := Running()
-		return &versionOut{Body: Version{Version: v, Commit: c}}, nil
+		return &versionOut{Body: Version{Version: v, Commit: c, BootedAt: BootedAt()}}, nil
 	})
 }
 

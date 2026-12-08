@@ -89,6 +89,20 @@ func (q *Queries) DeleteBackupTargets(ctx context.Context, backupID int64) error
 	return err
 }
 
+const deleteIgnoredBackupFolder = `-- name: DeleteIgnoredBackupFolder :exec
+DELETE FROM backup_ignored_folders WHERE stack = ? AND folder_key = ?
+`
+
+type DeleteIgnoredBackupFolderParams struct {
+	Stack     string
+	FolderKey string
+}
+
+func (q *Queries) DeleteIgnoredBackupFolder(ctx context.Context, arg DeleteIgnoredBackupFolderParams) error {
+	_, err := q.db.ExecContext(ctx, deleteIgnoredBackupFolder, arg.Stack, arg.FolderKey)
+	return err
+}
+
 const finishBackupPreview = `-- name: FinishBackupPreview :exec
 UPDATE backup_previews SET finished_at = ?, result = ?, error = ?, items = ? WHERE backup_id = ?
 `
@@ -411,6 +425,21 @@ type InsertBackupTargetParams struct {
 
 func (q *Queries) InsertBackupTarget(ctx context.Context, arg InsertBackupTargetParams) error {
 	_, err := q.db.ExecContext(ctx, insertBackupTarget, arg.BackupID, arg.DestinationID, arg.Position)
+	return err
+}
+
+const insertIgnoredBackupFolder = `-- name: InsertIgnoredBackupFolder :exec
+INSERT OR IGNORE INTO backup_ignored_folders (stack, folder_key, ignored_at) VALUES (?, ?, ?)
+`
+
+type InsertIgnoredBackupFolderParams struct {
+	Stack     string
+	FolderKey string
+	IgnoredAt int64
+}
+
+func (q *Queries) InsertIgnoredBackupFolder(ctx context.Context, arg InsertIgnoredBackupFolderParams) error {
+	_, err := q.db.ExecContext(ctx, insertIgnoredBackupFolder, arg.Stack, arg.FolderKey, arg.IgnoredAt)
 	return err
 }
 
@@ -817,6 +846,35 @@ func (q *Queries) ListBackups(ctx context.Context) ([]Backup, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIgnoredBackupFolders = `-- name: ListIgnoredBackupFolders :many
+
+SELECT stack, folder_key, ignored_at FROM backup_ignored_folders ORDER BY stack, folder_key
+`
+
+// ---- ignored recommended folders ----
+func (q *Queries) ListIgnoredBackupFolders(ctx context.Context) ([]BackupIgnoredFolder, error) {
+	rows, err := q.db.QueryContext(ctx, listIgnoredBackupFolders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BackupIgnoredFolder
+	for rows.Next() {
+		var i BackupIgnoredFolder
+		if err := rows.Scan(&i.Stack, &i.FolderKey, &i.IgnoredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

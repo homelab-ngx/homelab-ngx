@@ -191,6 +191,16 @@ func (n *Notifier) MarkRead(ctx context.Context, upTo int64) (MarkReadResponse, 
 	return MarkReadResponse{ReadUpTo: readUpTo, Unread: unread}, nil
 }
 
+// ClearLog removes all notification history entries while leaving open problems
+// intact, and broadcasts an updated snapshot.
+func (n *Notifier) ClearLog(ctx context.Context) error {
+	if err := n.st.ClearLog(ctx); err != nil {
+		return err
+	}
+	n.BroadcastSnapshot(ctx)
+	return nil
+}
+
 // payload is m as a channel gets it: the dashboard link from the path.
 func (n *Notifier) payload(m Message) Payload {
 	return Payload{

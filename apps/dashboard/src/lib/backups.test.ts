@@ -10,6 +10,7 @@ import {
   destinationProblem,
   draftOf,
   draftProblem,
+  ignoredFolders,
   inputOf,
   KEEP_PRESETS,
   parseSchedule,
@@ -198,23 +199,33 @@ describe("backup draft", () => {
   });
 });
 
-describe("uncovered", () => {
-  it("lists the folders no backup includes", () => {
+describe("uncovered and ignored", () => {
+  it("excludes stopped stacks and ignored folders from uncovered and lists ignored folders", () => {
     const c: Coverage = {
       uncovered: 1,
       stacks: [
         {
           stack: "immich",
+          running: true,
           prepare: "",
           folders: [
-            { key: "A", label: "Library", host_path: "/p", excludes: [], problem: "", covered_by: [] },
-            { key: "B", label: "Dumps", host_path: "/d", excludes: [], problem: "", covered_by: ["Homelab"] },
+            { key: "A", label: "Library", host_path: "/p", excludes: [], problem: "", covered_by: [], ignored: false },
+            { key: "B", label: "Dumps", host_path: "/d", excludes: [], problem: "", covered_by: ["Homelab"], ignored: false },
+            { key: "C", label: "Cache", host_path: "/c", excludes: [], problem: "", covered_by: [], ignored: true },
           ],
+        },
+        {
+          stack: "stopped",
+          running: false,
+          prepare: "",
+          folders: [{ key: "S", label: "State", host_path: "/s", excludes: [], problem: "", covered_by: [], ignored: false }],
         },
       ],
     };
     expect(uncovered(c)).toEqual([{ stack: "immich", key: "A", label: "Library" }]);
+    expect(ignoredFolders(c)).toEqual([{ stack: "immich", key: "C", label: "Cache" }]);
     expect(uncovered(undefined)).toEqual([]);
+    expect(ignoredFolders(undefined)).toEqual([]);
   });
 });
 
@@ -333,14 +344,15 @@ describe("ticking recommended folders", () => {
   const stacks: Coverage["stacks"] = [
     {
       stack: "media",
+      running: true,
       prepare: "",
       folders: [
-        { key: "/a", label: "A", host_path: "/x/a", excludes: [], problem: "", covered_by: [] },
-        { key: "/b", label: "B", host_path: "/x/b", excludes: [], problem: "", covered_by: [] },
-        { key: "GONE", label: "Gone", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [] },
+        { key: "/a", label: "A", host_path: "/x/a", excludes: [], problem: "", covered_by: [], ignored: false },
+        { key: "/b", label: "B", host_path: "/x/b", excludes: [], problem: "", covered_by: [], ignored: false },
+        { key: "GONE", label: "Gone", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [], ignored: false },
       ],
     },
-    { stack: "peer", prepare: "", folders: [{ key: "/p", label: "P", host_path: "/x/p", excludes: [], problem: "", covered_by: [] }] },
+    { stack: "peer", running: true, prepare: "", folders: [{ key: "/p", label: "P", host_path: "/x/p", excludes: [], problem: "", covered_by: [], ignored: false }] },
   ];
   const keys = (list: SourceDraft[]) => list.map((s) => (s.kind === "stack" ? `${s.stack}:${s.folder}` : s.kind));
 

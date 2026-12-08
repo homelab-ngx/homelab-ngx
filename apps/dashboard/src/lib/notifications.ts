@@ -153,29 +153,37 @@ export function attention(s: Snapshot | undefined): number {
   return problemCount(s) + (s?.unread ?? 0);
 }
 
-/** A history row's mark: a problem opening or coming back, its end, or a plain message. */
-export function kindTone(e: Entry): Tone {
-  if (e.kind === "resolved") return "ok";
-  if (e.kind === "sent") return e.severity === "alert" ? "warn" : "idle";
-  return e.kind === "reminded" ? "warn" : "bad";
+export type UrgencyLevel = "info" | "warning" | "error" | "resolved";
+
+/** A history row's urgency mark and level from its kind and severity. */
+export function entryUrgency(e: Entry): { tone: Tone; level: UrgencyLevel } {
+  if (e.kind === "resolved") return { tone: "ok", level: "resolved" };
+  if (e.kind === "opened") return { tone: "bad", level: "error" };
+  if (e.kind === "reminded") return { tone: "warn", level: "warning" };
+  return e.severity === "alert" ? { tone: "warn", level: "warning" } : { tone: "info", level: "info" };
 }
 
-/** Whether any delivery attempt failed for reasons other than a channel filter. */
-export function deliveryHasError(e: Entry): boolean {
-  return e.deliveries.some((d) => !d.ok && !d.filtered);
+export interface DeliveryIssue {
+  channel: string;
+  outcome: "failed" | "filtered";
 }
 
-/** What happened delivering an entry externally, or "" when every enabled channel took it. */
-export function delivery(e: Entry): string {
-  if (e.deliveries.length === 0) return "not sent";
-  if (e.deliveries.every((d) => d.filtered)) return "not sent: filtered";
-  return e.deliveries
-    .flatMap((d) => {
-      if (d.filtered) return [`${d.channel} filtered`];
-      if (!d.ok) return [`${d.channel} failed`];
-      return [];
-    })
-    .join(", ");
+export type DeliveryStatus =
+  | { kind: "none" }
+  | { kind: "all_filtered" }
+  | { kind: "issues"; items: DeliveryIssue[]; hasError: boolean };
+
+/** Structured external delivery issues for a log entry, hiding unconfigured or fully delivered cases. */
+export function deliveryStatus(e: Entry): DeliveryStatus {
+  if (e.deliveries.length === 0) return { kind: "none" };
+  if (e.deliveries.every((d) => d.filtered)) return { kind: "all_filtered" };
+  const items: DeliveryIssue[] = [];
+  for (const d of e.deliveries) {
+    if (d.filtered) items.push({ channel: d.channel, outcome: "filtered" });
+    else if (!d.ok) items.push({ channel: d.channel, outcome: "failed" });
+  }
+  if (items.length === 0) return { kind: "none" };
+  return { kind: "issues", items, hasError: items.some((i) => i.outcome === "failed") };
 }
 
 /** The body's first line, without a title it repeats. */

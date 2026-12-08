@@ -4,10 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dashboard = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const DEMO_URL = "http://localhost:3002";
+export const DEMO_URL = "http://127.0.0.1:3002";
 
 export async function serveDemo() {
-  const child = spawn("npm", ["run", "preview:demo"], { cwd: dashboard, stdio: "ignore" });
+  const child = spawn("npm", ["run", "preview:demo", "--", "--host", "127.0.0.1"], { cwd: dashboard, stdio: "ignore" });
   for (let i = 0; i < 60; i++) {
     const up = await fetch(DEMO_URL).then((r) => r.ok, () => false);
     if (up) return () => child.kill();

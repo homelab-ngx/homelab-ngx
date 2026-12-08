@@ -156,6 +156,11 @@ export function markNotificationsRead(h: Host, upTo: number): Schema<"MarkReadRe
   return { read_up_to: n.readUpTo, unread: unreadCount(n) };
 }
 
+export function clearNotificationLog(h: Host): void {
+  h.notifications.entries = [];
+  emitSnapshot(h);
+}
+
 export function listNotificationLog(h: Host, before = 0, limit = 50): Schema<"NotificationLogEntry">[] {
   const items = before > 0 ? h.notifications.entries.filter((e) => e.id < before) : h.notifications.entries;
   return items.slice(0, limit);

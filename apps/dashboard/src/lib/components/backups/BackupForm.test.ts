@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api/client.ts";
-import type { Coverage, Destination } from "../../backups.ts";
+import type { Backup, Coverage, Destination } from "../../backups.ts";
 import BackupForm from "./BackupForm.svelte";
 
 const coverage: Coverage = {
@@ -9,10 +9,19 @@ const coverage: Coverage = {
   stacks: [
     {
       stack: "immich",
+      running: true,
       prepare: "",
       folders: [
-        { key: "UPLOAD_DIR", label: "Library", host_path: "/pool/immich", excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], problem: "", covered_by: ["Other"] },
-        { key: "/var/backup", label: "Database dumps", host_path: "/cache/appdata/stacks/immich/root/var/backup", excludes: [], problem: "", covered_by: [] },
+        { key: "UPLOAD_DIR", label: "Library", host_path: "/pool/immich", excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], problem: "", covered_by: ["Other"], ignored: false },
+        { key: "/var/backup", label: "Database dumps", host_path: "/cache/appdata/stacks/immich/root/var/backup", excludes: [], problem: "", covered_by: [], ignored: true },
+      ],
+    },
+    {
+      stack: "stopped-app",
+      running: false,
+      prepare: "",
+      folders: [
+        { key: "/data", label: "Stopped data", host_path: "/pool/stopped", excludes: [], problem: "", covered_by: [], ignored: false },
       ],
     },
   ],
@@ -75,11 +84,12 @@ describe("BackupForm", () => {
         ...coverage.stacks,
         {
           stack: "media",
+          running: true,
           prepare: "",
           folders: [
-            { key: "/cache/appdata", label: "App settings", host_path: "/x/appdata", excludes: [], problem: "", covered_by: [] },
-            { key: "/var/lib/qui", label: "qui settings", host_path: "/x/qui", excludes: [], problem: "", covered_by: [] },
-            { key: "MISSING_DIR", label: "Lost folder", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [] },
+            { key: "/cache/appdata", label: "App settings", host_path: "/x/appdata", excludes: [], problem: "", covered_by: [], ignored: false },
+            { key: "/var/lib/qui", label: "qui settings", host_path: "/x/qui", excludes: [], problem: "", covered_by: [], ignored: false },
+            { key: "MISSING_DIR", label: "Lost folder", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [], ignored: false },
           ],
         },
       ],
@@ -111,5 +121,65 @@ describe("BackupForm", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const sent = post.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string; folder?: string }[] } };
     expect(sent.body.sources.map((s) => `${s.stack}:${s.folder}`)).toEqual(["immich:UPLOAD_DIR", "immich:/var/backup", "media:/cache/appdata"]);
+  });
+
+  it("hides stopped stacks from a new backup while keeping already-selected stopped folders intact when editing", async () => {
+    const patch = vi.spyOn(api, "PATCH").mockResolvedValue({ data: {}, response: new Response() } as never);
+    const onSaved = vi.fn();
+
+    // New backup: stopped-app is hidden, ignored folder on running immich stays selectable.
+    const first = render(BackupForm, {
+      props: { backup: null, coverage, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} },
+    });
+    expect(screen.queryByText(/Stopped data/)).toBeNull();
+    expect(screen.getByLabelText(/Database dumps/)).toBeTruthy();
+    first.unmount();
+
+    // Existing backup including stopped-app:/data keeps it intact and not as an orphan.
+    const existing = {
+      id: 7,
+      name: "Nightly",
+      enabled: true,
+      schedule: "0 4 * * *",
+      bwlimit: "",
+      transfers: 0,
+      healthcheck_url: "",
+      destinations: [{ id: 3, name: "Backblaze", kind: "s3", ready: true }],
+      sources: [
+        {
+          kind: "stack",
+          stack: "stopped-app",
+          folder: "/data",
+          path: "",
+          remote_path: null,
+          excludes: [],
+          declared_excludes: [],
+          size_only: false,
+          label: "stopped-app: Stopped data",
+          host_path: "/pool/stopped",
+          problem: "",
+        },
+      ],
+      running: false,
+      previewing: false,
+      has_preview: false,
+      overdue: false,
+      last_run: null,
+      last_success: null,
+      next_run: null,
+      recent_runs: [],
+      created_at: "",
+      updated_at: "",
+    } as Backup;
+
+    render(BackupForm, {
+      props: { backup: existing, coverage, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} },
+    });
+    expect(screen.queryByText("No longer recommended")).toBeNull();
+    expect((screen.getByLabelText(/Stopped data/) as HTMLInputElement).checked).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const sent = patch.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string; folder?: string }[] } };
+    expect(sent.body.sources.map((s) => `${s.stack}:${s.folder}`)).toEqual(["stopped-app:/data"]);
   });
 });
