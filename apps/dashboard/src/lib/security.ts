@@ -45,22 +45,19 @@ export const RESULT: Record<
   failed: { tone: "bad", label: "failed" },
 };
 
+export type CountedSeverity = "critical" | "high" | "medium" | "low";
+
 /** The count of findings at each severity, most severe first, without the empty ones. */
-export function countsLabel(c: SecurityAuditItem["counts"]): string {
-  const parts = (["critical", "high", "medium", "low"] as const)
-    .filter((k) => c[k] > 0)
-    .map((k) => `${c[k]} ${k}`);
-  return parts.length ? parts.join(" · ") : "no findings";
+export function severityCounts(c: SecurityAuditItem["counts"]): { severity: CountedSeverity; count: number }[] {
+  return (["critical", "high", "medium", "low"] as const).filter((k) => c[k] > 0).map((k) => ({ severity: k, count: c[k] }));
 }
 
-/** What an audit cost, shortest form: dollars charged, else the plan's allowance spent, else tokens. */
-export function costLabel(u: SecurityAuditItem["usage"]): string {
-  const dollars = (n: number) =>
-    `$${n >= 0.01 ? n.toFixed(2) : n.toPrecision(2)}`;
-  if (u.cost) return dollars(u.cost);
-  if (u.allowance) return `${dollars(u.allowance)} of plan`;
+/** What an audit cost: dollars charged, else the plan's allowance spent in dollars, else tokens; none when nothing was counted. */
+export function auditCost(u: SecurityAuditItem["usage"]): { kind: "charged" | "allowance" | "tokens" | "none"; amount: number } {
+  if (u.cost) return { kind: "charged", amount: u.cost };
+  if (u.allowance) return { kind: "allowance", amount: u.allowance };
   const tokens = u.input_tokens + u.output_tokens;
-  return tokens ? `${Math.round(tokens / 1000)}k tokens` : "–";
+  return tokens ? { kind: "tokens", amount: tokens } : { kind: "none", amount: 0 };
 }
 
 /** Every finding of an audit by id. */

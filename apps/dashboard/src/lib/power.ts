@@ -17,7 +17,7 @@ export type PowerAction = "reboot" | "poweroff";
 export const powerKey = keys.power;
 export const fetchPower = () => call<PowerStatus>(api.GET("/system/power"));
 
-export const actionLabel: Record<PowerAction, string> = { reboot: "Reboot", poweroff: "Shut down" };
+export const actionLabel: Record<PowerAction, string> = { reboot: "Reboot", poweroff: "Shut Down" };
 
 /** A shutdown is under way: the daemon is stopping the host. One that failed is not. */
 export const underWay = (s: PowerStatus | undefined) => !!s?.action && s.phase !== "idle" && s.phase !== "failed";

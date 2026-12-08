@@ -79,13 +79,13 @@ export function channelInput(d: ChannelDraft): ChannelInput {
     : { ...base, url: d.url.trim(), cert_sha256: d.pin.trim() || undefined };
 }
 
-/** Human summary of a channel's filter when it narrows external delivery, else "". */
-export function channelFilterSummary(c: Channel): string {
-  const parts: string[] = [];
-  if (c.filter?.min_severity === "alert") parts.push("Alerts only");
-  const muted = (c.filter?.muted ?? []).map((id) => CATEGORY_LABELS[id] ?? id);
-  if (muted.length > 0) parts.push(`${muted.join(", ")} muted`);
-  return parts.join(" · ");
+/** A channel's filter: whether it sends alerts only, and the labels of the kinds it mutes, in the form's order. */
+export function channelFilter(c: Channel): { alertsOnly: boolean; muted: string[] } {
+  const muted = c.filter?.muted ?? [];
+  return {
+    alertsOnly: c.filter?.min_severity === "alert",
+    muted: EVENT_CATEGORIES.filter((cat) => muted.includes(cat.id)).map((cat) => CATEGORY_LABELS[cat.id]),
+  };
 }
 
 const isHttp = (s: string) => /^https?:\/\/[^\s/]+/.test(s.trim());
@@ -106,9 +106,9 @@ export function channelProblem(d: ChannelDraft): string {
   return "";
 }
 
-/** Where a channel delivers, for its row. */
+/** Where a channel delivers: the ntfy topic (as server/topic off the default server), or the webhook's address. */
 export function channelWhere(c: Channel): string {
-  if (c.kind === "ntfy") return c.server && c.server !== DEFAULT_NTFY ? `${c.topic} on ${c.server.replace(/^https?:\/\//, "")}` : `${c.topic ?? ""}`;
+  if (c.kind === "ntfy") return c.server && c.server !== DEFAULT_NTFY ? `${c.server.replace(/^https?:\/\//, "").replace(/\/$/, "")}/${c.topic ?? ""}` : `${c.topic ?? ""}`;
   return c.url ?? "";
 }
 

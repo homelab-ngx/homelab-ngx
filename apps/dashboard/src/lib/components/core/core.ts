@@ -150,19 +150,21 @@ export interface Headline {
   tone: "ok" | "info";
   /** The state, in the status mark's words. */
   state: string;
-  /** The version it is about and what taking it means. */
-  detail: string;
+  /** The version it is about; empty when up to date. */
+  version: string;
+  /** For a downloaded update: whether installing it needs a reboot. */
+  reboot?: boolean;
 }
 
 /** What the page says first: waiting for a reboot, an update, or nothing to do. */
 export function headline(image: ImageStatus): Headline {
   const pending = pendingVersion(image);
-  if (image.pending_reboot) return { tone: "info", state: "reboot to finish", detail: pending };
+  if (image.pending_reboot) return { tone: "info", state: "reboot to finish", version: pending };
   const update = updateOf(image);
-  if (update) return { tone: "info", state: "update ready", detail: `${update.version} · ${update.reboot ? "needs a reboot" : "no reboot"}` };
+  if (update) return { tone: "info", state: "update ready", version: update.version, reboot: update.reboot };
   const release = availableRelease(image);
-  if (release) return { tone: "info", state: "update available", detail: release };
-  return { tone: "ok", state: "up to date", detail: "" };
+  if (release) return { tone: "info", state: "update available", version: release };
+  return { tone: "ok", state: "up to date", version: "" };
 }
 
 export type DeployNotice =
@@ -204,16 +206,16 @@ export function deployNotice(d: CoreDeploy, image?: ImageStatus): DeployNotice {
 
 /** An installed version's role label and mark tone. */
 export const VERSION_ROLE: Record<string, { tone: "ok" | "idle" | "info" | "bad"; label: string }> = {
-  booted: { tone: "ok", label: "Running image" },
-  good: { tone: "idle", label: "Fallback image" },
-  pending: { tone: "info", label: "Next boot" },
-  bad: { tone: "bad", label: "Failed image" },
+  booted: { tone: "ok", label: "Running Image" },
+  good: { tone: "idle", label: "Fallback Image" },
+  pending: { tone: "info", label: "Next Boot" },
+  bad: { tone: "bad", label: "Failed Image" },
 };
 
-/** Optional summary beside "Installed images"; blank in the normal running + fallback state. */
+/** Optional summary beside "Installed Images"; blank in the normal running + fallback state. */
 export function installedSummary(image: ImageStatus): string {
   const pending = pendingVersion(image);
-  if (pending) return `Next boot: ${pending}`;
+  if (pending) return `Next Boot: ${pending}`;
   const failed = image.installed.filter((v) => v.state === "bad" && v.version !== image.fell_back_from).length;
   if (failed > 0) return `${failed} failed`;
   return "";

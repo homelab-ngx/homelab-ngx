@@ -49,7 +49,7 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title={channel ? `Edit ${channel.name}` : "Add a channel"}
+  title={channel ? `Edit Channel "${channel.name}"` : "Add Channel"}
   description={channel ? KIND_LABEL[channel.kind] : "Tokens are stored encrypted on this host."}
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
@@ -96,7 +96,7 @@
       </div>
       <div class="grid gap-1">
         <label for="{id}-pin" class="text-muted">
-          <Help label="Certificate pin (optional)">
+          <Help label="Certificate Pin (optional)">
             For a receiver with a self-signed certificate: the SHA-256 of the certificate, in hex. Only that certificate is then accepted.
           </Help>
         </label>
@@ -134,11 +134,11 @@
       <div class="grid grid-cols-2 gap-2">
         <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'all' ? 'border-accent bg-accent-soft' : 'border-line'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="all" bind:group={draft.minSeverity} />
-          <span>Alerts and info</span>
+          <span>Alerts and Info</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'alert' ? 'border-accent bg-accent-soft' : 'border-line'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="alert" bind:group={draft.minSeverity} />
-          <span>Alerts only</span>
+          <span>Alerts Only</span>
         </label>
       </div>
     </fieldset>
@@ -176,7 +176,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={!!problem || pending} title={problem}>
-      {pending ? "Saving…" : creating ? "Add channel" : "Save"}
+      {pending ? "Saving…" : creating ? "Add Channel" : "Save Channel"}
     </button>
   {/snippet}
 </Modal>

@@ -95,13 +95,13 @@
     {#if powerError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{powerError}</p>{/if}
     {#if scheduled}
       <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-accent-soft px-3 py-2 text-accent">
-        <span class="grow">{scheduled.action === "reboot" ? "Reboots" : "Shuts down"} at {clockTime(scheduled.at)}</span>
-        <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>Cancel</button>
+        <span class="grow">{scheduled.action === "reboot" ? "Scheduled Reboot" : "Scheduled Shutdown"} <span class="tabular-nums">{clockTime(scheduled.at)}</span></span>
+        <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>{scheduled.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
       </p>
     {/if}
     <div class="mt-3 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot…</button>
-      <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut down…</button>
+      <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host…</button>
+      <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut Down Host…</button>
     </div>
   </section>
 </div>

@@ -29,15 +29,15 @@ describe("ImageCard", () => {
     show(img({ available: ["0.2.2", "0.1.0"], core: { active: "0.0.202611182129", installed: [], available: ["0.2.2", "0.1.0"] } }));
     expect(screen.getByRole("button", { name: "Update to 0.2.2…" })).toBeTruthy();
     expect(text()).toContain("update ready");
-    expect(text()).toContain("needs a reboot");
+    expect(text()).toContain("Needs a reboot");
     expect(text()).not.toContain("0.1.0");
   });
   it("labels installed images by role and omits the normal count", () => {
     show(img());
     expect(text()).toContain("up to date");
-    expect(text()).toContain("Installed images");
-    expect(text()).toContain("Running image");
-    expect(text()).toContain("Fallback image");
+    expect(text()).toContain("Installed Images");
+    expect(text()).toContain("Running Image");
+    expect(text()).toContain("Fallback Image");
     expect(text()).not.toContain("2 installed");
     expect(text()).not.toMatch(/\bgood\b|staged|Install\b/);
     expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
@@ -45,8 +45,8 @@ describe("ImageCard", () => {
   it("asks for the reboot when an update waits for one", () => {
     show(img({ pending_reboot: true, installed: [{ version: "0.2.2", state: "pending" }, { version: "0.0.202611182048", state: "booted" }] }));
     expect(text()).toContain("reboot to finish");
-    expect(text()).toContain("Next boot");
-    expect(screen.getByRole("button", { name: "Reboot…" })).toBeTruthy();
+    expect(text()).toContain("Next Boot");
+    expect(screen.getByRole("button", { name: "Reboot Host…" })).toBeTruthy();
   });
   it("says a version that did not start, outside the fold", () => {
     show(img({ fell_back_from: "0.2.2", installed: [{ version: "0.2.2", state: "bad" }, { version: "0.0.202611182048", state: "booted" }] }));
@@ -59,7 +59,7 @@ describe("ImageCard", () => {
   });
   it("hides the build without a source", () => {
     show(img({ source: "" }));
-    expect(screen.queryByRole("button", { name: "Build from main" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Build from Main" })).toBeNull();
   });
   it("reports the returned deploy to onStarted when Check now runs", async () => {
     const returned = {
@@ -84,7 +84,7 @@ describe("ImageCard", () => {
     const onStarted = vi.fn();
     try {
       show(img(), onStarted);
-      await fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
       await vi.waitFor(() => expect(onStarted).toHaveBeenCalledWith(returned));
     } finally {
       post.mockRestore();
@@ -104,7 +104,7 @@ describe("ImageCard", () => {
       await fireEvent.click(screen.getByLabelText("Now"));
       await vi.waitFor(() => expect(text()).toContain("backup All stacks except Immich"));
       expect(text()).toContain("Interrupted:");
-      expect(screen.getByRole("button", { name: "Update anyway" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Update Anyway" })).toBeTruthy();
 
       await fireEvent.click(screen.getByLabelText("At"));
       expect(text()).not.toContain("Interrupted:");

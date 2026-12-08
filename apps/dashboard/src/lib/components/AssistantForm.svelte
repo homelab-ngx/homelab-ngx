@@ -4,7 +4,8 @@
   import { api, call, describe, type AssistantModels, type AssistantSettings, type AssistantTest } from "#lib/api/client.ts";
   import { fetchAssistantLimits, keys, markStale } from "#lib/api/queries.ts";
   import { dateTime } from "#lib/format.ts";
-  import { CLAUDE_MODELS, LIMIT_WINDOWS, OPENAI_EXAMPLES, usageLabel } from "#lib/assistant.ts";
+  import { CLAUDE_MODELS, LIMIT_WINDOWS, OPENAI_EXAMPLES } from "#lib/assistant.ts";
+  import UsageFacts from "./ask/UsageFacts.svelte";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
 
@@ -150,7 +151,7 @@
       const s = await call<AssistantSettings>(api.PUT("/settings/assistant", { body: { provider: "none" } }));
       client.setQueryData(keys.assistant, s);
       test = null;
-      saved = "Off. The key is deleted.";
+      saved = "The assistant is off. The key is deleted.";
     } catch (err) {
       error = describe(err);
     } finally {
@@ -219,7 +220,7 @@
         spellcheck="false"
         required={provider === "openai"}
       />
-      <button type="button" class="btn" disabled={listing || !!working} onclick={listModels}>{listing ? "Listing…" : "List"}</button>
+      <button type="button" class="btn" disabled={listing || !!working} onclick={listModels}>{listing ? "Listing…" : "List Models"}</button>
     </div>
     <datalist id="assistant-models">
       {#each suggestions as m (m)}<option value={m}></option>{/each}
@@ -230,13 +231,13 @@
 
   <div class="flex max-w-md flex-col gap-1">
     <span class="label">
-      <Help label="Audit model (optional)">
+      <Help label="Audit Model (optional)">
         A stronger model that reasons, for the security audit. Same provider and key. Empty uses the model above.
       </Help>
     </span>
     <input
       class="input"
-      aria-label="Audit model"
+      aria-label="Audit Model"
       bind:value={auditModel}
       list="assistant-models"
       placeholder={model.trim() || "Same as the model"}
@@ -247,11 +248,11 @@
 
   <div class="flex max-w-md flex-col gap-1">
     <span class="label">
-      <Help label={provider === "openai" ? "API key (optional)" : "API key"}>
+      <Help label={provider === "openai" ? "API Key (optional)" : "API Key"}>
         Stored encrypted on the server and never shown again. Typing a new one replaces it.
       </Help>
     </span>
-    <input class="input" type="password" aria-label="API key" bind:value={apiKey} placeholder={keyKept ? "Stored" : ""} autocomplete="off" />
+    <input class="input" type="password" aria-label="API Key" bind:value={apiKey} placeholder={keyKept ? "Stored" : ""} autocomplete="off" />
   </div>
 
   {#if error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
@@ -264,17 +265,23 @@
     </button>
     <button type="button" class="btn" disabled={!!working || !changed} onclick={reset}>Reset</button>
     {#if enabled}
-      <button type="button" class="btn" disabled={!!working} onclick={runTest}>{working === "test" ? "Asking…" : "Test"}</button>
-      <button type="button" class="btn btn-danger" disabled={!!working} onclick={turnOff}>Turn off</button>
+      <button type="button" class="btn" disabled={!!working} onclick={runTest}>{working === "test" ? "Asking…" : "Test Assistant"}</button>
+      <button type="button" class="btn btn-danger" disabled={!!working} onclick={turnOff}>Turn Off</button>
     {/if}
   </div>
 
   {#if test}
     <div class="card" role="status">
-      <div class="flex flex-wrap items-center gap-2">
-        <Pill tone={test.ok ? "ok" : "bad"}>{test.ok ? "answers" : "no answer"}</Pill>
-        <span class="text-xs text-muted">{[test.model, `${test.seconds} s`, usageLabel(test.usage)].filter(Boolean).join(" · ")}</span>
-      </div>
+      <Pill tone={test.ok ? "ok" : "bad"}>{test.ok ? "answers" : "no answer"}</Pill>
+      <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+        {#if test.model}
+          <dt class="text-muted">Model</dt>
+          <dd class="break-words">{test.model}</dd>
+        {/if}
+        <dt class="text-muted">Response Time</dt>
+        <dd class="tabular-nums">{test.seconds} s</dd>
+        <UsageFacts usage={test.usage} />
+      </dl>
       {#if test.reply}<p class="mt-2 text-muted">“{test.reply}”</p>{/if}
       {#if test.error}<p class="mt-2 break-words text-bad">{test.error}</p>{/if}
     </div>
@@ -285,17 +292,26 @@
       <h2 id="limits-h" class="label">
         <Help label="Usage">The share of the plan's allowance spent in each window, as the provider reports it.</Help>
       </h2>
-      <ul class="mt-2 flex flex-col gap-1.5">
-        {#each limits.data.limits as l (l.window)}
-          <li class="grid grid-cols-[5rem_auto_1fr] items-center gap-3">
-            <span>{LIMIT_WINDOWS[l.window] ?? l.window}</span>
-            <Pill tone={l.status === "ok" ? "ok" : "warn"}>{l.status}</Pill>
-            <span class="min-w-0 text-muted tabular-nums">
-              {Math.round(l.percent)}%{#if l.resets_at}{" · "}resets {dateTime(l.resets_at, { weekday: "short", hour: "2-digit", minute: "2-digit" })}{/if}
-            </span>
-          </li>
-        {/each}
-      </ul>
+      <table class="mt-2 w-full border-collapse text-left tabular-nums">
+        <thead>
+          <tr class="border-b border-line">
+            <th scope="col" class="label py-1.5 pr-3">Window</th>
+            <th scope="col" class="label py-1.5 pr-3">State</th>
+            <th scope="col" class="label py-1.5 pr-3 text-right">Used</th>
+            <th scope="col" class="label py-1.5">Resets</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each limits.data.limits as l (l.window)}
+            <tr class="border-b border-line last:border-0">
+              <td class="py-1.5 pr-3">{LIMIT_WINDOWS[l.window] ?? l.window}</td>
+              <td class="py-1.5 pr-3"><Pill tone={l.status === "ok" ? "ok" : "warn"}>{l.status}</Pill></td>
+              <td class="py-1.5 pr-3 text-right">{Math.round(l.percent)}%</td>
+              <td class="py-1.5 text-muted">{l.resets_at ? dateTime(l.resets_at, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
   {:else if enabled && limits.error}
     <p class="text-xs break-words text-muted">Usage: {describe(limits.error)}</p>

@@ -48,16 +48,16 @@ export function appliedState(st: PowerProfileStatus): {
 
 /** A tunable's name for a row. */
 export const TUNABLES: Record<PowerTunable["name"], string> = {
-  governor: "CPU governor",
-  epp: "Energy preference",
-  aspm_policy: "PCIe ASPM policy",
-  aspm_links: "PCIe link sleep",
-  aspm_wired: "Wired card sleep",
+  governor: "CPU Governor",
+  epp: "Energy Preference",
+  aspm_policy: "PCIe ASPM Policy",
+  aspm_links: "PCIe Link Sleep",
+  aspm_wired: "Wired Card Sleep",
   pci_runtime_pm: "PCI runtime PM",
-  usb_autosuspend: "USB autosuspend",
-  sata_alpm: "SATA link power",
-  nmi_watchdog: "NMI watchdog",
-  dirty_writeback: "Disk write-back",
+  usb_autosuspend: "USB Autosuspend",
+  sata_alpm: "SATA Link Power",
+  nmi_watchdog: "NMI Watchdog",
+  dirty_writeback: "Disk Write-Back",
 };
 
 export interface TunableRow {

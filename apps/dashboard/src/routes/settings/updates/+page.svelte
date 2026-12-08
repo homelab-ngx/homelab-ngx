@@ -68,25 +68,25 @@
   function formatNotice(n: DeployNotice): string {
     switch (n.code) {
       case "reboot_pending":
-        return "No newer release · reboot to finish";
+        return "No newer release. Reboot to finish the update.";
       case "already_ready":
-        return `${n.version} · ready to update`;
+        return `${n.version} is downloaded and ready to install.`;
       case "image_up_to_date":
-        return "Image up to date";
+        return "The image is up to date.";
       case "downloaded":
-        return n.version ? `Downloaded ${n.version} · ready to update` : "Update downloaded";
+        return n.version ? `Downloaded ${n.version}. It is ready to install.` : "The update is downloaded.";
       case "already_on_main":
-        return n.rev ? `Already on main (${shortRev(n.rev)})` : "Already on main";
+        return n.rev ? `The newest commit on main, ${shortRev(n.rev)}, is already built.` : "The newest commit on main is already built.";
       case "built":
-        return n.version ? `Built ${n.version} · ready to update` : "Build finished";
+        return n.version ? `Built ${n.version}. It is ready to install.` : "The build finished.";
       case "core_up_to_date":
-        return "Dashboard up to date";
+        return "The dashboard is up to date.";
       case "core_updated":
-        return n.version ? `Updated to ${n.version}` : "Update finished";
+        return n.version ? `Updated to ${n.version}.` : "The update finished.";
       case "installed":
-        return n.version ? `Installed ${n.version} · boots on next reboot` : "Update installed";
+        return n.version ? `Installed ${n.version}. It starts at the next reboot.` : "The update is installed.";
       case "done":
-        return "Done";
+        return "Done.";
     }
   }
 
@@ -140,7 +140,7 @@
   {/snippet}
   {#snippet actions()}
     {#if image.data}
-      <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot…</button>
+      <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot Host…</button>
     {/if}
   {/snippet}
 </SettingsHead>
@@ -151,8 +151,8 @@
   {/if}
   {#if scheduled}
     <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-core-soft px-3 py-2 text-core">
-      <span class="grow">{scheduled.action === "reboot" ? "Reboots" : "Shuts down"} at {clockTime(scheduled.at)}</span>
-      <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>Cancel</button>
+      <span class="grow">{scheduled.action === "reboot" ? "Scheduled Reboot" : "Scheduled Shutdown"} <span class="tabular-nums">{clockTime(scheduled.at)}</span></span>
+      <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>{scheduled.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
     </p>
   {/if}
   {#if notice}
@@ -188,10 +188,10 @@
     <section class="card mt-5" aria-labelledby="stacks-h">
       <h2 id="stacks-h" class="font-semibold">Stacks</h2>
       <div class="mt-3 flex items-center justify-between gap-3">
-        <span>Quiet dependency updates</span>
+        <span>Quiet Dependency Updates</span>
         <Switch
           checked={stackSettings.data.quiet_updates === "dependencies"}
-          label="Quiet dependency updates"
+          label="Quiet Dependency Updates"
           disabled={setQuiet.isPending}
           onChange={(on) => setQuiet.mutate(on)}
         />

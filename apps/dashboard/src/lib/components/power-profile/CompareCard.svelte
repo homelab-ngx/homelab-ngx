@@ -52,8 +52,8 @@
     </div>
     <div class="flex flex-wrap items-center gap-3">
       <span class="flex items-center gap-2">
-        <Switch checked={idleOnly} label="Idle only" disabled={saving} onChange={toggle} />
-        <span aria-hidden="true">Idle only</span>
+        <Switch checked={idleOnly} label="Idle Only" disabled={saving} onChange={toggle} />
+        <span aria-hidden="true">Idle Only</span>
       </span>
       <select class="input w-auto" aria-label="Range" bind:value={range}>
         <option value="7d">7 days</option>
@@ -72,7 +72,7 @@
           <th class="label py-1 pr-3 text-right">Time</th>
           {#if metered}<th class="label py-1 pr-3 text-right">Wall</th>{/if}
           <th class="label py-1 pr-3 text-right">CPU</th>
-          <th class="label py-1 text-right">vs Balanced</th>
+          <th class="label py-1 text-right">Change from Balanced</th>
         </tr>
       </thead>
       <tbody>
@@ -88,6 +88,6 @@
       </tbody>
     </table>
   {:else if !profiles.isPending}
-    <p class="mt-3 text-muted">Nothing stored yet. Each minute from now on counts.</p>
+    <p class="mt-3 text-muted">No power readings are stored yet.</p>
   {/if}
 </section>

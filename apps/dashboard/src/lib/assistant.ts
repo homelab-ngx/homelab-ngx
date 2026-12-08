@@ -1,6 +1,4 @@
-/** The assistant's setup in words, for Settings and the stack editor. */
-import type { AnswerUsage, AssistantSettings } from "./api/client.ts";
-
+/** The assistant's providers, models and money figures, for Settings and the stack editor. */
 export const PROVIDERS = {
   none: "Off",
   anthropic: "Claude",
@@ -9,12 +7,6 @@ export const PROVIDERS = {
 
 /** Models offered for Claude; any other id can be typed. */
 export const CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-
-/** "Claude · claude-opus-5-5", or "Off". */
-export function assistantLabel(s: AssistantSettings | undefined): string {
-  if (!s || s.provider === "none") return PROVIDERS.none;
-  return `${PROVIDERS[s.provider]} · ${s.model}`;
-}
 
 /** Where an OpenAI-compatible server usually answers. */
 export const OPENAI_EXAMPLES = [
@@ -25,16 +17,8 @@ export const OPENAI_EXAMPLES = [
   { name: "OpenCode Go", url: "https://opencode.ai/inference/go/v1" },
 ];
 
-/** "15 in · 73 out · $0.00004 of plan": tokens, then what was charged or counted. */
-export function usageLabel(u: AnswerUsage | undefined): string {
-  if (!u || (!u.input_tokens && !u.output_tokens)) return "";
-  const parts = [`${u.input_tokens} in`, `${u.output_tokens} out`];
-  if (u.cost) parts.push(dollars(u.cost));
-  if (u.allowance) parts.push(`${dollars(u.allowance)} of plan`);
-  return parts.join(" · ");
-}
-
-function dollars(n: number): string {
+/** Dollars, to the cent, or to two significant digits below a cent: "$0.12", "$0.00004". */
+export function dollars(n: number): string {
   return `$${n >= 0.01 ? n.toFixed(2) : n.toPrecision(2)}`;
 }
 

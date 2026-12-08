@@ -41,7 +41,7 @@
 
 <HostCard
   anchor="meter"
-  title="Power meter"
+  title="Power Meter"
   subtitle="A smart plug in Home Assistant."
   help="The daemon reads a power sensor from Home Assistant, such as the plug this host is plugged into, to show its draw at the wall. Create a long-lived access token on your Home Assistant profile page."
   readOnly={false}
@@ -63,21 +63,21 @@
   {#if current.detail}<p class="text-bad">{current.detail}</p>{/if}
   <div class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1">
-      <label for="{id}-url" class="text-muted">Home Assistant address</label>
+      <label for="{id}-url" class="text-muted">Home Assistant Address</label>
       <input id="{id}-url" class="input" type="url" bind:value={url} placeholder="http://homeassistant.local:8123" autocomplete="off" />
     </div>
     <div class="grid gap-1">
-      <label for="{id}-entity" class="text-muted">Power entity</label>
+      <label for="{id}-entity" class="text-muted">Power Entity</label>
       <input id="{id}-entity" class="input" bind:value={entity} placeholder="sensor.server_plug_power" autocomplete="off" spellcheck="false" />
     </div>
     <div class="grid gap-1 sm:col-span-2">
-      <label for="{id}-token" class="text-muted">Access token</label>
+      <label for="{id}-token" class="text-muted">Access Token</label>
       <input id="{id}-token" class="input" type="password" bind:value={token} placeholder={current.has_token ? "Stored" : ""} autocomplete="off" />
     </div>
   </div>
   <div class="flex flex-wrap items-center gap-3">
     <button type="button" class="btn btn-sm" disabled={testing || !url.trim() || !entity.trim() || (!current.has_token && !token.trim())} onclick={runTest}>
-      {testing ? "Testing…" : "Test"}
+      {testing ? "Testing…" : "Test Meter"}
     </button>
     {#if test?.ok}
       <span>{test.name || entity.trim()}: {test.watts === null ? "no reading" : watts(test.watts)}</span>

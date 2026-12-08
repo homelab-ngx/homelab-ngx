@@ -3,7 +3,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { usageLabel } from "#lib/assistant.ts";
+  import UsageFacts from "#lib/components/ask/UsageFacts.svelte";
   import { stamp } from "#lib/format.ts";
   import { findingsById, POSTURE, RESULT, SEVERITY } from "#lib/security.ts";
   import FindingDialog from "./FindingDialog.svelte";
@@ -40,11 +40,19 @@
       {#if audit.posture}<Pill tone={POSTURE[audit.posture]}>{audit.posture}</Pill>
       {:else}<Pill tone={RESULT[audit.result].tone}>{RESULT[audit.result].label}</Pill>{/if}
     </div>
-    <p class="mt-1 text-xs text-muted">{[stamp(audit.started_at), audit.model, usageLabel(audit.usage)].filter(Boolean).join(" · ")}</p>
+    <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+      <dt class="text-muted">Started</dt>
+      <dd>{stamp(audit.started_at)}</dd>
+      {#if audit.model}
+        <dt class="text-muted">Model</dt>
+        <dd class="break-words">{audit.model}</dd>
+      {/if}
+      <UsageFacts usage={audit.usage} />
+    </dl>
     {#if audit.summary}<p class="mt-3">{audit.summary}</p>{/if}
     {#if audit.error}<p role="alert" class="mt-3 text-bad">{audit.error}</p>{/if}
     {#if first.length}
-      <h3 class="label mt-4">Fix first</h3>
+      <h3 class="label mt-4">Fix First</h3>
       <ol class="mt-1 divide-y divide-line">
         {#each first as f (f.id)}{@render row(f)}{/each}
       </ol>
@@ -69,7 +77,7 @@
       </ul>
     {/if}
     {#if c.strengths.length}
-      <Disclosure label="Done well" class="mt-3">
+      <Disclosure label="Done Well" class="mt-3">
         <ul class="list-disc pl-5">
           {#each c.strengths as s, i (i)}<li>{s}</li>{/each}
         </ul>
@@ -80,7 +88,7 @@
         <pre class="max-h-80 overflow-auto font-mono text-xs whitespace-pre-wrap">{c.raw}</pre>
       </Disclosure>
     {/if}
-    <Disclosure label="Sent" class="mt-3">
+    <Disclosure label="Material Sent" class="mt-3">
       <pre class="max-h-96 overflow-auto font-mono text-xs whitespace-pre-wrap">{c.material}</pre>
     </Disclosure>
   </section>

@@ -8,11 +8,11 @@
   const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
 </script>
 
-<svelte:head><title>AI assistant · Settings · Homelab-ngx</title></svelte:head>
+<svelte:head><title>AI Assistant · Settings · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
 <h1 class="mt-1 text-xl font-semibold">
-  <Help label="AI assistant">
+  <Help label="AI Assistant">
     Helps in the stack editor, explains failures, and runs security audits. In the editor, every proposed change is
     shown as a diff before applying.
   </Help>

@@ -57,7 +57,7 @@ describe("ChangelogCard", () => {
     });
     expect(screen.getByText("add outbound SMTP relay")).toBeTruthy();
     expect(screen.getByText("ready")).toBeTruthy();
-    expect(screen.getByText("Earlier releases")).toBeTruthy();
+    expect(screen.getByText("Earlier Releases")).toBeTruthy();
     expect(screen.getByText("2 versions")).toBeTruthy();
   });
 
@@ -83,7 +83,7 @@ describe("ChangelogCard", () => {
     });
     const details = container.querySelector("details");
     expect(details?.open).toBe(false);
-    expect(screen.queryByRole("button", { name: "Collapse" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Releases" })).toBeNull();
   });
 
   it("collapses earlier releases from both the header and bottom Collapse buttons", async () => {
@@ -98,20 +98,20 @@ describe("ChangelogCard", () => {
 
     details.open = true;
     await fireEvent(details, new Event("toggle"));
-    let buttons = screen.getAllByRole("button", { name: "Collapse" });
+    let buttons = screen.getAllByRole("button", { name: "Collapse Releases" });
     expect(buttons).toHaveLength(2);
 
     await fireEvent.click(buttons[1]!);
     expect(details.open).toBe(false);
-    expect(screen.queryByRole("button", { name: "Collapse" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Releases" })).toBeNull();
 
     details.open = true;
     await fireEvent(details, new Event("toggle"));
-    buttons = screen.getAllByRole("button", { name: "Collapse" });
+    buttons = screen.getAllByRole("button", { name: "Collapse Releases" });
     expect(buttons).toHaveLength(2);
 
     await fireEvent.click(buttons[0]!);
     expect(details.open).toBe(false);
-    expect(screen.queryByRole("button", { name: "Collapse" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Releases" })).toBeNull();
   });
 });

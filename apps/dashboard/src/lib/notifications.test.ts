@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   attention,
   channelDraft,
-  channelFilterSummary,
+  channelFilter,
   channelInput,
   channelProblem,
   channelState,
@@ -81,11 +81,11 @@ describe("channel form", () => {
 describe("channel rows", () => {
   it("names where a channel delivers and summarizes active filters", () => {
     expect(channelWhere(ntfy)).toBe("homelab");
-    expect(channelWhere({ ...ntfy, server: "https://ntfy.example.com" })).toBe("homelab on ntfy.example.com");
+    expect(channelWhere({ ...ntfy, server: "https://ntfy.example.com" })).toBe("ntfy.example.com/homelab");
     expect(channelWhere(hook)).toBe(hook.url);
-    expect(channelFilterSummary(ntfy)).toBe("");
-    expect(channelFilterSummary(hook)).toBe("Alerts only · Backups, Services muted");
-    expect(channelFilterSummary({ ...ntfy, filter: { min_severity: "all", muted: ["updates"] } })).toBe("Updates muted");
+    expect(channelFilter(ntfy)).toEqual({ alertsOnly: false, muted: [] });
+    expect(channelFilter(hook)).toEqual({ alertsOnly: true, muted: ["Backups", "Services"] });
+    expect(channelFilter({ ...ntfy, filter: { min_severity: "all", muted: ["updates"] } })).toEqual({ alertsOnly: false, muted: ["Updates"] });
   });
   it("puts a test result before the stored state", () => {
     expect(channelState(ntfy, false, undefined)).toEqual({ tone: "ok", label: "on" });

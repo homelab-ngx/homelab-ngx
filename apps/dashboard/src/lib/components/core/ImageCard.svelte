@@ -87,8 +87,8 @@
   }
   const boot = (version: string, mode: "once" | "default") => op.mutate(() => call(api.POST("/system-updates/image/boot", { body: { version, mode } })));
   const bootMenu = (version: string) => [
-    { label: "Boot once", onSelect: () => boot(version, "once") },
-    { label: "Boot by default", onSelect: () => boot(version, "default") },
+    { label: "Boot Once", onSelect: () => boot(version, "once") },
+    { label: "Boot by Default", onSelect: () => boot(version, "default") },
   ];
 
   // The time a release installs by itself: a draft of the stored one, saved
@@ -118,7 +118,8 @@
   <div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
     <p class="flex flex-wrap items-center gap-x-2">
       <Pill tone={head.tone}>{head.state}</Pill>
-      {#if head.detail}<span class="text-muted">{head.detail}</span>{/if}
+      {#if head.version}<span class="tabular-nums">{head.version}</span>{/if}
+      {#if head.reboot !== undefined}<span class="text-muted">{head.reboot ? "Needs a reboot" : "No reboot needed"}</span>{/if}
     </p>
     <div class="flex flex-wrap gap-2">
       {#if release}
@@ -127,11 +128,11 @@
         </button>
       {:else}
         <button type="button" class="btn" disabled={busy || op.isPending} onclick={download}>
-          {checking ? "Checking…" : "Check now"}
+          {checking ? "Checking…" : "Check for Updates"}
         </button>
       {/if}
       {#if image.pending_reboot}
-        <button type="button" class="btn btn-primary" disabled={busy} onclick={onReboot}>Reboot…</button>
+        <button type="button" class="btn btn-primary" disabled={busy} onclick={onReboot}>Reboot Host…</button>
       {:else if update}
         <button type="button" class="btn btn-primary" disabled={busy || op.isPending} onclick={() => (update.reboot ? (installing = true) : install())}>
           Update to {update.version}{update.reboot ? "…" : ""}
@@ -146,34 +147,34 @@
       <dd class="mt-0.5 tabular-nums">{runningVersion(image) || "–"}</dd>
     </div>
     <div>
-      <dt class="label">Newest release</dt>
+      <dt class="label">Newest Release</dt>
       <dd class="mt-0.5 tabular-nums">{image.release.latest || "–"}</dd>
     </div>
     <div>
-      <dt class="label">Checked</dt>
+      <dt class="label">Last Checked</dt>
       <dd class="mt-0.5 whitespace-nowrap">{image.release.checked_at ? ago(image.release.checked_at) : "–"}</dd>
     </div>
   </dl>
   {#if image.release.error}<p class="mt-2 text-muted">Check failed: {image.release.error}</p>{/if}
   {#if image.boot_check}
     <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">
-      <Help label="Start check failed">This version ran before, so the host stayed up. Fix the cause or pick another version under Installed images.</Help>: {image.boot_check}
+      <Help label="Start Check Failed">This version ran before, so the host stayed up. Fix the cause or pick another version under Installed Images.</Help>: {image.boot_check}
     </p>
   {/if}
   {#if image.fell_back_from}
     <p class="mt-3 flex flex-wrap items-center gap-x-2">
-      <Pill tone="warn">went back</Pill><span class="grow">{image.fell_back_from} did not start</span>
+      <Pill tone="warn">went back</Pill><span class="grow">{image.fell_back_from} did not start.</span>
       <RowMenu name={image.fell_back_from} items={bootMenu(image.fell_back_from)} />
     </p>
   {/if}
   {#if image.core.fell_back_from}
-    <p class="mt-3 flex flex-wrap items-center gap-x-2"><Pill tone="warn">went back</Pill>{image.core.fell_back_from} did not start</p>
+    <p class="mt-3 flex flex-wrap items-center gap-x-2"><Pill tone="warn">went back</Pill>{image.core.fell_back_from} did not start.</p>
   {/if}
 
   {#if error}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
 
   <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-    <Help label="Update automatically">Installs downloaded releases at this time of day and reboots when needed. Off: manual only.</Help>
+    <Help label="Update Automatically">Installs downloaded releases at this time of day and reboots when needed. Off: manual only.</Help>
     <div class="flex items-center gap-2.5">
       <input
         type="time"
@@ -183,7 +184,7 @@
         onchange={saveAuto}
         disabled={!auto || op.isPending}
       />
-      <Switch checked={auto} label="Update automatically" disabled={op.isPending} onChange={toggleAuto} />
+      <Switch checked={auto} label="Update Automatically" disabled={op.isPending} onChange={toggleAuto} />
     </div>
   </div>
 </section>
@@ -191,7 +192,7 @@
 {@render changelog?.()}
 
 <section class="card mt-4">
-  <Disclosure section label="Installed images" summary={slotSummary || undefined} remember="updates-versions">
+  <Disclosure section label="Installed Images" summary={slotSummary || undefined} remember="updates-versions">
     {#snippet help()}Keeps the running image and one fallback image. Boots the fallback automatically if an update fails.{/snippet}
     <ul class="flex flex-col divide-y divide-line">
       {#each versions as v (v.version)}
@@ -200,8 +201,8 @@
           <span class="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-0.5">
             <StatusMark tone={role.tone} />
             <span>{role.label}</span>
-            {#if image.oneshot === v.version}<span class="text-xs text-muted">· boots once</span>{/if}
-            {#if image.default === v.version}<span class="text-xs text-muted">· boots by default</span>{/if}
+            {#if image.oneshot === v.version}<span class="text-xs text-muted">boots once</span>{/if}
+            {#if image.default === v.version}<span class="text-xs text-muted">boots by default</span>{/if}
           </span>
           <span class="shrink-0 tabular-nums text-muted">{v.version}</span>
           <span class="flex w-8 shrink-0 justify-end">
@@ -222,7 +223,7 @@
     </ul>
     {#if image.default}
       <div class="mt-2 flex justify-end">
-        <button type="button" class="btn btn-sm" disabled={busy || op.isPending} onclick={() => boot("", "default")}>Boot newest by default</button>
+        <button type="button" class="btn btn-sm" disabled={busy || op.isPending} onclick={() => boot("", "default")}>Boot Newest by Default</button>
       </div>
     {/if}
   </Disclosure>
@@ -233,7 +234,7 @@
     <Disclosure section label="Development" summary={image.source} remember="updates-development">
       {#snippet help()}Builds main on this host when newer commits exist and prepares it as an update.{/snippet}
       <div class="flex justify-end">
-        <button type="button" class="btn" disabled={busy || op.isPending} onclick={build}>Build from main</button>
+        <button type="button" class="btn" disabled={busy || op.isPending} onclick={build}>Build from Main</button>
       </div>
     </Disclosure>
   </section>
@@ -242,7 +243,7 @@
 <Modal
   open={installing}
   onOpenChange={(o) => (installing = o)}
-  title="Update to {update?.version ?? ""}?"
+  title="Update to {update?.version ?? ""}"
   description="The dashboard restarts now. The rest of the update starts at a reboot."
 >
   {#snippet children()}
@@ -265,6 +266,6 @@
     {/if}
   {/snippet}
   {#snippet actions()}
-    <button type="button" class="btn {interrupts ? 'btn-danger' : 'btn-primary'}" onclick={install}>{interrupts ? "Update anyway" : "Update"}</button>
+    <button type="button" class="btn {interrupts ? 'btn-danger' : 'btn-primary'}" onclick={install}>{interrupts ? "Update Anyway" : "Update"}</button>
   {/snippet}
 </Modal>

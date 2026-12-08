@@ -28,7 +28,7 @@
   <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
     {#if extra > 0}<span>+{extra} more</span>{/if}
     {#if note.url}
-      <a class="link" href={note.url} target="_blank" rel="noreferrer">Full release notes</a>
+      <a class="link" href={note.url} target="_blank" rel="noreferrer">View Release Notes</a>
     {/if}
   </p>
 {/if}

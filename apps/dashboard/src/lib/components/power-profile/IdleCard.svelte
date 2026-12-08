@@ -49,9 +49,10 @@
     {#if wall !== null || idle.watts !== null}
       <div class="pt-0.5 text-right">
         <p class="text-lg tabular-nums">{watts(wall ?? idle.watts)}</p>
-        <p class="text-xs text-muted">
-          {wall === null ? "CPU package" : idle.watts === null ? "at the wall" : `at the wall · CPU ${watts(idle.watts)}`}
-        </p>
+        <p class="text-xs text-muted">{wall === null ? "CPU Package" : "At the Wall"}</p>
+        {#if wall !== null && idle.watts !== null}
+          <p class="text-xs"><span class="text-muted">CPU Package</span> <span class="tabular-nums">{watts(idle.watts)}</span></p>
+        {/if}
       </div>
     {/if}
   </div>
@@ -60,7 +61,10 @@
     <h4 class="label">CPU</h4>
     {@render bars(cpu, "CPU")}
     {#if idle.package_states.length}
-      <h4 class="label">Package{idle.deepest ? ` · deepest ${idle.deepest}` : ""}</h4>
+      <div class="flex flex-wrap items-baseline gap-x-3">
+        <h4 class="label">Package</h4>
+        {#if idle.deepest}<p class="text-xs"><span class="text-muted">Deepest State</span> {idle.deepest}</p>{/if}
+      </div>
       {@render bars(idle.package_states.map((p) => ({ ...p, latency_us: 0 })), "Package")}
     {/if}
     <h4 class="label">
@@ -72,6 +76,8 @@
           <thead>
             <tr class="border-b border-line bg-sunken">
               <th scope="col" class="label px-3 py-1.5">Device</th>
+              <th scope="col" class="label px-3 py-1.5">Address</th>
+              <th scope="col" class="label px-3 py-1.5">Hardware ID</th>
               <th scope="col" class="label px-3 py-1.5">Reason</th>
               <th scope="col" class="label px-3 py-1.5">Fix</th>
               <th scope="col" class="label px-3 py-1.5 text-right">State</th>
@@ -79,12 +85,11 @@
           </thead>
           <tbody>
             {#each current.blockers as b (b.kind + b.device)}
-              {@const fix = b.kind === "aspm_wired" ? `Wired · ${b.driver}` : profileLabel(b.fix)}
+              {@const fix = b.kind === "aspm_wired" ? `Wired Cards: ${b.driver}` : profileLabel(b.fix)}
               <tr class="border-b border-line align-baseline last:border-0">
-                <td class="px-3 py-2">
-                  <div>{blockerName(b)}</div>
-                  <div class="text-xs text-muted">{b.device}{#if b.id} · {b.id}{/if}</div>
-                </td>
+                <td class="px-3 py-2">{blockerName(b)}</td>
+                <td class="px-3 py-2 text-muted tabular-nums">{b.device}</td>
+                <td class="px-3 py-2 text-muted tabular-nums">{b.id || "–"}</td>
                 <td class="px-3 py-2 text-muted">{BLOCKER_REASON[b.kind]}</td>
                 <td class="px-3 py-2 text-muted">{fix}</td>
                 <td class="px-3 py-2 text-right"><Pill tone="warn">awake</Pill></td>
@@ -95,15 +100,19 @@
       </div>
       <ul class="grid gap-2 sm:hidden">
         {#each current.blockers as b (b.kind + b.device)}
-          {@const fix = b.kind === "aspm_wired" ? `Wired · ${b.driver}` : profileLabel(b.fix)}
+          {@const fix = b.kind === "aspm_wired" ? `Wired Cards: ${b.driver}` : profileLabel(b.fix)}
           <li class="rounded-md border border-line px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="min-w-0 truncate font-medium" title={blockerName(b)}>{blockerName(b)}</span>
               <Pill tone="warn">awake</Pill>
             </div>
             <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-              <dt class="label">Device</dt>
-              <dd class="min-w-0 truncate text-muted" title="{b.device}{b.id ? ` · ${b.id}` : ''}">{b.device}{#if b.id} · {b.id}{/if}</dd>
+              <dt class="label">Address</dt>
+              <dd class="min-w-0 truncate text-muted" title={b.device}>{b.device}</dd>
+              {#if b.id}
+                <dt class="label">Hardware ID</dt>
+                <dd class="min-w-0 truncate text-muted">{b.id}</dd>
+              {/if}
               <dt class="label">Reason</dt>
               <dd class="text-muted">{BLOCKER_REASON[b.kind]}</dd>
               <dt class="label">Fix</dt>

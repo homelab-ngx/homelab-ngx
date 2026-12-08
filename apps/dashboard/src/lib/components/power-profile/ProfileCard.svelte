@@ -38,7 +38,7 @@
   anchor="profile"
   title="Profile"
   subtitle="How far the host goes to save power."
-  help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
+  help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired Cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
   readOnly={current.read_only}
   dirty={profile !== current.profile || governor !== current.governor || !sameDrivers(wiredSleep, current.wired_sleep)}
   apply={async () => onSaved(await call(api.PUT("/system/power-profile", { body: { profile, governor, wired_sleep: wiredSleep } })))}
@@ -62,7 +62,7 @@
   </fieldset>
   {#if current.governors.length}
     <div class="grid gap-1">
-      <label for="{id}-gov" class="text-muted">CPU governor (optional)</label>
+      <label for="{id}-gov" class="text-muted">CPU Governor (optional)</label>
       <select id="{id}-gov" class="input sm:max-w-xs" bind:value={governor}>
         <option value="">The profile's</option>
         {#each current.governors as g (g)}<option value={g}>{g}</option>{/each}
@@ -71,7 +71,7 @@
   {/if}
   {#if drivers.length}
     <fieldset class="grid gap-1">
-      <legend class="text-muted">Wired cards that may sleep</legend>
+      <legend class="text-muted">Wired Cards</legend>
       {#each drivers as d (d.driver)}
         <label class="flex cursor-pointer items-baseline gap-2">
           <input type="checkbox" class="accent-accent" value={d.driver} bind:group={wiredSleep} />

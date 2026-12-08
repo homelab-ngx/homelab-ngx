@@ -103,6 +103,16 @@
   }));
 </script>
 
+<!-- A history row's time with its first body line, then where delivery failed or was filtered, on a labelled line. -->
+{#snippet subtitle(e: Entry, more: string, expanded: boolean, statusText: string, hasError: boolean)}
+  <span class="block text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
+    <time datetime={e.at}>{stamp(e.at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
+  </span>
+  {#if statusText}
+    <span class="block truncate text-xs text-muted">Delivery <span class={hasError ? "text-bad" : "text-fg"}>{statusText}</span></span>
+  {/if}
+{/snippet}
+
 <Dialog.Root open={true} onOpenChange={(o) => !o && onClose()}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-40 bg-black/50" />
@@ -115,7 +125,7 @@
           class="rounded-sm px-1.5 py-0.5 text-xs text-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           href="/settings/notifications"
           onclick={onClose}
-        >Channels</a>
+        >Edit Channels</a>
         <Dialog.Close class="rounded-md p-1 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="Close">
           <X class="size-4" aria-hidden="true" />
         </Dialog.Close>
@@ -125,8 +135,8 @@
         {#if failing.length > 0}
           <section aria-labelledby="tray-failing-h">
             <div class="flex items-center justify-between gap-2 bg-sunken px-4 py-1.5">
-              <h2 id="tray-failing-h" class="label py-0.5">Delivery</h2>
-              <a class="link text-xs" href="/settings/notifications" onclick={onClose}>Fix in Settings</a>
+              <h2 id="tray-failing-h" class="label py-0.5">Failing Channels</h2>
+              <a class="link text-xs" href="/settings/notifications" onclick={onClose}>Go to Channels</a>
             </div>
             <ul class="divide-y divide-line border-y border-line">
               {#each failing as f (f.name)}
@@ -148,9 +158,9 @@
         {/if}
 
         <section aria-labelledby="tray-open-h">
-          <h2 id="tray-open-h" class="label bg-sunken px-4 py-2">Open</h2>
+          <h2 id="tray-open-h" class="label bg-sunken px-4 py-2">Open Problems</h2>
           {#if open.length === 0}
-            <p class="border-t border-line px-4 py-2 text-muted">Nothing open.</p>
+            <p class="border-t border-line px-4 py-2 text-muted">No open problems.</p>
           {:else}
             <ul class="divide-y divide-line border-t border-line">
               {#each open as p (p.key)}
@@ -208,7 +218,7 @@
           <div class="flex items-center justify-between gap-2 border-t border-line bg-sunken px-4 py-1.5">
             <h2 id="tray-log-h" class="label py-0.5">History</h2>
             {#if entries.length > 0}
-              <button type="button" class="btn btn-sm" disabled={clearLog.isPending} onclick={() => clearLog.mutate()}>Clear</button>
+              <button type="button" class="btn btn-sm" disabled={clearLog.isPending} onclick={() => clearLog.mutate()}>Clear History</button>
             {/if}
           </div>
           {#if clearError}
@@ -234,7 +244,7 @@
                 {@const expanded = !!expandedLog[e.id]}
                 {@const hasBody = Boolean(e.body.trim() && e.body.trim() !== e.title.trim())}
                 {@const errors = e.deliveries.filter((d) => !d.ok && !d.filtered && d.error)}
-                {@const expandable = isEntryExpandable(e, statusText)}
+                {@const expandable = isEntryExpandable(e)}
                 <li class="px-4 py-2">
                   <div class="flex items-start gap-2">
                     {#if href}
@@ -247,9 +257,7 @@
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full {isCore ? 'bg-core' : 'bg-accent'}" aria-label="Unread"></span>{/if}
                           <span class="min-w-0 flex-1 group-hover:underline {isCore ? 'text-core' : 'text-accent'} {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
                         </span>
-                        <span class="block text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
-                          <time datetime={e.at}>{stamp(e.at)}</time>{#if statusText}&nbsp;·&nbsp;<span class={hasError ? "text-bad" : ""}>{statusText}</span>{/if}{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
-                        </span>
+                        {@render subtitle(e, more, expanded, statusText, hasError)}
                       </a>
                     {:else}
                       <div class="min-w-0 flex-1">
@@ -257,9 +265,7 @@
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-label="Unread"></span>{/if}
                           <span class="min-w-0 flex-1 {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
                         </span>
-                        <span class="block text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
-                          <time datetime={e.at}>{stamp(e.at)}</time>{#if statusText}&nbsp;·&nbsp;<span class={hasError ? "text-bad" : ""}>{statusText}</span>{/if}{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
-                        </span>
+                        {@render subtitle(e, more, expanded, statusText, hasError)}
                       </div>
                     {/if}
                     <span class="min-w-18 shrink-0"><Pill tone={urgency.tone}>{URGENCY_LABEL[urgency.level]}</Pill></span>
@@ -294,7 +300,7 @@
             {#if log.hasNextPage}
               <p class="px-4 py-3">
                 <button type="button" class="btn btn-sm" disabled={log.isFetchingNextPage} onclick={() => log.fetchNextPage()}>
-                  {log.isFetchingNextPage ? "Loading…" : "Older"}
+                  {log.isFetchingNextPage ? "Loading…" : "Show Older"}
                 </button>
               </p>
             {/if}

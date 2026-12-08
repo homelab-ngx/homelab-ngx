@@ -93,10 +93,10 @@ describe("Updates page", () => {
     const restore = mockApi([deploy({ id: 5, kind: "build", steps: ["fetch", "build", "prepare"], step: "prepare", phase: "Prepared 0.2.2", result: "healthy" })]);
     try {
       renderPage();
-      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy());
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy());
       expect(document.body.textContent).not.toContain("Building from main");
       expect(document.body.textContent).not.toContain("Verify signature");
-      expect(document.body.textContent).not.toContain("Image up to date");
+      expect(document.body.textContent).not.toContain("The image is up to date.");
     } finally {
       restore();
     }
@@ -107,13 +107,13 @@ describe("Updates page", () => {
     const restore = mockApi([], () => instant);
     try {
       renderPage();
-      const checkBtn = await vi.waitFor(() => screen.getByRole("button", { name: "Check now" }));
+      const checkBtn = await vi.waitFor(() => screen.getByRole("button", { name: "Check for Updates" }));
       await fireEvent.click(checkBtn);
-      await vi.waitFor(() => expect(document.body.textContent).toContain("Image up to date"));
+      await vi.waitFor(() => expect(document.body.textContent).toContain("The image is up to date."));
       expect(document.body.textContent).not.toContain("Verify signature");
 
       await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-      expect(document.body.textContent).not.toContain("Image up to date");
+      expect(document.body.textContent).not.toContain("The image is up to date.");
     } finally {
       restore();
     }

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { AskRun, type AskSubject } from "#lib/ask.svelte.ts";
-  import { usageLabel } from "#lib/assistant.ts";
   import Modal from "#lib/components/Modal.svelte";
   import AnswerParts from "./AnswerParts.svelte";
+  import UsageFacts from "./UsageFacts.svelte";
   import { followEnd } from "#lib/follow.ts";
 
   interface Props {
@@ -24,8 +24,6 @@
     return () => run.stop();
   });
 
-  const meta = $derived(run.answer ? [run.answer.model, usageLabel(run.answer.usage)].filter(Boolean).join(" · ") : "");
-
   function submit(e: SubmitEvent) {
     e.preventDefault();
     void run.ask(subject, question);
@@ -38,7 +36,7 @@
       <div class="flex items-center gap-2 text-muted" role="status">
         <span class="size-2 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
         {run.text ? "Writing…" : "Thinking…"}
-        <button type="button" class="link ml-auto text-xs" onclick={() => run.stop()}>Stop</button>
+        <button type="button" class="link ml-auto text-xs" onclick={() => run.stop()}>Stop Answer</button>
       </div>
     {/if}
     {#if run.running && run.thinking && !run.text}
@@ -57,7 +55,15 @@
     {#if run.error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{run.error}</p>
     {/if}
-    {#if meta}<p class="text-xs text-muted tabular-nums">{meta}</p>{/if}
+    {#if run.answer}
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+        {#if run.answer.model}
+          <dt class="text-muted">Model</dt>
+          <dd class="break-words">{run.answer.model}</dd>
+        {/if}
+        <UsageFacts usage={run.answer.usage} />
+      </dl>
+    {/if}
     <form id={formId} class="border-t border-line pt-3" onsubmit={submit}>
       <label>
         <span class="sr-only">Question</span>

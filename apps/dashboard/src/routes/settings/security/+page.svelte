@@ -41,11 +41,11 @@
   const blocked = $derived(!assistantOn ? "Set up the assistant first." : running ? "An audit is running." : "");
 </script>
 
-<svelte:head><title>Security audit · Settings · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Security Audit · Settings · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
 <h1 class="mt-1 text-xl font-semibold">
-  <Help label="Security audit">
+  <Help label="Security Audit">
     The assistant's audit model reviews what the daemon knows about the host, one area at a time: exposure, access, stacks,
     secrets and backups, updates. Secret values are removed first. It suggests; it changes nothing.
   </Help>
@@ -53,12 +53,12 @@
 
 <div class="mt-4 flex flex-wrap items-center gap-2">
   <button type="button" class="btn btn-primary" disabled={!!blocked || start.isPending} title={blocked || undefined} onclick={() => start.mutate()}>
-    {start.isPending ? "Gathering…" : "Run audit"}
+    {start.isPending ? "Gathering…" : "Run Audit"}
   </button>
   {#if (audits.data?.length ?? 0) > 1}
-    <button type="button" class="btn" onclick={() => (past = true)}>Past audits</button>
+    <button type="button" class="btn" onclick={() => (past = true)}>View Past Audits</button>
   {/if}
-  {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/assistant">Set up the assistant</a>{/if}
+  {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/assistant">Set Up the Assistant</a>{/if}
 </div>
 
 <div class="mt-5 grid max-w-3xl gap-4">
@@ -66,7 +66,7 @@
   {#if audits.error}
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(audits.error)}</p>
   {:else if audits.data && audits.data.length === 0}
-    <p class="text-muted">No audit yet.</p>
+    <p class="text-muted">No audits have been run.</p>
   {/if}
   {#if shown.data}
     {#if shown.data.result === "running"}<AuditProgress audit={shown.data} />{/if}

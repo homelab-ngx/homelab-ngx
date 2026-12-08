@@ -60,7 +60,7 @@ describe("NotificationsDialog", () => {
 
     const problemLink = await screen.findByRole("link", { name: "Backup 4 failed" });
     expect(problemLink.getAttribute("href")).toBe("/backups/4");
-    const channelsLink = screen.getByRole("link", { name: "Channels" });
+    const channelsLink = screen.getByRole("link", { name: "Edit Channels" });
     expect(channelsLink.getAttribute("href")).toBe("/settings/notifications");
 
     // History rows link directly instead of showing a separate "Open" link.
@@ -150,7 +150,7 @@ describe("NotificationsDialog", () => {
     expect(screen.getByText("warning")).toBeTruthy();
 
     // Clear button clears history while leaving Open problems intact and expandable.
-    await fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Clear History" }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("/notifications/log"));
     expect(await screen.findByText("No notifications in the last 90 days.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Backup 4 failed" })).toBeTruthy();

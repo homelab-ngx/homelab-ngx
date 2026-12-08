@@ -99,14 +99,14 @@
   }
 </script>
 
-<Modal {open} onOpenChange={(o) => !o && close()} title={wentBack ? "Update went back" : "Updated"}>
+<Modal {open} onOpenChange={(o) => !o && close()} title={wentBack ? "Update Went Back" : "Updated"}>
   {#snippet children()}
     <div class="grid gap-3">
       <p class="flex flex-wrap items-center gap-x-2">
         <Pill tone={wentBack ? "warn" : "ok"}>running</Pill>
         <span class="tabular-nums">{targetVersion}</span>
         {#if !wentBack && fromVersion && compareVersions(targetVersion, fromVersion) > 0}
-          <span class="text-xs text-muted tabular-nums">from {fromVersion}</span>
+          <span class="text-xs text-muted tabular-nums">Previous {fromVersion}</span>
         {/if}
       </p>
       {#if wentBack}
@@ -116,7 +116,7 @@
           {#if notes.length === 1}
             {@const n = notes[0]!}
             <div class="flex items-center justify-between gap-2">
-              <h3 class="font-semibold">What changed</h3>
+              <h3 class="font-semibold">What Changed</h3>
               {#if n.date}<span class="text-xs text-muted tabular-nums">{n.date}</span>{/if}
             </div>
             <ReleaseChanges note={n} />
@@ -133,7 +133,7 @@
           {/if}
         </div>
       {:else if changelog.isPending}
-        <p class="text-xs text-muted">Loading changes…</p>
+        <p class="text-xs text-muted">Loading the changelog…</p>
       {/if}
     </div>
   {/snippet}

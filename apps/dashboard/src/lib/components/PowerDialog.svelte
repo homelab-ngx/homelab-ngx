@@ -40,14 +40,14 @@
     void goto(href);
   }
 
-  const label = $derived(actionLabel[action] + (busy.length > 0 ? " anyway" : ""));
-  const verb = $derived(actionLabel[action].toLowerCase());
+  const verb = $derived(actionLabel[action]);
+  const label = $derived(busy.length > 0 ? `${verb} Anyway` : `${verb} Host`);
 </script>
 
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title={action === "reboot" ? "Reboot the host?" : "Shut down the host?"}
+  title="{verb} Host"
   description={action === "reboot"
     ? "The stacks stop and the pools unmount first. This page waits for the host."
     : "The stacks stop and the pools unmount first. Start it again with its power button."}
@@ -76,7 +76,7 @@
   {/snippet}
   {#snippet actions()}
     {#if frozen.length > 0}
-      <button type="button" class="btn btn-danger" disabled={pending || !status.data} onclick={() => confirm(false)}>{actionLabel[action]} without thawing</button>
+      <button type="button" class="btn btn-danger" disabled={pending || !status.data} onclick={() => confirm(false)}>{verb} Without Thawing</button>
       <button type="button" class="btn btn-primary" disabled={pending || !status.data} onclick={() => confirm(true)}>Thaw and {verb}</button>
     {:else}
       <button type="button" class="btn btn-danger" disabled={pending || !status.data} onclick={() => confirm(true)}>{label}</button>

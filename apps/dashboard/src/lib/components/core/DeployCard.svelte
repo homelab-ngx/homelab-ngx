@@ -66,12 +66,19 @@
     <ProgressBar value={share} label={title} tone={running ? "accent" : ok ? "ok" : "bad"} moving={running} />
   </div>
   <div class="mt-2"><StepBars rows={deployRows(deploy, running && away)} /></div>
-  <p class="mt-2 text-xs text-muted tabular-nums">
-    {duration(deploy.started_at, deploy.finished_at, now)}{#if left >= 1}
-      · about {clock(left)} left{/if}{#if running && away}
-      · restarting, still checking{:else if !running && !ok}
-      · {deployError(deploy)}{/if}
-  </p>
+  <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+    <dt class="text-muted">Elapsed</dt>
+    <dd>{duration(deploy.started_at, deploy.finished_at, now)}</dd>
+    {#if left >= 1}
+      <dt class="text-muted">Time Left</dt>
+      <dd>about {clock(left)}</dd>
+    {/if}
+  </dl>
+  {#if running && away}
+    <p class="mt-1 text-xs text-muted">The daemon is restarting. The health check goes on.</p>
+  {:else if !running && !ok}
+    <p class="mt-2 text-bad">{deployError(deploy)}.</p>
+  {/if}
   {#if deploy.reason}
     <pre class="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-bad-soft px-3 py-2 font-mono text-xs text-bad">{deploy.reason}</pre>
   {/if}

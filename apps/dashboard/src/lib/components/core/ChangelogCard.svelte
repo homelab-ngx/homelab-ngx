@@ -47,7 +47,7 @@
         <span class="text-xs text-muted tabular-nums">{releases.length} {releases.length === 1 ? "release" : "releases"}</span>
       {/if}
       {#if earlierOpen}
-        <button type="button" class="btn btn-sm" onclick={collapseEarlier}>Collapse</button>
+        <button type="button" class="btn btn-sm" onclick={collapseEarlier}>Collapse Releases</button>
       {/if}
     </div>
   </div>
@@ -65,7 +65,7 @@
     {#if split.earlier.length > 0}
       <div bind:this={earlierEl} class="mt-3 border-t border-line pt-3">
         <Disclosure
-          label="Earlier releases"
+          label="Earlier Releases"
           summary="{split.earlier.length} {split.earlier.length === 1 ? 'version' : 'versions'}"
           bind:open={earlierOpen}
         >
@@ -76,7 +76,7 @@
           </div>
           {#if earlierOpen}
             <div class="mt-3 flex justify-end border-t border-line pt-3">
-              <button type="button" class="btn btn-sm" onclick={collapseEarlier}>Collapse</button>
+              <button type="button" class="btn btn-sm" onclick={collapseEarlier}>Collapse Releases</button>
             </div>
           {/if}
         </Disclosure>

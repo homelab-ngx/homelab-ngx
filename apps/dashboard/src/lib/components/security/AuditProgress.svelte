@@ -3,7 +3,7 @@
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { duration } from "#lib/format.ts";
-  import { countsLabel } from "#lib/security.ts";
+  import FindingCounts from "./FindingCounts.svelte";
 
   interface Props {
     audit: SecurityAudit;
@@ -40,7 +40,14 @@
   >
     <div class="h-full rounded-full bg-accent transition-[width]" style:width="{Math.max(p.percent, 4)}%"></div>
   </div>
-  <p class="mt-2 text-xs text-muted tabular-nums">
-    {current?.title ?? "Summary"} · {p.done} of {p.total} · {countsLabel(audit.counts)} · {duration(audit.started_at, null, now)}
-  </p>
+  <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+    <dt class="text-muted">Current Area</dt>
+    <dd>{current?.title ?? "Summary"}</dd>
+    <dt class="text-muted">Areas Done</dt>
+    <dd>{p.done} of {p.total}</dd>
+    <dt class="text-muted">Findings</dt>
+    <dd><FindingCounts counts={audit.counts} /></dd>
+    <dt class="text-muted">Elapsed</dt>
+    <dd>{duration(audit.started_at, null, now)}</dd>
+  </dl>
 </section>
