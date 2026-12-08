@@ -1032,7 +1032,7 @@ export function newHost(now: () => number = Date.now): Host {
         kind: "install",
         version: "0.2.5",
         rev: "",
-        phase: "Health check",
+        phase: "Health Check",
         steps: ["install", "apply", "restart", "health"],
         step: "health",
         reason: "",
@@ -2606,12 +2606,12 @@ const deployWords: Record<DeployStep, string> = {
   fetch: "Fetch",
   build: "Build",
   prepare: "Prepare",
-  verify: "Verify signature",
+  verify: "Verify Signature",
   download: "Download",
   install: "Install for next reboot",
-  apply: "Apply core",
+  apply: "Apply Core",
   restart: "Restart",
-  health: "Health check",
+  health: "Health Check",
 };
 
 function build(

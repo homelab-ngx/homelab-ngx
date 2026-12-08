@@ -12,12 +12,12 @@ export const deployStepWord: Record<DeployStep, string> = {
   fetch: "Fetch",
   build: "Build",
   prepare: "Prepare",
-  verify: "Verify signature",
+  verify: "Verify Signature",
   download: "Download",
   install: "Install",
-  apply: "Apply core",
+  apply: "Apply Core",
   restart: "Restart",
-  health: "Health check",
+  health: "Health Check",
 };
 
 /** The steps of an install, for the page that waits for one it has not been told of yet. */

@@ -21,7 +21,7 @@ describe("operationSteps", () => {
   const op = (over: object) => ({ kind: "update", phase: "", started_at: "", steps: ["fetch", "build", "switch", "health"], ...over }) as Schema<"StackOperation">;
   it("follows the step the daemon names, whatever its phase says", () => {
     expect(operationSteps(op({ step: "fetch" })).current).toBe(0);
-    expect(operationSteps(op({ step: "switch", phase: "reworded" }))).toEqual({ steps: ["Fetch", "Build", "Switch", "Health check"], current: 2 });
+    expect(operationSteps(op({ step: "switch", phase: "reworded" }))).toEqual({ steps: ["Fetch", "Build", "Switch", "Health Check"], current: 2 });
   });
   it("shows the steps the daemon lists and no others", () => {
     expect(operationSteps(op({ steps: ["fetch", "build"], step: "build" })).steps).toEqual(["Fetch", "Build"]);

@@ -26,7 +26,7 @@ export const stepWord: Record<StackStep, string> = {
   build: "Build",
   switch: "Switch",
   start: "Start",
-  health: "Health check",
+  health: "Health Check",
 };
 
 /**

@@ -184,8 +184,8 @@
         {logs.isFetching ? "Reading…" : "Refresh Logs"}
       </button>
       {#if lines.length}
-        <button type="button" class="btn" onclick={copyLogs}>{copied ? "Copied" : "Copy"}</button>
-        <button type="button" class="btn" onclick={downloadLogs}>Download</button>
+        <button type="button" class="btn" onclick={copyLogs}>{copied ? "Copied" : "Copy Logs"}</button>
+        <button type="button" class="btn" onclick={downloadLogs}>Download Logs</button>
         <AskButton title="{label} logs" subject={{ kind: "logs", ref: unit, q: search || undefined, priority }} />
       {/if}
     </div>

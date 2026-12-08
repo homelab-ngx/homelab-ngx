@@ -60,11 +60,11 @@ describe("deployStep", () => {
 
 describe("stepsOf, deployError and deployNotice", () => {
   it("gives distinct steps to each update operation", () => {
-    expect(stepsOf(d({ kind: "download" }))).toEqual(["Verify signature", "Download", "Prepare"]);
+    expect(stepsOf(d({ kind: "download" }))).toEqual(["Verify Signature", "Download", "Prepare"]);
     expect(stepsOf(d({ kind: "build" }))).toEqual(["Fetch", "Build", "Prepare"]);
     expect(stepsOf(d({ kind: "image-update" }))).toEqual(["Install"]);
-    expect(stepsOf(d({ kind: "core-update" }))).toEqual(["Apply core", "Restart", "Health check"]);
-    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install", "Apply core", "Restart", "Health check"]);
+    expect(stepsOf(d({ kind: "core-update" }))).toEqual(["Apply Core", "Restart", "Health Check"]);
+    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install", "Apply Core", "Restart", "Health Check"]);
   });
   it("says nothing changed when the build failed", () => {
     expect(deployError(d({ result: "build_failed" }))).toMatch(/Nothing on the homelab changed/);

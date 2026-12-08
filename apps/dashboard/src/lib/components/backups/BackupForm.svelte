@@ -373,7 +373,7 @@
                       {#each s.excludes as e, j (j)}
                         <div class="flex flex-wrap items-center gap-1.5">
                           <input class="input min-w-0 flex-1 basis-28" aria-label="Skip pattern" autocomplete="off" placeholder="/cache/**" bind:value={e.pattern} />
-                          <input class="input min-w-0 flex-1 basis-28" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason (optional)" bind:value={e.reason} />
+                          <input class="input min-w-0 flex-1 basis-28" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason" bind:value={e.reason} />
                           <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove Pattern</button>
                         </div>
                       {/each}

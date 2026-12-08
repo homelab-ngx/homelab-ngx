@@ -246,27 +246,27 @@ describe("the request and the install", () => {
     const words = (d: CoreDeploy | undefined, away: boolean) => deployRows(d, away).map((r) => `${r.name}:${r.word}`);
     expect(words(install({ step: "restart", phase: "Restart" }), true)).toEqual([
       "Install:done",
-      "Apply core:done",
+      "Apply Core:done",
       "Restart:restarting",
-      "Health check:waiting",
+      "Health Check:waiting",
     ]);
     expect(words(install({ step: "install" }), true)).toEqual([
       "Install:done",
-      "Apply core:done",
+      "Apply Core:done",
       "Restart:restarting",
-      "Health check:waiting",
+      "Health Check:waiting",
     ]);
     expect(words(install({ result: "healthy", phase: "Installed 0.5.0; rebooting" }), false)).toEqual([
       "Install:done",
-      "Apply core:done",
+      "Apply Core:done",
       "Restart:done",
-      "Health check:done",
+      "Health Check:done",
     ]);
     expect(words(install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), false)).toEqual([
       "Install:done",
-      "Apply core:done",
+      "Apply Core:done",
       "Restart:done",
-      "Health check:failed",
+      "Health Check:failed",
     ]);
   });
 });
