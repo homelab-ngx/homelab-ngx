@@ -192,7 +192,7 @@
 <div class="relative overflow-x-auto">
   <table class="w-full border-collapse text-left tabular-nums">
     <thead>
-      <tr class="border-y border-line bg-sunken">
+      <tr class="border-b border-line">
         <th scope="col" class="label px-4 py-2">Service</th>
         <th scope="col" class="label px-3 py-2">State</th>
         <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">CPU</th>

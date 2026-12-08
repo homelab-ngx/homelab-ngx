@@ -52,15 +52,15 @@
   >
     {#each tabs as t (t.href)}
       {@const on = page.url.pathname === t.href}
-      {#if t.separated}<span class="my-2 mx-1 shrink-0 border-l border-line" aria-hidden="true"></span>{/if}
+      {#if t.separated}<span class="my-2 mx-0.5 shrink-0 border-l border-line sm:mx-1" aria-hidden="true"></span>{/if}
       <a
         href={t.href}
         aria-current={on ? "page" : undefined}
-        class="flex shrink-0 items-center gap-1 border-b-2 px-2 py-2 font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:gap-1.5 sm:px-3 sm:py-2.5 {on
+        class="flex shrink-0 items-center gap-1 border-b-2 px-1 py-2 font-medium whitespace-nowrap first:pl-0 last:pr-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:gap-1.5 sm:px-3 sm:py-2.5 sm:first:pl-3 sm:last:pr-3 {on
           ? 'border-accent text-accent'
           : 'border-transparent text-muted hover:text-fg'}"
       >
-        <t.Icon class="size-3.5 sm:size-4" aria-hidden="true" />{t.label}
+        <t.Icon class="size-4 max-sm:hidden" aria-hidden="true" />{t.label}
         {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
       </a>
     {/each}

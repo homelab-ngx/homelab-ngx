@@ -182,7 +182,7 @@
   <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
       <section aria-labelledby="stack-h" class="overflow-hidden rounded-lg border border-line bg-surface">
-        <div class="flex flex-col gap-3 p-4 sm:p-5">
+        <div class="p-4">
           <div class="flex items-start gap-3.5 sm:gap-4">
             <StackIcon src={stackIcon(s)} name={title} size="lg" />
             <div class="min-w-0 flex-1">
@@ -195,34 +195,34 @@
                   </Pill>
                 </div>
               </div>
-              <p class="mt-1 break-words text-muted">
-                {#if slug}{slug} ·{/if}
-                {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
-                {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
-                {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
-                {#if src.folder}· {src.folder}{/if}
-              </p>
+              <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted">
+                {#if slug}<span>{slug}</span>{/if}
+                {#if gen}<span>version {shortRev(gen.rev)}</span><span>built {stamp(gen.built_at)}</span>{/if}
+                {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button>{/if}
+                {#if src.web_url}<a class="link break-words" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}<span class="break-words">{src.name}</span>{/if}
+                {#if src.folder}<span class="break-words">{src.folder}</span>{/if}
+              </div>
+              {#if routeLinks(s.approved, s.declined_grants).length > 0}
+                <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Addresses">
+                  {#each routeLinks(s.approved, s.declined_grants) as l (l)}
+                    <li>
+                      <a
+                        href={l}
+                        target="_blank"
+                        rel="noreferrer"
+                        class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-sunken px-1.5 text-xs text-fg hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        >{l.slice(8)}<ExternalLink class="size-3 text-muted" aria-hidden="true" /></a
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
           </div>
-          {#if routeLinks(s.approved, s.declined_grants).length > 0}
-            <ul class="flex flex-wrap gap-1.5" aria-label="Addresses">
-              {#each routeLinks(s.approved, s.declined_grants) as l (l)}
-                <li>
-                  <a
-                    href={l}
-                    target="_blank"
-                    rel="noreferrer"
-                    class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-sunken px-1.5 text-xs text-fg hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                    >{l.slice(8)}<ExternalLink class="size-3 text-muted" aria-hidden="true" /></a
-                  >
-                </li>
-              {/each}
-            </ul>
-          {/if}
         </div>
         {#if s.update_state !== "up_to_date" && s.generation > 0 && !busy(s)}
           {@const banner = updateBanner(s)}
-          <div class="border-t border-accent/40 bg-accent-soft px-5 py-2.5">
+          <div class="border-t border-accent/40 bg-accent-soft px-4 py-2.5">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <div class="min-w-48 flex-1">
                 <span class="font-semibold">{BANNER_HEADING[banner.kind]}</span>
@@ -336,7 +336,7 @@
       {/if}
 
       <section aria-labelledby="services-h" class="overflow-hidden rounded-lg border border-line bg-surface">
-        <div class="flex items-baseline gap-2 px-4 py-3">
+        <div class="flex items-baseline gap-2 border-b border-line bg-sunken px-4 py-2">
           <h2 id="services-h" class="font-semibold">Services</h2>
           {#if h.total > 0}<span class="text-muted">{h.active} of {h.total} active</span>{/if}
         </div>
@@ -399,7 +399,7 @@
           <dd class="truncate" title={s.address}>{s.address}</dd>
         {/if}
         <dt class="text-muted">Stack repo</dt>
-        <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
+        <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}{#if s.approved && s.approved.rev !== gen?.rev}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
       </dl>
     </aside>
   </div>
