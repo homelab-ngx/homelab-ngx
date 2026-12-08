@@ -689,6 +689,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     freed_bytes: 6 * GB,
     collected_at: iso(h.now() - DAY),
     measured_at: iso(h.now() - 10 * MIN),
+    bases: [{ channel: "nixos-unstable", rev: "c555305170f8bdcc9d420912c04cdf3d6d61d08c", state: "ready", at: iso(h.now() - 180 * MIN) }],
   }),
   "/stacks-ids": () => ({
     min: 2000,

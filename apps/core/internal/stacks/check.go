@@ -80,6 +80,9 @@ func (s *Service) checkUpdates(ctx context.Context, readVersions bool) ([]Stack,
 		}
 	}
 	s.trackDependencies(ctx)
+	// A channel that moved gets its base built before a quiet update moves
+	// a stack to it, and before the operator's next update.
+	s.prepareBasesSoon(ctx)
 	s.notifyUpdates(ctx)
 	return s.List(ctx)
 }

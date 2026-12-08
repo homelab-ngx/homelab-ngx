@@ -4508,6 +4508,13 @@
       "NixStore": {
         "additionalProperties": false,
         "properties": {
+          "bases": {
+            "description": "The stack bases built ahead for the channels' newest commits, by channel: the NixOS system every stack shares, its build tools and the commit's nixpkgs source, kept until every stack on the channel runs the commit.",
+            "items": {
+              "$ref": "#/components/schemas/StackBase"
+            },
+            "type": "array"
+          },
           "collected_at": {
             "description": "When garbage was last collected.",
             "format": "date-time",
@@ -4553,7 +4560,8 @@
           "total_bytes",
           "own_partition",
           "freed_bytes",
-          "collecting"
+          "collecting",
+          "bases"
         ],
         "type": "object"
       },
@@ -7225,6 +7233,45 @@
         },
         "required": [
           "rev"
+        ],
+        "type": "object"
+      },
+      "StackBase": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it reached its state.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "channel": {
+            "description": "The nixpkgs channel the stacks follow.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the build failed.",
+            "type": "string"
+          },
+          "rev": {
+            "description": "The channel's commit the base is for.",
+            "type": "string"
+          },
+          "state": {
+            "description": "queued and building: on its way; a quiet update of a stack on the channel waits for it. ready: kept in the store until every stack on the channel runs the commit. failed: the build failed (see error); the next update check tries again. low_disk: not built, the store's disk had too little free; the next update check tries again.",
+            "enum": [
+              "queued",
+              "building",
+              "ready",
+              "failed",
+              "low_disk"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "rev",
+          "state"
         ],
         "type": "object"
       },

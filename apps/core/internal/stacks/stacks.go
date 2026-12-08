@@ -135,6 +135,15 @@ type Service struct {
 	// collection (nixstore.go); guarded by storeMu.
 	storeMu  sync.Mutex
 	storeRec *storeRecord
+	// bases are the prepared stack bases by nixpkgs commit (bases.go), nil
+	// until read from the store record; guarded by basesMu, as is
+	// basesRunning, set while runBases builds.
+	basesMu      sync.Mutex
+	bases        map[string]StackBase
+	basesRunning bool
+	// buildBase builds the stack base at a nixpkgs commit and returns the
+	// paths to keep; a seam for tests, which have no nix.
+	buildBase func(ctx context.Context, rev string) ([]string, error)
 	// diskRecs is each stack's last measurement of its services' disk use
 	// (disk.go); guarded by diskMu. diskWalk is held while a root is walked,
 	// so two measurements never read the disk at once.
@@ -198,6 +207,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.compareNixpkgs = githubCompare(host.GitHubTokenFiles)
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.evalAppVersions = s.evalStackVersions
+	s.buildBase = s.nixBuildBase
 	registryClient := &http.Client{Timeout: imageVersionTimeout}
 	s.imageVersion = func(ctx context.Context, ref string) (string, error) {
 		return registryImageVersion(ctx, registryClient, ref)

@@ -361,6 +361,27 @@ export function systemDisk(s: Schema<"NixStore">): SystemDisk | null {
   return { own: s.own_partition, total, used, free: s.free_bytes, percent: of(used), parts };
 }
 
+/** A stack base built ahead for a channel's commit, as the system-disk card lists it. */
+export interface PreparedBase {
+  /** The full commit, the list's key. */
+  id: string;
+  channel: string;
+  rev: string;
+  state: string;
+  tone: "ok" | "warn" | "bad" | "info";
+}
+
+const baseState: Record<Schema<"StackBase">["state"], [string, PreparedBase["tone"]]> = {
+  queued: ["queued", "info"],
+  building: ["building", "info"],
+  ready: ["ready", "ok"],
+  failed: ["failed", "bad"],
+  low_disk: ["low disk", "warn"],
+};
+
+export const preparedBases = (s: Schema<"NixStore">): PreparedBase[] =>
+  s.bases.map((b) => ({ id: b.rev, channel: b.channel, rev: b.rev.slice(0, 7), state: baseState[b.state][0], tone: baseState[b.state][1] }));
+
 type PoolOperation = Schema<"PoolOperation">;
 
 /** A spare disk's kind, as the page says it. */

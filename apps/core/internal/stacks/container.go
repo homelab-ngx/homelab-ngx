@@ -82,6 +82,9 @@ type Host struct {
 	// nixpkgs source of each commit the stacks run (nixroots.go). Empty: the
 	// sources are not rooted.
 	NixpkgsRootsDir string
+	// BasesDir holds the gc roots of the stack bases built ahead of the
+	// stacks' updates (bases.go). Empty: none is built.
+	BasesDir string
 	// DiskFile is where the daemon keeps each stack's last measurement of
 	// its services' disk use. Empty: they are not measured.
 	DiskFile string
@@ -167,6 +170,7 @@ func DefaultHost(r cmdrunner.Runner, cacheDir string) Host {
 		SSHKeysDir: "/var/lib/homelab-daemon/stack-ssh-keys",
 		BuildsDir:  "/var/lib/homelab-daemon/stack-builds",
 		StoreDir:   "/nix/store", StoreFile: "/var/lib/homelab-daemon/nix-store.json", NixpkgsRootsDir: "/nix/var/nix/gcroots/homelab-nixpkgs",
+		BasesDir: "/nix/var/nix/gcroots/homelab-stack-bases",
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: DefaultAgeKeyFile,
 		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units",

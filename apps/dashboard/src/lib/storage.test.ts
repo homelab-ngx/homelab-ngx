@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, swatchOf, systemDisk, tiering, usedBy, withContents } from "./storage.ts";
+import { ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -177,13 +177,24 @@ describe("the file browser", () => {
 describe("the system disk", () => {
   const GB = 1e9;
   const store = (over: Partial<Parameters<typeof systemDisk>[0]> = {}) => ({
-    used_bytes: 12 * GB, free_bytes: 60 * GB, total_bytes: 100 * GB, own_partition: false, freed_bytes: 0, collecting: false, ...over,
+    used_bytes: 12 * GB, free_bytes: 60 * GB, total_bytes: 100 * GB, own_partition: false, freed_bytes: 0, collecting: false, bases: [], ...over,
   });
 
   it("shows the Nix store's share of what is used", () => {
     const d = systemDisk(store())!;
     expect([d.used, d.free, d.percent]).toEqual([40 * GB, 60 * GB, 40]);
     expect(d.parts.map((p) => [p.label, p.bytes])).toEqual([["Nix store", 12 * GB], ["Other", 28 * GB]]);
+  });
+
+  it("lists the prepared bases by channel, with their state", () => {
+    const bases = preparedBases(store({ bases: [
+      { channel: "nixos-unstable", rev: "c555305170f8bdcc9d420912c04cdf3d6d61d08c", state: "ready" },
+      { channel: "nixos-26.11", rev: "a".repeat(40), state: "low_disk" },
+    ] }));
+    expect(bases).toEqual([
+      { id: "c555305170f8bdcc9d420912c04cdf3d6d61d08c", channel: "nixos-unstable", rev: "c555305", state: "ready", tone: "ok" },
+      { id: "a".repeat(40), channel: "nixos-26.11", rev: "aaaaaaa", state: "low disk", tone: "warn" },
+    ]);
   });
 
   it("is one part until the store is measured, and on a partition of the store's own", () => {

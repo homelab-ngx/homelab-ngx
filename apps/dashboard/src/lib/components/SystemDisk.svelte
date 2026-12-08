@@ -3,10 +3,11 @@
   import { fetchNixStore, keys, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import { ago, bytes } from "#lib/format.ts";
-  import { fullness, systemDisk } from "#lib/storage.ts";
+  import { fullness, preparedBases, systemDisk } from "#lib/storage.ts";
 
   const store = createQuery(() => ({ queryKey: keys.nixStore, queryFn: fetchNixStore, refetchInterval: poll.slow }));
   const disk = $derived(store.data ? systemDisk(store.data) : null);
+  const bases = $derived(store.data ? preparedBases(store.data) : []);
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
 </script>
 
@@ -54,6 +55,21 @@
           {/if}
         </span>
       </div>
+      {#if bases.length}
+        <dl class="mt-3 border-t border-line pt-2 text-xs">
+          <dt class="text-muted">
+            <Help label="Prepared">
+              When a channel the stacks follow moves, the system every stack on it shares is built ahead, so their next updates download only their own packages. It is kept until every stack on the channel runs that commit.
+            </Help>
+          </dt>
+          {#each bases as b (b.id)}
+            <dd class="mt-1 flex flex-wrap items-baseline justify-between gap-x-4">
+              <span>{b.channel} <span class="text-muted tabular-nums">{b.rev}</span></span>
+              <span class={toneText[b.tone]}>{b.state}</span>
+            </dd>
+          {/each}
+        </dl>
+      {/if}
     </div>
   </section>
 {/if}

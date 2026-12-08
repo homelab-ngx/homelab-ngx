@@ -4512,6 +4512,8 @@ export interface components {
             lan: string[];
         };
         NixStore: {
+            /** @description The stack bases built ahead for the channels' newest commits, by channel: the NixOS system every stack shares, its build tools and the commit's nixpkgs source, kept until every stack on the channel runs the commit. */
+            bases: components["schemas"]["StackBase"][];
             /**
              * Format: date-time
              * @description When garbage was last collected.
@@ -5455,6 +5457,24 @@ export interface components {
             disabled?: string[];
             /** @description The fetched commit being approved. */
             rev: string;
+        };
+        StackBase: {
+            /**
+             * Format: date-time
+             * @description When it reached its state.
+             */
+            at?: string;
+            /** @description The nixpkgs channel the stacks follow. */
+            channel: string;
+            /** @description Why the build failed. */
+            error?: string;
+            /** @description The channel's commit the base is for. */
+            rev: string;
+            /**
+             * @description queued and building: on its way; a quiet update of a stack on the channel waits for it. ready: kept in the store until every stack on the channel runs the commit. failed: the build failed (see error); the next update check tries again. low_disk: not built, the store's disk had too little free; the next update check tries again.
+             * @enum {string}
+             */
+            state: "queued" | "building" | "ready" | "failed" | "low_disk";
         };
         StackBuildProgress: {
             /** @description The packages being built now, oldest first. */

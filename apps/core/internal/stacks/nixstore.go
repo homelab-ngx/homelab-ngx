@@ -42,22 +42,24 @@ const (
 
 // NixStore is the Nix store's use of its disk.
 type NixStore struct {
-	UsedBytes    int64      `json:"used_bytes" doc:"Size of the store; -1 until it is measured."`
-	MeasuredAt   *time.Time `json:"measured_at,omitempty" doc:"When used_bytes was measured."`
-	FreeBytes    int64      `json:"free_bytes" doc:"Free on the file system the store is on."`
-	TotalBytes   int64      `json:"total_bytes" doc:"Size of the file system the store is on."`
-	OwnPartition bool       `json:"own_partition" doc:"The store has a partition of its own (a host installed before the store moved to /var); otherwise it shares the host's data partition."`
-	CollectedAt  *time.Time `json:"collected_at,omitempty" doc:"When garbage was last collected."`
-	FreedBytes   int64      `json:"freed_bytes" doc:"What that collection freed."`
-	Collecting   bool       `json:"collecting" doc:"A collection is running or about to."`
+	UsedBytes    int64       `json:"used_bytes" doc:"Size of the store; -1 until it is measured."`
+	MeasuredAt   *time.Time  `json:"measured_at,omitempty" doc:"When used_bytes was measured."`
+	FreeBytes    int64       `json:"free_bytes" doc:"Free on the file system the store is on."`
+	TotalBytes   int64       `json:"total_bytes" doc:"Size of the file system the store is on."`
+	OwnPartition bool        `json:"own_partition" doc:"The store has a partition of its own (a host installed before the store moved to /var); otherwise it shares the host's data partition."`
+	CollectedAt  *time.Time  `json:"collected_at,omitempty" doc:"When garbage was last collected."`
+	FreedBytes   int64       `json:"freed_bytes" doc:"What that collection freed."`
+	Collecting   bool        `json:"collecting" doc:"A collection is running or about to."`
+	Bases        []StackBase `json:"bases" doc:"The stack bases built ahead for the channels' newest commits, by channel: the NixOS system every stack shares, its build tools and the commit's nixpkgs source, kept until every stack on the channel runs the commit."`
 }
 
 // storeRecord is what the daemon remembers of the store between restarts.
 type storeRecord struct {
-	UsedBytes   int64      `json:"used_bytes"`
-	MeasuredAt  *time.Time `json:"measured_at,omitempty"`
-	CollectedAt *time.Time `json:"collected_at,omitempty"`
-	FreedBytes  int64      `json:"freed_bytes"`
+	UsedBytes   int64       `json:"used_bytes"`
+	MeasuredAt  *time.Time  `json:"measured_at,omitempty"`
+	CollectedAt *time.Time  `json:"collected_at,omitempty"`
+	FreedBytes  int64       `json:"freed_bytes"`
+	Bases       []StackBase `json:"bases,omitempty"`
 }
 
 // StoreGate keeps a collection and a build apart. A build's result is in
@@ -204,6 +206,9 @@ func (s *Service) prune(ctx context.Context, name string) int {
 // generations go, and the store is collected.
 func (s *Service) tidy(ctx context.Context, name, kind string) {
 	n := s.prune(ctx, name)
+	// A stack that moved to its channel's commit may leave a base no stack
+	// wants; it goes with this collection.
+	s.sweepBasesNow(ctx)
 	// A start builds only a stack that has no generation yet.
 	if n > 0 || kind != opStart {
 		s.collectSoon()
@@ -305,7 +310,7 @@ func (s *Service) NixStore(context.Context) NixStore {
 	s.storeMu.Unlock()
 	out := NixStore{
 		UsedBytes: rec.UsedBytes, MeasuredAt: rec.MeasuredAt, CollectedAt: rec.CollectedAt, FreedBytes: rec.FreedBytes,
-		Collecting: s.gate.busy(),
+		Collecting: s.gate.busy(), Bases: s.Bases(),
 	}
 	if s.host.StoreDir == "" {
 		return out
@@ -342,6 +347,7 @@ func (s *Service) WatchStore(ctx context.Context) {
 		}
 		if _, free, err := s.statfs(s.storeMount()); err == nil && free < storeFloor {
 			s.log.Info("the Nix store's disk is low; collecting", "free_bytes", free)
+			s.dropBases()
 			s.collectSoon()
 		} else {
 			s.measureStore(ctx)
