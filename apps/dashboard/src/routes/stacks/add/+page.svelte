@@ -1,16 +1,20 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, describe, ProblemError, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
+  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchStack, type Schema, type Stack } from "#lib/api/client.ts";
   import { busy, checkStackEnabled, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
+  import MarketplaceSearch from "#lib/components/MarketplaceSearch.svelte";
+  import MarketplacesDialog from "#lib/components/MarketplacesDialog.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
+  import { marketplaceSourceGitUrl } from "#lib/marketplace.ts";
   import {
     mayFailKinds,
     serviceDisplayName,
@@ -21,30 +25,28 @@
   } from "#lib/stack-wizard.ts";
   import { describeSource, draftOf, folderSource, gitSource, serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
 
-  type Kind = "git" | "folder" | "write";
+  type Kind = "marketplace" | "git" | "folder" | "write";
   type Step = 0 | 1 | 2 | 3;
   const STEPS = ["Source", "Services", "Access", "Configure"] as const;
-  const STARTERS = [
-    { name: "immich", label: "Immich", url: "https://github.com/homelab-ngx/stack-immich" },
-    { name: "navidrome", label: "Navidrome", url: "https://github.com/homelab-ngx/stack-navidrome" },
-    { name: "plex-jellyfin", label: "Plex & Jellyfin", url: "https://github.com/homelab-ngx/stack-plex-jellyfin" },
-    { name: "samba", label: "Samba", url: "https://github.com/homelab-ngx/stack-samba" },
-    { name: "pocket-id", label: "Pocket ID", url: "https://github.com/homelab-ngx/stack-pocket-id" },
-  ] as const;
-  const BROWSE_STACKS = "https://github.com/homelab-ngx?q=stack-";
   const KINDS: [Kind, string][] = [
+    ["marketplace", "Marketplace"],
     ["git", "Git repository"],
     ["folder", "Local folder"],
     ["write", "Write it here"],
   ];
 
   const client = useQueryClient();
-  let kind = $state<Kind>("git");
+  let kind = $state<Kind>("marketplace");
+  let searchQuery = $state("");
+  let marketplaceSource = $state<string | null>(null);
+  let addingSource = $state<string | null>(null);
+  let marketplacesOpen = $state(false);
   let url = $state("");
   let branch = $state("");
   let folder = $state("");
   /** The name to install under; empty takes the one the stack suggests. */
   let chosenName = $state("");
+  let nameInput = $state<HTMLInputElement | null>(null);
   let error = $state("");
   let working = $state(false);
   let checking = $state(false);
@@ -70,21 +72,29 @@
   let privateKey = $state<PrivateKeyPrompt | null>(null);
   let copied = $state(false);
 
-  const source = $derived(kind === "git" ? gitSource(url, branch) : kind === "folder" ? folderSource(folder) : null);
+  const source = $derived(
+    kind === "marketplace"
+      ? marketplaceSource
+      : kind === "git"
+        ? gitSource(url, branch)
+        : kind === "folder"
+          ? folderSource(folder)
+          : null,
+  );
   const shownKey = $derived(privateKey && privateKey.source === source ? privateKey : null);
   const sourceHint = $derived(
     kind === "git"
       ? url.trim() && !source
         ? "Not a git URL. Use https://github.com/owner/repo, git@host:path or ssh://…"
         : ""
-      : folder.trim() && !source
+      : kind === "folder" && folder.trim() && !source
         ? "Not an absolute path."
         : "",
   );
 
   const nameHint = $derived(
     chosenName.trim() && !validStackName(chosenName.trim())
-      ? "Up to 12 lowercase letters, digits and dashes, starting with a letter."
+      ? "Up to 32 lowercase letters, digits and dashes, starting with a letter."
       : "",
   );
 
@@ -270,25 +280,37 @@
     }
   }
 
-  async function submitAdd() {
-    if (!source || nameHint) return;
+  async function switchToGit(src: string, errMsg = "") {
+    const parsed = marketplaceSourceGitUrl(src);
+    kind = "git";
+    url = parsed.url;
+    branch = parsed.branch;
+    chosenName = "";
+    privateKey = null;
+    error = errMsg;
+    await tick();
+    nameInput?.focus();
+  }
+
+  async function submitSource(src: string, requestedName: string, fromMarketplace: boolean) {
     // Going Back to Source and continuing unchanged reuses the fetched stack.
-    if (stack.data && check && addedSource === source && addedChosenName === chosenName.trim()) {
+    if (stack.data && check && addedSource === src && addedChosenName === requestedName) {
       error = "";
       currentStep = firstStepAfterSource(check);
       return;
     }
     error = "";
     working = true;
+    addingSource = fromMarketplace ? src : null;
     try {
-      const s = await call<Stack>(api.POST("/stacks", { body: { source, name: chosenName.trim() || undefined } }));
+      const s = await call<Stack>(api.POST("/stacks", { body: { source: src, name: requestedName || undefined } }));
       const seq = ++checkSeq;
       const res = await checkStackEnabled(s.name, { rev: s.fetched.rev });
       if (seq !== checkSeq) return;
       privateKey = null;
       name = s.name;
-      addedSource = source;
-      addedChosenName = chosenName.trim();
+      addedSource = src;
+      addedChosenName = requestedName;
       initializedFor = s.name;
       lastVarsSig = varsSignature(s);
       check = res;
@@ -299,22 +321,53 @@
     } catch (err) {
       if (err instanceof ProblemError && err.code === "private_repo" && typeof err.extra.public_key === "string" && err.extra.public_key) {
         privateKey = {
-          source,
+          source: src,
           publicKey: err.extra.public_key,
           fingerprint: typeof err.extra.fingerprint === "string" ? err.extra.fingerprint : "",
           deployKeyUrl: typeof err.extra.deploy_key_url === "string" ? err.extra.deploy_key_url : "",
         };
         copied = false;
+      } else if (err instanceof ProblemError && (err.code === "stack_exists" || err.code === "iface_taken")) {
+        const msg = `${describe(err)}. Set another name below.`;
+        if (fromMarketplace) {
+          await switchToGit(src, msg);
+        } else {
+          privateKey = null;
+          error = msg;
+          nameInput?.focus();
+        }
       } else {
         privateKey = null;
-        error =
-          err instanceof ProblemError && err.code === "stack_exists"
-            ? `${describe(err)}. Set another name below.`
-            : describe(err);
+        error = describe(err);
       }
     } finally {
       working = false;
+      addingSource = null;
     }
+  }
+
+  async function submitAdd() {
+    if (!source || (kind !== "marketplace" && nameHint)) return;
+    await submitSource(source, kind === "marketplace" ? "" : chosenName.trim(), kind === "marketplace");
+  }
+
+  async function addFromMarketplace(st: MarketplaceSearchStack) {
+    marketplaceSource = st.source;
+    await submitSource(st.source, "", true);
+  }
+
+  async function continueStack(stackName: string, src: string) {
+    marketplaceSource = src;
+    error = "";
+    privateKey = null;
+    if (stack.data?.name === stackName && check) {
+      currentStep = firstStepAfterSource(check);
+    } else {
+      name = stackName;
+      initializedFor = null;
+      check = null;
+    }
+    await goto(`/stacks/add?stack=${encodeURIComponent(stackName)}`);
   }
 
   async function copyKey() {
@@ -355,6 +408,26 @@
   }
 </script>
 
+{#snippet deployKeyCard()}
+  {#if shownKey}
+    <section class="card mt-4 max-w-2xl" aria-labelledby="deploy-key-h">
+      <h2 id="deploy-key-h" class="font-semibold">Deploy key needed</h2>
+      <p class="mt-1 text-muted">Add this read-only deploy key to the repository, then retry.</p>
+      <pre class="mt-3 overflow-x-auto rounded-md bg-sunken p-3 text-xs">{shownKey.publicKey}</pre>
+      {#if shownKey.fingerprint}<p class="mt-1.5 text-xs text-muted">{shownKey.fingerprint}</p>{/if}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" class="btn" onclick={copyKey}>{copied ? "Copied" : "Copy key"}</button>
+        {#if shownKey.deployKeyUrl}
+          <a class="btn" href={shownKey.deployKeyUrl} target="_blank" rel="noopener noreferrer">Open deploy keys</a>
+        {/if}
+        <button type="button" class="btn btn-primary" disabled={working} onclick={() => void submitAdd()}>
+          {working ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
 <svelte:head><title>Add a stack · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/stacks">Stacks</a> /</p>
@@ -385,102 +458,89 @@
   <div class="mt-5 max-w-2xl"><OperationCard stack={s} attempt={attempts.data?.[0]} /></div>
   <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open {s.name}</a>
 {:else if currentStep === 0}
-  <form class="mt-5 flex max-w-2xl flex-col gap-4" onsubmit={add}>
-    <fieldset class="grid gap-3 sm:grid-cols-3">
-      <legend class="label mb-2">
-        <Help label="Source">
-          A git repository set up as a homelab stack (private repositories use an SSH deploy key), a git checkout on this host, or two
-          files written in the dashboard from an example.
-        </Help>
-      </legend>
-      {#each KINDS as [value, label] (value)}
-        <label class="card flex cursor-pointer items-center gap-3 has-checked:border-accent">
-          <input type="radio" name="kind" {value} bind:group={kind} class="accent-accent" />
-          {label}
-        </label>
-      {/each}
-    </fieldset>
-
-    {#if kind === "git"}
-      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <label class="flex flex-col gap-1">
-          <span class="label">URL</span>
-          <input class="input" bind:value={url} placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="label">Branch or tag (optional)</span>
-          <input class="input" bind:value={branch} placeholder="default branch" autocomplete="off" spellcheck="false" />
-        </label>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="label">Official stacks</span>
-        {#each STARTERS as s (s.name)}
-          <button
-            type="button"
-            class="btn btn-sm {url === s.url ? 'border-accent text-accent' : ''}"
-            onclick={() => {
-              url = s.url;
-              branch = "";
-            }}
-          >
-            {s.label}
-          </button>
-        {/each}
-        <a class="link text-xs" href={BROWSE_STACKS} target="_blank" rel="noopener noreferrer">Browse all</a>
-      </div>
-    {:else if kind === "folder"}
-      <label class="flex flex-col gap-1">
-        <span class="label">Path</span>
-        <PathInput bind:value={folder} placeholder="/srv/stacks/paperless" required />
+  <fieldset class="mt-5 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-4">
+    <legend class="label mb-2">
+      <Help label="Source">
+        Search configured marketplaces, paste a git repository URL (private repositories use an SSH deploy key), pick a
+        git checkout on this host, or write a stack in the dashboard.
+      </Help>
+    </legend>
+    {#each KINDS as [value, label] (value)}
+      <label class="card flex cursor-pointer items-center gap-2.5 px-3 py-2.5 has-checked:border-accent">
+        <input type="radio" name="kind" {value} bind:group={kind} class="accent-accent" />
+        {label}
       </label>
-    {/if}
-    {#if sourceHint}<p class="text-warn">{sourceHint}</p>{/if}
+    {/each}
+  </fieldset>
 
-    <div class="flex max-w-xs flex-col gap-1">
-      <span class="label">
-        <Help label={kind === "write" ? "Name" : "Name (optional)"}>
-          The stack's services and folders are named after it, so it cannot change later; its label on the dashboard can.
-          {#if kind !== "write"}Empty uses the stack's own name. Another name installs the same stack a second time.{/if}
-        </Help>
-      </span>
-      <input
-        class="input"
-        bind:value={chosenName}
-        aria-label="Name"
-        placeholder={kind === "write" ? "mysite" : "the stack's own"}
-        autocomplete="off"
-        spellcheck="false"
-        required={kind === "write"}
-        aria-invalid={!!nameHint}
-      />
-    </div>
-    {#if nameHint}<p class="text-warn">{nameHint}</p>{/if}
+  {#if kind === "marketplace"}
+    {@render deployKeyCard()}
 
-    <div>
-      {#if kind === "write"}
-        <button type="submit" class="btn btn-primary" disabled={!validStackName(chosenName.trim()) || working}>
-          {working ? "Starting…" : "Start writing"}
-        </button>
-      {:else}
-        <button type="submit" class="btn btn-primary" disabled={!source || !!nameHint || working}>{working ? "Reading…" : "Read the repo"}</button>
+    <MarketplaceSearch
+      query={searchQuery}
+      onQueryChange={(q) => (searchQuery = q)}
+      {working}
+      {addingSource}
+      onAdd={(st) => void addFromMarketplace(st)}
+      onContinue={(stackName, src) => void continueStack(stackName, src)}
+      onAddAnotherName={(st) => void switchToGit(st.source)}
+      onOpenMarketplaces={() => (marketplacesOpen = true)}
+    />
+  {:else}
+    <form class="mt-4 flex max-w-2xl flex-col gap-4" onsubmit={add}>
+      {#if kind === "git"}
+        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          <label class="flex flex-col gap-1">
+            <span class="label">URL</span>
+            <input class="input" bind:value={url} placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="label">Branch or tag (optional)</span>
+            <input class="input" bind:value={branch} placeholder="default branch" autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+      {:else if kind === "folder"}
+        <label class="flex flex-col gap-1">
+          <span class="label">Path</span>
+          <PathInput bind:value={folder} placeholder="/srv/stacks/paperless" required />
+        </label>
       {/if}
-    </div>
-  </form>
-  {#if shownKey}
-    <section class="card mt-5 max-w-2xl" aria-labelledby="deploy-key-h">
-      <h2 id="deploy-key-h" class="font-semibold">Deploy key needed</h2>
-      <p class="mt-1 text-muted">Add this read-only deploy key to the repository, then retry.</p>
-      <pre class="mt-3 overflow-x-auto rounded-md bg-sunken p-3 text-xs">{shownKey.publicKey}</pre>
-      {#if shownKey.fingerprint}<p class="mt-1.5 text-xs text-muted">{shownKey.fingerprint}</p>{/if}
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" class="btn" onclick={copyKey}>{copied ? "Copied" : "Copy key"}</button>
-        {#if shownKey.deployKeyUrl}
-          <a class="btn" href={shownKey.deployKeyUrl} target="_blank" rel="noopener noreferrer">Open deploy keys</a>
-        {/if}
-        <button type="button" class="btn btn-primary" disabled={working} onclick={submitAdd}>{working ? "Retrying…" : "Retry"}</button>
+      {#if sourceHint}<p class="text-warn">{sourceHint}</p>{/if}
+
+      <div class="flex max-w-xs flex-col gap-1">
+        <span class="label">
+          <Help label={kind === "write" ? "Name" : "Name (optional)"}>
+            The stack's services and folders are named after it, so it cannot change later; its label on the dashboard can.
+            {#if kind !== "write"}Empty uses the stack's own name. Another name installs the same stack a second time.{/if}
+          </Help>
+        </span>
+        <input
+          bind:this={nameInput}
+          class="input"
+          bind:value={chosenName}
+          aria-label="Name"
+          placeholder={kind === "write" ? "mysite" : "the stack's own"}
+          autocomplete="off"
+          spellcheck="false"
+          required={kind === "write"}
+          aria-invalid={!!nameHint}
+        />
       </div>
-    </section>
+      {#if nameHint}<p class="text-warn">{nameHint}</p>{/if}
+
+      <div>
+        {#if kind === "write"}
+          <button type="submit" class="btn btn-primary" disabled={!validStackName(chosenName.trim()) || working}>
+            {working ? "Starting…" : "Start writing"}
+          </button>
+        {:else}
+          <button type="submit" class="btn btn-primary" disabled={!source || !!nameHint || working}>{working ? "Reading…" : "Read the repo"}</button>
+        {/if}
+      </div>
+    </form>
+    {@render deployKeyCard()}
   {/if}
+  <MarketplacesDialog open={marketplacesOpen} onOpenChange={(o) => (marketplacesOpen = o)} />
 {:else if stack.data && check}
   {@const s = stack.data}
   {@const summaryLine = `${stackTitle(s)} · ${draftOf(s.source) ? "written in the dashboard" : describeSource(s.source).repo} · ${s.fetched.rev.slice(0, 7)}`}

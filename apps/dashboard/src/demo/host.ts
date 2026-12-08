@@ -1195,6 +1195,17 @@ export function newHost(now: () => number = Date.now): Host {
         fetched_at: iso(t - 2 * HOUR),
         state: "fetched",
       },
+      {
+        id: 2,
+        source: "github:kim/homelab-marketplace",
+        name: "kim/homelab-marketplace",
+        stacks: 4,
+        skipped: 1,
+        fetched_at: iso(t - 3 * DAY),
+        state: "failed",
+        error: "invalid_index",
+        error_at: iso(t - 1 * HOUR),
+      },
     ],
     marketplaceStacks: [
       {
@@ -1224,11 +1235,12 @@ export function newHost(now: () => number = Date.now): Host {
         icon: "sonarr",
         version: "1.1",
         readable: true,
+        installed: { name: "downloads", approved: true },
         services: [
           {
             unit: "sonarr.service",
             label: "Sonarr",
-            description: "Smart PVR for newsgroup and bittorrent users.",
+            description: "Smart PVR for Usenet and torrent users.",
             upstream: "https://sonarr.tv",
             icon: "sonarr",
             matched: false,
@@ -1236,17 +1248,83 @@ export function newHost(now: () => number = Date.now): Host {
           {
             unit: "radarr.service",
             label: "Radarr",
-            description: "Movie organizer and manager for Usenet and BitTorrent users.",
+            description: "Movie organizer and manager for Usenet and torrent users.",
             upstream: "https://radarr.video",
             icon: "radarr",
             matched: false,
           },
           {
+            unit: "lidarr.service",
+            label: "Lidarr",
+            description: "Music collection manager for Usenet and tracker users.",
+            upstream: "https://lidarr.audio",
+            icon: "lidarr",
+            matched: false,
+          },
+          {
             unit: "prowlarr.service",
             label: "Prowlarr",
-            description: "Indexer manager and proxy for torrent trackers and Usenet.",
+            description: "Indexer manager and proxy for Usenet and trackers.",
             upstream: "https://prowlarr.com",
             icon: "prowlarr",
+            matched: false,
+          },
+          {
+            unit: "postgresql.service",
+            label: "PostgreSQL",
+            upstream: "https://www.postgresql.org",
+            icon: "postgresql",
+            matched: false,
+          },
+          {
+            unit: "seerr.service",
+            label: "Seerr",
+            description: "Media request and discovery manager.",
+            upstream: "https://docs.seerr.dev",
+            icon: "jellyseerr",
+            matched: false,
+          },
+          {
+            unit: "maintainerr.service",
+            label: "Maintainerr",
+            description: "Media library cleanup and rule engine.",
+            upstream: "https://maintainerr.info",
+            icon: "maintainerr",
+            matched: false,
+          },
+          {
+            unit: "bazarr.service",
+            label: "Bazarr",
+            description: "Companion application to manage and download subtitles.",
+            upstream: "https://www.bazarr.media",
+            icon: "bazarr",
+            matched: false,
+          },
+          {
+            unit: "sabnzbd.service",
+            label: "SABnzbd",
+            description: "Automated Usenet download tool.",
+            upstream: "https://sabnzbd.org",
+            icon: "sabnzbd",
+            matched: false,
+          },
+        ],
+      },
+      {
+        source: "github:homelab-ngx/stack-audiobookshelf",
+        owner: "homelab-ngx",
+        name: "audiobookshelf",
+        description: "Audiobookshelf, the audiobook and podcast server.",
+        icon: "audiobookshelf",
+        version: "1.1",
+        readable: true,
+        services: [
+          {
+            unit: "audiobookshelf.service",
+            label: "Audiobookshelf",
+            description: "Self-hosted audiobook and podcast server.",
+            upstream: "https://www.audiobookshelf.org",
+            icon: "audiobookshelf",
             matched: false,
           },
         ],
@@ -1259,7 +1337,7 @@ export function newHost(now: () => number = Date.now): Host {
         icon: "immich",
         version: "1.1",
         readable: true,
-        installed: { name: "photos", approved: true },
+        installed: { name: "photos", approved: false },
         services: [
           {
             unit: "immich-server.service",
@@ -1270,10 +1348,36 @@ export function newHost(now: () => number = Date.now): Host {
             matched: false,
           },
           {
+            unit: "immich-machine-learning.service",
+            label: "Immich machine learning",
+            upstream: "https://immich.app",
+            icon: "immich",
+            matched: false,
+          },
+          {
             unit: "postgresql.service",
             label: "PostgreSQL",
             upstream: "https://www.postgresql.org",
             icon: "postgresql",
+            matched: false,
+          },
+        ],
+      },
+      {
+        source: "github:kim/stack-rtorrent",
+        owner: "kim",
+        name: "rtorrent",
+        description: "rTorrent with the ruTorrent web interface.",
+        icon: "rtorrent",
+        version: "2.0",
+        readable: false,
+        services: [
+          {
+            unit: "rtorrent.service",
+            label: "rTorrent",
+            description: "A torrent client for ncurses, using the libtorrent libraries.",
+            upstream: "https://github.com/rakshasa/rtorrent",
+            icon: "rtorrent",
             matched: false,
           },
         ],
@@ -1290,7 +1394,7 @@ export function newHost(now: () => number = Date.now): Host {
           {
             unit: "qbittorrent.service",
             label: "qBittorrent",
-            description: "Free and reliable P2P BitTorrent client.",
+            description: "qBittorrent torrent client.",
             upstream: "https://www.qbittorrent.org",
             icon: "qbittorrent",
             matched: false,
@@ -1298,7 +1402,7 @@ export function newHost(now: () => number = Date.now): Host {
           {
             unit: "transmission.service",
             label: "Transmission",
-            description: "Fast, easy and free BitTorrent client.",
+            description: "A fast, easy and free torrent client.",
             upstream: "https://transmissionbt.com",
             icon: "transmission",
             matched: false,
@@ -1306,9 +1410,24 @@ export function newHost(now: () => number = Date.now): Host {
           {
             unit: "deluge.service",
             label: "Deluge",
-            description: "Lightweight, cross-platform BitTorrent client.",
+            description: "Lightweight, full-featured torrent client.",
             upstream: "https://deluge-torrent.org",
             icon: "deluge",
+            matched: false,
+          },
+          {
+            unit: "vpn.service",
+            label: "WireGuard VPN",
+            upstream: "https://www.wireguard.com",
+            icon: "wireguard",
+            matched: false,
+          },
+          {
+            unit: "qui.service",
+            label: "Qui",
+            description: "Fast web interface for managing downloads.",
+            upstream: "https://github.com/autobrr/qui",
+            icon: "qbittorrent",
             matched: false,
           },
         ],
@@ -1345,6 +1464,48 @@ function marketplaceWords(text: string): string[] {
 
 function hasPrefix(token: string, words: string[]): boolean {
   return words.some((w) => w.startsWith(token));
+}
+
+export function addMarketplace(h: Host, source: string): Schema<"Marketplace"> {
+  const src = source.trim();
+  if (!src) throw new DemoProblem(400, "invalid_source", "source is required");
+  if (h.marketplaces.some((m) => m.source.toLowerCase() === src.toLowerCase())) {
+    throw new DemoProblem(409, "marketplace_exists", `marketplace "${src}" is already added`);
+  }
+  const id = h.marketplaces.reduce((max, m) => Math.max(max, m.id), 0) + 1;
+  const name = src.startsWith("github:") ? src.slice(7).split("/").slice(0, 2).join("/") : src.replace(/^git\+https?:\/\//, "").replace(/\.git$/, "");
+  const created: Schema<"Marketplace"> = {
+    id,
+    source: src,
+    name,
+    stacks: 0,
+    skipped: 0,
+    fetched_at: iso(h.now()),
+    state: "fetched",
+  };
+  h.marketplaces.push(created);
+  return created;
+}
+
+export function refreshMarketplace(h: Host, id: number): Schema<"Marketplace"> {
+  const m = h.marketplaces.find((x) => x.id === id);
+  if (!m) throw new DemoProblem(404, "unknown_marketplace", `no marketplace with id ${id}`);
+  m.fetched_at = iso(h.now());
+  m.state = "fetched";
+  delete m.error;
+  delete m.error_at;
+  return m;
+}
+
+export function removeMarketplace(h: Host, id: number): void {
+  const idx = h.marketplaces.findIndex((x) => x.id === id);
+  if (idx === -1) throw new DemoProblem(404, "unknown_marketplace", `no marketplace with id ${id}`);
+  const removed = h.marketplaces[idx]!;
+  h.marketplaces.splice(idx, 1);
+  if (removed.source.startsWith("github:")) {
+    const owner = removed.source.slice(7).split("/")[0];
+    if (owner) h.marketplaceStacks = h.marketplaceStacks.filter((s) => s.owner !== owner);
+  }
 }
 
 export function searchMarketplace(

@@ -32,6 +32,9 @@ export type AuditChunk = Schema<"AuditChunk">;
 export type Finding = Schema<"Finding">;
 export type StackSSHKey = Schema<"StackSSHKey">;
 export type StackSSHKeys = Schema<"StackSSHKeys">;
+export type Marketplace = Schema<"Marketplace">;
+export type MarketplaceSearchStack = Schema<"MarketplaceSearchStack">;
+export type MarketplaceSearchService = Schema<"MarketplaceSearchService">;
 
 /**
  * The demo build (`vite build --mode demo`) answers every call in the browser

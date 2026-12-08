@@ -9,6 +9,7 @@
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
 import {
+  addMarketplace,
   addPoolDisk,
   addStackLink,
   approve,
@@ -17,6 +18,8 @@ import {
   deletePool,
   DemoProblem,
   endRemoval,
+  refreshMarketplace,
+  removeMarketplace,
   removePoolDisk,
   removeStackLink,
   downloadImage,
@@ -877,6 +880,14 @@ const posts: Acts<"post"> = {
     status: 201,
     body: createNotificationChannel(h, c.body),
   }),
+  "/marketplaces": (h, c) => ({
+    status: 201,
+    body: addMarketplace(h, String(c.body.source ?? "")),
+  }),
+  "/marketplaces/{id}/refresh": (h, c) => ({
+    status: 200,
+    body: refreshMarketplace(h, Number(c.path.id)),
+  }),
   "/notification-channels/{id}/test": (h, c) => {
     const id = Number(c.path.id);
     if (!listNotificationChannels(h).some((ch) => ch.id === id))
@@ -956,6 +967,10 @@ const patches: Acts<"patch"> = {
 
 /** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and links/channels. */
 const deletes: Acts<"delete"> = {
+  "/marketplaces/{id}": (h, c) => (
+    removeMarketplace(h, Number(c.path.id)),
+    { status: 204 }
+  ),
   "/stacks/{name}/links/{target}": (h, c) => ({
     status: 200,
     body: removeStackLink(h, c.path.name!, c.path.target!),

@@ -30,6 +30,9 @@ export const keys = {
   nixStore: ["daemon", "nix-store"] as const,
   drafts: ["daemon", "drafts"] as const,
   draft: (name: string) => ["daemon", "drafts", name] as const,
+  marketplaces: ["daemon", "marketplaces"] as const,
+  marketplaceSearchAll: ["daemon", "marketplaces-search"] as const,
+  marketplaceSearch: (q: string) => ["daemon", "marketplaces-search", q] as const,
   assistant: ["daemon", "settings", "assistant"] as const,
   assistantLimits: ["daemon", "settings", "assistant", "limits"] as const,
   settingsStatus: ["daemon", "settings", "status"] as const,
@@ -161,9 +164,10 @@ type Stale = QueryKey | { key: QueryKey; exact: true };
  * answers to read again are listed here once.
  */
 const stale = {
-  stacks: [keys.stacks, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus],
+  stacks: [keys.stacks, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus, keys.marketplaceSearchAll],
   services: [keys.services, keys.stacks],
   drafts: [keys.drafts],
+  marketplaces: [keys.marketplaces, keys.marketplaceSearchAll],
   assistant: [keys.assistantLimits],
   storage: [keys.storage],
   backups: [keys.backups.all],

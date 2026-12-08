@@ -12,9 +12,10 @@
     /** No Close button, and Escape or a click outside does nothing: the dialog ends only through its own action. */
     locked?: boolean;
     children: Snippet;
+    headerActions?: Snippet;
     actions?: Snippet;
   }
-  let { open, onOpenChange, title, description, wide = false, locked = false, children, actions }: Props = $props();
+  let { open, onOpenChange, title, description, wide = false, locked = false, children, headerActions, actions }: Props = $props();
 </script>
 
 <Dialog.Root {open} {onOpenChange}>
@@ -25,10 +26,15 @@
       interactOutsideBehavior={locked ? "ignore" : "close"}
       class="fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-line bg-surface p-5 shadow-xl {wide ? 'max-w-4xl' : 'max-w-lg'}"
     >
-      <div>
-        <Dialog.Title class="text-base font-semibold">{title}</Dialog.Title>
-        {#if description}
-          <Dialog.Description class="mt-1 text-muted">{description}</Dialog.Description>
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <Dialog.Title class="text-base font-semibold">{title}</Dialog.Title>
+          {#if description}
+            <Dialog.Description class="mt-1 text-muted">{description}</Dialog.Description>
+          {/if}
+        </div>
+        {#if headerActions}
+          <div class="shrink-0">{@render headerActions()}</div>
         {/if}
       </div>
       <div class="min-h-0 overflow-auto">{@render children()}</div>
