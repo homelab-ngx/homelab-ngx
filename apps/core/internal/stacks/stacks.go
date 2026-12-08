@@ -110,6 +110,9 @@ type Service struct {
 	// nixpkgsRelease reads a nixpkgs commit's release and date; a seam for
 	// tests, which have no network.
 	nixpkgsRelease func(ctx context.Context, rev string) (NixpkgsRelease, error)
+	// nixpkgsSource is the store path of a nixpkgs commit's source; a seam
+	// for tests.
+	nixpkgsSource func(ctx context.Context, rev string) (string, error)
 	// timeZone is the host's time zone, handed to version 7 stacks.
 	timeZone func() string
 	// statOwner reads who owns a host directory; a seam for tests.
@@ -201,6 +204,9 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	}
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)
+	}
+	s.nixpkgsSource = func(ctx context.Context, rev string) (string, error) {
+		return NixpkgsSource(ctx, s.r, rev)
 	}
 	if host.SystemdBus {
 		s.bus = &systemdBus{}

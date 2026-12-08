@@ -224,6 +224,7 @@ func (s *Service) collect() {
 	s.mu.Lock()
 	ctx := s.ctx
 	s.mu.Unlock()
+	s.unrootNixpkgs(ctx)
 	_, before, _ := s.statfs(s.storeMount())
 	if _, err := s.run(ctx, collectTime, "nix-collect-garbage"); err != nil {
 		s.log.Warn("the Nix store was not collected", "error", err)

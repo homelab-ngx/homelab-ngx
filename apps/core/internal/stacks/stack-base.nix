@@ -69,6 +69,45 @@
       };
     };
 
+    # A stack runs services; it is not a machine to administer. The host
+    # builds and switches its system, so the stack carries no Nix of its own,
+    # and with it nothing points at the nixpkgs source: the source leaves the
+    # stack's closure (the daemon keeps it with a root of its own). Gone too:
+    # documentation, the installer tools, the default packages (nano, perl,
+    # rsync, strace), sudo and the desktop's XDG files. A stack's module
+    # turns back on what its services need. Fontconfig stays: it is small,
+    # and a media or document service draws text with it.
+    nix.enable = lib.mkDefault false;
+    nixpkgs.flake.setFlakeRegistry = lib.mkDefault false;
+    nixpkgs.flake.setNixPath = lib.mkDefault false;
+    documentation.enable = lib.mkDefault false;
+    documentation.man.enable = lib.mkDefault false;
+    documentation.info.enable = lib.mkDefault false;
+    documentation.doc.enable = lib.mkDefault false;
+    documentation.nixos.enable = lib.mkDefault false;
+    system.disableInstallerTools = lib.mkDefault true;
+    programs.command-not-found.enable = lib.mkDefault false;
+    environment.defaultPackages = lib.mkDefault [ ];
+    programs.nano.enable = lib.mkDefault false;
+    security.sudo.enable = lib.mkDefault false;
+    # logrotate runs only for a service that registers logs (nginx does);
+    # wtmp and btmp, which NixOS registers on every system, are not enough.
+    services.logrotate.enable = lib.mkDefault (
+      lib.any (s: s.enable) (
+        lib.attrValues (
+          removeAttrs config.services.logrotate.settings [
+            "/var/log/btmp"
+            "/var/log/wtmp"
+          ]
+        )
+      )
+    );
+    xdg.autostart.enable = lib.mkDefault false;
+    xdg.icons.enable = lib.mkDefault false;
+    xdg.menus.enable = lib.mkDefault false;
+    xdg.mime.enable = lib.mkDefault false;
+    xdg.sounds.enable = lib.mkDefault false;
+
     # A stack that keeps state across NixOS releases sets its own.
     system.stateVersion = lib.mkDefault "26.11";
   };

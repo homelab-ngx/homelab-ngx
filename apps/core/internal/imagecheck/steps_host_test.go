@@ -325,7 +325,21 @@ func hostSteps(s *S) {
 			}
 			addedNote = "; a host folder added read-only at /library"
 		}
-		s.ok("stack site built, serving the page from the pool at https://site.%s%s%s%s", r.Domain, refused, madefolder, addedNote)
+		trimmed := ""
+		if s.has("stacks built without Nix of their own", func() (bool, error) {
+			return s.test("grep -q '^auto-optimise-store = true' /etc/nix/nix.conf"), nil
+		}) {
+			leader := s.out("machinectl show site -p Leader --value")
+			if s.test("test -e /proc/" + leader + "/root/run/current-system/sw/bin/nix") {
+				s.die("the stack's system has nix in it")
+			}
+			// The nixpkgs source left the stack's closure; the daemon keeps it.
+			if !s.test(`set -- /nix/var/nix/gcroots/homelab-nixpkgs/*; test -L "$1" && test -e "$1/lib/.version"`) {
+				s.die("the nixpkgs source the stack was built with has no root")
+			}
+			trimmed = "; no nix in the stack, its nixpkgs source rooted by the daemon"
+		}
+		s.ok("stack site built, serving the page from the pool at https://site.%s%s%s%s%s", r.Domain, refused, madefolder, addedNote, trimmed)
 		s.stackFork(rev)
 		if !s.serves("site", "/", "image-check") {
 			s.die("the stack's route is not served after the fork")

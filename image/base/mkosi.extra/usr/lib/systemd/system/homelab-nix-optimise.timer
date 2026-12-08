@@ -1,0 +1,9 @@
+[Unit]
+Description=Deduplicate the Nix store once, after boot
+ConditionPathExists=!/var/lib/homelab/nix-store-optimised
+
+[Timer]
+OnBootSec=15min
+
+[Install]
+WantedBy=timers.target

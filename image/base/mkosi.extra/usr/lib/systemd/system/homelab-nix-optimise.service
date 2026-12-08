@@ -1,0 +1,18 @@
+[Unit]
+Description=Deduplicate the Nix store once
+# nix.conf sets auto-optimise-store, which links each new path's identical
+# files; a store filled before it was set is deduplicated once, here.
+ConditionPathExists=!/var/lib/homelab/nix-store-optimised
+RequiresMountsFor=/nix/store /var/lib
+After=nix-daemon.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nix-store --optimise
+ExecStartPost=/usr/bin/mkdir -p /var/lib/homelab
+ExecStartPost=/usr/bin/touch /var/lib/homelab/nix-store-optimised
+# Behind everything else on the machine; stopped, it starts again at the
+# next boot.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle

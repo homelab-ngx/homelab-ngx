@@ -78,6 +78,10 @@ type Host struct {
 	// it knows of the store's size and last collection. Without StoreDir
 	// the store is neither collected nor measured.
 	StoreDir, StoreFile string
+	// NixpkgsRootsDir holds the garbage collector roots that keep the
+	// nixpkgs source of each commit the stacks run (nixroots.go). Empty: the
+	// sources are not rooted.
+	NixpkgsRootsDir string
 	// DiskFile is where the daemon keeps each stack's last measurement of
 	// its services' disk use. Empty: they are not measured.
 	DiskFile string
@@ -162,7 +166,7 @@ func DefaultHost(r cmdrunner.Runner, cacheDir string) Host {
 		MirrorsDir: "/var/lib/homelab-daemon/stack-mirrors", GitHubTokenFiles: DefaultGitHubTokenFiles(),
 		SSHKeysDir: "/var/lib/homelab-daemon/stack-ssh-keys",
 		BuildsDir:  "/var/lib/homelab-daemon/stack-builds",
-		StoreDir:   "/nix/store", StoreFile: "/var/lib/homelab-daemon/nix-store.json",
+		StoreDir:   "/nix/store", StoreFile: "/var/lib/homelab-daemon/nix-store.json", NixpkgsRootsDir: "/nix/var/nix/gcroots/homelab-nixpkgs",
 		DiskFile: "/var/lib/homelab-daemon/stack-disk.json",
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: DefaultAgeKeyFile,
 		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units",

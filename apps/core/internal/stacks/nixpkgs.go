@@ -162,6 +162,9 @@ func (s *Service) buildWrapped(ctx context.Context, o *operation, r store.Stack,
 		return "", "", fmt.Errorf("building: %w", err)
 	}
 	system, err = s.buildLogged(ctx, o, r.SshKey, "path:"+dir, "#"+WrapperSystem, "--no-write-lock-file")
+	if err == nil {
+		s.rootNixpkgs(ctx, nixpkgsRev)
+	}
 	return system, ids, err
 }
 
@@ -249,13 +252,34 @@ func (n NixpkgsRelease) String() string {
 
 // ReadNixpkgsRelease fetches the nixpkgs commit rev (nix keeps it, and the
 // build that follows reads the same copy) and reads its release and date.
+func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (NixpkgsRelease, error) {
+	path, modified, err := prefetchNixpkgs(ctx, r, rev)
+	if err != nil {
+		return NixpkgsRelease{}, err
+	}
+	v, err := os.ReadFile(filepath.Join(path, "lib", ".version"))
+	if err != nil {
+		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
+	}
+	return NixpkgsRelease{Version: strings.TrimSpace(string(v)), Modified: modified}, nil
+}
+
+// NixpkgsSource is the store path of the nixpkgs commit rev's source,
+// fetched if the store does not have it.
+func NixpkgsSource(ctx context.Context, r cmdrunner.Runner, rev string) (string, error) {
+	path, _, err := prefetchNixpkgs(ctx, r, rev)
+	return path, err
+}
+
+// prefetchNixpkgs puts the nixpkgs commit rev's source in the store and
+// returns its path and when the commit was made.
 //
 // It runs nix flake prefetch, which always copies the source into the store.
 // nix flake metadata prints the same path without writing it (seen with nix
 // 2.35), so a commit no build had fetched yet could not be read.
-func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (NixpkgsRelease, error) {
+func prefetchNixpkgs(ctx context.Context, r cmdrunner.Runner, rev string) (string, time.Time, error) {
 	if !commitRE.MatchString(rev) {
-		return NixpkgsRelease{}, fmt.Errorf("%q is not a nixpkgs commit", rev)
+		return "", time.Time{}, fmt.Errorf("%q is not a nixpkgs commit", rev)
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -265,7 +289,7 @@ func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (Ni
 			"flake", "prefetch", "--json", "--", "github:NixOS/nixpkgs/" + rev},
 	})
 	if err != nil {
-		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
+		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}
 	var meta struct {
 		StorePath string `json:"storePath"`
@@ -275,13 +299,9 @@ func ReadNixpkgsRelease(ctx context.Context, r cmdrunner.Runner, rev string) (Ni
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &meta); err != nil ||
 		!strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
-		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: unreadable nix output", short(rev))
+		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: unreadable nix output", short(rev))
 	}
-	v, err := os.ReadFile(filepath.Join(meta.StorePath, "lib", ".version"))
-	if err != nil {
-		return NixpkgsRelease{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
-	}
-	return NixpkgsRelease{Version: strings.TrimSpace(string(v)), Modified: time.Unix(meta.Locked.LastModified, 0)}, nil
+	return meta.StorePath, time.Unix(meta.Locked.LastModified, 0), nil
 }
 
 // olderNixpkgs reports whether a is older than b: an earlier NixOS release,
