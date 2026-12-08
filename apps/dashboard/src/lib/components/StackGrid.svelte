@@ -36,9 +36,9 @@
     <li class="relative flex">
       <a
         href="/stacks/{s.name}"
-        class="flex w-full flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        class="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
-        <div class="flex items-start gap-3.5 {links.length > 0 ? 'pr-8' : ''}">
+        <div class="flex items-start gap-3.5 px-4 pt-4 {view === 'detailed' ? 'pb-3.5' : 'pb-3'} {links.length > 0 ? 'pr-12' : ''}">
           <StackIcon src={stackIcon(s)} name={stackTitle(s)} size="md" />
           <div class="flex min-w-0 flex-col gap-1.5 pt-px">
             <span class="leading-tight font-semibold">{stackTitle(s)}</span>
@@ -60,10 +60,10 @@
           </div>
         </div>
         {#if view === "detailed" && units.length > 0}
-          <ul class="-mx-4 border-b border-line" aria-label="Services">
+          <ul class="flex-1 divide-y divide-line border-y border-line bg-sunken/50 dark:bg-bg/65" aria-label="Services">
             {#each units as u (u.name)}
               {@const tone = unitTone(u)}
-              <li class="flex items-center gap-2.5 border-t border-line px-4 py-1.5 {tone === 'bad' ? 'bg-bad-soft' : ''}">
+              <li class="flex items-center gap-2.5 py-1.5 pr-4 pl-8 {tone === 'bad' ? 'bg-bad-soft' : tone === 'idle' ? 'text-muted' : ''}">
                 <StackIcon src={unitIcon(s, u)} name={shortName(s.name, u.name)} size="sm" dim={tone === "idle"} />
                 <span class="min-w-0 flex-1 truncate">{shortName(s.name, u.name)}</span>
                 <Pill {tone}>{unitWord(u)}</Pill>
@@ -71,7 +71,13 @@
             {/each}
           </ul>
         {/if}
-        <div class="mt-auto flex min-h-6 flex-wrap items-center justify-between gap-2">
+        <div
+          class="flex min-h-6 flex-wrap items-center justify-between gap-2 px-4 {view === 'detailed'
+            ? units.length > 0
+              ? 'py-3'
+              : 'mt-auto border-t border-line py-3'
+            : 'mt-auto pb-4'}"
+        >
           {#if s.operation && !s.operation.finished_at}
             <Pill tone="info">{s.operation.kind}…</Pill>
           {:else if s.invalid}

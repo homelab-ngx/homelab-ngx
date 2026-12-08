@@ -30,7 +30,7 @@
 {:else}
   <span
     aria-hidden="true"
-    class="{box[size]} {letter[size]} inline-flex shrink-0 items-center justify-center rounded-md bg-sunken font-semibold text-muted uppercase {dim ? 'opacity-45' : ''}"
+    class="{box[size]} {letter[size]} inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-sunken font-semibold text-muted uppercase {dim ? 'opacity-45' : ''}"
   >
     {name.charAt(0)}
   </span>
