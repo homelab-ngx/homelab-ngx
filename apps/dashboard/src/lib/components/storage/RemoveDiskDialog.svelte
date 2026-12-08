@@ -29,14 +29,16 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title="Remove {disk.name} from {pool.name}?"
-  description="Its files move to the other disks first, which can take hours. Then it is erased."
+  title={`Remove Disk "${disk.name}"`}
+  description="The disk {disk.name} leaves the pool {pool.name} and is erased."
 >
-  {#if blocked}<p class="text-muted">{blocked}</p>{/if}
+  <p>Its files move to the other disks first, which can take hours.</p>
+  <p class="mt-2">The files stay in the pool.</p>
+  {#if blocked}<p class="mt-2 text-muted">{blocked}</p>{/if}
   {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
   {#snippet actions()}
     <button type="button" class="btn btn-danger" title={blocked} disabled={!!blocked || remove.isPending} onclick={() => remove.mutate()}>
-      Remove disk
+      Remove
     </button>
   {/snippet}
 </Modal>

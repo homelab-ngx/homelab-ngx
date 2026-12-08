@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { LoaderCircle } from "@lucide/svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import type { Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
@@ -31,13 +31,13 @@
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="spare-h">
   <div class="flex flex-wrap items-center gap-2 border-b border-line bg-sunken px-3 py-2">
     <h2 id="spare-h" class="min-w-0 font-semibold">
-      <Help label="Spare disks and partitions">
+      <Help label="Spare Disks & Partitions">
         Disks that are not part of any pool, such as one just plugged in, and partitions that are not mounted. A pool erases what a spare
         disk holds. A partition mounts under /var/mnt, where stacks and backups can use it.
       </Help>
     </h2>
     {#if disks.length > 0 && onCreatePool}
-      <button type="button" class="btn btn-sm ml-auto" onclick={onCreatePool}>Create pool…</button>
+      <button type="button" class="btn btn-sm ml-auto" onclick={onCreatePool}>Create Pool</button>
     {/if}
   </div>
 
@@ -49,9 +49,9 @@
             <th scope="col" class="label px-3 py-2">Disk</th>
             <th scope="col" class="label px-3 py-2 max-sm:hidden">Holds</th>
             <th scope="col" class="label px-3 py-2">Health</th>
-            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Temp</th>
-            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Hours on</th>
-            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Bad sectors</th>
+            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Temperature</th>
+            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Power-On Hours</th>
+            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Bad Sectors</th>
             <th scope="col" class="label px-3 py-2 text-right">Size</th>
           </tr>
         </thead>
@@ -83,7 +83,7 @@
         <thead>
           <tr class="border-b border-line">
             <th scope="col" class="label px-3 py-2">Partition</th>
-            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">File system</th>
+            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">File System</th>
             <th scope="col" class="label px-3 py-2 text-right">Size</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Disk</th>
             <th scope="col" class="px-3 py-2"><span class="sr-only">Mount</span></th>
@@ -122,7 +122,7 @@
                     Read-only
                   </label>
                   <button type="submit" class="btn btn-primary" disabled={busy}>
-                    {#if mounting === part.uuid && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount{/if}
+                    {#if mounting === part.uuid && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount Partition{/if}
                   </button>
                 </form>
               </td>
@@ -134,6 +134,6 @@
   {/if}
 
   {#if disks.length === 0 && partitions.length === 0}
-    <p class="px-3 py-2 text-muted">None.</p>
+    <p class="px-3 py-2 text-muted">No spare disks or partitions.</p>
   {/if}
 </section>

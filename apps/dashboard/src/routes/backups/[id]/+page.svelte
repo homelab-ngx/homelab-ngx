@@ -14,34 +14,9 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { ago, stamp, wallTime } from "#lib/format.ts";
-  import { backupKeys, backupState, busy, canPreview, covers, dayMarks, KIND_LABEL, scheduleInfo, WEEKDAYS, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
-
-  function formatSchedule(cron: string): string {
-    const s = scheduleInfo(cron);
-    switch (s.kind) {
-      case "manual":
-        return "Manual";
-      case "daily":
-        return `Daily · ${wallTime(s.time)}`;
-      case "weekly":
-        return `${WEEKDAYS[s.weekday]}s · ${wallTime(s.time)}`;
-      case "weekdays":
-        return `Weekdays · ${wallTime(s.time)}`;
-      case "weekends":
-        return `Weekends · ${wallTime(s.time)}`;
-      case "days":
-        return `${s.weekdays.map((d) => WEEKDAYS[d]!.slice(0, 3)).join(", ")} · ${wallTime(s.time)}`;
-      case "hourly":
-        return s.minute === 0 ? "Hourly" : `Hourly · :${String(s.minute).padStart(2, "0")}`;
-      case "every_hours":
-        return `Every ${s.hours}h`;
-      case "monthly":
-        return `Monthly · day ${s.day} · ${wallTime(s.time)}`;
-      case "raw":
-        return s.cron;
-    }
-  }
+  import Schedule from "#lib/components/backups/Schedule.svelte";
+  import { ago, stamp } from "#lib/format.ts";
+  import { backupKeys, backupState, busy, canPreview, covers, dayMarks, KIND_LABEL, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
 
   const id = $derived(Number(page.params.id));
   const client = useQueryClient();
@@ -83,9 +58,8 @@
   let stopping = $state(false);
   let password = $state<Destination | null>(null);
 
-  /** Where a backup goes and when, in one line. */
-  const whereWhen = (b: Backup) =>
-    [b.destinations.map((d) => d.name).join(", ") || "No destination", formatSchedule(b.schedule), b.enabled ? "" : "off"].filter(Boolean).join(" · ");
+  /** The fold's summary: how many destinations. */
+  const destinationCount = (b: Backup) => (b.destinations.length === 1 ? "1 destination" : `${b.destinations.length || "No"} destinations`);
 
   const refresh = () => markStale(client, "backups");
   const at = () => ({ params: { path: { id } } });
@@ -134,8 +108,8 @@
   <p class="mt-3 text-muted">Loading…</p>
 {:else if !backup}
   <div class="card mt-3">
-    <h1 class="font-semibold">This backup does not exist</h1>
-    <p class="mt-3"><a class="btn" href="/backups">Back to backups</a></p>
+    <h1 class="font-semibold">This backup does not exist.</h1>
+    <p class="mt-3"><a class="btn" href="/backups">Go to Backups</a></p>
   </div>
 {:else}
   {@const b = backup}
@@ -146,20 +120,20 @@
       <Pill tone={st.tone}>{st.label}</Pill>
     </h1>
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={() => (editing = true)}>Edit</button>
+      <button type="button" class="btn" onclick={() => (editing = true)}>Edit Backup</button>
       {#if busy(b)}
-        <button type="button" class="btn" onclick={() => (stopping = true)}>Stop</button>
+        <button type="button" class="btn" onclick={() => (stopping = true)}>{b.previewing ? "Stop Preview…" : "Stop Run…"}</button>
       {:else}
         <button
           type="button"
           class="btn"
           disabled={!canPreview(b) || preview.isPending || run.isPending}
-          title={canPreview(b) ? "Compare with the destinations, copy nothing" : "Only S3 and rclone destinations can be previewed"}
+          title={canPreview(b) ? "Compares the folders with the destinations and copies nothing." : "Only S3 and rclone destinations can be previewed."}
           onclick={() => preview.mutate()}
         >
-          Preview
+          Preview Run
         </button>
-        <button type="button" class="btn btn-primary" disabled={run.isPending || preview.isPending} onclick={() => run.mutate()}>Run now</button>
+        <button type="button" class="btn btn-primary" disabled={run.isPending || preview.isPending} onclick={() => run.mutate()}>Run Now</button>
       {/if}
     </div>
   </div>
@@ -171,29 +145,30 @@
   <section class="card mt-4" aria-labelledby="days-heading">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <h2 id="days-heading" class="min-w-0 flex-1 font-semibold">
-        <Help label="Last 14 days">
+        <Help label="Last 14 Days">
           One mark per day. A full green bar is a good run, a shorter amber bar a partly failed one, a short red bar a failed one, an empty one a day
           without a run. A mark shows that day's run below.
         </Help>
       </h2>
-      <p class="text-xs text-muted" title={stamp(b.next_run)}>
-        {#if b.next_run}Next run {ago(b.next_run)}{:else if !b.enabled}Off{:else}Manual{/if}
-      </p>
+      <dl class="flex gap-1.5 text-xs">
+        <dt class="text-muted">Next Run</dt>
+        <dd title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
+      </dl>
     </div>
     <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
       <RunStrip {days} href={runHref} selected={shown} name={b.name} large />
-      <button type="button" class="btn btn-sm" onclick={() => (allRuns = true)}>All runs</button>
+      <button type="button" class="btn btn-sm" onclick={() => (allRuns = true)}>View All Runs</button>
     </div>
   </section>
 
   <section class="mt-5" aria-labelledby="run-heading">
     <h2 id="run-heading" class="font-semibold">
-      {#if shown === null}Runs{:else if newest}Latest run{:else if shownDay}Run on {shownDay.label.split(":")[0]}{:else}Earlier run{/if}
+      {#if shown === null}Runs{:else if newest}Latest Run{:else if shownDay}Run on {shownDay.label.split(":")[0]}{:else}Earlier Run{/if}
     </h2>
     <div class="mt-2">
       {#if shown === null}
         <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-          This backup has not run yet.
+          No runs.
         </p>
       {:else}
         {#key shown}<RunView runId={shown} />{/key}
@@ -210,7 +185,7 @@
         {#each b.sources as s (s.kind + s.stack + s.folder + s.path)}
           <li class="py-1.5">
             {#if s.kind === "core"}
-              Server settings
+              Server Settings
             {:else if s.kind === "path"}
               <span class="block truncate" title={s.path}>{s.path}</span>
             {:else}
@@ -227,19 +202,38 @@
   </section>
 
   <section class="card mt-4" aria-label="Destinations and schedule">
-    <Disclosure section label="Destinations and schedule" summary={whereWhen(b)} remember="backup-where">
-      <ul class="divide-y divide-line">
-        {#each b.destinations as d (d.id)}
-          <li class="flex flex-wrap items-center gap-x-3 py-1.5">
-            <span class="min-w-0 flex-1">{d.name} <span class="text-muted">· {KIND_LABEL[d.kind]}</span></span>
-            {#if d.ready}<Pill tone="ok">Ready</Pill>{:else}<Pill tone="warn">Skipped</Pill>{/if}
-            {#if !d.ready}<span class="basis-full text-xs text-warn">Runs skip it until its password is saved.</span>{/if}
-          </li>
-        {:else}
-          <li class="py-1.5 text-warn">No destination. Edit the backup to pick one.</li>
-        {/each}
-        <li class="py-1.5">{formatSchedule(b.schedule)}{#if !b.enabled}<span class="text-muted"> · off</span>{/if}</li>
-      </ul>
+    <Disclosure section label="Destinations & Schedule" summary={destinationCount(b)} remember="backup-where">
+      {#if b.destinations.length > 0}
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="border-b border-line">
+              <th scope="col" class="label py-1.5 pr-3">Destination</th>
+              <th scope="col" class="label py-1.5 pr-3">Kind</th>
+              <th scope="col" class="label py-1.5">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each b.destinations as d (d.id)}
+              <tr class="border-b border-line align-baseline last:border-0">
+                <td class="py-1.5 pr-3">
+                  {d.name}
+                  {#if !d.ready}<div class="text-xs text-warn">Runs skip it until its password is saved.</div>{/if}
+                </td>
+                <td class="py-1.5 pr-3 text-muted">{KIND_LABEL[d.kind]}</td>
+                <td class="py-1.5">{#if d.ready}<Pill tone="ok">Ready</Pill>{:else}<Pill tone="warn">Skipped</Pill>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <p class="py-1.5 text-warn">No destination is set. Edit the backup to pick one.</p>
+      {/if}
+      <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <dt class="text-muted">Schedule</dt>
+        <dd><Schedule cron={b.schedule} /></dd>
+        <dt class="text-muted">Turned On</dt>
+        <dd>{b.enabled ? "Yes" : "No"}</dd>
+      </dl>
     </Disclosure>
   </section>
 
@@ -287,13 +281,13 @@
     <Modal
       open={true}
       onOpenChange={(o) => !o && (stopping = false)}
-      title={b.previewing ? `Stop the preview of ${b.name}?` : `Stop ${b.name}?`}
-      description={b.previewing ? "The preview ends without a result." : "Files already copied stay at the destination. The rest waits for the next run."}
+      title={b.previewing ? `Stop Preview of "${b.name}"` : `Stop Run of "${b.name}"`}
+      description={b.previewing ? "The preview ends without a result." : "The run ends now. Files already copied stay at the destination."}
     >
       {#if error}<p class="text-bad">{error}</p>{/if}
       {#snippet actions()}
         <button type="button" class="btn btn-danger" disabled={stop.isPending} onclick={() => stop.mutate()}>
-          {stop.isPending ? "Stopping…" : b.previewing ? "Stop preview" : "Stop run"}
+          {stop.isPending ? "Stopping…" : "Stop"}
         </button>
       {/snippet}
     </Modal>
@@ -303,12 +297,12 @@
     <Modal
       open={true}
       onOpenChange={(o) => !o && (deleting = false)}
-      title="Delete {b.name}?"
-      description="The backup stops running. Files already copied stay at its destinations."
+      title={`Delete Backup "${b.name}"`}
+      description="The backup and its schedule are deleted. Files already copied stay at its destinations."
     >
       {#if error}<p class="text-bad">{error}</p>{/if}
       {#snippet actions()}
-        <button type="button" class="btn btn-danger" disabled={remove.isPending} onclick={() => remove.mutate()}>Delete backup</button>
+        <button type="button" class="btn btn-danger" disabled={remove.isPending} onclick={() => remove.mutate()}>Delete</button>
       {/snippet}
     </Modal>
   {/if}

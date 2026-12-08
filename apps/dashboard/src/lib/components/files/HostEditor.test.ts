@@ -73,7 +73,7 @@ describe("HostEditor", () => {
     await type("a = 2\n");
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/changed on disk/);
-    await fireEvent.click(screen.getByRole("button", { name: "Save anyway" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save Anyway" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
     expect(put).toHaveBeenLastCalledWith("/storage/file", { body: { path: "/srv/app/app.conf", content: "a = 2\n", version: undefined } });
   });
@@ -82,8 +82,8 @@ describe("HostEditor", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue(answer({ ...file, path: "/srv/app/copy.conf", content: undefined }));
     show();
     await screen.findByLabelText("app.conf");
-    await fireEvent.click(screen.getByRole("button", { name: "Save as…" }));
-    await fireEvent.input(screen.getByLabelText("Save as"), { target: { value: "copy.conf" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save As…" }));
+    await fireEvent.input(screen.getByLabelText("Save As"), { target: { value: "copy.conf" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(goto).toHaveBeenCalled());
     expect(put).toHaveBeenCalledWith("/storage/file", { body: { path: "/srv/app/copy.conf", content: "a = 1\n", create: true } });
@@ -94,8 +94,8 @@ describe("HostEditor", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue(answer({ ...file, path: "/srv/app/data/new.conf", content: undefined }));
     show();
     await screen.findByRole("button", { name: "data/" });
-    await fireEvent.click(screen.getByRole("button", { name: "New file" }));
-    const field = screen.getByLabelText("New file's path");
+    await fireEvent.click(screen.getByRole("button", { name: "New File" }));
+    const field = screen.getByLabelText("Path of New File");
     await fireEvent.input(field, { target: { value: "app.conf" } });
     expect(screen.getByRole("alert").textContent).toBe("app.conf is already there.");
     await fireEvent.input(field, { target: { value: "data/new.conf" } });
@@ -128,7 +128,7 @@ describe("HostEditor", () => {
     expect(ask).toHaveBeenCalled();
     expect(away.cancel).toHaveBeenCalled();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Discard Changes" }));
     expect(screen.queryByRole("status")).toBeNull();
     expect((screen.getByLabelText("app.conf") as HTMLTextAreaElement).value).toBe("a = 1\n");
   });

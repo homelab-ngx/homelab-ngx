@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Schema, Stack } from "#lib/api/client.ts";
+  import type { Schema, Stack } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
@@ -30,8 +30,9 @@
         <tr class="border-b border-line">
           <th scope="col" class="label px-3 py-2">Partition</th>
           <th scope="col" class="label px-3 py-2 max-md:hidden">Device</th>
+          <th scope="col" class="label px-3 py-2 whitespace-nowrap max-md:hidden">File System</th>
           <th scope="col" class="label px-3 py-2 text-right">Used</th>
-          <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used by</th>
+          <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used By</th>
           <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
@@ -49,7 +50,8 @@
                 <span class="mt-1 flex flex-wrap gap-1 sm:hidden"><StackChips names={users} {stacks} /></span>
               {/if}
             </td>
-            <td class="px-3 py-2 text-muted max-md:hidden">{part.path.replace("/dev/", "")} · {part.fstype}</td>
+            <td class="px-3 py-2 text-muted max-md:hidden">{part.path.replace("/dev/", "")}</td>
+            <td class="px-3 py-2 text-muted max-md:hidden">{part.fstype}</td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               {#if part.usage}
                 {bytes(part.usage.total - part.usage.free)} <span class="text-muted">of {bytes(part.usage.total)}</span>
@@ -68,8 +70,14 @@
               <RowMenu
                 name={part.mount_name}
                 items={[
-                  { label: part.auto_mount ? "Do not mount at start" : "Mount at start", disabled: busy, onSelect: () => onAutoMount(part, !part.auto_mount) },
-                  { label: users.length > 0 ? "Unmount… (in use)" : "Unmount…", danger: true, disabled: busy || users.length > 0, onSelect: () => onUnmount(part) },
+                  { label: part.auto_mount ? "Stop Mounting at Startup" : "Mount at Startup", disabled: busy, onSelect: () => onAutoMount(part, !part.auto_mount) },
+                  {
+                    label: "Unmount Partition…",
+                    danger: true,
+                    disabled: busy || users.length > 0,
+                    title: users.length > 0 ? "Stacks use this partition." : undefined,
+                    onSelect: () => onUnmount(part),
+                  },
                 ]}
               />
             </td>

@@ -64,7 +64,7 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onDone(false)}
-  title={password ? `Save the password of ${destination.name}` : `Show the password of ${destination.name}`}
+  title={password ? `Save Password of "${destination.name}"` : `Show Password of "${destination.name}"`}
   locked={!!generated}
 >
   {#if password}
@@ -73,8 +73,8 @@
       <p>Keep a copy off this host, for example in a password manager.</p>
       <output class="block overflow-x-auto rounded-md border border-line bg-sunken px-3 py-2 whitespace-nowrap select-all" aria-label="Repository password">{password}</output>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn" onclick={copy}>{copied ? "Copied" : "Copy"}</button>
-        <a class="btn" href={fileHref} download="{destination.name}-restic-password.txt">Download</a>
+        <button type="button" class="btn" onclick={copy}>{copied ? "Copied" : "Copy Password"}</button>
+        <a class="btn" href={fileHref} download="{destination.name}-restic-password.txt">Download Password</a>
       </div>
       {#if generated}
         <p class="text-xs text-muted">It can be shown again from the destination's menu.</p>
@@ -90,7 +90,7 @@
   {/if}
   {#snippet actions()}
     {#if !password}
-      <button type="submit" form="{id}-reveal" class="btn btn-primary" disabled={pending || typed.trim() !== destination.name}>Show password</button>
+      <button type="submit" form="{id}-reveal" class="btn btn-primary" disabled={pending || typed.trim() !== destination.name}>Show Password</button>
     {:else if mustConfirm}
       <button type="button" class="btn btn-primary" disabled={pending} onclick={confirm}>I have saved it</button>
     {/if}

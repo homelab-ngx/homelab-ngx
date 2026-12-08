@@ -104,8 +104,8 @@ describe("keep", () => {
     expect(presetOf({ daily: 1, weekly: 0, monthly: 0, yearly: 0 })).toBe("custom");
   });
   it("says it in words", () => {
-    expect(describeKeep(KEEP_PRESETS.standard.keep)).toBe("Keeps 7 daily, 4 weekly, 6 monthly");
-    expect(describeKeep({ daily: 0, weekly: 0, monthly: 0, yearly: 0 })).toBe("Keeps every snapshot");
+    expect(describeKeep(KEEP_PRESETS.standard.keep)).toBe("7 daily, 4 weekly, 6 monthly");
+    expect(describeKeep({ daily: 0, weekly: 0, monthly: 0, yearly: 0 })).toBe("Every snapshot");
   });
 });
 

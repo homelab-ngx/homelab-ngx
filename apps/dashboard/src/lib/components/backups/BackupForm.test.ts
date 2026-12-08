@@ -45,16 +45,16 @@ describe("BackupForm", () => {
       props: { backup: null, coverage, destinations, preselect: [{ stack: "immich", key: "/var/backup" }], onSaved, onClose: () => {}, onConfirmPassword },
     });
 
-    expect(screen.getByText(/also in Other/)).toBeTruthy();
+    expect(screen.getByText(/Also in Other/)).toBeTruthy();
     expect((screen.getByLabelText(/Database dumps/) as HTMLInputElement).checked).toBe(true);
-    const save = screen.getByRole("button", { name: "Create backup" }) as HTMLButtonElement;
+    const save = screen.getByRole("button", { name: "Create Backup" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Everything" } });
-    await fireEvent.click(screen.getByLabelText(/^Server settings/));
+    await fireEvent.click(screen.getByLabelText(/^Server Settings/));
     await fireEvent.click(screen.getByLabelText(/Backblaze/));
     // A restic destination whose password is not saved offers the way to save it.
-    await fireEvent.click(screen.getByRole("button", { name: "Save password…" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save Password…" }));
     expect(onConfirmPassword).toHaveBeenCalledWith(destinations[1]);
 
     expect(save.disabled).toBe(false);
@@ -111,13 +111,13 @@ describe("BackupForm", () => {
     // Everything, then one off again.
     await fireEvent.click(screen.getByRole("button", { name: "Select all recommended folders" }));
     expect(screen.getByRole("button", { name: "Deselect all recommended folders" })).toBeTruthy();
-    expect(box(/^Server settings/).checked).toBe(false);
+    expect(box(/^Server Settings/).checked).toBe(false);
     await fireEvent.click(box(/qui settings/));
     expect(screen.getByRole("button", { name: "Select all recommended folders" })).toBeTruthy();
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "All of it" } });
     await fireEvent.click(screen.getByLabelText(/Backblaze/));
-    await fireEvent.click(screen.getByRole("button", { name: "Create backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Create Backup" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const sent = post.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string; folder?: string }[] } };
     expect(sent.body.sources.map((s) => `${s.stack}:${s.folder}`)).toEqual(["immich:UPLOAD_DIR", "immich:/var/backup", "media:/cache/appdata"]);
@@ -175,7 +175,7 @@ describe("BackupForm", () => {
     render(BackupForm, {
       props: { backup: existing, coverage, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} },
     });
-    expect(screen.queryByText("No longer recommended")).toBeNull();
+    expect(screen.queryByText("No Longer Recommended")).toBeNull();
     expect((screen.getByLabelText(/Stopped data/) as HTMLInputElement).checked).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

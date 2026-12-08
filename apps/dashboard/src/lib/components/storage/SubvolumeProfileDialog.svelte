@@ -60,7 +60,7 @@
   ] as const;
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Storage profile · {name}">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Storage Profile of "${name}"`}>
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     {#if tiered}
       <fieldset class="grid gap-1.5">
@@ -98,7 +98,7 @@
             <label class="flex items-center gap-1.5 {n > most ? 'text-muted' : ''}">
               <input type="radio" name="{id}-copies" value={n} checked={copies === n} disabled={n > most} onchange={() => (copies = n)} />
               <span>{n}</span>
-              {#if n === poolCopies}<span class="text-xs text-muted">(default)</span>{/if}
+              {#if n === poolCopies}<span class="text-xs text-muted">default</span>{/if}
             </label>
           {/each}
         </div>

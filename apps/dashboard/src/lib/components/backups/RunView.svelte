@@ -41,13 +41,32 @@
   {@const st = RUN_STATE[r.result]}
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
     <Pill tone={st.tone}>{st.label}</Pill>
-    <p class="text-muted tabular-nums">
-      {stamp(r.started_at)} · {TRIGGER[r.trigger]} · {duration(r.started_at, r.finished_at)} · {r.files} files · {bytes(r.bytes)}
-    </p>
     {#if r.result === "failure" || r.result === "partial" || r.result === "unknown"}
       <span class="ml-auto"><AskButton small title="{r.backup_name} run" subject={{ kind: "backup_run", ref: String(r.id) }} /></span>
     {/if}
   </div>
+  <dl class="mt-2 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-5">
+    <div>
+      <dt class="label">Started</dt>
+      <dd class="mt-0.5 whitespace-nowrap">{stamp(r.started_at)}</dd>
+    </div>
+    <div>
+      <dt class="label">Trigger</dt>
+      <dd class="mt-0.5">{TRIGGER[r.trigger]}</dd>
+    </div>
+    <div>
+      <dt class="label">Duration</dt>
+      <dd class="mt-0.5 whitespace-nowrap">{duration(r.started_at, r.finished_at)}</dd>
+    </div>
+    <div>
+      <dt class="label">Files Sent</dt>
+      <dd class="mt-0.5">{r.files}</dd>
+    </div>
+    <div>
+      <dt class="label">Size Sent</dt>
+      <dd class="mt-0.5 whitespace-nowrap">{bytes(r.bytes)}</dd>
+    </div>
+  </dl>
   <!-- A stopped run is not an error: its mark says it. -->
   {#if r.error && r.result !== "cancelled"}
     <p class="mt-2 rounded-md bg-bad-soft px-3 py-2 break-words text-bad">{r.error}</p>
@@ -79,9 +98,9 @@
               <tr class="border-b border-line bg-sunken">
                 <th scope="col" class="label px-3 py-1.5">Folder</th>
                 <th scope="col" class="label px-3 py-1.5">Result</th>
-                <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Files sent</th>
-                <th scope="col" class="label px-3 py-1.5 text-right">Size sent</th>
-                <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Took</th>
+                <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Files Sent</th>
+                <th scope="col" class="label px-3 py-1.5 text-right">Size Sent</th>
+                <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Duration</th>
               </tr>
             </thead>
             <tbody>
@@ -117,11 +136,11 @@
 
   {#if r.backup_id}
     <!-- The lines are read only while the fold is open. -->
-    <Disclosure label="Log lines" summary="Newest of this backup, earlier runs included" bind:open={showLog} class="mt-4">
+    <Disclosure label="Log Lines" summary="Newest first, earlier runs included" bind:open={showLog} class="mt-4">
       {#if logs.error}
         <p class="text-bad">{describe(logs.error)}</p>
       {:else if logs.data}
-        <pre class="max-h-[40vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap" {@attach followEnd(logs.data.logs)}>{logs.data.logs || "No log lines yet."}</pre>
+        <pre class="max-h-[40vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap" {@attach followEnd(logs.data.logs)}>{logs.data.logs || "No log lines."}</pre>
       {:else if showLog}
         <p class="text-muted">Loading…</p>
       {/if}

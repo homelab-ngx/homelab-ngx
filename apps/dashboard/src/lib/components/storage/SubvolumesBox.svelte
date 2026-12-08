@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { LoaderCircle } from "@lucide/svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import type { Schema, Stack } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
@@ -37,7 +37,7 @@
 
 {#snippet poolActions(g: { pool: Pool; folders: Subvolume[] })}
   <span class="text-xs text-muted">{calculated(g.folders)}</span>
-  <button type="button" class="btn btn-sm" disabled={busy} onclick={() => onNew(g.pool)}>New subvolume…</button>
+  <button type="button" class="btn btn-sm" disabled={busy} onclick={() => onNew(g.pool)}>Add Subvolume</button>
 {/snippet}
 
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="subvolumes-h">
@@ -52,7 +52,7 @@
       {#if single}{@render poolActions(groups[0]!)}{/if}
       <button type="button" class="btn btn-sm" disabled={measuring || all.length === 0} onclick={onMeasure}>
         {#if measuring}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{/if}
-        Recalculate sizes
+        Recalculate Sizes
       </button>
     </span>
   </div>
@@ -93,7 +93,7 @@
                 </Help>
               </th>
             {/if}
-            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used by</th>
+            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used By</th>
             <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -105,8 +105,14 @@
             {@const copies = effectiveCopies(g.pool, f)}
             {@const copiesCustom = !!f.data_replicas && f.data_replicas !== poolCopies}
             {@const menuItems = [
-              ...(editable && onProfile ? [{ label: "Storage profile…", disabled: busy, onSelect: () => onProfile(g.pool, f) }] : []),
-              { label: users.length > 0 ? "Delete… (in use)" : "Delete…", danger: true, disabled: busy || users.length > 0, onSelect: () => onDelete(f.path) },
+              ...(editable && onProfile ? [{ label: "Edit Storage Profile", disabled: busy, onSelect: () => onProfile(g.pool, f) }] : []),
+              {
+                label: "Delete Subvolume…",
+                danger: true,
+                disabled: busy || users.length > 0,
+                title: users.length > 0 ? "Stacks use this subvolume." : undefined,
+                onSelect: () => onDelete(f.path),
+              },
             ]}
             <tr class="border-b border-line last:border-0">
               <td class="px-3 py-2">
@@ -147,7 +153,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan={anyEditable ? 5 : 4} class="px-3 py-3 text-muted">No subvolumes yet.</td></tr>
+            <tr><td colspan={anyEditable ? 5 : 4} class="px-3 py-3 text-muted">No subvolumes.</td></tr>
           {/each}
         </tbody>
       </table>

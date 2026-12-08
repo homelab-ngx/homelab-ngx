@@ -170,7 +170,7 @@
   beforeNavigate((nav) => {
     const to = nav.to?.url;
     if (to?.pathname === "/storage/edit" && editTarget(to).root === root) return;
-    if (unsaved.length && !confirm("Unsaved changes. Leave anyway?")) nav.cancel();
+    if (unsaved.length && !confirm("You have unsaved changes. Leave anyway?")) nav.cancel();
   });
 
   function keydown(e: KeyboardEvent) {
@@ -202,7 +202,7 @@
         <form class="flex items-center gap-2" onsubmit={submitSaveAs}>
           <input
             class="input w-64 px-2 py-0.5 text-xs"
-            aria-label="Save as"
+            aria-label="Save As"
             bind:value={saveAs}
             {@attach (el) => el.select()}
             onkeydown={(e) => {
@@ -219,7 +219,7 @@
           <Save class="size-4" aria-hidden="true" />{saving ? "Saving…" : dirty ? "Save" : "Saved"}
         </button>
         <button type="button" class="btn" disabled={!file.data || file.data.binary} onclick={() => (saveAs = open)}>
-          <FileOutput class="size-4" aria-hidden="true" />Save as…
+          <FileOutput class="size-4" aria-hidden="true" />Save As…
         </button>
       {/if}
     </div>
@@ -238,14 +238,14 @@
               onclick={() => show(u.path)}>{u.name}</button
             >{/if}{/each}
       </p>
-      {#if dirty}<button type="button" class="btn btn-sm" onclick={discard}>Discard</button>{/if}
+      {#if dirty}<button type="button" class="btn btn-sm" onclick={discard}>Discard Changes</button>{/if}
     </div>
   {/if}
   {#if conflict}
     <div role="alert" class="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-3 py-1.5">
-      <p>{open} changed on disk since it was opened.</p>
-      <button type="button" class="btn btn-sm ml-auto" onclick={reload}>Reload</button>
-      <button type="button" class="btn btn-sm btn-danger" onclick={() => save(true)}>Save anyway</button>
+      <p>{open} has changed on disk since it was opened.</p>
+      <button type="button" class="btn btn-sm ml-auto" onclick={reload}>Reload File</button>
+      <button type="button" class="btn btn-sm btn-danger" onclick={() => save(true)}>Save Anyway</button>
     </div>
   {/if}
 
@@ -276,7 +276,7 @@
         {:else if !file.data}
           <p class="p-4 text-muted">Reading the file…</p>
         {:else if file.data.binary}
-          <p class="p-4 text-muted">A binary file, or larger than 1 MB: not edited here.</p>
+          <p class="p-4 text-muted">This file is binary or larger than 1 MB, so it cannot be edited here.</p>
         {:else}
           {#key path}
             <!-- Typing the saved text back, or a reload, leaves the file unchanged. -->
@@ -298,8 +298,20 @@
 
   <div class="flex flex-wrap items-center gap-x-3 border-t border-line bg-sunken px-3 py-1 text-xs text-muted tabular-nums">
     {#if file.data}
-      <span>{bytes(file.data.size)} · modified {ago(file.data.modified_at)}</span>
-      <span class="[overflow-wrap:anywhere]">In {file.data.root}</span>
+      <dl class="flex flex-wrap gap-x-3">
+        <div class="flex gap-1.5">
+          <dt>Size</dt>
+          <dd class="text-fg">{bytes(file.data.size)}</dd>
+        </div>
+        <div class="flex gap-1.5">
+          <dt>Modified</dt>
+          <dd class="text-fg">{ago(file.data.modified_at)}</dd>
+        </div>
+        <div class="flex min-w-0 gap-1.5">
+          <dt>Root</dt>
+          <dd class="text-fg [overflow-wrap:anywhere]">{file.data.root}</dd>
+        </div>
+      </dl>
     {/if}
   </div>
 </div>

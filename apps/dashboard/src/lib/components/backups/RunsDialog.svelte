@@ -22,7 +22,7 @@
   }));
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="All runs of {backup.name}" wide>
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`All Runs of "${backup.name}"`} wide>
   {#if runs.error}
     <p class="text-bad">{describe(runs.error)}</p>
   {:else if runs.data}
@@ -32,9 +32,9 @@
           <th scope="col" class="label py-1.5 pr-3">Started</th>
           <th scope="col" class="label py-1.5 pr-3 max-sm:hidden">Trigger</th>
           <th scope="col" class="label py-1.5 pr-3">Result</th>
-          <th scope="col" class="label py-1.5 pr-3 text-right max-sm:hidden">Took</th>
-          <th scope="col" class="label py-1.5 pr-3 text-right max-sm:hidden">Files sent</th>
-          <th scope="col" class="label py-1.5 pr-3 text-right">Size sent</th>
+          <th scope="col" class="label py-1.5 pr-3 text-right max-sm:hidden">Duration</th>
+          <th scope="col" class="label py-1.5 pr-3 text-right max-sm:hidden">Files Sent</th>
+          <th scope="col" class="label py-1.5 pr-3 text-right">Size Sent</th>
           <th scope="col" class="py-1.5"><span class="sr-only">Open</span></th>
         </tr>
       </thead>
@@ -52,11 +52,11 @@
             <td class="py-1.5 pr-3 text-right tabular-nums max-sm:hidden">{r.files}</td>
             <td class="py-1.5 pr-3 text-right whitespace-nowrap tabular-nums">{bytes(r.bytes)}</td>
             <td class="py-1.5 text-right">
-              <button type="button" class="btn btn-sm" aria-label="Open the run started {stamp(r.started_at)}" onclick={() => onSelect(r.id)}>Open</button>
+              <button type="button" class="btn btn-sm" aria-label="Open the run started {stamp(r.started_at)}" onclick={() => onSelect(r.id)}>Open Run</button>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="7" class="py-2 text-muted">This backup has not run yet.</td></tr>
+          <tr><td colspan="7" class="py-2 text-muted">No runs.</td></tr>
         {/each}
       </tbody>
     </table>

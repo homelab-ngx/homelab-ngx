@@ -36,12 +36,12 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title="Delete {pool.name}?"
-  description="Every file on the pool is gone. Its {pool.disks.length} disks are erased and become spare."
+  title={`Delete Pool "${pool.name}"`}
+  description="The pool and every file on it are deleted. Its {pool.disks.length} {pool.disks.length === 1 ? 'disk is' : 'disks are'} erased and become spare."
 >
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
     {#if users.length > 0}
-      <p class="text-muted">Used by {users.join(", ")}. Move or remove those stacks first.</p>
+      <p class="text-muted">These stacks use the pool: {users.join(", ")}. Move or remove them first.</p>
     {:else}
       <div class="grid gap-1">
         <label for="{id}-typed" class="text-muted">Type {pool.name}</label>
@@ -51,6 +51,6 @@
     {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
   </form>
   {#snippet actions()}
-    <button type="submit" form="{id}-form" class="btn btn-danger" disabled={!ready || remove.isPending}>Delete pool</button>
+    <button type="submit" form="{id}-form" class="btn btn-danger" disabled={!ready || remove.isPending}>Delete</button>
   {/snippet}
 </Modal>

@@ -55,7 +55,7 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Create pool">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Create Pool">
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     <div class="grid gap-1">
       <label for="{id}-name" class="text-muted">Name</label>
@@ -103,7 +103,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" title={blocked} disabled={!ready || create.isPending}>
-      {create.isPending ? "Creating…" : "Create pool"}
+      {create.isPending ? "Creating…" : "Create Pool"}
     </button>
   {/snippet}
 </Modal>

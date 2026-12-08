@@ -98,7 +98,7 @@ describe("SubvolumeProfileDialog", () => {
       });
       expect(screen.getByText("Custom bcachefs targets are set.")).toBeTruthy();
 
-      await fireEvent.click(screen.getByRole("radio", { name: /2\s*\(default\)/ }));
+      await fireEvent.click(screen.getByRole("radio", { name: /2\s*default/ }));
       await fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(patch).toHaveBeenCalledWith("/storage/subvolume", {
@@ -141,9 +141,9 @@ describe("PoolBox advanced cache, disk usage, and reconcile stats", () => {
     expect(screen.getByText("hdd.hdd1")).toBeTruthy();
     expect(screen.getByText("ssd.ssd1")).toBeTruthy();
     expect(screen.getByText(/920 GB/)).toBeTruthy();
-    expect(screen.getByText("(92%)")).toBeTruthy();
-    expect(screen.getByText("846 GB cached")).toBeTruthy();
-    expect(screen.getByText("4.9 GB metadata")).toBeTruthy();
-    expect(screen.getByText("(2× on 1 SSD)")).toBeTruthy();
+    expect(screen.getByText("· 92%")).toBeTruthy();
+    expect(screen.getByText("846 GB")).toBeTruthy();
+    expect(screen.getByText("4.9 GB")).toBeTruthy();
+    expect(screen.getByText("Waits for another SSD.")).toBeTruthy();
   });
 });

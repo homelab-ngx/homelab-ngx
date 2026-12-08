@@ -41,10 +41,10 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Add disk to {pool.name}">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Add Disk to "${pool.name}"`}>
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     {#if spare.length === 0}
-      <p class="text-muted">No spare disk. Plug one in, or unmount its partitions.</p>
+      <p class="text-muted">No spare disks. Plug one in, or unmount its partitions.</p>
     {:else}
       <fieldset class="grid gap-1">
         <legend class="sr-only">Disk</legend>
@@ -67,7 +67,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={!ready || add.isPending}>
-      {add.isPending ? "Adding…" : "Add disk"}
+      {add.isPending ? "Adding…" : "Add Disk"}
     </button>
   {/snippet}
 </Modal>

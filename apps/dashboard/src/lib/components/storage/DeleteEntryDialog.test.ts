@@ -19,7 +19,7 @@ describe("DeleteEntryDialog", () => {
     const del = vi.spyOn(api, "DELETE").mockResolvedValue(answer(null, 204));
     const onDeleted = vi.fn();
     show("/srv/app/app.conf", "file", onDeleted);
-    await fireEvent.click(await screen.findByRole("button", { name: "Delete file" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await vi.waitFor(() => expect(onDeleted).toHaveBeenCalled());
     expect(del).toHaveBeenCalledWith("/storage/entry", { params: { query: { path: "/srv/app/app.conf", confirm: undefined } } });
   });
@@ -28,8 +28,8 @@ describe("DeleteEntryDialog", () => {
     vi.spyOn(api, "GET").mockResolvedValue(answer({ path: "/srv/app/data", root: "/srv", entries: [], total: 3, truncated: false }));
     const del = vi.spyOn(api, "DELETE").mockResolvedValue(answer(null, 204));
     show("/srv/app/data", "dir");
-    const button = await screen.findByRole("button", { name: "Delete folder" });
-    expect(await screen.findByText(/with its 3 items/)).toBeTruthy();
+    const button = await screen.findByRole("button", { name: "Delete" });
+    expect(await screen.findByText(/its 3 items are deleted/)).toBeTruthy();
     expect((button as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(screen.getByLabelText("Type data"), { target: { value: "data" } });
     expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -40,8 +40,8 @@ describe("DeleteEntryDialog", () => {
   it("deletes an empty folder without its name", async () => {
     vi.spyOn(api, "GET").mockResolvedValue(answer({ path: "/srv/app/data", root: "/srv", entries: [], total: 0, truncated: false }));
     show("/srv/app/data", "dir");
-    expect(await screen.findByText("The folder is empty.")).toBeTruthy();
+    expect(await screen.findByText("The empty folder is deleted.")).toBeTruthy();
     expect(screen.queryByLabelText("Type data")).toBeNull();
-    expect((screen.getByRole("button", { name: "Delete folder" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

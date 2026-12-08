@@ -48,10 +48,11 @@
   const groups = $derived(folderGroups(pools, subvolumes));
   const advanced = $derived(storageView.advanced);
 
+  /** The header's summary: the disk count, then their health when it is known. */
   const status = $derived.by(() => {
     if (storage.isPending) return "Reading the disks…";
-    const where = pools.length === 1 ? pools[0]!.mountdir || pools[0]!.name : `${pools.length} pools`;
     const n = allDisks.length;
+    const count = `${n} disk${n === 1 ? "" : "s"}`;
     const health =
       disks.failing > 0
         ? `${disks.failing} failing`
@@ -60,7 +61,7 @@
           : disks.allChecked
             ? "all healthy"
             : "";
-    return [where, `${n} disk${n === 1 ? "" : "s"}`, health].filter(Boolean).join(" · ");
+    return health ? `${count} · ${health}` : count;
   });
 
   let error = $state("");
@@ -126,8 +127,8 @@
     op.mutate(() => call(api.PATCH("/storage/partitions/{uuid}", { params: { path: { uuid: p.uuid } }, body: { auto_mount: on } })));
   const askUnmountPartition = (p: Partition) =>
     (confirm = {
-      title: `Unmount ${p.mountdir}?`,
-      body: `Stops only if nothing uses ${p.mountdir}: stop its stacks first.`,
+      title: `Unmount Partition "${p.mount_name}"`,
+      body: `${p.mountdir} is unmounted. Stop the stacks that use it first. The files are kept.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/partitions/{uuid}/unmount", { params: { path: { uuid: p.uuid } } })),
     });
@@ -135,16 +136,16 @@
     op.mutate(() => call(api.PATCH("/storage/pools/{uuid}", { params: { path: { uuid: p.uuid } }, body: { auto_mount: on } })));
   const askUnmount = (p: Pool) =>
     (confirm = {
-      title: `Unmount ${p.mountdir}?`,
-      body: `Stops only if nothing uses ${p.mountdir}: stop its stacks and services first.`,
+      title: `Unmount Pool "${p.name}"`,
+      body: `${p.mountdir} is unmounted. Stop the stacks that use it first. The files are kept.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/unmount", { body: { mountpoint: p.mountdir } })),
     });
   const askDelete = (path: string) =>
     (confirm = {
-      title: `Delete ${path}?`,
-      body: "Only an empty subvolume can be deleted.",
-      label: "Delete subvolume",
+      title: `Delete Subvolume "${path}"`,
+      body: "The subvolume is deleted. Only an empty subvolume can be deleted.",
+      label: "Delete",
       run: () => call(api.DELETE("/storage/subvolume", { params: { query: { path } } })),
     });
   function create(e: SubmitEvent) {
@@ -181,9 +182,9 @@
 <div class="mt-5 grid gap-5">
   {#if storage.data && pools.length === 0}
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-      <p class="text-muted">No storage pools found. <a class="link" href="/storage/browse">Browse stack folders</a></p>
+      <p class="text-muted">No storage pools. <a class="link" href="/storage/browse">Browse Stack Folders</a></p>
       {#if spare.length > 0}
-        <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create pool…</button>
+        <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Pool</button>
       {/if}
     </div>
   {/if}
@@ -241,7 +242,7 @@
   <Modal
     open={true}
     onOpenChange={(o) => !o && (newSubvolume = null)}
-    title="New subvolume on {p.mountdir}"
+    title="New Subvolume on {p.mountdir}"
   >
     <form id="new-subvolume" class="grid gap-1.5" onsubmit={create}>
       <div class="text-muted">
@@ -257,7 +258,7 @@
       {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
     </form>
     {#snippet actions()}
-      <button type="submit" form="new-subvolume" class="btn btn-primary" disabled={op.isPending || !name.trim()}>Create</button>
+      <button type="submit" form="new-subvolume" class="btn btn-primary" disabled={op.isPending || !name.trim()}>Create Subvolume</button>
     {/snippet}
   </Modal>
 {/if}

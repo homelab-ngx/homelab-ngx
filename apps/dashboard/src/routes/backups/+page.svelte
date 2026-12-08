@@ -11,7 +11,8 @@
   import Modal from "#lib/components/Modal.svelte";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
-  import { ago, bytes, duration, stamp, wallTime } from "#lib/format.ts";
+  import Schedule from "#lib/components/backups/Schedule.svelte";
+  import { ago, bytes, duration, stamp } from "#lib/format.ts";
   import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import {
@@ -24,39 +25,11 @@
     destinationWhere,
     ignoredFolders,
     KIND_LABEL,
-    scheduleInfo,
     uncovered,
-    WEEKDAYS,
     type Backup,
     type Coverage,
     type Destination,
   } from "#lib/backups.ts";
-
-  function formatSchedule(cron: string): string {
-    const s = scheduleInfo(cron);
-    switch (s.kind) {
-      case "manual":
-        return "Manual";
-      case "daily":
-        return `Daily · ${wallTime(s.time)}`;
-      case "weekly":
-        return `${WEEKDAYS[s.weekday]}s · ${wallTime(s.time)}`;
-      case "weekdays":
-        return `Weekdays · ${wallTime(s.time)}`;
-      case "weekends":
-        return `Weekends · ${wallTime(s.time)}`;
-      case "days":
-        return `${s.weekdays.map((d) => WEEKDAYS[d]!.slice(0, 3)).join(", ")} · ${wallTime(s.time)}`;
-      case "hourly":
-        return s.minute === 0 ? "Hourly" : `Hourly · :${String(s.minute).padStart(2, "0")}`;
-      case "every_hours":
-        return `Every ${s.hours}h`;
-      case "monthly":
-        return `Monthly · day ${s.day} · ${wallTime(s.time)}`;
-      case "raw":
-        return s.cron;
-    }
-  }
 
   const client = useQueryClient();
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
@@ -118,9 +91,9 @@
   const preview = (b: Backup) => op.mutate(() => call(api.POST("/backups/{id}/preview", at(b.id))));
   const askStop = (b: Backup) =>
     (confirm = {
-      title: b.previewing ? `Stop the preview of ${b.name}?` : `Stop ${b.name}?`,
-      body: b.previewing ? "The preview ends without a result." : "Files already copied stay at the destination. The rest waits for the next run.",
-      label: b.previewing ? "Stop preview" : "Stop run",
+      title: b.previewing ? `Stop Preview of "${b.name}"` : `Stop Run of "${b.name}"`,
+      body: b.previewing ? "The preview ends without a result." : "The run ends now. Files already copied stay at the destination.",
+      label: "Stop",
       run: () => call(api.POST("/backups/{id}/cancel", at(b.id))),
     });
   const runHref = (b: Backup) => (run: number) => `/backups/${b.id}?run=${run}`;
@@ -128,17 +101,17 @@
   function askDeleteBackup(b: Backup) {
     form = null;
     confirm = {
-      title: `Delete ${b.name}?`,
-      body: "The backup stops running. Files already copied stay at its destinations.",
-      label: "Delete backup",
+      title: `Delete Backup "${b.name}"`,
+      body: "The backup and its schedule are deleted. Files already copied stay at its destinations.",
+      label: "Delete",
       run: () => call(api.DELETE("/backups/{id}", at(b.id))),
     };
   }
   const askDeleteDestination = (d: Destination) =>
     (confirm = {
-      title: `Remove ${d.name}?`,
-      body: "Its stored keys are removed. Files already copied there stay.",
-      label: "Remove destination",
+      title: `Remove Destination "${d.name}"`,
+      body: "The destination and its stored keys are removed. Files already copied there stay.",
+      label: "Remove",
       run: () => call(api.DELETE("/backup-destinations/{id}", at(d.id))),
     });
 
@@ -172,13 +145,13 @@
   }
 
   const goesTo = (b: Backup) => b.destinations.map((d) => d.name).join(", ");
-  /** A backup's setup problems, as short values on its row's second line. */
+  /** A backup's setup problems, one sentence each under its name. */
   function setupProblems(b: Backup): string[] {
     const lost = b.sources.filter((s) => s.problem).length;
     return [
-      b.destinations.length === 0 ? "no destination" : "",
-      b.destinations.some((d) => !d.ready) ? "password not saved" : "",
-      lost > 0 ? `${lost} folder${lost === 1 ? "" : "s"} not found` : "",
+      b.destinations.length === 0 ? "No destination is set." : "",
+      b.destinations.some((d) => !d.ready) ? "A destination password is not saved." : "",
+      lost === 1 ? "1 folder is not found." : lost > 1 ? `${lost} folders are not found.` : "",
     ].filter(Boolean);
   }
 </script>
@@ -195,10 +168,10 @@
       type="button"
       class="btn btn-primary"
       disabled={dests.length === 0}
-      title={dests.length === 0 ? "Add a destination first" : ""}
+      title={dests.length === 0 ? "Add a destination first." : ""}
       onclick={() => (form = { backup: null, preselect: [] })}
     >
-      New backup
+      Add Backup
     </button>
   </div>
 </div>
@@ -242,7 +215,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
         {#if list.length > 0}
-          <label class="sr-only" for="not-backed-up-target">Add them to</label>
+          <label class="sr-only" for="not-backed-up-target">Add to Backup</label>
           <select id="not-backed-up-target" class="input w-auto" bind:value={target}>
             {#each list as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
             <option value="new">A new backup</option>
@@ -252,10 +225,10 @@
           type="button"
           class="btn"
           disabled={dests.length === 0}
-          title={dests.length === 0 ? "Add a destination first" : ""}
+          title={dests.length === 0 ? "Add a destination first." : ""}
           onclick={() => (form = { backup: targetBackup, preselect: missing })}
         >
-          Review…
+          Review Folders
         </button>
       </div>
     </div>
@@ -264,7 +237,7 @@
 
 {#if ignored.length > 0}
   <div class="mt-3">
-    <Disclosure label="Ignored" summary="{ignored.length} folder{ignored.length === 1 ? '' : 's'}">
+    <Disclosure label="Ignored Folders" summary="{ignored.length} folder{ignored.length === 1 ? '' : 's'}">
       <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
         {#each ignored as m (m.stack + m.key)}
           <li class="inline-flex items-center gap-1.5">
@@ -285,9 +258,20 @@
   </div>
 {/if}
 
+{#snippet lastRun(last: NonNullable<Backup["last_run"]>)}
+  <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs tabular-nums">
+    <dt class="text-muted">Started</dt>
+    <dd class="whitespace-nowrap" title={stamp(last.started_at)}>{ago(last.started_at)}</dd>
+    <dt class="text-muted">Duration</dt>
+    <dd class="whitespace-nowrap">{duration(last.started_at, last.finished_at)}</dd>
+    <dt class="text-muted">Sent</dt>
+    <dd class="whitespace-nowrap">{bytes(last.bytes)}</dd>
+  </dl>
+{/snippet}
+
 {#if backups.data && list.length === 0}
   <div class="card mt-5">
-    <h2 class="font-semibold">No backups yet</h2>
+    <h2 class="font-semibold">No backups.</h2>
     <ol class="mt-2 list-decimal space-y-1 pl-5 text-muted">
       <li>
         <span class={dests.length > 0 ? "line-through" : "text-fg"}>Add a destination</span>
@@ -297,9 +281,9 @@
     </ol>
     <div class="mt-3">
       {#if dests.length === 0}
-        <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>Add destination</button>
+        <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>Add Destination</button>
       {:else}
-        <button type="button" class="btn btn-primary" onclick={() => (form = { backup: null, preselect: missing })}>New backup</button>
+        <button type="button" class="btn btn-primary" onclick={() => (form = { backup: null, preselect: missing })}>Add Backup</button>
       {/if}
     </div>
   </div>
@@ -310,13 +294,14 @@
         <tr class="border-b border-line bg-sunken">
           <th scope="col" class="label px-3 py-2">Backup</th>
           <th scope="col" class="label px-3 py-2 max-sm:hidden">
-            <Help label="Last 14 days">
+            <Help label="Last 14 Days">
               One mark per day. A full green bar is a good run, a shorter amber bar a partly failed one, a short red bar a failed one, an empty one a day
               without a run. A mark opens that day's run.
             </Help>
           </th>
-          <th scope="col" class="label px-3 py-2 max-sm:hidden">Last run</th>
-          <th scope="col" class="label px-3 py-2 max-md:hidden">Next run</th>
+          <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Run</th>
+          <th scope="col" class="label px-3 py-2 max-md:hidden">Next Run</th>
+          <th scope="col" class="label px-3 py-2 max-md:hidden">Schedule</th>
           <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
@@ -325,12 +310,12 @@
           {@const st = backupState(b)}
           {@const last = b.last_run}
           {@const days = dayMarks(b.recent_runs)}
+          {@const problems = setupProblems(b)}
           <tr class="border-b border-line align-top last:border-0">
             <td class="px-3 py-2.5">
               <a class="link" href="/backups/{b.id}">{b.name}</a>
-              <div class="text-xs text-muted">
-                {goesTo(b)}{#each setupProblems(b) as p, i (p)}{#if i > 0 || b.destinations.length > 0}{" · "}{/if}<span class="text-warn">{p}</span>{/each}
-              </div>
+              {#if b.destinations.length > 0}<div class="text-xs text-muted">{goesTo(b)}</div>{/if}
+              {#each problems as p (p)}<div class="text-xs text-warn">{p}</div>{/each}
               <!-- On a phone the strip and the state sit under the name. -->
               <div class="mt-2 flex flex-col items-start gap-1.5 sm:hidden">
                 <RunStrip {days} href={runHref(b)} name={b.name} />
@@ -338,13 +323,16 @@
                 {#if b.running && last}
                   <LiveProgress runId={last.id} />
                 {:else if last}
-                  <div class="text-xs text-muted tabular-nums">{ago(last.started_at)} · {duration(last.started_at, last.finished_at)} · {bytes(last.bytes)}</div>
+                  {@render lastRun(last)}
                   {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}<div class="text-xs break-words text-bad">{last.error}</div>{/if}
                 {/if}
               </div>
-              <div class="mt-1 text-xs text-muted md:hidden" title={stamp(b.next_run)}>
-                {formatSchedule(b.schedule)}{#if b.next_run}{" · "}{ago(b.next_run)}{/if}
-              </div>
+              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs md:hidden">
+                <dt class="text-muted">Next Run</dt>
+                <dd title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
+                <dt class="text-muted">Schedule</dt>
+                <dd><Schedule cron={b.schedule} /></dd>
+              </dl>
             </td>
             <td class="px-3 py-2.5 max-sm:hidden"><RunStrip {days} href={runHref(b)} name={b.name} /></td>
             <td class="px-3 py-2.5 max-sm:hidden">
@@ -352,18 +340,14 @@
               {#if b.running && last}
                 <LiveProgress runId={last.id} />
               {:else if last}
-                <div class="mt-1 text-xs whitespace-nowrap text-muted tabular-nums" title={stamp(last.started_at)}>
-                  {ago(last.started_at)} · {duration(last.started_at, last.finished_at)} · {bytes(last.bytes)}
-                </div>
+                {@render lastRun(last)}
                 {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}
                   <div class="mt-1 max-w-64 text-xs break-words text-bad">{last.error}</div>
                 {/if}
               {/if}
             </td>
-            <td class="px-3 py-2.5 max-md:hidden" title={stamp(b.next_run)}>
-              <span class="whitespace-nowrap">{b.next_run ? ago(b.next_run) : "–"}</span>
-              <div class="text-xs text-muted">{formatSchedule(b.schedule)}</div>
-            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</td>
+            <td class="px-3 py-2.5 max-md:hidden"><Schedule cron={b.schedule} /></td>
             <td class="w-px px-3 py-2.5 whitespace-nowrap">
               <div class="flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
                 <button
@@ -378,23 +362,23 @@
                   <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {b.enabled ? 'left-3.5' : 'left-0.5'}"></span>
                 </button>
                 {#if busy(b)}
-                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>Stop</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>{b.previewing ? "Stop Preview…" : "Stop Run…"}</button>
                 {:else}
-                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run now</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run Now</button>
                 {/if}
                 <RowMenu
                   name={b.name}
                   items={[
-                    { label: "Edit", onSelect: () => (form = { backup: b, preselect: [] }) },
-                    { label: "Preview", disabled: busy(b) || !canPreview(b), onSelect: () => preview(b) },
-                    { label: "Delete…", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
+                    { label: "Edit Backup", onSelect: () => (form = { backup: b, preselect: [] }) },
+                    { label: "Preview Run", disabled: busy(b) || !canPreview(b), onSelect: () => preview(b) },
+                    { label: "Delete Backup…", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
                   ]}
                 />
               </div>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="px-3 py-3 text-muted">Loading…</td></tr>
+          <tr><td colspan="6" class="px-3 py-3 text-muted">Loading…</td></tr>
         {/each}
       </tbody>
     </table>
@@ -430,19 +414,21 @@
         The places backups are copied to. At least one should be in another building, so a fire or a failed disk does not take the copies too.
       </Help>
     </h2>
-    <button type="button" class="btn" onclick={() => (destForm = { destination: null })}>Add destination</button>
+    <button type="button" class="btn" onclick={() => (destForm = { destination: null })}>Add Destination</button>
   </div>
   {#if destinations.data && dests.length === 0}
-    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No destinations yet.</p>
+    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No destinations.</p>
   {:else}
     <div class="relative mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
       <table class="w-full border-collapse text-left md:min-w-[760px]">
         <thead>
           <tr class="border-b border-line bg-sunken">
             <th scope="col" class="label px-3 py-2">Destination</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
             <th scope="col" class="label px-3 py-2">State</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Used by</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
             <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -453,23 +439,30 @@
             <tr class="border-b border-line align-top last:border-0">
               <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
                 {d.name}
-                <div class="text-xs text-muted">
-                  {KIND_LABEL[d.kind]}{#if d.kind === "restic" && !d.password_confirmed}{" · "}<span class="text-warn">password not saved</span>{/if}
-                </div>
-                <div class="mt-0.5 truncate text-xs text-muted md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</div>
-                <div class="text-xs text-muted md:hidden">{@render retention(d)}</div>
-                {#if d.used_by.length > 0}
-                  <div class="mt-1.5 flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</div>
-                {/if}
+                {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The password is not saved.</div>{/if}
+                <!-- On a phone the columns sit under the name as labelled lines. -->
+                <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
+                  <dt class="text-muted">Kind</dt>
+                  <dd>{KIND_LABEL[d.kind]}</dd>
+                  <dt class="text-muted">Where</dt>
+                  <dd class="truncate" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
+                  <dt class="text-muted">Retention</dt>
+                  <dd>{@render retention(d)}</dd>
+                  {#if d.used_by.length > 0}
+                    <dt class="text-muted">Used By</dt>
+                    <dd class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</dd>
+                  {/if}
+                </dl>
               </td>
+              <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">{KIND_LABEL[d.kind]}</td>
               <td class="px-3 py-2.5">
                 <Pill tone={st.tone}>{st.label}</Pill>
                 {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
               </td>
               <td class="px-3 py-2.5 max-md:hidden">
                 <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
-                <div class="text-xs text-muted">{@render retention(d)}</div>
               </td>
+              <td class="px-3 py-2.5 max-md:hidden">{@render retention(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">
                 {#if d.used_by.length > 0}
                   <div class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</div>
@@ -479,21 +472,27 @@
               </td>
               <td class="w-px px-3 py-2.5 whitespace-nowrap">
                 <div class="flex flex-nowrap items-center justify-end gap-2">
-                  <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
                   <RowMenu
                     name={d.name}
                     items={[
-                      { label: "Test", disabled: t === "running", onSelect: () => void test(d) },
-                      ...(d.kind === "restic" ? [{ label: d.password_confirmed ? "Show password" : "Show and save password", onSelect: () => (password = { destination: d, generated: "" }) }] : []),
-                      { label: "Duplicate", disabled: op.isPending, onSelect: () => duplicate(d) },
-                      { label: d.used_by.length > 0 ? "Remove… (in use)" : "Remove…", danger: true, disabled: d.used_by.length > 0, onSelect: () => askDeleteDestination(d) },
+                      { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
+                      ...(d.kind === "restic" ? [{ label: d.password_confirmed ? "Show Password" : "Show and Save Password", onSelect: () => (password = { destination: d, generated: "" }) }] : []),
+                      { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
+                      {
+                        label: "Remove Destination…",
+                        danger: true,
+                        disabled: d.used_by.length > 0,
+                        title: d.used_by.length > 0 ? "Backups use this destination." : undefined,
+                        onSelect: () => askDeleteDestination(d),
+                      },
                     ]}
                   />
                 </div>
               </td>
             </tr>
           {:else}
-            <tr><td colspan="5" class="px-3 py-3 text-muted">Loading…</td></tr>
+            <tr><td colspan="7" class="px-3 py-3 text-muted">Loading…</td></tr>
           {/each}
         </tbody>
       </table>

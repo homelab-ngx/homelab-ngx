@@ -130,7 +130,7 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title={backup ? `Edit ${backup.name}` : "New backup"} wide>
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={backup ? `Edit Backup "${backup.name}"` : "New Backup"} wide>
   <form id="{id}-form" class="grid gap-6" onsubmit={submit}>
     <div class="grid gap-1 sm:max-w-sm">
       <label for="{id}-name" class="text-muted">Name</label>
@@ -138,11 +138,11 @@
     </div>
 
     <fieldset class="grid gap-3">
-      <legend class="mb-2 font-semibold">What to back up</legend>
+      <legend class="mb-2 font-semibold">What to Back Up</legend>
 
       <div class="flex flex-wrap items-center gap-x-2">
-        <input type="checkbox" class="accent-accent" aria-label="Server settings" checked={hasCore} onchange={(e) => setCore(e.currentTarget.checked)} />
-        <Help label="Server settings">
+        <input type="checkbox" class="accent-accent" aria-label="Server Settings" checked={hasCore} onchange={(e) => setCore(e.currentTarget.checked)} />
+        <Help label="Server Settings">
           The dashboard's database, the values filled in for the stacks (encrypted) and the list of installed stacks. With these a rebuilt host can bring
           its stacks back. Small.
         </Help>
@@ -150,9 +150,9 @@
 
       {#if selectable.length > 1}
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-muted">Recommended folders</span>
+          <span class="text-muted">Recommended Folders</span>
           <button type="button" class="btn btn-sm" aria-label="{everything ? 'Deselect' : 'Select'} all recommended folders" onclick={() => setFolders(selectable, !everything)}>
-            {everything ? "Deselect all" : "Select all"}
+            {everything ? "Deselect All" : "Select All"}
           </button>
         </div>
       {/if}
@@ -165,7 +165,7 @@
             <h3 class="font-semibold">{stackTitle(st.stack)}</h3>
             {#if mine.length > 1}
               <button type="button" class="btn btn-sm" aria-label="{whole ? 'Deselect' : 'Select'} all folders of {stackTitle(st.stack)}" onclick={() => setFolders(mine, !whole)}>
-                {whole ? "Deselect all" : "Select all"}
+                {whole ? "Deselect All" : "Select All"}
               </button>
             {/if}
           </div>
@@ -183,8 +183,8 @@
                   />
                   <span class="min-w-0 flex-1">
                     {f.label}
-                    {#if others.length > 0}<span class="text-muted"> · also in {others.join(", ")}</span>{/if}
                     <span class="block truncate text-xs text-muted" title={f.host_path || undefined}>{f.host_path || "–"}</span>
+                    {#if others.length > 0}<span class="block text-xs text-muted">Also in {others.join(", ")}</span>{/if}
                     {#if f.problem}<span class="block text-xs text-warn">{f.problem}</span>{/if}
                   </span>
                 </label>
@@ -199,7 +199,7 @@
       {#if orphans.length > 0}
         <div>
           <h3 class="font-semibold">
-            <Help label="No longer recommended">
+            <Help label="No Longer Recommended">
               The stack was removed or no longer recommends these folders. Each run reports them as failed until they are removed here.
             </Help>
           </h3>
@@ -217,7 +217,7 @@
 
       <div>
         <h3 class="font-semibold">
-          <Help label="Other folders">Any folder on the host, as its full path. For data that belongs to no stack.</Help>
+          <Help label="Other Folders">Any folder on the host, as its full path. For data that belongs to no stack.</Help>
         </h3>
         <div class="mt-1 grid gap-1.5">
           {#each custom as s, i (i)}
@@ -226,14 +226,14 @@
               <button type="button" class="btn btn-sm" aria-label="Remove {s.path || 'this folder'}" onclick={() => remove(s)}>Remove</button>
             </div>
           {/each}
-          <div><button type="button" class="btn btn-sm" onclick={() => draft.sources.push(newSource("path"))}>Add a folder</button></div>
+          <div><button type="button" class="btn btn-sm" onclick={() => draft.sources.push(newSource("path"))}>Add Folder</button></div>
         </div>
       </div>
     </fieldset>
 
     <fieldset class="grid gap-1.5">
       <legend class="mb-2 font-semibold">
-        <Help label="Where to">Several destinations keep copies in several places. A run shows the result for each.</Help>
+        <Help label="Destinations">Several destinations keep copies in several places. A run shows the result for each.</Help>
       </legend>
       {#each destinations as d (d.id)}
         {@const ready = d.kind !== "restic" || d.password_confirmed}
@@ -245,16 +245,16 @@
           </label>
           {#if !ready}
             <Pill tone="warn">Skipped</Pill>
-            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save password…</button>
+            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Password…</button>
           {/if}
         </div>
       {:else}
-        <p class="text-muted">No destination yet. Add one under Destinations first.</p>
+        <p class="text-muted">No destinations. Add one under Destinations first.</p>
       {/each}
     </fieldset>
 
     <fieldset class="grid gap-2">
-      <legend class="mb-2 font-semibold">When</legend>
+      <legend class="mb-2 font-semibold">Schedule</legend>
       <label class="flex flex-wrap items-center gap-2">
         <input type="radio" class="accent-accent" name="{id}-when" value="daily" bind:group={draft.schedule.mode} />
         Every day
@@ -290,8 +290,8 @@
         </div>
       {/if}
       <div class="mt-1 flex flex-wrap items-center gap-x-2">
-        <input type="checkbox" class="accent-accent" aria-label="Turned on" bind:checked={draft.enabled} />
-        <Help label="Turned on">When off, the backup does not run on its schedule, and nothing warns that it has stopped.</Help>
+        <input type="checkbox" class="accent-accent" aria-label="Turned On" bind:checked={draft.enabled} />
+        <Help label="Turned On">When off, the backup does not run on its schedule, and nothing warns that it has stopped.</Help>
       </div>
     </fieldset>
 
@@ -299,8 +299,8 @@
       <div class="mt-1 grid gap-5">
         <div class="grid gap-1 sm:max-w-sm">
           <label for="{id}-cron" class="text-muted">
-            <Help label="Schedule as cron">
-              Five parts: minute, hour, day of month, month, day of week. 0 */6 * * * runs every six hours. The choice under When rewrites this.
+            <Help label="Schedule as Cron">
+              Five parts: minute, hour, day of month, month, day of week. 0 */6 * * * runs every six hours. The choice under Schedule rewrites this.
             </Help>
           </label>
           <input
@@ -320,7 +320,7 @@
 
         {#if draft.sources.some((s) => s.kind !== "path" || s.path.trim())}
           <div class="grid gap-3">
-            <h3 class="font-semibold">Per folder</h3>
+            <h3 class="font-semibold">Per Folder</h3>
             {#each draft.sources as s, i (i)}
               {#if s.kind !== "path" || s.path.trim()}
                 {@const declared = s.kind === "stack" ? (folderOf(s.stack, s.folder)?.excludes ?? []) : []}
@@ -328,15 +328,15 @@
                   <h4 class="truncate font-semibold" title={sourceLabel(s)}>{sourceLabel(s)}</h4>
                   <div class="grid gap-1">
                     <label for="{id}-remote-{i}" class="text-muted">
-                      <Help label="Folder at the destination (optional)">
+                      <Help label="Folder at the Destination (optional)">
                         Where this folder goes at an S3 or rclone destination. Empty keeps the path it has on the host; / is the top of the destination.
                       </Help>
                     </label>
                     <input id="{id}-remote-{i}" class="input" autocomplete="off" placeholder={defaultRemote(s) || "Same as on the host"} bind:value={s.remote} />
                   </div>
                   <div class="flex flex-wrap items-center gap-x-2">
-                    <input type="checkbox" class="accent-accent" aria-label="Compare by size only" bind:checked={s.sizeOnly} />
-                    <Help label="Compare by size only">
+                    <input type="checkbox" class="accent-accent" aria-label="Compare by Size Only" bind:checked={s.sizeOnly} />
+                    <Help label="Compare by Size Only">
                       Treats a file as unchanged when its size is the same, whatever its date. For a folder first uploaded with another tool. S3 and rclone
                       only.
                     </Help>
@@ -344,17 +344,28 @@
                   {#if s.kind !== "core"}
                     <div class="grid gap-1.5">
                       <span class="text-muted">
-                        <Help label="Skip patterns">
+                        <Help label="Skip Patterns">
                           Leaves files out, such as caches. A pattern starts with / (top of the folder) or **/ (anywhere) and may use * and ?. A destination
                           that deletes removed files deletes skipped ones too.
                         </Help>
                       </span>
                       {#if declared.length > 0}
-                        <ul class="grid gap-0.5 text-xs">
-                          {#each declared as e (e.pattern)}
-                            <li>{e.pattern} <span class="text-muted">· from the stack{e.reason ? ` · ${e.reason}` : ""}</span></li>
-                          {/each}
-                        </ul>
+                        <table class="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr class="border-b border-line">
+                              <th scope="col" class="label py-1 pr-3">Set by the Stack</th>
+                              <th scope="col" class="label py-1">Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {#each declared as e (e.pattern)}
+                              <tr class="align-baseline">
+                                <td class="py-0.5 pr-3">{e.pattern}</td>
+                                <td class="py-0.5 text-muted">{e.reason || "–"}</td>
+                              </tr>
+                            {/each}
+                          </tbody>
+                        </table>
                       {/if}
                       {#each s.excludes as e, j (j)}
                         <div class="flex items-center gap-1.5">
@@ -363,7 +374,7 @@
                           <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove</button>
                         </div>
                       {/each}
-                      <div><button type="button" class="btn btn-sm" onclick={() => s.excludes.push({ pattern: "", reason: "" })}>Add a skip pattern</button></div>
+                      <div><button type="button" class="btn btn-sm" onclick={() => s.excludes.push({ pattern: "", reason: "" })}>Add Skip Pattern</button></div>
                     </div>
                   {/if}
                 </div>
@@ -375,13 +386,13 @@
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="grid content-start gap-1">
             <label for="{id}-bwlimit" class="text-muted">
-              <Help label="Upload speed limit (optional)">An amount per second with K, M or G: 4M is four megabytes a second.</Help>
+              <Help label="Upload Speed Limit (optional)">An amount per second with K, M or G: 4M is four megabytes a second.</Help>
             </label>
             <input id="{id}-bwlimit" class="input" autocomplete="off" placeholder="No limit" bind:value={draft.bwlimit} />
           </div>
           <div class="grid content-start gap-1">
             <label for="{id}-transfers" class="text-muted">
-              <Help label="Files sent at once">How many files upload at the same time. 0 lets the tool decide (usually 4). No effect on restic.</Help>
+              <Help label="Files Sent at Once">How many files upload at the same time. 0 lets the tool decide (usually 4). No effect on restic.</Help>
             </label>
             <input id="{id}-transfers" class="input" type="number" min="0" max="64" bind:value={draft.transfers} />
           </div>
@@ -389,7 +400,7 @@
 
         <div class="grid gap-1">
           <label for="{id}-hc" class="text-muted">
-            <Help label="Healthcheck ping (optional)">
+            <Help label="Healthcheck Ping (optional)">
               A ping address from a service such as Healthchecks.io, or its check id. Called when a run starts and ends, so that service can warn when the
               host goes quiet.
             </Help>
@@ -405,10 +416,10 @@
   </form>
   {#snippet actions()}
     {#if backup && onDelete}
-      <button type="button" class="btn btn-danger" disabled={backup.running} title={backup.running ? "Wait for the run to end" : ""} onclick={() => onDelete(backup)}>Delete…</button>
+      <button type="button" class="btn btn-danger" disabled={backup.running} title={backup.running ? "Wait for the run to end." : ""} onclick={() => onDelete(backup)}>Delete Backup…</button>
     {/if}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || !!problem} title={problem}>
-      {backup ? "Save" : "Create backup"}
+      {backup ? "Save" : "Create Backup"}
     </button>
   {/snippet}
 </Modal>

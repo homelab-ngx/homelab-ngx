@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { LoaderCircle } from "@lucide/svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import type { Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
@@ -47,6 +47,8 @@
   let name = $state("");
 
   const roleWord = { cache: "Cache", storage: "Storage", "": "–" } as const;
+  /** The removal's state, one plain word per phase. */
+  const phaseWord = { moving: "moving files", removing: "removing", erasing: "erasing", done: "removed", failed: "failed" } as const;
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
 </script>
 
@@ -54,17 +56,22 @@
   {@const r = removal(o)}
   <div role="status">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span class="tabular-nums {o.phase === 'failed' ? 'text-bad' : ''}">
+      <dl class="flex flex-wrap gap-x-4 gap-y-0.5 tabular-nums">
+        <div class="flex gap-1.5">
+          <dt class="text-muted">Removing Disk</dt>
+          <dd>{r.disk}</dd>
+        </div>
+        <div class="flex gap-1.5">
+          <dt class="text-muted">State</dt>
+          <dd class={o.phase === "failed" ? "text-bad" : ""}>{phaseWord[r.phase]}</dd>
+        </div>
         {#if r.phase === "moving"}
-          Removing {r.disk} · {bytes(r.moved)} / {bytes(r.total)} · {r.percent}%
-        {:else if r.phase === "failed"}
-          Removing {r.disk} · failed
-        {:else if r.phase === "done"}
-          {r.disk} · removed
-        {:else}
-          Removing {r.disk} · {r.phase}…
+          <div class="flex gap-1.5">
+            <dt class="text-muted">Moved</dt>
+            <dd class="whitespace-nowrap">{bytes(r.moved)} of {bytes(r.total)} · {r.percent}%</dd>
+          </div>
         {/if}
-      </span>
+      </dl>
       {#if running(o)}
         <div class="h-1.5 min-w-40 flex-1 overflow-hidden rounded-full {track}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={r.percent} aria-label="Data moved off the disk">
           <div class="h-full rounded-full bg-accent transition-[width] duration-700" style:width="{r.percent}%"></div>
@@ -73,7 +80,7 @@
         <span class="flex-1"></span>
       {/if}
       <button type="button" class="btn btn-sm" disabled={busy || (running(o) && o.phase !== "moving")} onclick={onEndRemoval}>
-        {running(o) ? "Stop" : "Dismiss"}
+        {running(o) ? "Stop Removal" : "Dismiss"}
       </button>
     </div>
     {#if !running(o) && o.error}<p class="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{o.error}</p>{/if}
@@ -109,7 +116,7 @@
           <span class="text-muted">/var/mnt/</span>
           <input
             class="input w-40 min-w-0"
-            aria-label="Name"
+            aria-label="Mount Name"
             autocomplete="off"
             spellcheck="false"
             pattern="[a-z0-9][a-z0-9-]*"
@@ -119,7 +126,7 @@
           />
         </label>
         <button type="submit" class="btn btn-primary" disabled={busy}>
-          {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount{/if}
+          {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount Pool{/if}
         </button>
       </form>
     {:else if cap}
@@ -186,14 +193,15 @@
         <thead>
           <tr class="border-b border-line">
             <th scope="col" class="label px-3 py-2">Disk</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">Label</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">
               <Help label="Role">New files land on the cache disks and move to the storage disks later.</Help>
             </th>
             <th scope="col" class="label px-3 py-2">Health</th>
-            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Temp</th>
-            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Hours on</th>
+            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Temperature</th>
+            <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Power-On Hours</th>
             <th scope="col" class="label px-3 py-2 text-right max-md:hidden">
-              <Help label="Bad sectors">Spots that stopped reading reliably. A few can be harmless; a growing number means the disk is wearing out.</Help>
+              <Help label="Bad Sectors">Spots that stopped reading reliably. A few can be harmless; a growing number means the disk is wearing out.</Help>
             </th>
             {#if hasDiskUsage}<th scope="col" class="label px-3 py-2 text-right">Used</th>{/if}
             <th scope="col" class="label px-3 py-2 text-right">Size</th>
@@ -207,9 +215,9 @@
             <tr class="border-b border-line last:border-0">
               <td class="px-3 py-2">
                 <span>{d.name}</span>
-                {#if d.bcachefs_label}<span class="ml-1.5 text-xs text-muted">{d.bcachefs_label}</span>{/if}
                 <span class="ml-1.5 text-muted max-sm:ml-0 max-sm:block max-sm:text-xs">{d.friendly_name || d.model || ""}</span>
               </td>
+              <td class="px-3 py-2 whitespace-nowrap text-muted max-md:hidden">{d.bcachefs_label || "–"}</td>
               <td class="px-3 py-2 whitespace-nowrap max-md:hidden">{roleWord[role(p, d)]}</td>
               <td class="px-3 py-2">
                 {#if leaving === d.path}<Pill tone="info">leaving</Pill>{:else}<Pill tone={st.tone}>{st.word}</Pill>{/if}
@@ -219,19 +227,19 @@
               <td class="px-3 py-2 text-right max-md:hidden {h && h.bad_sectors > 0 ? 'text-warn' : ''}">{h ? h.bad_sectors : "–"}</td>
               {#if hasDiskUsage}
                 <td class="px-3 py-2 text-right whitespace-nowrap">
-                  {#if d.usage}{bytes(d.usage.used_bytes)} <span class="text-xs text-muted">({d.usage.used_percent}%)</span>{:else}–{/if}
+                  {#if d.usage}{bytes(d.usage.used_bytes)} <span class="text-muted">· {d.usage.used_percent}%</span>{:else}–{/if}
                 </td>
               {/if}
               <td class="px-3 py-2 text-right whitespace-nowrap">{bytes(d.size)}</td>
               {#if mounted}
                 <td class="px-3 py-2 text-right">
-                  <RowMenu name={d.name} items={[{ label: "Remove from pool…", danger: true, disabled: running(p.operation), onSelect: () => onRemoveDisk(d) }]} />
+                  <RowMenu name={d.name} items={[{ label: "Remove Disk…", danger: true, disabled: running(p.operation), onSelect: () => onRemoveDisk(d) }]} />
                 </td>
               {/if}
             </tr>
             {#if p.operation && p.operation.disk === d.path}
               <tr class="border-b border-line bg-sunken last:border-0">
-                <td colspan={hasDiskUsage ? 9 : 8} class="px-3 py-2 sm:pl-8">{@render removalLine(p.operation, "bg-surface")}</td>
+                <td colspan={hasDiskUsage ? 10 : 9} class="px-3 py-2 sm:pl-8">{@render removalLine(p.operation, "bg-surface")}</td>
               </tr>
             {/if}
           {/each}
@@ -240,48 +248,55 @@
     </div>
 
     {#if mounted && (cachedBytes > 0 || reconcileData > 0 || reconcileMeta > 0)}
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-line px-3 py-2 text-xs tabular-nums">
+      <dl class="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-line px-3 py-2 text-xs tabular-nums">
         {#if cachedBytes > 0}
-          <span class="flex items-center gap-2">
-            <span class="text-muted">
-              <Help label="SSD cache">
+          <div class="flex items-center gap-2">
+            <dt class="text-muted">
+              <Help label="SSD Cache">
                 bcachefs keeps recently written or read data cached on the SSD tier and evicts it as space is needed.
               </Help>
-            </span>
-            <span>{bytes(cachedBytes)} cached</span>
-          </span>
+            </dt>
+            <dd>{bytes(cachedBytes)}</dd>
+          </div>
         {/if}
-        {#if reconcileData > 0 || reconcileMeta > 0}
-          {@const parts = [reconcileData > 0 ? `${bytes(reconcileData)} data` : "", reconcileMeta > 0 ? `${bytes(reconcileMeta)} metadata` : ""].filter(Boolean).join(", ")}
-          <span class="flex items-center gap-2">
-            <span class="text-muted">
-              <Help label="Pending reconcile">
+        {#if reconcileData > 0}
+          <div class="flex items-center gap-2">
+            <dt class="text-muted">
+              <Help label="Pending Data">Data waiting to move to its target tier or copy count in the background.</Help>
+            </dt>
+            <dd>{bytes(reconcileData)}</dd>
+          </div>
+        {/if}
+        {#if reconcileMeta > 0}
+          <div class="flex items-center gap-2">
+            <dt class="text-muted">
+              <Help label="Pending Metadata">
                 {#if metaBlocked}
                   bcachefs keeps {p.metadata_replicas} metadata copies on the SSD tier, while the pool has {ssdCount} SSD. Pending metadata waits until a second SSD is added.
                 {:else}
-                  Data or metadata waiting to move to its target tier or copy count in the background.
+                  Metadata waiting to move to its target tier or copy count in the background.
                 {/if}
               </Help>
-            </span>
-            <span>{parts}</span>
-            {#if metaBlocked}<span class="text-muted">({p.metadata_replicas}× on {ssdCount} SSD)</span>{/if}
-          </span>
+            </dt>
+            <dd>{bytes(reconcileMeta)}</dd>
+            {#if metaBlocked}<dd class="text-warn">Waits for another SSD.</dd>{/if}
+          </div>
         {/if}
-      </div>
+      </dl>
     {/if}
 
     <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line px-3 py-2.5">
       <span class="flex items-center gap-2">
-        <span aria-hidden="true">Mount at startup</span>
+        <span aria-hidden="true">Mount at Startup</span>
         <Switch checked={p.auto_mount} label="Mount {p.name} at startup" disabled={busy} onChange={onAutoMount} />
       </span>
       {#if blocked}<span class="text-xs text-muted">{blocked}</span>{/if}
       <span class="ml-auto flex flex-wrap gap-2">
         {#if mounted}
-          <button type="button" class="btn btn-sm" disabled={busy || !!blocked} title={blocked || undefined} onclick={onAddDisk}>Add disk…</button>
-          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount…</button>
+          <button type="button" class="btn btn-sm" disabled={busy || !!blocked} title={blocked || undefined} onclick={onAddDisk}>Add Disk</button>
+          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount Pool…</button>
         {/if}
-        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete pool…</button>
+        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete Pool…</button>
       </span>
     </div>
   {/if}

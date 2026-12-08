@@ -44,13 +44,14 @@
     onSettled: () => markStale(client, "storage"),
   }));
 
-  const what = $derived(folder ? "folder" : type === "symlink" ? "link" : "file");
+  const kind = $derived(folder ? "Folder" : type === "symlink" ? "Link" : "File");
   const description = $derived.by(() => {
-    if (type === "symlink") return "Only the link goes. What it points to stays.";
-    const freeing = freed ? ` Frees ${bytes(freed)}.` : "";
-    if (!folder) return `Deleted for good.${freeing}`;
-    if (items === undefined) return "Deleted for good, with everything in it.";
-    return items ? `Deleted for good, with its ${items.toLocaleString()} item${items === 1 ? "" : "s"}.${freeing}` : "The folder is empty.";
+    if (type === "symlink") return "The link is deleted. The file it points to is kept.";
+    const freeing = freed ? ` It frees ${bytes(freed)}.` : "";
+    if (!folder) return `The file is deleted for good.${freeing}`;
+    if (items === undefined) return "The folder and everything in it are deleted for good.";
+    if (!items) return "The empty folder is deleted.";
+    return `The folder and its ${items.toLocaleString()} item${items === 1 ? "" : "s"} are deleted for good.${freeing}`;
   });
 
   function submit(e: SubmitEvent) {
@@ -59,7 +60,7 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Delete {name}?" {description}>
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Delete ${kind} "${name}"`} {description}>
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
     <p class="text-muted [overflow-wrap:anywhere]">{path}</p>
     {#if inside.error}
@@ -73,6 +74,6 @@
     {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
   </form>
   {#snippet actions()}
-    <button type="submit" form="{id}-form" class="btn btn-danger" disabled={!ready || remove.isPending}>Delete {what}</button>
+    <button type="submit" form="{id}-form" class="btn btn-danger" disabled={!ready || remove.isPending}>Delete</button>
   {/snippet}
 </Modal>

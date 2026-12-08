@@ -151,7 +151,7 @@ export function presetOf(k: Keep): KeepPreset | "custom" {
   return "custom";
 }
 
-/** A keep rule in words. */
+/** A keep rule as counts per period: "7 daily, 4 weekly". */
 export function describeKeep(k: Keep): string {
   const parts = [
     k.daily ? `${k.daily} daily` : "",
@@ -159,7 +159,7 @@ export function describeKeep(k: Keep): string {
     k.monthly ? `${k.monthly} monthly` : "",
     k.yearly ? `${k.yearly} yearly` : "",
   ].filter(Boolean);
-  return parts.length ? `Keeps ${parts.join(", ")}` : "Keeps every snapshot";
+  return parts.length ? parts.join(", ") : "Every snapshot";
 }
 
 // ---- state ----
@@ -293,9 +293,9 @@ export function covers(sources: { kind: SourceInput["kind"] }[]): string {
   return parts.join(", ") || "Nothing yet";
 }
 
-/** Where a destination is, in one line. */
+/** Where a destination is, as one address: endpoint/bucket/prefix, remote:path or the repository. */
 export function destinationWhere(d: Destination): string {
-  if (d.s3) return `${[d.s3.bucket, d.s3.prefix].filter(Boolean).join("/")} at ${d.s3.endpoint.replace(/^https?:\/\//, "")}`;
+  if (d.s3) return [d.s3.endpoint.replace(/^https?:\/\//, "").replace(/\/+$/, ""), d.s3.bucket, d.s3.prefix].filter(Boolean).join("/");
   if (d.rclone) return `${d.rclone.remote}:${d.rclone.path}`;
   if (d.restic) return d.restic.repository;
   return "–";

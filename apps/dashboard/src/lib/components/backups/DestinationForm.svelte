@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+  import { untrack } from "svelte";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
@@ -66,8 +66,8 @@
 
 {#snippet deleteSwitch()}
   <div class="flex flex-wrap items-center gap-x-2">
-    <input type="checkbox" class="accent-accent" aria-label="Delete removed and skipped files" bind:checked={draft.deleteRemoved} />
-    <Help label="Delete removed and skipped files">
+    <input type="checkbox" class="accent-accent" aria-label="Delete Removed and Skipped Files" bind:checked={draft.deleteRemoved} />
+    <Help label="Delete Removed and Skipped Files">
       When on, a file deleted on the host, or left out by a skip pattern, is deleted here on the next run. A file deleted by mistake is then gone here
       too, unless the storage keeps old versions. When off, such files stay.
     </Help>
@@ -77,7 +77,7 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title={destination ? `Edit ${destination.name}` : "Add a destination"}
+  title={destination ? `Edit Destination "${destination.name}"` : "Add Destination"}
   description={destination ? KIND_LABEL[destination.kind] : "Keys are stored encrypted on this host."}
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
@@ -116,7 +116,7 @@
           <input id="{id}-bucket" class="input" autocomplete="off" bind:value={draft.bucket} />
         </div>
         <div class="grid gap-1">
-          <label for="{id}-prefix" class="text-muted">Folder in the bucket (optional)</label>
+          <label for="{id}-prefix" class="text-muted">Folder in the Bucket (optional)</label>
           <input id="{id}-prefix" class="input" autocomplete="off" bind:value={draft.prefix} />
         </div>
         <div class="grid gap-1">
@@ -124,12 +124,12 @@
           <input id="{id}-region" class="input" autocomplete="off" bind:value={draft.region} />
         </div>
         <div class="grid gap-1">
-          <label for="{id}-akid" class="text-muted">Access key id</label>
+          <label for="{id}-akid" class="text-muted">Access Key ID</label>
           <input id="{id}-akid" class="input" autocomplete="off" bind:value={draft.accessKeyId} />
         </div>
       </div>
       <div class="grid gap-1">
-        <label for="{id}-secret" class="text-muted">Secret access key</label>
+        <label for="{id}-secret" class="text-muted">Secret Access Key</label>
         <input id="{id}-secret" class="input" type="password" autocomplete="new-password" placeholder={creating ? "" : "Leave empty to keep the stored key"} bind:value={draft.secretAccessKey} />
       </div>
       {@render deleteSwitch()}
@@ -137,7 +137,7 @@
     {:else if draft.kind === "rclone"}
       <div class="grid gap-1">
         <label for="{id}-config" class="text-muted">
-          <Help label="Remote config">
+          <Help label="Remote Config">
             One remote's section from an rclone config file: its name in square brackets, then its settings. rclone config makes one on any computer;
             rclone config show prints it.
           </Help>
@@ -152,7 +152,7 @@
         ></textarea>
       </div>
       <div class="grid gap-1">
-        <label for="{id}-path" class="text-muted">Folder on the remote</label>
+        <label for="{id}-path" class="text-muted">Folder on the Remote</label>
         <input id="{id}-path" class="input" autocomplete="off" placeholder="backups/homelab" bind:value={draft.rclonePath} />
       </div>
       {@render deleteSwitch()}
@@ -169,7 +169,7 @@
 
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">
-          <Help label="Storage credentials">
+          <Help label="Storage Credentials">
             The keys the repository's storage asks for, under restic's names: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for S3, B2_ACCOUNT_ID and
             B2_ACCOUNT_KEY for Backblaze. A folder on a disk needs none.
           </Help>
@@ -177,12 +177,12 @@
         {#if draft.env === null}
           <p>
             {#if destination?.restic?.env_names.length}
-              Stored: {destination.restic.env_names.join(", ")}
+              <span class="text-muted">Stored</span> {destination.restic.env_names.join(", ")}
             {:else}
-              None stored.
+              No credentials are stored.
             {/if}
           </p>
-          <div><button type="button" class="btn btn-sm" onclick={() => (draft.env = [{ name: "", value: "" }])}>Replace</button></div>
+          <div><button type="button" class="btn btn-sm" onclick={() => (draft.env = [{ name: "", value: "" }])}>Replace Credentials</button></div>
         {:else}
           {#each draft.env as row, i (i)}
             <div class="flex items-center gap-1.5">
@@ -191,21 +191,21 @@
               <button type="button" class="btn btn-sm" aria-label="Remove {row.name || 'this credential'}" onclick={() => draft.env?.splice(i, 1)}>Remove</button>
             </div>
           {/each}
-          <div><button type="button" class="btn btn-sm" onclick={() => draft.env?.push({ name: "", value: "" })}>Add a credential</button></div>
+          <div><button type="button" class="btn btn-sm" onclick={() => draft.env?.push({ name: "", value: "" })}>Add Credential</button></div>
         {/if}
       </fieldset>
 
       {#if creating}
         <div class="grid gap-2">
           <div class="flex flex-wrap items-center gap-x-2">
-            <input type="checkbox" class="accent-accent" aria-label="Existing repository" bind:checked={draft.existing} />
-            <Help label="Existing repository">
+            <input type="checkbox" class="accent-accent" aria-label="Existing Repository" bind:checked={draft.existing} />
+            <Help label="Existing Repository">
               Tick for a repository that already holds snapshots, and give its password. For a new one the host generates a strong password and shows
               it to be saved.
             </Help>
           </div>
           <div class="grid gap-1">
-            <label for="{id}-password" class="text-muted">Repository password</label>
+            <label for="{id}-password" class="text-muted">Repository Password</label>
             <input
               id="{id}-password"
               class="input"
@@ -221,19 +221,13 @@
 
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">
-          <Help label="Keep snapshots">Each run adds a snapshot. After every run the older ones are thinned out, so the repository does not keep growing.</Help>
+          <Help label="Keep Snapshots">Each run adds a snapshot. After every run the older ones are thinned out, so the repository does not keep growing.</Help>
         </legend>
         <div class="flex flex-wrap gap-2">
           {#each Object.entries(KEEP_PRESETS) as [name, p] (name)}
-            {@const summary = [
-              p.keep.daily ? `${p.keep.daily}d` : "",
-              p.keep.weekly ? `${p.keep.weekly}w` : "",
-              p.keep.monthly ? `${p.keep.monthly}m` : "",
-              p.keep.yearly ? `${p.keep.yearly}y` : "",
-            ].filter(Boolean).join(" · ")}
             <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {preset === name ? 'border-accent bg-accent-soft' : 'border-line'}">
               <input type="radio" class="mt-0.5 accent-accent" name="{id}-keep" checked={preset === name} onchange={() => (draft.keep = { ...KEEP_PRESETS[name as KeepPreset].keep })} />
-              <span>{p.label}<span class="block text-xs text-muted tabular-nums">{summary}</span></span>
+              <span>{p.label}<span class="block text-xs text-muted tabular-nums">{describeKeep(p.keep)}</span></span>
             </label>
           {/each}
           {#if preset === "custom"}
@@ -259,7 +253,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || !!problem} title={problem}>
-      {destination ? "Save" : "Add destination"}
+      {destination ? "Save" : "Add Destination"}
     </button>
   {/snippet}
 </Modal>

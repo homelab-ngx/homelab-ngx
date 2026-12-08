@@ -39,7 +39,7 @@ describe("PreviewView", () => {
   it("shows what a run would do per folder, and the paths on demand", async () => {
     vi.spyOn(api, "GET").mockResolvedValue(answer(done));
     mount({ has: true, previewing: false });
-    await waitFor(() => expect(screen.getByText("Nothing copied", { exact: false })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Nothing was copied.")).toBeTruthy());
     // The destination deletes, so the last column says so.
     expect(screen.getByRole("columnheader", { name: "Deleted" })).toBeTruthy();
     const row = screen.getByText("Library").closest("tr")!;
@@ -61,7 +61,7 @@ describe("PreviewView", () => {
     };
     vi.spyOn(api, "GET").mockResolvedValue(answer(running));
     mount({ has: true, previewing: true });
-    await waitFor(() => expect(screen.getByText("Comparing Library with Bucket")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Comparing Library with Bucket.")).toBeTruthy());
     expect(screen.getByText("1200 files compared")).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "Kept" })).toBeTruthy();
   });

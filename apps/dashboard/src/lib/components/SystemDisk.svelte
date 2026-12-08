@@ -18,7 +18,7 @@
   <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="system-disk-h">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-2">
       <h2 id="system-disk-h" class="min-w-0 font-semibold">
-        <Help label={disk.own ? "Nix store" : "System disk"}>
+        <Help label={disk.own ? "Nix Store" : "System Disk"}>
           {#if disk.own}
             The partition the stacks are built into.
           {:else}
@@ -28,13 +28,10 @@
         </Help>
       </h2>
       {#if store.data.collecting || store.data.collected_at}
-        <span class="ml-auto text-xs font-normal text-muted">
-          {#if store.data.collecting}
-            cleaning up
-          {:else if store.data.collected_at}
-            cleaned up {ago(store.data.collected_at)}
-          {/if}
-        </span>
+        <dl class="ml-auto flex gap-1.5 text-xs font-normal">
+          <dt class="text-muted">Last Cleanup</dt>
+          <dd>{store.data.collecting ? "running" : ago(store.data.collected_at)}</dd>
+        </dl>
       {/if}
     </div>
     <div class="px-3 py-3">

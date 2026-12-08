@@ -51,19 +51,29 @@
     <h2 id="preview-heading" class="font-semibold">Preview</h2>
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
       <Pill tone={st.tone}>{p.result === "success" ? "Done" : st.label}</Pill>
-      <p class="text-muted tabular-nums">{stamp(p.started_at)} · {duration(p.started_at, p.finished_at)} · Nothing copied</p>
+      <p class="text-muted">Nothing was copied.</p>
     </div>
+    <dl class="mt-2 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-5">
+      <div>
+        <dt class="label">Started</dt>
+        <dd class="mt-0.5 whitespace-nowrap">{stamp(p.started_at)}</dd>
+      </div>
+      <div>
+        <dt class="label">Duration</dt>
+        <dd class="mt-0.5 whitespace-nowrap">{duration(p.started_at, p.finished_at)}</dd>
+      </div>
+    </dl>
     {#if p.error && p.result !== "cancelled"}
       <p class="mt-2 rounded-md bg-bad-soft px-3 py-2 break-words text-bad">{p.error}</p>
     {/if}
     {#if p.result === "running"}
       <div class="mt-3 rounded-md border border-line px-3 py-2" role="status">
         {#if p.progress}
-          <p>Comparing {p.progress.folder} with {p.progress.destination}</p>
+          <p>Comparing {p.progress.folder} with {p.progress.destination}.</p>
           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken">
             <div class="h-full w-1/4 rounded-full bg-accent motion-safe:animate-pulse"></div>
           </div>
-          <p class="mt-1 text-xs text-muted tabular-nums">{p.progress.files_done} files compared</p>
+          <p class="mt-1 text-xs text-muted tabular-nums">{p.progress.files_done} {p.progress.files_done === 1 ? "file" : "files"} compared</p>
         {:else}
           <p>Getting ready…</p>
         {/if}
@@ -113,7 +123,7 @@
                       {#if it.result !== "success"}<div class="mt-0.5"><Pill tone={is.tone}>{is.label}</Pill></div>{/if}
                       {#if it.error}<div class="mt-0.5 text-xs break-words text-bad">{it.error}</div>{/if}
                       {#if it.note}<div class="mt-0.5 text-xs text-muted">{it.note}</div>{/if}
-                      {#if it.errors > 0}<div class="mt-0.5 text-xs text-warn">{it.errors} not compared</div>{/if}
+                      {#if it.errors > 0}<div class="mt-0.5 text-xs text-warn">{it.errors} {it.errors === 1 ? "file" : "files"} not compared</div>{/if}
                       {#if samples(it).length > 0}
                         <Disclosure label="Files" class="mt-1">
                           {#each samples(it) as s (s.label)}

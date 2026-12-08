@@ -100,11 +100,12 @@
           {#if !above}
             {@render th("size", "Size", "text-right")}
             {#if measured}
-              {@render th("exclusive", "Freed if deleted", "text-right max-sm:hidden")}
+              {@render th("exclusive", "Freed if Deleted", "text-right max-sm:hidden")}
               {@render th("shared", "Shared", "text-right max-md:hidden")}
             {/if}
             {@render th("modified", "Modified", "max-md:hidden")}
             {@render th("owner", "Owner", "max-lg:hidden")}
+            <th scope="col" class="label px-3 py-2 max-lg:hidden">Mode</th>
             <th scope="col" class="w-0 px-3 py-2"><span class="sr-only">Actions</span></th>
           {/if}
         </tr>
@@ -135,9 +136,15 @@
                 {/if}
               </span>
               {#if !above}
-                <span class="mt-0.5 block pl-6 text-xs text-muted md:hidden">
-                  {#if r.usage}<span class="sm:hidden">{bytes(r.usage.exclusive)} freed if deleted · </span>{/if}{stamp(r.modified_at)}
-                </span>
+                <!-- On a phone the hidden columns sit under the name as labelled lines. -->
+                <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 pl-6 text-xs md:hidden">
+                  {#if r.usage}
+                    <dt class="text-muted sm:hidden">Freed if Deleted</dt>
+                    <dd class="sm:hidden">{bytes(r.usage.exclusive)}</dd>
+                  {/if}
+                  <dt class="text-muted">Modified</dt>
+                  <dd>{stamp(r.modified_at)}</dd>
+                </dl>
               {/if}
             </td>
             {#if !above}
@@ -153,17 +160,15 @@
                 </td>
               {/if}
               <td class="px-3 py-2 whitespace-nowrap text-muted max-md:hidden">{stamp(r.modified_at)}</td>
-              <td class="px-3 py-2 max-lg:hidden">
-                <span class="whitespace-nowrap">{r.owner}:{r.group}</span>
-                <span class="ml-1 text-xs text-muted">{r.mode}</span>
-              </td>
+              <td class="px-3 py-2 whitespace-nowrap max-lg:hidden">{r.owner}:{r.group}</td>
+              <td class="px-3 py-2 whitespace-nowrap text-muted max-lg:hidden">{r.mode}</td>
               <td class="px-3 py-1 text-right">
-                <RowMenu name={r.name} items={[{ label: "Delete…", danger: true, onSelect: () => (deleting = r) }]} />
+                <RowMenu name={r.name} items={[{ label: r.type === "dir" ? "Delete Folder…" : r.type === "symlink" ? "Delete Link…" : "Delete File…", danger: true, onSelect: () => (deleting = r) }]} />
               </td>
             {/if}
           </tr>
         {:else}
-          <tr><td colspan="7" class="px-3 py-3 text-muted">This folder is empty.</td></tr>
+          <tr><td colspan="8" class="px-3 py-3 text-muted">This folder is empty.</td></tr>
         {/each}
       </tbody>
     </table>
