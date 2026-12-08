@@ -78,6 +78,7 @@
   }));
 
   const list = $derived(backups.data ?? []);
+  const backupIdByName = $derived(new Map(list.map((b) => [b.name, b.id])));
   const dests = $derived(destinations.data ?? []);
   const missing = $derived(uncovered(coverage.data));
   const ignored = $derived(ignoredFolders(coverage.data));
@@ -400,6 +401,28 @@
   </div>
 {/if}
 
+{#snippet retention(d: Destination)}
+  {#if d.kind === "restic"}
+    {describeKeep(d.keep)}
+  {:else}
+    {d.delete_removed ? "Deletes removed and skipped files" : "Keeps removed files"}
+  {/if}
+{/snippet}
+
+{#snippet backupChips(names: string[])}
+  {#each names as name (name)}
+    {@const id = backupIdByName.get(name)}
+    {#if id !== undefined}
+      <a
+        class="rounded border border-line bg-sunken px-1.5 text-xs text-fg hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        href="/backups/{id}"
+      >{name}</a>
+    {:else}
+      <span class="rounded border border-line bg-sunken px-1.5 text-xs text-muted">{name}</span>
+    {/if}
+  {/each}
+{/snippet}
+
 <section id="destinations" class="mt-8 scroll-mt-20" aria-labelledby="destinations-heading">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 id="destinations-heading" class="min-w-0 flex-1 font-semibold">
@@ -428,14 +451,15 @@
             {@const t = tests[d.id]}
             {@const st = destinationState(d, t)}
             <tr class="border-b border-line align-top last:border-0">
-              <td class="px-3 py-2.5">
+              <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
                 {d.name}
                 <div class="text-xs text-muted">
                   {KIND_LABEL[d.kind]}{#if d.kind === "restic" && !d.password_confirmed}{" · "}<span class="text-warn">password not saved</span>{/if}
                 </div>
-                <div class="max-w-[13rem] truncate text-xs text-muted md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</div>
+                <div class="mt-0.5 truncate text-xs text-muted md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</div>
+                <div class="text-xs text-muted md:hidden">{@render retention(d)}</div>
                 {#if d.used_by.length > 0}
-                  <div class="text-xs text-muted md:hidden">Used by {d.used_by.join(", ")}</div>
+                  <div class="mt-1.5 flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</div>
                 {/if}
               </td>
               <td class="px-3 py-2.5">
@@ -444,18 +468,18 @@
               </td>
               <td class="px-3 py-2.5 max-md:hidden">
                 <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
-                <div class="text-xs text-muted">
-                  {#if d.kind === "restic"}
-                    {describeKeep(d.keep)}
-                  {:else}
-                    {d.delete_removed ? "Deletes removed and skipped files" : "Keeps removed files"}
-                  {/if}
-                </div>
+                <div class="text-xs text-muted">{@render retention(d)}</div>
               </td>
-              <td class="px-3 py-2.5 max-md:hidden">{d.used_by.join(", ") || "–"}</td>
-              <td class="px-3 py-2.5">
-                <div class="flex items-center justify-end gap-2">
-                  <button type="button" class="btn btn-sm" onclick={() => (destForm = { destination: d })}>Edit</button>
+              <td class="px-3 py-2.5 max-md:hidden">
+                {#if d.used_by.length > 0}
+                  <div class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</div>
+                {:else}
+                  <span class="text-muted">–</span>
+                {/if}
+              </td>
+              <td class="w-px px-3 py-2.5 whitespace-nowrap">
+                <div class="flex flex-nowrap items-center justify-end gap-2">
+                  <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit</button>
                   <RowMenu
                     name={d.name}
                     items={[
