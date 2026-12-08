@@ -1,0 +1,122 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://homelab-ngx.com/schema/marketplace-1.json",
+  "title": "homelab-marketplace.json",
+  "description": "A marketplace index, version 1.0: stacks listed by a marketplace repository. Generated from the stacks' manifests by scripts/marketplace-index. Unknown fields are ignored by the host, and an entry with a fault is dropped rather than the whole index.",
+  "x-minor": "1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "stacks"],
+  "properties": {
+    "$schema": {
+      "description": "JSON Schema URL for editor support, such as https://homelab-ngx.com/schema/marketplace-1.json. Ignored by the daemon.",
+      "type": "string",
+      "x-since": "1.0"
+    },
+    "version": {
+      "description": "The marketplace index format version (major.minor).",
+      "type": "string",
+      "enum": ["1.0"],
+      "pattern": "^1\\.(0|[1-9][0-9]*)$",
+      "x-since": "1.0"
+    },
+    "stacks": {
+      "description": "The stacks listed by this marketplace, in source-list order (at most 1000).",
+      "type": "array",
+      "maxItems": 1000,
+      "items": { "$ref": "#/definitions/stack" },
+      "x-since": "1.0"
+    }
+  },
+  "definitions": {
+    "slug": {
+      "description": "A dashboard-icons slug: 1-64 characters of a-z, 0-9 and '-', starting with a letter or digit.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "name", "version"],
+      "properties": {
+        "source": {
+          "description": "The stack's flake source reference (github:owner/repo[/ref], git+https:// or git+ssh://; git+file:// is refused).",
+          "type": "string",
+          "pattern": "^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?|git\\+(ssh|https)://[A-Za-z0-9_.@:/~+-]+(\\?ref=[A-Za-z0-9_./-]+)?)$",
+          "x-since": "1.0"
+        },
+        "name": {
+          "description": "The stack's suggested name from its manifest: 1-32 characters of a-z, 0-9 and '-', starting with a letter.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "x-since": "1.0"
+        },
+        "version": {
+          "description": "The stack's manifest version (major.minor), so a host can tell when a stack needs a newer homelab-ngx.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*\\.(0|[1-9][0-9]*)$",
+          "x-since": "1.0"
+        },
+        "description": {
+          "description": "One line saying what the stack is, copied from its manifest (at most 200 bytes).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "x-since": "1.0"
+        },
+        "icon": {
+          "description": "The stack's dashboard-icons slug.",
+          "$ref": "#/definitions/slug",
+          "x-since": "1.0"
+        },
+        "services": {
+          "description": "The stack's services, copied from its manifest (at most 64).",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/definitions/service" },
+          "x-since": "1.0"
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit"],
+      "properties": {
+        "unit": {
+          "description": "The service's main unit inside the stack, such as sonarr.service.",
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9:_.@-]+\\.service$",
+          "x-since": "1.0"
+        },
+        "label": {
+          "description": "The name shown for the service, such as Sonarr: one line of at most 40 bytes.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "x-since": "1.0"
+        },
+        "description": {
+          "description": "One line saying what the app does, copied from the manifest (at most 200 bytes).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "x-since": "1.0"
+        },
+        "upstream": {
+          "description": "The upstream project's homepage: an https URL of at most 200 bytes with no user info.",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^https://[^\\s/@?#]+([/?#]\\S*)?$",
+          "x-since": "1.0"
+        },
+        "icon": {
+          "description": "The service's dashboard-icons slug.",
+          "$ref": "#/definitions/slug",
+          "x-since": "1.0"
+        }
+      }
+    }
+  }
+}

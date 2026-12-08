@@ -1,0 +1,14 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "syslog",
+  "nixpkgs": "nixos-unstable",
+  "icon": "icons/syslog.svg",
+  "services": [
+    {
+      "unit": "syslog.service",
+      "icon": "icons/syslog.svg",
+      "label": "Syslog"
+    }
+  ]
+}
