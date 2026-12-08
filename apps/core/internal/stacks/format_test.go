@@ -50,7 +50,7 @@ func TestFormatManifestRealManifests(t *testing.T) {
 	}
 
 	canonicalOrder := []string{
-		"$schema", "version", "name", "nixpkgs", "icon", "apps_pinned",
+		"$schema", "version", "name", "description", "nixpkgs", "icon", "apps_pinned",
 		"services",
 		"grants",
 		"variables",
@@ -317,13 +317,21 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 
 	full := `{
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
-  "version": "1.0",
+  "version": "1.1",
   "name": "full",
+  "description": "An example stack exercising every manifest field.",
   "nixpkgs": "nixos-unstable",
   "icon": "full-icon",
   "services": [
-    { "unit": "core.service", "label": "Core", "icon": "core-icon", "required": true },
-    { "unit": "web.service", "label": "Web", "icon": "web-icon", "package": "nginx", "with": ["web-helper.timer"], "needs": ["core.service"] }
+    {
+      "unit": "core.service",
+      "label": "Core",
+      "description": "Background worker for the example stack.",
+      "upstream": "https://example.org/core",
+      "icon": "core-icon",
+      "required": true
+    },
+    { "unit": "web.service", "label": "Web", "upstream": "https://example.org/web", "icon": "web-icon", "package": "nginx", "with": ["web-helper.timer"], "needs": ["core.service"] }
   ],
   "grants": {
     "routes": [{ "host": "full", "port": 8080, "max_body": "50GB", "reason": "Web UI." }],

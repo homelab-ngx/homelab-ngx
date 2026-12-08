@@ -141,7 +141,7 @@ func TestStacksFmtJSON(t *testing.T) {
 func TestStacksFmtRefusesInvalidManifestAndExtraArgs(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, stacks.ManifestFile)
-	bad := `{"version": "1.0", "name": "app", "nixpkgs": "nixos-unstable", "bogus": 1}`
+	bad := `{"version": "2.0", "name": "app", "nixpkgs": "nixos-unstable"}`
 	if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -154,5 +154,44 @@ func TestStacksFmtRefusesInvalidManifestAndExtraArgs(t *testing.T) {
 	}
 	if err := runApp(t, "stacks", "fmt", dir, dir); err == nil {
 		t.Fatal("expected usage error for extra args")
+	}
+}
+
+func TestStacksFmtWarnsOnUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, stacks.ManifestFile)
+	raw := `{"version": "1.1", "name": "app", "nixpkgs": "nixos-unstable", "bogus": 1}`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, err := captureOutput(t, func() error { return runApp(t, "stacks", "fmt", dir) })
+	if err != nil {
+		t.Fatalf("fmt with unknown field: %v", err)
+	}
+	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, `"bogus"`) {
+		t.Fatalf("stderr = %q, want warning naming bogus", stderr)
+	}
+	if got, _ := os.ReadFile(path); string(got) != raw {
+		t.Fatal("manifest with unknown field was modified")
+	}
+
+	stdout, stderr, err := captureOutput(t, func() error { return runApp(t, "--json", "stacks", "fmt", dir) })
+	if err != nil {
+		t.Fatalf("--json fmt with unknown field: %v", err)
+	}
+	if stderr != "" {
+		t.Fatalf("expected empty stderr in --json mode, got %q", stderr)
+	}
+	var res struct {
+		Path     string   `json:"path"`
+		Changed  bool     `json:"changed"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &res); err != nil {
+		t.Fatalf("decode %q: %v", stdout, err)
+	}
+	if res.Path != path || res.Changed || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], `"bogus"`) {
+		t.Fatalf("got %+v, want warning naming bogus", res)
 	}
 }

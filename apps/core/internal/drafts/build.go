@@ -116,8 +116,16 @@ func checkFiles(name, manifest, flake, domain string) []DraftProblem {
 	out := []DraftProblem{}
 	if strings.TrimSpace(manifest) == "" {
 		out = append(out, DraftProblem{File: stacks.ManifestFile, Message: "homelab-stack.json is empty."})
-	} else if _, err := stacks.CheckManifest([]byte(manifest), name, domain); err != nil {
-		out = append(out, DraftProblem{File: stacks.ManifestFile, Message: err.Error()})
+	} else {
+		if _, err := stacks.CheckManifest([]byte(manifest), name, domain); err != nil {
+			out = append(out, DraftProblem{File: stacks.ManifestFile, Message: err.Error()})
+		}
+		if unknown := stacks.UnknownManifestFields([]byte(manifest)); len(unknown) > 0 {
+			out = append(out, DraftProblem{
+				File:    stacks.ManifestFile,
+				Message: (&stacks.UnknownFieldsError{Fields: unknown}).Error(),
+			})
+		}
 	}
 	switch {
 	case strings.TrimSpace(flake) == "":

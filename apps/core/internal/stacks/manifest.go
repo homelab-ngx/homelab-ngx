@@ -44,6 +44,8 @@ const FlakeFile = "flake.nix"
 type Manifest struct {
 	Version string
 	Name    string
+	// Description is one sentence on what the stack is. Not a grant.
+	Description string
 	// Nixpkgs is the nixpkgs the repo recommends: a channel
 	// (nixos-unstable, nixos-YY.MM) or a NixOS/nixpkgs commit.
 	Nixpkgs string
@@ -101,6 +103,10 @@ type ServiceMeta struct {
 	Package string
 	// Label is the name shown for the service, such as "Deluge".
 	Label string
+	// Description says what the app does, from the upstream project's own tagline.
+	Description string
+	// Upstream is the upstream project's homepage (https URL).
+	Upstream string
 	// Units are other units switched together with Unit, including helper
 	// units (.service, .timer, .path, .socket).
 	Units []string
@@ -154,13 +160,15 @@ func (m Manifest) ResolvedServices() []ServiceMeta {
 		}
 		if s, ok := byUnit[u]; ok {
 			out = append(out, ServiceMeta{
-				Unit:     s.Unit,
-				Icon:     s.Icon,
-				Package:  s.Package,
-				Label:    s.Label,
-				Units:    slices.Clone(s.Units),
-				Needs:    slices.Clone(s.Needs),
-				Required: s.Required,
+				Unit:        s.Unit,
+				Icon:        s.Icon,
+				Package:     s.Package,
+				Label:       s.Label,
+				Description: s.Description,
+				Upstream:    s.Upstream,
+				Units:       slices.Clone(s.Units),
+				Needs:       slices.Clone(s.Needs),
+				Required:    s.Required,
 			})
 		} else {
 			out = append(out, ServiceMeta{Unit: u, Icon: guessedUnitIcon(u)})
@@ -519,9 +527,10 @@ func peekManifestVersion(data []byte) (manifestVersion, error) {
 
 // ParseManifest validates data's version, decodes and validates the version 1.x
 // manifest, and returns the daemon's Manifest model. Route labels are resolved
-// under domain when non-empty, or left as labels otherwise. Unknown fields are
-// an error: a field this daemon does not know could be a grant it would
-// otherwise skip without asking.
+// under domain when non-empty, or left as labels otherwise. Within major 1,
+// unknown fields at any depth are ignored so a manifest from a newer 1.x minor
+// reads on an older daemon; callers that want to log or warn on them use
+// UnknownManifestFields.
 func ParseManifest(data []byte, domain string) (Manifest, error) {
 	return parseManifest(data, domain, "")
 }
@@ -625,6 +634,7 @@ func manifestToAPI(m Manifest) StackManifest {
 	return StackManifest{
 		Version:      m.Version,
 		Name:         m.Name,
+		Description:  m.Description,
 		Nixpkgs:      m.Nixpkgs,
 		Health:       StackManifestHealth{Units: healthUnits, Http: healthHTTP},
 		Variables:    vars,

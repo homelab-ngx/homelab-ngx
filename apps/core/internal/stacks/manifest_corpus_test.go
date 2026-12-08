@@ -33,6 +33,7 @@ type corpusVariable struct {
 type corpusSnapshot struct {
 	Version       string           `json:"version"`
 	Name          string           `json:"name"`
+	Description   string           `json:"description,omitempty"`
 	Grants        []corpusGrant    `json:"grants"`
 	Services      []ServiceMeta    `json:"services"`
 	HealthUnits   []string         `json:"health_units"`
@@ -78,6 +79,7 @@ func snapshotManifest(m Manifest) corpusSnapshot {
 	return corpusSnapshot{
 		Version:       m.Version,
 		Name:          m.Name,
+		Description:   m.Description,
 		Grants:        cg,
 		Services:      svcs,
 		HealthUnits:   units,
@@ -163,8 +165,8 @@ func TestV1ManifestCorpus(t *testing.T) {
 			}
 
 			api := manifestToAPI(m)
-			if api.Version != m.Version || api.Name != m.Name {
-				t.Errorf("manifestToAPI version/name = %q/%q, want %q/%q", api.Version, api.Name, m.Version, m.Name)
+			if api.Version != m.Version || api.Name != m.Name || api.Description != m.Description {
+				t.Errorf("manifestToAPI version/name/description = %q/%q/%q, want %q/%q/%q", api.Version, api.Name, api.Description, m.Version, m.Name, m.Description)
 			}
 		})
 	}

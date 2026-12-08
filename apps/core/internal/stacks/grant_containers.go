@@ -36,7 +36,7 @@ func init() {
 		SchemaType:  "boolean",
 		Decode: func(raw json.RawMessage, _ string) ([]GrantEntry, error) {
 			var on bool
-			if err := decodeStrict(raw, &on); err != nil {
+			if err := decodeGrant(raw, &on); err != nil {
 				return nil, err
 			}
 			if !on {

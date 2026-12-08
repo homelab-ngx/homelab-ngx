@@ -1,8 +1,10 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -218,12 +220,6 @@ func TestV1Rejects(t *testing.T) {
 	tests := []struct {
 		name, in, want string
 	}{
-		{"top-level routes", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","routes":[{"host":"a","port":80}]}`, "unknown field"},
-		{"top-level gpu", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","gpu":true}`, "unknown field"},
-		{"storage removed", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","storage":[]}`, "unknown field"},
-		{"secrets removed", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","secrets":[]}`, "unknown field"},
-		{"services.units renamed to with", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","units":["b.service"]}]}`, "unknown field"},
-		{"ports.to renamed to stack_port", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":514,"to":1514,"from":["lan"]}]}}`, "unknown field"},
 		{"env default refused", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","variables":[{"name":"X","kind":"env","default":"1"}]}`, "variables[0].default"},
 		{"blank grant reason", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"routes":[{"host":"a","port":80,"reason":"   "}]}}`, "grants.routes[0].reason"},
 		{"multiline grant reason", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":8080,"from":["lan"],"reason":"line1\nline2"}]}}`, "grants.ports[0].reason"},
@@ -351,5 +347,345 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("ParseManifest(%s) err = %v, want %q", tc.raw, err, tc.want)
 		}
+	}
+}
+
+func TestV1_1DescriptionsAndUpstream(t *testing.T) {
+	t.Parallel()
+	if ManifestVersion != "1.0" {
+		t.Fatalf("ManifestVersion = %q, want 1.0", ManifestVersion)
+	}
+
+	raw := `{
+	  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+	  "version": "1.1",
+	  "name": "media",
+	  "description": "Smart PVR stack for TV shows.",
+	  "nixpkgs": "nixos-unstable",
+	  "services": [
+	    {
+	      "unit": "sonarr.service",
+	      "label": "Sonarr",
+	      "description": "Smart PVR for newsgroup and bittorrent users.",
+	      "upstream": "https://sonarr.tv",
+	      "package": "sonarr"
+	    },
+	    {
+	      "unit": "postgresql.service",
+	      "label": "PostgreSQL",
+	      "upstream": "https://www.postgresql.org",
+	      "required": true
+	    }
+	  ],
+	  "grants": {
+	    "routes": [{ "host": "sonarr", "port": 8989 }]
+	  }
+	}`
+
+	m := mustParse(t, raw)
+	if m.Version != "1.1" || m.Description != "Smart PVR stack for TV shows." {
+		t.Fatalf("manifest version/description = %q / %q", m.Version, m.Description)
+	}
+	svcs := m.ResolvedServices()
+	if len(svcs) != 2 {
+		t.Fatalf("ResolvedServices len = %d, want 2", len(svcs))
+	}
+	if svcs[0].Description != "Smart PVR for newsgroup and bittorrent users." || svcs[0].Upstream != "https://sonarr.tv" {
+		t.Errorf("svcs[0] = %+v", svcs[0])
+	}
+	if svcs[1].Description != "" || svcs[1].Upstream != "https://www.postgresql.org" {
+		t.Errorf("svcs[1] = %+v", svcs[1])
+	}
+
+	// Storage round-trip preserves 1.1 version and all three fields.
+	enc := encode(m)
+	again, err := ParseManifest([]byte(enc), "example.com")
+	if err != nil {
+		t.Fatalf("decode(encode): %v", err)
+	}
+	if !reflect.DeepEqual(again, m) {
+		t.Fatalf("round-trip differed:\ngot:  %+v\nwant: %+v", again, m)
+	}
+
+	// Stack read returns all three fields on Manifest and resolved Services.
+	svc, fs := newService(t)
+	ctx := context.Background()
+	fs.set("1111111a", raw)
+	st, err := svc.Add(ctx, "github:example/stack-media", "")
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	got, err := svc.Get(ctx, st.Name)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Fetched.Manifest.Description != m.Description {
+		t.Errorf("Fetched.Manifest.Description = %q, want %q", got.Fetched.Manifest.Description, m.Description)
+	}
+	if len(got.Fetched.Manifest.Services) != 2 ||
+		got.Fetched.Manifest.Services[0].Description != svcs[0].Description ||
+		got.Fetched.Manifest.Services[0].Upstream != svcs[0].Upstream ||
+		got.Fetched.Manifest.Services[1].Description != "" ||
+		got.Fetched.Manifest.Services[1].Upstream != svcs[1].Upstream {
+		t.Errorf("Fetched.Manifest.Services = %+v", got.Fetched.Manifest.Services)
+	}
+	if len(got.Fetched.Services) != 2 ||
+		got.Fetched.Services[0].Description != svcs[0].Description ||
+		got.Fetched.Services[0].Upstream != svcs[0].Upstream ||
+		got.Fetched.Services[1].Upstream != svcs[1].Upstream {
+		t.Errorf("Fetched.Services = %+v", got.Fetched.Services)
+	}
+
+	// Adding descriptions and upstream asks for no new grants compared to 1.0.
+	v10 := mustParse(t, `{
+	  "version": "1.0",
+	  "name": "media",
+	  "nixpkgs": "nixos-unstable",
+	  "services": [
+	    { "unit": "sonarr.service", "label": "Sonarr", "package": "sonarr" },
+	    { "unit": "postgresql.service", "label": "PostgreSQL", "required": true }
+	  ],
+	  "grants": {
+	    "routes": [{ "host": "sonarr", "port": 8989 }]
+	  }
+	}`)
+	if v10.Version != "1.0" || v10.Description != "" || v10.Services[0].Description != "" || v10.Services[0].Upstream != "" {
+		t.Fatalf("1.0 manifest changed: %+v", v10)
+	}
+	if ng := NewGrants(v10, m); len(ng) != 0 {
+		t.Errorf("1.0 -> 1.1 metadata change asked for new grants: %+v", ng)
+	}
+}
+
+func TestV1_1Validation(t *testing.T) {
+	t.Parallel()
+	exact200 := strings.Repeat("a", 200)
+	over200 := strings.Repeat("a", 201)
+	// Multi-byte UTF-8: 100 two-byte runes = 200 bytes (ok), 101 = 202 bytes (refused).
+	utf8OK := strings.Repeat("é", 100)
+	utf8Over := strings.Repeat("é", 101)
+	exactURL := "https://example.org/" + strings.Repeat("a", 200-len("https://example.org/"))
+	overURL := "https://example.org/" + strings.Repeat("a", 201-len("https://example.org/"))
+
+	okCases := []struct {
+		name, in string
+	}{
+		{"200-byte stack description", `{"version":"1.1","name":"a","description":"` + exact200 + `","nixpkgs":"nixos-unstable"}`},
+		{"200-byte UTF-8 stack description", `{"version":"1.1","name":"a","description":"` + utf8OK + `","nixpkgs":"nixos-unstable"}`},
+		{"200-byte service description", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","description":"` + exact200 + `"}]}`},
+		{"200-byte upstream URL", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"` + exactURL + `"}]}`},
+		{"upstream URL with @ in path", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://example.org/@project"}]}`},
+	}
+	for _, tc := range okCases {
+		t.Run("accept/"+tc.name, func(t *testing.T) {
+			if _, err := ParseManifest([]byte(tc.in), ""); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+
+	badCases := []struct {
+		name, in, want string
+	}{
+		{"blank stack description", `{"version":"1.1","name":"a","description":"   ","nixpkgs":"nixos-unstable"}`, "description: description cannot be blank"},
+		{"stack description over 200 bytes", `{"version":"1.1","name":"a","description":"` + over200 + `","nixpkgs":"nixos-unstable"}`, "description: must be one line of at most 200 bytes"},
+		{"stack description UTF-8 over 200 bytes", `{"version":"1.1","name":"a","description":"` + utf8Over + `","nixpkgs":"nixos-unstable"}`, "description: must be one line of at most 200 bytes"},
+		{"stack description newline", `{"version":"1.1","name":"a","description":"line1\nline2","nixpkgs":"nixos-unstable"}`, "description: must be one line of at most 200 bytes"},
+		{"stack description cr", `{"version":"1.1","name":"a","description":"line1\rline2","nixpkgs":"nixos-unstable"}`, "description: must be one line of at most 200 bytes"},
+		{"stack description tab", `{"version":"1.1","name":"a","description":"a\tb","nixpkgs":"nixos-unstable"}`, "description: must be one line of at most 200 bytes"},
+		{"blank service description", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","description":"  "}]}`, "services[0].description: description cannot be blank"},
+		{"service description over 200 bytes", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","description":"` + over200 + `"}]}`, "services[0].description: must be one line of at most 200 bytes"},
+		{"service description newline", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","description":"a\nb"}]}`, "services[0].description: must be one line of at most 200 bytes"},
+		{"upstream http scheme", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"http://example.org"}]}`, "services[0].upstream:"},
+		{"upstream uppercase scheme", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"HTTPS://example.org"}]}`, "services[0].upstream:"},
+		{"upstream missing scheme", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"example.org"}]}`, "services[0].upstream:"},
+		{"upstream missing host", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://"}]}`, "services[0].upstream:"},
+		{"upstream port only host", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://:443/app"}]}`, "services[0].upstream:"},
+		{"upstream with user", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://user@example.org"}]}`, "services[0].upstream:"},
+		{"upstream with user and pass", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://user:pass@example.org/path"}]}`, "services[0].upstream:"},
+		{"upstream with empty userinfo", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://@example.org"}]}`, "services[0].upstream:"},
+		{"upstream with space", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://example.org/a b"}]}`, "services[0].upstream:"},
+		{"upstream with newline", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"https://example.org\n"}]}`, "services[0].upstream:"},
+		{"upstream over 200 bytes", `{"version":"1.1","name":"a","nixpkgs":"nixos-unstable","services":[{"unit":"a.service","upstream":"` + overURL + `"}]}`, "services[0].upstream:"},
+	}
+	for _, tc := range badCases {
+		t.Run("reject/"+tc.name, func(t *testing.T) {
+			_, err := ParseManifest([]byte(tc.in), "")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestFormatPicksMinor1_1(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		in      string
+		wantVer string
+	}{
+		{
+			name:    "1.0 fields only stays 1.0",
+			in:      `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","services":[{"unit":"app.service","label":"App"}]}`,
+			wantVer: `"version": "1.0"`,
+		},
+		{
+			name:    "stack description picks 1.1",
+			in:      `{"version":"1.0","name":"app","description":"One sentence.","nixpkgs":"nixos-unstable"}`,
+			wantVer: `"version": "1.1"`,
+		},
+		{
+			name:    "service description picks 1.1",
+			in:      `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","services":[{"unit":"app.service","description":"What the app does."}]}`,
+			wantVer: `"version": "1.1"`,
+		},
+		{
+			name:    "service upstream picks 1.1",
+			in:      `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","services":[{"unit":"app.service","upstream":"https://example.org"}]}`,
+			wantVer: `"version": "1.1"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := FormatManifest([]byte(tc.in))
+			if err != nil {
+				t.Fatalf("FormatManifest: %v", err)
+			}
+			if !strings.Contains(string(out), tc.wantVer) {
+				t.Fatalf("got:\n%s\nwant %s", out, tc.wantVer)
+			}
+		})
+	}
+}
+
+func TestV1UnknownFieldsIgnoredAndLogged(t *testing.T) {
+	t.Parallel()
+
+	// Within major 1, unknown fields at any depth (including a newer minor)
+	// parse cleanly and have no effect on the model, while UnknownManifestFields
+	// reports every one of them and FormatManifest refuses to drop them.
+	clean := `{
+	  "version": "1.9",
+	  "name": "future",
+	  "nixpkgs": "nixos-unstable",
+	  "services": [{ "unit": "app.service", "label": "App" }],
+	  "grants": {
+	    "routes": [{ "host": "app", "port": 8080 }],
+	    "ports": [{ "port": 514, "stack_port": 1514, "from": ["lan"] }],
+	    "egress": [{ "to": "host", "port": 25 }],
+	    "discovery": [{ "port": 21027 }],
+	    "announce": [{ "type": "_http._tcp", "port": 514 }]
+	  },
+	  "variables": [{ "name": "MODE", "kind": "env" }],
+	  "added_folders": { "under": "/shares", "label": "Shares" },
+	  "backup": {
+	    "folders": [{ "label": "Data", "path": "/var/lib/app", "exclude": [{ "pattern": "/cache/**", "reason": "Cache." }] }]
+	  },
+	  "health": { "http": { "port": 8080, "path": "/ping" } }
+	}`
+	withUnknown := `{
+	  "version": "1.9",
+	  "name": "future",
+	  "future_top": { "nested": true },
+	  "routes": [{ "host": "ignored", "port": 9999 }],
+	  "nixpkgs": "nixos-unstable",
+	  "services": [{ "unit": "app.service", "label": "App", "future_svc": "x" }],
+	  "grants": {
+	    "future_grant": [{ "foo": "bar" }],
+	    "routes": [{ "host": "app", "port": 8080, "future_route": 1 }],
+	    "ports": [{ "port": 514, "stack_port": 1514, "from": ["lan"], "future_port": true }],
+	    "egress": [{ "to": "host", "port": 25, "future_egress": "x" }],
+	    "discovery": [{ "port": 21027, "proto": "udp" }],
+	    "announce": [{ "type": "_http._tcp", "port": 514, "future_announce": 2 }]
+	  },
+	  "variables": [{ "name": "MODE", "kind": "env", "value": "ignored" }],
+	  "added_folders": { "under": "/shares", "label": "Shares", "future_af": 1 },
+	  "backup": {
+	    "restore": true,
+	    "folders": [{ "label": "Data", "path": "/var/lib/app", "future_dir": 1, "exclude": [{ "pattern": "/cache/**", "reason": "Cache.", "future_ex": 1 }] }]
+	  },
+	  "health": { "future_health": 1, "http": { "port": 8080, "path": "/ping", "timeout": 5 } }
+	}`
+
+	want := mustParse(t, clean)
+	got := mustParse(t, withUnknown)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unknown fields changed parsed model:\ngot:  %+v\nwant: %+v", got, want)
+	}
+	if got.Version != "1.9" {
+		t.Errorf("Version = %q, want 1.9", got.Version)
+	}
+
+	gotUnknown := UnknownManifestFields([]byte(withUnknown))
+	wantUnknown := []string{
+		"added_folders.future_af",
+		"backup.folders[0].exclude[0].future_ex",
+		"backup.folders[0].future_dir",
+		"backup.restore",
+		"future_top",
+		"grants.announce[0].future_announce",
+		"grants.discovery[0].proto",
+		"grants.egress[0].future_egress",
+		"grants.future_grant",
+		"grants.ports[0].future_port",
+		"grants.routes[0].future_route",
+		"health.future_health",
+		"health.http.timeout",
+		"routes",
+		"services[0].future_svc",
+		"variables[0].value",
+	}
+	if !slices.Equal(gotUnknown, wantUnknown) {
+		t.Fatalf("UnknownManifestFields =\n%v\nwant:\n%v", gotUnknown, wantUnknown)
+	}
+	if cleanUnknown := UnknownManifestFields([]byte(clean)); len(cleanUnknown) != 0 {
+		t.Errorf("clean manifest reported unknown fields: %v", cleanUnknown)
+	}
+
+	// FormatManifest returns *UnknownFieldsError so callers warn without dropping fields.
+	_, err := FormatManifest([]byte(withUnknown))
+	var uf *UnknownFieldsError
+	if !errors.As(err, &uf) || !slices.Equal(uf.Fields, wantUnknown) {
+		t.Fatalf("FormatManifest err = %v, want *UnknownFieldsError(%v)", err, wantUnknown)
+	}
+
+	// A different major is still refused even with only known fields.
+	for _, badVer := range []string{`{"version":"2.0","name":"a","nixpkgs":"nixos-unstable"}`, `{"version":"0.1","name":"a","nixpkgs":"nixos-unstable"}`} {
+		if _, err := ParseManifest([]byte(badVer), ""); err == nil {
+			t.Errorf("ParseManifest(%s) succeeded, want error", badVer)
+		}
+	}
+
+	// The daemon logs ignored unknown fields once per stack on Add and once per
+	// check on CheckUpdates, and does not spam logs on Get.
+	svc, fs := newService(t)
+	var logBuf bytes.Buffer
+	svc.log = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	ctx := context.Background()
+	fs.set("2222222a", withUnknown)
+
+	st, err := svc.Add(ctx, "github:example/stack-future", "")
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	countWarns := func() int { return strings.Count(logBuf.String(), "manifest has unknown fields") }
+	if n := countWarns(); n != 1 {
+		t.Fatalf("after Add: warn count = %d, want 1\nlogs:\n%s", n, logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "future_top") || !strings.Contains(logBuf.String(), "services[0].future_svc") {
+		t.Errorf("warn log did not name unknown fields:\n%s", logBuf.String())
+	}
+	if _, err := svc.Get(ctx, st.Name); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if n := countWarns(); n != 1 {
+		t.Errorf("Get logged extra unknown-field warnings: count = %d, want 1", n)
+	}
+	if _, err := svc.CheckUpdates(ctx); err != nil {
+		t.Fatalf("CheckUpdates: %v", err)
+	}
+	if n := countWarns(); n != 2 {
+		t.Errorf("after CheckUpdates: warn count = %d, want 2\nlogs:\n%s", n, logBuf.String())
 	}
 }

@@ -92,7 +92,6 @@ func TestParseManifestRefusesABadBackupSection(t *testing.T) {
 		"braces":     {backupManifest("", folder(`{"label": "a", "path": "/x", "exclude": [{"pattern": "/{a,b}", "reason": "r"}]}`)), "only plain characters"},
 		"backslash":  {backupManifest("", folder(`{"label": "a", "path": "/x", "exclude": [{"pattern": "/a\\*", "reason": "r"}]}`)), "only plain characters"},
 		"newline":    {backupManifest("", folder(`{"label": "a", "path": "/x", "exclude": [{"pattern": "/a\nb", "reason": "r"}]}`)), "only plain characters"},
-		"unknown":    {backupManifest("", `{"folders": [], "restore": true}`), "unknown field"},
 	} {
 		if _, err := ParseManifest([]byte(tc.manifest), ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", name, err, tc.want)

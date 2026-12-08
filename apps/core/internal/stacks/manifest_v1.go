@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -12,11 +13,18 @@ import (
 // maxGrantReason bounds a grant entry's optional author reason.
 const maxGrantReason = 300
 
+// maxManifestDescription bounds a stack's or service's optional description.
+const maxManifestDescription = 200
+
+// maxUpstreamURL bounds a service's optional upstream homepage URL.
+const maxUpstreamURL = 200
+
 // v1Manifest is the JSON wire shape of manifest version 1.x.
 type v1Manifest struct {
 	Schema       string              `json:"$schema,omitempty"`
 	Version      string              `json:"version"`
 	Name         string              `json:"name"`
+	Description  string              `json:"description,omitempty"`
 	Nixpkgs      string              `json:"nixpkgs"`
 	Icon         string              `json:"icon,omitempty"`
 	AppsPinned   bool                `json:"apps_pinned,omitempty"`
@@ -29,13 +37,15 @@ type v1Manifest struct {
 }
 
 type v1ServiceMeta struct {
-	Unit     string   `json:"unit"`
-	Icon     string   `json:"icon,omitempty"`
-	Package  string   `json:"package,omitempty"`
-	Label    string   `json:"label,omitempty"`
-	With     []string `json:"with,omitempty"`
-	Needs    []string `json:"needs,omitempty"`
-	Required bool     `json:"required,omitempty"`
+	Unit        string   `json:"unit"`
+	Icon        string   `json:"icon,omitempty"`
+	Package     string   `json:"package,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Upstream    string   `json:"upstream,omitempty"`
+	With        []string `json:"with,omitempty"`
+	Needs       []string `json:"needs,omitempty"`
+	Required    bool     `json:"required,omitempty"`
 }
 
 type v1Variable struct {
@@ -122,12 +132,91 @@ func defaultServiceHealthUnits(services []ServiceMeta) []string {
 	return out
 }
 
+// UnknownFieldsError reports fields in a version 1.x manifest that this
+// version of homelab-ngx does not know. ParseManifest ignores them; authoring
+// tools report them so typos are caught without silently dropping fields.
+type UnknownFieldsError struct {
+	Fields []string
+}
+
+func (e *UnknownFieldsError) Error() string {
+	if len(e.Fields) == 1 {
+		return fmt.Sprintf("unknown field %q", e.Fields[0])
+	}
+	return fmt.Sprintf("unknown fields: %s", strings.Join(e.Fields, ", "))
+}
+
+// UnknownManifestFields returns the sorted dotted paths of fields in data that
+// are not defined by the embedded version 1.x manifest schema (at any depth).
+// Returns nil when data is not a JSON object or every field is known.
+func UnknownManifestFields(data []byte) []string {
+	var doc any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	obj, ok := doc.(map[string]any)
+	if !ok {
+		return nil
+	}
+	schema := embeddedManifestSchema()
+	defs, _ := schema["definitions"].(map[string]any)
+	resolve := func(s map[string]any) map[string]any {
+		if ref, ok := s["$ref"].(string); ok {
+			if name, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
+				if target, ok := defs[name].(map[string]any); ok {
+					return target
+				}
+			}
+		}
+		return s
+	}
+
+	var unknown []string
+	var walk func(prefix string, val any, s map[string]any)
+	walk = func(prefix string, val any, s map[string]any) {
+		if s == nil {
+			return
+		}
+		s = resolve(s)
+		switch node := val.(type) {
+		case map[string]any:
+			props, _ := s["properties"].(map[string]any)
+			if props == nil {
+				return
+			}
+			for k, v := range node {
+				p := k
+				if prefix != "" {
+					p = prefix + "." + k
+				}
+				prop, ok := props[k].(map[string]any)
+				if !ok {
+					unknown = append(unknown, p)
+					continue
+				}
+				walk(p, v, prop)
+			}
+		case []any:
+			items, _ := s["items"].(map[string]any)
+			if items == nil {
+				return
+			}
+			for i, el := range node {
+				walk(fmt.Sprintf("%s[%d]", prefix, i), el, items)
+			}
+		}
+	}
+	walk("", obj, schema)
+	slices.Sort(unknown)
+	return unknown
+}
+
 // parseV1Manifest decodes, normalizes and validates a version 1.x manifest
-// and fills the daemon's Manifest model.
+// and fills the daemon's Manifest model. Unknown fields at any depth are
+// ignored so newer 1.x manifests read on older daemons.
 func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
 	var v v1Manifest
 	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&v); err != nil {
 		return Manifest{}, fmt.Errorf("decode: %w", err)
 	}
@@ -154,11 +243,6 @@ func decodeV1Grants(raw json.RawMessage, m Manifest, domain string) ([]GrantEntr
 		}
 		if err := json.Unmarshal(trimmed, &obj); err != nil {
 			return nil, fmt.Errorf("decode: %w", err)
-		}
-		for k := range obj {
-			if _, ok := grantKindByJSONKey(k); !ok {
-				return nil, fmt.Errorf("decode: json: unknown field %q", k)
-			}
 		}
 	}
 	var out []GrantEntry
@@ -296,13 +380,15 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 				sIcon = guessedUnitIcon(s.Unit)
 			}
 			services[i] = ServiceMeta{
-				Unit:     s.Unit,
-				Icon:     sIcon,
-				Package:  s.Package,
-				Label:    s.Label,
-				Units:    slices.Clone(s.With),
-				Needs:    slices.Clone(s.Needs),
-				Required: s.Required,
+				Unit:        s.Unit,
+				Icon:        sIcon,
+				Package:     s.Package,
+				Label:       s.Label,
+				Description: s.Description,
+				Upstream:    s.Upstream,
+				Units:       slices.Clone(s.With),
+				Needs:       slices.Clone(s.Needs),
+				Required:    s.Required,
 			}
 		}
 	}
@@ -334,6 +420,7 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 	m := Manifest{
 		Version:      v.Version,
 		Name:         v.Name,
+		Description:  v.Description,
 		Nixpkgs:      v.Nixpkgs,
 		Health:       Health{Units: healthUnits, HTTP: httpProbe},
 		Variables:    vars,
@@ -390,13 +477,15 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 				needs = slices.Clone(s.Needs)
 			}
 			services[i] = v1ServiceMeta{
-				Unit:     s.Unit,
-				Icon:     sIcon,
-				Package:  s.Package,
-				Label:    s.Label,
-				With:     with,
-				Needs:    needs,
-				Required: s.Required,
+				Unit:        s.Unit,
+				Icon:        sIcon,
+				Package:     s.Package,
+				Label:       s.Label,
+				Description: s.Description,
+				Upstream:    s.Upstream,
+				With:        with,
+				Needs:       needs,
+				Required:    s.Required,
 			}
 		}
 	}
@@ -483,6 +572,7 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		Schema:       schema,
 		Version:      ver,
 		Name:         m.Name,
+		Description:  m.Description,
 		Nixpkgs:      m.Nixpkgs,
 		Icon:         icon,
 		AppsPinned:   m.AppsPinned,
@@ -508,12 +598,39 @@ func validGrantReason(field, reason string) error {
 	return nil
 }
 
+func validDescription(field, desc string) error {
+	if desc == "" {
+		return nil
+	}
+	if strings.TrimSpace(desc) == "" {
+		return fmt.Errorf("%s: description cannot be blank", field)
+	}
+	if len(desc) > maxManifestDescription || !plainText(desc) {
+		return fmt.Errorf("%s: must be one line of at most %d bytes without control characters", field, maxManifestDescription)
+	}
+	return nil
+}
+
+func validUpstream(s string) error {
+	if len(s) > maxUpstreamURL || !plainText(s) || strings.ContainsAny(s, " \t\r\n") || !strings.HasPrefix(s, "https://") {
+		return fmt.Errorf("%q must be an https:// URL of at most %d bytes without user info", s, maxUpstreamURL)
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return fmt.Errorf("%q must be an https:// URL of at most %d bytes without user info", s, maxUpstreamURL)
+	}
+	return nil
+}
+
 func (v v1Manifest) validate(m Manifest, stateDir string) error {
 	if maj, _, ok := parseMajorMinor(v.Version); !ok || maj != ManifestMajor {
 		return fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.Version, ManifestMajor)
 	}
 	if !ValidName(v.Name) {
 		return fmt.Errorf("name: %q must be 1-32 characters of a-z, 0-9 and '-', starting with a letter", v.Name)
+	}
+	if err := validDescription("description", v.Description); err != nil {
+		return err
 	}
 	if !ValidNixpkgs(v.Nixpkgs) {
 		return fmt.Errorf("nixpkgs: %q must be nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit", v.Nixpkgs)
@@ -714,6 +831,14 @@ func (v v1Manifest) validateIcons(m Manifest) error {
 			}
 			if len(s.Label) > maxServiceLabel || !plainText(s.Label) {
 				return fmt.Errorf("%s.label: must be one line of at most %d bytes without control characters", f, maxServiceLabel)
+			}
+		}
+		if err := validDescription(f+".description", s.Description); err != nil {
+			return err
+		}
+		if s.Upstream != "" {
+			if err := validUpstream(s.Upstream); err != nil {
+				return fmt.Errorf("%s.upstream: %w", f, err)
 			}
 		}
 		for j, u := range s.With {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Writes a stack's manifest into its README: the grants, the variables, the
-# added folders hint, the recommended backup folders and the health check of
+# Writes a stack's manifest into its README: the description, services, grants,
+# variables, added folders hint, recommended backup folders and health check of
 # homelab-stack.json, as
 # Markdown between two marker lines of README.md. The rest of the README is
 # left as it is.
@@ -107,6 +107,19 @@ jq -r --arg project "$project_url" '
         elif . == "control" then "API: the stack starts, stops and restarts stacks and their units."
         else "API: \(code)." end ];
 
+  def services:
+    .services // [];
+
+  def service_line:
+    (if (.label // "") != "" then
+       if (.upstream // "") != "" then "[\(.label | cell)](\(.upstream)) (\(.unit | code))"
+       else "\(.label | cell) (\(.unit | code))" end
+     else
+       if (.upstream // "") != "" then "[\(.unit | code)](\(.upstream))"
+       else (.unit | code) end
+     end)
+    + (if (.description // "") != "" then ": " + (.description | cell) else "" end);
+
   def health_units:
     if ((.health.units // []) | length) > 0 then .health.units
     else [ (.services // [])[] | .unit, ((.with // [])[] | select(endswith(".service"))) ] end;
@@ -119,6 +132,14 @@ jq -r --arg project "$project_url" '
     + (if .type then ", \(.type)" else "" end)
     + (if .enum then ": " + ([.enum[] | code] | join(", ")) else "" end);
 
+  (if (.description // "") != "" then (.description | cell), "" else empty end),
+  (services as $s
+   | if ($s | any((.description // "") != "" or (.upstream // "") != "")) then
+       "## Services",
+       "",
+       ($s[] | "- " + service_line),
+       ""
+     else empty end),
   "## Grants",
   "",
   (grants as $g

@@ -2,8 +2,8 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://homelab-ngx.com/schema/stack-1.json",
   "title": "homelab-stack.json",
-  "description": "A stack's manifest, version 1.0: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
-  "x-minor": "1.0",
+  "description": "A stack's manifest, version 1.x: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
+  "x-minor": "1.1",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
@@ -16,7 +16,7 @@
     "version": {
       "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields used.",
       "type": "string",
-      "enum": ["1.0"],
+      "enum": ["1.0", "1.1"],
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
       "x-since": "1.0"
     },
@@ -25,6 +25,13 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$",
       "x-since": "1.0"
+    },
+    "description": {
+      "description": "One sentence on what the stack is: one line of at most 200 bytes.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "x-since": "1.1"
     },
     "nixpkgs": {
       "description": "The nixpkgs the stack is built with: nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit.",
@@ -194,6 +201,8 @@
         "icon": { "description": "The service's icon. Leave out when the dashboard-icons slug matches the unit name without .service.", "$ref": "#/definitions/icon", "x-since": "1.0" },
         "package": { "description": "The nixpkgs attribute the service's app is, such as mealie or python3Packages.example. The host reads its version at each nixpkgs commit and notifies only when it changes.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*){0,7}$", "x-since": "1.0" },
         "label": { "description": "The name shown for the service, such as Deluge: one line of at most 40 bytes.", "type": "string", "minLength": 1, "maxLength": 40, "x-since": "1.0" },
+        "description": { "description": "What the app does, from the upstream project's own tagline: one line of at most 200 bytes. Leave out for support services such as PostgreSQL or nginx.", "type": "string", "minLength": 1, "maxLength": 200, "x-since": "1.1" },
+        "upstream": { "description": "The upstream project's homepage: an https:// URL of at most 200 bytes without user info.", "type": "string", "pattern": "^https://[^\\s/?#@]+([/?#]\\S*)?$", "maxLength": 200, "x-since": "1.1" },
         "with": {
           "description": "Other units switched together with this service, including helper units (.service, .timer, .path or .socket). Each .service here is included in the default health check.",
           "type": "array",

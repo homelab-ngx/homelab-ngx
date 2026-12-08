@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,12 +30,19 @@ func stacksFmtCommand() *cli.Command {
 			if c.NArg() == 1 {
 				target = c.Args().First()
 			}
-			path, changed, err := formatManifestTarget(target, c.Bool("check"))
+			path, changed, warnings, err := formatManifestTarget(target, c.Bool("check"))
 			if err != nil {
 				return err
 			}
 			if jsonFlag(c) {
-				return printJSON(map[string]any{"path": path, "changed": changed})
+				out := map[string]any{"path": path, "changed": changed}
+				if len(warnings) > 0 {
+					out["warnings"] = warnings
+				}
+				return printJSON(out)
+			}
+			for _, w := range warnings {
+				fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
 			}
 			if changed {
 				fmt.Println(path)
@@ -47,33 +55,43 @@ func stacksFmtCommand() *cli.Command {
 // formatManifestTarget resolves target (a stack folder or a manifest file),
 // formats it with stacks.FormatManifest, and writes it back unless check is
 // set. When check is true and the file would change, it returns an error.
-func formatManifestTarget(target string, check bool) (string, bool, error) {
+// Unknown fields are reported as warnings and the file is left untouched so
+// fields from a newer minor or typos are not silently dropped.
+func formatManifestTarget(target string, check bool) (string, bool, []string, error) {
 	info, err := os.Stat(target)
 	if err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	path := target
 	if info.IsDir() {
 		path = filepath.Join(target, stacks.ManifestFile)
 		info, err = os.Stat(path)
 		if err != nil {
-			return "", false, err
+			return "", false, nil, err
 		}
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	formatted, err := stacks.FormatManifest(raw)
 	if err != nil {
-		return "", false, fmt.Errorf("%s: %w", path, err)
+		var uf *stacks.UnknownFieldsError
+		if errors.As(err, &uf) {
+			warnings := make([]string, len(uf.Fields))
+			for i, f := range uf.Fields {
+				warnings[i] = fmt.Sprintf("%s: unknown field %q (ignored by this host; file not rewritten)", path, f)
+			}
+			return path, false, warnings, nil
+		}
+		return "", false, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	changed := !bytes.Equal(raw, formatted)
 	if check {
 		if changed {
-			return path, true, fmt.Errorf("%s needs formatting", path)
+			return path, true, nil, fmt.Errorf("%s needs formatting", path)
 		}
-		return path, false, nil
+		return path, false, nil, nil
 	}
 	if changed {
 		mode := info.Mode().Perm()
@@ -81,8 +99,8 @@ func formatManifestTarget(target string, check bool) (string, bool, error) {
 			mode = 0o644
 		}
 		if err := os.WriteFile(path, formatted, mode); err != nil {
-			return "", false, err
+			return "", false, nil, err
 		}
 	}
-	return path, changed, nil
+	return path, changed, nil, nil
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"filippo.io/age"
 
@@ -217,6 +218,9 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	m, err := s.parseManifest(e.Manifest)
 	if err != nil {
 		return false, fmt.Errorf("manifest: %w", err)
+	}
+	if unknown := UnknownManifestFields(e.Manifest); len(unknown) > 0 {
+		s.log.Warn("manifest has unknown fields; ignoring them", "stack", e.Name, "rev", e.Rev, "version", m.Version, "fields", strings.Join(unknown, ", "))
 	}
 	if err := hostUnitsClash(e.Name, m); err != nil {
 		return false, err

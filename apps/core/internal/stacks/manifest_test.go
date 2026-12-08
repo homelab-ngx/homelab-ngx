@@ -56,7 +56,6 @@ func TestParseManifestRejects(t *testing.T) {
 	tests := []struct {
 		name, in, want string
 	}{
-		{"unknown field", base(`,"vpn":true`), "unknown field"},
 		{"trailing data", base("") + "{}", "trailing data"},
 		{"legacy integer version", `{"version":15,"name":"a","nixpkgs":"nixos-unstable"}`, "homelab stacks migrate"},
 		{"future major version", `{"version":"2.0","name":"a","nixpkgs":"nixos-unstable"}`, "reads version 1.x"},
@@ -71,7 +70,6 @@ func TestParseManifestRejects(t *testing.T) {
 		{"api scope twice", base(`,"grants":{"api":["read","control","read"]}`), `grants.api[2]: "read" is listed twice`},
 		{"name longer than 32 characters", `{"version":"1.0","name":"` + strings.Repeat("a", 33) + `","nixpkgs":"nixos-unstable"}`, "name"},
 		{"name with upper case", `{"version":"1.0","name":"Immich","nixpkgs":"nixos-unstable"}`, "name"},
-		{"a system field: the output name is fixed", base(`,"system":"a"`), "unknown field"},
 		{"route host with a scheme", base(`,"grants":{"routes":[{"host":"https://x.example.com","port":80}]}`), "grants.routes[0].host"},
 		{"route host twice", base(`,"grants":{"routes":[{"host":"x.example.com","port":80},{"host":"x.example.com","port":81}]}`), "listed twice"},
 		{"route port zero", base(`,"grants":{"routes":[{"host":"x.example.com","port":0}]}`), "grants.routes[0].port"},

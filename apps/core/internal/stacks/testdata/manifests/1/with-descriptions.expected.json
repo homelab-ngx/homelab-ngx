@@ -1,0 +1,44 @@
+{
+  "version": "1.1",
+  "name": "example-described",
+  "description": "An example 1.1 stack with service descriptions and upstream links.",
+  "grants": [
+    {
+      "key": "route:example",
+      "kind": "route",
+      "reason": "Web interface."
+    }
+  ],
+  "services": [
+    {
+      "Unit": "example-app.service",
+      "Icon": "example-app",
+      "Package": "example-app",
+      "Label": "Example App",
+      "Description": "Self-hosted example app for testing manifest 1.1.",
+      "Upstream": "https://example.org/app",
+      "Units": null,
+      "Needs": [
+        "postgresql.service"
+      ],
+      "Required": false
+    },
+    {
+      "Unit": "postgresql.service",
+      "Icon": "postgresql",
+      "Package": "",
+      "Label": "PostgreSQL",
+      "Description": "",
+      "Upstream": "https://www.postgresql.org",
+      "Units": null,
+      "Needs": null,
+      "Required": true
+    }
+  ],
+  "health_units": [
+    "example-app.service",
+    "postgresql.service"
+  ],
+  "variables": [],
+  "backup_folders": []
+}

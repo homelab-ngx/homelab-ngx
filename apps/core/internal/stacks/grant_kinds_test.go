@@ -237,7 +237,6 @@ func TestGrantKindsTable(t *testing.T) {
 				{"DNS", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":53}]}}`, "belongs to the host"},
 				{"duplicate port", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027},{"port":21027}]}}`, "grants.discovery[1].port: 21027 is listed twice"},
 				{"neither", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
-				{"unknown field", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027,"proto":"udp"}]}}`, "proto"},
 				{"unknown protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"mdns"}]}}`, `grants.discovery[0].protocol: "mdns" is not one of gdm, ssdp, wsd`},
 				{"both port and protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd","port":3702}]}}`, "grants.discovery[0]: give a port or a protocol, not both"},
 				{"duplicate protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd"},{"protocol":"wsd"}]}}`, "grants.discovery[1].protocol: wsd is listed twice"},

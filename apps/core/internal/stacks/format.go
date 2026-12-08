@@ -33,6 +33,9 @@ func FormatManifest(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if unknown := UnknownManifestFields(data); len(unknown) > 0 {
+		return nil, &UnknownFieldsError{Fields: unknown}
+	}
 	var head struct {
 		Schema string `json:"$schema"`
 	}
@@ -177,6 +180,9 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 	}
 	add("version", strNode(v.Version))
 	add("name", strNode(v.Name))
+	if v.Description != "" {
+		add("description", strNode(v.Description))
+	}
 	if v.Nixpkgs != "" {
 		add("nixpkgs", strNode(v.Nixpkgs))
 	}
@@ -289,6 +295,12 @@ func v1ServiceMetaNode(s v1ServiceMeta) jsonNode {
 	fields := []jsonField{{key: "unit", val: strNode(s.Unit)}}
 	if s.Label != "" {
 		fields = append(fields, jsonField{key: "label", val: strNode(s.Label)})
+	}
+	if s.Description != "" {
+		fields = append(fields, jsonField{key: "description", val: strNode(s.Description)})
+	}
+	if s.Upstream != "" {
+		fields = append(fields, jsonField{key: "upstream", val: strNode(s.Upstream)})
 	}
 	if s.Icon != "" && s.Icon != guessedUnitIcon(s.Unit) {
 		fields = append(fields, jsonField{key: "icon", val: strNode(s.Icon)})

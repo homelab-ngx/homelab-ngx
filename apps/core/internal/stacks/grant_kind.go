@@ -215,10 +215,10 @@ func equalGrantEntries(a, b []GrantEntry) bool {
 	return true
 }
 
-// decodeStrict unmarshals raw into dst, rejecting unknown fields and trailing data.
-func decodeStrict(raw json.RawMessage, dst any) error {
+// decodeGrant unmarshals raw into dst, ignoring unknown fields and rejecting
+// trailing data.
+func decodeGrant(raw json.RawMessage, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return fmt.Errorf("decode: %w", err)
 	}

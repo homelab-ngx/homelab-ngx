@@ -62,7 +62,6 @@ func TestV9IconsRefused(t *testing.T) {
 		`"icon": "a b"}`:                                  "icon name",
 		`"services": [{"unit": "plex", "icon": "plex"}]}`: "services[0].unit",
 		`"services": [{"unit": "a.service", "icon": "a"}, {"unit": "a.service", "icon": "b"}]}`: "listed twice",
-		`"services": [{"unit": "a.service", "icon": "a", "x": 1}]}`:                             "unknown field",
 	} {
 		_, err := ParseManifest([]byte(base+in), "")
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -151,7 +150,6 @@ func TestV9AddedFoldersRefused(t *testing.T) {
 		`{"version": "1.0", ` + path + `"added_folders": {"under": "/data", "label": "S"}, `: "clashes with its path DATA",
 		`{"version": "1.0", "added_folders": {"under": "/shares", "label": " "}, `:           "needs a label",
 		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "a\nb"}, `:        "one line",
-		`{"version": "1.0", "added_folders": {"under": "/shares", "label": "S", "x": 1}, `:   "unknown field",
 	} {
 		_, err := ParseManifest([]byte(in+`"name": "app", "nixpkgs": "nixos-unstable", "health": {"units": ["a.service"]}}`), "")
 		if err == nil || !strings.Contains(err.Error(), want) {

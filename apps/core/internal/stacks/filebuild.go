@@ -124,6 +124,9 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}
+	if unknown := UnknownManifestFields(raw); len(unknown) > 0 && b.OnLine != nil {
+		b.OnLine(fmt.Sprintf("Warning: %s: %s (ignored)", ManifestFile, (&UnknownFieldsError{Fields: unknown}).Error()))
+	}
 	if err := CheckIconFiles(f.StorePath, m); err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}

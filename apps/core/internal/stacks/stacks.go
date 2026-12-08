@@ -639,6 +639,9 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	if err := hostUnitsClash(name, m); err != nil {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 	}
+	if unknown := UnknownManifestFields(f.Manifest); len(unknown) > 0 {
+		s.log.Warn("manifest has unknown fields; ignoring them", "stack", name, "rev", f.Rev, "version", m.Version, "fields", strings.Join(unknown, ", "))
+	}
 	return f, m, nil
 }
 
@@ -900,13 +903,15 @@ func revision(rev, url string, m Manifest, at int64) StackRevision {
 
 func manifestServiceView(s ServiceMeta) StackManifestService {
 	return StackManifestService{
-		Unit:     s.Unit,
-		Icon:     s.Icon,
-		Package:  s.Package,
-		Label:    s.Label,
-		Units:    s.Units,
-		Needs:    s.Needs,
-		Required: s.Required,
+		Unit:        s.Unit,
+		Icon:        s.Icon,
+		Package:     s.Package,
+		Label:       s.Label,
+		Description: s.Description,
+		Upstream:    s.Upstream,
+		Units:       s.Units,
+		Needs:       s.Needs,
+		Required:    s.Required,
 	}
 }
 

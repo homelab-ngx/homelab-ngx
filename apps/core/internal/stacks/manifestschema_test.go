@@ -56,7 +56,7 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 			t.Errorf("%s: the type decodes %v, the schema names %v", rt.Name(), fields, schema)
 		}
 		if node["additionalProperties"] != false {
-			t.Errorf("%s: the schema allows unknown fields; ParseManifest refuses them", rt.Name())
+			t.Errorf("%s: the schema allows unknown fields; keep it strict for editors", rt.Name())
 		}
 	}
 
@@ -81,7 +81,7 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 	// Walk every declared grant kind against definitions.grants and its item definition.
 	grantsDef := defs["grants"].(map[string]any)
 	if grantsDef["additionalProperties"] != false {
-		t.Errorf("grants: the schema allows unknown fields; ParseManifest refuses them")
+		t.Errorf("grants: the schema allows unknown fields; keep it strict for editors")
 	}
 	grantsProps := props(grantsDef)
 	var declaredKeys, schemaKeys []string
@@ -429,6 +429,11 @@ func TestManifestSchemaCompatibility(t *testing.T) {
 	}
 	var latestPath string
 	latestMinor := -1
+	type snapshot struct {
+		path  string
+		minor int
+	}
+	var snaps []snapshot
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasSuffix(name, ".json") {
@@ -438,25 +443,33 @@ func TestManifestSchemaCompatibility(t *testing.T) {
 		if !ok {
 			continue
 		}
+		p := filepath.Join(dir, name)
+		snaps = append(snaps, snapshot{path: p, minor: minor})
 		if minor > latestMinor {
 			latestMinor = minor
-			latestPath = filepath.Join(dir, name)
+			latestPath = p
 		}
 	}
 	if latestPath == "" {
 		t.Fatalf("no released schema copies in %s", dir)
 	}
 
-	raw, err := os.ReadFile(latestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var prev map[string]any
-	if err := json.Unmarshal(raw, &prev); err != nil {
-		t.Fatal(err)
-	}
-	if errs := checkSchemaCompat(prev, curr); len(errs) > 0 {
-		t.Fatalf("schema is incompatible with %s:\n%s", latestPath, strings.Join(errs, "\n"))
+	for _, s := range snaps {
+		raw, err := os.ReadFile(s.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var snap map[string]any
+		if err := json.Unmarshal(raw, &snap); err != nil {
+			t.Fatal(err)
+		}
+		if errs := checkSchemaCompat(snap, curr); len(errs) > 0 {
+			t.Fatalf("schema is incompatible with %s:\n%s", s.path, strings.Join(errs, "\n"))
+		}
+		if s.path == latestPath {
+			prev = snap
+		}
 	}
 
 	// Verify the compatibility checker catches every forbidden change and
@@ -467,12 +480,14 @@ func TestManifestSchemaCompatibility(t *testing.T) {
 		_ = json.Unmarshal(b, &out)
 		return out
 	}
+	latestMinorStr := fmt.Sprintf("1.%d", latestMinor)
+	nextMinorStr := fmt.Sprintf("1.%d", latestMinor+1)
 
-	t.Run("additive optional field in 1.1 passes", func(t *testing.T) {
+	t.Run("additive optional field in next minor passes", func(t *testing.T) {
 		next := clone(prev)
-		next["x-minor"] = "1.1"
+		next["x-minor"] = nextMinorStr
 		props := next["properties"].(map[string]any)
-		props["homepage"] = map[string]any{"type": "string", "x-since": "1.1"}
+		props["homepage"] = map[string]any{"type": "string", "x-since": nextMinorStr}
 		if errs := checkSchemaCompat(prev, next); len(errs) > 0 {
 			t.Errorf("additive change failed: %v", errs)
 		}
@@ -522,8 +537,8 @@ func TestManifestSchemaCompatibility(t *testing.T) {
 
 	t.Run("new field with stale x-since fails", func(t *testing.T) {
 		next := clone(prev)
-		next["x-minor"] = "1.1"
-		next["properties"].(map[string]any)["homepage"] = map[string]any{"type": "string", "x-since": "1.0"}
+		next["x-minor"] = nextMinorStr
+		next["properties"].(map[string]any)["homepage"] = map[string]any{"type": "string", "x-since": latestMinorStr}
 		if errs := checkSchemaCompat(prev, next); len(errs) == 0 {
 			t.Error("expected error for stale x-since")
 		}

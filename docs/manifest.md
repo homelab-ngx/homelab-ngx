@@ -10,7 +10,7 @@ A manifest version is a `"major.minor"` string, such as `"1.0"` or `"1.2"`. A st
 
 The daemon checks the major version and reads every field it knows. You do not need to track minor numbers by hand: `homelab stacks fmt` formats the file and sets `"version"` to the lowest `1.x` minor that defines every field the manifest uses.
 
-Compatibility goes forward only. A newer `1.x` daemon reads every earlier `1.x` manifest, while an older daemon refuses a manifest that uses fields added in a later minor as unknown fields.
+Within `1.x`, an older daemon reads every field it knows and ignores fields added in a later minor at any depth, including a manifest whose minor is newer than its own. What it ignores has no effect on that host, and the daemon logs the ignored fields once per stack and check. Hosts on `v0.6.16` or older predate this change and still refuse unknown fields. `homelab stacks fmt`, `homelab stacks build`, draft checks and the JSON Schema warn on or flag unknown fields so typos are still caught while authoring.
 
 ## What stays compatible within 1.x
 
@@ -38,6 +38,11 @@ Three checks in `make verify` guard the `1.x` contract:
 - `TestManifestSchemaCompatibility` compares `apps/core/internal/stacks/manifest.schema.json` against the latest released snapshot in `apps/core/internal/stacks/testdata/schemas/`.
 - `TestV1ManifestCorpus` parses every manifest in `apps/core/internal/stacks/testdata/manifests/1/` and verifies its grants, services, health units, variables and backup folders.
 - `scripts/corpus-check` fails if an existing file in either directory is modified, renamed or deleted; only additions are allowed.
+
+## Minor versions
+
+- `"1.0"`: the base format (stack identity, services, grants, variables, added folders, backup and health).
+- `"1.1"`: optional `description` on the stack, and optional `description` and `upstream` on `services[]` (200 bytes, one line; `https://` without user info).
 
 ## Deprecating a field
 

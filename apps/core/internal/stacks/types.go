@@ -632,6 +632,9 @@ type StackManifest struct {
 	Icon string `json:"icon,omitempty" doc:"The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin)."`
 	Name string `json:"name"`
 
+	// Description One sentence on what the stack is.
+	Description string `json:"description,omitempty" doc:"One sentence on what the stack is."`
+
 	// Nixpkgs The nixpkgs the repo recommends: a channel or a commit.
 	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit."`
 
@@ -677,6 +680,12 @@ type StackManifestService struct {
 
 	// Label The name shown for the service.
 	Label string `json:"label,omitempty" doc:"The name shown for the service, such as Deluge."`
+
+	// Description What the app does, from the upstream project's own tagline.
+	Description string `json:"description,omitempty" doc:"What the app does, from the upstream project's own tagline."`
+
+	// Upstream The upstream project's homepage.
+	Upstream string `json:"upstream,omitempty" doc:"The upstream project's homepage (https URL)."`
 
 	// Units Other units switched together with this service, helpers included.
 	Units []string `json:"units,omitempty" doc:"Other units switched together with this service, including helper units such as .timer, .path or .socket."`

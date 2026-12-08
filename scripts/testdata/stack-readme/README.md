@@ -5,6 +5,13 @@ What the stack is, written by hand.
 <!-- manifest:start -->
 <!-- Made from homelab-stack.json. Change the manifest, not these lines. -->
 
+Self-hosted photo and video library with a PostgreSQL database.
+
+## Services
+
+- [App](https://app.example.org) (`app.service`): Self-hosted photo and video backup solution.
+- [PostgreSQL](https://www.postgresql.org) (`postgresql.service`)
+
 ## Grants
 
 You approve each of these before the stack starts.
@@ -52,7 +59,7 @@ An update is kept when all of this holds, and rolled back when it does not.
 - `postgresql.service` is active.
 - Port 2283 answers at `/ping`.
 
-Manifest version 1.0, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
+Manifest version 1.1, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
 
 <!-- manifest:end -->
 

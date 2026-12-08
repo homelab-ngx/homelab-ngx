@@ -1,11 +1,17 @@
 {
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
-  "version": "1.0",
+  "version": "1.1",
   "name": "example",
+  "description": "Self-hosted photo and video library with a PostgreSQL database.",
   "nixpkgs": "nixos-25.11",
   "services": [
-    { "unit": "app.service" },
-    { "unit": "postgresql.service" }
+    {
+      "unit": "app.service",
+      "label": "App",
+      "description": "Self-hosted photo and video backup solution.",
+      "upstream": "https://app.example.org"
+    },
+    { "unit": "postgresql.service", "label": "PostgreSQL", "upstream": "https://www.postgresql.org" }
   ],
   "grants": {
     "routes": [

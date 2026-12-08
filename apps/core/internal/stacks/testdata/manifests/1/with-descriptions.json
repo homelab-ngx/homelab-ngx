@@ -1,0 +1,22 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.1",
+  "name": "example-described",
+  "description": "An example 1.1 stack with service descriptions and upstream links.",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    {
+      "unit": "example-app.service",
+      "label": "Example App",
+      "description": "Self-hosted example app for testing manifest 1.1.",
+      "upstream": "https://example.org/app",
+      "package": "example-app",
+      "needs": ["postgresql.service"]
+    },
+    { "unit": "postgresql.service", "label": "PostgreSQL", "upstream": "https://www.postgresql.org", "required": true }
+  ],
+  "grants": {
+    "routes": [{ "host": "example", "port": 8080, "reason": "Web interface." }]
+  },
+  "health": { "http": { "port": 8080, "path": "/health" } }
+}

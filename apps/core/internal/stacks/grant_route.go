@@ -67,7 +67,7 @@ func init() {
 		},
 		Decode: func(raw json.RawMessage, domain string) ([]GrantEntry, error) {
 			var list []v1Route
-			if err := decodeStrict(raw, &list); err != nil {
+			if err := decodeGrant(raw, &list); err != nil {
 				return nil, err
 			}
 			out := make([]GrantEntry, len(list))

@@ -86,7 +86,6 @@ func TestManifestVariables(t *testing.T) {
 		{"path default top-level", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool"}`), "top-level"},
 		{"path default under /etc", v1(`{"name":"A","kind":"path","mount":"/x","default":"/etc/x"}`), "under /etc"},
 		{"path default with an option", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool/x:ro"}`), "plain path"},
-		{"unknown field", v1(`{"name":"A","kind":"env","value":"x"}`), "unknown field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ParseManifest([]byte(tc.in), "")

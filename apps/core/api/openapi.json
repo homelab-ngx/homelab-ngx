@@ -8243,6 +8243,10 @@
             "$ref": "#/components/schemas/StackManifestBackup",
             "description": "What the stack recommends backing up, and the unit that prepares it."
           },
+          "description": {
+            "description": "One sentence on what the stack is.",
+            "type": "string"
+          },
           "health": {
             "$ref": "#/components/schemas/StackManifestHealth"
           },
@@ -8408,6 +8412,10 @@
       "StackManifestService": {
         "additionalProperties": false,
         "properties": {
+          "description": {
+            "description": "What the app does, from the upstream project's own tagline.",
+            "type": "string"
+          },
           "icon": {
             "description": "The service's icon, in the same forms as the stack's.",
             "type": "string"
@@ -8441,6 +8449,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "upstream": {
+            "description": "The upstream project's homepage (https URL).",
+            "type": "string"
           }
         },
         "required": [

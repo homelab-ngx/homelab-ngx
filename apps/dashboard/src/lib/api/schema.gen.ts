@@ -5722,6 +5722,8 @@ export interface components {
             apps_pinned?: boolean;
             /** @description What the stack recommends backing up, and the unit that prepares it. */
             backup?: components["schemas"]["StackManifestBackup"];
+            /** @description One sentence on what the stack is. */
+            description?: string;
             health: components["schemas"]["StackManifestHealth"];
             /** @description The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin). */
             icon?: string;
@@ -5774,6 +5776,8 @@ export interface components {
             port: number;
         };
         StackManifestService: {
+            /** @description What the app does, from the upstream project's own tagline. */
+            description?: string;
             /** @description The service's icon, in the same forms as the stack's. */
             icon?: string;
             /** @description The name shown for the service, such as Deluge. */
@@ -5788,6 +5792,8 @@ export interface components {
             unit: string;
             /** @description Other units switched together with this service, including helper units such as .timer, .path or .socket. */
             units?: string[];
+            /** @description The upstream project's homepage (https URL). */
+            upstream?: string;
         };
         StackManifestVariable: {
             /** @description What a path variable resolves to while no value is stored. */

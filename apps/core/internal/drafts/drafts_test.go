@@ -284,9 +284,12 @@ func TestCheckReportsManifestErrorsWithTheirField(t *testing.T) {
 	if err != nil || got.Check == nil || got.Check.OK {
 		t.Fatalf("draft check = %+v, %v", got.Check, err)
 	}
-	// Unknown fields are refused, as at install.
-	if p := CheckFiles("site", `{"version": "1.0", "nmae": "x"}`, "nixosModules"); len(p) != 1 || !strings.Contains(p[0].Message, "nmae") {
+	// Unknown fields are reported at authoring time so typos are caught.
+	if p := CheckFiles("site", `{"version": "1.0", "name": "site", "nixpkgs": "nixos-unstable", "desciption": "x"}`, "nixosModules"); len(p) != 1 || !strings.Contains(p[0].Message, "desciption") {
 		t.Fatalf("unknown field: %+v", p)
+	}
+	if p := CheckFiles("site", `{"version": "1.0", "nmae": "x"}`, "nixosModules"); len(p) < 1 || !strings.Contains(p[len(p)-1].Message, "nmae") {
+		t.Fatalf("typo on required field: %+v", p)
 	}
 }
 
