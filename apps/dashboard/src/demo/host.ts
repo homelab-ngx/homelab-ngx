@@ -43,6 +43,7 @@ export interface Host {
   now: () => number;
   stacks: Stack[];
   marketplaces: Schema<"Marketplace">[];
+  marketplaceStacks: Schema<"MarketplaceSearchStack">[];
   linkRecords: DemoLinkRecord[];
   services: Schema<"ServiceInfo">[];
   updates: Schema<"StackUpdate">[];
@@ -1195,6 +1196,124 @@ export function newHost(now: () => number = Date.now): Host {
         state: "fetched",
       },
     ],
+    marketplaceStacks: [
+      {
+        source: "github:homelab-ngx/stack-actual",
+        owner: "homelab-ngx",
+        name: "actual",
+        description: "Actual Budget, a local-first personal finance app.",
+        icon: "actual-budget",
+        version: "1.1",
+        readable: true,
+        services: [
+          {
+            unit: "actual.service",
+            label: "Actual Budget",
+            description: "A local-first personal finance app.",
+            upstream: "https://actualbudget.org",
+            icon: "actual-budget",
+            matched: false,
+          },
+        ],
+      },
+      {
+        source: "github:homelab-ngx/stack-arr",
+        owner: "homelab-ngx",
+        name: "arr",
+        description: "The arr apps for TV, films and music, with Usenet and indexers.",
+        icon: "sonarr",
+        version: "1.1",
+        readable: true,
+        services: [
+          {
+            unit: "sonarr.service",
+            label: "Sonarr",
+            description: "Smart PVR for newsgroup and bittorrent users.",
+            upstream: "https://sonarr.tv",
+            icon: "sonarr",
+            matched: false,
+          },
+          {
+            unit: "radarr.service",
+            label: "Radarr",
+            description: "Movie organizer and manager for Usenet and BitTorrent users.",
+            upstream: "https://radarr.video",
+            icon: "radarr",
+            matched: false,
+          },
+          {
+            unit: "prowlarr.service",
+            label: "Prowlarr",
+            description: "Indexer manager and proxy for torrent trackers and Usenet.",
+            upstream: "https://prowlarr.com",
+            icon: "prowlarr",
+            matched: false,
+          },
+        ],
+      },
+      {
+        source: "github:homelab-ngx/stack-immich",
+        owner: "homelab-ngx",
+        name: "immich",
+        description: "Immich, the self-hosted photo and video library.",
+        icon: "immich",
+        version: "1.1",
+        readable: true,
+        installed: { name: "photos", approved: true },
+        services: [
+          {
+            unit: "immich-server.service",
+            label: "Immich",
+            description: "High performance self-hosted photo and video management solution.",
+            upstream: "https://immich.app",
+            icon: "immich",
+            matched: false,
+          },
+          {
+            unit: "postgresql.service",
+            label: "PostgreSQL",
+            upstream: "https://www.postgresql.org",
+            icon: "postgresql",
+            matched: false,
+          },
+        ],
+      },
+      {
+        source: "github:homelab-ngx/stack-torrent",
+        owner: "homelab-ngx",
+        name: "torrent",
+        description: "qBittorrent, Transmission and Deluge behind one WireGuard tunnel.",
+        icon: "qbittorrent",
+        version: "1.1",
+        readable: true,
+        services: [
+          {
+            unit: "qbittorrent.service",
+            label: "qBittorrent",
+            description: "Free and reliable P2P BitTorrent client.",
+            upstream: "https://www.qbittorrent.org",
+            icon: "qbittorrent",
+            matched: false,
+          },
+          {
+            unit: "transmission.service",
+            label: "Transmission",
+            description: "Fast, easy and free BitTorrent client.",
+            upstream: "https://transmissionbt.com",
+            icon: "transmission",
+            matched: false,
+          },
+          {
+            unit: "deluge.service",
+            label: "Deluge",
+            description: "Lightweight, cross-platform BitTorrent client.",
+            upstream: "https://deluge-torrent.org",
+            icon: "deluge",
+            matched: false,
+          },
+        ],
+      },
+    ],
     ignoredFolders: new Set<string>(),
     downUntil: 0,
     pending: [],
@@ -1213,6 +1332,85 @@ export function newHost(now: () => number = Date.now): Host {
 }
 
 const REBOOT_SECONDS = 25;
+
+function marketplaceWords(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => (w.length >= 4 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+
+function hasPrefix(token: string, words: string[]): boolean {
+  return words.some((w) => w.startsWith(token));
+}
+
+export function searchMarketplace(
+  h: Host,
+  q: string,
+): Schema<"MarketplaceSearchStack">[] {
+  if (new TextEncoder().encode(q).length > 100) {
+    throw new DemoProblem(400, "invalid_query", "query is longer than 100 bytes");
+  }
+  const empty = q.trim() === "";
+  const tokens = empty ? [] : [...new Set(marketplaceWords(q))];
+  if (!empty && tokens.length === 0) return [];
+
+  const hits: { score: number; stack: Schema<"MarketplaceSearchStack"> }[] = [];
+  for (const st of h.marketplaceStacks) {
+    let score = 0;
+    const svcMatched = st.services.map(() => false);
+    if (!empty) {
+      const nameWords = marketplaceWords(st.name);
+      const descWords = marketplaceWords(st.description ?? "");
+      const svcWords = st.services.map((s) => ({
+        label: marketplaceWords(s.label ?? ""),
+        unit: marketplaceWords(s.unit.replace(/\.service$/, "")),
+        desc: marketplaceWords(s.description ?? ""),
+      }));
+      let ok = true;
+      for (const tok of tokens) {
+        let best = 0;
+        if (hasPrefix(tok, nameWords)) best = 3;
+        else if (hasPrefix(tok, descWords)) best = 1;
+        for (let i = 0; i < svcWords.length; i++) {
+          const sw = svcWords[i]!;
+          let m = false;
+          if (hasPrefix(tok, sw.label)) {
+            if (best < 3) best = 3;
+            m = true;
+          }
+          if (hasPrefix(tok, sw.unit)) {
+            if (best < 2) best = 2;
+            m = true;
+          }
+          if (hasPrefix(tok, sw.desc)) {
+            if (best < 1) best = 1;
+            m = true;
+          }
+          if (m) svcMatched[i] = true;
+        }
+        if (best === 0) {
+          ok = false;
+          break;
+        }
+        score += best;
+      }
+      if (!ok) continue;
+    }
+    hits.push({
+      score,
+      stack: {
+        ...st,
+        services: st.services.map((s, i) => ({ ...s, matched: svcMatched[i]! })),
+      },
+    });
+  }
+  hits.sort((a, b) => b.score - a.score || a.stack.name.localeCompare(b.stack.name));
+  return hits.map((x) => x.stack);
+}
 
 const idlePower = (boot: string): Schema<"PowerStatus"> => ({
   phase: "idle",

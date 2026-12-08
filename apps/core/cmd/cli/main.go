@@ -74,6 +74,7 @@ func main() {
 			configCmd(),
 			daemonCmd(),
 			doctorCmd(),
+			marketplaceCmd(),
 			notifyCmd(),
 			stacksCmd(),
 			systemCmd(),

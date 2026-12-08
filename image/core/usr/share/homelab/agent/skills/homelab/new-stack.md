@@ -6,19 +6,22 @@ asks for it.
 
 ## Find a public stack
 
-The project's stacks are the `stack-*` repos of the homelab-ngx
-organisation on GitHub:
+Search the host's configured marketplaces first. The search runs over cached
+indexes on the host and makes no GitHub calls:
 
 ```sh
-curl -s 'https://api.github.com/orgs/homelab-ngx/repos?per_page=100' |
-  jq -r '.[] | select(.name | startswith("stack-")) | "\(.name)\t\(.description)"'
+homelab marketplace search <query>   # omit <query> to list every stack; --json goes before marketplace
+```
+
+Each result prints the source to pass to `homelab stacks add`. For a
+`github:homelab-ngx/stack-<name>` source, its README says what it runs, its
+"Getting started" steps, and the grants and variables its manifest asks for:
+
+```sh
 curl -s https://raw.githubusercontent.com/homelab-ngx/stack-<name>/HEAD/README.md
 ```
 
-GitHub allows 60 such calls an hour without a token. A stack's README says
-what it runs, its "Getting started" steps, and the grants and variables its
-manifest asks for. Tell the user what the stack asks of the host before
-you install it.
+Tell the user what the stack asks of the host before you install it.
 
 ## Install a public stack
 

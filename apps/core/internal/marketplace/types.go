@@ -46,6 +46,36 @@ type MarketplaceAdd struct {
 	Source string `json:"source" doc:"Git flake reference (github:owner/repo, github:owner/repo/branch, or git+https://, git+ssh://, git+file://)."`
 }
 
+// MarketplaceInstalledStack identifies a stack on this host whose source matches
+// a marketplace search result.
+type MarketplaceInstalledStack struct {
+	Name     string `json:"name" doc:"The stack's installed name on this host."`
+	Approved bool   `json:"approved" doc:"Whether the stack has an approved commit. False means it was added and is waiting in the wizard."`
+}
+
+// MarketplaceSearchService is one service on a stack returned by GET /marketplaces-search.
+type MarketplaceSearchService struct {
+	Unit        string `json:"unit"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	Upstream    string `json:"upstream,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Matched     bool   `json:"matched" doc:"Whether any token in the search query matched this service."`
+}
+
+// MarketplaceSearchStack is one stack returned by GET /marketplaces-search.
+type MarketplaceSearchStack struct {
+	Source      string                     `json:"source"`
+	Owner       string                     `json:"owner" doc:"GitHub owner for github: sources, or the git host for git URLs."`
+	Name        string                     `json:"name" doc:"Suggested stack name from the manifest."`
+	Description string                     `json:"description,omitempty" doc:"One-line description from the manifest."`
+	Icon        string                     `json:"icon,omitempty" doc:"Dashboard-icons slug."`
+	Version     string                     `json:"version" doc:"Manifest format version listed in the index."`
+	Readable    bool                       `json:"readable" doc:"Whether this host can read the stack's manifest version."`
+	Installed   *MarketplaceInstalledStack `json:"installed,omitempty" doc:"Set when a stack with the same source is already on this host."`
+	Services    []MarketplaceSearchService `json:"services" doc:"Services listed for the stack, in manifest order."`
+}
+
 // SourceName derives the shown name of a marketplace from its source:
 // owner/repo for github:, host/path for a git URL.
 func SourceName(source string) string {
@@ -68,4 +98,28 @@ func SourceName(source string) string {
 		}
 	}
 	return source
+}
+
+// SourceOwner derives the owner of a stack source: the GitHub owner for
+// github: (and git+https://github.com/o/r) sources, or the git host for other
+// git URLs.
+func SourceOwner(source string) string {
+	if rest, ok := strings.CutPrefix(source, "github:"); ok {
+		if owner, _, ok := strings.Cut(rest, "/"); ok && owner != "" {
+			return owner
+		}
+		return rest
+	}
+	if raw, ok := strings.CutPrefix(source, "git+"); ok {
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			if strings.EqualFold(u.Hostname(), "github.com") {
+				parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+				if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+					return parts[0]
+				}
+			}
+			return u.Host
+		}
+	}
+	return ""
 }

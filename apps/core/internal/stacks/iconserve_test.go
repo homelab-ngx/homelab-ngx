@@ -129,6 +129,13 @@ func TestIconSlugFetchedOnceAndKept(t *testing.T) {
 	if ic, err := fresh.slug("jellyfin"); err != nil || string(ic.Data) != testSVG {
 		t.Errorf("from the folder: %+v %v", ic, err)
 	}
+	// SlugIcon reuses the same shared cache.
+	if ic, err := svc.SlugIcon("jellyfin"); err != nil || ic.Type != "image/svg+xml" || string(ic.Data) != testSVG {
+		t.Errorf("SlugIcon: %+v %v", ic, err)
+	}
+	if n := set.hits.Load(); n != 1 {
+		t.Errorf("%d downloads after SlugIcon, want 1", n)
+	}
 }
 
 func TestIconSlugFallsBackToPNG(t *testing.T) {

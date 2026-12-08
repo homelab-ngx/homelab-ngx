@@ -169,6 +169,7 @@ func run(configPath string) error {
 	nixSrc := stacks.NewNixSource(r, stackHost.GitHubTokenFiles...)
 	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
 	marketplaceSvc := marketplace.New(st, nixSrc, logging.Logger("marketplace"))
+	marketplaceSvc.SetIcons(stacksSvc)
 	stacksSvc.LogEventsTo(journal.Send)
 	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
 		list, err := stacksSvc.List(ctx)

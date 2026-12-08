@@ -67,6 +67,12 @@ func (s *Service) Icon(ctx context.Context, name, unit string) (Icon, error) {
 	return s.icons.iconWithEnv(ctx, m, url, unit, s.sshEnvFor(r.SshKey))
 }
 
+// SlugIcon returns an icon from the dashboard-icons set by slug, reusing the
+// daemon's shared on-disk cache and in-flight deduplication.
+func (s *Service) SlugIcon(slug string) (Icon, error) {
+	return s.icons.slug(slug)
+}
+
 // iconCache resolves icons. Icons from the set are kept in dir, one file per
 // slug; a file in the repo is read from the commit's tree in trees.
 type iconCache struct {

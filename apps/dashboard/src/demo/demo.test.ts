@@ -28,7 +28,7 @@ describe("the demo's API", () => {
     // Paths the demo answers 404 on purpose, the event streams (metrics.ts,
     // notifications.ts), and icons: an <img> never goes through the demo's fetch,
     // so the page draws its letter tiles.
-    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/stacks/{name}/icon"]);
+    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/stacks/{name}/icon", "/marketplaces-icon/{slug}"]);
     for (const [path, ops] of Object.entries(openapi.paths)) {
       if (!("get" in ops) || none.has(path)) continue;
       const url = path.replace(/{(\w+)}/g, (_, n: string) => fill[n] ?? "1").replace("/stack-updates/1", "/stack-updates/1000");
@@ -315,5 +315,15 @@ describe("the demo's API", () => {
 
     const ver = await d.get<Schema<"Version">>("/version");
     expect(ver.booted_at).toBeGreaterThan(0);
+  });
+
+  it("answers marketplace search from its fixture", async () => {
+    const d = demo();
+    const all = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search");
+    expect(all.map((s) => s.name)).toEqual(["actual", "arr", "immich", "torrent"]);
+
+    const sonarr = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search?q=sonarr");
+    expect(sonarr.map((s) => s.name)).toEqual(["arr"]);
+    expect(sonarr[0]!.services.filter((s) => s.matched).map((s) => s.unit)).toEqual(["sonarr.service"]);
   });
 });

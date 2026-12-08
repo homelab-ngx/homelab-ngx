@@ -1244,6 +1244,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/marketplaces-icon/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A dashboard-icons image by slug, served from the daemon's cache. Answers no_icon when there is none. */
+        get: operations["getMarketplaceIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/marketplaces-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search stacks across configured marketplaces by service label, unit, stack name or description. */
+        get: operations["searchMarketplaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/marketplaces/{id}": {
         parameters: {
             query?: never;
@@ -4329,6 +4363,40 @@ export interface components {
         MarketplaceAdd: {
             /** @description Git flake reference (github:owner/repo, github:owner/repo/branch, or git+https://, git+ssh://, git+file://). */
             source: string;
+        };
+        MarketplaceInstalledStack: {
+            /** @description Whether the stack has an approved commit. False means it was added and is waiting in the wizard. */
+            approved: boolean;
+            /** @description The stack's installed name on this host. */
+            name: string;
+        };
+        MarketplaceSearchService: {
+            description?: string;
+            icon?: string;
+            label?: string;
+            /** @description Whether any token in the search query matched this service. */
+            matched: boolean;
+            unit: string;
+            upstream?: string;
+        };
+        MarketplaceSearchStack: {
+            /** @description One-line description from the manifest. */
+            description?: string;
+            /** @description Dashboard-icons slug. */
+            icon?: string;
+            /** @description Set when a stack with the same source is already on this host. */
+            installed?: components["schemas"]["MarketplaceInstalledStack"];
+            /** @description Suggested stack name from the manifest. */
+            name: string;
+            /** @description GitHub owner for github: sources, or the git host for git URLs. */
+            owner: string;
+            /** @description Whether this host can read the stack's manifest version. */
+            readable: boolean;
+            /** @description Services listed for the stack, in manifest order. */
+            services: components["schemas"]["MarketplaceSearchService"][];
+            source: string;
+            /** @description Manifest format version listed in the index. */
+            version: string;
         };
         MetricFrames: {
             /** @description Each point's time in unix seconds, oldest first. */
@@ -12896,6 +12964,190 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getMarketplaceIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Dashboard-icons slug, such as sonarr. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Security-Policy"?: string;
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    searchMarketplaces: {
+        parameters: {
+            query?: {
+                /** @description Search query (at most 100 bytes). Empty returns every listed stack by name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceSearchStack"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

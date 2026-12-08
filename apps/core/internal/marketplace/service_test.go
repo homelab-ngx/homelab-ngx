@@ -124,6 +124,7 @@ func newTestService(t *testing.T) (*Service, *fakeFetcher, *store.Store, *time.T
 	st, _ := storetest.Open(t)
 	ff := newFakeFetcher()
 	svc := New(st, ff, nil)
+	t.Cleanup(svc.closeBackground)
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	return svc, ff, st, &now

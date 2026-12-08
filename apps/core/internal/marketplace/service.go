@@ -37,18 +37,29 @@ type Fetcher interface {
 	FetchFile(ctx context.Context, source, name string, maxBytes int64) ([]byte, error)
 }
 
+// IconFetcher serves dashboard-icons images by slug. *stacks.Service satisfies it.
+type IconFetcher interface {
+	SlugIcon(slug string) (stacks.Icon, error)
+}
+
 // Service manages configured marketplaces and their cached indexes.
 type Service struct {
 	st      *store.Store
 	fetcher Fetcher
+	icons   IconFetcher
 	log     *slog.Logger
 	now     func() time.Time
 
 	firstTick time.Duration
 	tickEvery time.Duration
 
-	mu    sync.Mutex
-	locks map[int64]*sync.Mutex
+	mu       sync.Mutex
+	locks    map[int64]*sync.Mutex
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+	bgClosed bool
+	bgActive map[int64]bool
+	bgWG     sync.WaitGroup
 }
 
 // New builds the marketplace service. log may be nil.
@@ -56,6 +67,7 @@ func New(st *store.Store, fetcher Fetcher, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
+	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Service{
 		st:        st,
 		fetcher:   fetcher,
@@ -64,7 +76,22 @@ func New(st *store.Store, fetcher Fetcher, log *slog.Logger) *Service {
 		firstTick: firstTickAfter,
 		tickEvery: tickEvery,
 		locks:     map[int64]*sync.Mutex{},
+		bgCtx:     bgCtx,
+		bgCancel:  bgCancel,
+		bgActive:  map[int64]bool{},
 	}
+}
+
+// SetIcons wires the shared dashboard-icons slug cache.
+func (s *Service) SetIcons(icons IconFetcher) { s.icons = icons }
+
+func (s *Service) closeBackground() {
+	s.mu.Lock()
+	s.bgClosed = true
+	cancel := s.bgCancel
+	s.mu.Unlock()
+	cancel()
+	s.bgWG.Wait()
 }
 
 func (s *Service) lockFor(id int64) *sync.Mutex {
@@ -198,9 +225,89 @@ func (s *Service) RefreshDue(ctx context.Context) error {
 	return nil
 }
 
+// Search scans the cached indexes across all configured marketplaces and
+// returns matching stacks ranked by score and name. A never-fetched
+// marketplace whose next_try has passed is refreshed in the background.
+func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearchStack, error) {
+	if len(query) > MaxSearchQuery {
+		return nil, httpx.BadRequest("invalid_query", "query is longer than %d bytes", MaxSearchQuery)
+	}
+	rows, err := s.st.Queries().ListMarketplaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stackRows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	nowMS := s.now().UnixMilli()
+	indexes := make([]Index, 0, len(rows))
+	for _, r := range rows {
+		if r.FetchedAt == 0 && r.NextTry <= nowMS {
+			s.startBackgroundRefresh(r.ID)
+		}
+		if r.IndexJson != "" {
+			if idx, ok := decodeIndex(r.IndexJson); ok {
+				indexes = append(indexes, idx)
+			}
+		}
+	}
+
+	installed := make(map[string]MarketplaceInstalledStack, len(stackRows))
+	for _, sr := range stackRows {
+		norm := NormalizeSource(sr.Source)
+		approved := sr.ApprovedRev != ""
+		if cur, ok := installed[norm]; !ok || (!cur.Approved && approved) {
+			installed[norm] = MarketplaceInstalledStack{Name: sr.Name, Approved: approved}
+		}
+	}
+
+	return searchIndexes(indexes, installed, query)
+}
+
+// Icon returns a dashboard-icons image by slug from the shared slug cache.
+func (s *Service) Icon(slug string) (stacks.Icon, error) {
+	if !ValidSlug(slug) {
+		return stacks.Icon{}, httpx.NotFound("no_icon", "%q is not an icon name", slug)
+	}
+	if s.icons == nil {
+		return stacks.Icon{}, httpx.NotFound("no_icon", "icons are not configured")
+	}
+	return s.icons.SlugIcon(slug)
+}
+
+func (s *Service) startBackgroundRefresh(id int64) {
+	if s.fetcher == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.bgClosed || s.bgActive[id] {
+		s.mu.Unlock()
+		return
+	}
+	s.bgActive[id] = true
+	s.bgWG.Add(1)
+	ctx := s.bgCtx
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.bgActive, id)
+			s.mu.Unlock()
+			s.bgWG.Done()
+		}()
+		if err := s.refreshUnfetchedIfDue(ctx, id); err != nil && !isNotFound(err) && ctx.Err() == nil {
+			s.log.Warn("marketplace background refresh error", "id", id, "error", err)
+		}
+	}()
+}
+
 // Run refreshes due marketplaces on the package's schedule until ctx ends.
 // The first tick runs 2 minutes after start so boot is not slowed down.
 func (s *Service) Run(ctx context.Context) {
+	defer s.closeBackground()
 	t := time.NewTimer(s.firstTick)
 	defer t.Stop()
 	for {
@@ -228,7 +335,30 @@ func (s *Service) refreshOne(ctx context.Context, id int64) (Marketplace, error)
 	if err != nil {
 		return Marketplace{}, err
 	}
+	return s.refreshOneLocked(ctx, row)
+}
 
+func (s *Service) refreshUnfetchedIfDue(ctx context.Context, id int64) error {
+	mu := s.lockFor(id)
+	mu.Lock()
+	defer mu.Unlock()
+
+	row, err := s.st.Queries().GetMarketplace(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return httpx.NotFound("unknown_marketplace", "no marketplace with id %d", id)
+	}
+	if err != nil {
+		return err
+	}
+	if row.FetchedAt != 0 || row.NextTry > s.now().UnixMilli() {
+		return nil
+	}
+	_, err = s.refreshOneLocked(ctx, row)
+	return err
+}
+
+func (s *Service) refreshOneLocked(ctx context.Context, row store.Marketplace) (Marketplace, error) {
+	id := row.ID
 	idx, skipped, prob := s.fetchIndex(ctx, row.Source)
 	now := s.now()
 	nowMS := now.UnixMilli()

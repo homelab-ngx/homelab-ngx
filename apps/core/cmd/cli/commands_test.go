@@ -28,6 +28,7 @@ func TestOperationalCommandsAreExposed(t *testing.T) {
 		{hostCmd(), []string{"core-services", "version"}},
 		{systemCmd(), []string{"reboot", "poweroff", "status", "cancel", "profile"}},
 		{stacksCmd(), []string{"shell", "services", "grants", "fmt"}},
+		{marketplaceCmd(), []string{"list", "search"}},
 	}
 	for _, tt := range tests {
 		got := commandNames(tt.group.Subcommands)
