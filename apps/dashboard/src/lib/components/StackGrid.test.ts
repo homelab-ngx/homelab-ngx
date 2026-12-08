@@ -117,10 +117,45 @@ describe("StackGrid", () => {
     expect(direct.getAttribute("target")).toBe("_blank");
 
     const trigger = screen.getByRole("button", { name: "Open web routes for media" });
+    expect(trigger.textContent?.trim()).toBe("2");
     await fireEvent.click(trigger);
     const movies = await screen.findByRole("menuitem", { name: "movies.example.com" });
     const tv = screen.getByRole("menuitem", { name: "tv.example.com" });
     expect(movies.getAttribute("href")).toBe("https://movies.example.com");
     expect(tv.getAttribute("href")).toBe("https://tv.example.com");
+  });
+
+  it("shows a sole service name as subtitle in minimal view when it differs from the title", () => {
+    render(StackGrid, {
+      props: {
+        stacks: [
+          stack("media", { label: "Media" }),
+          stack("forgejo", { label: "Forgejo" }),
+          stack("tv", { label: "Movies & TV" }),
+        ],
+        services: [
+          unit("media-jellyfin", "active", "media"),
+          unit("forgejo-forgejo", "active", "forgejo"),
+          unit("tv-jellyfin", "active", "tv"),
+        ],
+        view: "minimal",
+      },
+    });
+    expect(within(card("Media")).getByText("jellyfin")).toBeTruthy();
+    expect(within(card("Forgejo")).queryByText("forgejo")).toBeNull();
+    expect(within(card("Movies & TV")).getByText("tv")).toBeTruthy();
+    expect(within(card("Movies & TV")).queryByText("jellyfin")).toBeNull();
+  });
+
+  it("does not repeat a sole service name in the header subtitle in detailed view", () => {
+    render(StackGrid, {
+      props: {
+        stacks: [stack("media", { label: "Media" })],
+        services: [unit("media-jellyfin", "active", "media")],
+        view: "detailed",
+      },
+    });
+    // Appears once in the service row, not duplicated in the header.
+    expect(within(card("Media")).getAllByText("jellyfin")).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink } from "@lucide/svelte";
+  import { ChevronDown, ExternalLink } from "@lucide/svelte";
   import { DropdownMenu } from "bits-ui";
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
   import { bytes, cpu } from "#lib/format.ts";
@@ -30,19 +30,28 @@
      icons, Detailed as a row each. -->
 <ul class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))]">
   {#each cards as { stack: s, units, health: h, links } (s.name)}
+    {@const title = stackTitle(s)}
     {@const slug = stackSlug(s)}
     {@const usage = s.running && s.usage ? `${cpu(s.usage.cpu_percent)} CPU · ${bytes(s.usage.memory_bytes)}` : ""}
-    {@const sub = view === "detailed" ? [slug, usage].filter(Boolean).join(" · ") : slug}
+    {@const sole = view === "minimal" && !slug && units.length === 1 ? shortName(s.name, units[0]!.name) : ""}
+    {@const sub = view === "detailed" ? [slug, usage].filter(Boolean).join(" · ") : slug || (sole.toLowerCase() !== title.toLowerCase() ? sole : "")}
+    {@const hasSecondLine = Boolean(sub) || (view === "minimal" && units.length > 1)}
     <li class="relative flex">
       <a
         href="/stacks/{s.name}"
         class="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
-        <div class="flex items-start gap-3.5 px-4 pt-4 {view === 'detailed' ? 'pb-3.5' : 'pb-3'} {links.length > 0 ? 'pr-12' : ''}">
-          <StackIcon src={stackIcon(s)} name={stackTitle(s)} size="md" />
-          <div class="flex min-w-0 flex-col gap-1.5 pt-px">
-            <span class="leading-tight font-semibold">{stackTitle(s)}</span>
-            {#if sub}<span class="-mt-1 leading-tight text-muted tabular-nums">{sub}</span>{/if}
+        <div
+          class="flex gap-3.5 px-4 pt-4 {hasSecondLine ? 'items-start' : 'items-center'} {view === 'detailed' ? 'pb-3.5' : 'pb-3'} {links.length > 1
+            ? 'pr-20'
+            : links.length === 1
+              ? 'pr-14'
+              : ''}"
+        >
+          <StackIcon src={stackIcon(s)} name={title} size="md" />
+          <div class="flex min-w-0 flex-col gap-1.5 {hasSecondLine ? 'pt-px' : ''}">
+            <span class="leading-tight font-semibold">{title}</span>
+            {#if sub}<span class="-mt-1 truncate leading-tight text-muted tabular-nums">{sub}</span>{/if}
             {#if view === "minimal" && units.length > 1}
               <ul class="flex flex-wrap gap-1.5" aria-label="Services">
                 {#each units as u (u.name)}
@@ -97,18 +106,20 @@
           rel="noreferrer"
           aria-label="Open web UI"
           title="Open {links[0]!.slice(8)}"
-          class="absolute top-3 right-3 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          class="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <ExternalLink class="size-3.5" aria-hidden="true" />
         </a>
       {:else if links.length > 1}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
-            aria-label="Open web routes for {stackTitle(s)}"
+            aria-label="Open web routes for {title}"
             title="Open web routes"
-            class="absolute top-3 right-3 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            class="absolute top-3 right-3 z-10 inline-flex h-8 items-center justify-center gap-1 rounded-md px-2 text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent data-[state=open]:bg-sunken data-[state=open]:text-accent"
           >
-            <ExternalLink class="size-3.5" aria-hidden="true" />
+            <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
+            <span class="text-xs font-medium tabular-nums" aria-hidden="true">{links.length}</span>
+            <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={6} class="z-50 min-w-44 rounded-md border border-line bg-surface p-1 shadow-lg">
