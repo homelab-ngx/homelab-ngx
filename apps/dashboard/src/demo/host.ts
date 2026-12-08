@@ -2483,14 +2483,18 @@ const CANNED_SERVICES: Record<string, Schema<"StackServiceVerdict">[]> = {
   git: [{ unit: "forgejo.service", on: true, locked: true, lock_reason: "last_service" }],
 };
 
-/** Canned enabled-state check for seeded stacks; toggles and other stacks answer not_in_demo. */
+/**
+ * The enabled-state check without its rules: the seeded stacks' canned service
+ * verdicts (else the checked manifest's services as they are stored), every
+ * grant, and with rev what the fetched commit adds or changes. A toggle answers
+ * not_in_demo.
+ */
 export function checkStackEnabled(
   h: Host,
   name: string,
   body: Record<string, unknown>,
 ): Schema<"StackEnabledCheck"> {
-  const services = CANNED_SERVICES[name];
-  if (!services || body.toggle !== undefined) {
+  if (body.toggle !== undefined) {
     throw new DemoProblem(
       403,
       "not_in_demo",
@@ -2499,24 +2503,64 @@ export function checkStackEnabled(
   }
   const s = stackOf(h, name);
   const revArg = typeof body.rev === "string" ? body.rev : "";
-  const target = revArg && revArg === s.fetched.rev ? s.fetched : (s.approved ?? s.fetched);
-  const declined = s.declined_grants ?? [];
-  const declinedSet = new Set(declined);
-  return {
-    disabled: services.filter((v) => !v.on).map((v) => v.unit),
-    declined: [...declined],
-    switched: [],
-    services,
-    grants: (target.grants ?? []).map((g) => ({
+  const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+  const reviewing = revArg !== "" && revArg === s.fetched.rev;
+  const target = reviewing ? s.fetched : (s.approved ?? s.fetched);
+  const firstApproval = reviewing && !s.approved;
+  const storedDisabled = new Set(strings(body.disabled) ?? s.disabled_services ?? []);
+  const newUnits = new Set((s.new_services ?? []).map((v) => v.unit));
+  const services: Schema<"StackServiceVerdict">[] = (
+    CANNED_SERVICES[name] ??
+    (target.manifest.services ?? []).map((v) => ({
+      unit: v.unit,
+      ...(v.label ? { label: v.label } : {}),
+      ...(v.icon ? { icon: v.icon } : {}),
+      ...(v.needs ? { needs: v.needs } : {}),
+      ...(v.units ? { units: v.units } : {}),
+      on: !storedDisabled.has(v.unit),
+      locked: Boolean(v.required),
+      ...(v.required ? { lock_reason: "required" as const } : {}),
+    }))
+  ).map((v) => (reviewing && (firstApproval || newUnits.has(v.unit)) ? { ...v, added: true } : { ...v }));
+
+  const declinedSet = new Set(strings(body.declined) ?? s.declined_grants ?? []);
+  const changes = new Map((s.grant_changes ?? []).map((c) => [c.key, c]));
+  const grants: Schema<"StackGrantVerdict">[] = (target.grants ?? []).map((g) => {
+    const c = reviewing && !firstApproval ? changes.get(g.key) : undefined;
+    return {
       key: g.key,
       kind: g.kind,
       subject: g.subject,
-      fields: g.fields ?? [],
+      fields: c?.fields ?? g.fields ?? [],
       ...(g.reason ? { reason: g.reason } : {}),
       on: !declinedSet.has(g.key),
       ...(g.may_fail ? { may_fail: true } : {}),
       ...(g.requires_restart ? { needs_restart: true } : {}),
-    })),
+      ...(firstApproval ? { change: "added" as const, needs_approval: true } : {}),
+      ...(c ? { change: c.change, ...(c.needs_approval ? { needs_approval: true } : {}) } : {}),
+    };
+  });
+  if (reviewing && !firstApproval) {
+    for (const c of changes.values()) {
+      if (c.change !== "removed") continue;
+      grants.push({
+        key: c.key,
+        kind: c.kind,
+        subject: c.subject,
+        fields: c.fields ?? [],
+        ...(c.reason ? { reason: c.reason } : {}),
+        on: false,
+        change: "removed",
+      });
+    }
+  }
+  const grantKeys = new Set(grants.map((g) => g.key));
+  return {
+    disabled: services.filter((v) => !v.on).map((v) => v.unit),
+    declined: [...declinedSet].filter((k) => grantKeys.has(k)),
+    switched: [],
+    services,
+    grants,
     variables_ready: s.variables_ready,
     missing_variables: [],
     restart_needed: s.restart_needed,

@@ -434,12 +434,16 @@ type enabledCheckInput struct {
 	StoredDeclined    []string
 	ApprovalCarryover bool
 	NewGrantKeys      []string
-	Vars              []storedVar
-	VarsReadable      bool
-	Running           bool
-	StateDir          string
-	RestartNeededFn   func(declined []string) bool
-	In                StackEnabledCheckIn
+	// HasRev is set when the check is for a fetched commit (in.Rev); Approved
+	// is then the approved manifest, empty when nothing is approved yet.
+	HasRev          bool
+	Approved        Manifest
+	Vars            []storedVar
+	VarsReadable    bool
+	Running         bool
+	StateDir        string
+	RestartNeededFn func(declined []string) bool
+	In              StackEnabledCheckIn
 }
 
 // evaluateEnabled is the pure decision function behind checkStackEnabled.
@@ -456,6 +460,8 @@ func evaluateEnabled(in enabledCheckInput) (StackEnabledCheck, error) {
 		if err != nil {
 			return StackEnabledCheck{}, err
 		}
+	} else if pre, ok := preselectDisabled(sg, in.Manifest, in.StackName, in.In.App); ok {
+		disabledSet = pre
 	} else {
 		closed, _, b := closeDisabled(sg, in.StoredDisabled)
 		blocker = b
@@ -584,6 +590,13 @@ func evaluateEnabled(in enabledCheckInput) (StackEnabledCheck, error) {
 	}
 	declined := liveDeclined(declinedRaw, in.Manifest)
 
+	addedSvc := map[string]bool{}
+	if in.HasRev {
+		for _, svc := range NewServices(in.Approved, in.Manifest) {
+			addedSvc[svc.Unit] = true
+		}
+	}
+
 	services := make([]StackServiceVerdict, 0, len(sg.services))
 	for _, svc := range sg.services {
 		on := !disabledSet[svc.Unit]
@@ -625,21 +638,51 @@ func evaluateEnabled(in enabledCheckInput) (StackEnabledCheck, error) {
 			Locked:       locked,
 			LockReason:   lockReason,
 			SwitchesWith: switchesWith,
+			Added:        addedSvc[svc.Unit],
 		})
 	}
 
 	manifestGrants := in.Manifest.Grants()
-	grants := make([]StackGrantVerdict, 0, len(manifestGrants))
+	changeByKey := map[string]StackGrantChange{}
+	var removed []StackGrantChange
+	if in.HasRev {
+		for _, ch := range grantChanges(in.Approved, in.Manifest) {
+			if ch.Change == GrantChangeRemoved {
+				removed = append(removed, ch)
+			} else {
+				changeByKey[ch.Key] = ch
+			}
+		}
+	}
+	grants := make([]StackGrantVerdict, 0, len(manifestGrants)+len(removed))
 	for _, g := range manifestGrants {
-		grants = append(grants, StackGrantVerdict{
+		v := StackGrantVerdict{
 			Key:          g.Key,
 			Kind:         StackGrantKind(g.Kind),
 			Subject:      g.Subject,
-			Fields:       toStackGrantFields(g.Fields),
+			Fields:       unchangedFieldChanges(g.Fields),
 			Reason:       g.Reason,
 			On:           !declinedSet[g.Key],
 			MayFail:      g.MayFail(),
 			NeedsRestart: g.RequiresRestart(),
+		}
+		if ch, ok := changeByKey[g.Key]; ok {
+			v.Change = ch.Change
+			v.NeedsApproval = ch.NeedsApproval
+			v.Fields = ch.Fields
+		}
+		grants = append(grants, v)
+	}
+	for _, ch := range removed {
+		grants = append(grants, StackGrantVerdict{
+			Key:          ch.Key,
+			Kind:         ch.Kind,
+			Subject:      ch.Subject,
+			Fields:       ch.Fields,
+			Reason:       ch.Reason,
+			MayFail:      ch.MayFail,
+			NeedsRestart: ch.RequiresRestart,
+			Change:       GrantChangeRemoved,
 		})
 	}
 
@@ -679,6 +722,45 @@ func evaluateEnabled(in enabledCheckInput) (StackEnabledCheck, error) {
 		RestartNeeded:    restartNeeded,
 		Blocker:          blocker,
 	}, nil
+}
+
+// preselectDisabled returns the disabled set that starts a check from the
+// picked app: the app, the required services and the support services (not
+// apps), with every service they need, stay on; the other apps are off. ok is
+// false when app is empty or not one of m's apps, so the stored set applies.
+// When preselection would disable every service, nothing is disabled.
+func preselectDisabled(sg *serviceGraph, m Manifest, stackName, app string) (map[string]bool, bool) {
+	if app == "" {
+		return nil, false
+	}
+	picked, ok := sg.resolveService(stackName, app)
+	if !ok {
+		return nil, false
+	}
+	isApp := map[string]bool{}
+	for _, a := range Apps(m) {
+		isApp[a.Unit] = true
+	}
+	if !isApp[picked] {
+		return nil, false
+	}
+	keep := []string{picked}
+	for _, svc := range sg.services {
+		if svc.Unit != picked && (!isApp[svc.Unit] || sg.isEffectivelyRequired(svc.Unit)) {
+			keep = append(keep, svc.Unit)
+		}
+	}
+	keep = append(keep, sg.needsOf(keep)...)
+	disabled := map[string]bool{}
+	for _, svc := range sg.services {
+		if !slices.Contains(keep, svc.Unit) {
+			disabled[svc.Unit] = true
+		}
+	}
+	if len(disabled) >= len(sg.services) {
+		return map[string]bool{}, true
+	}
+	return disabled, true
 }
 
 // extraServiceEdges reads systemd RequiredBy=/BoundBy= (when running and not
@@ -837,6 +919,8 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 		newGrantKeys      []string
 		g                 *store.StackGeneration
 		running           bool
+		hasRev            bool
+		approvedM         Manifest
 	)
 	if in.Rev != "" {
 		if r.FetchedRev != in.Rev {
@@ -847,7 +931,9 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 		if err != nil {
 			return StackEnabledCheck{}, err
 		}
+		hasRev = true
 		if approved, hasApproved, aerr := s.approvedManifest(r); aerr == nil && hasApproved {
+			approvedM = approved
 			approvalCarryover = true
 			for _, ng := range NewGrants(approved, m) {
 				newGrantKeys = append(newGrantKeys, ng.Key)
@@ -901,6 +987,8 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 		StoredDeclined:    storedDec,
 		ApprovalCarryover: approvalCarryover,
 		NewGrantKeys:      newGrantKeys,
+		HasRev:            hasRev,
+		Approved:          approvedM,
 		Vars:              stored.Variables,
 		VarsReadable:      varsErr == nil,
 		Running:           running,

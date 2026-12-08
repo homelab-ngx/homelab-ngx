@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
-  import { checkStackEnabled, fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
+  import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
+  import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
   import { bytes, cpu } from "#lib/format.ts";
   import {
     joinNames,
@@ -25,38 +27,22 @@
   }
   let { stack, services }: Props = $props();
 
-  interface DisableTarget {
-    title: string;
-    mainUnit: string;
-    groupUnits: string[];
-    deps: string[];
-    nextDisabled: string[];
-    verdicts: StackServiceVerdict[];
-  }
-  interface EnableTarget {
-    title: string;
-    needs: string[];
-    nextDisabled: string[];
-    verdicts: StackServiceVerdict[];
-  }
-
   const client = useQueryClient();
+  const session = new CheckSession(stackCalls(), client);
   let actionError = $state("");
-  let checking = $state(false);
-  /** The service the operator is asked to confirm disabling. */
-  let disabling = $state<DisableTarget | null>(null);
-  /** The disabled service whose dependencies will also be enabled on confirm. */
-  let enabling = $state<EnableTarget | null>(null);
-  let maskError = $state("");
   /** The failed service the assistant is asked about. */
   let askOf = $state<{ title: string; unit: string } | null>(null);
   const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
   const assistantOn = $derived(!!assistant.data && assistant.data.provider !== "none");
 
-  const enabled = createQuery(() => ({
-    queryKey: keys.stackEnabled(stack.name),
-    queryFn: () => checkStackEnabled(stack.name),
-  }));
+  /** What the session checks against: re-opened when the stack's stored choice changes. */
+  const enabledKey = $derived(
+    [stack.name, stack.generation, (stack.disabled_services ?? []).join(","), (stack.declined_grants ?? []).join(",")].join("|"),
+  );
+  $effect(() => {
+    void enabledKey;
+    untrack(() => void session.open({ name: stack.name }));
+  });
 
   function indexVerdicts(list: readonly StackServiceVerdict[]): Map<string, StackServiceVerdict> {
     const map = new Map<string, StackServiceVerdict>();
@@ -72,11 +58,9 @@
     return map;
   }
 
-  const verdicts = $derived(enabled.data?.services ?? []);
-  const verdictByUnit = $derived(indexVerdicts(verdicts));
-  const modalVerdictByUnit = $derived(
-    indexVerdicts(disabling?.verdicts ?? enabling?.verdicts ?? verdicts),
-  );
+  const verdictByUnit = $derived(indexVerdicts(session.services));
+  const pending = $derived(session.pending);
+  const modalVerdictByUnit = $derived(pending ? indexVerdicts(pending.answer.services) : verdictByUnit);
 
   const verdictFor = (u: string) => verdictByUnit.get(u) ?? verdictByUnit.get(stripServiceSuffix(u));
 
@@ -91,6 +75,25 @@
     const svc = modalVerdictByUnit.get(u) ?? modalVerdictByUnit.get(stripServiceSuffix(u));
     return svc ? serviceIcon(stack, svc) : undefined;
   };
+
+  /** The service toggle waiting for confirmation, as the modals show it. */
+  const confirming = $derived.by(() => {
+    const service = pending?.toggle.service;
+    if (!pending || !service) return null;
+    const { toggle, answer } = pending;
+    const target =
+      answer.services.find((v) => v.unit === answer.toggle_target) ?? modalVerdictByUnit.get(service) ?? verdictFor(service);
+    const units = target ? serviceAllUnits(target) : [];
+    return {
+      on: toggle.on,
+      title: target ? serviceDisplayName(target, stack.name) : shortName(stack.name, service),
+      mainUnit: answer.toggle_target ?? target?.unit ?? service,
+      groupUnits: units.length > 1 ? units.map((x) => shortName(stack.name, x)) : [],
+      switched: answer.switched,
+    };
+  });
+  const disabling = $derived(confirming && !confirming.on ? confirming : null);
+  const enabling = $derived(confirming?.on ? confirming : null);
 
   function depDisableText(deps: string[]): string {
     const names = joinNames(deps.map(nameOfUnit));
@@ -124,84 +127,21 @@
     onSettled: () => markStale(client),
   }));
 
-  const setEnabled = createMutation(() => ({
-    mutationFn: (disabled: string[]) =>
-      call<Stack>(api.PUT("/stacks/{name}/enabled", { params: { path: { name: stack.name } }, body: { disabled } })),
-    onMutate: () => ((actionError = ""), (maskError = "")),
-    onSuccess: (s) => {
-      client.setQueryData(keys.stack(stack.name), s);
-      disabling = null;
-      enabling = null;
-    },
-    onError: (e) => {
-      if (disabling || enabling) maskError = describe(e);
-      else actionError = describe(e);
-    },
-    onSettled: () => markStale(client, "stacks"),
-  }));
+  const mutating = $derived(session.busy);
 
-  const mutating = $derived(checking || setEnabled.isPending);
-
-  async function askDisable(u: ServiceInfo) {
+  function askDisable(u: ServiceInfo) {
     actionError = "";
-    maskError = "";
-    checking = true;
-    try {
-      const chk = await checkStackEnabled(stack.name, { toggle: { service: u.unit_name, on: false } });
-      const target = chk.services.find((v) => v.unit === chk.toggle_target) ?? verdictFor(u.unit_name);
-      const title = target ? serviceDisplayName(target, stack.name) : shortName(stack.name, u.name);
-      const groupUnits =
-        target && serviceAllUnits(target).length > 1
-          ? serviceAllUnits(target).map((x) => shortName(stack.name, x))
-          : [];
-      disabling = {
-        title,
-        mainUnit: chk.toggle_target ?? target?.unit ?? u.unit_name,
-        groupUnits,
-        deps: chk.switched,
-        nextDisabled: chk.disabled,
-        verdicts: chk.services,
-      };
-    } catch (e) {
-      actionError = describe(e);
-    } finally {
-      checking = false;
-    }
+    void session.toggle({ service: u.unit_name, on: false }, { confirm: true });
   }
 
-  function confirmDisable() {
-    if (!disabling) return;
-    setEnabled.mutate(disabling.nextDisabled);
-  }
-
-  async function askEnable(u: ServiceInfo) {
+  function askEnable(u: ServiceInfo) {
     actionError = "";
-    maskError = "";
-    checking = true;
-    try {
-      const chk = await checkStackEnabled(stack.name, { toggle: { service: u.unit_name, on: true } });
-      if (chk.switched.length > 0) {
-        const target = chk.services.find((v) => v.unit === chk.toggle_target) ?? verdictFor(u.unit_name);
-        const title = target ? serviceDisplayName(target, stack.name) : shortName(stack.name, u.name);
-        enabling = {
-          title,
-          needs: chk.switched,
-          nextDisabled: chk.disabled,
-          verdicts: chk.services,
-        };
-        return;
-      }
-      setEnabled.mutate(chk.disabled);
-    } catch (e) {
-      actionError = describe(e);
-    } finally {
-      checking = false;
-    }
+    void session.toggle({ service: u.unit_name, on: true });
   }
 
   /** A service's menu: a disabled one can only be enabled again. */
   function unitItems(u: ServiceInfo) {
-    if (u.masked) return [{ label: "Enable", disabled: mutating, onSelect: () => void askEnable(u) }];
+    if (u.masked) return [{ label: "Enable", disabled: mutating, onSelect: () => askEnable(u) }];
     const items =
       u.active_state === "active"
         ? [
@@ -230,14 +170,14 @@
             : lockReason === "last_service"
               ? "A stack runs at least one service"
               : undefined,
-        onSelect: () => void askDisable(u),
+        onSelect: () => askDisable(u),
       },
     ];
   }
 </script>
 
-{#if actionError}
-  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>
+{#if actionError || (session.error && !pending)}
+  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError || session.error}</p>
 {/if}
 
 <!-- One stack's services. Rows stay one per unit; Disable on any unit of a group
@@ -282,15 +222,15 @@
 <Modal
   open={disabling !== null}
   onOpenChange={(o) => {
-    if (!o) disabling = null;
+    if (!o) session.cancel();
   }}
   title="Disable {disabling?.title}?"
-  description={disabling && disabling.deps.length === 0 && disabling.groupUnits.length <= 1 ? "Stops now and stays stopped after restarts and updates." : undefined}
+  description={disabling && disabling.switched.length === 0 && disabling.groupUnits.length <= 1 ? "Stops now and stays stopped after restarts and updates." : undefined}
 >
   {#if disabling}
-    {#if disabling.deps.length > 0}
-      {@const affected = [disabling.mainUnit, ...disabling.deps]}
-      <p>{depDisableText(disabling.deps)}</p>
+    {#if disabling.switched.length > 0}
+      {@const affected = [disabling.mainUnit, ...disabling.switched]}
+      <p>{depDisableText(disabling.switched)}</p>
       <ul class="mt-2.5 divide-y divide-line">
         {#each affected as item (item)}
           <li class="flex items-center gap-2.5 py-2">
@@ -305,13 +245,13 @@
       <p class="text-muted">A route or health check it serves stops answering. Enable brings it back.</p>
     {/if}
   {/if}
-  {#if maskError}<p role="alert" class="mt-2 text-bad">{maskError}</p>{/if}
+  {#if session.error}<p role="alert" class="mt-2 text-bad">{session.error}</p>{/if}
   {#snippet actions()}
-    <button type="button" class="btn btn-danger" disabled={mutating} onclick={confirmDisable}>
-      {#if disabling && disabling.deps.length === 1}
+    <button type="button" class="btn btn-danger" disabled={mutating} onclick={() => void session.confirm()}>
+      {#if disabling && disabling.switched.length === 1}
         Disable both
-      {:else if disabling && disabling.deps.length > 1}
-        Disable all {disabling.deps.length + 1}
+      {:else if disabling && disabling.switched.length > 1}
+        Disable all {disabling.switched.length + 1}
       {:else}
         Disable
       {/if}
@@ -322,17 +262,17 @@
 <Modal
   open={enabling !== null}
   onOpenChange={(o) => {
-    if (!o) enabling = null;
+    if (!o) session.cancel();
   }}
   title="Enable {enabling?.title}?"
 >
   {#if enabling}
-    <p>{enableNeedsText(enabling.title, enabling.needs)}</p>
+    <p>{enableNeedsText(enabling.title, enabling.switched)}</p>
   {/if}
-  {#if maskError}<p role="alert" class="mt-2 text-bad">{maskError}</p>{/if}
+  {#if session.error}<p role="alert" class="mt-2 text-bad">{session.error}</p>{/if}
   {#snippet actions()}
-    <button type="button" class="btn btn-primary" disabled={mutating} onclick={() => enabling && setEnabled.mutate(enabling.nextDisabled)}>
-      {enabling && enabling.needs.length === 1 ? "Enable both" : `Enable all ${(enabling?.needs.length ?? 0) + 1}`}
+    <button type="button" class="btn btn-primary" disabled={mutating} onclick={() => void session.confirm()}>
+      {enabling && enabling.switched.length === 1 ? "Enable both" : `Enable all ${(enabling?.switched.length ?? 0) + 1}`}
     </button>
   {/snippet}
 </Modal>

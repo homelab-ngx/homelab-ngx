@@ -309,6 +309,9 @@ type StackEnabledCheckIn struct {
 
 	// Toggle One service or grant to switch on or off on top of disabled and declined.
 	Toggle *StackEnabledToggle `json:"toggle,omitempty" doc:"One service or grant to switch on or off on top of disabled and declined."`
+
+	// App The picked app (a service's main unit or name); with disabled absent, the answer starts from the preselected state.
+	App string `json:"app,omitempty" doc:"The picked app (a service's main unit or name). When disabled is absent, the answer starts from the preselected state: the app, the required services and the support services (services that are not apps), with every service they need, stay on; the stack's other apps are off. An app the manifest does not list as an app preselects nothing (the stored set is used). If preselection would disable every service, nothing is disabled. A toggle applies on top."`
 }
 
 // StackServiceLockReason explains why a service cannot be disabled.
@@ -331,18 +334,21 @@ type StackServiceVerdict struct {
 	Locked       bool                   `json:"locked" doc:"True when the service cannot be disabled from the checked state."`
 	LockReason   StackServiceLockReason `json:"lock_reason,omitempty" enum:"required,last_service" doc:"Why the service cannot be disabled: required (the service or a dependent is required) or last_service (it is the last enabled service)."`
 	SwitchesWith []string               `json:"switches_with,omitempty" doc:"Other services (by main unit) that would switch together with this service if toggled from the checked state."`
+	Added        bool                   `json:"added,omitempty" doc:"True when the check has rev and the checked commit adds this service against the approved manifest (every service when nothing is approved yet)."`
 }
 
 // StackGrantVerdict is the daemon's decision on one grant under the checked state.
 type StackGrantVerdict struct {
-	Key          string            `json:"key" doc:"Stable identifier for this grant."`
-	Kind         StackGrantKind    `json:"kind"`
-	Subject      string            `json:"subject" doc:"Primary value naming this grant."`
-	Fields       []StackGrantField `json:"fields" doc:"Ordered fields describing this grant."`
-	Reason       string            `json:"reason,omitempty" doc:"Why the stack asks for this grant."`
-	On           bool              `json:"on" doc:"True when the grant is approved in the checked state."`
-	MayFail      bool              `json:"may_fail,omitempty" doc:"True when declining this grant may keep the stack from starting."`
-	NeedsRestart bool              `json:"needs_restart,omitempty" doc:"True when changing this grant on a running stack applies at the next restart."`
+	Key           string                  `json:"key" doc:"Stable identifier for this grant."`
+	Kind          StackGrantKind          `json:"kind"`
+	Subject       string                  `json:"subject" doc:"Primary value naming this grant."`
+	Fields        []StackGrantFieldChange `json:"fields" doc:"Ordered fields describing this grant, with old set on any field the checked commit changes."`
+	Reason        string                  `json:"reason,omitempty" doc:"Why the stack asks for this grant."`
+	On            bool                    `json:"on" doc:"True when the grant is approved in the checked state. Always false for a removed grant."`
+	MayFail       bool                    `json:"may_fail,omitempty" doc:"True when declining this grant may keep the stack from starting."`
+	NeedsRestart  bool                    `json:"needs_restart,omitempty" doc:"True when changing this grant on a running stack applies at the next restart."`
+	Change        StackGrantChangeKind    `json:"change,omitempty" enum:"added,removed,changed" doc:"Only when the check has rev: whether the checked commit adds, removes or changes this grant against the approved manifest (every grant is added when nothing is approved yet). Absent for an unchanged grant."`
+	NeedsApproval bool                    `json:"needs_approval,omitempty" doc:"Only when the check has rev: true when the checked commit asks for more than the approved manifest allows through this grant."`
 }
 
 // StackDisabledBlocker reports stored disabled services that keep a manifest from starting.
@@ -359,7 +365,7 @@ type StackEnabledCheck struct {
 	Switched         []string              `json:"switched" doc:"Other services (by main unit) switched along with toggle, in manifest order."`
 	ToggleTarget     string                `json:"toggle_target,omitempty" doc:"Resolved main unit or grant key of toggle, when toggle was given."`
 	Services         []StackServiceVerdict `json:"services" doc:"Verdict for every service of the checked manifest."`
-	Grants           []StackGrantVerdict   `json:"grants" doc:"Verdict for every grant of the checked manifest."`
+	Grants           []StackGrantVerdict   `json:"grants" doc:"Verdict for every grant of the checked manifest, in manifest order. When the check has rev, the grants the checked commit removes follow, with change removed and on false; they cannot be toggled."`
 	VariablesReady   bool                  `json:"variables_ready" doc:"True when every variable the checked manifest requires (excluding declined path variables) has a value."`
 	MissingVariables []string              `json:"missing_variables" doc:"Required variables of the checked manifest (excluding declined path variables) that have no value."`
 	RestartNeeded    bool                  `json:"restart_needed" doc:"True when applying these choices to the running stack would need a container restart."`

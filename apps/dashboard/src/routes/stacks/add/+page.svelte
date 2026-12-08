@@ -1,11 +1,13 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchApp, type Schema, type Stack } from "#lib/api/client.ts";
-  import { busy, checkStackEnabled, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
-  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "#lib/components/GrantsTable.svelte";
+  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchApp } from "#lib/api/client.ts";
+  import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
+  import { AddWizard, STEPS } from "#lib/add-wizard.svelte.ts";
+  import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
+  import GrantsTable, { GRANT_KIND_LABEL } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
   import MarketplaceSearch from "#lib/components/MarketplaceSearch.svelte";
   import MarketplacesDialog from "#lib/components/MarketplacesDialog.svelte";
@@ -14,20 +16,11 @@
   import Pill from "#lib/components/Pill.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
-  import { marketplaceAppKey, preselectedDisabled } from "#lib/marketplace.ts";
-  import {
-    mayFailKinds,
-    serviceDisplayName,
-    serviceToggleCascade,
-    serviceUnitsLine,
-    type ServiceCascade,
-    type StackEnabledCheck,
-  } from "#lib/stack-wizard.ts";
+  import { marketplaceAppKey } from "#lib/marketplace.ts";
+  import { serviceDisplayName, serviceUnitsLine } from "#lib/stack-wizard.ts";
   import { serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
 
   type Kind = "marketplace" | "git" | "folder" | "write";
-  type Step = 0 | 1 | 2 | 3;
-  const STEPS = ["Source", "Services", "Access", "Configure"] as const;
   const KINDS: [Kind, string][] = [
     ["marketplace", "Marketplace"],
     ["git", "Git repository"],
@@ -36,6 +29,10 @@
   ];
 
   const client = useQueryClient();
+  const calls = stackCalls();
+  const session = new CheckSession(calls, client);
+  const wizard = new AddWizard(session, calls, client);
+
   let kind = $state<Kind>("marketplace");
   let searchQuery = $state("");
   let marketplaceSource = $state<string | null>(null);
@@ -49,22 +46,9 @@
   /** The name to install under; empty takes the one the stack suggests. */
   let chosenName = $state("");
   let nameInput = $state<HTMLInputElement | null>(null);
-  let error = $state("");
-  let working = $state(false);
-  let checking = $state(false);
-  /** The added stack; set once the daemon has read its source, or from ?stack= when a written stack continues here. */
-  let name = $state<string | null>(page.url.searchParams.get("stack"));
-  let currentStep = $state<Step>(0);
-  let installing = $state(false);
-  let check = $state<StackEnabledCheck | null>(null);
-  let serviceCascade = $state<ServiceCascade | null>(null);
-  /** Remembers the last source submitted so Back → Next reuses the fetched stack. */
-  let addedSource = $state<string | null>(null);
-  let addedChosenName = $state("");
-  let addedPickedUnit = $state<string | null>(null);
-  let initializedFor = $state<string | null>(null);
-  let lastVarsSig = $state("");
-  let checkSeq = 0;
+  /** Errors of reading a source or starting a draft; the session keeps its own. */
+  let pageError = $state("");
+  let writing = $state(false);
 
   interface PrivateKeyPrompt {
     source: string;
@@ -74,6 +58,12 @@
   }
   let privateKey = $state<PrivateKeyPrompt | null>(null);
   let copied = $state(false);
+
+  /** The added stack: the one the wizard read, or ?stack= when a written or listed stack continues here. */
+  const name = $derived(wizard.name ?? page.url.searchParams.get("stack"));
+  const error = $derived(pageError || session.error);
+  const working = $derived(wizard.working || writing);
+  const answer = $derived(session.answer);
 
   /** What goes to the daemon as the source: the text as typed. It reads it, and says why when it cannot. */
   const source = $derived(
@@ -102,238 +92,44 @@
   const attempts = createQuery(() => ({
     queryKey: keys.updates(name ?? ""),
     queryFn: () => fetchUpdates(name!, 1),
-    enabled: installing,
+    enabled: wizard.installing,
     refetchInterval: stack.data && busy(stack.data) ? poll.live : false,
   }));
 
-  const svcList = $derived(check?.services ?? []);
-  const svcByUnit = $derived(new Map(svcList.map((svc) => [svc.unit, svc])));
-  const grantList = $derived(check?.grants ?? []);
-  const hasServicesStep = $derived(svcList.length > 1);
-  const hasAccessStep = $derived(grantList.length > 0);
+  const svcByUnit = $derived(new Map(session.services.map((svc) => [svc.unit, svc])));
+  const declinedGrants = $derived(answer?.declined ?? []);
+  const hasLastLocked = $derived(session.services.some((svc) => svc.lock_reason === "last_service"));
 
-  const declinedGrants = $derived(check?.declined ?? []);
-  const declinedGrantItems = $derived(grantList.filter((g) => !g.on));
-  const grantRows = $derived<GrantRow[]>(
-    grantList.map((g) => ({
-      key: g.key,
-      kind: g.kind,
-      subject: g.subject,
-      fields: g.fields ?? [],
-      reason: g.reason,
-      mayFail: Boolean(g.may_fail),
-      selectable: true,
-      declined: !g.on,
-    })),
-  );
-  const declinedMayFail = $derived(mayFailKinds(declinedGrantItems));
-  const hasLastLocked = $derived(svcList.some((svc) => svc.lock_reason === "last_service"));
-
-  function varsSignature(s: Stack): string {
-    return (
-      JSON.stringify(s.variables.map((v) => [v.name, v.source])) +
-      `:${s.variables_ready}:${s.variables_key_mismatch ?? false}:${s.variables_error ?? ""}`
-    );
-  }
-
-  /** First wizard step after Source for a given check response. */
-  function firstStepAfterSource(res: StackEnabledCheck): Step {
-    if (res.services.length > 1) return 1;
-    if (res.grants.length > 0) return 2;
-    return 3;
-  }
-
-  async function initFromStack(s: Stack) {
-    const seq = ++checkSeq;
-    checking = true;
-    error = "";
-    try {
-      const res = await checkStackEnabled(s.name, { rev: s.fetched.rev });
-      if (seq !== checkSeq) return;
-      check = res;
-      serviceCascade = null;
-      lastVarsSig = varsSignature(s);
-      if (!installing && currentStep === 0) currentStep = firstStepAfterSource(res);
-    } catch (err) {
-      if (seq === checkSeq) error = describe(err);
-    } finally {
-      if (seq === checkSeq) checking = false;
-    }
-  }
-
-  // When opened via ?stack=<name> (e.g. from the draft editor), advance once the stack loads.
+  // A stack that loads here is opened (?stack=), and checked again when its variables change.
   $effect(() => {
     const s = stack.data;
-    if (!s || initializedFor === s.name) return;
-    initializedFor = s.name;
-    void initFromStack(s);
+    if (s) untrack(() => wizard.seen(s));
   });
-
-  // When variables are edited in Step 4, re-read the daemon's variables_ready and missing_variables.
-  $effect(() => {
-    const s = stack.data;
-    if (!s || initializedFor !== s.name || !check || installing) return;
-    const sig = varsSignature(s);
-    if (sig === lastVarsSig) return;
-    lastVarsSig = sig;
-    const seq = ++checkSeq;
-    checkStackEnabled(s.name, { rev: s.fetched.rev, disabled: check.disabled, declined: check.declined })
-      .then((res) => {
-        if (seq === checkSeq) check = res;
-      })
-      .catch(() => {});
-  });
-
-  function stepStatus(i: number): "done" | "current" | "upcoming" {
-    if (installing) {
-      if (i === 1 && !hasServicesStep) return "upcoming";
-      if (i === 2 && !hasAccessStep) return "upcoming";
-      return "done";
-    }
-    if (i === currentStep) return "current";
-    if (i < currentStep) {
-      if (i === 1 && !hasServicesStep) return "upcoming";
-      if (i === 2 && !hasAccessStep) return "upcoming";
-      return "done";
-    }
-    return "upcoming";
-  }
-
-  function goBack() {
-    error = "";
-    if (currentStep === 3) currentStep = hasAccessStep ? 2 : hasServicesStep ? 1 : 0;
-    else if (currentStep === 2) currentStep = hasServicesStep ? 1 : 0;
-    else if (currentStep === 1) currentStep = 0;
-  }
-
-  function goNext() {
-    error = "";
-    if (currentStep === 1) currentStep = hasAccessStep ? 2 : 3;
-    else if (currentStep === 2) currentStep = 3;
-  }
-
-  async function onToggleService(unit: string, checked: boolean) {
-    const s = stack.data;
-    if (!s || !check) return;
-    const seq = ++checkSeq;
-    checking = true;
-    error = "";
-    try {
-      const res = await checkStackEnabled(s.name, {
-        rev: s.fetched.rev,
-        disabled: check.disabled,
-        declined: check.declined,
-        toggle: { service: unit, on: checked },
-      });
-      if (seq !== checkSeq) return;
-      check = res;
-      serviceCascade = serviceToggleCascade(res.services, res.toggle_target ?? unit, checked, res.switched, s.name);
-    } catch (err) {
-      if (seq === checkSeq) error = describe(err);
-    } finally {
-      if (seq === checkSeq) checking = false;
-    }
-  }
-
-  async function onToggleGrant(key: string, checked: boolean) {
-    const s = stack.data;
-    if (!s || !check) return;
-    const seq = ++checkSeq;
-    checking = true;
-    error = "";
-    try {
-      const res = await checkStackEnabled(s.name, {
-        rev: s.fetched.rev,
-        disabled: check.disabled,
-        declined: check.declined,
-        toggle: { grant: key, on: checked },
-      });
-      if (seq !== checkSeq) return;
-      check = res;
-    } catch (err) {
-      if (seq === checkSeq) error = describe(err);
-    } finally {
-      if (seq === checkSeq) checking = false;
-    }
-  }
 
   /** Starts a draft from the template and opens the editor. */
   async function write() {
     const n = chosenName.trim();
     if (!validStackName(n)) return;
-    error = "";
-    working = true;
+    pageError = "";
+    writing = true;
     try {
       const d = await call<Draft>(api.POST("/drafts", { body: { name: n } }));
       client.setQueryData(keys.draft(d.name), d);
       await markStale(client, "drafts");
       await goto(`/stacks/drafts/${encodeURIComponent(d.name)}`);
     } catch (err) {
-      error = describe(err);
+      pageError = describe(err);
     } finally {
-      working = false;
-    }
-  }
-
-  async function applyPreselection(s: Stack, base: StackEnabledCheck, pickedUnit: string | null): Promise<StackEnabledCheck> {
-    const disabled = preselectedDisabled(base.services, s.fetched.manifest.services ?? [], pickedUnit);
-    if (disabled.length === 0) return base;
-    try {
-      return await checkStackEnabled(s.name, { rev: s.fetched.rev, disabled });
-    } catch {
-      return base;
+      writing = false;
     }
   }
 
   async function submitSource(src: string, requestedName: string, fromMarketplace: boolean, pickedUnit: string | null = null) {
-    // Going Back to Source and continuing unchanged reuses the fetched stack.
-    if (stack.data && check && addedSource === src && addedChosenName === requestedName) {
-      error = "";
-      if (pickedUnit !== addedPickedUnit) {
-        const s = stack.data;
-        const seq = ++checkSeq;
-        working = true;
-        addingKey = fromMarketplace && pickedUnit ? marketplaceAppKey({ source: src, unit: pickedUnit }) : null;
-        try {
-          const base = await checkStackEnabled(s.name, { rev: s.fetched.rev });
-          const res = await applyPreselection(s, base, pickedUnit);
-          if (seq !== checkSeq) return;
-          check = res;
-          addedPickedUnit = pickedUnit;
-          serviceCascade = null;
-          currentStep = firstStepAfterSource(res);
-        } catch (err) {
-          if (seq === checkSeq) error = describe(err);
-        } finally {
-          working = false;
-          addingKey = null;
-        }
-        return;
-      }
-      currentStep = firstStepAfterSource(check);
-      return;
-    }
-    error = "";
-    working = true;
+    pageError = "";
     addingKey = fromMarketplace && pickedUnit ? marketplaceAppKey({ source: src, unit: pickedUnit }) : null;
     try {
-      const s = await call<Stack>(api.POST("/stacks", { body: { source: src, name: requestedName || undefined } }));
-      const seq = ++checkSeq;
-      const base = await checkStackEnabled(s.name, { rev: s.fetched.rev });
-      const res = await applyPreselection(s, base, pickedUnit);
-      if (seq !== checkSeq) return;
+      await wizard.read(src, requestedName, pickedUnit);
       privateKey = null;
-      name = s.name;
-      addedSource = src;
-      addedChosenName = requestedName;
-      addedPickedUnit = pickedUnit;
-      initializedFor = s.name;
-      lastVarsSig = varsSignature(s);
-      check = res;
-      serviceCascade = null;
-      client.setQueryData(keys.stack(s.name), s);
-      currentStep = firstStepAfterSource(res);
-      await markStale(client, "stacks");
     } catch (err) {
       if (err instanceof ProblemError && err.code === "private_repo" && typeof err.extra.public_key === "string" && err.extra.public_key) {
         privateKey = {
@@ -345,17 +141,16 @@
         copied = false;
       } else if (err instanceof ProblemError && (err.code === "stack_exists" || err.code === "iface_taken")) {
         privateKey = null;
-        error = `${describe(err)}. Set another name below.`;
+        pageError = `${describe(err)}. Set another name below.`;
         // The step stays as it is, the picked app with it: only the name changes.
         if (fromMarketplace) askName = true;
         await tick();
         nameInput?.focus();
       } else {
         privateKey = null;
-        error = describe(err);
+        pageError = describe(err);
       }
     } finally {
-      working = false;
       addingKey = null;
     }
   }
@@ -369,8 +164,9 @@
 
   async function addFromMarketplace(app: MarketplaceSearchApp) {
     // The app just added under a name of the operator's: the same stack again.
-    if (stack.data && app.source === addedSource && app.unit === addedPickedUnit && addedChosenName) {
-      await submitSource(app.source, addedChosenName, true, app.unit);
+    const named = wizard.nameReadFor(app.source, app.unit);
+    if (named) {
+      await submitSource(app.source, named, true, app.unit);
       return;
     }
     marketplaceSource = app.source;
@@ -385,7 +181,7 @@
     if (!askName) return;
     askName = false;
     chosenName = "";
-    error = "";
+    pageError = "";
   }
 
   async function copyKey() {
@@ -404,25 +200,14 @@
     await submitAdd();
   }
 
-  async function install(s: Stack) {
-    error = "";
-    working = true;
-    try {
-      const path = { params: { path: { name: s.name } } };
-      const body: Schema<"StackApprove"> = {
-        rev: s.fetched.rev,
-        disabled: check?.disabled ?? [],
-        declined: check?.declined ?? [],
-      };
-      await call(api.POST("/stacks/{name}/approve", { ...path, body }));
-      await call(api.POST("/stacks/{name}/start", path));
-      installing = true;
-      await markStale(client);
-    } catch (err) {
-      error = describe(err);
-    } finally {
-      working = false;
-    }
+  function back() {
+    pageError = "";
+    wizard.back();
+  }
+
+  function next() {
+    pageError = "";
+    wizard.next();
   }
 </script>
 
@@ -453,7 +238,7 @@
 
 <ol class="mt-4 flex flex-wrap gap-2" aria-label="Steps">
   {#each STEPS as label, i (label)}
-    {@const st = stepStatus(i)}
+    {@const st = wizard.status(i)}
     <li
       aria-current={st === "current" ? "step" : undefined}
       class="rounded-full border px-3 py-0.5 text-xs {st === 'current'
@@ -471,11 +256,11 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
 {/if}
 
-{#if installing && stack.data?.operation}
+{#if wizard.installing && stack.data?.operation}
   {@const s = stack.data}
   <div class="mt-5 max-w-2xl"><OperationCard stack={s} attempt={attempts.data?.[0]} /></div>
   <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open {s.name}</a>
-{:else if currentStep === 0}
+{:else if wizard.step === 0}
   <fieldset class="mt-5 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-4">
     <legend class="label mb-2">
       <Help label="Source">
@@ -580,10 +365,10 @@
     {@render deployKeyCard()}
   {/if}
   <MarketplacesDialog open={marketplacesOpen} onOpenChange={(o) => (marketplacesOpen = o)} />
-{:else if stack.data && check}
+{:else if stack.data && answer}
   {@const s = stack.data}
   {@const summaryLine = `${stackTitle(s)} · ${s.draft ? "written in the dashboard" : s.source_parts.name} · ${s.fetched.rev.slice(0, 7)}`}
-  {#if currentStep === 1}
+  {#if wizard.step === 1}
     <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
       <h2 id="services-step-h" class="font-semibold">
         <Help label="Services">
@@ -592,7 +377,7 @@
       </h2>
       <p class="mt-0.5 text-xs text-muted">{summaryLine}</p>
       <ul class="mt-2 divide-y divide-line">
-        {#each svcList as svc (svc.unit)}
+        {#each session.services as svc (svc.unit)}
           {@const checked = svc.on}
           {@const required = svc.lock_reason === "required"}
           {@const lastOne = svc.lock_reason === "last_service"}
@@ -605,8 +390,8 @@
                 type="checkbox"
                 class="size-4 shrink-0 accent-accent disabled:opacity-55"
                 {checked}
-                disabled={checking || locked}
-                onchange={(e) => void onToggleService(svc.unit, e.currentTarget.checked)}
+                disabled={session.busy || locked}
+                onchange={(e) => void session.toggle({ service: svc.unit, on: e.currentTarget.checked })}
               />
               <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
               <span class="min-w-0 flex-1">
@@ -626,41 +411,42 @@
       </ul>
       {#if hasLastLocked}
         <p class="mt-2 text-xs text-muted">A stack runs at least one service.</p>
-      {:else if serviceCascade}
+      {:else if session.cascade}
+        {@const c = session.cascade}
         <p class="mt-2 text-xs text-muted">
-          {serviceCascade.affected.join(", ")} {serviceCascade.action === "disabled" ? "off" : "on"} · {serviceCascade.action === "disabled" ? "needs" : "needed by"} {serviceCascade.target}
+          {c.affected.join(", ")} {c.action === "disabled" ? "off" : "on"} · {c.action === "disabled" ? "needs" : "needed by"} {c.target}
         </p>
       {/if}
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={goBack}>Back</button>
-      <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
+      <button type="button" class="btn" onclick={back}>Back</button>
+      <button type="button" class="btn btn-primary" onclick={next}>Next</button>
     </div>
-  {:else if currentStep === 2}
+  {:else if wizard.step === 2}
     <section class="card mt-5 max-w-4xl" aria-labelledby="asks-h">
       <h2 id="asks-h" class="font-semibold">
         <Help label="Access">
           What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
         </Help>
       </h2>
-      {#if !hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
+      {#if !wizard.hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
       <div class="mt-2">
-        <GrantsTable rows={grantRows} mode="select" disabled={checking} onToggle={(row, approved) => void onToggleGrant(row.key, approved)} />
+        <GrantsTable rows={session.grantRows} mode="select" disabled={session.busy} onToggle={(row, approved) => void session.toggle({ grant: row.key, on: approved })} />
       </div>
-      {#if declinedMayFail.length > 0}
+      {#if session.declinedMayFail.length > 0}
         <p class="mt-2 text-xs text-warn">
-          May not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
+          May not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
         </p>
       {/if}
       {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={goBack}>Back</button>
-      <button type="button" class="btn btn-primary" onclick={goNext}>Next</button>
+      <button type="button" class="btn" onclick={back}>Back</button>
+      <button type="button" class="btn btn-primary" onclick={next}>Next</button>
     </div>
-  {:else if currentStep === 3}
-    {@const missing = check.missing_variables}
-    {@const ready = check.variables_ready && !check.blocker}
+  {:else if wizard.step === 3}
+    {@const missing = answer.missing_variables}
+    {@const ready = session.ready}
     <div class="mt-5 max-w-2xl">
       <StackMappings stack={s} declinedGrants={declinedGrants} hideDeclinedPaths />
     </div>
@@ -677,11 +463,11 @@
         {/if}
       </p>
     {/if}
-    {#if !hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+    {#if !wizard.hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
     <div class="mt-4 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={goBack}>Back</button>
+      <button type="button" class="btn" onclick={back}>Back</button>
       <a class="btn" href="/stacks/{s.name}">Later</a>
-      <button type="button" class="btn btn-primary" disabled={working || checking || !ready} onclick={() => install(s)}>Approve and install</button>
+      <button type="button" class="btn btn-primary" disabled={working || session.busy || !ready} onclick={() => void wizard.install()}>Approve and install</button>
     </div>
   {/if}
 {:else if name}

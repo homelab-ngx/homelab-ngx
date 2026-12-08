@@ -56,6 +56,27 @@ describe("the demo's API", () => {
     expect((await d.get<Schema<"Stack">[]>("/stacks")).length).toBe(6);
   });
 
+  it("checks every stack, and with the fetched commit marks what it adds", async () => {
+    const d = demo();
+    type Check = Schema<"StackEnabledCheck">;
+    const home = await d.get<Schema<"Stack">>("/stacks/home");
+
+    const now = (await d.post<Check>("/stacks/home/enabled/check", {})).body;
+    expect(now.services.map((s) => [s.unit, s.added])).toEqual([["home-assistant.service", undefined], ["mosquitto.service", undefined]]);
+    expect(now.grants.some((g) => g.change !== undefined || g.needs_approval !== undefined)).toBe(false);
+    expect(now.grants.some((g) => g.key === "port:5353/udp")).toBe(false);
+
+    const review = (await d.post<Check>("/stacks/home/enabled/check", { rev: home.fetched.rev })).body;
+    const changed = review.grants.filter((g) => g.change);
+    expect(changed.map((g) => [g.key, g.change, g.needs_approval, g.on])).toEqual([["port:5353/udp", "added", true, true]]);
+    expect(review.services.some((s) => s.added)).toBe(false);
+
+    for (const s of await d.get<Schema<"Stack">[]>("/stacks")) {
+      const r = await d.post<Check>(`/stacks/${s.name}/enabled/check`, {});
+      expect(r.status, s.name).toBe(200);
+    }
+  });
+
   it("makes a pool from the spare disks, removes a disk from it and deletes it", async () => {
     const d = demo();
     type Status = Schema<"StorageStatus">;

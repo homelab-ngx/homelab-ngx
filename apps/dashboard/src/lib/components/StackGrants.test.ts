@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Stack } from "../api/client.ts";
+import type { Schema, Stack } from "../api/client.ts";
+import type { StackCalls, StackEnabledCheck, StackEnabledCheckIn } from "../check-session.svelte.ts";
 import Harness from "./StackGrantsHarness.test.svelte";
 
 afterEach(() => {
@@ -67,11 +68,69 @@ const grantsStack = (declined: string[] = []): Stack =>
     },
   }) as unknown as Stack;
 
-describe("StackGrants", () => {
-  it("lists approved and declined grants with live vs next restart labels", () => {
-    render(Harness, { props: { client: new QueryClient(), stack: grantsStack(["route:transmission.home.example"]) } });
+const grants: Schema<"StackGrantVerdict">[] = [
+  { key: "route:qui.home.example", kind: "route", subject: "qui.home.example", fields: [{ name: "port", value: "7476" }], reason: "Web UI for downloads.", on: true },
+  { key: "route:transmission.home.example", kind: "route", subject: "transmission.home.example", fields: [{ name: "port", value: "9091" }], on: true },
+  {
+    key: "storage:MEDIA_DIR",
+    kind: "storage",
+    subject: "MEDIA_DIR",
+    fields: [
+      { name: "mount", value: "/pool/media" },
+      { name: "mode", value: "read-write" },
+    ],
+    may_fail: true,
+    needs_restart: true,
+    on: true,
+  },
+  { key: "api:read", kind: "api", subject: "read", fields: [], needs_restart: true, on: true },
+];
 
-    expect(screen.getByText("qui.home.example")).toBeTruthy();
+/** The daemon's check in change mode: the stored declined grants with the toggle on top. */
+function answer(stored: string[], body: StackEnabledCheckIn): StackEnabledCheck {
+  const declined = new Set(body.declined ?? stored);
+  const t = body.toggle;
+  if (t?.grant) {
+    if (t.on) declined.delete(t.grant);
+    else declined.add(t.grant);
+  }
+  const toggled = grants.find((g) => g.key === t?.grant);
+  return {
+    disabled: [],
+    declined: grants.filter((g) => declined.has(g.key)).map((g) => g.key),
+    switched: [],
+    services: [],
+    grants: grants.map((g) => ({ ...g, on: !declined.has(g.key) })),
+    variables_ready: true,
+    missing_variables: [],
+    restart_needed: Boolean(toggled?.needs_restart),
+    toggle_target: t?.grant,
+  };
+}
+
+/** A fake of the daemon calls whose check answers from the request body. */
+function fakeCalls(stored: string[] = []) {
+  return {
+    add: vi.fn<StackCalls["add"]>(() => Promise.reject(new Error("not used"))),
+    check: vi.fn<StackCalls["check"]>(async (_name, body) => answer(stored, body)),
+    approve: vi.fn<StackCalls["approve"]>(() => Promise.reject(new Error("not used"))),
+    start: vi.fn<StackCalls["start"]>(() => Promise.reject(new Error("not used"))),
+    update: vi.fn<StackCalls["update"]>(() => Promise.reject(new Error("not used"))),
+    setEnabled: vi.fn<StackCalls["setEnabled"]>(async (_name, body) => grantsStack(body.declined ?? stored)),
+  } satisfies StackCalls;
+}
+
+const show = (declined: string[] = []) => {
+  const calls = fakeCalls(declined);
+  const r = render(Harness, { props: { client: new QueryClient(), calls, stack: grantsStack(declined) } });
+  return { ...r, calls };
+};
+
+describe("StackGrants", () => {
+  it("lists approved and declined grants with live vs next restart labels", async () => {
+    show(["route:transmission.home.example"]);
+
+    expect(await screen.findByText("qui.home.example")).toBeTruthy();
     expect(screen.getByText("Web UI for downloads.")).toBeTruthy();
     expect(screen.getByText("transmission.home.example")).toBeTruthy();
     expect(screen.getByText("MEDIA_DIR")).toBeTruthy();
@@ -84,51 +143,31 @@ describe("StackGrants", () => {
   });
 
   it("declines a live route without showing a restart hint", async () => {
-    const updated = grantsStack(["route:qui.home.example"]);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
-
-    render(Harness, { props: { client: new QueryClient(), stack: grantsStack() } });
+    const { calls } = show();
+    await screen.findByText("qui.home.example");
     await fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[0]!);
 
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "torrent" } },
-        body: { declined: ["route:qui.home.example"] },
-      }),
-    );
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { declined: ["route:qui.home.example"] }));
+    expect(calls.check).toHaveBeenCalledWith("torrent", { toggle: { grant: "route:qui.home.example", on: false } });
     expect(screen.queryByText(/Applies on next restart/)).toBeNull();
   });
 
-  it("approves a declined route via PUT /stacks/{name}/enabled", async () => {
-    const updated = grantsStack([]);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
+  it("approves a declined route", async () => {
+    const { calls } = show(["route:transmission.home.example"]);
+    await fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
 
-    render(Harness, { props: { client: new QueryClient(), stack: grantsStack(["route:transmission.home.example"]) } });
-    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "torrent" } },
-        body: { declined: [] },
-      }),
-    );
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { declined: [] }));
   });
 
   it("shows restart hint and may-fail warning for storage grants", async () => {
-    const updated = grantsStack(["storage:MEDIA_DIR"]);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: updated, response: new Response(null, { status: 200 }) } as never);
-
-    const { rerender } = render(Harness, { props: { client: new QueryClient(), stack: grantsStack() } });
+    const { calls, rerender } = show();
+    await screen.findByText("MEDIA_DIR");
     await fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[2]!);
 
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "torrent" } },
-        body: { declined: ["storage:MEDIA_DIR"] },
-      }),
-    );
-    await rerender({ client: new QueryClient(), stack: updated });
-    expect(screen.getByText(/May not start without storage\./)).toBeTruthy();
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { declined: ["storage:MEDIA_DIR"] }));
+    // The page passes the written stack back down; the hint stays.
+    await rerender({ client: new QueryClient(), calls, stack: grantsStack(["storage:MEDIA_DIR"]) });
+    expect(await screen.findByText(/May not start without storage\./)).toBeTruthy();
     expect(screen.getByText(/Applies on next restart\./)).toBeTruthy();
   });
 });

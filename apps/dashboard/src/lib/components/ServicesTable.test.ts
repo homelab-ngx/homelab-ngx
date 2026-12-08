@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Schema, type ServiceInfo, type Stack } from "../api/client.ts";
+import type { Schema, ServiceInfo, Stack } from "../api/client.ts";
+import type { StackCalls, StackEnabledCheck, StackEnabledCheckIn } from "../check-session.svelte.ts";
 import Harness from "./ServicesTableHarness.test.svelte";
 
 const unit = (name: string, active_state: string, stack = "media"): ServiceInfo =>
@@ -29,7 +30,7 @@ const stack = (name = "media"): Stack =>
     variables: [],
   }) as unknown as Stack;
 
-const checkResp = (overrides: Partial<Schema<"StackEnabledCheck">> = {}): Schema<"StackEnabledCheck"> => ({
+const checkResp = (overrides: Partial<StackEnabledCheck> = {}): StackEnabledCheck => ({
   disabled: [],
   declined: [],
   switched: [],
@@ -44,7 +45,22 @@ const checkResp = (overrides: Partial<Schema<"StackEnabledCheck">> = {}): Schema
   ...overrides,
 });
 
-const show = (services: ServiceInfo[], s: Stack = stack()) => render(Harness, { props: { client: new QueryClient(), stack: s, services } });
+/** A fake of the daemon calls whose check answers from the request body. */
+function fakeCalls(check: (body: StackEnabledCheckIn) => StackEnabledCheck = () => checkResp()) {
+  return {
+    add: vi.fn<StackCalls["add"]>(() => Promise.reject(new Error("not used"))),
+    check: vi.fn<StackCalls["check"]>(async (_name, body) => check(body)),
+    approve: vi.fn<StackCalls["approve"]>(() => Promise.reject(new Error("not used"))),
+    start: vi.fn<StackCalls["start"]>(() => Promise.reject(new Error("not used"))),
+    update: vi.fn<StackCalls["update"]>(() => Promise.reject(new Error("not used"))),
+    setEnabled: vi.fn<StackCalls["setEnabled"]>(async (name) => stack(name)),
+  } satisfies StackCalls;
+}
+
+const show = (services: ServiceInfo[], s: Stack = stack(), calls: StackCalls = fakeCalls()) =>
+  render(Harness, { props: { client: new QueryClient(), calls, stack: s, services } });
+
+const openMenu = async (name: string) => fireEvent.keyDown(screen.getByRole("button", { name: `More actions for ${name}` }), { key: "Enter" });
 
 describe("ServicesTable", () => {
   afterEach(() => {
@@ -53,7 +69,6 @@ describe("ServicesTable", () => {
   });
 
   it("names each service without its stack, with its icon and its disk use", () => {
-    vi.spyOn(api, "POST").mockResolvedValue({ data: checkResp(), response: new Response(null, { status: 200 }) } as never);
     const { container } = show([{ ...unit("media-plex", "active"), disk_bytes: 2_400_000_000 }, unit("media-sonarr", "failed")]);
 
     expect(screen.getByText("plex")).toBeTruthy();
@@ -66,72 +81,81 @@ describe("ServicesTable", () => {
     expect(screen.queryByRole("link", { name: "Logs" })).toBeNull();
   });
 
-  it("shows a disabled service as disabled and enables it via PUT /stacks/{name}/enabled", async () => {
-    vi.spyOn(api, "POST").mockResolvedValue({
-      data: checkResp({ disabled: [], switched: [], toggle_target: "sonarr.service" }),
-      response: new Response(null, { status: 200 }),
-    } as never);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack(), response: new Response(null, { status: 200 }) } as never);
+  it("shows a disabled service as disabled and enables it at once when nothing switches along", async () => {
+    const calls = fakeCalls((body) =>
+      body.toggle ? checkResp({ disabled: [], switched: [], toggle_target: "sonarr.service" }) : checkResp({ disabled: ["sonarr.service"] }),
+    );
 
-    show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }]);
+    show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }], stack(), calls);
     expect(screen.getByText("disabled")).toBeTruthy();
-    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for sonarr" }), { key: "Enter" });
+    await openMenu("sonarr");
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent?.trim())).toEqual(["Enable"]);
     await fireEvent.click(items[0]!);
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "media" } },
-        body: { disabled: [] },
-      }),
-    );
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("media", { disabled: [] }));
+    expect(calls.check).toHaveBeenCalledWith("media", { toggle: { service: "media-sonarr.service", on: true } });
+    expect(screen.queryByText(/Enable sonarr\?/)).toBeNull();
   });
 
-  it("checks and confirms before disabling a service via PUT /stacks/{name}/enabled", async () => {
-    vi.spyOn(api, "POST")
-      .mockResolvedValueOnce({ data: checkResp(), response: new Response(null, { status: 200 }) } as never)
-      .mockResolvedValueOnce({
-        data: checkResp({ disabled: ["plex.service"], switched: [], toggle_target: "plex.service" }),
-        response: new Response(null, { status: 200 }),
-      } as never);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack(), response: new Response(null, { status: 200 }) } as never);
+  it("confirms before enabling a service that needs another", async () => {
+    const verdicts: Schema<"StackServiceVerdict">[] = [
+      { unit: "qbittorrent.service", label: "qBittorrent", on: false, locked: false },
+      { unit: "qui.service", label: "qui", needs: ["qbittorrent.service"], on: false, locked: false },
+    ];
+    const calls = fakeCalls((body) =>
+      body.toggle
+        ? checkResp({ services: verdicts, disabled: [], switched: ["qbittorrent.service"], toggle_target: "qui.service" })
+        : checkResp({ services: verdicts, disabled: ["qbittorrent.service", "qui.service"] }),
+    );
 
-    show([unit("media-plex", "active"), unit("media-sonarr", "active")]);
-    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for plex" }), { key: "Enter" });
+    show(
+      [{ ...unit("torrent-qbittorrent", "inactive", "torrent"), masked: true }, { ...unit("torrent-qui", "inactive", "torrent"), masked: true }],
+      stack("torrent"),
+      calls,
+    );
+    await openMenu("qui");
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Enable" }));
+    expect(await screen.findByText("Enable qui?")).toBeTruthy();
+    expect(screen.getByText("qui needs qBittorrent, which is enabled too.")).toBeTruthy();
+    expect(calls.setEnabled).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Enable both" }));
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { disabled: [] }));
+  });
+
+  it("checks and confirms before disabling a service", async () => {
+    const calls = fakeCalls((body) =>
+      body.toggle ? checkResp({ disabled: ["plex.service"], switched: [], toggle_target: "plex.service" }) : checkResp(),
+    );
+
+    show([unit("media-plex", "active"), unit("media-sonarr", "active")], stack(), calls);
+    await openMenu("plex");
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
     expect(await screen.findByText("Disable plex?")).toBeTruthy();
     expect(screen.getByText("Stops now and stays stopped after restarts and updates.")).toBeTruthy();
-    expect(put).not.toHaveBeenCalled();
+    expect(calls.setEnabled).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Disable" }));
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "media" } },
-        body: { disabled: ["plex.service"] },
-      }),
-    );
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("media", { disabled: ["plex.service"] }));
   });
 
   it("renders Disable as disabled when the daemon verdict marks the service locked", async () => {
-    vi.spyOn(api, "POST").mockResolvedValue({
-      data: checkResp({
+    const calls = fakeCalls(() =>
+      checkResp({
         disabled: ["sonarr.service"],
         services: [
           { unit: "plex.service", icon: "plex", on: true, locked: true, lock_reason: "last_service" },
           { unit: "sonarr.service", on: false, locked: false },
         ],
       }),
-      response: new Response(null, { status: 200 }),
-    } as never);
+    );
 
-    show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }]);
+    show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }], stack(), calls);
     await vi.waitFor(async () => {
-      await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for plex" }), { key: "Enter" });
+      await openMenu("plex");
       expect((await screen.findByRole("menuitem", { name: "Disable…" })).hasAttribute("data-disabled")).toBe(true);
     });
   });
 
   it("shows a condition-skipped service as skipped", () => {
-    vi.spyOn(api, "POST").mockResolvedValue({ data: checkResp(), response: new Response(null, { status: 200 }) } as never);
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }]);
     expect(screen.getByText("skipped")).toBeTruthy();
   });
@@ -141,15 +165,15 @@ describe("ServicesTable", () => {
       { unit: "vpn.service", label: "VPN", on: true, locked: true, lock_reason: "required" },
       { unit: "deluged.service", label: "Deluge", units: ["delugeweb.service"], on: true, locked: false },
     ];
-    vi.spyOn(api, "POST")
-      .mockResolvedValueOnce({ data: checkResp({ services: verdicts }), response: new Response(null, { status: 200 }) } as never)
-      .mockResolvedValueOnce({
-        data: checkResp({ services: verdicts, disabled: ["deluged.service"], switched: [], toggle_target: "deluged.service" }),
-        response: new Response(null, { status: 200 }),
-      } as never);
+    const calls = fakeCalls((body) =>
+      body.toggle
+        ? checkResp({ services: verdicts, disabled: ["deluged.service"], switched: [], toggle_target: "deluged.service" })
+        : checkResp({ services: verdicts }),
+    );
 
-    show([unit("torrent-vpn", "active", "torrent"), unit("torrent-deluged", "active", "torrent"), unit("torrent-delugeweb", "active", "torrent")], stack("torrent"));
-    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for delugeweb" }), { key: "Enter" });
+    show([unit("torrent-vpn", "active", "torrent"), unit("torrent-deluged", "active", "torrent"), unit("torrent-delugeweb", "active", "torrent")], stack("torrent"), calls);
+    await vi.waitFor(() => expect(calls.check).toHaveBeenCalled());
+    await openMenu("delugeweb");
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
     expect(await screen.findByText("Disable Deluge?")).toBeTruthy();
     expect(screen.getByText("Disables deluged and delugeweb. Both stop now and stay stopped until enabled.")).toBeTruthy();
@@ -161,30 +185,35 @@ describe("ServicesTable", () => {
       { unit: "qbittorrent.service", label: "qBittorrent", on: true, locked: false },
       { unit: "qui.service", label: "qui", needs: ["qbittorrent.service"], on: true, locked: false },
     ];
-    vi.spyOn(api, "POST")
-      .mockResolvedValueOnce({ data: checkResp({ services: verdicts }), response: new Response(null, { status: 200 }) } as never)
-      .mockResolvedValueOnce({
-        data: checkResp({
-          services: verdicts,
-          disabled: ["qbittorrent.service", "qui.service"],
-          switched: ["qui.service"],
-          toggle_target: "qbittorrent.service",
-        }),
-        response: new Response(null, { status: 200 }),
-      } as never);
-    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack("torrent"), response: new Response(null, { status: 200 }) } as never);
+    const calls = fakeCalls((body) =>
+      body.toggle
+        ? checkResp({
+            services: verdicts,
+            disabled: ["qbittorrent.service", "qui.service"],
+            switched: ["qui.service"],
+            toggle_target: "qbittorrent.service",
+          })
+        : checkResp({ services: verdicts }),
+    );
 
-    show([unit("torrent-vpn", "active", "torrent"), unit("torrent-qbittorrent", "active", "torrent"), unit("torrent-qui", "active", "torrent")], stack("torrent"));
-    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for qbittorrent" }), { key: "Enter" });
+    show([unit("torrent-vpn", "active", "torrent"), unit("torrent-qbittorrent", "active", "torrent"), unit("torrent-qui", "active", "torrent")], stack("torrent"), calls);
+    await openMenu("qbittorrent");
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
     expect(await screen.findByText("Disable qBittorrent?")).toBeTruthy();
     expect(screen.getByText("qui needs it and is disabled too. Both stop now and stay stopped until enabled.")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Disable both" }));
-    await vi.waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/stacks/{name}/enabled", {
-        params: { path: { name: "torrent" } },
-        body: { disabled: ["qbittorrent.service", "qui.service"] },
-      }),
-    );
+    await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { disabled: ["qbittorrent.service", "qui.service"] }));
+  });
+
+  it("shows a failed check as an alert", async () => {
+    const calls = fakeCalls((body) => {
+      if (body.toggle) throw new Error("check failed");
+      return checkResp();
+    });
+    show([unit("media-plex", "active"), unit("media-sonarr", "active")], stack(), calls);
+    await openMenu("plex");
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable…" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("check failed");
+    expect(screen.queryByText("Disable plex?")).toBeNull();
   });
 });

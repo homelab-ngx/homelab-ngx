@@ -7507,7 +7507,7 @@
             "type": "array"
           },
           "grants": {
-            "description": "Verdict for every grant of the checked manifest.",
+            "description": "Verdict for every grant of the checked manifest, in manifest order. When the check has rev, the grants the checked commit removes follow, with change removed and on false; they cannot be toggled.",
             "items": {
               "$ref": "#/components/schemas/StackGrantVerdict"
             },
@@ -7562,6 +7562,10 @@
       "StackEnabledCheckIn": {
         "additionalProperties": false,
         "properties": {
+          "app": {
+            "description": "The picked app (a service's main unit or name). When disabled is absent, the answer starts from the preselected state: the app, the required services and the support services (services that are not apps), with every service they need, stay on; the stack's other apps are off. An app the manifest does not list as an app preselects nothing (the stored set is used). If preselection would disable every service, nothing is disabled. A toggle applies on top.",
+            "type": "string"
+          },
           "declined": {
             "description": "Proposed declined grant keys. Absent uses the stack's stored declined grants.",
             "items": {
@@ -8008,10 +8012,19 @@
       "StackGrantVerdict": {
         "additionalProperties": false,
         "properties": {
+          "change": {
+            "description": "Only when the check has rev: whether the checked commit adds, removes or changes this grant against the approved manifest (every grant is added when nothing is approved yet). Absent for an unchanged grant.",
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "type": "string"
+          },
           "fields": {
-            "description": "Ordered fields describing this grant.",
+            "description": "Ordered fields describing this grant, with old set on any field the checked commit changes.",
             "items": {
-              "$ref": "#/components/schemas/StackGrantField"
+              "$ref": "#/components/schemas/StackGrantFieldChange"
             },
             "type": "array"
           },
@@ -8037,12 +8050,16 @@
             "description": "True when declining this grant may keep the stack from starting.",
             "type": "boolean"
           },
+          "needs_approval": {
+            "description": "Only when the check has rev: true when the checked commit asks for more than the approved manifest allows through this grant.",
+            "type": "boolean"
+          },
           "needs_restart": {
             "description": "True when changing this grant on a running stack applies at the next restart.",
             "type": "boolean"
           },
           "on": {
-            "description": "True when the grant is approved in the checked state.",
+            "description": "True when the grant is approved in the checked state. Always false for a removed grant.",
             "type": "boolean"
           },
           "reason": {
@@ -9253,6 +9270,10 @@
       "StackServiceVerdict": {
         "additionalProperties": false,
         "properties": {
+          "added": {
+            "description": "True when the check has rev and the checked commit adds this service against the approved manifest (every service when nothing is approved yet).",
+            "type": "boolean"
+          },
           "icon": {
             "description": "The service's icon.",
             "type": "string"

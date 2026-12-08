@@ -819,6 +819,20 @@ func NewGrants(approved, next Manifest) []Grant {
 	return out
 }
 
+// Apps returns the services of m that are apps, in manifest order: the
+// resolved services with a description. The other services support the apps.
+// The check's preselection uses it, and the marketplace listing will too, so
+// both name the same services as apps.
+func Apps(m Manifest) []ServiceMeta {
+	out := []ServiceMeta{}
+	for _, s := range m.ResolvedServices() {
+		if strings.TrimSpace(s.Description) != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // NewServices returns the resolved services next introduces that approved does
 // not already have (by main unit). An empty result means next adds no service.
 func NewServices(approved, next Manifest) []ServiceMeta {

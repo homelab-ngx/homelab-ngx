@@ -692,3 +692,280 @@ func TestDecliningPathGrantDoesNotTriggerRebuild(t *testing.T) {
 		t.Errorf("declining path grant triggered rebuild: state=%s reasons=%v", s.UpdateState, s.UpdateReasons)
 	}
 }
+
+// appsManifest has three apps (cache, web, extra), a required app (core) and
+// two support services (db, other). web needs cache and db.
+const appsManifest = `{
+  "version": "1.0",
+  "name": "apps",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    {"unit": "core.service", "label": "Core", "description": "The core app.", "required": true},
+    {"unit": "db.service", "label": "Database"},
+    {"unit": "cache.service", "label": "Cache", "description": "A cache app."},
+    {"unit": "web.service", "label": "Web", "description": "A web app.", "needs": ["cache.service", "db.service"]},
+    {"unit": "other.service", "label": "Other"},
+    {"unit": "extra.service", "label": "Extra", "description": "Another app."}
+  ],
+  "health": {"units": ["core.service", "db.service", "cache.service", "web.service", "other.service", "extra.service"]}
+}`
+
+func TestApps(t *testing.T) {
+	t.Parallel()
+	got := Apps(mustParse(t, appsManifest))
+	var units []string
+	for _, a := range got {
+		units = append(units, a.Unit)
+	}
+	want := []string{"core.service", "cache.service", "web.service", "extra.service"}
+	if !slices.Equal(units, want) {
+		t.Errorf("Apps = %v, want %v", units, want)
+	}
+	if got := Apps(Manifest{}); got == nil || len(got) != 0 {
+		t.Errorf("Apps(empty) = %#v, want empty non-nil", got)
+	}
+}
+
+func TestEvaluateEnabledPreselection(t *testing.T) {
+	t.Parallel()
+	m := mustParse(t, appsManifest)
+	cases := []struct {
+		name         string
+		in           StackEnabledCheckIn
+		stored       []string
+		wantDisabled []string
+		wantSwitched []string
+	}{
+		{
+			name:         "picked app, its needs, required and support services stay on; other apps off",
+			in:           StackEnabledCheckIn{App: "web.service"},
+			wantDisabled: []string{"extra.service"},
+		},
+		{
+			name:         "picked by short or host unit name",
+			in:           StackEnabledCheckIn{App: "apps-extra"},
+			wantDisabled: []string{"cache.service", "web.service"},
+		},
+		{
+			name:         "a service without a description is support and stays on",
+			in:           StackEnabledCheckIn{App: "cache"},
+			wantDisabled: []string{"web.service", "extra.service"},
+		},
+		{
+			name:         "a required app keeps only itself among apps",
+			in:           StackEnabledCheckIn{App: "core.service"},
+			wantDisabled: []string{"cache.service", "web.service", "extra.service"},
+		},
+		{
+			name:         "a support service is not an app: stored set",
+			in:           StackEnabledCheckIn{App: "db.service"},
+			stored:       []string{"extra.service"},
+			wantDisabled: []string{"extra.service"},
+		},
+		{
+			name:         "another support service is not an app: stored set",
+			in:           StackEnabledCheckIn{App: "other.service"},
+			stored:       []string{"cache.service"},
+			wantDisabled: []string{"cache.service", "web.service"},
+		},
+		{
+			name:         "an unknown app: stored set",
+			in:           StackEnabledCheckIn{App: "nope"},
+			stored:       []string{"extra.service"},
+			wantDisabled: []string{"extra.service"},
+		},
+		{
+			name:         "explicit disabled ignores the app",
+			in:           StackEnabledCheckIn{App: "web.service", Disabled: slicePtr("other.service")},
+			wantDisabled: []string{"other.service"},
+		},
+		{
+			name:         "a toggle applies on top of the preselection",
+			in:           StackEnabledCheckIn{App: "extra.service", Toggle: &StackEnabledToggle{Service: "web.service", On: true}},
+			wantDisabled: []string{},
+			wantSwitched: []string{"cache.service"},
+		},
+		{
+			name:         "a toggle off on top of the preselection",
+			in:           StackEnabledCheckIn{App: "web.service", Toggle: &StackEnabledToggle{Service: "cache.service"}},
+			wantDisabled: []string{"cache.service", "web.service", "extra.service"},
+			wantSwitched: []string{"web.service"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := evaluateEnabled(enabledCheckInput{StackName: "apps", Manifest: m, StoredDisabled: tc.stored, VarsReadable: true, In: tc.in})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(got.Disabled, tc.wantDisabled) {
+				t.Errorf("Disabled = %v, want %v", got.Disabled, tc.wantDisabled)
+			}
+			want := tc.wantSwitched
+			if want == nil {
+				want = []string{}
+			}
+			if !slices.Equal(got.Switched, want) {
+				t.Errorf("Switched = %v, want %v", got.Switched, want)
+			}
+		})
+	}
+}
+
+func TestPreselectDisabledNeverDisablesEverything(t *testing.T) {
+	t.Parallel()
+	m := mustParse(t, `{
+  "version": "1.0",
+  "name": "solo",
+  "nixpkgs": "nixos-unstable",
+  "services": [{"unit": "solo.service", "description": "The only app."}]
+}`)
+	got, ok := preselectDisabled(newServiceGraph(m), m, "solo", "solo")
+	if !ok || len(got) != 0 {
+		t.Errorf("preselectDisabled = %v, %v; want empty, true", got, ok)
+	}
+}
+
+func TestEvaluateEnabledChanges(t *testing.T) {
+	t.Parallel()
+	approved := mustParse(t, `{
+  "version": "1.0",
+  "name": "chg",
+  "nixpkgs": "nixos-unstable",
+  "grants": {
+    "routes": [{"host": "a.home.example", "port": 8080}, {"host": "old.home.example", "port": 9000}]
+  },
+  "variables": [
+    {"name": "DATA", "kind": "path", "mount": "/data", "description": "data"},
+    {"name": "PHOTOS", "kind": "path", "mount": "/photos", "description": "photos"}
+  ],
+  "services": [{"unit": "a.service"}]
+}`)
+	next := mustParse(t, `{
+  "version": "1.0",
+  "name": "chg",
+  "nixpkgs": "nixos-unstable",
+  "grants": {
+    "routes": [{"host": "a.home.example", "port": 8081}],
+    "gpu": true
+  },
+  "variables": [
+    {"name": "DATA", "kind": "path", "mount": "/data", "read_only": true, "description": "data"},
+    {"name": "PHOTOS", "kind": "path", "mount": "/pictures", "description": "photos"}
+  ],
+  "services": [{"unit": "a.service"}, {"unit": "b.service"}]
+}`)
+	type wantGrant struct {
+		change        StackGrantChangeKind
+		needsApproval bool
+		on            bool
+		old           map[StackGrantFieldName]string // fields with old set
+	}
+	cases := []struct {
+		name        string
+		in          enabledCheckInput
+		wantGrants  map[string]wantGrant
+		wantOrder   []string
+		wantAddedSv []string
+	}{
+		{
+			name: "nothing approved: every grant and service is added and needs approval",
+			in:   enabledCheckInput{StackName: "chg", Manifest: next, HasRev: true},
+			wantGrants: map[string]wantGrant{
+				"route:a.home.example": {change: GrantChangeAdded, needsApproval: true, on: true},
+				"gpu":                  {change: GrantChangeAdded, needsApproval: true, on: true},
+				"storage:DATA":         {change: GrantChangeAdded, needsApproval: true, on: true},
+				"storage:PHOTOS":       {change: GrantChangeAdded, needsApproval: true, on: true},
+			},
+			wantAddedSv: []string{"a.service", "b.service"},
+		},
+		{
+			name: "against approved: added, changed with old fields, narrowed, removed appended",
+			in:   enabledCheckInput{StackName: "chg", Manifest: next, HasRev: true, Approved: approved, ApprovalCarryover: true},
+			wantGrants: map[string]wantGrant{
+				"route:a.home.example":   {change: GrantChangeChanged, on: true, old: map[StackGrantFieldName]string{"port": "8080"}},
+				"storage:PHOTOS":         {change: GrantChangeChanged, needsApproval: true, on: true, old: map[StackGrantFieldName]string{"mount": "/photos"}},
+				"gpu":                    {change: GrantChangeAdded, needsApproval: true, on: true},
+				"storage:DATA":           {change: GrantChangeChanged, on: true, old: map[StackGrantFieldName]string{"mode": "read-write"}},
+				"route:old.home.example": {change: GrantChangeRemoved},
+			},
+			wantAddedSv: []string{"b.service"},
+		},
+		{
+			name: "no rev: no changes",
+			in:   enabledCheckInput{StackName: "chg", Manifest: next, Approved: approved},
+			wantGrants: map[string]wantGrant{
+				"route:a.home.example": {on: true},
+				"gpu":                  {on: true},
+				"storage:DATA":         {on: true},
+				"storage:PHOTOS":       {on: true},
+			},
+		},
+		{
+			name: "unchanged grants carry no change",
+			in:   enabledCheckInput{StackName: "chg", Manifest: next, HasRev: true, Approved: next},
+			wantGrants: map[string]wantGrant{
+				"route:a.home.example": {on: true},
+				"gpu":                  {on: true},
+				"storage:DATA":         {on: true},
+				"storage:PHOTOS":       {on: true},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := evaluateEnabled(tc.in)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got.Grants) != len(tc.wantGrants) {
+				t.Fatalf("Grants = %+v, want %d", got.Grants, len(tc.wantGrants))
+			}
+			for i, g := range got.Grants {
+				w, ok := tc.wantGrants[g.Key]
+				if !ok {
+					t.Errorf("unexpected grant %q", g.Key)
+					continue
+				}
+				if g.Change != w.change || g.NeedsApproval != w.needsApproval || g.On != w.on {
+					t.Errorf("%s: change=%q needs_approval=%v on=%v, want %q %v %v", g.Key, g.Change, g.NeedsApproval, g.On, w.change, w.needsApproval, w.on)
+				}
+				if g.Change == GrantChangeRemoved && i != len(got.Grants)-1 {
+					t.Errorf("removed grant %s at %d, want last", g.Key, i)
+				}
+				for _, f := range g.Fields {
+					wantOld, changed := w.old[f.Name]
+					switch {
+					case changed && (f.Old == nil || *f.Old != wantOld):
+						t.Errorf("%s field %s old = %v, want %q", g.Key, f.Name, f.Old, wantOld)
+					case !changed && f.Old != nil:
+						t.Errorf("%s field %s old = %q, want none", g.Key, f.Name, *f.Old)
+					}
+				}
+			}
+			var added []string
+			for _, s := range got.Services {
+				if s.Added {
+					added = append(added, s.Unit)
+				}
+			}
+			if !slices.Equal(added, tc.wantAddedSv) {
+				t.Errorf("added services = %v, want %v", added, tc.wantAddedSv)
+			}
+		})
+	}
+}
+
+func TestEvaluateEnabledRemovedGrantCannotBeToggled(t *testing.T) {
+	t.Parallel()
+	approved := mustParse(t, `{"version": "1.0", "name": "r", "nixpkgs": "nixos-unstable", "grants": {"gpu": true}, "services": [{"unit": "a.service"}]}`)
+	next := mustParse(t, `{"version": "1.0", "name": "r", "nixpkgs": "nixos-unstable", "services": [{"unit": "a.service"}]}`)
+	_, err := evaluateEnabled(enabledCheckInput{StackName: "r", Manifest: next, HasRev: true, Approved: approved,
+		In: StackEnabledCheckIn{Toggle: &StackEnabledToggle{Grant: "gpu", On: true}}})
+	var p *httpx.Problem
+	if !errors.As(err, &p) || p.Code != "unknown_grant" {
+		t.Fatalf("err = %v, want unknown_grant", err)
+	}
+}

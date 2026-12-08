@@ -5576,7 +5576,7 @@ export interface components {
             declined: string[];
             /** @description Resulting disabled services (by main unit), in manifest order. */
             disabled: string[];
-            /** @description Verdict for every grant of the checked manifest. */
+            /** @description Verdict for every grant of the checked manifest, in manifest order. When the check has rev, the grants the checked commit removes follow, with change removed and on false; they cannot be toggled. */
             grants: components["schemas"]["StackGrantVerdict"][];
             /** @description Required variables of the checked manifest (excluding declined path variables) that have no value. */
             missing_variables: string[];
@@ -5592,6 +5592,8 @@ export interface components {
             variables_ready: boolean;
         };
         StackEnabledCheckIn: {
+            /** @description The picked app (a service's main unit or name). When disabled is absent, the answer starts from the preselected state: the app, the required services and the support services (services that are not apps), with every service they need, stay on; the stack's other apps are off. An app the manifest does not list as an app preselects nothing (the stored set is used). If preselection would disable every service, nothing is disabled. A toggle applies on top. */
+            app?: string;
             /** @description Proposed declined grant keys. Absent uses the stack's stored declined grants. */
             declined?: string[];
             /** @description Proposed disabled services (by main unit). Absent uses the stack's stored disabled services. */
@@ -5749,17 +5751,24 @@ export interface components {
             value: string;
         };
         StackGrantVerdict: {
-            /** @description Ordered fields describing this grant. */
-            fields: components["schemas"]["StackGrantField"][];
+            /**
+             * @description Only when the check has rev: whether the checked commit adds, removes or changes this grant against the approved manifest (every grant is added when nothing is approved yet). Absent for an unchanged grant.
+             * @enum {string}
+             */
+            change?: "added" | "removed" | "changed";
+            /** @description Ordered fields describing this grant, with old set on any field the checked commit changes. */
+            fields: components["schemas"]["StackGrantFieldChange"][];
             /** @description Stable identifier for this grant. */
             key: string;
             /** @enum {string} */
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
             /** @description True when declining this grant may keep the stack from starting. */
             may_fail?: boolean;
+            /** @description Only when the check has rev: true when the checked commit asks for more than the approved manifest allows through this grant. */
+            needs_approval?: boolean;
             /** @description True when changing this grant on a running stack applies at the next restart. */
             needs_restart?: boolean;
-            /** @description True when the grant is approved in the checked state. */
+            /** @description True when the grant is approved in the checked state. Always false for a removed grant. */
             on: boolean;
             /** @description Why the stack asks for this grant. */
             reason?: string;
@@ -6216,6 +6225,8 @@ export interface components {
             stacks: components["schemas"]["StackSSHKey"][];
         };
         StackServiceVerdict: {
+            /** @description True when the check has rev and the checked commit adds this service against the approved manifest (every service when nothing is approved yet). */
+            added?: boolean;
             /** @description The service's icon. */
             icon?: string;
             /** @description The name shown for the service. */

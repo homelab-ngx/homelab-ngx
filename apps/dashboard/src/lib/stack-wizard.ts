@@ -1,6 +1,6 @@
 /**
- * Display helpers for the Add stack wizard, ServicesTable, StackGrants and
- * ReviewDialog. The daemon owns every service-dependency and grant rule;
+ * Display helpers for the check session's pages (Add a stack, ServicesTable,
+ * StackGrants and ReviewDialog). The daemon owns every service-dependency and grant rule;
  * these helpers only format what the daemon returned.
  */
 import type { Schema } from "./api/client.ts";
@@ -9,7 +9,6 @@ import { shortName } from "./stacks.ts";
 export type StackGrant = Schema<"StackGrant">;
 export type StackManifest = Schema<"StackManifest">;
 export type StackManifestService = Schema<"StackManifestService">;
-export type StackRevision = Schema<"StackRevision">;
 export type StackEnabledCheck = Schema<"StackEnabledCheck">;
 export type StackServiceVerdict = Schema<"StackServiceVerdict">;
 export type StackGrantVerdict = Schema<"StackGrantVerdict">;
@@ -77,11 +76,6 @@ export function serviceToggleCascade(
 }
 
 // ---- grants ----
-
-/** Every grant of a stack revision, as returned by the daemon. */
-export function revisionGrants(rev: StackRevision | undefined): StackGrant[] {
-  return rev?.grants ?? [];
-}
 
 /** Deduplicated grant kinds among declined grants whose absence may keep the stack from starting. */
 export function mayFailKinds(declined: readonly Pick<StackGrant, "kind" | "may_fail">[]): StackGrant["kind"][] {
