@@ -4041,40 +4041,11 @@
         ],
         "type": "object"
       },
-      "MarketplaceSearchService": {
+      "MarketplaceSearchApp": {
         "additionalProperties": false,
         "properties": {
           "description": {
-            "type": "string"
-          },
-          "icon": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "matched": {
-            "description": "Whether any token in the search query matched this service.",
-            "type": "boolean"
-          },
-          "unit": {
-            "type": "string"
-          },
-          "upstream": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "unit",
-          "matched"
-        ],
-        "type": "object"
-      },
-      "MarketplaceSearchStack": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "description": "One-line description from the manifest.",
+            "description": "One-line description of what the app does.",
             "type": "string"
           },
           "icon": {
@@ -4085,8 +4056,8 @@
             "$ref": "#/components/schemas/MarketplaceInstalledStack",
             "description": "Set when a stack with the same source is already on this host."
           },
-          "name": {
-            "description": "Suggested stack name from the manifest.",
+          "label": {
+            "description": "Display name of the app.",
             "type": "string"
           },
           "owner": {
@@ -4097,28 +4068,42 @@
             "description": "Whether this host can read the stack's manifest version.",
             "type": "boolean"
           },
-          "services": {
-            "description": "Services listed for the stack, in manifest order.",
-            "items": {
-              "$ref": "#/components/schemas/MarketplaceSearchService"
-            },
-            "type": "array"
-          },
           "source": {
+            "description": "Git flake reference of the stack that provides this app.",
+            "type": "string"
+          },
+          "stack": {
+            "description": "Suggested stack name from the manifest.",
+            "type": "string"
+          },
+          "stack_apps": {
+            "description": "Number of apps listed by the stack (1 for a single-app stack).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit": {
+            "description": "Service unit inside the stack (for example sonarr.service).",
+            "type": "string"
+          },
+          "upstream": {
+            "description": "Upstream project homepage URL.",
             "type": "string"
           },
           "version": {
-            "description": "Manifest format version listed in the index.",
+            "description": "Manifest format version listed in the stack's index entry.",
             "type": "string"
           }
         },
         "required": [
+          "unit",
+          "label",
+          "description",
           "source",
           "owner",
-          "name",
+          "stack",
+          "stack_apps",
           "version",
-          "readable",
-          "services"
+          "readable"
         ],
         "type": "object"
       },
@@ -22172,12 +22157,12 @@
         "operationId": "searchMarketplaces",
         "parameters": [
           {
-            "description": "Search query (at most 100 bytes). Empty returns every listed stack by name.",
+            "description": "Search query (at most 100 bytes). Empty returns every listed app alphabetically.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "Search query (at most 100 bytes). Empty returns every listed stack by name.",
+              "description": "Search query (at most 100 bytes). Empty returns every listed app alphabetically.",
               "type": "string"
             }
           }
@@ -22188,7 +22173,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/MarketplaceSearchStack"
+                    "$ref": "#/components/schemas/MarketplaceSearchApp"
                   },
                   "type": "array"
                 }
@@ -22311,7 +22296,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Search stacks across configured marketplaces by service label, unit, stack name or description.",
+        "summary": "Search apps across configured marketplaces by label, unit, stack name or description.",
         "tags": [
           "marketplaces"
         ]

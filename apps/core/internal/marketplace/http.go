@@ -23,9 +23,9 @@ type idIn struct {
 	ID int64 `path:"id" doc:"Marketplace id."`
 }
 type searchIn struct {
-	Q string `query:"q" doc:"Search query (at most 100 bytes). Empty returns every listed stack by name."`
+	Q string `query:"q" doc:"Search query (at most 100 bytes). Empty returns every listed app alphabetically."`
 }
-type searchOut struct{ Body []MarketplaceSearchStack }
+type searchOut struct{ Body []MarketplaceSearchApp }
 type iconIn struct {
 	Slug string `path:"slug" doc:"Dashboard-icons slug, such as sonarr."`
 }
@@ -69,7 +69,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.refresh)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "searchMarketplaces", Method: http.MethodGet, Path: "/marketplaces-search", Tags: tags,
-		Summary: "Search stacks across configured marketplaces by service label, unit, stack name or description.",
+		Summary: "Search apps across configured marketplaces by label, unit, stack name or description.",
 		Errors:  []int{http.StatusBadRequest},
 	}, h.search)
 	image := &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}

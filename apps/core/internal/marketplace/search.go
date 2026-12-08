@@ -62,19 +62,21 @@ func readableManifestVersion(version string) bool {
 }
 
 // searchIndexes runs search over already-parsed indexes in marketplace order,
-// deduplicating stacks by normalized source and annotating installed stacks.
-func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledStack, query string) ([]MarketplaceSearchStack, error) {
+// deduplicating stacks by normalized source, listing every service with a
+// description as its own app entry, and annotating installed stack state.
+func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledStack, query string) ([]MarketplaceSearchApp, error) {
 	if len(query) > MaxSearchQuery {
 		return nil, httpx.BadRequest("invalid_query", "query is longer than %d bytes", MaxSearchQuery)
 	}
 	tokens, empty := queryTokens(query)
 	if !empty && len(tokens) == 0 {
-		return []MarketplaceSearchStack{}, nil
+		return []MarketplaceSearchApp{}, nil
 	}
 
 	type hit struct {
 		score int
-		stack MarketplaceSearchStack
+		lower string
+		app   MarketplaceSearchApp
 	}
 
 	seen := make(map[string]struct{})
@@ -88,43 +90,66 @@ func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledSta
 			}
 			seen[norm] = struct{}{}
 
-			score := 0
-			var svcMatched []bool
+			apps := make([]IndexService, 0, len(st.Services))
+			for _, svc := range st.Services {
+				if strings.TrimSpace(svc.Description) != "" {
+					apps = append(apps, svc)
+				}
+			}
+			if len(apps) == 0 {
+				continue
+			}
+
+			owner := SourceOwner(st.Source)
+			readable := readableManifestVersion(st.Version)
+			inst, hasInst := installed[norm]
+
+			var stackNameWords, stackDescWords []string
 			if !empty {
-				var ok bool
-				score, svcMatched, ok = scoreStack(st, tokens)
-				if !ok {
-					continue
+				stackNameWords = tokenize(st.Name)
+				if len(apps) == 1 {
+					stackDescWords = tokenize(st.Description)
 				}
 			}
 
-			services := make([]MarketplaceSearchService, len(st.Services))
-			for i, svc := range st.Services {
-				services[i] = MarketplaceSearchService{
+			for _, svc := range apps {
+				label := svc.Label
+				if label == "" {
+					label = strings.TrimSuffix(svc.Unit, ".service")
+				}
+
+				score := 0
+				if !empty {
+					var ok bool
+					score, ok = scoreApp(label, svc.Unit, svc.Description, stackNameWords, stackDescWords, tokens)
+					if !ok {
+						continue
+					}
+				}
+
+				res := MarketplaceSearchApp{
 					Unit:        svc.Unit,
-					Label:       svc.Label,
+					Label:       label,
 					Description: svc.Description,
 					Upstream:    svc.Upstream,
 					Icon:        svc.Icon,
-					Matched:     len(svcMatched) > i && svcMatched[i],
+					Source:      st.Source,
+					Owner:       owner,
+					Stack:       st.Name,
+					StackApps:   len(apps),
+					Version:     st.Version,
+					Readable:    readable,
 				}
+				if hasInst {
+					instCopy := inst
+					res.Installed = &instCopy
+				}
+				hits = append(hits, hit{
+					score: score,
+					lower: strings.ToLower(label),
+					app:   res,
+				})
 			}
-
-			res := MarketplaceSearchStack{
-				Source:      st.Source,
-				Owner:       SourceOwner(st.Source),
-				Name:        st.Name,
-				Description: st.Description,
-				Icon:        st.Icon,
-				Version:     st.Version,
-				Readable:    readableManifestVersion(st.Version),
-				Services:    services,
-			}
-			if inst, ok := installed[norm]; ok {
-				instCopy := inst
-				res.Installed = &instCopy
-			}
-			hits = append(hits, hit{score: score, stack: res})
 		}
 	}
 
@@ -132,79 +157,58 @@ func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledSta
 		if c := cmp.Compare(b.score, a.score); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.stack.Name, b.stack.Name); c != 0 {
+		if c := cmp.Compare(a.lower, b.lower); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.stack.Source, b.stack.Source)
+		if c := cmp.Compare(a.app.Label, b.app.Label); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.app.Stack, b.app.Stack); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.app.Source, b.app.Source); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.app.Unit, b.app.Unit)
 	})
 
-	out := make([]MarketplaceSearchStack, len(hits))
+	out := make([]MarketplaceSearchApp, len(hits))
 	for i, h := range hits {
-		out[i] = h.stack
+		out[i] = h.app
 	}
 	return out, nil
 }
 
-// scoreStack evaluates all query tokens against st using AND semantics across
-// three tiers:
-//   - 3: service label or stack name
-//   - 2: service unit (without ".service")
-//   - 1: service description or stack description
-func scoreStack(st IndexStack, tokens []string) (int, []bool, bool) {
-	nameWords := tokenize(st.Name)
-	descWords := tokenize(st.Description)
+// scoreApp evaluates all query tokens against one app using AND semantics
+// across four tiers:
+//   - 4: app label
+//   - 3: app unit (without ".service")
+//   - 2: stack name
+//   - 1: app description (and stack description for single-app stacks)
+func scoreApp(label, unit, desc string, stackNameWords, stackDescWords, tokens []string) (int, bool) {
+	labelWords := tokenize(label)
+	unitWords := tokenize(strings.TrimSuffix(unit, ".service"))
+	descWords := tokenize(desc)
 
-	n := len(st.Services)
-	labelWords := make([][]string, n)
-	unitWords := make([][]string, n)
-	svcDescWords := make([][]string, n)
-	for i, svc := range st.Services {
-		labelWords[i] = tokenize(svc.Label)
-		unitWords[i] = tokenize(strings.TrimSuffix(svc.Unit, ".service"))
-		svcDescWords[i] = tokenize(svc.Description)
-	}
-
-	svcMatched := make([]bool, n)
 	total := 0
-
 	for _, tok := range tokens {
 		best := 0
-		if matchWords(tok, nameWords) {
+		switch {
+		case matchWords(tok, labelWords):
+			best = 4
+		case matchWords(tok, unitWords):
 			best = 3
-		} else if matchWords(tok, descWords) {
+		case matchWords(tok, stackNameWords):
+			best = 2
+		case matchWords(tok, descWords) || matchWords(tok, stackDescWords):
 			best = 1
 		}
-		for i := range st.Services {
-			m := false
-			if matchWords(tok, labelWords[i]) {
-				if best < 3 {
-					best = 3
-				}
-				m = true
-			}
-			if matchWords(tok, unitWords[i]) {
-				if best < 2 {
-					best = 2
-				}
-				m = true
-			}
-			if matchWords(tok, svcDescWords[i]) {
-				if best < 1 {
-					best = 1
-				}
-				m = true
-			}
-			if m {
-				svcMatched[i] = true
-			}
-		}
 		if best == 0 {
-			return 0, nil, false
+			return 0, false
 		}
 		total += best
 	}
-
-	return total, svcMatched, true
+	return total, true
 }
 
 func matchWords(token string, words []string) bool {

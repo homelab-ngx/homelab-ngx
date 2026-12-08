@@ -244,73 +244,74 @@ func TestSearchRankingAndFeatures(t *testing.T) {
 	indexes := []Index{idx1, idx2}
 
 	tests := []struct {
-		name        string
-		query       string
-		wantOrder   []string
-		wantMatched map[string][]string // stack name -> matched service units
+		name      string
+		query     string
+		wantOrder []string // app labels in order
 	}{
 		{
-			name:  "sonarr ranks tier 3 (label/name) before tier 2 (unit) before tier 1 (description)",
+			name:  "sonarr ranks tier 4 (label) before tier 3 (unit) before tier 1 (description)",
 			query: "sonarr",
-			// arr (label Sonarr = 3), sonarr-helper (stack name = 3, tie by name after arr),
-			// media-tools (unit sonarr-exporter = 2), arr-notes (stack desc = 1).
-			wantOrder: []string{"arr", "sonarr-helper", "media-tools", "arr-notes"},
-			wantMatched: map[string][]string{
-				"arr":           {"sonarr.service"},
-				"sonarr-helper": {"sonarr-cleaner.service"},
-				"media-tools":   {"sonarr-exporter.service"},
-				"arr-notes":     {}, // matched only by stack description
-			},
+			// Sonarr (label = 4), Cleaner (unit sonarr-cleaner = 3),
+			// Metrics Exporter (unit sonarr-exporter = 3, tie by label after Cleaner),
+			// Calendar (single-app stack desc = 1).
+			// Radarr and Prowlarr from stack-arr do not match.
+			wantOrder: []string{"Sonarr", "Cleaner", "Metrics Exporter", "Calendar"},
 		},
 		{
-			name:  "torrent ranks stack name before description matches, ties by name",
+			name:  "arr matches stack name so all apps in stack-arr appear",
+			query: "arr",
+			// arr stack has Prowlarr, Radarr, Sonarr (PostgreSQL has no description -> excluded),
+			// plus Calendar in arr-notes (stack name "arr").
+			wantOrder: []string{"Calendar", "Prowlarr", "Radarr", "Sonarr"},
+		},
+		{
+			name:  "torrent ranks stack name before description matches, ties by label",
 			query: "torrent",
-			// torrent (stack name = 3), arr (prowlarr desc = 1), rtorrent (desc = 1).
-			wantOrder: []string{"torrent", "arr", "rtorrent"},
-			wantMatched: map[string][]string{
-				"torrent":  {}, // stack name matched; services say BitTorrent (not prefix "torrent")
-				"arr":      {"prowlarr.service"},
-				"rtorrent": {"rtorrent.service"},
-			},
+			// torrent stack (stack name = 2): Deluge, qBittorrent, Transmission.
+			// Description matches (tier 1): Prowlarr, rTorrent.
+			wantOrder: []string{"Deluge", "qBittorrent", "Transmission", "Prowlarr", "rTorrent"},
 		},
 		{
 			name:  "photos strips trailing s so photos matches photo across tiers",
 			query: "photos",
-			// photos-lite (stack name "photos"->photo = 3), immich (desc "photo" = 1).
-			wantOrder: []string{"photos-lite", "immich"},
-			wantMatched: map[string][]string{
-				"photos-lite": {"photo-viewer.service"},
-				"immich":      {"immich-server.service"},
-			},
+			// Gallery (unit photo-viewer = 3), Immich (desc "photo" = 1).
+			// Immich Machine Learning has no description and is excluded.
+			wantOrder: []string{"Gallery", "Immich"},
 		},
 		{
-			name:      "qbit prefix matches qBittorrent label and marks only qbittorrent service",
+			name:      "qbit prefix matches only qBittorrent",
 			query:     "qbit",
-			wantOrder: []string{"torrent"},
-			wantMatched: map[string][]string{
-				"torrent": {"qbittorrent.service"},
-			},
+			wantOrder: []string{"qBittorrent"},
 		},
 		{
-			name:      "AND across tokens requires every token to match the same stack",
+			name:      "AND across tokens requires every token to match the same app",
 			query:     "usenet indexer",
-			wantOrder: []string{"arr"},
-			wantMatched: map[string][]string{
-				"arr": {"radarr.service", "prowlarr.service"},
-			},
+			wantOrder: []string{"Prowlarr"},
 		},
 		{
-			name:      "AND across tokens with no stack matching both returns empty",
+			name:      "AND across stack name and app description narrows to one app",
+			query:     "arr movie",
+			wantOrder: []string{"Radarr"},
+		},
+		{
+			name:      "multi-app stack description does not leak to unrelated apps in the stack",
+			query:     "music",
+			wantOrder: []string{},
+		},
+		{
+			name:      "AND across tokens with no app matching both returns empty",
 			query:     "sonarr photos",
+			wantOrder: []string{},
+		},
+		{
+			name:      "support services with no description never match",
+			query:     "postgresql",
 			wantOrder: []string{},
 		},
 		{
 			name:      "trailing s is kept for words shorter than 4 letters",
 			query:     "rss",
-			wantOrder: []string{"freshrss"},
-			wantMatched: map[string][]string{
-				"freshrss": {"freshrss.service"},
-			},
+			wantOrder: []string{"FreshRSS"},
 		},
 		{
 			name:      "service suffix is stripped from unit names",
@@ -318,27 +319,26 @@ func TestSearchRankingAndFeatures(t *testing.T) {
 			wantOrder: []string{},
 		},
 		{
-			name:      "ASCII folding matches accented letters in NFC and NFD",
+			name:      "ASCII folding matches accented letters in NFC and NFD on single-app stack",
 			query:     "CAFE\u0301",
-			wantOrder: []string{"freshrss"},
-			wantMatched: map[string][]string{
-				"freshrss": {},
-			},
+			wantOrder: []string{"FreshRSS"},
 		},
 		{
-			name:  "empty query returns every unique stack sorted by name",
+			name:  "empty query returns every unique app sorted alphabetically (case-insensitive)",
 			query: "",
 			wantOrder: []string{
-				"actual", "arr", "arr-notes", "freshrss", "immich",
-				"media-tools", "photos-lite", "rtorrent", "sonarr-helper", "torrent",
+				"Actual Budget", "Calendar", "Cleaner", "Deluge", "FreshRSS",
+				"Gallery", "Immich", "Metrics Exporter", "Prowlarr", "qBittorrent",
+				"Radarr", "rTorrent", "Sonarr", "Transmission",
 			},
 		},
 		{
 			name:  "whitespace-only query acts as empty query",
 			query: "   \t  ",
 			wantOrder: []string{
-				"actual", "arr", "arr-notes", "freshrss", "immich",
-				"media-tools", "photos-lite", "rtorrent", "sonarr-helper", "torrent",
+				"Actual Budget", "Calendar", "Cleaner", "Deluge", "FreshRSS",
+				"Gallery", "Immich", "Metrics Exporter", "Prowlarr", "qBittorrent",
+				"Radarr", "rTorrent", "Sonarr", "Transmission",
 			},
 		},
 		{
@@ -355,35 +355,12 @@ func TestSearchRankingAndFeatures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("searchIndexes(%q): %v", tc.query, err)
 			}
-			gotNames := make([]string, len(got))
-			for i, st := range got {
-				gotNames[i] = st.Name
+			gotLabels := make([]string, len(got))
+			for i, app := range got {
+				gotLabels[i] = app.Label
 			}
-			if !slices.Equal(gotNames, tc.wantOrder) {
-				t.Fatalf("order for %q = %v, want %v", tc.query, gotNames, tc.wantOrder)
-			}
-			for _, st := range got {
-				if tc.query == "" || strings.TrimSpace(tc.query) == "" {
-					for _, svc := range st.Services {
-						if svc.Matched {
-							t.Errorf("empty query marked %s/%s as matched", st.Name, svc.Unit)
-						}
-					}
-					continue
-				}
-				wantUnits, ok := tc.wantMatched[st.Name]
-				if !ok {
-					continue
-				}
-				gotUnits := make([]string, 0)
-				for _, svc := range st.Services {
-					if svc.Matched {
-						gotUnits = append(gotUnits, svc.Unit)
-					}
-				}
-				if !slices.Equal(gotUnits, wantUnits) {
-					t.Errorf("%s matched services = %v, want %v", st.Name, gotUnits, wantUnits)
-				}
+			if !slices.Equal(gotLabels, tc.wantOrder) {
+				t.Fatalf("order for %q = %v, want %v", tc.query, gotLabels, tc.wantOrder)
 			}
 		})
 	}
@@ -394,8 +371,22 @@ func TestSearchDeduplicatesWithinSameMarketplace(t *testing.T) {
 	dup := `{
 	  "version": "1.0",
 	  "stacks": [
-	    {"source": "github:homelab-ngx/stack-arr", "name": "arr", "version": "1.1"},
-	    {"source": "github:Homelab-NGX/stack-arr/main", "name": "arr-copy", "version": "1.1"}
+	    {
+	      "source": "github:homelab-ngx/stack-arr",
+	      "name": "arr",
+	      "version": "1.1",
+	      "services": [
+	        {"unit": "sonarr.service", "label": "Sonarr", "description": "Smart PVR."}
+	      ]
+	    },
+	    {
+	      "source": "github:Homelab-NGX/stack-arr/main",
+	      "name": "arr-copy",
+	      "version": "1.1",
+	      "services": [
+	        {"unit": "sonarr.service", "label": "Sonarr Copy", "description": "Duplicate."}
+	      ]
+	    }
 	  ]
 	}`
 	idx, skipped, err := ParseIndex([]byte(dup))
@@ -406,8 +397,8 @@ func TestSearchDeduplicatesWithinSameMarketplace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Name != "arr" {
-		t.Fatalf("got %+v, want single entry named arr", got)
+	if len(got) != 1 || got[0].Label != "Sonarr" || got[0].Stack != "arr" {
+		t.Fatalf("got %+v, want single entry Sonarr from arr", got)
 	}
 }
 
@@ -466,68 +457,86 @@ func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 		t.Fatalf("Search: %v", err)
 	}
 
-	byName := make(map[string]MarketplaceSearchStack, len(results))
+	byLabel := make(map[string]MarketplaceSearchApp, len(results))
 	for _, r := range results {
-		byName[r.Name] = r
+		byLabel[r.Label] = r
 	}
 
-	// Duplicate sources from extra marketplace must not appear.
-	if _, dup := byName["arr-duplicate"]; dup {
-		t.Errorf("arr-duplicate appeared despite same source as arr")
-	}
-	if _, dup := byName["torrent-duplicate"]; dup {
-		t.Errorf("torrent-duplicate appeared despite same source as torrent")
+	// Support services without descriptions must never appear.
+	for _, excluded := range []string{"PostgreSQL", "Immich Machine Learning"} {
+		if _, found := byLabel[excluded]; found {
+			t.Errorf("support service %q appeared as an app", excluded)
+		}
 	}
 
-	// Check installed / added matching across source forms.
+	// Duplicate stacks from extra marketplace must not appear.
+	for _, r := range results {
+		if r.Stack == "arr-duplicate" || r.Stack == "torrent-duplicate" {
+			t.Errorf("duplicate stack %q appeared in results", r.Stack)
+		}
+	}
+
+	// Check installed / added matching across source forms, propagated to each app in the stack.
 	wantInstalled := map[string]*MarketplaceInstalledStack{
-		"arr":         {Name: "my-arr", Approved: true},
-		"immich":      {Name: "immich", Approved: false},
-		"torrent":     {Name: "dl", Approved: true},
-		"actual":      {Name: "budget", Approved: true},
-		"freshrss":    nil,
-		"rtorrent":    nil,
-		"photos-lite": nil,
+		"Sonarr":        {Name: "my-arr", Approved: true},
+		"Radarr":        {Name: "my-arr", Approved: true},
+		"Prowlarr":      {Name: "my-arr", Approved: true},
+		"Immich":        {Name: "immich", Approved: false},
+		"qBittorrent":   {Name: "dl", Approved: true},
+		"Transmission":  {Name: "dl", Approved: true},
+		"Deluge":        {Name: "dl", Approved: true},
+		"Actual Budget": {Name: "budget", Approved: true},
+		"FreshRSS":      nil,
+		"rTorrent":      nil,
+		"Gallery":       nil,
 	}
-	for name, want := range wantInstalled {
-		got, ok := byName[name]
+	for label, want := range wantInstalled {
+		got, ok := byLabel[label]
 		if !ok {
-			t.Fatalf("missing stack %q in results", name)
+			t.Fatalf("missing app %q in results", label)
 		}
 		if want == nil {
 			if got.Installed != nil {
-				t.Errorf("%s: Installed = %+v, want nil", name, got.Installed)
+				t.Errorf("%s: Installed = %+v, want nil", label, got.Installed)
 			}
 		} else if got.Installed == nil || *got.Installed != *want {
-			t.Errorf("%s: Installed = %+v, want %+v", name, got.Installed, want)
+			t.Errorf("%s: Installed = %+v, want %+v", label, got.Installed, want)
 		}
 	}
 
+	// Check stack_apps counts (excluding undescribed support services).
+	if byLabel["Sonarr"].StackApps != 3 || byLabel["Sonarr"].Stack != "arr" {
+		t.Errorf("Sonarr stack = %q stack_apps = %d, want arr 3", byLabel["Sonarr"].Stack, byLabel["Sonarr"].StackApps)
+	}
+	if byLabel["Immich"].StackApps != 1 || byLabel["Actual Budget"].StackApps != 1 {
+		t.Errorf("single-app stack_apps: Immich=%d Actual=%d, want 1 1", byLabel["Immich"].StackApps, byLabel["Actual Budget"].StackApps)
+	}
+
 	// Check owner derivation.
-	if byName["arr"].Owner != "homelab-ngx" {
-		t.Errorf("arr owner = %q, want homelab-ngx", byName["arr"].Owner)
+	if byLabel["Sonarr"].Owner != "homelab-ngx" {
+		t.Errorf("Sonarr owner = %q, want homelab-ngx", byLabel["Sonarr"].Owner)
 	}
-	if byName["rtorrent"].Owner != "kim" {
-		t.Errorf("rtorrent owner = %q, want kim", byName["rtorrent"].Owner)
+	if byLabel["rTorrent"].Owner != "kim" {
+		t.Errorf("rTorrent owner = %q, want kim", byLabel["rTorrent"].Owner)
 	}
-	if byName["freshrss"].Owner != "codeberg.org" {
-		t.Errorf("freshrss owner = %q, want codeberg.org", byName["freshrss"].Owner)
+	if byLabel["FreshRSS"].Owner != "codeberg.org" {
+		t.Errorf("FreshRSS owner = %q, want codeberg.org", byLabel["FreshRSS"].Owner)
 	}
 
 	// Check manifest version and readability: 1.0, 1.1, 1.9 readable; 2.0 not readable.
 	for _, tc := range []struct {
-		name     string
+		label    string
 		version  string
 		readable bool
 	}{
-		{"freshrss", "1.0", true},
-		{"arr", "1.1", true},
-		{"photos-lite", "1.9", true},
-		{"rtorrent", "2.0", false},
+		{"FreshRSS", "1.0", true},
+		{"Sonarr", "1.1", true},
+		{"Gallery", "1.9", true},
+		{"rTorrent", "2.0", false},
 	} {
-		got := byName[tc.name]
+		got := byLabel[tc.label]
 		if got.Version != tc.version || got.Readable != tc.readable {
-			t.Errorf("%s: version=%q readable=%v, want %q %v", tc.name, got.Version, got.Readable, tc.version, tc.readable)
+			t.Errorf("%s: version=%q readable=%v, want %q %v", tc.label, got.Version, got.Readable, tc.version, tc.readable)
 		}
 	}
 }
@@ -567,8 +576,8 @@ func TestSearchStartsBackgroundRefreshForDueNeverFetchedMarketplace(t *testing.T
 	if err != nil {
 		t.Fatalf("second Search: %v", err)
 	}
-	if len(res) != 1 || res[0].Name != "arr" {
-		t.Fatalf("second Search = %+v, want arr", res)
+	if len(res) != 1 || res[0].Label != "Sonarr" || res[0].Stack != "arr" {
+		t.Fatalf("second Search = %+v, want Sonarr from arr", res)
 	}
 
 	// Even after refreshInterval passes, a search does NOT background-refresh an
@@ -674,11 +683,11 @@ func TestHTTPMarketplacesSearchAndIcon(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s GET /marketplaces-search: %d %s", name, w.Code, w.Body.String())
 		}
-		var out []MarketplaceSearchStack
+		var out []MarketplaceSearchApp
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatalf("%s decode: %v", name, err)
 		}
-		if len(out) != 1 || out[0].Name != "arr" || len(out[0].Services) != 1 || !out[0].Services[0].Matched {
+		if len(out) != 1 || out[0].Label != "Sonarr" || out[0].Unit != "sonarr.service" || out[0].Stack != "arr" {
 			t.Fatalf("%s search = %+v", name, out)
 		}
 	}

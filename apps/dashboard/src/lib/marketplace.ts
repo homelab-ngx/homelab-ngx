@@ -1,12 +1,17 @@
 /**
- * Display and source helpers for the Add stack Marketplace view and the
- * Marketplaces dialog. Pure data transforms only; components own the prose.
+ * Display, source and wizard preselection helpers for the Add stack
+ * Marketplace view and the Marketplaces dialog. Pure data transforms only;
+ * components own the prose.
  */
-import { DEMO, type MarketplaceSearchService, type MarketplaceSearchStack } from "./api/client.ts";
-import { stripServiceSuffix } from "./stack-wizard.ts";
+import { DEMO, type MarketplaceSearchApp, type Schema } from "./api/client.ts";
 import { gitSource } from "./stacks.ts";
 
-export type MarketplaceStackState = "available" | "added" | "installed" | "needs_update";
+export type MarketplaceAppState = "available" | "added" | "installed" | "needs_update";
+
+/** Stable row key for one marketplace app entry. */
+export function marketplaceAppKey(app: Pick<MarketplaceSearchApp, "source" | "unit">): string {
+  return `${app.source}\0${app.unit}`;
+}
 
 /** Daemon icon path for a marketplace dashboard-icons slug; absent in demo so letter tiles draw without 404s. */
 export function marketplaceIcon(slug: string | undefined): string | undefined {
@@ -57,7 +62,24 @@ export function githubRepoHref(source: string): string | null {
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
 
-/** Hostname for a service's https upstream link, without a leading www.; null when invalid or not https. */
+/** Safe https repository web URL for GitHub and git+https:// sources; null otherwise. */
+export function repoHref(source: string): string | null {
+  const gh = githubRepoHref(source);
+  if (gh) return gh;
+  if (source.startsWith("git+https://")) {
+    try {
+      const u = new URL(source.slice(4));
+      if (u.protocol !== "https:" || u.username || u.password || !u.hostname) return null;
+      const p = u.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
+      return `${u.origin}${p}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Hostname for an app's https upstream link, without a leading www.; null when invalid or not https. */
 export function upstreamHost(url: string | undefined): string | null {
   if (!url) return null;
   try {
@@ -69,28 +91,47 @@ export function upstreamHost(url: string | undefined): string | null {
   }
 }
 
-/** Display label for a service listed in a marketplace result. */
-export function marketplaceServiceLabel(svc: Pick<MarketplaceSearchService, "unit" | "label">): string {
-  return svc.label || stripServiceSuffix(svc.unit);
-}
-
-/** Row state derived from readability and whether the source is already on this host. */
-export function marketplaceStackState(s: Pick<MarketplaceSearchStack, "readable" | "installed">): MarketplaceStackState {
-  if (!s.readable) return "needs_update";
-  if (s.installed?.approved) return "installed";
-  if (s.installed) return "added";
+/** Row state derived from readability and whether the app's stack is already on this host. */
+export function marketplaceAppState(a: Pick<MarketplaceSearchApp, "readable" | "installed">): MarketplaceAppState {
+  if (!a.readable) return "needs_update";
+  if (a.installed?.approved) return "installed";
+  if (a.installed) return "added";
   return "available";
 }
 
-/** Matched service sub-rows for a query; a stack matched only by name or description shows all its services. */
-export function shownServices(
-  stack: Pick<MarketplaceSearchStack, "services">,
-  hasQuery: boolean,
-): { shown: MarketplaceSearchService[]; hiddenCount: number } {
-  if (!hasQuery) return { shown: [], hiddenCount: 0 };
-  const matched = stack.services.filter((s) => s.matched);
-  if (matched.length === 0) return { shown: stack.services, hiddenCount: 0 };
-  return { shown: matched, hiddenCount: stack.services.length - matched.length };
+/**
+ * Main service units to pre-disable in the wizard's Services step when a user
+ * picked one app from a multi-service stack. Keeps the picked app, required
+ * services, support services (those with no description in the manifest), and
+ * their transitive dependencies on, and disables the other apps.
+ */
+export function preselectedDisabled(
+  services: readonly Pick<Schema<"StackServiceVerdict">, "unit" | "needs" | "lock_reason">[],
+  manifestServices: readonly Pick<Schema<"StackManifestService">, "unit" | "description">[],
+  pickedUnit: string | null | undefined,
+): string[] {
+  if (!pickedUnit || services.length <= 1) return [];
+  const byUnit = new Map(services.map((s) => [s.unit, s]));
+  if (!byUnit.has(pickedUnit)) return [];
+
+  const described = new Set(manifestServices.filter((s) => Boolean(s.description?.trim())).map((s) => s.unit));
+  const keepOn = new Set<string>([pickedUnit]);
+  for (const svc of services) {
+    if (svc.lock_reason === "required") keepOn.add(svc.unit);
+    if (described.size > 0 && !described.has(svc.unit)) keepOn.add(svc.unit);
+  }
+  const queue = [...keepOn];
+  while (queue.length > 0) {
+    const u = queue.pop()!;
+    for (const dep of byUnit.get(u)?.needs ?? []) {
+      if (byUnit.has(dep) && !keepOn.has(dep)) {
+        keepOn.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+  const disabled = services.filter((s) => !keepOn.has(s.unit)).map((s) => s.unit);
+  return disabled.length >= services.length ? [] : disabled;
 }
 
 /** Normalizes a marketplace repository URL or flake reference into a daemon source; null when invalid. */

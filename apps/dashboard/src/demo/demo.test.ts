@@ -325,18 +325,49 @@ describe("the demo's API", () => {
       ["kim/homelab-marketplace", "failed", 1],
     ]);
 
-    const all = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search");
-    expect(all.map((s) => s.name)).toEqual(["actual", "arr", "audiobookshelf", "immich", "rtorrent", "torrent"]);
-    expect(all.find((s) => s.name === "immich")?.installed).toEqual({ name: "photos", approved: false });
-    expect(all.find((s) => s.name === "arr")?.installed).toEqual({ name: "downloads", approved: true });
-    expect(all.find((s) => s.name === "rtorrent")?.readable).toBe(false);
+    const all = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
+    expect(all.map((a) => a.label)).toEqual([
+      "Actual Budget",
+      "Audiobookshelf",
+      "Bazarr",
+      "Deluge",
+      "Immich",
+      "Lidarr",
+      "Maintainerr",
+      "Prowlarr",
+      "qBittorrent",
+      "Qui",
+      "Radarr",
+      "rTorrent",
+      "SABnzbd",
+      "Seerr",
+      "Sonarr",
+      "Transmission",
+    ]);
+    expect(all.find((a) => a.label === "PostgreSQL")).toBeUndefined();
+    expect(all.find((a) => a.label === "Immich")?.installed).toEqual({ name: "photos", approved: false });
+    expect(all.find((a) => a.label === "Sonarr")?.installed).toEqual({ name: "downloads", approved: true });
+    expect(all.find((a) => a.label === "Sonarr")?.stack_apps).toBe(8);
+    expect(all.find((a) => a.label === "Actual Budget")?.stack_apps).toBe(1);
+    expect(all.find((a) => a.label === "rTorrent")?.readable).toBe(false);
 
-    const sonarr = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search?q=sonarr");
-    expect(sonarr.map((s) => s.name)).toEqual(["arr"]);
-    expect(sonarr[0]!.services.filter((s) => s.matched).map((s) => s.unit)).toEqual(["sonarr.service"]);
+    const sonarr = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=sonarr");
+    expect(sonarr.map((a) => a.label)).toEqual(["Sonarr"]);
 
-    const torrent = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search?q=torrent");
-    expect(torrent.map((s) => s.name)).toEqual(["torrent", "arr", "rtorrent"]);
+    const arr = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=arr");
+    expect(arr.map((a) => a.label)).toEqual([
+      "Bazarr",
+      "Lidarr",
+      "Maintainerr",
+      "Prowlarr",
+      "Radarr",
+      "SABnzbd",
+      "Seerr",
+      "Sonarr",
+    ]);
+
+    const torrent = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=torrent");
+    expect(torrent.map((a) => a.label)).toEqual(["Deluge", "qBittorrent", "Qui", "Transmission", "Radarr", "rTorrent", "Sonarr"]);
 
     const refreshed = await d.post<Schema<"Marketplace">>("/marketplaces/2/refresh");
     expect([refreshed.status, refreshed.body.state]).toEqual([200, "fetched"]);
@@ -346,7 +377,7 @@ describe("the demo's API", () => {
     expect((await d.post<{ code: string }>("/marketplaces", { source: "github:alex/stacks" })).body.code).toBe("marketplace_exists");
 
     expect((await d.send("DELETE", "/marketplaces/2")).status).toBe(204);
-    const afterRemove = await d.get<Schema<"MarketplaceSearchStack">[]>("/marketplaces-search");
-    expect(afterRemove.map((s) => s.name)).not.toContain("rtorrent");
+    const afterRemove = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
+    expect(afterRemove.map((a) => a.label)).not.toContain("rTorrent");
   });
 });

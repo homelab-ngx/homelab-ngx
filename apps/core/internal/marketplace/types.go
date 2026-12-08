@@ -53,27 +53,21 @@ type MarketplaceInstalledStack struct {
 	Approved bool   `json:"approved" doc:"Whether the stack has an approved commit. False means it was added and is waiting in the wizard."`
 }
 
-// MarketplaceSearchService is one service on a stack returned by GET /marketplaces-search.
-type MarketplaceSearchService struct {
-	Unit        string `json:"unit"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-	Upstream    string `json:"upstream,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	Matched     bool   `json:"matched" doc:"Whether any token in the search query matched this service."`
-}
-
-// MarketplaceSearchStack is one stack returned by GET /marketplaces-search.
-type MarketplaceSearchStack struct {
-	Source      string                     `json:"source"`
-	Owner       string                     `json:"owner" doc:"GitHub owner for github: sources, or the git host for git URLs."`
-	Name        string                     `json:"name" doc:"Suggested stack name from the manifest."`
-	Description string                     `json:"description,omitempty" doc:"One-line description from the manifest."`
+// MarketplaceSearchApp is one app (a service with a description) returned by
+// GET /marketplaces-search.
+type MarketplaceSearchApp struct {
+	Unit        string                     `json:"unit" doc:"Service unit inside the stack (for example sonarr.service)."`
+	Label       string                     `json:"label" doc:"Display name of the app."`
+	Description string                     `json:"description" doc:"One-line description of what the app does."`
+	Upstream    string                     `json:"upstream,omitempty" doc:"Upstream project homepage URL."`
 	Icon        string                     `json:"icon,omitempty" doc:"Dashboard-icons slug."`
-	Version     string                     `json:"version" doc:"Manifest format version listed in the index."`
+	Source      string                     `json:"source" doc:"Git flake reference of the stack that provides this app."`
+	Owner       string                     `json:"owner" doc:"GitHub owner for github: sources, or the git host for git URLs."`
+	Stack       string                     `json:"stack" doc:"Suggested stack name from the manifest."`
+	StackApps   int                        `json:"stack_apps" doc:"Number of apps listed by the stack (1 for a single-app stack)."`
+	Version     string                     `json:"version" doc:"Manifest format version listed in the stack's index entry."`
 	Readable    bool                       `json:"readable" doc:"Whether this host can read the stack's manifest version."`
 	Installed   *MarketplaceInstalledStack `json:"installed,omitempty" doc:"Set when a stack with the same source is already on this host."`
-	Services    []MarketplaceSearchService `json:"services" doc:"Services listed for the stack, in manifest order."`
 }
 
 // SourceName derives the shown name of a marketplace from its source:

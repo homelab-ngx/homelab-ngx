@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
-import { api, type Marketplace, type MarketplaceSearchStack, type Schema, type Stack } from "#lib/api/client.ts";
+import { api, type Marketplace, type MarketplaceSearchApp, type Schema, type Stack } from "#lib/api/client.ts";
 import Harness from "./AddHarness.test.svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn(async () => {}) }));
@@ -89,114 +89,95 @@ const defaultMarketplaces: Marketplace[] = [
   },
 ];
 
-const fixtureStacks: MarketplaceSearchStack[] = [
+const fixtureApps: MarketplaceSearchApp[] = [
   {
+    unit: "actual.service",
+    label: "Actual Budget",
+    description: "A local-first personal finance app.",
+    upstream: "https://actualbudget.org",
+    icon: "actual-budget",
     source: "github:homelab-ngx/stack-actual",
     owner: "homelab-ngx",
-    name: "actual",
-    description: "Actual Budget, a local-first personal finance app.",
-    icon: "actual-budget",
+    stack: "actual",
+    stack_apps: 1,
     version: "1.1",
     readable: true,
-    services: [
-      {
-        unit: "actual.service",
-        label: "Actual Budget",
-        description: "A local-first personal finance app.",
-        upstream: "https://actualbudget.org",
-        icon: "actual-budget",
-        matched: false,
-      },
-    ],
   },
   {
+    unit: "bazarr.service",
+    label: "Bazarr",
+    description: "Subtitles companion.",
+    upstream: "https://www.bazarr.media",
+    icon: "bazarr",
     source: "github:homelab-ngx/stack-arr",
     owner: "homelab-ngx",
-    name: "arr",
-    description: "The arr apps for TV, films and music.",
-    icon: "sonarr",
+    stack: "arr",
+    stack_apps: 3,
     version: "1.1",
     readable: true,
     installed: { name: "arr", approved: true },
-    services: [
-      {
-        unit: "sonarr.service",
-        label: "Sonarr",
-        description: "Smart PVR for newsgroup and bittorrent users.",
-        upstream: "https://sonarr.tv",
-        icon: "sonarr",
-        matched: false,
-      },
-      {
-        unit: "radarr.service",
-        label: "Radarr",
-        description: "Movie organizer for usenet and torrent users.",
-        upstream: "https://radarr.video",
-        icon: "radarr",
-        matched: false,
-      },
-      {
-        unit: "bazarr.service",
-        label: "Bazarr",
-        description: "Subtitles companion.",
-        upstream: "https://www.bazarr.media",
-        icon: "bazarr",
-        matched: false,
-      },
-    ],
   },
   {
+    unit: "immich-server.service",
+    label: "Immich",
+    description: "Self-hosted photo and video management.",
+    upstream: "https://immich.app",
+    icon: "immich",
     source: "github:homelab-ngx/stack-immich",
     owner: "homelab-ngx",
-    name: "immich",
-    description: "Immich, the self-hosted photo and video library.",
-    icon: "immich",
+    stack: "immich",
+    stack_apps: 1,
     version: "1.1",
     readable: true,
     installed: { name: "immich", approved: false },
-    services: [
-      {
-        unit: "immich-server.service",
-        label: "Immich",
-        description: "Self-hosted photo and video management.",
-        upstream: "https://immich.app",
-        icon: "immich",
-        matched: false,
-      },
-      {
-        unit: "postgresql.service",
-        label: "PostgreSQL",
-        upstream: "https://www.postgresql.org",
-        icon: "postgresql",
-        matched: false,
-      },
-    ],
   },
   {
+    unit: "radarr.service",
+    label: "Radarr",
+    description: "Movie organizer for usenet and torrent users.",
+    upstream: "https://radarr.video",
+    icon: "radarr",
+    source: "github:homelab-ngx/stack-arr",
+    owner: "homelab-ngx",
+    stack: "arr",
+    stack_apps: 3,
+    version: "1.1",
+    readable: true,
+    installed: { name: "arr", approved: true },
+  },
+  {
+    unit: "rtorrent.service",
+    label: "rTorrent",
+    description: "A BitTorrent client for ncurses.",
+    upstream: "https://github.com/rakshasa/rtorrent",
+    icon: "rtorrent",
     source: "github:kim/stack-rtorrent",
     owner: "kim",
-    name: "rtorrent",
-    description: "rTorrent with ruTorrent.",
-    icon: "rtorrent",
+    stack: "rtorrent",
+    stack_apps: 1,
     version: "2.0",
     readable: false,
-    services: [
-      {
-        unit: "rtorrent.service",
-        label: "rTorrent",
-        description: "A BitTorrent client for ncurses.",
-        upstream: "https://github.com/rakshasa/rtorrent",
-        icon: "rtorrent",
-        matched: false,
-      },
-    ],
+  },
+  {
+    unit: "sonarr.service",
+    label: "Sonarr",
+    description: "Smart PVR for newsgroup and bittorrent users.",
+    upstream: "https://sonarr.tv",
+    icon: "sonarr",
+    source: "github:homelab-ngx/stack-arr",
+    owner: "homelab-ngx",
+    stack: "arr",
+    stack_apps: 3,
+    version: "1.1",
+    readable: true,
+    installed: { name: "arr", approved: true },
   },
 ];
 
 function mockMarketplaceGet(
   opts: {
     marketplaces?: Marketplace[];
-    search?: (q: string) => MarketplaceSearchStack[];
+    search?: (q: string) => MarketplaceSearchApp[];
     stack?: (name: string) => Stack;
   } = {},
 ) {
@@ -207,7 +188,7 @@ function mockMarketplaceGet(
     }
     if (path === "/marketplaces-search") {
       const q = init?.params?.query?.q ?? "";
-      const data = opts.search ? opts.search(q) : fixtureStacks;
+      const data = opts.search ? opts.search(q) : fixtureApps;
       return Promise.resolve({ data, response: new Response(null, { status: 200 }) });
     }
     if (path === "/stacks/{name}" && opts.stack) {
@@ -452,84 +433,65 @@ describe("stacks/add (Git repository)", () => {
 });
 
 describe("stacks/add (Marketplace)", () => {
-  it("opens on Marketplace by default with stack rows only, showing all four states", async () => {
+  it("opens on Marketplace by default with top-level app rows, part-of stack links only for multi-app stacks, and all four states", async () => {
     mockMarketplaceGet();
     render(Harness, { props: { client: new QueryClient() } });
 
     expect((screen.getByRole("radio", { name: "Marketplace" }) as HTMLInputElement).checked).toBe(true);
-    expect(await screen.findByText("actual")).toBeTruthy();
+    expect(await screen.findByText("Actual Budget")).toBeTruthy();
 
-    // Stack rows only: services are listed on one muted line joined by middle dots, no sub-rows.
-    expect(screen.getByText("Sonarr · Radarr · Bazarr")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /sonarr\.tv/ })).toBeNull();
-    expect(screen.getByText("kim/stack-rtorrent")).toBeTruthy();
+    // Multi-app stack entries show quiet "part of <stack>" linking to the stack repo; one-app stacks do not.
+    const sonarrRow = screen.getByText("Sonarr").closest("tr")!;
+    const partOfLink = within(sonarrRow).getByRole("link", { name: "arr" });
+    expect(partOfLink.getAttribute("href")).toBe("https://github.com/homelab-ngx/stack-arr");
+    expect(partOfLink.getAttribute("rel")).toBe("noopener noreferrer nofollow");
+
+    const actualRow = screen.getByText("Actual Budget").closest("tr")!;
+    expect(within(actualRow).queryByText(/part of/)).toBeNull();
+    expect(within(actualRow).getAllByText("available").length).toBeGreaterThan(0);
+    expect(within(actualRow).getByRole("button", { name: "Add" })).toBeTruthy();
 
     // Previously-fetched failed marketplace does not show the top alert.
     expect(screen.queryByText(/could not be fetched/)).toBeNull();
 
-    // Four states and their buttons:
-    const actualRow = screen.getByText("actual").closest("tr")!;
-    expect(within(actualRow).getByText("available")).toBeTruthy();
-    expect(within(actualRow).getByRole("button", { name: "Add" })).toBeTruthy();
-
-    const immichRow = screen.getByText("immich").closest("tr")!;
-    expect(within(immichRow).getByText("added")).toBeTruthy();
+    const immichRow = screen.getByText("Immich").closest("tr")!;
+    expect(within(immichRow).queryByText(/part of/)).toBeNull();
+    expect(within(immichRow).getAllByText("added").length).toBeGreaterThan(0);
     expect(within(immichRow).getByRole("button", { name: "Continue" })).toBeTruthy();
 
-    const arrRow = screen.getByText("arr").closest("tr")!;
-    expect(within(arrRow).getByText("installed")).toBeTruthy();
-    expect(within(arrRow).getByRole("button", { name: "Add under another name" })).toBeTruthy();
+    expect(within(sonarrRow).getAllByText("installed").length).toBeGreaterThan(0);
+    expect(within(sonarrRow).getByRole("button", { name: "Add under another name" })).toBeTruthy();
 
-    const rtorrentRow = screen.getByText("rtorrent").closest("tr")!;
-    expect(within(rtorrentRow).getByText("needs update")).toBeTruthy();
+    const rtorrentRow = screen.getByText("rTorrent").closest("tr")!;
+    expect(within(rtorrentRow).getByText("kim/stack-rtorrent")).toBeTruthy();
+    expect(within(rtorrentRow).getAllByText("needs update").length).toBeGreaterThan(0);
     expect(within(rtorrentRow).queryByRole("button", { name: "Add" })).toBeNull();
     expect(within(rtorrentRow).queryByRole("button", { name: "Continue" })).toBeNull();
   });
 
-  it("debounces search 150ms, renders matched sub-rows with upstream links, and shows all services when only stack matched", async () => {
+  it("debounces search 150ms and renders matching top-level apps", async () => {
     vi.useFakeTimers();
     const get = mockMarketplaceGet({
       search: (q) => {
         if (q === "torrent") {
-          return [
-            {
-              ...fixtureStacks[1]!,
-              services: fixtureStacks[1]!.services.map((s) => ({
-                ...s,
-                matched: s.unit === "sonarr.service" || s.unit === "radarr.service",
-              })),
-            },
-            {
-              ...fixtureStacks[2]!,
-              // Stack matched only by name/description: no service has matched=true -> show all services.
-              services: fixtureStacks[2]!.services.map((s) => ({ ...s, matched: false })),
-            },
-          ];
+          return fixtureApps.filter((a) => a.label === "Sonarr" || a.label === "Radarr");
         }
-        return fixtureStacks;
+        return fixtureApps;
       },
     });
 
     render(Harness, { props: { client: new QueryClient() } });
-    await vi.waitFor(() => expect(screen.getByText("actual")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("Actual Budget")).toBeTruthy());
 
     await fireEvent.input(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "torrent" } });
     expect(get).not.toHaveBeenCalledWith("/marketplaces-search", { params: { query: { q: "torrent" } } });
 
     await vi.advanceTimersByTimeAsync(150);
-    await vi.waitFor(() => expect(screen.getByText("1 more")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.queryByText("Actual Budget")).toBeNull());
 
-    // Matched services appear as sub-rows with upstream chip links carrying nofollow.
     expect(screen.getByText("Sonarr")).toBeTruthy();
     expect(screen.getByText("Radarr")).toBeTruthy();
     expect(screen.queryByText("Bazarr")).toBeNull();
-    const sonarrLink = screen.getByRole("link", { name: /sonarr\.tv/ });
-    expect(sonarrLink.getAttribute("href")).toBe("https://sonarr.tv");
-    expect(sonarrLink.getAttribute("rel")).toBe("noopener noreferrer nofollow");
-
-    // Stack matched only by name/description shows all its services.
-    expect(screen.getByText("Immich")).toBeTruthy();
-    expect(screen.getByText("PostgreSQL")).toBeTruthy();
   });
 
   it("hands off Add to the right step and reuses the fetched stack on Back then Add", async () => {
@@ -541,7 +503,7 @@ describe("stacks/add (Marketplace)", () => {
       .mockResolvedValueOnce({ data: singleCheck("actual"), response: new Response(null, { status: 200 }) } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const actualRow = (await screen.findByText("actual")).closest("tr")!;
+    const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
     // Single-service stack with no grants jumps straight to Configure.
@@ -551,10 +513,114 @@ describe("stacks/add (Marketplace)", () => {
 
     // Back returns to Marketplace, then Add on the same row reuses the stack without POST /stacks again.
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    const actualRowAgain = (await screen.findByText("actual")).closest("tr")!;
+    const actualRowAgain = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRowAgain).getByRole("button", { name: "Add" }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("preselects the picked app in the Services step for multi-app stacks while keeping support services on", async () => {
+    const arrApps: MarketplaceSearchApp[] = [
+      {
+        unit: "sonarr.service",
+        label: "Sonarr",
+        description: "Smart PVR.",
+        source: "github:homelab-ngx/stack-arr",
+        owner: "homelab-ngx",
+        stack: "arr",
+        stack_apps: 2,
+        version: "1.1",
+        readable: true,
+      },
+      {
+        unit: "radarr.service",
+        label: "Radarr",
+        description: "Movie manager.",
+        source: "github:homelab-ngx/stack-arr",
+        owner: "homelab-ngx",
+        stack: "arr",
+        stack_apps: 2,
+        version: "1.1",
+        readable: true,
+      },
+    ];
+    mockMarketplaceGet({ search: () => arrApps });
+
+    const arrStack: Stack = {
+      ...addedStack("arr", "github:homelab-ngx/stack-arr"),
+      fetched: {
+        ...addedStack("arr", "github:homelab-ngx/stack-arr").fetched,
+        manifest: {
+          ...addedStack("arr", "github:homelab-ngx/stack-arr").fetched.manifest,
+          services: [
+            { unit: "sonarr.service", label: "Sonarr", description: "Smart PVR." },
+            { unit: "radarr.service", label: "Radarr", description: "Movie manager." },
+            { unit: "postgresql.service", label: "PostgreSQL" },
+          ],
+        },
+      },
+    } as unknown as Stack;
+
+    const baseCheck: Schema<"StackEnabledCheck"> = {
+      disabled: [],
+      declined: [],
+      switched: [],
+      services: [
+        { unit: "sonarr.service", label: "Sonarr", on: true, locked: false },
+        { unit: "radarr.service", label: "Radarr", on: true, locked: false },
+        { unit: "postgresql.service", label: "PostgreSQL", on: true, locked: false },
+      ],
+      grants: [],
+      variables_ready: true,
+      missing_variables: [],
+      restart_needed: false,
+    };
+    const sonarrOnlyCheck: Schema<"StackEnabledCheck"> = {
+      ...baseCheck,
+      disabled: ["radarr.service"],
+      services: [
+        { unit: "sonarr.service", label: "Sonarr", on: true, locked: false },
+        { unit: "radarr.service", label: "Radarr", on: false, locked: false },
+        { unit: "postgresql.service", label: "PostgreSQL", on: true, locked: false },
+      ],
+    };
+    const radarrOnlyCheck: Schema<"StackEnabledCheck"> = {
+      ...baseCheck,
+      disabled: ["sonarr.service"],
+      services: [
+        { unit: "sonarr.service", label: "Sonarr", on: false, locked: false },
+        { unit: "radarr.service", label: "Radarr", on: true, locked: false },
+        { unit: "postgresql.service", label: "PostgreSQL", on: true, locked: false },
+      ],
+    };
+
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValueOnce({ data: arrStack, response: new Response(null, { status: 201 }) } as never)
+      .mockResolvedValueOnce({ data: baseCheck, response: new Response(null, { status: 200 }) } as never)
+      .mockResolvedValueOnce({ data: sonarrOnlyCheck, response: new Response(null, { status: 200 }) } as never)
+      .mockResolvedValueOnce({ data: baseCheck, response: new Response(null, { status: 200 }) } as never)
+      .mockResolvedValueOnce({ data: radarrOnlyCheck, response: new Response(null, { status: 200 }) } as never);
+
+    render(Harness, { props: { client: new QueryClient() } });
+    const sonarrRow = (await screen.findByText("Sonarr")).closest("tr")!;
+    await fireEvent.click(within(sonarrRow).getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect(screen.getByText("PostgreSQL")).toBeTruthy());
+    expect(post).toHaveBeenCalledWith("/stacks/{name}/enabled/check", {
+      params: { path: { name: "arr" } },
+      body: { rev: "abcdef1234567890", disabled: ["radarr.service"] },
+    });
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, false, true]);
+
+    // Back to Marketplace and Add on Radarr reuses the fetched stack but switches preselection to Radarr.
+    await fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    const radarrRow = (await screen.findByText("Radarr")).closest("tr")!;
+    await fireEvent.click(within(radarrRow).getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).map((b) => b.checked)).toEqual([false, true, true]));
+    expect(post.mock.calls.filter((c) => (c as unknown[])[0] === "/stacks")).toHaveLength(1);
   });
 
   it("continues an added stack at ?stack=<name>", async () => {
@@ -572,7 +638,7 @@ describe("stacks/add (Marketplace)", () => {
     } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const immichRow = (await screen.findByText("immich")).closest("tr")!;
+    const immichRow = (await screen.findByText("Immich")).closest("tr")!;
     await fireEvent.click(within(immichRow).getByRole("button", { name: "Continue" }));
 
     expect(goto).toHaveBeenCalledWith("/stacks/add?stack=immich");
@@ -587,7 +653,7 @@ describe("stacks/add (Marketplace)", () => {
     } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const actualRow = (await screen.findByText("actual")).closest("tr")!;
+    const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
     await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
@@ -616,7 +682,7 @@ describe("stacks/add (Marketplace)", () => {
       .mockResolvedValueOnce({ data: singleCheck("actual"), response: new Response(null, { status: 200 }) } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const actualRow = (await screen.findByText("actual")).closest("tr")!;
+    const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
     await vi.waitFor(() => expect(screen.getByText("Deploy key needed")).toBeTruthy());
@@ -649,7 +715,7 @@ describe("stacks/add (Marketplace)", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("homelab-ngx/marketplace could not be fetched.");
-    expect(screen.getByText("No stacks yet. A marketplace lists them once it is fetched.")).toBeTruthy();
+    expect(screen.getByText("No apps yet. A marketplace lists them once it is fetched.")).toBeTruthy();
 
     // Open Marketplaces dialog via the link in the alert.
     await fireEvent.click(within(alert).getByRole("button", { name: "Marketplaces" }));
@@ -688,7 +754,7 @@ describe("stacks/add (Marketplace)", () => {
     } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const actualRow = (await screen.findByText("actual")).closest("tr")!;
+    const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
     await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
@@ -699,8 +765,8 @@ describe("stacks/add (Marketplace)", () => {
 
     // Return to Marketplace and click Add under another name on the installed row.
     await fireEvent.click(screen.getByRole("radio", { name: "Marketplace" }));
-    const arrRow = (await screen.findByText("arr")).closest("tr")!;
-    await fireEvent.click(within(arrRow).getByRole("button", { name: "Add under another name" }));
+    const sonarrRow = (await screen.findByText("Sonarr")).closest("tr")!;
+    await fireEvent.click(within(sonarrRow).getByRole("button", { name: "Add under another name" }));
     await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
     expect((screen.getByPlaceholderText("https://github.com/owner/homelab-paperless") as HTMLInputElement).value).toBe(
       "https://github.com/homelab-ngx/stack-arr",
@@ -717,6 +783,6 @@ describe("stacks/add (Marketplace)", () => {
 
     await fireEvent.input(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "paperless" } });
     await vi.advanceTimersByTimeAsync(150);
-    expect(await screen.findByText("No stack has a service matching “paperless”.")).toBeTruthy();
+    expect(await screen.findByText("No app matches “paperless”.")).toBeTruthy();
   });
 });

@@ -1268,7 +1268,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search stacks across configured marketplaces by service label, unit, stack name or description. */
+        /** Search apps across configured marketplaces by label, unit, stack name or description. */
         get: operations["searchMarketplaces"];
         put?: never;
         post?: never;
@@ -4370,32 +4370,33 @@ export interface components {
             /** @description The stack's installed name on this host. */
             name: string;
         };
-        MarketplaceSearchService: {
-            description?: string;
-            icon?: string;
-            label?: string;
-            /** @description Whether any token in the search query matched this service. */
-            matched: boolean;
-            unit: string;
-            upstream?: string;
-        };
-        MarketplaceSearchStack: {
-            /** @description One-line description from the manifest. */
-            description?: string;
+        MarketplaceSearchApp: {
+            /** @description One-line description of what the app does. */
+            description: string;
             /** @description Dashboard-icons slug. */
             icon?: string;
             /** @description Set when a stack with the same source is already on this host. */
             installed?: components["schemas"]["MarketplaceInstalledStack"];
-            /** @description Suggested stack name from the manifest. */
-            name: string;
+            /** @description Display name of the app. */
+            label: string;
             /** @description GitHub owner for github: sources, or the git host for git URLs. */
             owner: string;
             /** @description Whether this host can read the stack's manifest version. */
             readable: boolean;
-            /** @description Services listed for the stack, in manifest order. */
-            services: components["schemas"]["MarketplaceSearchService"][];
+            /** @description Git flake reference of the stack that provides this app. */
             source: string;
-            /** @description Manifest format version listed in the index. */
+            /** @description Suggested stack name from the manifest. */
+            stack: string;
+            /**
+             * Format: int64
+             * @description Number of apps listed by the stack (1 for a single-app stack).
+             */
+            stack_apps: number;
+            /** @description Service unit inside the stack (for example sonarr.service). */
+            unit: string;
+            /** @description Upstream project homepage URL. */
+            upstream?: string;
+            /** @description Manifest format version listed in the stack's index entry. */
             version: string;
         };
         MetricFrames: {
@@ -13090,7 +13091,7 @@ export interface operations {
     searchMarketplaces: {
         parameters: {
             query?: {
-                /** @description Search query (at most 100 bytes). Empty returns every listed stack by name. */
+                /** @description Search query (at most 100 bytes). Empty returns every listed app alphabetically. */
                 q?: string;
             };
             header?: never;
@@ -13105,7 +13106,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MarketplaceSearchStack"][];
+                    "application/json": components["schemas"]["MarketplaceSearchApp"][];
                 };
             };
             /** @description Bad Request */

@@ -55,7 +55,7 @@ func marketplaceCmd() *cli.Command {
 			},
 			{
 				Name:      "search",
-				Usage:     "Search configured marketplaces for stacks by service or name",
+				Usage:     "Search configured marketplaces for apps",
 				ArgsUsage: "[query...]",
 				Action: func(c *cli.Context) error {
 					q := strings.Join(c.Args().Slice(), " ")
@@ -63,11 +63,11 @@ func marketplaceCmd() *cli.Command {
 					if q != "" {
 						path += "?q=" + url.QueryEscape(q)
 					}
-					in, err := call[[]marketplace.MarketplaceSearchStack](c.Context, http.MethodGet, path, nil)
+					in, err := call[[]marketplace.MarketplaceSearchApp](c.Context, http.MethodGet, path, nil)
 					if err != nil {
 						return err
 					}
-					list := []marketplace.MarketplaceSearchStack{}
+					list := []marketplace.MarketplaceSearchApp{}
 					if in != nil {
 						list = *in
 					}
@@ -76,17 +76,17 @@ func marketplaceCmd() *cli.Command {
 					}
 					if len(list) == 0 {
 						if strings.TrimSpace(q) == "" {
-							fmt.Println("No stacks listed.")
+							fmt.Println("No apps listed.")
 						} else {
-							fmt.Println("No matching stacks.")
+							fmt.Println("No matching apps.")
 						}
 						return nil
 					}
 					if strings.TrimSpace(q) == "" {
 						w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-						fmt.Fprintln(w, "STACK\tSTATE\tSOURCE\tDESCRIPTION")
+						fmt.Fprintln(w, "APP\tSTACK\tSTATE\tSOURCE\tDESCRIPTION")
 						for _, r := range list {
-							fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.Name, marketplaceStackState(r), r.Source, r.Description)
+							fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Label, r.Stack, marketplaceAppState(r), r.Source, r.Description)
 						}
 						return w.Flush()
 					}
@@ -94,25 +94,17 @@ func marketplaceCmd() *cli.Command {
 						if i > 0 {
 							fmt.Println()
 						}
-						head := fmt.Sprintf("%s  %s", r.Name, r.Source)
-						if note := marketplaceStackNote(r); note != "" {
+						head := r.Label
+						if r.StackApps > 1 {
+							head += fmt.Sprintf("  (part of %s)", r.Stack)
+						}
+						head += "  " + r.Source
+						if note := marketplaceAppNote(r); note != "" {
 							head += "  [" + note + "]"
 						}
 						fmt.Println(head)
 						if r.Description != "" {
 							fmt.Printf("  %s\n", r.Description)
-						}
-						svcs := shownSearchServices(r.Services)
-						for _, svc := range svcs {
-							label := svc.Label
-							if label == "" {
-								label = strings.TrimSuffix(svc.Unit, ".service")
-							}
-							if svc.Description != "" {
-								fmt.Printf("  - %s: %s\n", label, svc.Description)
-							} else {
-								fmt.Printf("  - %s\n", label)
-							}
 						}
 					}
 					return nil
@@ -122,7 +114,7 @@ func marketplaceCmd() *cli.Command {
 	}
 }
 
-func marketplaceStackState(r marketplace.MarketplaceSearchStack) string {
+func marketplaceAppState(r marketplace.MarketplaceSearchApp) string {
 	switch {
 	case !r.Readable:
 		return "needs-update"
@@ -135,34 +127,21 @@ func marketplaceStackState(r marketplace.MarketplaceSearchStack) string {
 	}
 }
 
-func marketplaceStackNote(r marketplace.MarketplaceSearchStack) string {
+func marketplaceAppNote(r marketplace.MarketplaceSearchApp) string {
 	switch {
 	case !r.Readable:
 		return "needs update: manifest " + r.Version
 	case r.Installed != nil && r.Installed.Approved:
-		if r.Installed.Name != r.Name {
+		if r.Installed.Name != r.Stack {
 			return "installed as " + r.Installed.Name
 		}
 		return "installed"
 	case r.Installed != nil:
-		if r.Installed.Name != r.Name {
+		if r.Installed.Name != r.Stack {
 			return "added as " + r.Installed.Name
 		}
 		return "added"
 	default:
 		return ""
 	}
-}
-
-func shownSearchServices(svcs []marketplace.MarketplaceSearchService) []marketplace.MarketplaceSearchService {
-	matched := make([]marketplace.MarketplaceSearchService, 0, len(svcs))
-	for _, s := range svcs {
-		if s.Matched {
-			matched = append(matched, s)
-		}
-	}
-	if len(matched) > 0 {
-		return matched
-	}
-	return svcs
 }

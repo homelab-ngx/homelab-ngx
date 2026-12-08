@@ -52,18 +52,31 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `[
 			{
+				"unit": "sonarr.service",
+				"label": "Sonarr",
+				"description": "Smart PVR.",
+				"upstream": "https://sonarr.tv",
+				"icon": "sonarr",
 				"source": "github:homelab-ngx/stack-arr",
 				"owner": "homelab-ngx",
-				"name": "arr",
-				"description": "The arr apps.",
-				"icon": "sonarr",
+				"stack": "arr",
+				"stack_apps": 8,
 				"version": "1.1",
 				"readable": true,
-				"installed": {"name": "media-arr", "approved": true},
-				"services": [
-					{"unit": "sonarr.service", "label": "Sonarr", "description": "Smart PVR.", "matched": true},
-					{"unit": "radarr.service", "label": "Radarr", "description": "Movie organizer.", "matched": false}
-				]
+				"installed": {"name": "media-arr", "approved": true}
+			},
+			{
+				"unit": "actual.service",
+				"label": "Actual Budget",
+				"description": "Local-first personal finance app.",
+				"upstream": "https://actualbudget.org",
+				"icon": "actual-budget",
+				"source": "github:homelab-ngx/stack-actual",
+				"owner": "homelab-ngx",
+				"stack": "actual",
+				"stack_apps": 1,
+				"version": "1.1",
+				"readable": true
 			}
 		]`)
 	})
@@ -76,16 +89,16 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if seenQuery != "sonarr" {
 		t.Errorf("query = %q, want sonarr", seenQuery)
 	}
-	for _, want := range []string{"arr", "github:homelab-ngx/stack-arr", "installed as media-arr", "Sonarr: Smart PVR."} {
+	for _, want := range []string{"Sonarr", "(part of arr)", "github:homelab-ngx/stack-arr", "installed as media-arr", "Smart PVR.", "Actual Budget  github:homelab-ngx/stack-actual"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("search output missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "Radarr") {
-		t.Errorf("unmatched service Radarr printed in search output:\n%s", out)
+	if strings.Contains(out, "part of actual") {
+		t.Errorf("single-app stack showed part of:\n%s", out)
 	}
 
-	// Multi-word query is joined and --json prints the raw results.
+	// Multi-word query is joined and --json prints the raw app results.
 	jsonOut, err := captureStdout(t, func() error { return runApp(t, "--json", "marketplace", "search", "usenet", "pvr") })
 	if err != nil {
 		t.Fatal(err)
@@ -93,15 +106,15 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if seenQuery != "usenet pvr" {
 		t.Errorf("multi-word query = %q, want %q", seenQuery, "usenet pvr")
 	}
-	var got []marketplace.MarketplaceSearchStack
+	var got []marketplace.MarketplaceSearchApp
 	if err := json.Unmarshal([]byte(jsonOut), &got); err != nil {
 		t.Fatalf("unmarshal json: %v\n%s", err, jsonOut)
 	}
-	if len(got) != 1 || got[0].Source != "github:homelab-ngx/stack-arr" {
+	if len(got) != 2 || got[0].Label != "Sonarr" || got[0].Source != "github:homelab-ngx/stack-arr" {
 		t.Fatalf("got = %+v", got)
 	}
 
-	// Empty query prints compact table with source.
+	// Empty query prints compact table with app, stack and source.
 	tableOut, err := captureStdout(t, func() error { return runApp(t, "marketplace", "search") })
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +122,7 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if seenQuery != "" {
 		t.Errorf("empty query = %q, want empty", seenQuery)
 	}
-	for _, want := range []string{"STACK", "SOURCE", "github:homelab-ngx/stack-arr", "installed"} {
+	for _, want := range []string{"APP", "STACK", "SOURCE", "Sonarr", "arr", "github:homelab-ngx/stack-arr", "installed"} {
 		if !strings.Contains(tableOut, want) {
 			t.Errorf("empty search output missing %q:\n%s", want, tableOut)
 		}

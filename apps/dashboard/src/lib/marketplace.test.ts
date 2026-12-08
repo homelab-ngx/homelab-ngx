@@ -2,20 +2,24 @@ import { describe, expect, it } from "vitest";
 import {
   githubRepoHref,
   marketplaceAddSource,
+  marketplaceAppKey,
+  marketplaceAppState,
   marketplaceIcon,
-  marketplaceServiceLabel,
   marketplaceSourceGitUrl,
   marketplaceSourceLabel,
-  marketplaceStackState,
-  shownServices,
+  preselectedDisabled,
+  repoHref,
   upstreamHost,
 } from "./marketplace.ts";
 
 describe("marketplace helpers", () => {
-  it("builds icon paths from slugs", () => {
+  it("builds icon paths and stable row keys", () => {
     expect(marketplaceIcon("sonarr")).toBe("/api/marketplaces-icon/sonarr");
     expect(marketplaceIcon(undefined)).toBeUndefined();
     expect(marketplaceIcon("")).toBeUndefined();
+    expect(marketplaceAppKey({ source: "github:homelab-ngx/stack-arr", unit: "sonarr.service" })).toBe(
+      "github:homelab-ngx/stack-arr\0sonarr.service",
+    );
   });
 
   it("formats source labels and converts back to git URLs", () => {
@@ -37,11 +41,16 @@ describe("marketplace helpers", () => {
     });
   });
 
-  it("extracts GitHub repository URLs only for GitHub sources", () => {
+  it("extracts safe repository web URLs", () => {
     expect(githubRepoHref("github:homelab-ngx/stack-arr")).toBe("https://github.com/homelab-ngx/stack-arr");
     expect(githubRepoHref("github:kim/stack-rtorrent/dev")).toBe("https://github.com/kim/stack-rtorrent");
     expect(githubRepoHref("git+https://github.com/kim/stack-rtorrent.git")).toBe("https://github.com/kim/stack-rtorrent");
     expect(githubRepoHref("git+https://codeberg.org/alex/stack-foo")).toBeNull();
+
+    expect(repoHref("github:homelab-ngx/stack-arr")).toBe("https://github.com/homelab-ngx/stack-arr");
+    expect(repoHref("git+https://codeberg.org/alex/stack-foo.git?ref=main")).toBe("https://codeberg.org/alex/stack-foo");
+    expect(repoHref("git+ssh://git@github.com/alex/stack-foo.git")).toBeNull();
+    expect(repoHref("git+https://user:pass@codeberg.org/alex/stack-foo.git")).toBeNull();
   });
 
   it("extracts safe https upstream hosts without www.", () => {
@@ -53,28 +62,69 @@ describe("marketplace helpers", () => {
     expect(upstreamHost(undefined)).toBeNull();
   });
 
-  it("derives stack states and service labels", () => {
-    expect(marketplaceServiceLabel({ unit: "sonarr.service", label: "Sonarr" })).toBe("Sonarr");
-    expect(marketplaceServiceLabel({ unit: "sonarr.service" })).toBe("sonarr");
-
-    expect(marketplaceStackState({ readable: true })).toBe("available");
-    expect(marketplaceStackState({ readable: true, installed: { name: "immich", approved: false } })).toBe("added");
-    expect(marketplaceStackState({ readable: true, installed: { name: "arr", approved: true } })).toBe("installed");
-    expect(marketplaceStackState({ readable: false })).toBe("needs_update");
-    expect(marketplaceStackState({ readable: false, installed: { name: "old", approved: true } })).toBe("needs_update");
+  it("derives app states from stack readability and installation", () => {
+    expect(marketplaceAppState({ readable: true })).toBe("available");
+    expect(marketplaceAppState({ readable: true, installed: { name: "immich", approved: false } })).toBe("added");
+    expect(marketplaceAppState({ readable: true, installed: { name: "arr", approved: true } })).toBe("installed");
+    expect(marketplaceAppState({ readable: false })).toBe("needs_update");
+    expect(marketplaceAppState({ readable: false, installed: { name: "old", approved: true } })).toBe("needs_update");
   });
 
-  it("picks matched sub-rows and falls back to all services when only stack matched", () => {
-    const services = [
-      { unit: "a.service", label: "A", matched: true },
-      { unit: "b.service", label: "B", matched: false },
-      { unit: "c.service", label: "C", matched: false },
-    ];
-    expect(shownServices({ services }, false)).toEqual({ shown: [], hiddenCount: 0 });
-    expect(shownServices({ services }, true)).toEqual({ shown: [services[0]], hiddenCount: 2 });
+  it("preselects the picked app in multi-service stacks while keeping required, needed and support services on", () => {
+    // One-service stack: nothing to pre-disable.
+    expect(
+      preselectedDisabled(
+        [{ unit: "actual.service" }],
+        [{ unit: "actual.service", description: "Finance." }],
+        "actual.service",
+      ),
+    ).toEqual([]);
 
-    const unmatched = services.map((s) => ({ ...s, matched: false }));
-    expect(shownServices({ services: unmatched }, true)).toEqual({ shown: unmatched, hiddenCount: 0 });
+    // Stack with multiple apps + a support service (no description): keeps picked app and support service on.
+    const arrServices = [
+      { unit: "sonarr.service" },
+      { unit: "radarr.service" },
+      { unit: "bazarr.service" },
+      { unit: "postgresql.service" },
+    ];
+    const arrManifest = [
+      { unit: "sonarr.service", description: "TV PVR." },
+      { unit: "radarr.service", description: "Movie manager." },
+      { unit: "bazarr.service", description: "Subtitles." },
+      { unit: "postgresql.service" },
+    ];
+    expect(preselectedDisabled(arrServices, arrManifest, "sonarr.service")).toEqual(["radarr.service", "bazarr.service"]);
+
+    // Stack with required service and `needs` dependency (torrent: vpn required, qui needs qbittorrent).
+    const torrentServices = [
+      { unit: "vpn.service", lock_reason: "required" as const },
+      { unit: "qbittorrent.service" },
+      { unit: "qui.service", needs: ["qbittorrent.service"] },
+      { unit: "transmission.service" },
+      { unit: "deluged.service" },
+    ];
+    const torrentManifest = torrentServices.map((s) => ({ unit: s.unit, description: "App." }));
+    expect(preselectedDisabled(torrentServices, torrentManifest, "qbittorrent.service")).toEqual([
+      "qui.service",
+      "transmission.service",
+      "deluged.service",
+    ]);
+    expect(preselectedDisabled(torrentServices, torrentManifest, "qui.service")).toEqual([
+      "transmission.service",
+      "deluged.service",
+    ]);
+
+    // Single app + support service (heimdall + nginx): nothing to disable.
+    expect(
+      preselectedDisabled(
+        [{ unit: "phpfpm-heimdall.service" }, { unit: "nginx.service" }],
+        [{ unit: "phpfpm-heimdall.service", description: "Dashboard." }, { unit: "nginx.service" }],
+        "phpfpm-heimdall.service",
+      ),
+    ).toEqual([]);
+
+    // Unknown unit (changed in repo since index): leaves all on.
+    expect(preselectedDisabled(arrServices, arrManifest, "missing.service")).toEqual([]);
   });
 
   it("normalizes marketplace add inputs", () => {

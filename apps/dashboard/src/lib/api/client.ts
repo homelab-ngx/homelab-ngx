@@ -33,8 +33,7 @@ export type Finding = Schema<"Finding">;
 export type StackSSHKey = Schema<"StackSSHKey">;
 export type StackSSHKeys = Schema<"StackSSHKeys">;
 export type Marketplace = Schema<"Marketplace">;
-export type MarketplaceSearchStack = Schema<"MarketplaceSearchStack">;
-export type MarketplaceSearchService = Schema<"MarketplaceSearchService">;
+export type MarketplaceSearchApp = Schema<"MarketplaceSearchApp">;
 
 /**
  * The demo build (`vite build --mode demo`) answers every call in the browser

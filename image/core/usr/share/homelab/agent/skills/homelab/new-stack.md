@@ -10,7 +10,7 @@ Search the host's configured marketplaces first. The search runs over cached
 indexes on the host and makes no GitHub calls:
 
 ```sh
-homelab marketplace search <query>   # omit <query> to list every stack; --json goes before marketplace
+homelab marketplace search <query>   # omit <query> to list every app; --json goes before marketplace
 ```
 
 Each result prints the source to pass to `homelab stacks add`. For a

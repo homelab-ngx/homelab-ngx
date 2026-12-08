@@ -3,7 +3,7 @@
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchStack, type Schema, type Stack } from "#lib/api/client.ts";
+  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchApp, type Schema, type Stack } from "#lib/api/client.ts";
   import { busy, checkStackEnabled, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
@@ -14,7 +14,7 @@
   import Pill from "#lib/components/Pill.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
-  import { marketplaceSourceGitUrl } from "#lib/marketplace.ts";
+  import { marketplaceAppKey, marketplaceSourceGitUrl, preselectedDisabled } from "#lib/marketplace.ts";
   import {
     mayFailKinds,
     serviceDisplayName,
@@ -39,10 +39,12 @@
   let kind = $state<Kind>("marketplace");
   let searchQuery = $state("");
   let marketplaceSource = $state<string | null>(null);
-  let addingSource = $state<string | null>(null);
+  let marketplacePickedUnit = $state<string | null>(null);
+  let addingKey = $state<string | null>(null);
   let marketplacesOpen = $state(false);
   let url = $state("");
   let branch = $state("");
+  let gitPickedUnit = $state<string | null>(null);
   let folder = $state("");
   /** The name to install under; empty takes the one the stack suggests. */
   let chosenName = $state("");
@@ -59,6 +61,7 @@
   /** Remembers the last source submitted so Back → Next reuses the fetched stack. */
   let addedSource = $state<string | null>(null);
   let addedChosenName = $state("");
+  let addedPickedUnit = $state<string | null>(null);
   let initializedFor = $state<string | null>(null);
   let lastVarsSig = $state("");
   let checkSeq = 0;
@@ -280,11 +283,12 @@
     }
   }
 
-  async function switchToGit(src: string, errMsg = "") {
+  async function switchToGit(src: string, errMsg = "", pickedUnit: string | null = null) {
     const parsed = marketplaceSourceGitUrl(src);
     kind = "git";
     url = parsed.url;
     branch = parsed.branch;
+    gitPickedUnit = pickedUnit;
     chosenName = "";
     privateKey = null;
     error = errMsg;
@@ -292,25 +296,58 @@
     nameInput?.focus();
   }
 
-  async function submitSource(src: string, requestedName: string, fromMarketplace: boolean) {
+  async function applyPreselection(s: Stack, base: StackEnabledCheck, pickedUnit: string | null): Promise<StackEnabledCheck> {
+    const disabled = preselectedDisabled(base.services, s.fetched.manifest.services ?? [], pickedUnit);
+    if (disabled.length === 0) return base;
+    try {
+      return await checkStackEnabled(s.name, { rev: s.fetched.rev, disabled });
+    } catch {
+      return base;
+    }
+  }
+
+  async function submitSource(src: string, requestedName: string, fromMarketplace: boolean, pickedUnit: string | null = null) {
     // Going Back to Source and continuing unchanged reuses the fetched stack.
     if (stack.data && check && addedSource === src && addedChosenName === requestedName) {
       error = "";
+      if (pickedUnit !== addedPickedUnit) {
+        const s = stack.data;
+        const seq = ++checkSeq;
+        working = true;
+        addingKey = fromMarketplace && pickedUnit ? marketplaceAppKey({ source: src, unit: pickedUnit }) : null;
+        try {
+          const base = await checkStackEnabled(s.name, { rev: s.fetched.rev });
+          const res = await applyPreselection(s, base, pickedUnit);
+          if (seq !== checkSeq) return;
+          check = res;
+          addedPickedUnit = pickedUnit;
+          serviceCascade = null;
+          currentStep = firstStepAfterSource(res);
+        } catch (err) {
+          if (seq === checkSeq) error = describe(err);
+        } finally {
+          working = false;
+          addingKey = null;
+        }
+        return;
+      }
       currentStep = firstStepAfterSource(check);
       return;
     }
     error = "";
     working = true;
-    addingSource = fromMarketplace ? src : null;
+    addingKey = fromMarketplace && pickedUnit ? marketplaceAppKey({ source: src, unit: pickedUnit }) : null;
     try {
       const s = await call<Stack>(api.POST("/stacks", { body: { source: src, name: requestedName || undefined } }));
       const seq = ++checkSeq;
-      const res = await checkStackEnabled(s.name, { rev: s.fetched.rev });
+      const base = await checkStackEnabled(s.name, { rev: s.fetched.rev });
+      const res = await applyPreselection(s, base, pickedUnit);
       if (seq !== checkSeq) return;
       privateKey = null;
       name = s.name;
       addedSource = src;
       addedChosenName = requestedName;
+      addedPickedUnit = pickedUnit;
       initializedFor = s.name;
       lastVarsSig = varsSignature(s);
       check = res;
@@ -330,7 +367,7 @@
       } else if (err instanceof ProblemError && (err.code === "stack_exists" || err.code === "iface_taken")) {
         const msg = `${describe(err)}. Set another name below.`;
         if (fromMarketplace) {
-          await switchToGit(src, msg);
+          await switchToGit(src, msg, pickedUnit);
         } else {
           privateKey = null;
           error = msg;
@@ -342,18 +379,20 @@
       }
     } finally {
       working = false;
-      addingSource = null;
+      addingKey = null;
     }
   }
 
   async function submitAdd() {
     if (!source || (kind !== "marketplace" && nameHint)) return;
-    await submitSource(source, kind === "marketplace" ? "" : chosenName.trim(), kind === "marketplace");
+    const pickedUnit = kind === "marketplace" ? marketplacePickedUnit : kind === "git" ? gitPickedUnit : null;
+    await submitSource(source, kind === "marketplace" ? "" : chosenName.trim(), kind === "marketplace", pickedUnit);
   }
 
-  async function addFromMarketplace(st: MarketplaceSearchStack) {
-    marketplaceSource = st.source;
-    await submitSource(st.source, "", true);
+  async function addFromMarketplace(app: MarketplaceSearchApp) {
+    marketplaceSource = app.source;
+    marketplacePickedUnit = app.unit;
+    await submitSource(app.source, "", true, app.unit);
   }
 
   async function continueStack(stackName: string, src: string) {
@@ -480,10 +519,10 @@
       query={searchQuery}
       onQueryChange={(q) => (searchQuery = q)}
       {working}
-      {addingSource}
-      onAdd={(st) => void addFromMarketplace(st)}
+      {addingKey}
+      onAdd={(app) => void addFromMarketplace(app)}
       onContinue={(stackName, src) => void continueStack(stackName, src)}
-      onAddAnotherName={(st) => void switchToGit(st.source)}
+      onAddAnotherName={(app) => void switchToGit(app.source, "", app.unit)}
       onOpenMarketplaces={() => (marketplacesOpen = true)}
     />
   {:else}
@@ -492,7 +531,7 @@
         <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
           <label class="flex flex-col gap-1">
             <span class="label">URL</span>
-            <input class="input" bind:value={url} placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
+            <input class="input" bind:value={url} oninput={() => (gitPickedUnit = null)} placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
           </label>
           <label class="flex flex-col gap-1">
             <span class="label">Branch or tag (optional)</span>

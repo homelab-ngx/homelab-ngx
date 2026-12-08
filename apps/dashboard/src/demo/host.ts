@@ -39,11 +39,31 @@ export interface DemoLinkRecord {
   updated_at: string;
 }
 
+export interface DemoMarketplaceService {
+  unit: string;
+  label?: string;
+  description?: string;
+  upstream?: string;
+  icon?: string;
+}
+
+export interface DemoMarketplaceStack {
+  source: string;
+  owner: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  version: string;
+  readable: boolean;
+  installed?: Schema<"MarketplaceInstalledStack">;
+  services: DemoMarketplaceService[];
+}
+
 export interface Host {
   now: () => number;
   stacks: Stack[];
   marketplaces: Schema<"Marketplace">[];
-  marketplaceStacks: Schema<"MarketplaceSearchStack">[];
+  marketplaceStacks: DemoMarketplaceStack[];
   linkRecords: DemoLinkRecord[];
   services: Schema<"ServiceInfo">[];
   updates: Schema<"StackUpdate">[];
@@ -1223,7 +1243,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "A local-first personal finance app.",
             upstream: "https://actualbudget.org",
             icon: "actual-budget",
-            matched: false,
           },
         ],
       },
@@ -1243,7 +1262,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Smart PVR for Usenet and torrent users.",
             upstream: "https://sonarr.tv",
             icon: "sonarr",
-            matched: false,
           },
           {
             unit: "radarr.service",
@@ -1251,7 +1269,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Movie organizer and manager for Usenet and torrent users.",
             upstream: "https://radarr.video",
             icon: "radarr",
-            matched: false,
           },
           {
             unit: "lidarr.service",
@@ -1259,7 +1276,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Music collection manager for Usenet and tracker users.",
             upstream: "https://lidarr.audio",
             icon: "lidarr",
-            matched: false,
           },
           {
             unit: "prowlarr.service",
@@ -1267,14 +1283,12 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Indexer manager and proxy for Usenet and trackers.",
             upstream: "https://prowlarr.com",
             icon: "prowlarr",
-            matched: false,
           },
           {
             unit: "postgresql.service",
             label: "PostgreSQL",
             upstream: "https://www.postgresql.org",
             icon: "postgresql",
-            matched: false,
           },
           {
             unit: "seerr.service",
@@ -1282,7 +1296,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Media request and discovery manager.",
             upstream: "https://docs.seerr.dev",
             icon: "jellyseerr",
-            matched: false,
           },
           {
             unit: "maintainerr.service",
@@ -1290,7 +1303,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Media library cleanup and rule engine.",
             upstream: "https://maintainerr.info",
             icon: "maintainerr",
-            matched: false,
           },
           {
             unit: "bazarr.service",
@@ -1298,7 +1310,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Companion application to manage and download subtitles.",
             upstream: "https://www.bazarr.media",
             icon: "bazarr",
-            matched: false,
           },
           {
             unit: "sabnzbd.service",
@@ -1306,7 +1317,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Automated Usenet download tool.",
             upstream: "https://sabnzbd.org",
             icon: "sabnzbd",
-            matched: false,
           },
         ],
       },
@@ -1325,7 +1335,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Self-hosted audiobook and podcast server.",
             upstream: "https://www.audiobookshelf.org",
             icon: "audiobookshelf",
-            matched: false,
           },
         ],
       },
@@ -1345,21 +1354,18 @@ export function newHost(now: () => number = Date.now): Host {
             description: "High performance self-hosted photo and video management solution.",
             upstream: "https://immich.app",
             icon: "immich",
-            matched: false,
           },
           {
             unit: "immich-machine-learning.service",
             label: "Immich machine learning",
             upstream: "https://immich.app",
             icon: "immich",
-            matched: false,
           },
           {
             unit: "postgresql.service",
             label: "PostgreSQL",
             upstream: "https://www.postgresql.org",
             icon: "postgresql",
-            matched: false,
           },
         ],
       },
@@ -1378,7 +1384,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "A torrent client for ncurses, using the libtorrent libraries.",
             upstream: "https://github.com/rakshasa/rtorrent",
             icon: "rtorrent",
-            matched: false,
           },
         ],
       },
@@ -1397,7 +1402,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "qBittorrent torrent client.",
             upstream: "https://www.qbittorrent.org",
             icon: "qbittorrent",
-            matched: false,
           },
           {
             unit: "transmission.service",
@@ -1405,7 +1409,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "A fast, easy and free torrent client.",
             upstream: "https://transmissionbt.com",
             icon: "transmission",
-            matched: false,
           },
           {
             unit: "deluge.service",
@@ -1413,14 +1416,12 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Lightweight, full-featured torrent client.",
             upstream: "https://deluge-torrent.org",
             icon: "deluge",
-            matched: false,
           },
           {
             unit: "vpn.service",
             label: "WireGuard VPN",
             upstream: "https://www.wireguard.com",
             icon: "wireguard",
-            matched: false,
           },
           {
             unit: "qui.service",
@@ -1428,7 +1429,6 @@ export function newHost(now: () => number = Date.now): Host {
             description: "Fast web interface for managing downloads.",
             upstream: "https://github.com/autobrr/qui",
             icon: "qbittorrent",
-            matched: false,
           },
         ],
       },
@@ -1511,7 +1511,7 @@ export function removeMarketplace(h: Host, id: number): void {
 export function searchMarketplace(
   h: Host,
   q: string,
-): Schema<"MarketplaceSearchStack">[] {
+): Schema<"MarketplaceSearchApp">[] {
   if (new TextEncoder().encode(q).length > 100) {
     throw new DemoProblem(400, "invalid_query", "query is longer than 100 bytes");
   }
@@ -1519,58 +1519,65 @@ export function searchMarketplace(
   const tokens = empty ? [] : [...new Set(marketplaceWords(q))];
   if (!empty && tokens.length === 0) return [];
 
-  const hits: { score: number; stack: Schema<"MarketplaceSearchStack"> }[] = [];
+  const hits: { score: number; lower: string; app: Schema<"MarketplaceSearchApp"> }[] = [];
   for (const st of h.marketplaceStacks) {
-    let score = 0;
-    const svcMatched = st.services.map(() => false);
-    if (!empty) {
-      const nameWords = marketplaceWords(st.name);
-      const descWords = marketplaceWords(st.description ?? "");
-      const svcWords = st.services.map((s) => ({
-        label: marketplaceWords(s.label ?? ""),
-        unit: marketplaceWords(s.unit.replace(/\.service$/, "")),
-        desc: marketplaceWords(s.description ?? ""),
-      }));
-      let ok = true;
-      for (const tok of tokens) {
-        let best = 0;
-        if (hasPrefix(tok, nameWords)) best = 3;
-        else if (hasPrefix(tok, descWords)) best = 1;
-        for (let i = 0; i < svcWords.length; i++) {
-          const sw = svcWords[i]!;
-          let m = false;
-          if (hasPrefix(tok, sw.label)) {
-            if (best < 3) best = 3;
-            m = true;
+    const apps = st.services.filter((s) => Boolean(s.description?.trim()));
+    if (apps.length === 0) continue;
+    const stackNameWords = empty ? [] : marketplaceWords(st.name);
+    const stackDescWords = empty || apps.length !== 1 ? [] : marketplaceWords(st.description ?? "");
+
+    for (const svc of apps) {
+      const label = svc.label || svc.unit.replace(/\.service$/, "");
+      let score = 0;
+      if (!empty) {
+        const labelWords = marketplaceWords(label);
+        const unitWords = marketplaceWords(svc.unit.replace(/\.service$/, ""));
+        const descWords = marketplaceWords(svc.description ?? "");
+        let ok = true;
+        for (const tok of tokens) {
+          let best = 0;
+          if (hasPrefix(tok, labelWords)) best = 4;
+          else if (hasPrefix(tok, unitWords)) best = 3;
+          else if (hasPrefix(tok, stackNameWords)) best = 2;
+          else if (hasPrefix(tok, descWords) || hasPrefix(tok, stackDescWords)) best = 1;
+          if (best === 0) {
+            ok = false;
+            break;
           }
-          if (hasPrefix(tok, sw.unit)) {
-            if (best < 2) best = 2;
-            m = true;
-          }
-          if (hasPrefix(tok, sw.desc)) {
-            if (best < 1) best = 1;
-            m = true;
-          }
-          if (m) svcMatched[i] = true;
+          score += best;
         }
-        if (best === 0) {
-          ok = false;
-          break;
-        }
-        score += best;
+        if (!ok) continue;
       }
-      if (!ok) continue;
+      hits.push({
+        score,
+        lower: label.toLowerCase(),
+        app: {
+          unit: svc.unit,
+          label,
+          description: svc.description!,
+          ...(svc.upstream ? { upstream: svc.upstream } : {}),
+          ...(svc.icon ? { icon: svc.icon } : {}),
+          source: st.source,
+          owner: st.owner,
+          stack: st.name,
+          stack_apps: apps.length,
+          version: st.version,
+          readable: st.readable,
+          ...(st.installed ? { installed: st.installed } : {}),
+        },
+      });
     }
-    hits.push({
-      score,
-      stack: {
-        ...st,
-        services: st.services.map((s, i) => ({ ...s, matched: svcMatched[i]! })),
-      },
-    });
   }
-  hits.sort((a, b) => b.score - a.score || a.stack.name.localeCompare(b.stack.name));
-  return hits.map((x) => x.stack);
+  hits.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.lower.localeCompare(b.lower) ||
+      a.app.label.localeCompare(b.app.label) ||
+      a.app.stack.localeCompare(b.app.stack) ||
+      a.app.source.localeCompare(b.app.source) ||
+      a.app.unit.localeCompare(b.app.unit),
+  );
+  return hits.map((x) => x.app);
 }
 
 const idlePower = (boot: string): Schema<"PowerStatus"> => ({

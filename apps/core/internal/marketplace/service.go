@@ -226,9 +226,9 @@ func (s *Service) RefreshDue(ctx context.Context) error {
 }
 
 // Search scans the cached indexes across all configured marketplaces and
-// returns matching stacks ranked by score and name. A never-fetched
+// returns matching apps ranked by score and label. A never-fetched
 // marketplace whose next_try has passed is refreshed in the background.
-func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearchStack, error) {
+func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearchApp, error) {
 	if len(query) > MaxSearchQuery {
 		return nil, httpx.BadRequest("invalid_query", "query is longer than %d bytes", MaxSearchQuery)
 	}
