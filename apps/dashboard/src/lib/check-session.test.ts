@@ -33,6 +33,7 @@ function stackFixture(name: string, over: Partial<Stack> = {}): Stack {
     label: name,
     address: "",
     source: `github:example/${name}`,
+    source_parts: { name, owner: "example", local: false },
     source_dirty: false,
     created_at: "",
     fetched: { at: "", rev: "r2", url: "", manifest: { name, version: "1.0", health: { units: [] } } },
