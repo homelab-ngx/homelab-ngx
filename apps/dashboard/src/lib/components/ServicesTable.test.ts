@@ -81,6 +81,16 @@ describe("ServicesTable", () => {
     expect(screen.queryByRole("link", { name: "Logs" })).toBeNull();
   });
 
+  it("stacks CPU and memory under the service name for narrow screens when usage exists", () => {
+    show([
+      { ...unit("media-plex", "active"), usage: { cpu_percent: 2, memory_bytes: 1_500_000_000 } },
+      unit("media-sonarr", "inactive"),
+    ]);
+
+    expect(screen.getByText("2% CPU · 1.5 GB")).toBeTruthy();
+    expect(screen.queryByText("– CPU")).toBeNull();
+  });
+
   it("shows a disabled service as disabled and enables it at once when nothing switches along", async () => {
     const calls = fakeCalls((body) =>
       body.toggle ? checkResp({ disabled: [], switched: [], toggle_target: "sonarr.service" }) : checkResp({ disabled: ["sonarr.service"] }),

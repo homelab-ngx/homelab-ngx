@@ -48,9 +48,16 @@ describe("StackGrid", () => {
   afterEach(cleanup);
 
   it("links each card to its stack, titled by its label, with its icon", () => {
-    const { container } = render(StackGrid, { props: { stacks: [stack("media", { label: "Movies & TV" }, "plex")], services: [], view: "minimal" } });
+    const { container } = render(StackGrid, {
+      props: {
+        stacks: [stack("media", { label: "Movies & TV" }, "plex"), stack("photos", { label: "Photos" })],
+        services: [],
+        view: "minimal",
+      },
+    });
     expect(card("Movies & TV").getAttribute("href")).toBe("/stacks/media");
     expect(within(card("Movies & TV")).getByText("media")).toBeTruthy();
+    expect(within(card("Photos")).queryByText("photos")).toBeNull();
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/api/stacks/media/icon?rev=abcdef0123");
   });
 

@@ -7,6 +7,7 @@
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
+  import Help from "#lib/components/Help.svelte";
   import HistoryTable from "#lib/components/HistoryTable.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
@@ -25,6 +26,7 @@
     routeLinks,
     servicesOf,
     stackIcon,
+    stackSlug,
     stackTitle,
     stateLabel,
     stateTone,
@@ -174,30 +176,33 @@
   {@const s = stack.data}
   {@const src = s.source_parts}
   {@const title = stackTitle(s)}
+  {@const slug = stackSlug(s)}
   {@const h = s.health}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
   <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
       <section aria-labelledby="stack-h" class="overflow-hidden rounded-lg border border-line bg-surface">
-        <div class="flex flex-col gap-3.5 p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-col gap-3 p-4 sm:p-5">
+          <div class="flex items-start gap-3.5 sm:gap-4">
             <StackIcon src={stackIcon(s)} name={title} size="lg" />
-            <div class="flex flex-wrap items-center gap-3">
-              <UpdateChip stack={s} />
-              <Pill tone={stateTone[h.state]}>
-                {stateLabel[h.state]}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
-              </Pill>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                <h1 id="stack-h" class="text-xl leading-tight font-semibold">{title}</h1>
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <UpdateChip stack={s} />
+                  <Pill tone={stateTone[h.state]}>
+                    {stateLabel[h.state]}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
+                  </Pill>
+                </div>
+              </div>
+              <p class="mt-1 break-words text-muted">
+                {#if slug}{slug} ·{/if}
+                {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
+                {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
+                {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
+                {#if src.folder}· {src.folder}{/if}
+              </p>
             </div>
-          </div>
-          <div>
-            <h1 id="stack-h" class="text-xl font-semibold">{title}</h1>
-            <p class="mt-0.5 text-muted">
-              {#if s.label}{s.name} ·{/if}
-              {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
-              {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
-              {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
-              {#if src.folder}· {src.folder}{/if}
-            </p>
           </div>
           {#if routeLinks(s.approved, s.declined_grants).length > 0}
             <ul class="flex flex-wrap gap-1.5" aria-label="Addresses">
@@ -363,10 +368,11 @@
           <span>Start at boot</span>
           <Switch checked={s.autostart} label="Start at boot" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
         </div>
-        <div class="flex items-center justify-between gap-3">
-          <label for="quiet-updates" title="Dependency-only updates, at night, at most weekly">Quiet updates</label>
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <Help label="Quiet updates">Dependency-only updates, at night, at most weekly.</Help>
           <select
             id="quiet-updates"
+            aria-label="Quiet updates"
             class="input w-auto"
             disabled={quiet.isPending}
             value={s.quiet_updates}
@@ -407,7 +413,7 @@
     <div class="space-y-3">
       <div>
         <p class="label">Deleted</p>
-        <p>Container, web addresses, firewall rules, saved versions and history.</p>
+        <p>Running stack, web addresses, firewall rules, saved versions and history.</p>
       </div>
       <div>
         <p class="label">Kept</p>

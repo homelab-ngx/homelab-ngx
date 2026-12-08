@@ -60,6 +60,12 @@ export function logUnits(stack: string, services: ServiceInfo[]): { id: string; 
 /** What people see a stack called: its label, else its name. */
 export const stackTitle = (s: Pick<Stack, "name" | "label">) => s.label || s.name;
 
+/** The stack's slug when it differs from its label (case-insensitive). */
+export function stackSlug(s: Pick<Stack, "name" | "label">): string {
+  const label = s.label?.trim();
+  return label && label.toLowerCase() !== s.name.toLowerCase() ? s.name : "";
+}
+
 /** The tone of a stack's state mark. */
 export const stateTone: Record<StackState, Tone> = {
   running: "ok",

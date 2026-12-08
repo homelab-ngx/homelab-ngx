@@ -3,7 +3,7 @@
   import { DropdownMenu } from "bits-ui";
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
   import { bytes, cpu } from "#lib/format.ts";
-  import { routeLinks, servicesOf, shortName, stackIcon, stackTitle, stateLabel, stateTone, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
+  import { routeLinks, servicesOf, shortName, stackIcon, stackSlug, stackTitle, stateLabel, stateTone, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import type { StacksView } from "#lib/stacksView.svelte.ts";
   import Pill from "./Pill.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -30,8 +30,9 @@
      icons, Detailed as a row each. -->
 <ul class="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))]">
   {#each cards as { stack: s, units, health: h, links } (s.name)}
+    {@const slug = stackSlug(s)}
     {@const usage = s.running && s.usage ? `${cpu(s.usage.cpu_percent)} CPU · ${bytes(s.usage.memory_bytes)}` : ""}
-    {@const sub = view === "detailed" ? [s.label ? s.name : "", usage].filter(Boolean).join(" · ") : s.label ? s.name : ""}
+    {@const sub = view === "detailed" ? [slug, usage].filter(Boolean).join(" · ") : slug}
     <li class="relative flex">
       <a
         href="/stacks/{s.name}"

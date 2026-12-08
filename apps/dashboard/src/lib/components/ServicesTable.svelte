@@ -204,12 +204,23 @@
     <tbody>
       {#each services as u (u.name)}
         {@const tone = unitTone(u)}
+        {@const mobileUsage = [
+          u.usage?.cpu_percent !== undefined ? `${cpu(u.usage.cpu_percent)} CPU` : "",
+          u.usage?.memory_bytes !== undefined ? bytes(u.usage.memory_bytes) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         <tr class="border-b border-line last:border-0 {tone === 'bad' ? 'bg-bad-soft' : ''}">
           <td class="py-1.5 pr-3 pl-4">
-            <span class="flex min-w-0 items-center gap-2.5">
+            <div class="flex min-w-0 items-center gap-2.5">
               <StackIcon src={unitIcon(stack, u)} name={shortName(stack.name, u.name)} size="sm" dim={tone === "idle"} />
-              <span class="truncate">{shortName(stack.name, u.name)}</span>
-            </span>
+              <div class="min-w-0">
+                <div class="truncate">{shortName(stack.name, u.name)}</div>
+                {#if mobileUsage}
+                  <div class="text-xs text-muted tabular-nums sm:hidden">{mobileUsage}</div>
+                {/if}
+              </div>
+            </div>
           </td>
           <td class="px-3 py-1.5"><Pill {tone}>{unitWord(u)}</Pill></td>
           <td class="px-3 py-1.5 text-right max-sm:hidden">{cpu(u.usage?.cpu_percent)}</td>

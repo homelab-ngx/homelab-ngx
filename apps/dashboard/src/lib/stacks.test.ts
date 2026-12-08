@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, stackIcon, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -37,6 +37,12 @@ describe("stack titles", () => {
   it("shows the label, else the name", () => {
     expect(stackTitle(stack())).toBe("media");
     expect(stackTitle(stack({ label: "Movies & TV" }))).toBe("Movies & TV");
+  });
+
+  it("shows the slug only when the label differs case-insensitively", () => {
+    expect(stackSlug(stack({ name: "photos", label: "Photos" }))).toBe("");
+    expect(stackSlug(stack({ name: "media", label: "" }))).toBe("");
+    expect(stackSlug(stack({ name: "media", label: "Movies & TV" }))).toBe("media");
   });
 
   it("looks a title up by name, and keeps a name it does not know", () => {
