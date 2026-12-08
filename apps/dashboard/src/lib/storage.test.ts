@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
+import { ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -110,6 +110,27 @@ describe("folders", () => {
     expect(folderName("/var/mnt/pool/media/films", "/var/mnt/pool")).toBe("media/films");
     expect(folderName("/var/mnt/pooled/x", "/var/mnt/pool")).toBe("/var/mnt/pooled/x");
     expect(folderName("/srv/x", "")).toBe("/srv/x");
+  });
+
+  it("sorts folders by size descending with alphabetical tie-break", () => {
+    const folders = [
+      sub("/pool/photos", TB),
+      sub("/pool/media", 3 * TB),
+      sub("/pool/zeta", TB),
+      sub("/pool/alpha", TB),
+      sub("/pool/empty", 0),
+      sub("/pool/unmeasured", -1),
+      sub("/pool/another", -1),
+    ];
+    expect(sortFolders(folders, "/pool").map((f) => folderName(f.path, "/pool"))).toEqual([
+      "media",
+      "alpha",
+      "photos",
+      "zeta",
+      "empty",
+      "another",
+      "unmeasured",
+    ]);
   });
 });
 

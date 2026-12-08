@@ -158,9 +158,17 @@ export function folderName(path: string, mountdir: string): string {
   return (mountdir && path.startsWith(`${mountdir}/`) && path.slice(mountdir.length + 1)) || path;
 }
 
+/** Subvolumes sorted by size descending, with alphabetical tie-break so rows match the capacity bar. */
+export function sortFolders(folders: Subvolume[], mountdir: string): Subvolume[] {
+  return [...folders].sort((a, b) => b.used_bytes - a.used_bytes || folderName(a.path, mountdir).localeCompare(folderName(b.path, mountdir)));
+}
+
 export function segments(folders: Subvolume[], total: number, mountdir: string, used = total, named = 3): Segment[] {
   if (total <= 0) return [];
-  const measured = folders.filter((f) => f.used_bytes > 0).sort((a, b) => b.used_bytes - a.used_bytes);
+  const measured = sortFolders(
+    folders.filter((f) => f.used_bytes > 0),
+    mountdir,
+  );
   const name = (path: string) => folderName(path, mountdir);
   const seg = (label: string, bytes: number, other = false): Segment => ({
     label,

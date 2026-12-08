@@ -4,7 +4,7 @@
   import Help from "#lib/components/Help.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import { ago, bytes } from "#lib/format.ts";
-  import { browseHref, canEditSubvolumeProfile, capacity, effectiveCopies, folderName, isTiered, measuredAt, profileLabel, segments, swatchOf, usedBy } from "#lib/storage.ts";
+  import { browseHref, canEditSubvolumeProfile, capacity, effectiveCopies, folderName, isTiered, measuredAt, profileLabel, segments, sortFolders, swatchOf, usedBy } from "#lib/storage.ts";
   import StackChips from "./StackChips.svelte";
 
   type Pool = Schema<"Pool">;
@@ -26,6 +26,8 @@
   const all = $derived(groups.flatMap((g) => g.folders));
   /** One pool: its band is the box's own; several: a band per pool. */
   const single = $derived(groups.length === 1);
+  /** Show the Profile column across all pools when any pool supports profile edits, so columns align. */
+  const anyEditable = $derived(groups.some((g) => canEditSubvolumeProfile(g.pool)));
   const calculated = (folders: Subvolume[]) => {
     if (measuring) return "Recalculating…";
     const at = measuredAt(folders);
@@ -58,6 +60,7 @@
   {#each groups as g (g.pool.uuid)}
     {@const cap = capacity(g.pool)}
     {@const segs = cap ? segments(g.folders, cap.total, g.pool.mountdir, cap.used) : []}
+    {@const sorted = sortFolders(g.folders, g.pool.mountdir)}
     {@const tiered = isTiered(g.pool)}
     {@const editable = canEditSubvolumeProfile(g.pool)}
     {@const poolCopies = Math.max(1, g.pool.data_replicas || 1)}
@@ -69,12 +72,21 @@
       </div>
     {/if}
     <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-left tabular-nums">
+      <table class="w-full table-fixed border-collapse text-left tabular-nums">
+        <colgroup>
+          <col />
+          <col class="w-24 sm:w-28" />
+          {#if anyEditable}
+            <col class="max-sm:hidden sm:w-32 md:w-40" />
+          {/if}
+          <col class="max-sm:hidden {anyEditable ? 'sm:w-[32%] md:w-[36%]' : 'sm:w-[38%] md:w-[44%]'}" />
+          <col class="w-14" />
+        </colgroup>
         <thead>
           <tr class="border-b border-line">
             <th scope="col" class="label px-3 py-2">Subvolume</th>
             <th scope="col" class="label px-3 py-2 text-right">Size</th>
-            {#if editable}
+            {#if anyEditable}
               <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">
                 <Help label="Profile">
                   Where files are kept and how many copies the pool holds. Hot stays on SSD; Cached writes to SSD and moves to HDD; Cold stays on HDD.
@@ -86,7 +98,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each g.folders as f (f.id)}
+          {#each sorted as f (f.id)}
             {@const name = folderName(f.path, g.pool.mountdir)}
             {@const users = usedBy(f.path, stacks)}
             {@const swatch = swatchOf(segs, name, f.used_bytes > 0)}
@@ -98,18 +110,20 @@
             ]}
             <tr class="border-b border-line last:border-0">
               <td class="px-3 py-2">
-                <span class="inline-flex items-center gap-2">
+                <span class="inline-flex max-w-full items-center gap-2">
                   <span aria-hidden="true" class="size-2.5 shrink-0 rounded-sm" style:background={swatch ?? "transparent"}></span>
-                  <a class="link [overflow-wrap:anywhere]" href={browseHref(f.path)} title={f.path}>{name}</a>
+                  <a class="link min-w-0 [overflow-wrap:anywhere]" href={browseHref(f.path)} title={f.path}>{name}</a>
                 </span>
                 {#if users.length > 0}
                   <span class="mt-1 flex flex-wrap gap-1 pl-4.5 sm:hidden"><StackChips names={users} {stacks} /></span>
                 {/if}
               </td>
               <td class="px-3 py-2 text-right whitespace-nowrap">{f.used_bytes < 0 ? "–" : bytes(f.used_bytes)}</td>
-              {#if editable}
+              {#if anyEditable}
                 <td class="px-3 py-2 whitespace-nowrap max-sm:hidden">
-                  {#if tiered && f.profile}
+                  {#if !editable}
+                    <span class="text-muted">–</span>
+                  {:else if tiered && f.profile}
                     <span class={f.profile === "cached" ? "text-muted" : ""}>{profileLabel[f.profile]}</span>
                     {#if copiesCustom}
                       <span class={copies === 1 && poolCopies > 1 ? "text-warn" : "text-muted"}>· {copies}×</span>
@@ -133,7 +147,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan={editable ? 5 : 4} class="px-3 py-3 text-muted">No subvolumes yet.</td></tr>
+            <tr><td colspan={anyEditable ? 5 : 4} class="px-3 py-3 text-muted">No subvolumes yet.</td></tr>
           {/each}
         </tbody>
       </table>

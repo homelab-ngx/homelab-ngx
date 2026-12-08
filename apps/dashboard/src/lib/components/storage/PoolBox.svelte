@@ -123,18 +123,25 @@
         </button>
       </form>
     {:else if cap}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
-        <div class="flex h-2 min-w-48 flex-1 overflow-hidden rounded-full bg-sunken" role="img" aria-label="{Math.round(cap.percent)}% used">
+      <div class="flex flex-col gap-2 tabular-nums sm:flex-row sm:items-center sm:gap-4">
+        <div class="flex h-2 w-full overflow-hidden rounded-full bg-sunken sm:min-w-48 sm:flex-1" role="img" aria-label="{Math.round(cap.percent)}% used">
           {#if segs.length > 0}
             {#each segs as s, i (s.label)}
-              <span class="h-full not-first:border-l not-first:border-surface" style:width="{s.percent}%" style:background={segmentColor(i, s.other)}></span>
+              <span
+                class="h-full not-first:border-l not-first:border-surface"
+                style:width="{s.percent}%"
+                style:background={segmentColor(i, s.other)}
+                title="{s.label} · {bytes(s.bytes)}"
+              ></span>
             {/each}
           {:else}
-            <span class="h-full bg-accent" style:width="{cap.percent}%"></span>
+            <span class="h-full bg-accent" style:width="{cap.percent}%" title="{bytes(cap.used)} used"></span>
           {/if}
         </div>
-        <span class="whitespace-nowrap">{bytes(cap.used)} <span class="text-muted">used of {bytes(cap.total)}</span></span>
-        <span class="whitespace-nowrap {toneText[fullness(cap.percent)]}">{bytes(cap.free)} free</span>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 sm:shrink-0">
+          <span class="whitespace-nowrap">{bytes(cap.used)} <span class="text-muted">used of {bytes(cap.total)}</span></span>
+          <span class="whitespace-nowrap {toneText[fullness(cap.percent)]}">{bytes(cap.free)} free</span>
+        </div>
       </div>
     {:else}
       <p class="text-muted">The pool's size could not be read.</p>
@@ -146,18 +153,25 @@
     {#if !advanced}
       {@const flagged = flaggedDisks(p.disks)}
       {#if flagged.length > 0}
-        <ul class="mt-3 grid gap-1.5 border-t border-line pt-3" aria-label="Degraded disks">
+        <ul class="mt-3 grid gap-1.5 border-t border-line pt-3 tabular-nums" aria-label="Degraded disks">
           {#each flagged as d (d.path)}
             {@const st = poolDiskState(d)}
             {@const h = d.health}
+            {@const badCount = h && h.bad_sectors > 0 ? h.bad_sectors : 0}
             <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Pill tone={st.tone}>{st.word}</Pill>
+              <Pill tone={st.tone}>
+                {#if st.word === "bad sectors" && badCount > 0}
+                  {badCount} bad sector{badCount === 1 ? "" : "s"}
+                {:else}
+                  {st.word}
+                {/if}
+              </Pill>
               <span>{d.name}</span>
               {#if d.friendly_name || d.model}
                 <span class="text-muted">{d.friendly_name || d.model}</span>
               {/if}
-              {#if h && h.bad_sectors > 0}
-                <span class="text-xs text-warn tabular-nums">{h.bad_sectors} bad sectors</span>
+              {#if badCount > 0 && st.word !== "bad sectors"}
+                <span class="text-xs text-warn">{badCount} bad sector{badCount === 1 ? "" : "s"}</span>
               {/if}
             </li>
           {/each}
