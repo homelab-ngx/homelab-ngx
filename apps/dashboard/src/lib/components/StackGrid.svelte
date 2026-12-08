@@ -32,10 +32,10 @@
   {#each cards as { stack: s, units, health: h, links } (s.name)}
     {@const title = stackTitle(s)}
     {@const slug = stackSlug(s)}
-    {@const usage = s.running && s.usage ? `${cpu(s.usage.cpu_percent)} CPU · ${bytes(s.usage.memory_bytes)}` : ""}
+    {@const usage = view === "detailed" && s.running && s.usage ? s.usage : null}
     {@const sole = view === "minimal" && !slug && units.length === 1 ? shortName(s.name, units[0]!.name) : ""}
-    {@const sub = view === "detailed" ? [slug, usage].filter(Boolean).join(" · ") : slug || (sole.toLowerCase() !== title.toLowerCase() ? sole : "")}
-    {@const hasSecondLine = Boolean(sub) || (view === "minimal" && units.length > 1)}
+    {@const sub = view === "detailed" ? slug : slug || (sole.toLowerCase() !== title.toLowerCase() ? sole : "")}
+    {@const hasSecondLine = Boolean(sub) || Boolean(usage) || (view === "minimal" && units.length > 1)}
     <li class="relative flex">
       <a
         href="/stacks/{s.name}"
@@ -51,7 +51,8 @@
           <StackIcon src={stackIcon(s)} name={title} size="md" />
           <div class="flex min-w-0 flex-col gap-1.5 {hasSecondLine ? 'pt-px' : ''}">
             <span class="leading-tight font-semibold">{title}</span>
-            {#if sub}<span class="-mt-1 truncate leading-tight text-muted tabular-nums">{sub}</span>{/if}
+            {#if sub}<span class="-mt-1 truncate leading-tight text-muted">{sub}</span>{/if}
+            {#if usage}<span class="-mt-1 truncate leading-tight text-muted tabular-nums">{cpu(usage.cpu_percent)} CPU · {bytes(usage.memory_bytes)} memory</span>{/if}
             {#if view === "minimal" && units.length > 1}
               <ul class="flex flex-wrap gap-1.5" aria-label="Services">
                 {#each units as u (u.name)}
@@ -104,7 +105,7 @@
           href={links[0]}
           target="_blank"
           rel="noreferrer"
-          aria-label="Open web UI"
+          aria-label="Open Web UI"
           title="Open {links[0]!.slice(8)}"
           class="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
@@ -113,8 +114,8 @@
       {:else if links.length > 1}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
-            aria-label="Open web routes for {title}"
-            title="Open web routes"
+            aria-label="Open Web Routes for {title}"
+            title="Open Web Routes"
             class="absolute top-3 right-3 z-10 inline-flex h-8 items-center justify-center gap-1 rounded-md px-2 text-muted hover:bg-sunken hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent data-[state=open]:bg-sunken data-[state=open]:text-accent"
           >
             <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />

@@ -112,11 +112,11 @@ describe("StackGrid", () => {
     render(StackGrid, { props: { stacks, services: [], view: "minimal" } });
 
     expect(card("photos").getAttribute("href")).toBe("/stacks/photos");
-    const direct = screen.getByRole("link", { name: "Open web UI" });
+    const direct = screen.getByRole("link", { name: "Open Web UI" });
     expect(direct.getAttribute("href")).toBe("https://photos.example.com");
     expect(direct.getAttribute("target")).toBe("_blank");
 
-    const trigger = screen.getByRole("button", { name: "Open web routes for media" });
+    const trigger = screen.getByRole("button", { name: "Open Web Routes for media" });
     expect(trigger.textContent?.trim()).toBe("2");
     await fireEvent.click(trigger);
     const movies = await screen.findByRole("menuitem", { name: "movies.example.com" });

@@ -4,7 +4,7 @@ import {
   mayFailKinds,
   serviceDisplayName,
   serviceToggleCascade,
-  serviceUnitsLine,
+  serviceUnitParts,
   type StackServiceVerdict,
 } from "./stack-wizard.ts";
 
@@ -20,8 +20,8 @@ describe("stack-wizard display helpers", () => {
     const byUnit = new Map(torrentVerdicts.map((s) => [s.unit, s]));
     expect(serviceDisplayName(torrentVerdicts[3]!)).toBe("Deluge");
     expect(serviceDisplayName({ unit: "plex.service" })).toBe("plex");
-    expect(serviceUnitsLine(torrentVerdicts[2]!, byUnit)).toBe("qui · needs qBittorrent");
-    expect(serviceUnitsLine(torrentVerdicts[3]!, byUnit)).toBe("deluged · delugeweb");
+    expect(serviceUnitParts(torrentVerdicts[2]!, byUnit)).toEqual({ units: ["qui"], needs: ["qBittorrent"] });
+    expect(serviceUnitParts(torrentVerdicts[3]!, byUnit)).toEqual({ units: ["deluged", "delugeweb"], needs: [] });
     expect(serviceToggleCascade(torrentVerdicts, "qbittorrent.service", false, ["qui.service"])).toEqual({
       target: "qBittorrent",
       action: "disabled",

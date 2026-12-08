@@ -139,9 +139,9 @@
 
   const title = $derived(
     view === "add"
-      ? "Add marketplace"
+      ? "Add Marketplace"
       : view === "remove" && pendingRemove
-        ? `Remove ${pendingRemove.name}?`
+        ? `Remove Marketplace "${pendingRemove.name}"`
         : "Marketplaces",
   );
 </script>
@@ -150,7 +150,7 @@
   {#snippet headerActions()}
     {#if view === "list"}
       <button type="button" class="btn btn-sm" disabled={rows.length === 0 || busy} onclick={() => void refreshAll()}>
-        {isRefreshing ? "Refreshing…" : "Refresh all"}
+        {isRefreshing ? "Refreshing…" : "Refresh All"}
       </button>
     {/if}
   {/snippet}
@@ -234,7 +234,7 @@
 
     <form class="mt-4 flex flex-col gap-1" onsubmit={startAdd}>
       <span class="label">
-        <Help label="Add a marketplace">
+        <Help label="Add a Marketplace">
           A git repository with a marketplace.json file that lists stack repos. The host reads each stack's own
           manifest; each stack still asks for approval when added.
         </Help>
@@ -248,7 +248,7 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <button type="submit" class="btn" disabled={!typedAdd || busy}>Add</button>
+        <button type="submit" class="btn" disabled={!typedAdd || busy}>Add Marketplace…</button>
       </div>
     </form>
   {:else if view === "add" && pendingAdd}
@@ -263,7 +263,7 @@
       <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{addError}</p>
     {/if}
   {:else if view === "remove" && pendingRemove}
-    <p>Its stacks leave search. Installed stacks stay and keep updating from their own repos.</p>
+    <p>The marketplace and its listings are removed. Installed stacks are kept.</p>
     {#if removeError}
       <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{removeError}</p>
     {/if}
@@ -283,7 +283,7 @@
         Back
       </button>
       <button type="button" class="btn btn-primary" disabled={adding} onclick={() => void confirmAdd()}>
-        {adding ? "Adding…" : "Add marketplace"}
+        {adding ? "Adding…" : "Add Marketplace"}
       </button>
     {:else if view === "remove"}
       <button

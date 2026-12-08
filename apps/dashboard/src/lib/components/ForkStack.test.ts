@@ -22,9 +22,9 @@ describe("ForkStack", () => {
     render(Harness, { props: { client: new QueryClient(), stack, onClose: vi.fn() } });
     const fork = screen.getByRole("button", { name: "Copy" }) as HTMLButtonElement;
     expect(fork.disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("Draft name"), { target: { value: "Mine" } });
+    await fireEvent.input(screen.getByLabelText("Draft Name"), { target: { value: "Mine" } });
     expect(screen.getByText(/1-32 characters/)).toBeTruthy();
-    await fireEvent.input(screen.getByLabelText("Draft name"), { target: { value: "mine" } });
+    await fireEvent.input(screen.getByLabelText("Draft Name"), { target: { value: "mine" } });
     await fireEvent.click(fork);
     expect(post).toHaveBeenCalledWith("/drafts", { body: { name: "mine", from: "photos" } });
     await vi.waitFor(() => expect(goto).toHaveBeenCalledWith("/stacks/drafts/mine"));

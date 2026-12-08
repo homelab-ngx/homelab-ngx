@@ -42,10 +42,10 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Copy {stack.label || stack.name} to a new draft" description="This stack stays on its source.">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Copy "${stack.label || stack.name}" to New Draft`} description="This stack stays on its source.">
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
     <label class="grid gap-1">
-      <span class="text-muted">Draft name</span>
+      <span class="text-muted">Draft Name</span>
       <input class="input" autocomplete="off" spellcheck="false" maxlength="12" placeholder="{stack.name}-2" bind:value={name} aria-invalid={!!nameProblem} />
     </label>
     {#if nameProblem}<p class="text-warn">{nameProblem}</p>{/if}

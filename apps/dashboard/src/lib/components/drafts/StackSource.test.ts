@@ -39,7 +39,7 @@ describe("StackSource", () => {
   it("lists the files with nothing to make, rename or delete", () => {
     show();
     expect(screen.getByRole("button", { name: "flake.nix" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "New file" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New File" })).toBeNull();
     expect(screen.queryByRole("button", { name: /More actions for flake.nix/ })).toBeNull();
     expect(screen.getByText(/Read only/)).toBeTruthy();
     // The daemon's parts: their name, linked to their web page.
@@ -56,8 +56,8 @@ describe("StackSource", () => {
     show();
     expect(screen.queryByRole("status")).toBeNull();
     await type('{ "version": 10 }\n');
-    expect(screen.getByRole("status").textContent).toMatch(/homelab-ngx\/stack-media is read only\. Fork to keep edits/);
-    await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("status").textContent).toMatch(/homelab-ngx\/stack-media is read only\. Fork the stack to keep them/);
+    await fireEvent.click(screen.getByRole("button", { name: "Discard Edits" }));
     expect(screen.queryByRole("status")).toBeNull();
   });
 
@@ -66,7 +66,7 @@ describe("StackSource", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue(ok(draft));
     show();
     await type('{ "version": 10 }\n');
-    await fireEvent.click(screen.getByRole("button", { name: "Fork and save" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Fork and Save" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith("/stacks/{name}/fork", { params: { path: { name: "media" } } });
     expect(put).toHaveBeenCalledWith("/drafts/{name}", {
@@ -81,7 +81,7 @@ describe("StackSource", () => {
     const onUnsaved = vi.fn();
     show(stack(), onUnsaved);
     await type("changed");
-    await fireEvent.click(screen.getByRole("button", { name: "Fork and save" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Fork and Save" }));
     await vi.waitFor(() => expect(onUnsaved).toHaveBeenCalled());
     const [buffer, error] = onUnsaved.mock.calls[0]!;
     expect(buffer["homelab-stack.json"]).toBe("changed");
@@ -91,7 +91,7 @@ describe("StackSource", () => {
   it("tells a folder's stack to edit the folder and commit", async () => {
     show(stack(folder));
     await type("changed");
-    expect(screen.getByRole("status").textContent).toMatch(/Edit the folder and commit/);
+    expect(screen.getByRole("status").textContent).toMatch(/Commit them in the folder/);
   });
 
   it("confirms in a modal before leaving with unsaved changes", async () => {
@@ -101,28 +101,28 @@ describe("StackSource", () => {
     const cancel = vi.fn();
     guard({ type: "link", to: { url: new URL("http://host/stacks/media") }, cancel } as never);
     expect(cancel).toHaveBeenCalled();
-    expect(await screen.findByRole("heading", { name: "Leave without saving?" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Leave Without Saving" })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(goto).toHaveBeenCalledWith("/stacks/media");
   });
 
   it("explains why Fork is disabled before a stack is approved", () => {
     show(stack(github, false));
-    const btn = screen.getByRole("button", { name: "Fork…" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "Fork Stack…" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe("Approve the stack first.");
   });
 
   it("names a stack's folder and does not fork it", async () => {
     show(stack({ ...github, folder: "stacks/media", web_url: "https://github.com/homelab-ngx/stack-media/tree/HEAD/stacks/media" }));
-    expect(screen.getByText(/Read only/).textContent).toMatch(/homelab-ngx\/stack-media\s+· stacks\/media/);
-    const btn = screen.getByRole("button", { name: "Fork…" }) as HTMLButtonElement;
+    expect(screen.getByText("Folder stacks/media")).toBeTruthy();
+    const btn = screen.getByRole("button", { name: "Fork Stack…" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe("Fork a folder's stack by hand.");
     await type("changed");
-    expect(screen.getByRole("status").textContent).not.toMatch(/Fork to keep edits/);
-    expect((screen.getByRole("button", { name: "Fork and save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).not.toMatch(/Fork the stack/);
+    expect((screen.getByRole("button", { name: "Fork and Save" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Source code" }), { key: "Enter" });
-    expect((await screen.findByRole("menuitem", { name: "Copy to a new draft…" })).getAttribute("aria-disabled")).toBe("true");
+    expect((await screen.findByRole("menuitem", { name: "Copy to New Draft…" })).getAttribute("aria-disabled")).toBe("true");
   });
 });

@@ -277,7 +277,7 @@
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-sunken px-3 py-1.5">
     {#if embedded}
       <h1 class="sr-only">{draft.name} source code</h1>
-      <p class="min-w-0 truncate text-muted">Draft · {draft.name}</p>
+      <p class="min-w-0 truncate text-muted">Draft {draft.name}</p>
     {:else}
       <div class="flex min-w-0 items-baseline gap-1.5">
         <a class="link text-muted" href="/stacks">Stacks</a>
@@ -287,7 +287,7 @@
     {/if}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Draft">
       {#if dirty}
-        <input class="input w-full px-2 py-0.5 text-xs sm:w-56" bind:value={message} aria-label="What changed" placeholder="What changed (optional)" maxlength="500" />
+        <input class="input w-full px-2 py-0.5 text-xs sm:w-56" bind:value={message} aria-label="Change Note" placeholder="What changed" maxlength="500" />
       {/if}
       <button type="button" class="btn btn-sm {dirty ? 'btn-primary' : ''}" disabled={!dirty || !!working} onclick={save} title="Ctrl+S">
         {working === "save" ? "Saving…" : dirty ? "Save" : "Saved"}
@@ -297,17 +297,17 @@
         {buildRunning ? "Building…" : "Build"}
       </button>
       {#if installedAs}
-        {#if !embedded}<a class="btn btn-sm {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open stack</a>{/if}
+        {#if !embedded}<a class="btn btn-sm {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open Stack</a>{/if}
       {:else}
         <button type="button" class="btn btn-sm {dirty ? '' : 'btn-primary'}" disabled={dirty || !!working} onclick={install} title={dirty ? "Save first." : undefined}>
-          {working === "install" ? "Reading…" : "Install…"}
+          {working === "install" ? "Reading…" : "Install Stack…"}
         </button>
       {/if}
       <RowMenu
         name={draft.name}
         items={[
-          ...(dirty ? [{ label: "Discard changes…", danger: true, onSelect: () => (confirmDiscard = true) }] : []),
-          ...(installedAs ? [] : [{ label: "Delete draft…", danger: true, onSelect: () => (confirmDelete = true) }]),
+          ...(dirty ? [{ label: "Discard Changes…", danger: true, onSelect: () => (confirmDiscard = true) }] : []),
+          ...(installedAs ? [] : [{ label: "Delete Draft…", danger: true, onSelect: () => (confirmDelete = true) }]),
         ]}
       />
     </div>
@@ -342,7 +342,7 @@
           </div>
           <div class="h-[60vh] min-h-72 md:h-auto md:min-h-0 md:flex-1">
             {#if buffer[open] === null}
-              <p class="p-4 text-muted">Binary or over 256 KB: kept unchanged.</p>
+              <p class="p-4 text-muted">This file is binary or over 256 KB. It is kept unchanged.</p>
             {:else}
               <!-- Made again once nixd is ready, so the editor takes its extension. -->
               {#key `${open}:${isNix(open) && nixReady}`}
@@ -391,17 +391,19 @@
   </div>
 
   <div class="flex flex-wrap items-center gap-x-3 border-t border-line bg-sunken px-3 py-1 text-xs text-muted tabular-nums">
-    <span>{dirty ? `${changed.length} unsaved` : "Saved"} · {ago(draft.saved_at)} · {shortRev(draft.rev)}</span>
+    {#if dirty}<span>Unsaved {changed.length} {changed.length === 1 ? "file" : "files"}</span>{/if}
+    <span>Saved {ago(draft.saved_at)}</span>
+    <span>Revision {shortRev(draft.rev)}</span>
     {#if installedAs && !embedded}
-      <span>Installed as <a class="link" href="/stacks/{installedAs}">{installedAs}</a></span>
+      <span>Stack <a class="link" href="/stacks/{installedAs}">{installedAs}</a></span>
     {/if}
     {#if nixLsp}
       <span title={nixLsp.status === "off" ? nixLsp.reason : undefined}>
-        Nix: {nixLsp.status === "ready" ? "nixd" : nixLsp.status === "starting" ? "starting…" : "off"}
+        Nix Language Server {nixLsp.status === "ready" ? "nixd" : nixLsp.status === "starting" ? "starting" : "off"}
       </span>
     {/if}
     {#if assistant.data && !assistantOn}
-      <a class="link ml-auto" href="/settings/assistant">Set up assistant</a>
+      <a class="link ml-auto" href="/settings/assistant">Set Up Assistant</a>
     {/if}
   </div>
 </div>
@@ -411,23 +413,23 @@
   onOpenChange={(o) => {
     if (!o) pendingNav = null;
   }}
-  title="Leave without saving?"
+  title="Leave Without Saving"
 >
-  <p class="text-muted">Unsaved changes in this draft will be lost.</p>
+  <p class="text-muted">You are about to leave this draft. The unsaved changes are lost.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" onclick={confirmLeave}>Leave</button>
   {/snippet}
 </Modal>
 
-<Modal open={confirmDiscard} onOpenChange={(o) => (confirmDiscard = o)} title="Discard unsaved changes?">
-  <p class="text-muted">Unsaved edits in {changed.length} {changed.length === 1 ? "file" : "files"} will be lost.</p>
+<Modal open={confirmDiscard} onOpenChange={(o) => (confirmDiscard = o)} title={`Discard Changes to "${draft.name}"`}>
+  <p class="text-muted">The unsaved edits in {changed.length} {changed.length === 1 ? "file" : "files"} are discarded. The saved draft is kept.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" onclick={discardChanges}>Discard</button>
   {/snippet}
 </Modal>
 
-<Modal open={confirmDelete} onOpenChange={(o) => (confirmDelete = o)} title="Delete {draft.name}?">
-  <p class="text-muted">Deletes this draft and every saved version.</p>
+<Modal open={confirmDelete} onOpenChange={(o) => (confirmDelete = o)} title={`Delete Draft "${draft.name}"`}>
+  <p class="text-muted">The draft and every saved version are deleted.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={!!working} onclick={remove}>Delete</button>
   {/snippet}

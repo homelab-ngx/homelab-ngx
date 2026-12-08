@@ -21,7 +21,7 @@ describe("RestoreStacksDialog", () => {
     const onClose = vi.fn();
     try {
       render(Harness, { props: { client: new QueryClient(), onClose } });
-      await fireEvent.input(screen.getByLabelText("Or paste age key"), { target: { value: "  AGE-SECRET-KEY-1OLD  " } });
+      await fireEvent.input(screen.getByLabelText("Age Key"), { target: { value: "  AGE-SECRET-KEY-1OLD  " } });
       await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
       expect(await screen.findByText("Restored")).toBeTruthy();
       expect(post).toHaveBeenCalledWith("/stacks-lock/restore", {
@@ -44,10 +44,10 @@ describe("RestoreStacksDialog", () => {
     } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
-      const lockInput = screen.getByLabelText("Lock file (optional)") as HTMLInputElement;
+      const lockInput = screen.getByLabelText("Lock File") as HTMLInputElement;
       const entry = { name: "immich", source: "github:o/r", url: "https://example.com/r", rev: "aaaaaaa1", want_running: true, subnet: "10.99.0.0/29", api: false, gpu: false, ports: [], egress: [], storage: [], folders: [], manifest: "{}" };
       await pickFile(lockInput, "stacks.lock.json", JSON.stringify({ version: 1, stacks: [entry] }), "application/json");
-      expect(screen.getByText("stacks.lock.json (1 stacks)")).toBeTruthy();
+      expect(screen.getByText("stacks.lock.json · 1 stack")).toBeTruthy();
       await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
       await vi.waitFor(() => expect(post).toHaveBeenCalled());
       expect(post).toHaveBeenCalledWith("/stacks-lock/restore", {
@@ -62,7 +62,7 @@ describe("RestoreStacksDialog", () => {
     const post = vi.spyOn(api, "POST");
     try {
       render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
-      const lockInput = screen.getByLabelText("Lock file (optional)") as HTMLInputElement;
+      const lockInput = screen.getByLabelText("Lock File") as HTMLInputElement;
       await pickFile(lockInput, "bad.json", "{not json", "application/json");
       expect(screen.getByRole("alert").textContent).toContain("Could not read lock file JSON.");
       expect((screen.getByRole("button", { name: "Restore" }) as HTMLButtonElement).disabled).toBe(true);

@@ -1,9 +1,9 @@
 <script lang="ts">
-    import type { DraftChange } from "#lib/api/client.ts";
+  import type { DraftChange } from "#lib/api/client.ts";
   import { AssistRun, type AssistKind } from "#lib/assist.svelte.ts";
-  import { usageLabel } from "#lib/assistant.ts";
   import { applyProposal, proposedChanges, type Buffer } from "#lib/drafts.ts";
   import AnswerParts from "#lib/components/ask/AnswerParts.svelte";
+  import UsageFacts from "#lib/components/ask/UsageFacts.svelte";
   import Help from "#lib/components/Help.svelte";
   import DiffView from "./DiffView.svelte";
   import { followEnd } from "#lib/follow.ts";
@@ -30,7 +30,7 @@
     { kind: "draft", label: "Draft", placeholder: "Describe the stack", needsText: true },
     { kind: "ask", label: "Ask", placeholder: "Question", needsText: true },
     { kind: "review", label: "Review", placeholder: "Focus (optional)", needsText: false },
-    { kind: "fix", label: "Fix error", placeholder: "", needsText: false },
+    { kind: "fix", label: "Fix Error", placeholder: "", needsText: false },
   ];
 
   const run = new AssistRun();
@@ -123,7 +123,7 @@
       {/each}
     </fieldset>
     <label class="flex flex-col gap-1">
-      <span class="sr-only">{fixing ? "Error to fix" : mode.label}</span>
+      <span class="sr-only">{fixing ? "Error to Fix" : mode.label}</span>
       {#if fixing}
         <textarea class="input min-h-24 resize-y text-muted" readonly value={fixText}></textarea>
       {:else}
@@ -135,7 +135,7 @@
       {#if run.running}
         <button type="button" class="btn btn-sm" onclick={() => run.stop()}>Stop</button>
       {:else if run.answer || run.error}
-        <button type="button" class="btn btn-sm ml-auto" onclick={clear}>Clear</button>
+        <button type="button" class="btn btn-sm ml-auto" onclick={clear}>Clear Answer</button>
       {/if}
     </div>
   </form>
@@ -162,7 +162,7 @@
       summary={run.answer.summary}
       lists={[
         { label: "Changes", items: run.answer.changes },
-        { label: "To do", items: run.answer.todo },
+        { label: "To Do", items: run.answer.todo },
       ]}
       notes={run.answer.notes}
     />
@@ -171,11 +171,11 @@
     {/each}
     {#if changes.length}
       <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        <p class="text-muted">Proposed changes</p>
+        <p class="text-muted">Proposed Changes</p>
         {#if changes.length > 1}
           <div class="ml-auto flex items-center gap-2">
-            <button type="button" class="btn btn-sm" onclick={discardAll}>Discard all</button>
-            <button type="button" class="btn btn-sm btn-primary" onclick={() => apply()}>Apply all</button>
+            <button type="button" class="btn btn-sm" onclick={discardAll}>Discard All</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick={() => apply()}>Apply All</button>
           </div>
         {/if}
       </div>
@@ -194,6 +194,6 @@
     {:else if answered && !run.running && run.answer!.files.length === 0 && lastKind !== "ask"}
       <p class="text-xs text-muted">No proposed changes.</p>
     {/if}
-    {#if usageLabel(run.answer.usage)}<p class="text-xs text-muted tabular-nums">{usageLabel(run.answer.usage)}</p>{/if}
+    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs empty:hidden"><UsageFacts usage={run.answer.usage} /></dl>
   {/if}
 </section>

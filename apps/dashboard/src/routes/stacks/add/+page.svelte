@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchApp } from "#lib/api/client.ts";
+  import { api, call, describe, ProblemError, type Draft, type MarketplaceSearchApp, type Stack } from "#lib/api/client.ts";
   import { busy, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
   import { AddWizard, STEPS } from "#lib/add-wizard.svelte.ts";
   import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
@@ -17,15 +17,15 @@
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
   import { marketplaceAppKey } from "#lib/marketplace.ts";
-  import { serviceDisplayName, serviceUnitsLine } from "#lib/stack-wizard.ts";
+  import { serviceDisplayName, serviceUnitParts } from "#lib/stack-wizard.ts";
   import { serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
 
   type Kind = "marketplace" | "git" | "folder" | "write";
   const KINDS: [Kind, string][] = [
     ["marketplace", "Marketplace"],
-    ["git", "Git repository"],
-    ["folder", "Local folder"],
-    ["write", "Write it here"],
+    ["git", "Git Repository"],
+    ["folder", "Local Folder"],
+    ["write", "Write a Stack"],
   ];
 
   const client = useQueryClient();
@@ -213,17 +213,31 @@
   }
 </script>
 
+{#snippet stackFacts(s: Stack)}
+  <dl class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
+    <div class="flex min-w-0 gap-1.5"><dt class="text-muted">Stack</dt><dd class="truncate">{stackTitle(s)}</dd></div>
+    <div class="flex min-w-0 gap-1.5">
+      <dt class="text-muted">Source</dt>
+      <dd class="truncate">{s.draft ? "written in the dashboard" : s.source_parts.name}</dd>
+    </div>
+    {#if s.source_parts.folder}
+      <div class="flex min-w-0 gap-1.5"><dt class="text-muted">Folder</dt><dd class="truncate">{s.source_parts.folder}</dd></div>
+    {/if}
+    <div class="flex gap-1.5"><dt class="text-muted">Revision</dt><dd class="tabular-nums">{s.fetched.rev.slice(0, 7)}</dd></div>
+  </dl>
+{/snippet}
+
 {#snippet deployKeyCard()}
   {#if shownKey}
     <section class="card mt-4 max-w-2xl" aria-labelledby="deploy-key-h">
-      <h2 id="deploy-key-h" class="font-semibold">Deploy key needed</h2>
-      <p class="mt-1 text-muted">Add this read-only deploy key to the repository, then retry.</p>
+      <h2 id="deploy-key-h" class="font-semibold">Deploy Key Needed</h2>
+      <p class="mt-1 text-muted">The repository is private. Add this read-only deploy key to it, then retry.</p>
       <pre class="mt-3 overflow-x-auto rounded-md bg-sunken p-3 text-xs">{shownKey.publicKey}</pre>
       {#if shownKey.fingerprint}<p class="mt-1.5 text-xs text-muted">{shownKey.fingerprint}</p>{/if}
       <div class="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" class="btn" onclick={copyKey}>{copied ? "Copied" : "Copy key"}</button>
+        <button type="button" class="btn" onclick={copyKey}>{copied ? "Copied" : "Copy Key"}</button>
         {#if shownKey.deployKeyUrl}
-          <a class="btn" href={shownKey.deployKeyUrl} target="_blank" rel="noopener noreferrer">Open deploy keys</a>
+          <a class="btn" href={shownKey.deployKeyUrl} target="_blank" rel="noopener noreferrer">Open Deploy Keys</a>
         {/if}
         <button type="button" class="btn btn-primary" disabled={working} onclick={() => void submitAdd()}>
           {working ? "Retrying…" : "Retry"}
@@ -233,10 +247,10 @@
   {/if}
 {/snippet}
 
-<svelte:head><title>Add a stack · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Add Stack · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/stacks">Stacks</a> /</p>
-<h1 class="mt-1 text-xl font-semibold">Add a stack</h1>
+<h1 class="mt-1 text-xl font-semibold">Add Stack</h1>
 
 <ol class="mt-4 flex flex-wrap gap-2" aria-label="Steps">
   {#each STEPS as label, i (label)}
@@ -261,7 +275,7 @@
 {#if wizard.installing && stack.data?.operation}
   {@const s = stack.data}
   <div class="mt-5 max-w-2xl"><OperationCard stack={s} attempt={attempts.data?.[0]} /></div>
-  <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open {s.name}</a>
+  <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open Stack</a>
 {:else if wizard.step === 0}
   <fieldset class="mt-5 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-4">
     <legend class="label mb-2">
@@ -335,7 +349,7 @@
 
       <div class="flex max-w-xs flex-col gap-1">
         <span class="label">
-          <Help label={kind === "write" ? "Name" : "Name (optional)"}>
+          <Help label="Name">
             The stack's services and folders are named after it, so it cannot change later; its label on the dashboard can.
             {#if kind !== "write"}Empty uses the stack's own name. Another name installs the same stack a second time.{/if}
           </Help>
@@ -345,7 +359,7 @@
           class="input"
           bind:value={chosenName}
           aria-label="Name"
-          placeholder={kind === "write" ? "mysite" : "the stack's own"}
+          placeholder={kind === "write" ? "mysite" : "default: the stack's own"}
           autocomplete="off"
           spellcheck="false"
           required={kind === "write"}
@@ -357,10 +371,10 @@
       <div>
         {#if kind === "write"}
           <button type="submit" class="btn btn-primary" disabled={!validStackName(chosenName.trim()) || working}>
-            {working ? "Starting…" : "Start writing"}
+            {working ? "Starting…" : "Start Writing"}
           </button>
         {:else}
-          <button type="submit" class="btn btn-primary" disabled={!source || !!nameHint || working}>{working ? "Reading…" : "Read the repo"}</button>
+          <button type="submit" class="btn btn-primary" disabled={!source || !!nameHint || working}>{working ? "Reading…" : "Read Source"}</button>
         {/if}
       </div>
     </form>
@@ -369,7 +383,6 @@
   <MarketplacesDialog open={marketplacesOpen} onOpenChange={(o) => (marketplacesOpen = o)} />
 {:else if stack.data && answer}
   {@const s = stack.data}
-  {@const summaryLine = `${stackTitle(s)} · ${s.draft ? "written in the dashboard" : s.source_parts.name}${s.source_parts.folder ? ` · ${s.source_parts.folder}` : ""} · ${s.fetched.rev.slice(0, 7)}`}
   {#if wizard.step === 1}
     <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
       <h2 id="services-step-h" class="font-semibold">
@@ -377,7 +390,7 @@
           Services this stack runs. Unchecked ones start disabled and stay stopped across restarts and updates. They can be enabled later on the stack page.
         </Help>
       </h2>
-      <p class="mt-0.5 text-xs text-muted">{summaryLine}</p>
+      {@render stackFacts(s)}
       <ul class="mt-2 divide-y divide-line">
         {#each session.services as svc (svc.unit)}
           {@const checked = svc.on}
@@ -385,7 +398,7 @@
           {@const lastOne = svc.lock_reason === "last_service"}
           {@const locked = svc.locked}
           {@const label = serviceDisplayName(svc, s.name)}
-          {@const sub = serviceUnitsLine(svc, svcByUnit, s.name)}
+          {@const sub = serviceUnitParts(svc, svcByUnit, s.name)}
           <li>
             <label class="flex items-center gap-3 py-2 {locked ? 'cursor-default' : 'cursor-pointer'}">
               <input
@@ -398,7 +411,7 @@
               <StackIcon src={serviceIcon(s, svc)} name={label} size="sm" dim={!checked} />
               <span class="min-w-0 flex-1">
                 <span class="block truncate">{label}</span>
-                <span class="block truncate text-xs text-muted">{sub}</span>
+                <span class="block truncate text-xs text-muted">{sub.units.join(", ")}{#if sub.needs.length} · needs {sub.needs.join(", ")}{/if}</span>
               </span>
               {#if required}
                 <span class="shrink-0 text-xs text-muted">required</span>
@@ -415,8 +428,13 @@
         <p class="mt-2 text-xs text-muted">A stack runs at least one service.</p>
       {:else if session.cascade}
         {@const c = session.cascade}
+        {@const many = c.affected.length > 1}
         <p class="mt-2 text-xs text-muted">
-          {c.affected.join(", ")} {c.action === "disabled" ? "off" : "on"} · {c.action === "disabled" ? "needs" : "needed by"} {c.target}
+          {#if c.action === "disabled"}
+            {c.affected.join(", ")} {many ? "are" : "is"} also off, since {many ? "they need" : "it needs"} {c.target}.
+          {:else}
+            {c.affected.join(", ")} {many ? "are" : "is"} also on, since {c.target} needs {many ? "them" : "it"}.
+          {/if}
         </p>
       {/if}
     </section>
@@ -431,13 +449,13 @@
           What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
         </Help>
       </h2>
-      {#if !wizard.hasServicesStep}<p class="mt-0.5 text-xs text-muted">{summaryLine}</p>{/if}
+      {#if !wizard.hasServicesStep}{@render stackFacts(s)}{/if}
       <div class="mt-2">
         <GrantsTable rows={session.grantRows} mode="select" disabled={session.busy} onToggle={(row, approved) => void session.toggle({ grant: row.key, on: approved })} />
       </div>
       {#if session.declinedMayFail.length > 0}
         <p class="mt-2 text-xs text-warn">
-          May not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
+          The stack may not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. A failed start rolls back.
         </p>
       {/if}
       {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
@@ -455,11 +473,11 @@
     {#if !ready}
       <p class="mt-3 text-xs text-warn">
         {#if s.variables_key_mismatch}
-          Variables are sealed to another host's key. Unlock them from the stack page first.
+          The variables are sealed to another host's key. Unlock them on the stack's page first.
         {:else if s.variables_error}
           {s.variables_error}
         {:else if missing.length}
-          Required before install: {missing.join(", ")}.
+          These variables must be set before install: {missing.join(", ")}.
         {:else}
           The stack's variables could not be read. See the daemon's log.
         {/if}
@@ -468,8 +486,8 @@
     {#if !wizard.hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
-      <a class="btn" href="/stacks/{s.name}">Later</a>
-      <button type="button" class="btn btn-primary" disabled={working || session.busy || !ready} onclick={() => void wizard.install()}>Approve and install</button>
+      <a class="btn" href="/stacks/{s.name}">Install Later</a>
+      <button type="button" class="btn btn-primary" disabled={working || session.busy || !ready} onclick={() => void wizard.install()}>Approve and Install</button>
     </div>
   {/if}
 {:else if name}

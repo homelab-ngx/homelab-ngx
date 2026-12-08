@@ -112,14 +112,14 @@
   <div class="flex items-center gap-2 border-b border-line bg-sunken px-3 py-1">
     <h2 class="label">Files</h2>
     {#if !readonly}
-      <button type="button" class="ml-auto rounded-md p-1 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="New file" title="New file" onclick={startNew}>
+      <button type="button" class="ml-auto rounded-md p-1 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="New File" title="New File" onclick={startNew}>
         <FilePlus class="size-4" aria-hidden="true" />
       </button>
     {/if}
   </div>
   <ul class="min-h-0 flex-1 overflow-auto py-1 font-mono text-xs">
     {#if naming && naming.from === null}
-      <li>{@render nameField("New file's path")}</li>
+      <li>{@render nameField("Path of New File")}</li>
     {/if}
     {#each rows as row (row.kind + row.path)}
       <li>
@@ -145,7 +145,7 @@
         {:else if row.kind === "folder"}
           <div class="truncate px-3 py-1.5 text-muted md:py-0.5" style="padding-left: {0.75 + row.depth * 0.75}rem">{row.name}/</div>
         {:else if naming?.from === row.path}
-          {@render nameField(`New path of ${row.path}`)}
+          {@render nameField(`New Path of ${row.path}`)}
         {:else}
           <div class="group flex items-center {open === row.path ? 'bg-accent-soft text-fg' : 'text-muted hover:bg-sunken hover:text-fg'}">
             <button

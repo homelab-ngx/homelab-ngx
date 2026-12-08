@@ -20,10 +20,10 @@
   });
 </script>
 
-<svelte:head><title>{name} · Write a stack · Homelab-ngx</title></svelte:head>
+<svelte:head><title>{name} · Write a Stack · Homelab-ngx</title></svelte:head>
 
 {#if draft.error}
-  <p class="text-muted"><a class="link" href="/stacks">Stacks</a> / Write a stack</p>
+  <p class="text-muted"><a class="link" href="/stacks">Stacks</a> / Write a Stack</p>
   <h1 class="mt-1 text-xl font-semibold">{name}</h1>
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(draft.error)}</p>
 {:else if draft.data && !installed}

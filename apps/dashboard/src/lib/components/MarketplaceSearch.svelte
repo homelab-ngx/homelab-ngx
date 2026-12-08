@@ -72,7 +72,7 @@
     if (upstreamHost(app.upstream) && app.upstream) {
       const url = app.upstream;
       items.push({
-        label: "Open website",
+        label: "Open Website",
         onSelect: () => {
           window.open(url, "_blank", "noopener,noreferrer");
         },
@@ -81,7 +81,7 @@
     const repoUrl = app.source_parts.web_url;
     if (repoUrl) {
       items.push({
-        label: "Open repository",
+        label: "Open Repository",
         onSelect: () => {
           window.open(repoUrl, "_blank", "noopener,noreferrer");
         },
@@ -122,11 +122,11 @@
     value={query}
     oninput={(e) => onQueryChange(e.currentTarget.value)}
     placeholder="Search apps"
-    aria-label="Search"
+    aria-label="Search Apps"
     autocomplete="off"
     spellcheck="false"
   />
-  <button type="button" class="btn" onclick={onOpenMarketplaces}>Marketplaces</button>
+  <button type="button" class="btn" onclick={onOpenMarketplaces}>Manage Marketplaces</button>
 </div>
 
 {#if neverFetchedFailed.length > 0}
@@ -137,7 +137,7 @@
       class="ml-1 underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       onclick={onOpenMarketplaces}
     >
-      Marketplaces
+      Manage Marketplaces
     </button>
   </p>
 {/if}
@@ -151,9 +151,9 @@
     {#if hasQuery}
       No app matches “{debounced}”.
     {:else if marketplaces.isSuccess && mpList.length === 0}
-      No marketplaces. Add one under Marketplaces.
+      No marketplaces are added. Add one under Manage Marketplaces.
     {:else}
-      No apps yet. A marketplace lists them once it is fetched.
+      No apps are listed. A marketplace lists its apps once it is fetched.
     {/if}
   </p>
 {:else}
@@ -181,7 +181,7 @@
                   <span class="block truncate font-semibold" title={app.label}>{app.label}</span>
                   {#if app.stack_apps > 1}
                     <span class="block truncate text-xs text-muted">
-                      part of
+                      Stack
                       {#if repoUrl}
                         <a
                           href={repoUrl}

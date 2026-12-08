@@ -37,18 +37,23 @@ export function serviceAllUnits(svc: Pick<StackServiceVerdict, "unit" | "units">
   return out;
 }
 
-/** Muted second line under a service name: its units, plus what it needs. */
-export function serviceUnitsLine(
+export interface ServiceUnitParts {
+  /** The service's units, short names. */
+  units: string[];
+  /** Display names of the services it needs. */
+  needs: string[];
+}
+
+/** A service's units and the services it needs, for the component to label. */
+export function serviceUnitParts(
   svc: Pick<StackServiceVerdict, "unit" | "units" | "needs">,
   byUnit: ReadonlyMap<string, Pick<StackServiceVerdict, "unit" | "label">>,
   stackName?: string,
-): string {
-  const parts = serviceAllUnits(svc).map((u) => (stackName ? shortName(stackName, u) : stripServiceSuffix(u)));
-  if (svc.needs?.length) {
-    const needed = svc.needs.map((n) => serviceDisplayName(byUnit.get(n) ?? { unit: n }, stackName));
-    parts.push(`needs ${needed.join(", ")}`);
-  }
-  return parts.join(" · ");
+): ServiceUnitParts {
+  return {
+    units: serviceAllUnits(svc).map((u) => (stackName ? shortName(stackName, u) : stripServiceSuffix(u))),
+    needs: (svc.needs ?? []).map((n) => serviceDisplayName(byUnit.get(n) ?? { unit: n }, stackName)),
+  };
 }
 
 export interface ServiceCascade {

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { DraftBuild, DraftCheck } from "#lib/api/client.ts";
+  import type { DraftBuild, DraftCheck } from "#lib/api/client.ts";
   import { segments } from "#lib/ansi.ts";
   import { duration, shortRev } from "#lib/format.ts";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
@@ -36,24 +36,25 @@
     {#if check}
       <span class="flex items-center gap-1.5 text-muted">
         Check <Pill tone={check.ok ? "ok" : "bad"}>{check.ok ? "valid" : `${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}`}</Pill>
-        {#if checkStale}· outdated{:else if !check.saved}· unsaved{/if}
+        {#if checkStale}<span>outdated</span>{:else if !check.saved}<span>unsaved</span>{/if}
       </span>
     {/if}
     {#if build}
-      <span class="flex items-center gap-1.5 text-muted tabular-nums">
+      <span class="flex items-center gap-1.5 text-muted">
         Build <Pill tone={buildTone[build.result]}>{buildLabel[build.result]}</Pill>
-        {shortRev(build.rev)} · {duration(build.started_at, build.finished_at)}{#if buildStale && build.result !== "running"}
-          · outdated{/if}
+        {#if buildStale && build.result !== "running"}<span>outdated</span>{/if}
       </span>
+      <span class="text-muted tabular-nums">Revision {shortRev(build.rev)}</span>
+      <span class="text-muted tabular-nums">Duration {duration(build.started_at, build.finished_at)}</span>
     {/if}
     {#if check || build}
-      <button type="button" class="link ml-auto text-muted" onclick={onClear}>Clear</button>
+      <button type="button" class="link ml-auto text-muted" onclick={onClear}>Clear Output</button>
     {/if}
   </div>
 
   <div {@attach followEnd(build?.log)} aria-live="polite" class="min-h-0 flex-1 overflow-auto px-3 py-2">
     {#if !check && !build}
-      <p class="text-muted">No output yet.</p>
+      <p class="text-muted">No check or build output.</p>
     {/if}
     {#if check && !check.ok}
       <ul class="mb-2 flex flex-col gap-1.5">

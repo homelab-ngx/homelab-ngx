@@ -102,15 +102,15 @@
 <div class="flex flex-col overflow-hidden rounded-lg border border-line bg-surface xl:h-[calc(100dvh-8.5rem)] xl:min-h-[36rem]">
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-sunken px-3 py-1.5">
     <h1 class="sr-only">{title} source code</h1>
-    <p class="min-w-0 flex-1 truncate text-muted">
-      Read only ·
-      {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
-      {#if src.folder}· {src.folder}{/if}
-      · {shortRev(files.rev)}
+    <p class="flex min-w-0 flex-1 flex-wrap gap-x-3 text-muted">
+      <span>Read only</span>
+      <span class="min-w-0 truncate">Source {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}</span>
+      {#if src.folder}<span class="min-w-0 truncate">Folder {src.folder}</span>{/if}
+      <span class="tabular-nums">Revision {shortRev(files.rev)}</span>
     </p>
     <div class="ml-auto flex items-center gap-2" role="toolbar" aria-label="Source code">
-      <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork…</button>
-      <RowMenu name="Source code" items={[{ label: "Copy to a new draft…", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
+      <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork Stack…</button>
+      <RowMenu name="Source code" items={[{ label: "Copy to New Draft…", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
     </div>
   </div>
 
@@ -118,16 +118,16 @@
     <div role="status" class="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-3 py-1.5 text-warn">
       <p class="min-w-48 flex-1">
         {#if src.local && src.folder}
-          Not saved. Edit the folder and commit.
+          These edits are not saved. Commit them in the folder.
         {:else if src.local}
-          Not saved. Edit the folder and commit, or fork to edit here.
+          These edits are not saved. Commit them in the folder, or fork the stack.
         {:else if src.folder}
-          Not saved: {src.name} is read only.
+          These edits are not saved: {src.name} is read only.
         {:else}
-          Not saved: {src.name} is read only. Fork to keep edits.
+          These edits are not saved: {src.name} is read only. Fork the stack to keep them.
         {/if}
       </p>
-      <button type="button" class="btn btn-sm" disabled={working} onclick={() => (buffer = bufferOf(files.files))}>Discard</button>
+      <button type="button" class="btn btn-sm" disabled={working} onclick={() => (buffer = bufferOf(files.files))}>Discard Edits</button>
       <button
         type="button"
         class="btn btn-sm btn-primary"
@@ -135,7 +135,7 @@
         title={unforkable}
         onclick={() => fork(true)}
       >
-        {working ? "Forking…" : "Fork and save"}
+        {working ? "Forking…" : "Fork and Save"}
       </button>
     </div>
   {/if}
@@ -155,7 +155,7 @@
       </div>
       <div class="h-[60vh] min-h-72 md:h-auto md:min-h-0 md:flex-1">
         {#if buffer[open] === null}
-          <p class="p-4 text-muted">Binary or over 256 KB: not shown.</p>
+          <p class="p-4 text-muted">This file is binary or over 256 KB and is not shown.</p>
         {:else}
           {#key open}
             <CodeEditor bare value={buffer[open] ?? ""} file={open} label={open} onChange={(v) => (buffer[open] = v)} />
@@ -169,7 +169,7 @@
 <Modal
   open={confirming}
   onOpenChange={(o) => (confirming = o)}
-  title="Fork {title}?"
+  title={`Fork Stack "${title}"`}
   description="It runs from its own copy on this host, editable here, and stops following its repo."
 >
   <p class="text-muted">Starts from {shortRev(stack.approved?.rev ?? files.rev)}, without the repo's history.</p>
@@ -186,9 +186,9 @@
   onOpenChange={(o) => {
     if (!o) pendingNav = null;
   }}
-  title="Leave without saving?"
+  title="Leave Without Saving"
 >
-  <p class="text-muted">Unsaved changes will be lost.</p>
+  <p class="text-muted">You are about to leave the source code. The unsaved edits are lost.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" onclick={confirmLeave}>Leave</button>
   {/snippet}

@@ -340,16 +340,16 @@ function mockMarketplaceGet(
 }
 
 async function selectGitKind() {
-  await fireEvent.click(screen.getByRole("radio", { name: "Git repository" }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Git Repository" }));
 }
 
 async function readGit(url: string) {
   await selectGitKind();
   await fireEvent.input(screen.getByPlaceholderText("https://github.com/owner/homelab-paperless"), { target: { value: url } });
-  await fireEvent.click(screen.getByRole("button", { name: "Read the repo" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Read Source" }));
 }
 
-const isGitKind = () => (screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked;
+const isGitKind = () => (screen.getByRole("radio", { name: "Git Repository" }) as HTMLInputElement).checked;
 
 describe("stacks/add (Git repository)", () => {
   it("shows nothing about SSH keys when adding a public repository", async () => {
@@ -362,10 +362,10 @@ describe("stacks/add (Git repository)", () => {
     render_(fake.calls);
     await readGit("https://github.com/alice/public-app");
 
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     // The pasted URL goes to the daemon as it is: the daemon reads it.
     expect(fake.calls.add).toHaveBeenCalledWith("https://github.com/alice/public-app", undefined);
-    expect(screen.queryByText("Deploy key needed")).toBeNull();
+    expect(screen.queryByText("Deploy Key Needed")).toBeNull();
   });
 
   it("sends any pasted text, has no branch box, and shows the daemon's invalid_source", async () => {
@@ -380,7 +380,7 @@ describe("stacks/add (Git repository)", () => {
 
     render_(fake.calls);
     await selectGitKind();
-    const read = screen.getByRole("button", { name: "Read the repo" }) as HTMLButtonElement;
+    const read = screen.getByRole("button", { name: "Read Source" }) as HTMLButtonElement;
     expect(read.disabled).toBe(true);
     expect(screen.queryByPlaceholderText("default branch")).toBeNull();
 
@@ -404,11 +404,11 @@ describe("stacks/add (Git repository)", () => {
     mockMarketplaceGet({ stacks: fake.stacks });
 
     render_(fake.calls);
-    await fireEvent.click(screen.getByRole("radio", { name: "Local folder" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Local Folder" }));
     await fireEvent.input(screen.getByPlaceholderText("/srv/stacks/paperless"), { target: { value: "/srv/stacks/media" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Read the repo" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Read Source" }));
 
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenCalledWith("/srv/stacks/media", undefined);
   });
 
@@ -430,21 +430,21 @@ describe("stacks/add (Git repository)", () => {
     render_(fake.calls);
     await readGit("https://github.com/alice/private-app");
 
-    await vi.waitFor(() => expect(screen.getByText("Deploy key needed")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("Deploy Key Needed")).toBeTruthy());
     expect(screen.getByText(pub)).toBeTruthy();
     expect(screen.getByText("SHA256:privfp789")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open deploy keys" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Open Deploy Keys" }).getAttribute("href")).toBe(
       "https://github.com/alice/private-app/settings/keys/new",
     );
 
-    await fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Copy Key" }));
     expect(writeText).toHaveBeenCalledWith(pub);
 
     // The operator adds the key to the repository, then retries.
     keyAdded = true;
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
-    expect(screen.queryByText("Deploy key needed")).toBeNull();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
+    expect(screen.queryByText("Deploy Key Needed")).toBeNull();
     expect(fake.calls.add).toHaveBeenCalledTimes(2);
     expect(fake.calls.add).toHaveBeenLastCalledWith("https://github.com/alice/private-app", undefined);
   });
@@ -562,7 +562,7 @@ describe("stacks/add (Git repository)", () => {
       declined: [],
       toggle: { service: "transmission.service", on: false },
     });
-    expect(screen.getByText("Qui off · needs Transmission")).toBeTruthy();
+    expect(screen.getByText("Qui is also off, since it needs Transmission.")).toBeTruthy();
 
     // Next -> Step 3: Access; Back returns to Services and Next comes back.
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -575,7 +575,7 @@ describe("stacks/add (Git repository)", () => {
     const grantBoxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
     await fireEvent.click(grantBoxes[1]!);
     expect(await screen.findByText("may fail")).toBeTruthy();
-    expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
+    expect(screen.getByText("The stack may not start without storage. A failed start rolls back.")).toBeTruthy();
     expect(fake.calls.check).toHaveBeenLastCalledWith("torrent", {
       rev: "4d62b0d1234567890",
       disabled: ["transmission.service", "qui.service"],
@@ -586,7 +586,7 @@ describe("stacks/add (Git repository)", () => {
     // Next -> Step 4: Configure
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.queryByText("MEDIA_DIR")).toBeNull();
-    const installBtn = screen.getByRole("button", { name: "Approve and install" }) as HTMLButtonElement;
+    const installBtn = screen.getByRole("button", { name: "Approve and Install" }) as HTMLButtonElement;
     expect(installBtn.disabled).toBe(false);
 
     // Back returns to Access, then Next returns to Configure.
@@ -596,7 +596,7 @@ describe("stacks/add (Git repository)", () => {
 
     // Approve and install sends the proposal's disabled + declined at once, then starts.
     expect(fake.calls.approve).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Approve and install" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Approve and Install" }));
     await vi.waitFor(() => expect(fake.calls.start).toHaveBeenCalledWith("torrent"));
     expect(fake.calls.approve).toHaveBeenCalledWith("torrent", {
       rev: "4d62b0d1234567890",
@@ -623,14 +623,14 @@ describe("stacks/add (Marketplace)", () => {
     expect((screen.getByRole("radio", { name: "Marketplace" }) as HTMLInputElement).checked).toBe(true);
     expect(await screen.findByText("Actual Budget")).toBeTruthy();
 
-    // Multi-app stack entries show quiet "part of <stack>" linking to the stack repo; one-app stacks do not.
+    // Multi-app stack entries show a quiet "Stack <stack>" line linking to the stack repo; one-app stacks do not.
     const sonarrRow = screen.getByText("Sonarr").closest("tr")!;
     const partOfLink = within(sonarrRow).getByRole("link", { name: "arr" });
     expect(partOfLink.getAttribute("href")).toBe("https://github.com/homelab-ngx/stack-arr");
     expect(partOfLink.getAttribute("rel")).toBe("noopener noreferrer nofollow");
 
     const actualRow = screen.getByText("Actual Budget").closest("tr")!;
-    expect(within(actualRow).queryByText(/part of/)).toBeNull();
+    expect(within(actualRow).queryByText(/^Stack /)).toBeNull();
     expect(within(actualRow).queryByText(/Installed/)).toBeNull();
     expect(within(actualRow).getByRole("button", { name: "Add" })).toBeTruthy();
 
@@ -638,7 +638,7 @@ describe("stacks/add (Marketplace)", () => {
     expect(screen.queryByText(/could not be fetched/)).toBeNull();
 
     const immichRow = screen.getByText("Immich").closest("tr")!;
-    expect(within(immichRow).queryByText(/part of/)).toBeNull();
+    expect(within(immichRow).queryByText(/^Stack /)).toBeNull();
     expect(within(immichRow).getAllByText("Installed").length).toBeGreaterThan(0);
     expect(within(immichRow).getByRole("button", { name: "Add" })).toBeTruthy();
 
@@ -646,7 +646,7 @@ describe("stacks/add (Marketplace)", () => {
     expect(within(sonarrRow).getAllByText("Installed (2)").length).toBeGreaterThan(0);
     expect(within(sonarrRow).getByRole("button", { name: "Add" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add under another name" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Under Another Name" })).toBeNull();
 
     expect(within(immichRow).getAllByText("Featured").length).toBeGreaterThan(0);
     expect(within(sonarrRow).queryByText("Featured")).toBeNull();
@@ -696,7 +696,7 @@ describe("stacks/add (Marketplace)", () => {
     const row = (await screen.findByText("actual")).closest("tr")!;
     await fireEvent.click(within(row).getByRole("button", { name: "Add" }));
 
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.check).toHaveBeenCalledWith("actual", { rev: "abcdef1234567890" });
   });
 
@@ -709,7 +709,7 @@ describe("stacks/add (Marketplace)", () => {
     render_(fakeCalls({ check: () => singleCheck("x") }).calls);
     await vi.waitFor(() => expect(screen.getByText("Actual Budget")).toBeTruthy());
 
-    await fireEvent.input(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "torrent" } });
+    await fireEvent.input(screen.getByRole("searchbox", { name: "Search Apps" }), { target: { value: "torrent" } });
     expect(get).not.toHaveBeenCalledWith("/marketplaces-search", { params: { query: { q: "torrent" } } });
 
     await vi.advanceTimersByTimeAsync(150);
@@ -732,7 +732,7 @@ describe("stacks/add (Marketplace)", () => {
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
     // Single-service stack with no grants skips Services and Access: straight to Configure.
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenCalledWith("github:homelab-ngx/stack-actual", undefined);
     expect(fake.calls.check).toHaveBeenCalledWith("actual", { rev: "abcdef1234567890", app: "actual.service" });
     const steps = within(screen.getByRole("list", { name: "Steps" })).getAllByRole("listitem");
@@ -742,7 +742,7 @@ describe("stacks/add (Marketplace)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
     const actualRowAgain = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRowAgain).getByRole("button", { name: "Add" }));
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenCalledTimes(1);
     expect(fake.calls.check).toHaveBeenCalledTimes(1);
   });
@@ -853,7 +853,7 @@ describe("stacks/add (Marketplace)", () => {
 
     await fireEvent.input(nameInput, { target: { value: "arr2" } });
     await fireEvent.submit(nameInput.closest("form")!);
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenLastCalledWith("github:homelab-ngx/stack-arr", "arr2");
     expect(fake.calls.check).toHaveBeenCalledWith("arr2", { rev: "abcdef1234567890", app: "sonarr.service" });
 
@@ -861,7 +861,7 @@ describe("stacks/add (Marketplace)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
     const sonarrAgain = (await screen.findByText("Sonarr")).closest("tr")!;
     await fireEvent.click(within(sonarrAgain).getByRole("button", { name: "Add" }));
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenCalledTimes(2);
     expect(fake.calls.check).toHaveBeenCalledTimes(1);
   });
@@ -882,12 +882,12 @@ describe("stacks/add (Marketplace)", () => {
     const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
-    await vi.waitFor(() => expect(screen.getByText("Deploy key needed")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("Deploy Key Needed")).toBeTruthy());
     expect(screen.getByText(pub)).toBeTruthy();
 
     keyAdded = true;
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and Install" })).toBeTruthy());
     expect(fake.calls.add).toHaveBeenLastCalledWith("github:homelab-ngx/stack-actual", undefined);
     expect(fake.calls.check).toHaveBeenCalledWith("actual", { rev: "abcdef1234567890", app: "actual.service" });
   });
@@ -915,33 +915,33 @@ describe("stacks/add (Marketplace)", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("homelab-ngx/marketplace could not be fetched.");
-    expect(screen.getByText("No apps yet. A marketplace lists them once it is fetched.")).toBeTruthy();
+    expect(screen.getByText("No apps are listed. A marketplace lists its apps once it is fetched.")).toBeTruthy();
 
     // Open Marketplaces dialog via the link in the alert.
-    await fireEvent.click(within(alert).getByRole("button", { name: "Marketplaces" }));
+    await fireEvent.click(within(alert).getByRole("button", { name: "Manage Marketplaces" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("invalid index")).toBeTruthy();
 
     // Refresh all sends one request per row.
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Refresh all" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Refresh All" }));
     await vi.waitFor(() => {
       expect(post).toHaveBeenCalledWith("/marketplaces/{id}/refresh", { params: { path: { id: 1 } } });
       expect(post).toHaveBeenCalledWith("/marketplaces/{id}/refresh", { params: { path: { id: 2 } } });
     });
 
-    // Add a marketplace shows confirm step with Close, Back, Add marketplace and the not-reviewed alert.
-    expect((within(dialog).getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    // Add Marketplace… shows confirm step with Close, Back, Add Marketplace and the not-reviewed alert.
+    expect((within(dialog).getByRole("button", { name: "Add Marketplace…" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(within(dialog).getByLabelText("Marketplace URL"), {
       target: { value: "https://github.com/alex/homelab-market" },
     });
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Marketplace…" }));
 
     expect(await within(dialog).findByText("https://github.com/alex/homelab-market")).toBeTruthy();
     expect(within(dialog).getByText(/Listings are not reviewed by homelab-ngx/)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Back" })).toBeTruthy();
 
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Add marketplace" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Marketplace" }));
     await vi.waitFor(() =>
       expect(post).toHaveBeenCalledWith("/marketplaces", { body: { source: "https://github.com/alex/homelab-market" } }),
     );
@@ -979,9 +979,9 @@ describe("stacks/add (Marketplace)", () => {
     mockMarketplaceGet({ marketplaces: [], search: () => [] });
     render_(fakeCalls({ check: () => singleCheck("x") }).calls);
 
-    expect(await screen.findByText("No marketplaces. Add one under Marketplaces.")).toBeTruthy();
+    expect(await screen.findByText("No marketplaces are added. Add one under Manage Marketplaces.")).toBeTruthy();
 
-    await fireEvent.input(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "paperless" } });
+    await fireEvent.input(screen.getByRole("searchbox", { name: "Search Apps" }), { target: { value: "paperless" } });
     await vi.advanceTimersByTimeAsync(150);
     expect(await screen.findByText("No app matches “paperless”.")).toBeTruthy();
   });

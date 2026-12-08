@@ -87,11 +87,11 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Restore stacks">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Restore Stacks">
   {#if result}
     <div class="grid gap-3">
       {#if result.restored.length === 0 && resealedList.length === 0 && skippedEntries.length === 0}
-        <p class="text-muted">Nothing to restore.</p>
+        <p class="text-muted">The lock lists no stacks to restore.</p>
       {/if}
       {#if result.restored.length}
         <div>
@@ -103,7 +103,7 @@
       {/if}
       {#if resealedList.length}
         <div>
-          <p class="label mb-1">Re-sealed variables</p>
+          <p class="label mb-1">Resealed Variables</p>
           <ul class="list-disc pl-5">
             {#each resealedList as name (name)}<li>{name}</li>{/each}
           </ul>
@@ -122,23 +122,26 @@
     <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
       <div class="grid gap-1">
         <div class="flex items-center justify-between gap-2">
-          <label for="{id}-lock" class="text-muted">Lock file (optional)</label>
+          <label for="{id}-lock" class="text-muted">Lock File</label>
           {#if lock}
-            <button type="button" class="text-xs underline" onclick={clearLockFile}>Use host lock</button>
+            <button type="button" class="text-xs underline" onclick={clearLockFile}>Use Host Lock</button>
           {/if}
         </div>
         <input id="{id}-lock" type="file" accept=".json,application/json" onchange={pickLockFile} />
         <p class="text-xs text-muted">
-          {lock ? `${lockFileName} (${lock.stacks.length} stacks)` : "Default: host stacks.lock.json"}
+          {lock ? `${lockFileName} · ${lock.stacks.length} ${lock.stacks.length === 1 ? "stack" : "stacks"}` : "default: host stacks.lock.json"}
         </p>
       </div>
       <div class="grid gap-1">
-        <label for="{id}-key-file" class="text-muted">Previous host age key file (optional)</label>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="{id}-key-file" class="text-muted">Previous Host Age Key File</label>
+          <span class="text-xs text-muted">optional</span>
+        </div>
         <input id="{id}-key-file" type="file" accept=".txt,text/plain" onchange={pickKeyFile} />
         {#if keyFileName}<p class="text-xs text-muted">Loaded {keyFileName}.</p>{/if}
       </div>
       <div class="grid gap-1">
-        <label for="{id}-key" class="text-muted">Or paste age key</label>
+        <label for="{id}-key" class="text-muted">Age Key</label>
         <textarea
           id="{id}-key"
           class="input min-h-24"

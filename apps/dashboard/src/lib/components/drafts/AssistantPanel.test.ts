@@ -34,7 +34,7 @@ describe("AssistantPanel", () => {
     expect(screen.getByRole("radio", { name: "Draft" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Ask" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Review" })).toBeTruthy();
-    const fix = screen.getByRole("radio", { name: "Fix error" }) as HTMLInputElement;
+    const fix = screen.getByRole("radio", { name: "Fix Error" }) as HTMLInputElement;
     expect(fix.disabled).toBe(true);
     expect(fix.closest("label")?.title).toMatch(/No/);
   });
@@ -71,9 +71,9 @@ describe("AssistantPanel", () => {
     await fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
 
-    const applyAll = await screen.findByRole("button", { name: "Apply all" });
+    const applyAll = await screen.findByRole("button", { name: "Apply All" });
     expect(applyAll.className).toContain("btn-primary");
-    expect(screen.getByRole("button", { name: "Discard all" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard All" })).toBeTruthy();
 
     const applyButtons = screen.getAllByRole("button", { name: "Apply" });
     expect(applyButtons).toHaveLength(2);
@@ -89,7 +89,7 @@ describe("AssistantPanel", () => {
     await fireEvent.click(remainingApply);
     expect(await screen.findByText("Applied.")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Clear Answer" }));
     expect(screen.queryByText("Updated both files.")).toBeNull();
   });
 });
