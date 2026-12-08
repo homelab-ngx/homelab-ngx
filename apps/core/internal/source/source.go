@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -72,7 +73,9 @@ const Forms = "github:owner/repo[/branch], a git+https://, git+ssh:// or git+fil
 //   - git+https://host/path[?ref=branch], git+ssh://[user@]host/path[?ref=branch]
 //   - git+file:///folder[?ref=branch]
 //   - https://github.com/owner/repo[.git][/tree/branch], github.com/owner/repo
-//   - https://host/path[.git] for another host
+//   - https://host/path[.git] for another host, or the page of a branch
+//     there: https://host/path/-/tree/branch (GitLab) or
+//     https://host/path/src/branch/branch (Gitea, Forgejo)
 //   - ssh://[user@]host/path, or scp-style [user@]host:path
 //   - file:///folder, or an absolute path /folder
 //
@@ -166,6 +169,16 @@ func parseURL(raw string, stored bool) (Source, error) {
 		return Source{}, errors.New("a source takes no password")
 	}
 	q := u.Query()
+	page := ""
+	if !stored && !isGitHub(u.Host) && strings.EqualFold(u.Scheme, "https") {
+		if page, err = webPage(u.Path); err != nil {
+			return Source{}, err
+		}
+		if page != "" && q.Get("ref_type") == "heads" && len(q["ref_type"]) == 1 {
+			// GitLab adds it to the link of a branch's page.
+			q.Del("ref_type")
+		}
+	}
 	ref := ""
 	for k := range q {
 		if k != "ref" {
@@ -195,7 +208,14 @@ func parseURL(raw string, stored bool) (Source, error) {
 		if strings.ToLower(u.Scheme) != "https" {
 			return Source{}, errors.New("use https")
 		}
-		return parseRemote("https", user, u.Host, u.Path, ref)
+		p := u.Path
+		if page != "" {
+			if ref != "" {
+				return Source{}, errors.New("a branch's page takes no ref")
+			}
+			p, ref = path.Dir(page), path.Base(page)
+		}
+		return parseRemote("https", user, u.Host, p, ref)
 	case "ssh":
 		if isGitHub(u.Host) {
 			return parseGitHubWeb(u.Path, ref, true)
@@ -227,6 +247,34 @@ func parseGitHubWeb(p, ref string, stored bool) (Source, error) {
 		return Source{}, errors.New("use github.com/owner/repo or its /tree/<branch> page")
 	}
 	return gitHub(parts[0], parts[1], branch)
+}
+
+// webPage reads the path of a pasted link to a branch's page on another
+// forge: /group/repo/-/tree/<branch> (GitLab) or
+// /owner/repo/src/branch/<branch> (Gitea and Forgejo). It returns
+// "<repo path>/<branch>", or "" for a path that is no such page. A path
+// past the branch is a folder of the repo, which is not a source.
+func webPage(p string) (string, error) {
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	for i := 1; i+1 < len(segs); i++ {
+		gitlab := segs[i] == "-" && segs[i+1] == "tree"
+		gitea := i >= 2 && segs[i] == "src" && segs[i+1] == "branch"
+		if !gitlab && !gitea {
+			continue
+		}
+		rest := segs[i+2:]
+		switch {
+		case len(rest) == 0 || rest[0] == "":
+			return "", errors.New("no branch")
+		case len(rest) > 1:
+			return "", errors.New("a folder of a repo is not a source")
+		}
+		return "/" + strings.Join(segs[:i], "/") + "/" + rest[0], nil
+	}
+	if slices.Contains(segs, "-") {
+		return "", errors.New("use the repo's address or its branch's page")
+	}
+	return "", nil
 }
 
 // parseRemote reads a repo on another git host.

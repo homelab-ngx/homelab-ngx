@@ -64,6 +64,15 @@ func TestParseAccepts(t *testing.T) {
 		{"git@gitlab.com:o/r.git", "git+ssh://git@gitlab.com/o/r", source.Git, ""},
 		{"git.example.org:srv/x", "git+ssh://git.example.org/srv/x", source.Git, ""},
 
+		// A pasted branch page on GitLab, Gitea and Forgejo gives the branch.
+		{"https://gitlab.com/o/r/-/tree/dev", "git+https://gitlab.com/o/r?ref=dev", source.Git, "dev"},
+		{"https://gitlab.com/group/sub/r/-/tree/release-1.2", "git+https://gitlab.com/group/sub/r?ref=release-1.2", source.Git, "release-1.2"},
+		{"https://gitlab.com/o/r/-/tree/dev?ref_type=heads", "git+https://gitlab.com/o/r?ref=dev", source.Git, "dev"},
+		{"https://gitlab.com/o/r/-/tree/dev/", "git+https://gitlab.com/o/r?ref=dev", source.Git, "dev"},
+		{"https://gitea.example.org/o/r/src/branch/dev", "git+https://gitea.example.org/o/r?ref=dev", source.Git, "dev"},
+		{"https://codeberg.org/o/r/src/branch/main", "git+https://codeberg.org/o/r?ref=main", source.Git, "main"},
+		{"https://codeberg.org/o/src", "git+https://codeberg.org/o/src", source.Git, ""},
+
 		// Local keeps its path.
 		{"file:///home/me/stack", "git+file:///home/me/stack", source.Local, ""},
 		{"/home/me/stack", "git+file:///home/me/stack", source.Local, ""},
@@ -135,6 +144,13 @@ func TestParseRefuses(t *testing.T) {
 		"git+file:///home/../etc",
 		"https://gitlab.com/o/../r",
 		"https://github.com/o/r/tree/main/sub",
+		"https://gitlab.com/o/r/-/tree/main/sub",
+		"https://gitlab.com/o/r/-/tree/",
+		"https://gitlab.com/o/r/-/tree/dev?ref=main",
+		"https://gitlab.com/o/r/-/issues",
+		"https://gitlab.com/o/r?ref_type=heads",
+		"https://codeberg.org/o/r/src/branch/main/sub",
+		"https://codeberg.org/o/r/src/branch/",
 		"https://github.com/o/r/issues",
 		"https://github.com/o",
 		"ftp://gitlab.com/o/r",
