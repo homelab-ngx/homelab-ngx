@@ -57,7 +57,11 @@ export interface DemoMarketplaceStack {
   description?: string;
   icon?: string;
   version: string;
-  readable: boolean;
+  /** The marketplace features it: it comes first in search. */
+  featured?: boolean;
+  /** Why it cannot be added. A stack with no listing (any problem but fetch_failed) has no name and no services. */
+  problem?: Schema<"MarketplaceSearchApp">["problem"];
+  problem_detail?: string;
   /** How many stacks on the host have its repo. */
   installed: number;
   services: DemoMarketplaceService[];
@@ -1247,7 +1251,6 @@ export function newHost(now: () => number = Date.now): Host {
         description: "Actual Budget, a local-first personal finance app.",
         icon: "actual-budget",
         version: "1.1",
-        readable: true,
         services: [
           {
             unit: "actual.service",
@@ -1267,7 +1270,7 @@ export function newHost(now: () => number = Date.now): Host {
         description: "The arr apps for TV, films and music, with Usenet and indexers.",
         icon: "sonarr",
         version: "1.1",
-        readable: true,
+        featured: true,
         services: [
           {
             unit: "sonarr.service",
@@ -1342,7 +1345,6 @@ export function newHost(now: () => number = Date.now): Host {
         description: "Audiobookshelf, the audiobook and podcast server.",
         icon: "audiobookshelf",
         version: "1.1",
-        readable: true,
         services: [
           {
             unit: "audiobookshelf.service",
@@ -1362,7 +1364,7 @@ export function newHost(now: () => number = Date.now): Host {
         description: "Immich, the self-hosted photo and video library.",
         icon: "immich",
         version: "1.1",
-        readable: true,
+        featured: true,
         services: [
           {
             unit: "immich-server.service",
@@ -1390,20 +1392,11 @@ export function newHost(now: () => number = Date.now): Host {
         source_parts: { name: "kim/stack-rtorrent", owner: "kim", web_url: "https://github.com/kim/stack-rtorrent", local: false },
         marketplace: 2,
         installed: 0,
-        name: "rtorrent",
-        description: "rTorrent with the ruTorrent web interface.",
-        icon: "rtorrent",
-        version: "2.0",
-        readable: false,
-        services: [
-          {
-            unit: "rtorrent.service",
-            label: "rTorrent",
-            description: "A torrent client for ncurses, using the libtorrent libraries.",
-            upstream: "https://github.com/rakshasa/rtorrent",
-            icon: "rtorrent",
-          },
-        ],
+        name: "",
+        version: "",
+        problem: "manifest_too_new",
+        problem_detail: "manifest version 2.0 needs a newer host (this host reads up to 1.1)",
+        services: [],
       },
       {
         source: "github:homelab-ngx/stack-torrent",
@@ -1414,7 +1407,6 @@ export function newHost(now: () => number = Date.now): Host {
         description: "qBittorrent, Transmission and Deluge behind one WireGuard tunnel.",
         icon: "qbittorrent",
         version: "1.1",
-        readable: true,
         services: [
           {
             unit: "qbittorrent.service",
@@ -1539,11 +1531,17 @@ export function searchMarketplace(
   const hits: { score: number; lower: string; app: Schema<"MarketplaceSearchApp"> }[] = [];
   for (const st of h.marketplaceStacks) {
     const apps = st.services.filter((s) => Boolean(s.description?.trim()));
-    if (apps.length === 0) continue;
-    const stackNameWords = empty ? [] : marketplaceWords(st.name);
-    const stackDescWords = empty || apps.length !== 1 ? [] : marketplaceWords(st.description ?? "");
+    // A stack whose manifest could not be read is one row named after its repo, as on the daemon.
+    const listed = st.name !== "";
+    const stackNameWords = empty ? [] : marketplaceWords(listed ? st.name : st.source_parts.name);
+    const stackDescWords = empty || apps.length > 1 ? [] : marketplaceWords(st.description ?? "");
+    const rows: DemoMarketplaceService[] = !listed
+      ? [{ unit: "", label: st.source_parts.name }]
+      : apps.length === 0
+        ? [{ unit: "", label: st.name, description: st.description ?? "", ...(st.icon ? { icon: st.icon } : {}) }]
+        : apps;
 
-    for (const svc of apps) {
+    for (const svc of rows) {
       const label = svc.label || svc.unit.replace(/\.service$/, "");
       let score = 0;
       if (!empty) {
@@ -1571,15 +1569,16 @@ export function searchMarketplace(
         app: {
           unit: svc.unit,
           label,
-          description: svc.description!,
+          description: svc.description ?? "",
           ...(svc.upstream ? { upstream: svc.upstream } : {}),
           ...(svc.icon ? { icon: svc.icon } : {}),
           source: st.source,
           source_parts: st.source_parts,
-          stack: st.name,
-          stack_apps: apps.length,
-          version: st.version,
-          readable: st.readable,
+          stack: listed ? st.name : "",
+          stack_apps: listed ? apps.length : 0,
+          version: listed ? st.version : "",
+          featured: Boolean(st.featured),
+          ...(st.problem ? { problem: st.problem, problem_detail: st.problem_detail ?? "" } : {}),
           installed: st.installed,
         },
       });
@@ -1587,6 +1586,7 @@ export function searchMarketplace(
   }
   hits.sort(
     (a, b) =>
+      Number(b.app.featured) - Number(a.app.featured) ||
       b.score - a.score ||
       a.lower.localeCompare(b.lower) ||
       a.app.label.localeCompare(b.app.label) ||

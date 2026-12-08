@@ -126,7 +126,7 @@
 
   async function submitSource(src: string, requestedName: string, fromMarketplace: boolean, pickedUnit: string | null = null) {
     pageError = "";
-    addingKey = fromMarketplace && pickedUnit ? marketplaceAppKey({ source: src, unit: pickedUnit }) : null;
+    addingKey = fromMarketplace ? marketplaceAppKey({ source: src, unit: pickedUnit ?? "" }) : null;
     try {
       await wizard.read(src, requestedName, pickedUnit);
       privateKey = null;
@@ -163,17 +163,19 @@
   }
 
   async function addFromMarketplace(app: MarketplaceSearchApp) {
+    // A stack with no apps has no unit: nothing is preselected.
+    const unit = app.unit || null;
     // The app just added under a name of the operator's: the same stack again.
-    const named = wizard.nameReadFor(app.source, app.unit);
+    const named = wizard.nameReadFor(app.source, unit);
     if (named) {
-      await submitSource(app.source, named, true, app.unit);
+      await submitSource(app.source, named, true, unit);
       return;
     }
     marketplaceSource = app.source;
-    marketplacePickedUnit = app.unit;
+    marketplacePickedUnit = unit;
     askName = false;
     chosenName = "";
-    await submitSource(app.source, "", true, app.unit);
+    await submitSource(app.source, "", true, unit);
   }
 
   /** Another kind of source drops a name asked for the last one. */

@@ -169,7 +169,7 @@ func run(configPath string) error {
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
 	nixSrc := stacks.NewNixSource(r, stackHost.GitHubTokenFiles...)
 	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
-	marketplaceSvc := marketplace.New(st, nixSrc, logging.Logger("marketplace"))
+	marketplaceSvc := marketplace.New(st, marketplace.NewGitFiles("git", ""), logging.Logger("marketplace"))
 	marketplaceSvc.SetIcons(stacksSvc)
 	marketplaceSvc.SetInstalled(stacksSvc)
 	stacksSvc.LogEventsTo(journal.Send)

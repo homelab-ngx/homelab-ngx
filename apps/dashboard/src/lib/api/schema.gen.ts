@@ -1244,14 +1244,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/marketplaces-icon/{slug}": {
+    "/marketplaces-icon/{name}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** A dashboard-icons image by slug, served from the daemon's cache. Answers no_icon when there is none. */
+        /** An icon of a search result, served from the daemon's cache: a dashboard-icons image or an https icon the daemon fetched. Answers no_icon when there is none. */
         get: operations["getMarketplaceIcon"];
         put?: never;
         post?: never;
@@ -1305,8 +1305,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Fetch a marketplace's index now.
-         * @description `200` with the updated marketplace; a failed fetch keeps the last good cached index and sets `state: failed` with the error code.
+         * Read a marketplace's index and its stacks now.
+         * @description `200` with the updated marketplace; a failed fetch of the index keeps the last good cached index and sets `state: failed` with the error code. A stack that fails shows its problem in search.
          */
         post: operations["refreshMarketplace"];
         delete?: never;
@@ -4329,7 +4329,7 @@ export interface components {
             unread: number;
         };
         Marketplace: {
-            /** @description Error code from the last failed fetch (fetch_failed, no_index, invalid_index). */
+            /** @description Error code from the last failed fetch (fetch_failed, no_index, invalid_index, not_public). */
             error?: string;
             /**
              * Format: date-time
@@ -4353,7 +4353,7 @@ export interface components {
             source: string;
             /**
              * Format: int64
-             * @description Number of valid stack entries in the cached index.
+             * @description Number of stacks the cached index lists.
              */
             stacks: number;
             /**
@@ -4369,33 +4369,40 @@ export interface components {
         MarketplaceSearchApp: {
             /** @description One-line description of what the app does. */
             description: string;
-            /** @description Dashboard-icons slug. */
+            /** @description The marketplace features the stack. Featured stacks come first. */
+            featured: boolean;
+            /** @description Icon name for GET /marketplaces-icon/{icon}: a dashboard-icons slug, or url.<hash> for an https icon the daemon fetches. */
             icon?: string;
             /**
              * Format: int64
              * @description How many stacks on this host have this stack's repo (any branch), waiting ones included.
              */
             installed: number;
-            /** @description Display name of the app. */
+            /** @description Display name of the app, or of the stack when there is no unit. */
             label: string;
-            /** @description Whether this host can read the stack's manifest version. */
-            readable: boolean;
+            /**
+             * @description Why the stack cannot be added: fetch_failed, no_manifest, invalid_manifest or manifest_too_new. Absent when it can.
+             * @enum {string}
+             */
+            problem?: "fetch_failed" | "no_manifest" | "invalid_manifest" | "manifest_too_new";
+            /** @description The error behind problem. */
+            problem_detail?: string;
             /** @description Git flake reference of the stack that provides this app. */
             source: string;
             /** @description The source as parts, so that no client reads the string. */
             source_parts: components["schemas"]["Parts"];
-            /** @description Suggested stack name from the manifest. */
+            /** @description Suggested stack name from the manifest. Empty when the manifest could not be read. */
             stack: string;
             /**
              * Format: int64
              * @description Number of apps listed by the stack (1 for a single-app stack).
              */
             stack_apps: number;
-            /** @description Service unit inside the stack (for example sonarr.service). */
+            /** @description Service unit inside the stack (for example sonarr.service). Empty for a stack with no apps, or one whose manifest could not be read. */
             unit: string;
             /** @description Upstream project homepage URL. */
             upstream?: string;
-            /** @description Manifest format version listed in the stack's index entry. */
+            /** @description The manifest format version the stack's manifest declares. Empty when it could not be read. */
             version: string;
         };
         MetricFrames: {
@@ -13030,8 +13037,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Dashboard-icons slug, such as sonarr. */
-                slug: string;
+                /** @description An icon name from a search result: a dashboard-icons slug, such as sonarr, or url.<hash> for an https icon. */
+                name: string;
             };
             cookie?: never;
         };
@@ -13049,6 +13056,7 @@ export interface operations {
                 content: {
                     "image/png": string;
                     "image/svg+xml": string;
+                    "image/webp": string;
                 };
             };
             /** @description Not Found */

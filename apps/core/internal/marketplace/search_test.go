@@ -2,9 +2,13 @@ package marketplace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,412 +20,302 @@ import (
 	"homelab-ngx.com/core/internal/stacks"
 )
 
-const fixtureIndexMain = `{
-  "version": "1.0",
-  "stacks": [
-    {
-      "source": "github:homelab-ngx/stack-actual",
-      "name": "actual",
-      "version": "1.1",
-      "description": "Actual Budget, a local-first personal finance app.",
-      "icon": "actual-budget",
-      "services": [
-        {
-          "unit": "actual.service",
-          "label": "Actual Budget",
-          "description": "A local-first personal finance app.",
-          "upstream": "https://actualbudget.org",
-          "icon": "actual-budget"
-        }
-      ]
-    },
-    {
-      "source": "github:homelab-ngx/stack-arr",
-      "name": "arr",
-      "version": "1.1",
-      "description": "The arr apps for TV, films and music, with Usenet and indexers.",
-      "icon": "sonarr",
-      "services": [
-        {
-          "unit": "sonarr.service",
-          "label": "Sonarr",
-          "description": "Smart PVR for newsgroup and bittorrent users.",
-          "upstream": "https://sonarr.tv",
-          "icon": "sonarr"
-        },
-        {
-          "unit": "radarr.service",
-          "label": "Radarr",
-          "description": "Movie organizer and manager for Usenet and BitTorrent users.",
-          "upstream": "https://radarr.video",
-          "icon": "radarr"
-        },
-        {
-          "unit": "prowlarr.service",
-          "label": "Prowlarr",
-          "description": "Indexer manager and proxy for torrent trackers and Usenet.",
-          "upstream": "https://prowlarr.com",
-          "icon": "prowlarr"
-        },
-        {
-          "unit": "postgresql.service",
-          "label": "PostgreSQL",
-          "upstream": "https://www.postgresql.org",
-          "icon": "postgresql"
-        }
-      ]
-    },
-    {
-      "source": "github:homelab-ngx/stack-immich",
-      "name": "immich",
-      "version": "1.1",
-      "description": "Immich, the self-hosted photo and video library.",
-      "icon": "immich",
-      "services": [
-        {
-          "unit": "immich-server.service",
-          "label": "Immich",
-          "description": "High performance self-hosted photo and video management solution.",
-          "upstream": "https://immich.app",
-          "icon": "immich"
-        },
-        {
-          "unit": "immich-machine-learning.service",
-          "label": "Immich Machine Learning",
-          "upstream": "https://immich.app",
-          "icon": "immich"
-        }
-      ]
-    },
-    {
-      "source": "github:homelab-ngx/stack-torrent",
-      "name": "torrent",
-      "version": "1.1",
-      "description": "qBittorrent, Transmission and Deluge behind one WireGuard tunnel.",
-      "icon": "qbittorrent",
-      "services": [
-        {
-          "unit": "qbittorrent.service",
-          "label": "qBittorrent",
-          "description": "Free and reliable P2P BitTorrent client.",
-          "upstream": "https://www.qbittorrent.org",
-          "icon": "qbittorrent"
-        },
-        {
-          "unit": "transmission.service",
-          "label": "Transmission",
-          "description": "Fast, easy and free BitTorrent client.",
-          "upstream": "https://transmissionbt.com",
-          "icon": "transmission"
-        },
-        {
-          "unit": "deluge.service",
-          "label": "Deluge",
-          "description": "Lightweight, cross-platform BitTorrent client.",
-          "upstream": "https://deluge-torrent.org",
-          "icon": "deluge"
-        }
-      ]
-    },
-    {
-      "source": "github:kim/stack-sonarr-helper",
-      "name": "sonarr-helper",
-      "version": "1.1",
-      "description": "Companion tool for Sonarr and Radarr.",
-      "icon": "sonarr",
-      "services": [
-        {
-          "unit": "sonarr-cleaner.service",
-          "label": "Cleaner",
-          "description": "Cleans up finished imports from Sonarr.",
-          "upstream": "https://example.org/cleaner"
-        }
-      ]
-    },
-    {
-      "source": "github:kim/stack-rtorrent",
-      "name": "rtorrent",
-      "version": "2.0",
-      "description": "rTorrent client for torrent downloads.",
-      "icon": "rtorrent",
-      "services": [
-        {
-          "unit": "rtorrent.service",
-          "label": "rTorrent",
-          "description": "Text-based ncurses torrent client.",
-          "upstream": "https://rakshasa.github.io/rtorrent/"
-        }
-      ]
-    },
-    {
-      "source": "git+https://codeberg.org/kim/stack-rss.git",
-      "name": "freshrss",
-      "version": "1.0",
-      "description": "Self-hosted RSS feed aggregator and café reader.",
-      "icon": "freshrss",
-      "services": [
-        {
-          "unit": "freshrss.service",
-          "label": "FreshRSS",
-          "description": "Free, self-hostable RSS aggregator.",
-          "upstream": "https://freshrss.org"
-        }
-      ]
-    },
-    {
-      "source": "github:kim/stack-photo-gallery",
-      "name": "photos-lite",
-      "version": "1.9",
-      "description": "Minimal photo viewer.",
-      "icon": "photoprism",
-      "services": [
-        {
-          "unit": "photo-viewer.service",
-          "label": "Gallery",
-          "description": "Browse family albums.",
-          "upstream": "https://example.org/gallery"
-        }
-      ]
-    }
-  ]
-}`
+// listed is one stack of a test marketplace: its repo, and the manifest
+// the repo holds or the problem reading it gave.
+type listed struct {
+	src      string
+	featured bool
+	manifest string       // "" no listing
+	problem  StackProblem // "" none
+}
 
-const fixtureIndexExtra = `{
-  "version": "1.0",
-  "stacks": [
-    {
-      "source": "git+https://github.com/Homelab-NGX/Stack-Arr.git?ref=main",
-      "name": "arr-duplicate",
-      "version": "1.1",
-      "description": "Duplicate of stack-arr in another marketplace."
-    },
-    {
-      "source": "github:homelab-ngx/stack-torrent/dev",
-      "name": "torrent-duplicate",
-      "version": "1.1",
-      "description": "Duplicate of stack-torrent with a ref."
-    },
-    {
-      "source": "github:kim/stack-sonarr-unit",
-      "name": "media-tools",
-      "version": "1.1",
-      "description": "Auxiliary media tools.",
-      "services": [
-        {
-          "unit": "sonarr-exporter.service",
-          "label": "Metrics Exporter",
-          "description": "Exports library metrics."
-        }
-      ]
-    },
-    {
-      "source": "github:kim/stack-sonarr-desc",
-      "name": "arr-notes",
-      "version": "1.1",
-      "description": "Tracks release calendars for Sonarr.",
-      "services": [
-        {
-          "unit": "calendar.service",
-          "label": "Calendar",
-          "description": "Shows upcoming episodes."
-        }
-      ]
-    }
-  ]
-}`
+// cacheOf is the cache a refresh would make of entries.
+func cacheOf(t *testing.T, entries ...listed) cache {
+	t.Helper()
+	c := cache{Commit: "m1", Rules: listingRules}
+	for _, e := range entries {
+		s := cachedStack{Source: stored(e.src), Featured: e.featured, Commit: "c1", Problem: e.problem}
+		if e.problem != "" {
+			s.ProblemDetail = "detail of " + string(e.problem)
+		}
+		if e.manifest != "" {
+			s.Listing = mustListing(t, e.manifest)
+		}
+		c.Stacks = append(c.Stacks, s)
+	}
+	return c
+}
 
-func TestSearchRankingAndFeatures(t *testing.T) {
+// serve makes ff hold the marketplace index of entries at src, and each
+// entry's manifest.
+func serve(ff *fakeFiles, src string, entries ...listed) {
+	raw := make([]string, len(entries))
+	for i, e := range entries {
+		raw[i] = fmt.Sprintf(`{"source":%q,"featured":%v}`, e.src, e.featured)
+		ff.put(e.src, "c1", stacks.ManifestFile, e.manifest)
+	}
+	ff.put(src, "m1", IndexFile, indexOf(raw...))
+}
+
+// manifestOf is a 1.1 manifest named name with the raw services.
+func manifestOf(name, description, services string) string {
+	return fmt.Sprintf(`{"version":"1.1","name":%q,"description":%q,"nixpkgs":"nixos-unstable","services":[%s]}`, name, description, services)
+}
+
+var fixtureMain = []listed{
+	{src: "github:homelab-ngx/stack-actual", manifest: manifestOf("actual", "Actual Budget, a local-first personal finance app.",
+		`{"unit":"actual.service","label":"Actual Budget","description":"A local-first personal finance app.","upstream":"https://actualbudget.org","icon":"actual-budget"}`)},
+	{src: "github:homelab-ngx/stack-arr", manifest: manifestOf("arr", "The arr apps for TV, films and music, with Usenet and indexers.", `
+		{"unit":"sonarr.service","label":"Sonarr","description":"Smart PVR for newsgroup and bittorrent users.","upstream":"https://sonarr.tv","icon":"sonarr"},
+		{"unit":"radarr.service","label":"Radarr","description":"Movie organizer and manager for Usenet and BitTorrent users.","upstream":"https://radarr.video","icon":"radarr"},
+		{"unit":"prowlarr.service","label":"Prowlarr","description":"Indexer manager and proxy for torrent trackers and Usenet.","upstream":"https://prowlarr.com","icon":"prowlarr"},
+		{"unit":"postgresql.service","label":"PostgreSQL","upstream":"https://www.postgresql.org","icon":"postgresql"}`)},
+	{src: "github:homelab-ngx/stack-immich", manifest: manifestOf("immich", "Immich, the self-hosted photo and video library.", `
+		{"unit":"immich-server.service","label":"Immich","description":"High performance self-hosted photo and video management solution.","upstream":"https://immich.app","icon":"immich"},
+		{"unit":"immich-machine-learning.service","label":"Immich Machine Learning","upstream":"https://immich.app","icon":"immich"}`)},
+	{src: "github:homelab-ngx/stack-torrent", manifest: manifestOf("torrent", "qBittorrent, Transmission and Deluge behind one WireGuard tunnel.", `
+		{"unit":"qbittorrent.service","label":"qBittorrent","description":"Free and reliable P2P BitTorrent client.","icon":"qbittorrent"},
+		{"unit":"transmission.service","label":"Transmission","description":"Fast, easy and free BitTorrent client.","icon":"transmission"},
+		{"unit":"deluge.service","label":"Deluge","description":"Lightweight, cross-platform BitTorrent client.","icon":"deluge"}`)},
+	{src: "github:kim/stack-sonarr-helper", manifest: manifestOf("sonarr-helper", "Companion tool for Sonarr and Radarr.",
+		`{"unit":"sonarr-cleaner.service","label":"Cleaner","description":"Cleans up finished imports from Sonarr."}`)},
+	{src: "github:kim/stack-rtorrent", manifest: manifestOf("rtorrent", "rTorrent client for torrent downloads.",
+		`{"unit":"rtorrent.service","label":"rTorrent","description":"Text-based ncurses torrent client."}`)},
+	{src: "git+https://codeberg.org/kim/stack-rss", manifest: strings.Replace(manifestOf("freshrss", "Self-hosted RSS feed aggregator and café reader.",
+		`{"unit":"freshrss.service","label":"FreshRSS","description":"Free, self-hostable RSS aggregator."}`), `"1.1"`, `"1.0"`, 1)},
+	{src: "github:kim/stack-photo-gallery", manifest: manifestOf("photos-lite", "Minimal photo viewer.",
+		`{"unit":"photo-viewer.service","label":"Gallery","description":"Browse family albums."}`)},
+}
+
+var fixtureExtra = []listed{
+	// Two repos the main marketplace lists, in other forms: dropped.
+	{src: "git+https://github.com/Homelab-NGX/Stack-Arr.git?ref=main", manifest: manifestOf("arr-duplicate", "Duplicate of stack-arr.", "")},
+	{src: "github:homelab-ngx/stack-torrent/dev", manifest: manifestOf("torrent-duplicate", "Duplicate of stack-torrent.", "")},
+	{src: "github:kim/stack-sonarr-unit", manifest: manifestOf("media-tools", "Auxiliary media tools.",
+		`{"unit":"sonarr-exporter.service","label":"Metrics Exporter","description":"Exports library metrics."}`)},
+	{src: "github:kim/stack-sonarr-desc", manifest: manifestOf("arr-notes", "Tracks release calendars for Sonarr.",
+		`{"unit":"calendar.service","label":"Calendar","description":"Shows upcoming episodes."}`)},
+}
+
+func labels(res []MarketplaceSearchApp) []string {
+	out := make([]string, len(res))
+	for i, r := range res {
+		out[i] = r.Label
+	}
+	return out
+}
+
+func TestSearchRanking(t *testing.T) {
 	t.Parallel()
-
-	idx1, skipped1, err := ParseIndex([]byte(fixtureIndexMain))
-	if err != nil || skipped1 != 0 {
-		t.Fatalf("ParseIndex(main) = skipped=%d err=%v", skipped1, err)
+	caches := []cache{cacheOf(t, fixtureMain...), cacheOf(t, fixtureExtra...)}
+	every := []string{
+		"Actual Budget", "Calendar", "Cleaner", "Deluge", "FreshRSS",
+		"Gallery", "Immich", "Metrics Exporter", "Prowlarr", "qBittorrent",
+		"Radarr", "rTorrent", "Sonarr", "Transmission",
 	}
-	idx2, skipped2, err := ParseIndex([]byte(fixtureIndexExtra))
-	if err != nil || skipped2 != 0 {
-		t.Fatalf("ParseIndex(extra) = skipped=%d err=%v", skipped2, err)
-	}
-	indexes := []Index{idx1, idx2}
 
 	tests := []struct {
-		name      string
-		query     string
-		wantOrder []string // app labels in order
+		name  string
+		query string
+		want  []string // labels in order
 	}{
 		{
-			name:  "sonarr ranks tier 4 (label) before tier 3 (unit) before tier 1 (description)",
+			name:  "label (4) before unit (3) before description (1)",
 			query: "sonarr",
-			// Sonarr (label = 4), Cleaner (unit sonarr-cleaner = 3),
-			// Metrics Exporter (unit sonarr-exporter = 3, tie by label after Cleaner),
-			// Calendar (single-app stack desc = 1).
-			// Radarr and Prowlarr from stack-arr do not match.
-			wantOrder: []string{"Sonarr", "Cleaner", "Metrics Exporter", "Calendar"},
+			// Sonarr (label), Cleaner and Metrics Exporter (unit, by label),
+			// Calendar (a single-app stack's description).
+			want: []string{"Sonarr", "Cleaner", "Metrics Exporter", "Calendar"},
 		},
 		{
-			name:  "arr matches stack name so all apps in stack-arr appear",
+			name:  "a stack name matches every app of the stack",
 			query: "arr",
-			// arr stack has Prowlarr, Radarr, Sonarr (PostgreSQL has no description -> excluded),
-			// plus Calendar in arr-notes (stack name "arr").
-			wantOrder: []string{"Calendar", "Prowlarr", "Radarr", "Sonarr"},
+			want:  []string{"Calendar", "Prowlarr", "Radarr", "Sonarr"},
 		},
 		{
-			name:  "torrent ranks stack name before description matches, ties by label",
+			name:  "stack name before description, ties by label",
 			query: "torrent",
-			// torrent stack (stack name = 2): Deluge, qBittorrent, Transmission.
-			// Description matches (tier 1): Prowlarr, rTorrent.
-			wantOrder: []string{"Deluge", "qBittorrent", "Transmission", "Prowlarr", "rTorrent"},
+			want:  []string{"Deluge", "qBittorrent", "Transmission", "Prowlarr", "rTorrent"},
 		},
-		{
-			name:  "photos strips trailing s so photos matches photo across tiers",
-			query: "photos",
-			// Gallery (unit photo-viewer = 3), Immich (desc "photo" = 1).
-			// Immich Machine Learning has no description and is excluded.
-			wantOrder: []string{"Gallery", "Immich"},
-		},
-		{
-			name:      "qbit prefix matches only qBittorrent",
-			query:     "qbit",
-			wantOrder: []string{"qBittorrent"},
-		},
-		{
-			name:      "AND across tokens requires every token to match the same app",
-			query:     "usenet indexer",
-			wantOrder: []string{"Prowlarr"},
-		},
-		{
-			name:      "AND across stack name and app description narrows to one app",
-			query:     "arr movie",
-			wantOrder: []string{"Radarr"},
-		},
-		{
-			name:      "multi-app stack description does not leak to unrelated apps in the stack",
-			query:     "music",
-			wantOrder: []string{},
-		},
-		{
-			name:      "AND across tokens with no app matching both returns empty",
-			query:     "sonarr photos",
-			wantOrder: []string{},
-		},
-		{
-			name:      "support services with no description never match",
-			query:     "postgresql",
-			wantOrder: []string{},
-		},
-		{
-			name:      "trailing s is kept for words shorter than 4 letters",
-			query:     "rss",
-			wantOrder: []string{"FreshRSS"},
-		},
-		{
-			name:      "service suffix is stripped from unit names",
-			query:     "service",
-			wantOrder: []string{},
-		},
-		{
-			name:      "ASCII folding matches accented letters in NFC and NFD on single-app stack",
-			query:     "CAFE\u0301",
-			wantOrder: []string{"FreshRSS"},
-		},
-		{
-			name:  "empty query returns every unique app sorted alphabetically (case-insensitive)",
-			query: "",
-			wantOrder: []string{
-				"Actual Budget", "Calendar", "Cleaner", "Deluge", "FreshRSS",
-				"Gallery", "Immich", "Metrics Exporter", "Prowlarr", "qBittorrent",
-				"Radarr", "rTorrent", "Sonarr", "Transmission",
-			},
-		},
-		{
-			name:  "whitespace-only query acts as empty query",
-			query: "   \t  ",
-			wantOrder: []string{
-				"Actual Budget", "Calendar", "Cleaner", "Deluge", "FreshRSS",
-				"Gallery", "Immich", "Metrics Exporter", "Prowlarr", "qBittorrent",
-				"Radarr", "rTorrent", "Sonarr", "Transmission",
-			},
-		},
-		{
-			name:      "punctuation-only query returns no results",
-			query:     "---!!!",
-			wantOrder: []string{},
-		},
+		{name: "a trailing s is dropped across tiers", query: "photos", want: []string{"Gallery", "Immich"}},
+		{name: "a prefix", query: "qbit", want: []string{"qBittorrent"}},
+		{name: "every token on one app", query: "usenet indexer", want: []string{"Prowlarr"}},
+		{name: "stack name and app description", query: "arr movie", want: []string{"Radarr"}},
+		{name: "a multi-app stack's description is not its apps'", query: "music", want: []string{}},
+		{name: "no app has both tokens", query: "sonarr photos", want: []string{}},
+		{name: "a service with no description is no app", query: "postgresql", want: []string{}},
+		{name: "a trailing s kept under 4 letters", query: "rss", want: []string{"FreshRSS"}},
+		{name: "the .service suffix is not matched", query: "service", want: []string{}},
+		{name: "accents fold, NFC and NFD", query: "CAFÉ", want: []string{"FreshRSS"}},
+		{name: "repeated tokens count once", query: "sonarr sonarr", want: []string{"Sonarr", "Cleaner", "Metrics Exporter", "Calendar"}},
+		{name: "empty lists every app by label", query: "", want: every},
+		{name: "whitespace is empty", query: "   \t  ", want: every},
+		{name: "punctuation only finds nothing", query: "---!!!", want: []string{}},
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := searchIndexes(indexes, nil, tc.query)
+			got, err := searchCaches(caches, nil, tt.query)
 			if err != nil {
-				t.Fatalf("searchIndexes(%q): %v", tc.query, err)
+				t.Fatal(err)
 			}
-			gotLabels := make([]string, len(got))
-			for i, app := range got {
-				gotLabels[i] = app.Label
-			}
-			if !slices.Equal(gotLabels, tc.wantOrder) {
-				t.Fatalf("order for %q = %v, want %v", tc.query, gotLabels, tc.wantOrder)
+			if !slices.Equal(labels(got), tt.want) {
+				t.Errorf("search %q = %v, want %v", tt.query, labels(got), tt.want)
 			}
 		})
 	}
 }
 
-func TestSearchDeduplicatesWithinSameMarketplace(t *testing.T) {
+func TestTokenize(t *testing.T) {
 	t.Parallel()
-	dup := `{
-	  "version": "1.0",
-	  "stacks": [
-	    {
-	      "source": "github:homelab-ngx/stack-arr",
-	      "name": "arr",
-	      "version": "1.1",
-	      "services": [
-	        {"unit": "sonarr.service", "label": "Sonarr", "description": "Smart PVR."}
-	      ]
-	    },
-	    {
-	      "source": "github:Homelab-NGX/stack-arr/main",
-	      "name": "arr-copy",
-	      "version": "1.1",
-	      "services": [
-	        {"unit": "sonarr.service", "label": "Sonarr Copy", "description": "Duplicate."}
-	      ]
-	    }
-	  ]
-	}`
-	idx, skipped, err := ParseIndex([]byte(dup))
-	if err != nil || skipped != 0 {
-		t.Fatalf("ParseIndex: skipped=%d err=%v", skipped, err)
-	}
-	got, err := searchIndexes([]Index{idx}, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Label != "Sonarr" || got[0].Stack != "arr" {
-		t.Fatalf("got %+v, want single entry Sonarr from arr", got)
+	for in, want := range map[string][]string{
+		"":                        nil,
+		"Sonarr, Radarr & Lidarr": {"sonarr", "radarr", "lidarr"},
+		"photos bus rss":          {"photo", "bus", "rss"},
+		"Ærøskøbing Straße":       {"aeroskobing", "strasse"},
+		"immich-server.service":   {"immich", "server", "service"},
+		"日本語 app":                 {"日本語", "app"},
+	} {
+		if got := tokenize(in); !slices.Equal(got, want) {
+			t.Errorf("tokenize(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
-func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
+func hashName(url string) string {
+	sum := sha256.Sum256([]byte(url))
+	return "url." + hex.EncodeToString(sum[:])
+}
+
+const (
+	wikiManifest = `{"version":"1.0","name":"wiki","nixpkgs":"nixos-unstable",
+		"services":[{"unit":"wiki.service","label":"Wiki","description":"Notes."}]}`
+	extraManifest = `{"version":"1.0","name":"extra","nixpkgs":"nixos-unstable",
+		"services":[{"unit":"extra.service","label":"Extra","description":"Works with Sonarr."}]}`
+)
+
+func TestSearchCaches(t *testing.T) {
+	t.Parallel()
+	caches := []cache{
+		cacheOf(t,
+			listed{src: srcArr, manifest: arrManifest},
+			listed{src: srcJellyfin, featured: true, manifest: jellyfinManifest},
+			listed{src: srcPlain, manifest: plainManifest},
+			listed{src: srcBad, problem: ProblemInvalidManifest},
+			listed{src: "github:kim/stack-wiki", manifest: wikiManifest, problem: ProblemFetchFailed},
+			listed{src: "github:kim/stack-unread"},
+		),
+		cacheOf(t,
+			listed{src: "github:KIM/Stack-Arr/dev", featured: true, manifest: plainManifest},
+			listed{src: "github:kim/stack-extra", featured: true, manifest: extraManifest},
+		),
+	}
+	installed := source.Counts{}
+	for _, s := range []string{"github:kim/stack-arr/main", "https://github.com/Kim/stack-arr", "github:kim/stack-bad", "github:kim/other"} {
+		src, err := source.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installed.Add(src)
+	}
+
+	all, err := searchCaches(caches, installed, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Featured first; the stack not read yet and the second listing of
+	// arr are not shown.
+	want := []string{"Extra", "Jellyfin", "kim/stack-bad", "plain", "Radarr", "Sonarr", "Wiki"}
+	if !slices.Equal(labels(all), want) {
+		t.Fatalf("labels = %v, want %v", labels(all), want)
+	}
+	by := map[string]MarketplaceSearchApp{}
+	for _, r := range all {
+		by[r.Label] = r
+	}
+
+	// Each app of a multi-app stack is its own result.
+	arr := mustListing(t, arrManifest)
+	wantSonarr := MarketplaceSearchApp{
+		Unit: "sonarr.service", Label: "Sonarr", Description: "Series.",
+		Icon:   hashName("https://example.org/sonarr.svg"),
+		Source: srcArr, SourceParts: source.PartsOf(srcArr),
+		Stack: "arr", StackApps: 2, Version: "1.0", Installed: 2,
+	}
+	if !reflect.DeepEqual(by["Sonarr"], wantSonarr) {
+		t.Errorf("Sonarr =\n%+v\nwant\n%+v", by["Sonarr"], wantSonarr)
+	}
+	if r := by["Radarr"]; r.Unit != "radarr.service" || r.Icon != arr.Apps[1].Icon || r.Stack != "arr" || r.StackApps != 2 || r.Installed != 2 {
+		t.Errorf("Radarr = %+v", r)
+	}
+
+	// A stack with no apps is one result, with no unit.
+	plain := mustListing(t, plainManifest)
+	wantPlain := MarketplaceSearchApp{
+		Label: "plain", Description: "No apps here.", Icon: plain.Icon,
+		Source: srcPlain, SourceParts: source.PartsOf(srcPlain),
+		Stack: "plain", Version: "1.0",
+	}
+	if !reflect.DeepEqual(by["plain"], wantPlain) {
+		t.Errorf("plain =\n%+v\nwant\n%+v", by["plain"], wantPlain)
+	}
+
+	// A stack with only a problem is one result named by its repo.
+	wantBad := MarketplaceSearchApp{
+		Label:  "kim/stack-bad",
+		Source: srcBad, SourceParts: source.PartsOf(srcBad),
+		Problem: ProblemInvalidManifest, ProblemDetail: "detail of invalid_manifest",
+		Installed: 1,
+	}
+	if !reflect.DeepEqual(by["kim/stack-bad"], wantBad) {
+		t.Errorf("bad =\n%+v\nwant\n%+v", by["kim/stack-bad"], wantBad)
+	}
+
+	// A stack whose fetch failed keeps its apps, with the problem.
+	if r := by["Wiki"]; r.Unit != "wiki.service" || r.Problem != ProblemFetchFailed || r.ProblemDetail == "" || r.Stack != "wiki" {
+		t.Errorf("Wiki = %+v", r)
+	}
+	if r := by["Jellyfin"]; !r.Featured || r.Icon != "jellyfin" || r.Installed != 0 {
+		t.Errorf("Jellyfin = %+v", r)
+	}
+
+	for _, tt := range []struct {
+		query string
+		want  []string
+	}{
+		// A featured stack's weaker match still comes first.
+		{"sonarr", []string{"Extra", "Sonarr"}},
+		// A problem stack is found by its repo's name.
+		{"bad", []string{"kim/stack-bad"}},
+		{"stack", []string{"kim/stack-bad"}},
+		// A stack with no apps is found by its name and description.
+		{"plain", []string{"plain"}},
+		{"apps here", []string{"plain"}},
+	} {
+		got, err := searchCaches(caches, installed, tt.query)
+		if err != nil || !slices.Equal(labels(got), tt.want) {
+			t.Errorf("search %q = %v, %v; want %v", tt.query, labels(got), err, tt.want)
+		}
+	}
+}
+
+func TestSearchInstalledAcrossSourceForms(t *testing.T) {
 	t.Parallel()
 	svc, ff, _, _ := newTestService(t)
 	ctx := context.Background()
 
-	// Refresh default marketplace with fixtureIndexMain.
-	ff.set(DefaultSource, []byte(fixtureIndexMain), nil)
-	if _, err := svc.Refresh(ctx, 1); err != nil {
+	serve(ff, DefaultSource, fixtureMain...)
+	if _, err := svc.Refresh(ctx, defaultID(t, svc)); err != nil {
 		t.Fatalf("refresh default: %v", err)
 	}
-	// Add a second marketplace that duplicates arr and torrent in other source forms.
-	extraSrc := "github:kim/extra-marketplace"
-	ff.set(extraSrc, []byte(fixtureIndexExtra), nil)
-	if _, err := svc.Add(ctx, extraSrc); err != nil {
+	// A second marketplace lists arr and torrent again, in other forms.
+	serve(ff, "github:kim/extra-marketplace", fixtureExtra...)
+	if _, err := svc.Add(ctx, "github:kim/extra-marketplace"); err != nil {
 		t.Fatalf("add extra: %v", err)
 	}
+	svc.bgWG.Wait()
 
-	// The host's stacks, in other forms of the listed sources: github: with a
-	// branch and mixed case, git+https://github.com with .git, with ?ref=
-	// and an uppercase host. Waiting stacks count like approved ones.
+	// The host's stacks, in other forms of the listed sources. Waiting
+	// stacks count like approved ones.
 	svc.SetInstalled(fakeInstalled{
 		"github:Homelab-NGX/Stack-Arr/main",
 		"github:homelab-ngx/stack-arr",
@@ -434,84 +328,33 @@ func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
-
-	byLabel := make(map[string]MarketplaceSearchApp, len(results))
+	by := map[string]MarketplaceSearchApp{}
 	for _, r := range results {
-		byLabel[r.Label] = r
-	}
-
-	// Support services without descriptions must never appear.
-	for _, excluded := range []string{"PostgreSQL", "Immich Machine Learning"} {
-		if _, found := byLabel[excluded]; found {
-			t.Errorf("support service %q appeared as an app", excluded)
-		}
-	}
-
-	// Duplicate stacks from extra marketplace must not appear.
-	for _, r := range results {
+		by[r.Label] = r
 		if r.Stack == "arr-duplicate" || r.Stack == "torrent-duplicate" {
-			t.Errorf("duplicate stack %q appeared in results", r.Stack)
+			t.Errorf("a stack listed twice appeared again: %+v", r)
 		}
 	}
-
-	// Check installed / added matching across source forms, propagated to each app in the stack.
-	wantInstalled := map[string]int{
-		"Sonarr":        2,
-		"Radarr":        2,
-		"Prowlarr":      2,
-		"Immich":        1,
-		"qBittorrent":   1,
-		"Transmission":  1,
-		"Deluge":        1,
-		"Actual Budget": 1,
-		"FreshRSS":      0,
-		"rTorrent":      0,
-		"Gallery":       0,
+	if len(results) != 14 {
+		t.Errorf("results = %v, want 14 apps", labels(results))
 	}
-	for label, want := range wantInstalled {
-		got, ok := byLabel[label]
+	for label, want := range map[string]int{
+		"Sonarr": 2, "Radarr": 2, "Prowlarr": 2, "Immich": 1, "qBittorrent": 1, "Transmission": 1,
+		"Deluge": 1, "Actual Budget": 1, "FreshRSS": 0, "rTorrent": 0, "Gallery": 0, "Calendar": 0,
+	} {
+		got, ok := by[label]
 		if !ok {
-			t.Fatalf("missing app %q in results", label)
+			t.Fatalf("no %q in the results", label)
 		}
 		if got.Installed != want {
-			t.Errorf("%s: Installed = %d, want %d", label, got.Installed, want)
+			t.Errorf("%s: installed = %d, want %d", label, got.Installed, want)
 		}
 	}
-
-	// Check stack_apps counts (excluding undescribed support services).
-	if byLabel["Sonarr"].StackApps != 3 || byLabel["Sonarr"].Stack != "arr" {
-		t.Errorf("Sonarr stack = %q stack_apps = %d, want arr 3", byLabel["Sonarr"].Stack, byLabel["Sonarr"].StackApps)
+	if r := by["Sonarr"]; r.StackApps != 3 || r.Stack != "arr" || r.Version != "1.1" || r.SourceParts.Name != "homelab-ngx/stack-arr" {
+		t.Errorf("Sonarr = %+v", r)
 	}
-	if byLabel["Immich"].StackApps != 1 || byLabel["Actual Budget"].StackApps != 1 {
-		t.Errorf("single-app stack_apps: Immich=%d Actual=%d, want 1 1", byLabel["Immich"].StackApps, byLabel["Actual Budget"].StackApps)
-	}
-
-	// Check the source's parts.
-	if p := byLabel["Sonarr"].SourceParts; p.Owner != "homelab-ngx" || p.Name != "homelab-ngx/stack-arr" {
-		t.Errorf("Sonarr parts = %+v, want homelab-ngx/stack-arr", p)
-	}
-	if p := byLabel["rTorrent"].SourceParts; p.Owner != "kim" {
-		t.Errorf("rTorrent parts = %+v, want owner kim", p)
-	}
-	if p := byLabel["FreshRSS"].SourceParts; p.Owner != "codeberg.org" {
-		t.Errorf("FreshRSS parts = %+v, want owner codeberg.org", p)
-	}
-
-	// Check manifest version and readability: 1.0, 1.1, 1.9 readable; 2.0 not readable.
-	for _, tc := range []struct {
-		label    string
-		version  string
-		readable bool
-	}{
-		{"FreshRSS", "1.0", true},
-		{"Sonarr", "1.1", true},
-		{"Gallery", "1.9", true},
-		{"rTorrent", "2.0", false},
-	} {
-		got := byLabel[tc.label]
-		if got.Version != tc.version || got.Readable != tc.readable {
-			t.Errorf("%s: version=%q readable=%v, want %q %v", tc.label, got.Version, got.Readable, tc.version, tc.readable)
-		}
+	if r := by["FreshRSS"]; r.Version != "1.0" || r.SourceParts.Owner != "codeberg.org" {
+		t.Errorf("FreshRSS = %+v", r)
 	}
 }
 
@@ -527,42 +370,34 @@ func TestSearchStartsBackgroundRefreshForDueNeverFetchedMarketplace(t *testing.T
 	svc, ff, _, now := newTestService(t)
 	ctx := context.Background()
 
-	// Seeded default has fetched_at=0 and next_try=0 (due now).
-	ff.set(DefaultSource, []byte(sampleIndex), nil)
+	// The seeded default has fetched_at=0 and next_try=0: it is due.
+	serve(ff, DefaultSource, listed{src: srcArr, manifest: arrManifest})
 
 	res, err := svc.Search(ctx, "")
 	if err != nil {
 		t.Fatalf("first Search: %v", err)
 	}
-	// First search returns cached results immediately (empty) while background
-	// refresh runs.
 	if len(res) != 0 {
-		t.Fatalf("first Search len = %d, want 0 before refresh completes", len(res))
+		t.Fatalf("first Search = %v, want nothing before the refresh", labels(res))
 	}
-
-	// Wait for the background refresh to finish.
 	svc.bgWG.Wait()
-
-	if ff.callCount(DefaultSource) != 1 {
-		t.Fatalf("fetch calls = %d, want 1", ff.callCount(DefaultSource))
+	if n := ff.fileCalls(DefaultSource, IndexFile); n != 1 {
+		t.Fatalf("index reads = %d, want 1", n)
 	}
 	res, err = svc.Search(ctx, "sonarr")
-	if err != nil {
-		t.Fatalf("second Search: %v", err)
-	}
-	if len(res) != 1 || res[0].Label != "Sonarr" || res[0].Stack != "arr" {
-		t.Fatalf("second Search = %+v, want Sonarr from arr", res)
+	if err != nil || len(res) != 1 || res[0].Label != "Sonarr" || res[0].Stack != "arr" {
+		t.Fatalf("second Search = %+v, %v; want Sonarr from arr", res, err)
 	}
 
-	// Even after refreshInterval passes, a search does NOT background-refresh an
-	// already-fetched marketplace (the ticker handles periodic refreshes).
+	// A search does not refresh a fetched marketplace, however old: the
+	// ticker does.
 	*now = now.Add(refreshInterval + time.Minute)
 	if _, err := svc.Search(ctx, ""); err != nil {
 		t.Fatalf("third Search: %v", err)
 	}
 	svc.bgWG.Wait()
-	if ff.callCount(DefaultSource) != 1 {
-		t.Fatalf("fetch calls after already fetched = %d, want 1", ff.callCount(DefaultSource))
+	if n := ff.fileCalls(DefaultSource, IndexFile) + ff.headCalls(DefaultSource); n != 1 {
+		t.Fatalf("index reads and heads after the fetch = %d, want 1", n)
 	}
 }
 
@@ -570,113 +405,183 @@ func TestSearchSkipsBackgroundRefreshWhenNextTryInFuture(t *testing.T) {
 	t.Parallel()
 	svc, ff, _, now := newTestService(t)
 	ctx := context.Background()
+	id := defaultID(t, svc)
 
-	// Align fake clock with the migration's added_at so the first failure enters
-	// the 5-minute fast-retry window.
+	// Near the migration's added_at, a failure retries in 5 minutes.
 	*now = time.Now().UTC()
-
-	// First attempt fails -> sets next_try = now + 5m, fetched_at stays 0.
-	if _, err := svc.Refresh(ctx, 1); err != nil {
+	if _, err := svc.Refresh(ctx, id); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-	if ff.callCount(DefaultSource) != 1 {
-		t.Fatalf("calls = %d, want 1", ff.callCount(DefaultSource))
+	if n := ff.fileCalls(DefaultSource, IndexFile); n != 1 {
+		t.Fatalf("index reads = %d, want 1", n)
 	}
 
-	// Searching before next_try does NOT trigger a refresh.
+	// Before next_try a search does not refresh.
 	*now = now.Add(2 * time.Minute)
-	ff.set(DefaultSource, []byte(sampleIndex), nil)
+	serve(ff, DefaultSource)
 	if _, err := svc.Search(ctx, ""); err != nil {
-		t.Fatalf("Search before next_try: %v", err)
+		t.Fatal(err)
 	}
 	svc.bgWG.Wait()
-	if ff.callCount(DefaultSource) != 1 {
-		t.Fatalf("calls before next_try = %d, want 1", ff.callCount(DefaultSource))
+	if n := ff.fileCalls(DefaultSource, IndexFile); n != 1 {
+		t.Fatalf("index reads before next_try = %d, want 1", n)
 	}
 
-	// Once next_try passes, Search triggers the background refresh.
+	// After it, a search does.
 	*now = now.Add(4 * time.Minute)
 	if _, err := svc.Search(ctx, ""); err != nil {
-		t.Fatalf("Search after next_try: %v", err)
+		t.Fatal(err)
 	}
 	svc.bgWG.Wait()
-	if ff.callCount(DefaultSource) != 2 {
-		t.Fatalf("calls after next_try = %d, want 2", ff.callCount(DefaultSource))
+	if n := ff.fileCalls(DefaultSource, IndexFile); n != 2 {
+		t.Fatalf("index reads after next_try = %d, want 2", n)
 	}
 }
 
 type fakeIcons struct {
 	mu    sync.Mutex
-	icons map[string]stacks.Icon
+	icons map[string]stacks.Icon // by slug or URL
 	err   map[string]error
+	urls  []string // URLIcon calls
+	slugs []string // SlugIcon calls
+}
+
+func (f *fakeIcons) get(key string) (stacks.Icon, error) {
+	if err, ok := f.err[key]; ok {
+		return stacks.Icon{}, err
+	}
+	if ic, ok := f.icons[key]; ok {
+		return ic, nil
+	}
+	return stacks.Icon{}, httpx.NotFound("no_icon", "no icon %q", key)
 }
 
 func (f *fakeIcons) SlugIcon(slug string) (stacks.Icon, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err, ok := f.err[slug]; ok {
-		return stacks.Icon{}, err
+	f.slugs = append(f.slugs, slug)
+	return f.get(slug)
+}
+
+func (f *fakeIcons) URLIcon(url string) (stacks.Icon, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.urls = append(f.urls, url)
+	return f.get(url)
+}
+
+func (f *fakeIcons) calls() (slugs, urls []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.slugs), slices.Clone(f.urls)
+}
+
+const (
+	testSVG  = `<svg xmlns="http://www.w3.org/2000/svg"/>`
+	testPNG  = "\x89PNG\r\n\x1a\n"
+	sonarrIc = "https://example.org/sonarr.svg"
+)
+
+func TestIcon(t *testing.T) {
+	t.Parallel()
+	svc, ff, _, _ := newTestService(t)
+	ctx := context.Background()
+
+	_, err := svc.Icon(ctx, "sonarr")
+	wantProblem(t, err, http.StatusNotFound, "no_icon") // no icons wired
+
+	serve(ff, DefaultSource, listed{src: srcArr, manifest: arrManifest}, listed{src: srcJellyfin, manifest: jellyfinManifest})
+	if _, err := svc.Refresh(ctx, defaultID(t, svc)); err != nil {
+		t.Fatal(err)
 	}
-	if ic, ok := f.icons[slug]; ok {
-		return ic, nil
+	icons := &fakeIcons{icons: map[string]stacks.Icon{
+		sonarrIc:   {Type: "image/svg+xml", Data: []byte(testSVG)},
+		"jellyfin": {Type: "image/png", Data: []byte(testPNG)},
+	}}
+	svc.SetIcons(icons)
+
+	// The search result names the https icon by its hash; that name is
+	// fetched by its URL.
+	res, err := svc.Search(ctx, "sonarr")
+	if err != nil || len(res) != 1 || res[0].Icon != hashName(sonarrIc) {
+		t.Fatalf("search = %+v, %v; want Sonarr with icon %s", res, err, hashName(sonarrIc))
 	}
-	return stacks.Icon{}, httpx.NotFound("no_icon", "%q is not in the dashboard-icons set", slug)
+	ic, err := svc.Icon(ctx, res[0].Icon)
+	if err != nil || string(ic.Data) != testSVG {
+		t.Fatalf("Icon(%s) = %+v, %v", res[0].Icon, ic, err)
+	}
+	if _, urls := icons.calls(); !slices.Equal(urls, []string{sonarrIc}) {
+		t.Errorf("URLIcon calls = %v, want [%s]", urls, sonarrIc)
+	}
+
+	// A hash no listed stack has is no icon, and nothing is fetched.
+	for _, name := range []string{hashName("https://example.org/other.svg"), "url.", "url.zz"} {
+		_, err = svc.Icon(ctx, name)
+		wantProblem(t, err, http.StatusNotFound, "no_icon")
+	}
+	if _, urls := icons.calls(); len(urls) != 1 {
+		t.Errorf("URLIcon calls = %v, want one", urls)
+	}
+
+	// A slug goes to the slug cache; a name that is neither does not.
+	if ic, err := svc.Icon(ctx, "jellyfin"); err != nil || ic.Type != "image/png" {
+		t.Errorf("Icon(jellyfin) = %+v, %v", ic, err)
+	}
+	for _, name := range []string{"Not_A_Slug", "a.svg", ""} {
+		_, err = svc.Icon(ctx, name)
+		wantProblem(t, err, http.StatusNotFound, "no_icon")
+	}
+	if slugs, _ := icons.calls(); !slices.Equal(slugs, []string{"jellyfin"}) {
+		t.Errorf("SlugIcon calls = %v, want [jellyfin]", slugs)
+	}
 }
 
 func TestHTTPMarketplacesSearchAndIcon(t *testing.T) {
 	t.Parallel()
 	svc, ff, _, _ := newTestService(t)
-	ff.set(DefaultSource, []byte(sampleIndex), nil)
-	if _, err := svc.Refresh(context.Background(), 1); err != nil {
+	serve(ff, DefaultSource, listed{src: srcArr, manifest: arrManifest}, listed{src: srcJellyfin, manifest: jellyfinManifest})
+	if _, err := svc.Refresh(context.Background(), defaultID(t, svc)); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-
-	const testSVG = `<svg xmlns="http://www.w3.org/2000/svg"/>`
-	const testPNG = "\x89PNG\r\n\x1a\n"
 	svc.SetIcons(&fakeIcons{
 		icons: map[string]stacks.Icon{
-			"sonarr": {Type: "image/svg+xml", Data: []byte(testSVG)},
-			"immich": {Type: "image/png", Data: []byte(testPNG)},
+			sonarrIc:   {Type: "image/svg+xml", Data: []byte(testSVG)},
+			"jellyfin": {Type: "image/png", Data: []byte(testPNG)},
 		},
-		err: map[string]error{
-			"broken": httpx.BadGateway("icon_fetch_failed", "upstream 500"),
-		},
+		err: map[string]error{"broken": httpx.BadGateway("icon_fetch_failed", "upstream 500")},
 	})
 
 	opMux, stackMux := http.NewServeMux(), http.NewServeMux()
-	apis := httpx.APIs{
+	NewHTTP(svc).Register(httpx.APIs{
 		Operator: httpx.NewAPI(opMux, "test", "1"),
 		Stack:    httpx.NewAPI(stackMux, "test-stack", "1"),
-	}
-	NewHTTP(svc).Register(apis)
-
-	// Search works on both operator and stack (ScopeRead) APIs.
-	for name, h := range map[string]http.Handler{"operator": opMux, "stack": stackMux} {
+	})
+	get := func(h http.Handler, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-search?q=sonarr", nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s GET /marketplaces-search: %d %s", name, w.Code, w.Body.String())
-		}
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+
+	// Search is on both the operator and stack (ScopeRead) APIs.
+	for name, h := range map[string]http.Handler{"operator": opMux, "stack": stackMux} {
+		w := get(h, "/api/marketplaces-search?q=sonarr")
 		var out []MarketplaceSearchApp
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatalf("%s decode: %v", name, err)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s search: %d %s", name, w.Code, w.Body.String())
 		}
-		if len(out) != 1 || out[0].Label != "Sonarr" || out[0].Unit != "sonarr.service" || out[0].Stack != "arr" {
+		if len(out) != 1 || out[0].Label != "Sonarr" || out[0].Unit != "sonarr.service" || out[0].Stack != "arr" || out[0].Icon != hashName(sonarrIc) {
 			t.Fatalf("%s search = %+v", name, out)
 		}
 	}
 
-	// Overlong query returns 400 invalid_query.
-	w := httptest.NewRecorder()
-	opMux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-search?q="+strings.Repeat("x", MaxSearchQuery+1), nil))
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"code":"invalid_query"`) {
+	if w := get(opMux, "/api/marketplaces-search?q="+strings.Repeat("x", MaxSearchQuery+1)); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"code":"invalid_query"`) {
 		t.Fatalf("overlong query = %d %s", w.Code, w.Body.String())
 	}
 
-	// SVG icon carries Content-Security-Policy and cache headers, and is on ScopeRead.
+	// An SVG carries a Content-Security-Policy and the cache headers, on
+	// both APIs.
 	for name, h := range map[string]http.Handler{"operator": opMux, "stack": stackMux} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-icon/sonarr", nil))
+		w := get(h, "/api/marketplaces-icon/"+hashName(sonarrIc))
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" || w.Body.String() != testSVG {
 			t.Fatalf("%s svg icon = %d %q %q", name, w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
@@ -685,27 +590,18 @@ func TestHTTPMarketplacesSearchAndIcon(t *testing.T) {
 		}
 	}
 
-	// PNG icon has no CSP.
-	w = httptest.NewRecorder()
-	opMux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-icon/immich", nil))
-	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" || w.Body.String() != testPNG || w.Header().Get("Content-Security-Policy") != "" {
+	// A PNG has no CSP.
+	if w := get(opMux, "/api/marketplaces-icon/jellyfin"); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" || w.Body.String() != testPNG || w.Header().Get("Content-Security-Policy") != "" {
 		t.Fatalf("png icon = %d %v %q", w.Code, w.Header(), w.Body.String())
 	}
 
-	// Missing slug and invalid slug both answer 404 no_icon.
-	for _, slug := range []string{"missing", "Not_A_Slug"} {
-		w := httptest.NewRecorder()
-		opMux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-icon/"+slug, nil))
-		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"no_icon"`) {
-			t.Fatalf("slug %q = %d %s, want 404 no_icon", slug, w.Code, w.Body.String())
+	for _, name := range []string{"missing", "Not_A_Slug", hashName("https://example.org/x.png")} {
+		if w := get(opMux, "/api/marketplaces-icon/"+name); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"no_icon"`) {
+			t.Fatalf("icon %q = %d %s, want 404 no_icon", name, w.Code, w.Body.String())
 		}
 	}
-
-	// Upstream icon failure propagates 502 icon_fetch_failed.
-	w = httptest.NewRecorder()
-	opMux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/marketplaces-icon/broken", nil))
-	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"code":"icon_fetch_failed"`) {
-		t.Fatalf("broken slug = %d %s, want 502 icon_fetch_failed", w.Code, w.Body.String())
+	if w := get(opMux, "/api/marketplaces-icon/broken"); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"code":"icon_fetch_failed"`) {
+		t.Fatalf("broken = %d %s, want 502 icon_fetch_failed", w.Code, w.Body.String())
 	}
 }
 

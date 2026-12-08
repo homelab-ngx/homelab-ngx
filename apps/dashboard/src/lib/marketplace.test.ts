@@ -6,6 +6,8 @@ describe("marketplace helpers", () => {
     expect(marketplaceIcon("sonarr")).toBe("/api/marketplaces-icon/sonarr");
     expect(marketplaceIcon(undefined)).toBeUndefined();
     expect(marketplaceIcon("")).toBeUndefined();
+    expect(marketplaceIcon("url.3f9a2c")).toBe("/api/marketplaces-icon/url.3f9a2c");
+    expect(marketplaceAppKey({ source: "github:kim/stack-notes", unit: "" })).toBe("github:kim/stack-notes\0");
     expect(marketplaceAppKey({ source: "github:homelab-ngx/stack-arr", unit: "sonarr.service" })).toBe(
       "github:homelab-ngx/stack-arr\0sonarr.service",
     );

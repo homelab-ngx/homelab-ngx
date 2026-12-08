@@ -127,8 +127,18 @@ func installedWord(n int) string {
 }
 
 func marketplaceAppNote(r marketplace.MarketplaceSearchApp) string {
-	if !r.Readable {
-		return "needs update: manifest " + r.Version
+	switch r.Problem {
+	case "":
+	case marketplace.ProblemManifestTooNew:
+		return "needs a newer host"
+	default:
+		return string(r.Problem)
+	}
+	if r.Featured {
+		if w := installedWord(r.Installed); w != "" {
+			return "featured, " + w
+		}
+		return "featured"
 	}
 	return installedWord(r.Installed)
 }

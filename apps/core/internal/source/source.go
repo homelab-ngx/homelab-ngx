@@ -214,6 +214,9 @@ func parseURL(raw string, stored bool) (Source, error) {
 				return Source{}, errors.New("a branch's page takes no ref")
 			}
 			p, ref = path.Dir(page), path.Base(page)
+			if !branchRE.MatchString(ref) || hasDotSegment("/"+ref) {
+				return Source{}, fmt.Errorf("%q is not a branch", ref)
+			}
 		}
 		return parseRemote("https", user, u.Host, p, ref)
 	case "ssh":

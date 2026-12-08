@@ -235,8 +235,8 @@
     <form class="mt-4 flex flex-col gap-1" onsubmit={startAdd}>
       <span class="label">
         <Help label="Add a marketplace">
-          A git repository with a homelab-marketplace.json index. Its listings point at stack repos; each stack still
-          asks for approval when added.
+          A git repository with a marketplace.json file that lists stack repos. The host reads each stack's own
+          manifest; each stack still asks for approval when added.
         </Help>
       </span>
       <div class="flex gap-2">

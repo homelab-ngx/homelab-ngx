@@ -9,26 +9,16 @@ import (
 
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/source"
-	"homelab-ngx.com/core/internal/stacks"
 )
 
 // MaxSearchQuery bounds the search query parameter in bytes.
 const MaxSearchQuery = 100
 
-// readableManifestVersion reports whether this daemon can read a stack
-// manifest with the given "major.minor" version string. Within major 1 the
-// daemon reads every field it knows and ignores unknown fields; another major
-// is refused.
-func readableManifestVersion(version string) bool {
-	maj, _, ok := ParseMajorMinor(version)
-	return ok && maj == stacks.ManifestMajor
-}
-
-// searchIndexes runs search over already-parsed indexes in marketplace order,
-// deduplicating stacks that name one repo, listing every service with a
-// description as its own app entry, and counting the stacks installed from
-// each repo.
-func searchIndexes(indexes []Index, installed source.Counts, query string) ([]MarketplaceSearchApp, error) {
+// searchCaches runs search over the cached marketplaces in their order,
+// deduplicating stacks that name one repo, listing every app of a stack as
+// its own result (a stack with no apps, or with no listing, as one), and
+// counting the stacks installed from each repo.
+func searchCaches(caches []cache, installed source.Counts, query string) ([]MarketplaceSearchApp, error) {
 	if len(query) > MaxSearchQuery {
 		return nil, httpx.BadRequest("invalid_query", "query is longer than %d bytes", MaxSearchQuery)
 	}
@@ -46,9 +36,13 @@ func searchIndexes(indexes []Index, installed source.Counts, query string) ([]Ma
 	seen := make(map[string]struct{})
 	hits := make([]hit, 0)
 
-	for _, idx := range indexes {
-		for _, st := range idx.Stacks {
-			src, err := source.Parse(st.Source)
+	for _, c := range caches {
+		for _, st := range c.Stacks {
+			// A stack not read yet is not shown until it is.
+			if st.Listing == nil && st.Problem == "" {
+				continue
+			}
+			src, err := source.ParseStored(st.Source)
 			if err != nil {
 				continue
 			}
@@ -57,67 +51,65 @@ func searchIndexes(indexes []Index, installed source.Counts, query string) ([]Ma
 			}
 			seen[src.Key()] = struct{}{}
 
-			apps := make([]IndexService, 0, len(st.Services))
-			for _, svc := range st.Services {
-				if strings.TrimSpace(svc.Description) != "" {
-					apps = append(apps, svc)
-				}
-			}
-			if len(apps) == 0 {
-				continue
-			}
-
 			parts := src.Parts()
-			readable := readableManifestVersion(st.Version)
-			count := installed.Of(src)
-
+			base := MarketplaceSearchApp{
+				Source:        st.Source,
+				SourceParts:   parts,
+				Featured:      st.Featured,
+				Problem:       st.Problem,
+				ProblemDetail: st.ProblemDetail,
+				Installed:     installed.Of(src),
+			}
+			var results []MarketplaceSearchApp
 			var stackNameWords, stackDescWords []string
-			if !empty {
-				stackNameWords = tokenize(st.Name)
-				if len(apps) == 1 {
-					stackDescWords = tokenize(st.Description)
+			if l := st.Listing; l != nil {
+				base.Stack, base.Version, base.StackApps = l.Name, l.Version, len(l.Apps)
+				if !empty {
+					stackNameWords = tokenize(l.Name)
+					if len(l.Apps) <= 1 {
+						stackDescWords = tokenize(l.Description)
+					}
 				}
+				for _, a := range l.Apps {
+					r := base
+					r.Unit, r.Label, r.Description, r.Upstream, r.Icon = a.Unit, a.Label, a.Description, a.Upstream, iconName(a.Icon)
+					results = append(results, r)
+				}
+				if len(l.Apps) == 0 {
+					r := base
+					r.Label, r.Description, r.Icon = l.Name, l.Description, iconName(l.Icon)
+					results = append(results, r)
+				}
+			} else {
+				r := base
+				r.Label = parts.Name
+				if !empty {
+					stackNameWords = tokenize(parts.Name)
+				}
+				results = append(results, r)
 			}
 
-			for _, svc := range apps {
-				label := svc.Label
-				if label == "" {
-					label = strings.TrimSuffix(svc.Unit, ".service")
-				}
-
+			for _, r := range results {
 				score := 0
 				if !empty {
 					var ok bool
-					score, ok = scoreApp(label, svc.Unit, svc.Description, stackNameWords, stackDescWords, tokens)
+					score, ok = scoreApp(r.Label, r.Unit, r.Description, stackNameWords, stackDescWords, tokens)
 					if !ok {
 						continue
 					}
 				}
-
-				res := MarketplaceSearchApp{
-					Unit:        svc.Unit,
-					Label:       label,
-					Description: svc.Description,
-					Upstream:    svc.Upstream,
-					Icon:        svc.Icon,
-					Source:      st.Source,
-					SourceParts: parts,
-					Stack:       st.Name,
-					StackApps:   len(apps),
-					Version:     st.Version,
-					Readable:    readable,
-					Installed:   count,
-				}
-				hits = append(hits, hit{
-					score: score,
-					lower: strings.ToLower(label),
-					app:   res,
-				})
+				hits = append(hits, hit{score: score, lower: strings.ToLower(r.Label), app: r})
 			}
 		}
 	}
 
 	slices.SortFunc(hits, func(a, b hit) int {
+		if a.app.Featured != b.app.Featured {
+			if a.app.Featured {
+				return -1
+			}
+			return 1
+		}
 		if c := cmp.Compare(b.score, a.score); c != 0 {
 			return c
 		}

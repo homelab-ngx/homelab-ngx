@@ -27,7 +27,7 @@ type searchIn struct {
 }
 type searchOut struct{ Body []MarketplaceSearchApp }
 type iconIn struct {
-	Slug string `path:"slug" doc:"Dashboard-icons slug, such as sonarr."`
+	Name string `path:"name" doc:"An icon name from a search result: a dashboard-icons slug, such as sonarr, or url.<hash> for an https icon."`
 }
 type iconOut struct {
 	Status       int
@@ -63,8 +63,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.remove)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "refreshMarketplace", Method: http.MethodPost, Path: "/marketplaces/{id}/refresh", Tags: tags,
-		Summary:     "Fetch a marketplace's index now.",
-		Description: "`200` with the updated marketplace; a failed fetch keeps the last good cached index and sets `state: failed` with the error code.",
+		Summary:     "Read a marketplace's index and its stacks now.",
+		Description: "`200` with the updated marketplace; a failed fetch of the index keeps the last good cached index and sets `state: failed` with the error code. A stack that fails shows its problem in search.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.refresh)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
@@ -74,12 +74,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.search)
 	image := &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
-		OperationID: "getMarketplaceIcon", Method: http.MethodGet, Path: "/marketplaces-icon/{slug}", Tags: tags,
-		Summary: "A dashboard-icons image by slug, served from the daemon's cache. Answers no_icon when there is none.",
+		OperationID: "getMarketplaceIcon", Method: http.MethodGet, Path: "/marketplaces-icon/{name}", Tags: tags,
+		Summary: "An icon of a search result, served from the daemon's cache: a dashboard-icons image or an https icon the daemon fetched. Answers no_icon when there is none.",
 		Responses: map[string]*huma.Response{
 			"200": {
 				Description: "The image.",
-				Content:     map[string]*huma.MediaType{"image/svg+xml": image, "image/png": image},
+				Content:     map[string]*huma.MediaType{"image/svg+xml": image, "image/png": image, "image/webp": image},
 			},
 		},
 		Errors: []int{http.StatusNotFound, http.StatusBadGateway},
@@ -122,8 +122,8 @@ func (h *HTTP) search(ctx context.Context, in *searchIn) (*searchOut, error) {
 	return &searchOut{Body: res}, nil
 }
 
-func (h *HTTP) icon(_ context.Context, in *iconIn) (*iconOut, error) {
-	ic, err := h.svc.Icon(in.Slug)
+func (h *HTTP) icon(ctx context.Context, in *iconIn) (*iconOut, error) {
+	ic, err := h.svc.Icon(ctx, in.Name)
 	if err != nil {
 		return nil, err
 	}

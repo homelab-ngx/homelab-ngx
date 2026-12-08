@@ -3960,7 +3960,7 @@
         "additionalProperties": false,
         "properties": {
           "error": {
-            "description": "Error code from the last failed fetch (fetch_failed, no_index, invalid_index).",
+            "description": "Error code from the last failed fetch (fetch_failed, no_index, invalid_index, not_public).",
             "type": "string"
           },
           "error_at": {
@@ -3990,7 +3990,7 @@
             "type": "string"
           },
           "stacks": {
-            "description": "Number of valid stack entries in the cached index.",
+            "description": "Number of stacks the cached index lists.",
             "format": "int64",
             "type": "integer"
           },
@@ -4034,8 +4034,12 @@
             "description": "One-line description of what the app does.",
             "type": "string"
           },
+          "featured": {
+            "description": "The marketplace features the stack. Featured stacks come first.",
+            "type": "boolean"
+          },
           "icon": {
-            "description": "Dashboard-icons slug.",
+            "description": "Icon name for GET /marketplaces-icon/{icon}: a dashboard-icons slug, or url.\u003chash\u003e for an https icon the daemon fetches.",
             "type": "string"
           },
           "installed": {
@@ -4044,12 +4048,22 @@
             "type": "integer"
           },
           "label": {
-            "description": "Display name of the app.",
+            "description": "Display name of the app, or of the stack when there is no unit.",
             "type": "string"
           },
-          "readable": {
-            "description": "Whether this host can read the stack's manifest version.",
-            "type": "boolean"
+          "problem": {
+            "description": "Why the stack cannot be added: fetch_failed, no_manifest, invalid_manifest or manifest_too_new. Absent when it can.",
+            "enum": [
+              "fetch_failed",
+              "no_manifest",
+              "invalid_manifest",
+              "manifest_too_new"
+            ],
+            "type": "string"
+          },
+          "problem_detail": {
+            "description": "The error behind problem.",
+            "type": "string"
           },
           "source": {
             "description": "Git flake reference of the stack that provides this app.",
@@ -4060,7 +4074,7 @@
             "description": "The source as parts, so that no client reads the string."
           },
           "stack": {
-            "description": "Suggested stack name from the manifest.",
+            "description": "Suggested stack name from the manifest. Empty when the manifest could not be read.",
             "type": "string"
           },
           "stack_apps": {
@@ -4069,7 +4083,7 @@
             "type": "integer"
           },
           "unit": {
-            "description": "Service unit inside the stack (for example sonarr.service).",
+            "description": "Service unit inside the stack (for example sonarr.service). Empty for a stack with no apps, or one whose manifest could not be read.",
             "type": "string"
           },
           "upstream": {
@@ -4077,7 +4091,7 @@
             "type": "string"
           },
           "version": {
-            "description": "Manifest format version listed in the stack's index entry.",
+            "description": "The manifest format version the stack's manifest declares. Empty when it could not be read.",
             "type": "string"
           }
         },
@@ -4090,7 +4104,7 @@
           "stack",
           "stack_apps",
           "version",
-          "readable",
+          "featured",
           "installed"
         ],
         "type": "object"
@@ -22017,17 +22031,17 @@
         ]
       }
     },
-    "/marketplaces-icon/{slug}": {
+    "/marketplaces-icon/{name}": {
       "get": {
         "operationId": "getMarketplaceIcon",
         "parameters": [
           {
-            "description": "Dashboard-icons slug, such as sonarr.",
+            "description": "An icon name from a search result: a dashboard-icons slug, such as sonarr, or url.\u003chash\u003e for an https icon.",
             "in": "path",
-            "name": "slug",
+            "name": "name",
             "required": true,
             "schema": {
-              "description": "Dashboard-icons slug, such as sonarr.",
+              "description": "An icon name from a search result: a dashboard-icons slug, such as sonarr, or url.\u003chash\u003e for an https icon.",
               "type": "string"
             }
           }
@@ -22043,6 +22057,13 @@
                 }
               },
               "image/svg+xml": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
                 "schema": {
                   "contentMediaType": "application/octet-stream",
                   "format": "binary",
@@ -22228,7 +22249,7 @@
             "description": "Bad Gateway"
           }
         },
-        "summary": "A dashboard-icons image by slug, served from the daemon's cache. Answers no_icon when there is none.",
+        "summary": "An icon of a search result, served from the daemon's cache: a dashboard-icons image or an https icon the daemon fetched. Answers no_icon when there is none.",
         "tags": [
           "marketplaces"
         ]
@@ -22527,7 +22548,7 @@
     },
     "/marketplaces/{id}/refresh": {
       "post": {
-        "description": "`200` with the updated marketplace; a failed fetch keeps the last good cached index and sets `state: failed` with the error code.",
+        "description": "`200` with the updated marketplace; a failed fetch of the index keeps the last good cached index and sets `state: failed` with the error code. A stack that fails shows its problem in search.",
         "operationId": "refreshMarketplace",
         "parameters": [
           {
@@ -22668,7 +22689,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Fetch a marketplace's index now.",
+        "summary": "Read a marketplace's index and its stacks now.",
         "tags": [
           "marketplaces"
         ]

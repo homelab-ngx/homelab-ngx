@@ -10,10 +10,13 @@ export function marketplaceAppKey(app: Pick<MarketplaceSearchApp, "source" | "un
   return `${app.source}\0${app.unit}`;
 }
 
-/** Daemon icon path for a marketplace dashboard-icons slug; absent in demo so letter tiles draw without 404s. */
-export function marketplaceIcon(slug: string | undefined): string | undefined {
-  if (!slug || DEMO) return undefined;
-  return `/api/marketplaces-icon/${encodeURIComponent(slug)}`;
+/**
+ * Daemon icon path for a search result's icon name (a dashboard-icons slug, or
+ * url.<hash> for an icon the daemon fetched); absent in demo so letter tiles draw without 404s.
+ */
+export function marketplaceIcon(name: string | undefined): string | undefined {
+  if (!name || DEMO) return undefined;
+  return `/api/marketplaces-icon/${encodeURIComponent(name)}`;
 }
 
 /** Hostname for an app's https upstream link, without a leading www.; null when invalid or not https. */

@@ -57,6 +57,16 @@
   const mpList = $derived<Marketplace[]>(marketplaces.data ?? []);
   const neverFetchedFailed = $derived(mpList.filter((m) => m.state === "failed" && !m.fetched_at));
 
+  type Problem = NonNullable<MarketplaceSearchApp["problem"]>;
+
+  /** The state word for a stack that cannot be added, and its help. */
+  const problems: Record<Problem, { word: string; help: string }> = {
+    manifest_too_new: { word: "needs newer host", help: "Needs a newer homelab-ngx. Update the host to add it." },
+    invalid_manifest: { word: "invalid manifest", help: "Its homelab-stack.json fails this host's checks." },
+    no_manifest: { word: "no manifest", help: "The repository has no homelab-stack.json." },
+    fetch_failed: { word: "fetch failed", help: "The repository could not be read." },
+  };
+
   function rowMenuItems(app: MarketplaceSearchApp): MenuItem[] {
     const items: MenuItem[] = [];
     if (upstreamHost(app.upstream) && app.upstream) {
@@ -81,17 +91,28 @@
   }
 </script>
 
-<!-- What the daemon says of the app on this host: it cannot read the
-     stack's manifest, or how many stacks have its repo. -->
+<!-- What the daemon says of the stack on this host: the marketplace features
+     it, it cannot be added and why, or how many stacks have its repo. -->
 {#snippet stateBadge(app: MarketplaceSearchApp)}
-  {#if !app.readable}
-    <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-normal lowercase">
-      <StatusMark tone="warn" />
-      <Help label="needs update" class="whitespace-nowrap">Needs a newer homelab-ngx. Update the host to add it.</Help>
-    </span>
-  {:else if app.installed > 0}
-    <Pill tone="ok">Installed{app.installed > 1 ? ` (${app.installed})` : ""}</Pill>
-  {/if}
+  <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+    {#if app.featured}
+      <Pill tone="info">Featured</Pill>
+    {/if}
+    {#if app.problem}
+      {@const p = problems[app.problem]}
+      <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-normal lowercase">
+        <StatusMark tone="warn" />
+        <Help label={p.word} title={app.problem_detail} class="whitespace-nowrap">
+          {p.help}
+          {#if app.problem_detail}
+            <span class="mt-1 block">{app.problem_detail}</span>
+          {/if}
+        </Help>
+      </span>
+    {:else if app.installed > 0}
+      <Pill tone="ok">Installed{app.installed > 1 ? ` (${app.installed})` : ""}</Pill>
+    {/if}
+  </span>
 {/snippet}
 
 <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -197,7 +218,7 @@
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <span class="inline-flex items-center gap-1.5">
-                {#if app.readable}
+                {#if !app.problem}
                   <button type="button" class="btn btn-sm" disabled={working} onclick={() => onAdd(app)}>
                     {addingKey === key ? "Reading…" : "Add"}
                   </button>

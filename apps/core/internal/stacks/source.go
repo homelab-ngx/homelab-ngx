@@ -90,18 +90,6 @@ func (n *NixSource) FetchWithEnv(ctx context.Context, source string, env []strin
 	return Fetched{Rev: out.Locked.Rev, URL: url, Manifest: data, StorePath: out.StorePath, NoFlake: noFlake}, nil
 }
 
-// FetchFile prefetches source and reads one named file from its store path.
-// Nothing from the repo is evaluated. Symbolic links, non-regular files and
-// files larger than maxBytes are refused with an error wrapping ErrFileInvalid;
-// a missing file returns fs.ErrNotExist.
-func (n *NixSource) FetchFile(ctx context.Context, source, name string, maxBytes int64) ([]byte, error) {
-	out, _, err := n.prefetchLocked(ctx, source, nixEnv(n.tokenFiles))
-	if err != nil {
-		return nil, err
-	}
-	return n.readFile(out.StorePath, name, maxBytes)
-}
-
 func (n *NixSource) prefetchLocked(ctx context.Context, ref string, env []string) (prefetched, string, error) {
 	out, err := prefetchWithEnv(ctx, n.r, source.Committed(ref), env, n.ownerOf)
 	if err != nil {

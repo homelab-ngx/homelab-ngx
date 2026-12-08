@@ -28,7 +28,7 @@ describe("the demo's API", () => {
     // Paths the demo answers 404 on purpose, the event streams (metrics.ts,
     // notifications.ts), and icons: an <img> never goes through the demo's fetch,
     // so the page draws its letter tiles.
-    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/stacks/{name}/icon", "/marketplaces-icon/{slug}"]);
+    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/stacks/{name}/icon", "/marketplaces-icon/{name}"]);
     for (const [path, ops] of Object.entries(openapi.paths)) {
       if (!("get" in ops) || none.has(path)) continue;
       const url = path.replace(/{(\w+)}/g, (_, n: string) => fill[n] ?? "1").replace("/stack-updates/1", "/stack-updates/1000");
@@ -347,24 +347,26 @@ describe("the demo's API", () => {
     ]);
 
     const all = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
+    // Featured stacks' apps come first.
     expect(all.map((a) => a.label)).toEqual([
-      "Actual Budget",
-      "Audiobookshelf",
       "Bazarr",
-      "Deluge",
       "Immich",
       "Lidarr",
       "Maintainerr",
       "Prowlarr",
-      "qBittorrent",
-      "Qui",
       "Radarr",
-      "rTorrent",
       "SABnzbd",
       "Seerr",
       "Sonarr",
+      "Actual Budget",
+      "Audiobookshelf",
+      "Deluge",
+      "kim/stack-rtorrent",
+      "qBittorrent",
+      "Qui",
       "Transmission",
     ]);
+    expect(all.filter((a) => a.featured).length).toBe(9);
     expect(all.find((a) => a.label === "PostgreSQL")).toBeUndefined();
     expect(all.find((a) => a.label === "Immich")?.installed).toBe(1);
     expect(all.find((a) => a.label === "Sonarr")?.installed).toBe(1);
@@ -377,7 +379,16 @@ describe("the demo's API", () => {
     });
     expect(all.find((a) => a.label === "Sonarr")?.stack_apps).toBe(8);
     expect(all.find((a) => a.label === "Actual Budget")?.stack_apps).toBe(1);
-    expect(all.find((a) => a.label === "rTorrent")?.readable).toBe(false);
+    // A manifest the host cannot read: one row named after the repo, with no unit and a problem.
+    const rtorrent = all.find((a) => a.source === "github:kim/stack-rtorrent")!;
+    expect([rtorrent.label, rtorrent.unit, rtorrent.stack, rtorrent.version, rtorrent.problem]).toEqual([
+      "kim/stack-rtorrent",
+      "",
+      "",
+      "",
+      "manifest_too_new",
+    ]);
+    expect(all.filter((a) => a.problem).length).toBe(1);
 
     const sonarr = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=sonarr");
     expect(sonarr.map((a) => a.label)).toEqual(["Sonarr"]);
@@ -395,7 +406,9 @@ describe("the demo's API", () => {
     ]);
 
     const torrent = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=torrent");
-    expect(torrent.map((a) => a.label)).toEqual(["Deluge", "qBittorrent", "Qui", "Transmission", "Radarr", "rTorrent", "Sonarr"]);
+    expect(torrent.map((a) => a.label)).toEqual(["Radarr", "Sonarr", "Deluge", "qBittorrent", "Qui", "Transmission"]);
+    const rtorrentByRepo = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search?q=rtorrent");
+    expect(rtorrentByRepo.map((a) => a.label)).toEqual(["kim/stack-rtorrent"]);
 
     const refreshed = await d.post<Schema<"Marketplace">>("/marketplaces/2/refresh");
     expect([refreshed.status, refreshed.body.state]).toEqual([200, "fetched"]);
@@ -406,6 +419,6 @@ describe("the demo's API", () => {
 
     expect((await d.send("DELETE", "/marketplaces/2")).status).toBe(204);
     const afterRemove = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
-    expect(afterRemove.map((a) => a.label)).not.toContain("rTorrent");
+    expect(afterRemove.map((a) => a.label)).not.toContain("kim/stack-rtorrent");
   });
 });

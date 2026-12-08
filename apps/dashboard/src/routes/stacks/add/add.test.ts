@@ -227,7 +227,7 @@ const fixtureApps: MarketplaceSearchApp[] = [
     stack: "actual",
     stack_apps: 1,
     version: "1.1",
-    readable: true,
+    featured: false,
     installed: 0,
   },
   {
@@ -241,7 +241,7 @@ const fixtureApps: MarketplaceSearchApp[] = [
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
-    readable: true,
+    featured: false,
     installed: 2,
   },
   {
@@ -255,7 +255,7 @@ const fixtureApps: MarketplaceSearchApp[] = [
     stack: "immich",
     stack_apps: 1,
     version: "1.1",
-    readable: true,
+    featured: true,
     installed: 1,
   },
   {
@@ -269,7 +269,7 @@ const fixtureApps: MarketplaceSearchApp[] = [
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
-    readable: true,
+    featured: false,
     installed: 2,
   },
   {
@@ -282,8 +282,24 @@ const fixtureApps: MarketplaceSearchApp[] = [
     source_parts: { name: "kim/stack-rtorrent", owner: "kim", web_url: "https://github.com/kim/stack-rtorrent", local: false },
     stack: "rtorrent",
     stack_apps: 1,
-    version: "2.0",
-    readable: false,
+    version: "1.1",
+    featured: false,
+    problem: "fetch_failed",
+    problem_detail: "git ls-remote: connection timed out",
+    installed: 0,
+  },
+  {
+    unit: "",
+    label: "kim/stack-jellyfin",
+    description: "",
+    source: "github:kim/stack-jellyfin",
+    source_parts: { name: "kim/stack-jellyfin", owner: "kim", web_url: "https://github.com/kim/stack-jellyfin", local: false },
+    stack: "",
+    stack_apps: 0,
+    version: "",
+    featured: false,
+    problem: "manifest_too_new",
+    problem_detail: "manifest version 2.0 needs a newer host",
     installed: 0,
   },
   {
@@ -297,7 +313,7 @@ const fixtureApps: MarketplaceSearchApp[] = [
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
-    readable: true,
+    featured: false,
     installed: 2,
   },
 ];
@@ -632,11 +648,56 @@ describe("stacks/add (Marketplace)", () => {
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add under another name" })).toBeNull();
 
-    const rtorrentRow = screen.getByText("rTorrent").closest("tr")!;
+    expect(within(immichRow).getAllByText("Featured").length).toBeGreaterThan(0);
+    expect(within(sonarrRow).queryByText("Featured")).toBeNull();
+  });
+
+  it("shows a stack's problem and offers no Add, a last-read listing included", async () => {
+    mockMarketplaceGet();
+    render_(fakeCalls({ check: () => singleCheck("x") }).calls);
+
+    // A failed fetch that kept the last listing: the app shows, but cannot be added.
+    const rtorrentRow = (await screen.findByText("rTorrent")).closest("tr")!;
     expect(within(rtorrentRow).getByText("kim/stack-rtorrent")).toBeTruthy();
-    expect(within(rtorrentRow).getAllByText("needs update").length).toBeGreaterThan(0);
+    const fetchFailed = within(rtorrentRow).getAllByRole("button", { name: "fetch failed" });
+    expect(fetchFailed[0]!.getAttribute("title")).toBe("git ls-remote: connection timed out");
     expect(within(rtorrentRow).queryByRole("button", { name: "Add" })).toBeNull();
-    expect(within(rtorrentRow).queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(within(rtorrentRow).queryByText(/Installed/)).toBeNull();
+
+    // A manifest this host cannot read: one row named after the repo, with no unit.
+    const jellyfinRow = screen.getAllByText("kim/stack-jellyfin")[0]!.closest("tr")!;
+    const tooNew = within(jellyfinRow).getAllByRole("button", { name: "needs newer host" });
+    await fireEvent.click(tooNew[0]!);
+    expect(within(jellyfinRow).getAllByText("manifest version 2.0 needs a newer host").length).toBeGreaterThan(0);
+    expect(within(jellyfinRow).queryByRole("button", { name: "Add" })).toBeNull();
+    expect(within(jellyfinRow).queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
+  it("adds a stack with no apps without picking one", async () => {
+    const empty: MarketplaceSearchApp = {
+      unit: "",
+      label: "actual",
+      description: "Actual Budget.",
+      source: "github:homelab-ngx/stack-actual",
+      source_parts: { name: "homelab-ngx/stack-actual", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-actual", local: false },
+      stack: "actual",
+      stack_apps: 0,
+      version: "1.1",
+      featured: false,
+      installed: 0,
+    };
+    const fake = fakeCalls({
+      add: (source) => addedStack("actual", source),
+      check: (name) => singleCheck(name),
+    });
+    mockMarketplaceGet({ search: () => [empty], stacks: fake.stacks });
+
+    render_(fake.calls);
+    const row = (await screen.findByText("actual")).closest("tr")!;
+    await fireEvent.click(within(row).getByRole("button", { name: "Add" }));
+
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    expect(fake.calls.check).toHaveBeenCalledWith("actual", { rev: "abcdef1234567890" });
   });
 
   it("debounces search 150ms and renders matching top-level apps", async () => {
@@ -696,7 +757,7 @@ describe("stacks/add (Marketplace)", () => {
       stack: "arr",
       stack_apps: 2,
       version: "1.1",
-      readable: true,
+      featured: false,
       installed: 0,
     });
     const arrApps = [arrApp("sonarr.service", "Sonarr"), arrApp("radarr.service", "Radarr")];

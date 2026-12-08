@@ -62,7 +62,7 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 				"stack": "arr",
 				"stack_apps": 8,
 				"version": "1.1",
-				"readable": true,
+				"featured": true,
 				"installed": 2
 			},
 			{
@@ -75,8 +75,19 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 				"source_parts": {"name": "homelab-ngx/stack-actual", "owner": "homelab-ngx", "local": false},
 				"stack": "actual",
 				"stack_apps": 1,
-				"version": "1.1",
-				"readable": true
+				"version": "1.1"
+			},
+			{
+				"unit": "",
+				"label": "kim/stack-next",
+				"description": "",
+				"source": "github:kim/stack-next",
+				"source_parts": {"name": "kim/stack-next", "owner": "kim", "local": false},
+				"stack": "",
+				"stack_apps": 0,
+				"version": "",
+				"problem": "manifest_too_new",
+				"problem_detail": "the manifest is version 1.9 and this host reads 1.2"
 			}
 		]`)
 	})
@@ -89,7 +100,7 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if seenQuery != "sonarr" {
 		t.Errorf("query = %q, want sonarr", seenQuery)
 	}
-	for _, want := range []string{"Sonarr", "(part of arr)", "github:homelab-ngx/stack-arr  [installed (2)]", "Smart PVR.", "Actual Budget  github:homelab-ngx/stack-actual"} {
+	for _, want := range []string{"Sonarr", "(part of arr)", "github:homelab-ngx/stack-arr  [featured, installed (2)]", "kim/stack-next  github:kim/stack-next  [needs a newer host]", "Smart PVR.", "Actual Budget  github:homelab-ngx/stack-actual"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("search output missing %q:\n%s", want, out)
 		}
@@ -113,7 +124,7 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(jsonOut), &got); err != nil {
 		t.Fatalf("unmarshal json: %v\n%s", err, jsonOut)
 	}
-	if len(got) != 2 || got[0].Label != "Sonarr" || got[0].Source != "github:homelab-ngx/stack-arr" {
+	if len(got) != 3 || got[2].Problem != marketplace.ProblemManifestTooNew || got[0].Label != "Sonarr" || got[0].Source != "github:homelab-ngx/stack-arr" {
 		t.Fatalf("got = %+v", got)
 	}
 

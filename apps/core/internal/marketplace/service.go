@@ -30,24 +30,33 @@ const (
 	fastRetryInterval = 5 * time.Minute
 	slowRetryInterval = time.Hour
 	refreshInterval   = 24 * time.Hour
+	// refreshTimeout bounds a refresh asked for by hand.
+	refreshTimeout = 30 * time.Minute
 )
 
-// Fetcher reads one named file from a git repository reference without
-// evaluating anything from it. *stacks.NixSource satisfies it.
-type Fetcher interface {
-	FetchFile(ctx context.Context, source, name string, maxBytes int64) ([]byte, error)
+// Files reads one file of a public git repo at its newest commit, with
+// nothing in the nix store and no key or token. *GitFiles satisfies it.
+type Files interface {
+	// Head is the newest commit of src's branch.
+	Head(ctx context.Context, src source.Source) (string, error)
+	// File reads name at src's newest commit and returns that commit. A
+	// missing file wraps fs.ErrNotExist; one that is not a plain file or is
+	// over maxBytes wraps stacks.ErrFileInvalid.
+	File(ctx context.Context, src source.Source, name string, maxBytes int64) (string, []byte, error)
 }
 
-// IconFetcher serves dashboard-icons images by slug. *stacks.Service satisfies it.
+// IconFetcher serves icons from the daemon's icon cache: a dashboard-icons
+// image by slug, or an https icon. *stacks.Service satisfies it.
 type IconFetcher interface {
 	SlugIcon(slug string) (stacks.Icon, error)
+	URLIcon(url string) (stacks.Icon, error)
 }
 
 // Service manages configured marketplaces and their cached indexes.
 type Service struct {
-	st      *store.Store
-	fetcher Fetcher
-	icons   IconFetcher
+	st    *store.Store
+	files Files
+	icons IconFetcher
 	// installed counts the host's stacks by source; nil counts none.
 	installed Installed
 	log       *slog.Logger
@@ -66,14 +75,14 @@ type Service struct {
 }
 
 // New builds the marketplace service. log may be nil.
-func New(st *store.Store, fetcher Fetcher, log *slog.Logger) *Service {
+func New(st *store.Store, files Files, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Service{
 		st:        st,
-		fetcher:   fetcher,
+		files:     files,
 		log:       log,
 		now:       time.Now,
 		firstTick: firstTickAfter,
@@ -165,17 +174,14 @@ func (s *Service) add(ctx context.Context, source string) (Marketplace, error) {
 		return Marketplace{}, httpx.Conflict("too_many_marketplaces", "a host can have at most %d marketplaces", MaxMarketplaces)
 	}
 
-	idx, skipped, prob := s.fetchIndex(ctx, source)
+	// The index is read now so that a wrong repo is refused; its stacks
+	// are read in the background.
+	idx, _, _, prob := s.fetchIndex(ctx, source, cache{})
 	if prob != nil {
 		return Marketplace{}, prob
 	}
-	raw, err := json.Marshal(idx)
-	if err != nil {
-		return Marketplace{}, err
-	}
 
 	now := s.now()
-	nowMS := now.UnixMilli()
 	var row store.Marketplace
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
 		n, err := q.CountMarketplaces(ctx)
@@ -186,14 +192,9 @@ func (s *Service) add(ctx context.Context, source string) (Marketplace, error) {
 			return httpx.Conflict("too_many_marketplaces", "a host can have at most %d marketplaces", MaxMarketplaces)
 		}
 		row, err = q.InsertMarketplace(ctx, store.InsertMarketplaceParams{
-			Source:    source,
-			AddedAt:   nowMS,
-			FetchedAt: nowMS,
-			IndexJson: string(raw),
-			Skipped:   int64(skipped),
-			Error:     "",
-			ErrorAt:   0,
-			NextTry:   now.Add(refreshInterval).UnixMilli(),
+			Source:  source,
+			AddedAt: now.UnixMilli(),
+			NextTry: now.UnixMilli(),
 		})
 		if isUnique(err) {
 			return httpx.Conflict("marketplace_exists", "marketplace %q is already added", source)
@@ -203,7 +204,8 @@ func (s *Service) add(ctx context.Context, source string) (Marketplace, error) {
 	if err != nil {
 		return Marketplace{}, err
 	}
-	s.log.Info("marketplace added", "id", row.ID, "source", source, "stacks", len(idx.Stacks), "skipped", skipped)
+	s.log.Info("marketplace added", "id", row.ID, "source", source, "stacks", len(idx.Stacks))
+	s.startBackgroundRefresh(row.ID)
 	return view(row), nil
 }
 
@@ -228,6 +230,12 @@ func (s *Service) Refresh(ctx context.Context, id int64) (Marketplace, error) {
 	} else if err != nil {
 		return Marketplace{}, err
 	}
+	// The refresh outlives a client that gives up: what it reads is kept.
+	// It stops when the daemon does.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
+	stop := context.AfterFunc(s.bgCtx, cancel)
+	defer stop()
 	return s.refreshOne(ctx, id)
 }
 
@@ -271,34 +279,47 @@ func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearch
 	}
 
 	nowMS := s.now().UnixMilli()
-	indexes := make([]Index, 0, len(rows))
+	caches := make([]cache, 0, len(rows))
 	for _, r := range rows {
 		if r.FetchedAt == 0 && r.NextTry <= nowMS {
 			s.startBackgroundRefresh(r.ID)
 		}
-		if r.IndexJson != "" {
-			if idx, ok := decodeIndex(r.IndexJson); ok {
-				indexes = append(indexes, idx)
-			}
-		}
+		caches = append(caches, decodeCache(r.IndexJson))
 	}
 
-	return searchIndexes(indexes, counts, query)
+	return searchCaches(caches, counts, query)
 }
 
-// Icon returns a dashboard-icons image by slug from the shared slug cache.
-func (s *Service) Icon(slug string) (stacks.Icon, error) {
-	if !ValidSlug(slug) {
-		return stacks.Icon{}, httpx.NotFound("no_icon", "%q is not an icon name", slug)
-	}
+// Icon returns an icon by the name a search result gives it: a
+// dashboard-icons slug, or an https icon a listed stack names, which the
+// daemon fetches so that the browser loads no third-party URL.
+func (s *Service) Icon(ctx context.Context, name string) (stacks.Icon, error) {
 	if s.icons == nil {
 		return stacks.Icon{}, httpx.NotFound("no_icon", "icons are not configured")
 	}
-	return s.icons.SlugIcon(slug)
+	if strings.HasPrefix(name, iconURLPrefix) {
+		rows, err := s.st.Queries().ListMarketplaces(ctx)
+		if err != nil {
+			return stacks.Icon{}, err
+		}
+		caches := make([]cache, 0, len(rows))
+		for _, r := range rows {
+			caches = append(caches, decodeCache(r.IndexJson))
+		}
+		url, ok := iconURL(caches, name)
+		if !ok {
+			return stacks.Icon{}, httpx.NotFound("no_icon", "no listed stack has icon %q", name)
+		}
+		return s.icons.URLIcon(url)
+	}
+	if !stacks.ValidIconSlug(name) {
+		return stacks.Icon{}, httpx.NotFound("no_icon", "%q is not an icon name", name)
+	}
+	return s.icons.SlugIcon(name)
 }
 
 func (s *Service) startBackgroundRefresh(id int64) {
-	if s.fetcher == nil {
+	if s.files == nil {
 		return
 	}
 	s.mu.Lock()
@@ -379,7 +400,8 @@ func (s *Service) refreshUnfetchedIfDue(ctx context.Context, id int64) error {
 
 func (s *Service) refreshOneLocked(ctx context.Context, row store.Marketplace) (Marketplace, error) {
 	id := row.ID
-	idx, skipped, prob := s.fetchIndex(ctx, row.Source)
+	old := decodeCache(row.IndexJson)
+	idx, commit, skipped, prob := s.fetchIndex(ctx, row.Source, old)
 	now := s.now()
 	nowMS := now.UnixMilli()
 
@@ -400,7 +422,15 @@ func (s *Service) refreshOneLocked(ctx context.Context, row store.Marketplace) (
 		return view(updated), nil
 	}
 
-	raw, err := json.Marshal(idx)
+	if commit == old.Commit {
+		skipped = int(row.Skipped)
+	}
+	next := cache{Commit: commit, Rules: listingRules, Stacks: s.readStacks(ctx, idx, old)}
+	if err := ctx.Err(); err != nil {
+		// Stacks cut short are not cached as failed.
+		return Marketplace{}, err
+	}
+	raw, err := json.Marshal(next)
 	if err != nil {
 		return Marketplace{}, err
 	}
@@ -408,7 +438,7 @@ func (s *Service) refreshOneLocked(ctx context.Context, row store.Marketplace) (
 		FetchedAt: nowMS,
 		IndexJson: string(raw),
 		Skipped:   int64(skipped),
-		NextTry:   now.Add(refreshInterval).UnixMilli(),
+		NextTry:   nextFetchedTry(next, now).UnixMilli(),
 		ID:        row.ID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -419,6 +449,18 @@ func (s *Service) refreshOneLocked(ctx context.Context, row store.Marketplace) (
 	}
 	s.log.Info("marketplace refreshed", "id", row.ID, "source", row.Source, "stacks", len(idx.Stacks), "skipped", skipped)
 	return view(updated), nil
+}
+
+// nextFetchedTry is when a marketplace is read again after a refresh: in a
+// day, or in an hour when a stack could not be fetched. Stacks that have
+// not moved are not fetched again then.
+func nextFetchedTry(c cache, now time.Time) time.Time {
+	for _, st := range c.Stacks {
+		if st.Problem == ProblemFetchFailed {
+			return now.Add(slowRetryInterval)
+		}
+	}
+	return now.Add(refreshInterval)
 }
 
 // nextFailureTry computes when a marketplace should be retried after a failed
@@ -435,23 +477,41 @@ func nextFailureTry(r store.Marketplace, now time.Time) time.Time {
 	return now.Add(slowRetryInterval)
 }
 
-func (s *Service) fetchIndex(ctx context.Context, source string) (Index, int, *httpx.Problem) {
-	data, err := s.fetcher.FetchFile(ctx, source, IndexFile, MaxIndexSize)
+// fetchIndex reads source's marketplace.json. When old was read at the
+// commit the repo is still at, its stacks are the index, without a fetch.
+func (s *Service) fetchIndex(ctx context.Context, given string, old cache) (Index, string, int, *httpx.Problem) {
+	src, err := source.ParseStored(given)
 	if err != nil {
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return Index{}, 0, httpx.Unprocessable("no_index", "%s has no %s", source, IndexFile)
-		case errors.Is(err, stacks.ErrFileInvalid):
-			return Index{}, 0, httpx.Unprocessable("invalid_index", "%s: %v", IndexFile, err)
-		default:
-			return Index{}, 0, httpx.BadGateway("fetch_failed", "fetching %s: %v", source, err)
+		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%v", err)
+	}
+	if !public(src) {
+		return Index{}, "", 0, httpx.Unprocessable("not_public", "%s: %v", given, ErrNotPublic)
+	}
+	if old.Commit != "" {
+		if head, err := s.files.Head(ctx, src); err == nil && head == old.Commit {
+			idx := Index{Version: IndexVersion, Stacks: make([]IndexEntry, 0, len(old.Stacks))}
+			for _, c := range old.Stacks {
+				idx.Stacks = append(idx.Stacks, IndexEntry{Source: c.Source, Featured: c.Featured})
+			}
+			return idx, head, 0, nil
 		}
+	}
+	commit, data, err := s.files.File(ctx, src, IndexFile, MaxIndexSize)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return Index{}, "", 0, httpx.Unprocessable("no_index", "%s has no %s", given, IndexFile)
+	case errors.Is(err, stacks.ErrFileInvalid):
+		return Index{}, "", 0, httpx.Unprocessable("invalid_index", "%s: %v", IndexFile, err)
+	case errors.Is(err, ErrNotPublic):
+		return Index{}, "", 0, httpx.Unprocessable("not_public", "%s: %v", given, err)
+	case err != nil:
+		return Index{}, "", 0, httpx.BadGateway("fetch_failed", "fetching %s: %v", given, err)
 	}
 	idx, skipped, err := ParseIndex(data)
 	if err != nil {
-		return Index{}, 0, httpx.Unprocessable("invalid_index", "%s: %v", IndexFile, err)
+		return Index{}, "", 0, httpx.Unprocessable("invalid_index", "%s: %v", IndexFile, err)
 	}
-	return idx, skipped, nil
+	return idx, commit, skipped, nil
 }
 
 func view(r store.Marketplace) Marketplace {
@@ -470,11 +530,7 @@ func view(r store.Marketplace) Marketplace {
 		t := time.UnixMilli(r.ErrorAt)
 		m.ErrorAt = &t
 	}
-	if r.IndexJson != "" {
-		if idx, ok := decodeIndex(r.IndexJson); ok {
-			m.Stacks = len(idx.Stacks)
-		}
-	}
+	m.Stacks = len(decodeCache(r.IndexJson).Stacks)
 	switch {
 	case r.Error != "":
 		m.State = StateFailed
@@ -484,14 +540,6 @@ func view(r store.Marketplace) Marketplace {
 		m.State = StatePending
 	}
 	return m
-}
-
-func decodeIndex(raw string) (Index, bool) {
-	var idx Index
-	if err := json.Unmarshal([]byte(raw), &idx); err != nil {
-		return Index{}, false
-	}
-	return idx, true
 }
 
 func isUnique(err error) bool {
