@@ -43,7 +43,7 @@
       case "core-update":
         return "Core update ready";
       case "uncovered-backups":
-        return `${n} not backed up`;
+        return `${plural("folder")} not backed up`;
     }
   }
   import { profileMarks } from "#lib/power-meter.ts";
@@ -358,12 +358,12 @@
       </p>
       <p class="mt-1 text-lg tabular-nums">{watts(powerWall ?? powerCpu)}</p>
       <p class="text-xs text-muted">
-        {powerWall === undefined ? "CPU package" : powerCpu === undefined ? "at the wall" : `at the wall · CPU ${watts(powerCpu)}`}
+        {powerWall === undefined ? "CPU package" : powerCpu === undefined ? "wall" : `wall · CPU ${watts(powerCpu)}`}
       </p>
     </a>
   {/if}
   <a
-    class="card group block transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    class="card group block transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {hasPower ? 'col-span-2 md:col-span-4 lg:col-span-1' : ''}"
     href="/storage"
   >
     <p class="flex items-center justify-between text-muted">
@@ -372,12 +372,19 @@
     </p>
     {#if storageSummary}
       {@const sTone = fullness(storageSummary.maxPercent)}
+      {@const pctUsed = Math.min(100, Math.max(0, storageSummary.percent))}
       <p class="mt-1 text-lg tabular-nums {sTone === 'bad' ? 'text-bad' : sTone === 'warn' ? 'text-warn' : ''}">{Math.round(storageSummary.percent)}% used</p>
-      <p class="text-xs text-muted">
+      <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+        <div
+          class="h-full rounded-full {sTone === 'bad' ? 'bg-bad' : sTone === 'warn' ? 'bg-warn' : 'bg-accent'}"
+          style:width="{pctUsed}%"
+        ></div>
+      </div>
+      <p class="mt-1.5 text-xs text-muted">
         {#if storageSummary.singlePool}
-          {bytes(storageSummary.free)} free on {storageSummary.singlePool.mountdir || storageSummary.singlePool.name}
+          {bytes(storageSummary.free)} free · {storageSummary.singlePool.mountdir || storageSummary.singlePool.name}
         {:else}
-          {bytes(storageSummary.free)} free across {storageSummary.count} pools
+          {bytes(storageSummary.free)} free · {storageSummary.count} pools
         {/if}
       </p>
     {:else}
@@ -414,8 +421,8 @@
     <section class="card min-w-0">
       <h2 class="font-semibold">
         <Help label="CPU usage">
-          Share of total CPU ({cores || "all"} cores) each stack used. Core is the host itself: System Services are the
-          system's services and this dashboard, User Sessions are logins and what they start, Kernel is the system's own work.
+          Share of total CPU ({cores || "all"} cores) each stack used. Core is the host itself: Core services are the
+          host's services and this dashboard, Core sessions are sign-ins and what they start, Core kernel is the kernel's own work.
         </Help>
       </h2>
       <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
@@ -423,8 +430,8 @@
     <section class="card min-w-0">
       <h2 class="font-semibold">
         <Help label="Memory">
-          Memory each stack uses, without file cache the system can hand back at once. Core (Kernel) is memory the system keeps for
-          itself, much of it the file system's own cache.
+          Memory each stack uses, without file cache the host can hand back at once. Core kernel is memory the host keeps for
+          itself, much of it file cache.
         </Help>
       </h2>
       <Chart
@@ -500,7 +507,8 @@
             <th class="label px-3 py-2">Stack</th>
             <th class="label px-3 py-2 text-right">CPU</th>
             <th class="label px-3 py-2 text-right">Memory</th>
-            <th class="label px-3 py-2 text-right max-md:hidden">Network</th>
+            <th class="label px-3 py-2 text-right max-md:hidden">Received</th>
+            <th class="label px-3 py-2 text-right max-md:hidden">Sent</th>
           </tr>
         </thead>
         <tbody>
@@ -510,7 +518,7 @@
                 <span aria-hidden="true" class="swatch size-2.5 rounded-full" style:--light={CORE_HUE.light} style:--dark={CORE_HUE.dark}></span>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1.5 hover:text-accent"
+                  class="inline-flex items-center gap-1.5 rounded-sm hover:text-core focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core"
                   aria-expanded={coreOpen}
                   aria-controls={PARTS.map((p) => `part-${p.key}`).join(" ")}
                   onclick={() => (coreOpen = !coreOpen)}
@@ -522,6 +530,7 @@
             </td>
             <td class="px-3 py-2 text-right tabular-nums">{core.cpu === undefined ? "–" : pct(core.cpu)}</td>
             <td class="px-3 py-2 text-right tabular-nums">{core.memory === undefined ? "–" : bytes(core.memory)}</td>
+            <td class="px-3 py-2 text-right tabular-nums max-md:hidden">–</td>
             <td class="px-3 py-2 text-right tabular-nums max-md:hidden">–</td>
           </tr>
           {#each parts as r (r.key)}
@@ -535,6 +544,7 @@
               <td class="px-3 py-1.5 text-right tabular-nums">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
               <td class="px-3 py-1.5 text-right tabular-nums">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
               <td class="px-3 py-1.5 text-right tabular-nums max-md:hidden">–</td>
+              <td class="px-3 py-1.5 text-right tabular-nums max-md:hidden">–</td>
             </tr>
           {/each}
           {#each stackRows as r (r.name)}
@@ -547,9 +557,8 @@
               </td>
               <td class="px-3 py-2 text-right tabular-nums">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
               <td class="px-3 py-2 text-right tabular-nums">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
-              <td class="px-3 py-2 text-right tabular-nums max-md:hidden">
-                {r.rx === undefined ? "–" : `↓ ${rate(r.rx)} · ↑ ${rate(r.tx ?? 0)}`}
-              </td>
+              <td class="px-3 py-2 text-right tabular-nums max-md:hidden">{r.rx === undefined ? "–" : rate(r.rx)}</td>
+              <td class="px-3 py-2 text-right tabular-nums max-md:hidden">{r.tx === undefined ? "–" : rate(r.tx)}</td>
             </tr>
           {/each}
         </tbody>

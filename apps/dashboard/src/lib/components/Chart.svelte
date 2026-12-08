@@ -110,7 +110,16 @@
       series: [
         {
           label: "Time",
-          value: (_u: uPlot, v: number | null) => (v === null ? "latest" : dateTime(v * 1000, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: at.length > 1 && at[1]! - at[0]! < 60 ? "2-digit" : undefined })),
+          value: (_u: uPlot, v: number | null) =>
+            v === null
+              ? ""
+              : dateTime(v * 1000, {
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: at.length > 1 && at[1]! - at[0]! < 60 ? "2-digit" : undefined,
+                }),
         },
         ...lines.map((l, i) => ({
           label: l.label,
@@ -127,7 +136,10 @@
       ],
       // Each line's fill reaches down to the line under it, not to zero.
       bands: stacked ? lines.slice(1).map((_, i) => ({ series: [i + 2, i + 1] as [number, number] })) : undefined,
-      hooks: { draw: [(u) => drawMarks(u, muted)] },
+      hooks: {
+        draw: [(u) => drawMarks(u, muted)],
+        setLegend: [(u) => u.root.classList.toggle("chart-hover", u.legend.idx != null)],
+      },
     };
   }
 
@@ -217,27 +229,52 @@
     margin-top: 4px;
   }
   .chart :global(.u-legend .u-series) {
-    padding: 2px 6px;
+    padding: 2px;
   }
-  /* The legend's entries line up in equal columns, the time on its own line above. */
+  .chart :global(.u-legend .u-series > *) {
+    padding: 0;
+  }
+  /* The legend's entries line up in equal columns, the time on its own line above when hovered. */
   .chart :global(.u-legend.u-inline tbody) {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    column-gap: 12px;
   }
   .chart :global(.u-legend.u-inline tr) {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
+    min-width: 0;
     margin-right: 0;
   }
   .chart :global(.u-legend.u-inline :is(th, td)) {
     white-space: nowrap;
   }
+  .chart :global(.u-legend.u-inline th) {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .chart :global(.u-legend.u-inline .u-marker) {
+    flex-shrink: 0;
+  }
+  .chart :global(.u-legend.u-inline .u-label) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chart :global(.u-inline.u-live th::after) {
+    content: none;
+  }
   .chart :global(.u-legend.u-inline td) {
+    flex-shrink: 0;
     margin-left: auto;
   }
   .chart :global(.u-legend.u-inline tr:first-child) {
     grid-column: 1 / -1;
+  }
+  .chart :global(.uplot:not(.chart-hover) .u-legend.u-inline tr:first-child) {
+    display: none;
   }
   .chart :global(.u-legend.u-inline tr:first-child td) {
     margin-left: 0;
