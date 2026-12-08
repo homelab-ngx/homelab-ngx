@@ -28,81 +28,6 @@ const v14Manifest = `{
   }
 }`
 
-func TestV14Announce(t *testing.T) {
-	t.Parallel()
-	base := `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":445,"from":["lan"]},{"port":5353,"proto":"udp","from":["192.168.1.0/24"]}],"announce":[%s]}}`
-	for _, tc := range []struct{ name, entries, want string }{
-		{"bad type", `{"type":"smb._tcp","port":445}`, `grants.announce[0].type: "smb._tcp" must be _name._tcp`},
-		{"the service list", `{"type":"_services._dns-sd._udp","port":445}`, "grants.announce[0].type"},
-		{"long type", `{"type":"_abcdefghijklmnop._tcp","port":445}`, "grants.announce[0].type"},
-		{"no grant", `{"type":"_http._tcp","port":8080}`, "grants.announce[0].port: announcing port 8080 needs a ports grant from lan on host port 8080/tcp"},
-		{"wrong protocol", `{"type":"_smb._udp","port":445}`, "needs a ports grant from lan on host port 445/udp"},
-		{"not from lan", `{"type":"_x._udp","port":5353}`, "needs a ports grant from lan"},
-		{"metadata with a port", `{"type":"_adisk._tcp","port":445}`, "grants.announce[0].port: _adisk._tcp describes another service and takes no port"},
-		{"control in name", `{"name":"a\nb","type":"_smb._tcp","port":445}`, "grants.announce[0].name"},
-		{"long name", `{"name":"` + strings.Repeat("a", 64) + `","type":"_smb._tcp","port":445}`, "grants.announce[0].name"},
-		{"txt without key", `{"type":"_smb._tcp","port":445,"txt":["=x"]}`, "grants.announce[0].txt[0]"},
-		{"txt newline", `{"type":"_smb._tcp","port":445,"txt":["a=b\nc"]}`, "grants.announce[0].txt[0]: no control characters"},
-		{"txt key not ascii", `{"type":"_smb._tcp","port":445,"txt":["é=b"]}`, "must be printable ASCII"},
-		{"txt key twice", `{"type":"_smb._tcp","port":445,"txt":["a=1","A=2"]}`, `grants.announce[0].txt[1]: the key "A" is given twice`},
-		{"txt long", `{"type":"_smb._tcp","port":445,"txt":["a=` + strings.Repeat("x", 254) + `"]}`, "at most 255 bytes"},
-		{"txt total", `{"type":"_smb._tcp","port":445,"txt":["a=` + strings.Repeat("x", 250) + `","b=` + strings.Repeat("x", 250) + `","c=` + strings.Repeat("x", 250) + `","d=` + strings.Repeat("x", 250) + `","e=` + strings.Repeat("x", 250) + `"]}`, "at most 1024 bytes in all"},
-		{"twice", `{"type":"_smb._tcp","port":445},{"type":"_smb._tcp","port":445}`, "grants.announce[1]: the stack's name as _smb._tcp is listed twice"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m := fmt.Sprintf(base, tc.entries)
-			_, err := ParseManifest([]byte(m), "")
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %v, want it to contain %q", err, tc.want)
-			}
-		})
-	}
-
-	m := mustParse(t, v14Manifest)
-	g := m.Grants()
-	want := []Grant{
-		{
-			Key: "announce:_smb._tcp", Kind: GrantAnnounce, Subject: "_smb._tcp",
-			Fields: []GrantField{{Name: "name", Value: ""}, {Name: "port", Value: "445"}},
-		},
-		{
-			Key: "announce:_device-info._tcp:Samba", Kind: GrantAnnounce, Subject: "_device-info._tcp",
-			Fields: []GrantField{{Name: "name", Value: "Samba"}, {Name: "txt", Value: "model=RackMac"}},
-		},
-	}
-	if !reflect.DeepEqual(g[len(g)-2:], want) {
-		t.Errorf("grants = %+v", g)
-	}
-	if e := encode(m); !strings.Contains(e, `{"type":"_smb._tcp","port":445}`) {
-		t.Errorf("encoded: %s", e)
-	}
-	approved := mustParse(t, strings.Replace(v14Manifest, `"txt": ["model=RackMac"]`, `"txt": ["model=Xserve"]`, 1))
-	if g := NewGrants(approved, m); len(g) != 1 || !slices.Contains(g[0].Fields, GrantField{Name: "txt", Value: "model=RackMac"}) {
-		t.Errorf("new grants = %+v", g)
-	}
-	if g := NewGrants(m, m); len(g) != 0 {
-		t.Errorf("new grants against itself = %+v", g)
-	}
-	if p := m.reset6(); !slices.Equal(p, []int{445}) {
-		t.Errorf("reset6 = %v", p)
-	}
-}
-
-func TestAnnounceIdleWithoutALAN(t *testing.T) {
-	t.Parallel()
-	m := mustParse(t, v14Manifest)
-	idle := idleGrants(m, nil, Nets{})
-	n := 0
-	for _, g := range idle {
-		if g.Kind == GrantAnnounce {
-			n++
-		}
-	}
-	if n != 2 {
-		t.Errorf("idle = %+v", idle)
-	}
-}
-
 func TestAnnounceServices(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, strings.Replace(v14Manifest, `"type": "_smb._tcp", "port": 445`, `"name": "100% files", "type": "_smb._tcp", "port": 445, "txt": ["flag"]`, 1))
@@ -121,6 +46,9 @@ func TestAnnounceServices(t *testing.T) {
 
 func TestNftRulesetResetsIPv6(t *testing.T) {
 	t.Parallel()
+	if p := mustParse(t, v14Manifest).reset6(); !slices.Equal(p, []int{445}) {
+		t.Errorf("reset6 = %v", p)
+	}
 	disc := discoveryRules{LAN: []string{"192.168.1.0/24"}, Reset6: []int{445}}
 	got, err := nftRuleset("samba", "10.99.3.0/24", nil, nil, false, linkRules{}, disc)
 	if err != nil {
@@ -414,78 +342,5 @@ func TestV14ResolvedServicesAndAPI(t *testing.T) {
 	}
 	if _, err := ic.icon(context.Background(), mURL, "", "vpn.service"); err == nil {
 		t.Error("icon(vpn without matching slug) succeeded")
-	}
-}
-
-func TestGrantKeys(t *testing.T) {
-	t.Parallel()
-	m := mustParse(t, `{
-	  "version": "1.0",
-	  "name": "all",
-	  "nixpkgs": "nixos-unstable",
-	  "grants": {
-	    "routes": [{"host": "app.home.example", "port": 8080}],
-	    "gpu": true,
-	    "egress": [
-	      {"to": "host", "port": 25, "proto": "tcp"},
-	      {"to": "$PEER", "port": 1883, "proto": "tcp"},
-	      {"to": "10.0.0.5/32", "port": 53, "proto": "udp"}
-	    ],
-	    "ports": [
-	      {"port": 445, "stack_port": 445, "proto": "tcp", "from": ["lan"]},
-	      {"port": 22000, "stack_port": 22000, "proto": "udp", "from": ["lan"]}
-	    ],
-	    "discovery": [
-	      {"port": 21027},
-	      {"protocol": "ssdp"}
-	    ],
-	    "announce": [
-	      {"type": "_smb._tcp", "port": 445},
-	      {"name": "Files", "type": "_device-info._tcp", "txt": ["model=RackMac"]}
-	    ],
-	    "containers": true,
-	    "api": ["read", "control"]
-	  },
-	  "variables": [
-	    {"name": "DATA_DIR", "kind": "path", "description": "App data.", "required": true, "mount": "/data"},
-	    {"name": "PEER", "kind": "address", "description": "Peer host.", "required": false}
-	  ]
-	}`)
-	var keys []string
-	for _, g := range m.Grants() {
-		keys = append(keys, g.Key)
-	}
-	want := []string{
-		"route:app.home.example",
-		"storage:DATA_DIR",
-		"gpu",
-		"egress:host:25/tcp",
-		"egress:$PEER:1883/tcp",
-		"egress:10.0.0.5/32:53/udp",
-		"port:445/tcp",
-		"port:22000/udp",
-		"discovery:21027",
-		"discovery:ssdp",
-		"announce:_smb._tcp",
-		"announce:_device-info._tcp:Files",
-		"containers",
-		"api:read",
-		"api:control",
-	}
-	if !slices.Equal(keys, want) {
-		t.Errorf("grant keys =\n%v\nwant\n%v", keys, want)
-	}
-
-	// Changing a description, route port or max_body keeps the grant key stable.
-	changed := mustParse(t, strings.NewReplacer(
-		`"port":8080`, `"port":9090,"max_body":"50GB"`,
-		`"App data."`, `"New description."`,
-	).Replace(encode(m)))
-	var changedKeys []string
-	for _, g := range changed.Grants() {
-		changedKeys = append(changedKeys, g.Key)
-	}
-	if !slices.Equal(changedKeys, want) {
-		t.Errorf("keys changed after non-key edits: %v", changedKeys)
 	}
 }

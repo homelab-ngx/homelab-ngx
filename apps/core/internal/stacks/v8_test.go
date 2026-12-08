@@ -42,12 +42,12 @@ func TestV8Parses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Routes[0].Host != "jellyfin.example.com" {
-		t.Errorf("route label resolved to %q", m.Routes[0].Host)
+	if routes := grantsOf[Route](m.GrantEntries()); routes[0].Host != "jellyfin.example.com" {
+		t.Errorf("route label resolved to %q", routes[0].Host)
 	}
 	var summaries []string
 	for _, g := range m.Grants() {
-		summaries = append(summaries, g.Kind+": "+g.Summary())
+		summaries = append(summaries, string(g.Kind)+": "+g.Summary())
 	}
 	for _, want := range []string{
 		"route: jellyfin.example.com (port=8096)",
@@ -62,8 +62,7 @@ func TestV8Parses(t *testing.T) {
 	if n := NewGrants(m, m); len(n) != 0 {
 		t.Errorf("the same manifest asks for %+v", n)
 	}
-	next := m
-	next.Ports = []Port{{Port: 32400, To: 32400, Proto: "tcp", From: []string{"lan", "$CAMERAS"}}}
+	next := mustParse(t, strings.Replace(v8Manifest, `"from": ["lan", "$MQTT_HOST"]`, `"from": ["lan", "$CAMERAS"]`, 1))
 	if n := NewGrants(m, next); len(n) != 1 || n[0].Kind != GrantPort {
 		t.Errorf("a port for other clients asks for %+v", n)
 	}
@@ -176,8 +175,7 @@ func TestBuildHostModule(t *testing.T) {
 		func(string) (uint32, uint32, error) { return 0, 169, nil }, gpu); err == nil || !strings.Contains(err.Error(), "root") {
 		t.Errorf("root-owned: %v", err)
 	}
-	two := m
-	two.Variables = append(slices.Clone(m.Variables), Variable{Name: "MUSIC_DIR", Kind: VarPath, Mount: "/music", Group: "media"})
+	two := mustParse(t, strings.Replace(v8Manifest, `"group": "media"}`, `"group": "media"}, {"name": "MUSIC_DIR", "kind": "path", "mount": "/music", "group": "media"}`, 1))
 	gids := map[string]uint32{"/pool/media": 169, "/music": 170}
 	if _, _, err := BuildHostModule(two, map[string]string{"MEDIA_DIR": "/pool/media", "MUSIC_DIR": "/music"},
 		func(p string) (uint32, uint32, error) { return 990, gids[p], nil }, gpu); err == nil || !strings.Contains(err.Error(), "two ids") {

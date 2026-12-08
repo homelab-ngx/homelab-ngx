@@ -741,7 +741,7 @@ func stackEgressCmd() *cli.Command {
 						To:      to,
 						Port:    port,
 						PortEnd: portEnd,
-						Proto:   stacks.StackManifestEgressProto(proto),
+						Proto:   stacks.StackEgressProto(proto),
 					}
 					entries := egressInputs(cur, nil)
 					if !slices.Contains(entries, entry) {
@@ -776,7 +776,7 @@ func stackEgressCmd() *cli.Command {
 						To:      to,
 						Port:    port,
 						PortEnd: portEnd,
-						Proto:   stacks.StackManifestEgressProto(proto),
+						Proto:   stacks.StackEgressProto(proto),
 					}
 					entries := egressInputs(cur, drop)
 					spec := stacks.FormatPortSpec(port, portEnd, proto)
@@ -1325,9 +1325,9 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	}
 	if s.Approved != nil {
 		var granted []string
-		for _, scope := range s.Approved.Manifest.Api {
-			if !slices.Contains(s.DeclinedGrants, "api:"+scope) {
-				granted = append(granted, scope)
+		for _, g := range s.Approved.Grants {
+			if g.Kind == stacks.StackGrantKindAPI && !slices.Contains(s.DeclinedGrants, g.Key) {
+				granted = append(granted, g.Subject)
 			}
 		}
 		if len(granted) > 0 {

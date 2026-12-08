@@ -5523,14 +5523,20 @@ export interface components {
             subject: string;
         };
         StackGrantField: {
-            /** @description Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls. */
-            name: string;
+            /**
+             * @description Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls.
+             * @enum {string}
+             */
+            name: "port" | "max_body" | "mount" | "mode" | "default" | "from" | "stack_port" | "group" | "name" | "txt" | "syscalls";
             /** @description Literal value for this field. */
             value: string;
         };
         StackGrantFieldChange: {
-            /** @description Field identifier. */
-            name: string;
+            /**
+             * @description Field identifier.
+             * @enum {string}
+             */
+            name: "port" | "max_body" | "mount" | "mode" | "default" | "from" | "stack_port" | "group" | "name" | "txt" | "syscalls";
             /** @description Approved value when this field changed. */
             old?: string;
             /** @description Fetched value, or approved value when the grant was removed. */
@@ -5660,7 +5666,10 @@ export interface components {
             declined_grants?: string[];
             /** @description The name the dashboard shows for the stack. Absent: its name. */
             label?: string;
-            manifest: components["schemas"]["StackManifest"];
+            /** @description The validated homelab-stack.json of a commit, in its 1.x format. */
+            manifest: {
+                [key: string]: unknown;
+            };
             name: string;
             /** @description The nixpkgs the operator chose. Absent: the one the manifest recommends. */
             nixpkgs?: string;
@@ -5678,33 +5687,20 @@ export interface components {
             url: string;
             want_running: boolean;
         };
-        /** @description The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module. */
+        /** @description Non-grant metadata from the validated homelab-stack.json of a commit, with defaults filled in. Grants are carried alongside it in StackRevision.Grants. */
         StackManifest: {
             /** @description How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant. */
             added_folders?: components["schemas"]["StackManifestAddedFolders"];
-            /** @description DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number. */
-            announce?: components["schemas"]["StackManifestAnnounce"][];
-            /** @description Scopes of the daemon API the stack may call on the stack listener. */
-            api?: ("read" | "control")[];
             /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update. */
             apps_pinned?: boolean;
             /** @description What the stack recommends backing up, and the unit that prepares it. */
             backup?: components["schemas"]["StackManifestBackup"];
-            /** @description The stack may run podman. */
-            containers: boolean;
-            /** @description How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's. */
-            discovery?: components["schemas"]["StackManifestDiscovery"][];
-            egress: components["schemas"]["StackManifestEgress"][];
-            gpu: boolean;
             health: components["schemas"]["StackManifestHealth"];
             /** @description The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin). */
             icon?: string;
             name: string;
             /** @description The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit. */
             nixpkgs?: string;
-            /** @description Host ports forwarded to the stack for the named clients. */
-            ports: components["schemas"]["StackManifestPort"][];
-            routes: components["schemas"]["StackManifestRoute"][];
             /** @description What the manifest says about the stack's services, each by its unit inside the stack. */
             services?: components["schemas"]["StackManifestService"][];
             /** @description Env, secret, path and address values filled in on the host. */
@@ -5721,21 +5717,6 @@ export interface components {
             read_only: boolean;
             /** @description The directory in the stack each named folder is mounted in, as <under>/<name>. */
             under: string;
-        };
-        StackManifestAnnounce: {
-            /** @description The instance name a client shows; the stack's name when absent. */
-            name?: string;
-            /**
-             * Format: int64
-             * @description The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.
-             */
-            port?: number;
-            /** @description Why the stack asks for this announce grant. */
-            reason?: string;
-            /** @description The text record, as key=value strings. */
-            txt?: string[];
-            /** @description The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp. */
-            type: string;
         };
         StackManifestBackup: {
             /** @description Directories worth backing up. None is backed up until it is added to a backup. */
@@ -5756,30 +5737,6 @@ export interface components {
             /** @description A path variable whose host directory is the folder. */
             variable?: string;
         };
-        StackManifestDiscovery: {
-            /**
-             * Format: int64
-             * @description The UDP port of a broadcast grant, the same on the LAN and in the stack.
-             */
-            port?: number;
-            /**
-             * @description The multicast discovery protocol of a protocol grant.
-             * @enum {string}
-             */
-            protocol?: "ssdp" | "wsd" | "gdm";
-            /** @description Why the stack asks for this discovery grant. */
-            reason?: string;
-        };
-        StackManifestEgress: {
-            /** Format: int64 */
-            port: number;
-            /** @enum {string} */
-            proto: "tcp" | "udp";
-            /** @description Why the stack asks for this egress grant. */
-            reason?: string;
-            /** @description host, a CIDR, or $NAME, an address variable. */
-            to: string;
-        };
         StackManifestHealth: {
             http?: components["schemas"]["StackManifestHealthHttp"];
             units: string[];
@@ -5788,33 +5745,6 @@ export interface components {
             path: string;
             /** Format: int64 */
             port: number;
-        };
-        StackManifestPort: {
-            /** @description Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable). */
-            from: string[];
-            /**
-             * Format: int64
-             * @description Port on the host's own addresses.
-             */
-            port: number;
-            /** @enum {string} */
-            proto: "tcp" | "udp";
-            /** @description Why the stack asks for this port grant. */
-            reason?: string;
-            /**
-             * Format: int64
-             * @description Port in the stack.
-             */
-            to: number;
-        };
-        StackManifestRoute: {
-            host: string;
-            /** @description Request body limit, such as 50GB. */
-            max_body?: string;
-            /** Format: int64 */
-            port: number;
-            /** @description Why the stack asks for this route. */
-            reason?: string;
         };
         StackManifestService: {
             /** @description The service's icon, in the same forms as the stack's. */

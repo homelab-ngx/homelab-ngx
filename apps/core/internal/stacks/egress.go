@@ -271,7 +271,7 @@ func addedEgressView(added []storedEgress, gw string, nets Nets) []StackEgress {
 			To:        e.To,
 			Port:      e.Port,
 			PortEnd:   e.PortEnd,
-			Proto:     StackManifestEgressProto(e.Proto),
+			Proto:     StackEgressProto(e.Proto),
 			UpdatedAt: time.UnixMilli(e.UpdatedAt),
 		}
 		switch {

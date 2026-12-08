@@ -12,7 +12,7 @@
     type StackEnabledCheck,
   } from "#lib/stack-wizard.ts";
   import { packageChannelLabel, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
-  import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
+  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "./GrantsTable.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -119,7 +119,6 @@
     return parts.join(", ");
   });
 
-  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
   const declinedMayFail = $derived(mayFailKinds(newGrants.filter((g) => declinedSet.has(g.key))));
 
   async function onToggleService(unit: string, checked: boolean) {
@@ -279,7 +278,7 @@
           </div>
           {#if declinedMayFail.length > 0}
             <p class="mt-2 text-xs text-warn">
-              May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}. Failed starts roll back.
+              May not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
             </p>
           {/if}
         </section>

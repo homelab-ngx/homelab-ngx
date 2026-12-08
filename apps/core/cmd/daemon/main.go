@@ -177,8 +177,10 @@ func run(configPath string) error {
 			if sk.Approved == nil {
 				continue
 			}
-			for _, rt := range sk.Approved.Manifest.Routes {
-				out = append(out, rt.Host)
+			for _, g := range sk.Approved.Grants {
+				if g.Kind == stacks.StackGrantKindRoute {
+					out = append(out, g.Subject)
+				}
 			}
 		}
 		return out

@@ -24,129 +24,76 @@ import (
 	"maps"
 	"net"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
 
 	"homelab-ngx.com/core/internal/httpx"
 )
 
-// Announce is a DNS-SD service the host announces on its LAN for the
-// stack. Name is the instance name a client shows: the stack's name when
-// empty, and from version 15 $NAME, an env variable whose value is the
-// name, the host's own name while it has none. Type is the service type,
-// Port the host port a LAN port grant forwards, and TXT its text record as
-// key=value strings.
-type Announce struct {
-	Name   string
-	Type   string
-	Port   int
-	TXT    []string
-	Reason string
-}
+// announceSync is how often the announcer checks resolved and the stack links.
+const announceSync = 15 * time.Second
 
-var announceTypeRE = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
-
-// announceMeta are the types that describe another service rather than
-// one a client connects to: Time Machine's disks and the Finder icon. They
-// take no port and need no port grant; they are announced on port 9, as
-// is the custom.
-var announceMeta = map[string]bool{"_adisk._tcp": true, "_device-info._tcp": true}
-
-const (
-	announceMetaPort = 9
-	announceNameMax  = 63
-	announceTXTMax   = 255
-	announceTXTTotal = 1024
-	// announceSync is how often the announcer checks resolved and the
-	// stack links.
-	announceSync = 15 * time.Second
-)
-
-func (a Announce) equal(b Announce) bool {
-	return a.Name == b.Name && a.Type == b.Type && a.Port == b.Port && slices.Equal(a.TXT, b.TXT)
-}
-
-// instance is the name a client shows for a stack's entry.
-func (a Announce) instance(stack string) string {
-	if a.Name != "" {
-		return a.Name
-	}
-	return stack
-}
-
-func (a Announce) grantKey() string {
-	if a.Name != "" {
-		return "announce:" + a.Type + ":" + a.Name
-	}
-	return "announce:" + a.Type
-}
-
-// nameVar is the env variable a's name is, if it is one.
-func (a Announce) nameVar() (string, bool) {
-	return strings.CutPrefix(a.Name, "$")
-}
-
-func (a Announce) grant() Grant {
-	name := a.Name
-	if v, ok := a.nameVar(); ok {
-		name = v
-	}
-	fields := []GrantField{{Name: "name", Value: name}}
-	if !announceMeta[a.Type] {
-		fields = append(fields, GrantField{Name: "port", Value: fmt.Sprintf("%d", a.Port)})
-	}
-	if len(a.TXT) > 0 {
-		fields = append(fields, GrantField{Name: "txt", Value: strings.Join(a.TXT, ", ")})
-	}
-	return Grant{
-		Key:     a.grantKey(),
-		Kind:    GrantAnnounce,
-		Subject: a.Type,
-		Fields:  fields,
-		Reason:  a.Reason,
-	}
-}
-
-// proto is the transport the type names.
-func (a Announce) proto() string { return a.Type[strings.LastIndexByte(a.Type, '_')+1:] }
-
-func plainText(s string) bool {
-	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
-// announceClash refuses an entry another stack's approved manifest already
-// announces under the same instance name and type: resolved would rename
-// one of them.
-func announceClash(name string, m Manifest, other string, o Manifest) error {
-	for _, a := range m.Announce {
-		for _, b := range o.Announce {
-			if a.Type == b.Type && a.instance(name) == b.instance(other) {
-				return httpx.Conflict("announce_taken", "stack %q already announces %q as %s", other, a.instance(name), a.Type)
+// announceEnforcer publishes a stack's DNS-SD services on the LAN through
+// systemd-resolved.
+var announceEnforcer = grantEnforcer{
+	name: "announce",
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      false,
+		GrantStorage:    false,
+		GrantGPU:        false,
+		GrantEgress:     false,
+		GrantPort:       false,
+		GrantDiscovery:  false,
+		GrantAnnounce:   true,
+		GrantContainers: false,
+		GrantAPI:        false,
+	},
+	canBeIdle: map[StackGrantKind]bool{
+		GrantAnnounce: true,
+	},
+	idle: func(e GrantEntry, m Manifest, vars []storedVar, nets Nets) (IdleGrant, bool) {
+		a, ok := e.(Announce)
+		if !ok {
+			return IdleGrant{}, false
+		}
+		if why, code, v, idle := idleRefs(m, vars, nets, []string{FromLAN}); idle {
+			return IdleGrant{Grant: grantOf(a), Reason: why, ReasonCode: code, Variable: v}, true
+		}
+		return IdleGrant{}, false
+	},
+	clash: func(name string, mine []GrantEntry, other string, theirs []GrantEntry) error {
+		otherAnn := grantsOf[Announce](theirs)
+		for _, a := range grantsOf[Announce](mine) {
+			for _, b := range otherAnn {
+				if a.Type == b.Type && a.instance(name) == b.instance(other) {
+					return httpx.Conflict("announce_taken", "stack %q already announces %q as %s", other, a.instance(name), a.Type)
+				}
 			}
 		}
-	}
-	return nil
+		return nil
+	},
 }
 
-// reset6 are the TCP ports m announces. The LAN reaches them over IPv4
-// only, but a client that looks up the host's name also gets its IPv6
+// reset6From are the TCP ports announced in entries. The LAN reaches them over
+// IPv4 only, but a client that looks up the host's name also gets its IPv6
 // address and may try that first; the host answers it with a reset, so the
 // client falls back to IPv4 at once.
-func (m Manifest) reset6() []int {
+func reset6From(entries []GrantEntry) []int {
 	var out []int
-	for _, a := range m.Announce {
+	for _, a := range grantsOf[Announce](entries) {
 		if !announceMeta[a.Type] && a.proto() == "tcp" && !slices.Contains(out, a.Port) {
 			out = append(out, a.Port)
 		}
 	}
 	return out
+}
+
+func (m Manifest) reset6() []int {
+	return reset6From(announceEnforcer.selectFrom(m.GrantEntries()))
 }
 
 // AnnounceService is one registration with systemd-resolved.
@@ -184,7 +131,7 @@ func announceName(stack string, a Announce, vars []storedVar) string {
 // announceUses reports whether an announce entry's name is the variable
 // name.
 func (m Manifest) announceUses(name string) bool {
-	return slices.ContainsFunc(m.Announce, func(a Announce) bool {
+	return slices.ContainsFunc(grantsOf[Announce](announceEnforcer.selectFrom(m.GrantEntries())), func(a Announce) bool {
 		v, ok := a.nameVar()
 		return ok && v == name
 	})
@@ -193,8 +140,9 @@ func (m Manifest) announceUses(name string) bool {
 // announceServices are stack's entries as resolved registers them, with
 // their name variables' values from vars.
 func announceServices(stack string, m Manifest, vars []storedVar) []AnnounceService {
-	out := make([]AnnounceService, 0, len(m.Announce))
-	for i, a := range m.Announce {
+	ann := grantsOf[Announce](announceEnforcer.selectFrom(m.GrantEntries()))
+	out := make([]AnnounceService, 0, len(ann))
+	for i, a := range ann {
 		port := a.Port
 		if announceMeta[a.Type] {
 			port = announceMetaPort

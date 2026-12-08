@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strings"
-
-	"homelab-ngx.com/core/internal/mcast"
 )
 
 // maxGrantReason bounds a grant entry's optional author reason.
@@ -24,22 +21,11 @@ type v1Manifest struct {
 	Icon         string              `json:"icon,omitempty"`
 	AppsPinned   bool                `json:"apps_pinned,omitempty"`
 	Services     []v1ServiceMeta     `json:"services,omitempty"`
-	Grants       *v1Grants           `json:"grants,omitempty"`
+	Grants       json.RawMessage     `json:"grants,omitempty"`
 	Variables    []v1Variable        `json:"variables,omitempty"`
 	AddedFolders *v1AddedFoldersHint `json:"added_folders,omitempty"`
 	Backup       *v1Backup           `json:"backup,omitempty"`
 	Health       *v1Health           `json:"health,omitempty"`
-}
-
-type v1Grants struct {
-	Routes     []v1Route     `json:"routes,omitempty"`
-	Ports      []v1Port      `json:"ports,omitempty"`
-	Egress     []v1Egress    `json:"egress,omitempty"`
-	Discovery  []v1Discovery `json:"discovery,omitempty"`
-	Announce   []v1Announce  `json:"announce,omitempty"`
-	GPU        bool          `json:"gpu,omitempty"`
-	Containers bool          `json:"containers,omitempty"`
-	API        []string      `json:"api,omitempty"`
 }
 
 type v1ServiceMeta struct {
@@ -51,53 +37,6 @@ type v1ServiceMeta struct {
 	Needs    []string `json:"needs,omitempty"`
 	Required bool     `json:"required,omitempty"`
 }
-
-type v1Route struct {
-	Host    string `json:"host"`
-	Port    int    `json:"port"`
-	MaxBody string `json:"max_body,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-}
-
-type v1Port struct {
-	Port      int      `json:"port"`
-	StackPort int      `json:"stack_port,omitempty"`
-	Proto     string   `json:"proto,omitempty"`
-	From      []string `json:"from"`
-	Reason    string   `json:"reason,omitempty"`
-}
-
-type v1Egress struct {
-	To     string `json:"to"`
-	Port   int    `json:"port"`
-	Proto  string `json:"proto,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-type v1Discovery struct {
-	Port     int    `json:"port,omitempty"`
-	Protocol string `json:"protocol,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-}
-
-type v1Announce struct {
-	Name   string   `json:"name,omitempty"`
-	Type   string   `json:"type"`
-	Port   int      `json:"port,omitempty"`
-	TXT    []string `json:"txt,omitempty"`
-	Reason string   `json:"reason,omitempty"`
-}
-
-func (a v1Announce) nameVar() (string, bool) { return strings.CutPrefix(a.Name, "$") }
-
-func (a v1Announce) instance(stack string) string {
-	if a.Name != "" {
-		return a.Name
-	}
-	return stack
-}
-
-func (a v1Announce) proto() string { return a.Type[strings.LastIndexByte(a.Type, '_')+1:] }
 
 type v1Variable struct {
 	Name        string   `json:"name"`
@@ -195,58 +134,77 @@ func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
 	if dec.More() {
 		return Manifest{}, errors.New("decode: trailing data after the manifest")
 	}
-	v.normalize(domain)
-	m := v.toManifest()
+	v.normalize()
+	m, err := v.toManifest(domain)
+	if err != nil {
+		return Manifest{}, err
+	}
 	if err := v.validate(m, stateDir); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
 }
 
-func (v *v1Manifest) normalize(domain string) {
-	if g := v.Grants; g != nil {
-		if domain != "" {
-			for i := range g.Routes {
-				if IsLabel(g.Routes[i].Host) {
-					g.Routes[i].Host += "." + domain
-				}
-			}
+func decodeV1Grants(raw json.RawMessage, m Manifest, domain string) ([]GrantEntry, error) {
+	var obj map[string]json.RawMessage
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		if trimmed[0] != '{' {
+			return nil, errors.New("decode: grants must be an object")
 		}
-		for i := range g.Ports {
-			p := &g.Ports[i]
-			if p.StackPort == 0 {
-				p.StackPort = p.Port
-			}
-			if p.Proto == "" {
-				p.Proto = "tcp"
-			}
-			if p.From == nil {
-				p.From = []string{}
-			}
-			for j, c := range p.From {
-				if pr, err := netip.ParsePrefix(c); err == nil {
-					p.From[j] = pr.Masked().String()
-				}
-			}
+		if err := json.Unmarshal(trimmed, &obj); err != nil {
+			return nil, fmt.Errorf("decode: %w", err)
 		}
-		for i := range g.Egress {
-			if g.Egress[i].Proto == "" {
-				g.Egress[i].Proto = "tcp"
+		for k := range obj {
+			if _, ok := grantKindByJSONKey(k); !ok {
+				return nil, fmt.Errorf("decode: json: unknown field %q", k)
 			}
-			if p, err := netip.ParsePrefix(g.Egress[i].To); err == nil {
-				g.Egress[i].To = p.Masked().String()
-			}
-		}
-		if len(g.API) == 0 {
-			g.API = nil
-		}
-		if len(g.Discovery) == 0 {
-			g.Discovery = nil
-		}
-		if len(g.Announce) == 0 {
-			g.Announce = nil
 		}
 	}
+	var out []GrantEntry
+	for _, spec := range grantKindsInOrder() {
+		if spec.JSONKey != "" {
+			fieldRaw, ok := obj[spec.JSONKey]
+			if !ok {
+				continue
+			}
+			entries, err := spec.Decode(fieldRaw, domain)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, entries...)
+		} else if spec.FromManifest != nil {
+			out = append(out, spec.FromManifest(m)...)
+		}
+	}
+	return out, nil
+}
+
+func encodeV1Grants(entries []GrantEntry) (json.RawMessage, error) {
+	obj := map[string]json.RawMessage{}
+	for _, spec := range grantKindsInOrder() {
+		if spec.JSONKey == "" || spec.Encode == nil {
+			continue
+		}
+		raw, ok, err := spec.Encode(entriesOfKind(entries, spec.Kind))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			obj[spec.JSONKey] = raw
+		}
+	}
+	if len(obj) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}
+
+func (v *v1Manifest) normalize() {
 	if len(v.Variables) == 0 {
 		v.Variables = nil
 	}
@@ -278,51 +236,7 @@ func (v *v1Manifest) normalize(domain string) {
 	}
 }
 
-func (v v1Manifest) toManifest() Manifest {
-	routes := []Route{}
-	egress := []Egress{}
-	ports := []Port{}
-	var gpu, containers bool
-	var api []string
-	var discovery []Discovery
-	var announce []Announce
-
-	if g := v.Grants; g != nil {
-		routes = make([]Route, len(g.Routes))
-		for i, r := range g.Routes {
-			routes[i] = Route{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
-		}
-		egress = make([]Egress, len(g.Egress))
-		for i, e := range g.Egress {
-			egress[i] = Egress{To: e.To, Port: e.Port, Proto: e.Proto, Reason: e.Reason}
-		}
-		ports = make([]Port, len(g.Ports))
-		for i, p := range g.Ports {
-			from := slices.Clone(p.From)
-			if from == nil {
-				from = []string{}
-			}
-			ports[i] = Port{Port: p.Port, To: p.StackPort, Proto: p.Proto, From: from, Reason: p.Reason}
-		}
-		gpu = g.GPU
-		containers = g.Containers
-		if len(g.API) > 0 {
-			api = slices.Clone(g.API)
-		}
-		if len(g.Discovery) > 0 {
-			discovery = make([]Discovery, len(g.Discovery))
-			for i, d := range g.Discovery {
-				discovery[i] = Discovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
-			}
-		}
-		if len(g.Announce) > 0 {
-			announce = make([]Announce, len(g.Announce))
-			for i, a := range g.Announce {
-				announce[i] = Announce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT), Reason: a.Reason}
-			}
-		}
-	}
-
+func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 	var vars []Variable
 	if len(v.Variables) > 0 {
 		vars = make([]Variable, len(v.Variables))
@@ -417,33 +331,34 @@ func (v v1Manifest) toManifest() Manifest {
 		healthUnits = defaultV1HealthUnits(v.Services)
 	}
 
-	return Manifest{
+	m := Manifest{
 		Version:      v.Version,
 		Name:         v.Name,
 		Nixpkgs:      v.Nixpkgs,
-		Routes:       routes,
-		GPU:          gpu,
-		Egress:       egress,
-		Ports:        ports,
-		Containers:   containers,
 		Health:       Health{Units: healthUnits, HTTP: httpProbe},
-		API:          api,
 		Variables:    vars,
 		Backup:       backup,
 		Icon:         icon,
 		Services:     services,
 		AppsPinned:   v.AppsPinned,
-		Discovery:    discovery,
-		Announce:     announce,
 		AddedFolders: addedFolders,
 		Present:      true,
 	}
+	grants, err := decodeV1Grants(v.Grants, m, domain)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m.grants = grants
+	return m, nil
 }
 
 // encodeV1Manifest encodes m in the version 1.x JSON shape so stored
 // manifests keep the shape of version 1.x.
 func encodeV1Manifest(m Manifest) (string, error) {
-	v := v1FromManifest(m, "")
+	v, err := v1FromManifest(m, "")
+	if err != nil {
+		return "", err
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return "", err
@@ -454,7 +369,7 @@ func encodeV1Manifest(m Manifest) (string, error) {
 // v1FromManifest builds the version 1.x wire struct from the daemon's model.
 // Guessed icons and default health.units are omitted so the encoded form stays
 // minimal and round-trips identically through parseV1Manifest.
-func v1FromManifest(m Manifest, schema string) v1Manifest {
+func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 	icon := m.Icon
 	if icon == m.Name {
 		icon = ""
@@ -486,59 +401,9 @@ func v1FromManifest(m Manifest, schema string) v1Manifest {
 		}
 	}
 
-	var grants *v1Grants
-	if len(m.Routes) > 0 || len(m.Ports) > 0 || len(m.Egress) > 0 ||
-		len(m.Discovery) > 0 || len(m.Announce) > 0 || m.GPU || m.Containers || len(m.API) > 0 {
-		g := &v1Grants{
-			GPU:        m.GPU,
-			Containers: m.Containers,
-		}
-		if len(m.Routes) > 0 {
-			g.Routes = make([]v1Route, len(m.Routes))
-			for i, r := range m.Routes {
-				g.Routes[i] = v1Route{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
-			}
-		}
-		if len(m.Ports) > 0 {
-			g.Ports = make([]v1Port, len(m.Ports))
-			for i, p := range m.Ports {
-				sp := p.To
-				if sp == p.Port {
-					sp = 0
-				}
-				proto := p.Proto
-				if proto == "tcp" {
-					proto = ""
-				}
-				g.Ports[i] = v1Port{Port: p.Port, StackPort: sp, Proto: proto, From: slices.Clone(p.From), Reason: p.Reason}
-			}
-		}
-		if len(m.Egress) > 0 {
-			g.Egress = make([]v1Egress, len(m.Egress))
-			for i, e := range m.Egress {
-				proto := e.Proto
-				if proto == "tcp" {
-					proto = ""
-				}
-				g.Egress[i] = v1Egress{To: e.To, Port: e.Port, Proto: proto, Reason: e.Reason}
-			}
-		}
-		if len(m.Discovery) > 0 {
-			g.Discovery = make([]v1Discovery, len(m.Discovery))
-			for i, d := range m.Discovery {
-				g.Discovery[i] = v1Discovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
-			}
-		}
-		if len(m.Announce) > 0 {
-			g.Announce = make([]v1Announce, len(m.Announce))
-			for i, a := range m.Announce {
-				g.Announce[i] = v1Announce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT), Reason: a.Reason}
-			}
-		}
-		if len(m.API) > 0 {
-			g.API = slices.Clone(m.API)
-		}
-		grants = g
+	grants, err := encodeV1Grants(m.grants)
+	if err != nil {
+		return v1Manifest{}, err
 	}
 
 	var vars []v1Variable
@@ -627,7 +492,7 @@ func v1FromManifest(m Manifest, schema string) v1Manifest {
 		AddedFolders: addedFolders,
 		Backup:       backup,
 		Health:       health,
-	}
+	}, nil
 }
 
 func validGrantReason(field, reason string) error {
@@ -653,7 +518,10 @@ func (v v1Manifest) validate(m Manifest, stateDir string) error {
 	if !ValidNixpkgs(v.Nixpkgs) {
 		return fmt.Errorf("nixpkgs: %q must be nixos-unstable, nixos-YY.MM or a 40-character NixOS/nixpkgs commit", v.Nixpkgs)
 	}
-	if err := v.validateVariables(stateDir); err != nil {
+	if err := v.validateVariables(); err != nil {
+		return err
+	}
+	if err := validateGrants(m, stateDir); err != nil {
 		return err
 	}
 	if err := v.validateBackup(m); err != nil {
@@ -663,9 +531,6 @@ func (v v1Manifest) validate(m Manifest, stateDir string) error {
 		return err
 	}
 	if err := v.validateAddedFolders(m); err != nil {
-		return err
-	}
-	if err := v.validateGrants(m); err != nil {
 		return err
 	}
 	if v.Health != nil {
@@ -692,205 +557,19 @@ func (v v1Manifest) validate(m Manifest, stateDir string) error {
 	return nil
 }
 
-func (v v1Manifest) validateGrants(m Manifest) error {
-	g := v.Grants
-	if g == nil {
-		return nil
-	}
-	for i, a := range g.API {
-		if a != APIRead && a != APIControl {
-			return fmt.Errorf("grants.api[%d]: %q must be %q or %q", i, a, APIRead, APIControl)
+func validateGrants(m Manifest, stateDir string) error {
+	for _, spec := range grantKindsInOrder() {
+		if spec.Validate == nil {
+			continue
 		}
-		if slices.Contains(g.API[:i], a) {
-			return fmt.Errorf("grants.api[%d]: %q is listed twice", i, a)
-		}
-	}
-	seenHost := map[string]bool{}
-	for i, r := range g.Routes {
-		f := fmt.Sprintf("grants.routes[%d]", i)
-		if !IsLabel(r.Host) && (!hostRE.MatchString(r.Host) || len(r.Host) > 253) {
-			return fmt.Errorf("%s.host: %q is not a lower-case label such as \"photos\" or a hostname", f, r.Host)
-		}
-		if seenHost[r.Host] {
-			return fmt.Errorf("%s.host: %q is listed twice", f, r.Host)
-		}
-		seenHost[r.Host] = true
-		if err := validPort(r.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if r.MaxBody != "" && !maxBodyRE.MatchString(r.MaxBody) {
-			return fmt.Errorf("%s.max_body: %q must look like 500MB or 50GB", f, r.MaxBody)
-		}
-		if err := validGrantReason(f, r.Reason); err != nil {
-			return err
-		}
-	}
-	for i, e := range g.Egress {
-		f := fmt.Sprintf("grants.egress[%d]", i)
-		if n, ok := varRef(e.To); ok {
-			if err := m.addressVar(n); err != nil {
-				return fmt.Errorf("%s.to: %w", f, err)
-			}
-		} else if e.To != EgressHost {
-			p, err := netip.ParsePrefix(e.To)
-			if err != nil {
-				return fmt.Errorf("%s.to: %q must be \"host\" or a CIDR such as 10.0.0.5/32", f, e.To)
-			}
-			if p.Bits() == 0 {
-				return fmt.Errorf("%s.to: %q covers every address", f, e.To)
-			}
-		}
-		if err := validPort(e.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if e.Proto != "tcp" && e.Proto != "udp" {
-			return fmt.Errorf("%s.proto: %q must be tcp or udp", f, e.Proto)
-		}
-		if err := validGrantReason(f, e.Reason); err != nil {
-			return err
-		}
-	}
-	type portKey struct {
-		port  int
-		proto string
-	}
-	seenPort := map[portKey]bool{}
-	for i, p := range g.Ports {
-		f := fmt.Sprintf("grants.ports[%d]", i)
-		if err := validPort(p.Port); err != nil {
-			return fmt.Errorf("%s.port: %w", f, err)
-		}
-		if portDenied[p.Port] {
-			return fmt.Errorf("%s.port: %d belongs to the host", f, p.Port)
-		}
-		if err := validPort(p.StackPort); err != nil {
-			return fmt.Errorf("%s.stack_port: %w", f, err)
-		}
-		if p.Proto != "tcp" && p.Proto != "udp" {
-			return fmt.Errorf("%s.proto: %q must be tcp or udp", f, p.Proto)
-		}
-		k := portKey{p.Port, p.Proto}
-		if seenPort[k] {
-			return fmt.Errorf("%s: %d/%s is listed twice", f, p.Port, p.Proto)
-		}
-		seenPort[k] = true
-		if len(p.From) == 0 {
-			return fmt.Errorf("%s.from: name the clients, such as 192.168.1.0/24", f)
-		}
-		for j, c := range p.From {
-			if c == FromLAN {
-				continue
-			}
-			if n, ok := varRef(c); ok {
-				if err := m.addressVar(n); err != nil {
-					return fmt.Errorf("%s.from[%d]: %w", f, j, err)
-				}
-				continue
-			}
-			if slices.Contains(p.From[:j], c) {
-				return fmt.Errorf("%s.from[%d]: %q is listed twice", f, j, c)
-			}
-			pr, err := netip.ParsePrefix(c)
-			if err != nil || !pr.Addr().Is4() {
-				return fmt.Errorf("%s.from[%d]: %q must be an IPv4 CIDR such as 192.168.1.0/24", f, j, c)
-			}
-			if pr.Bits() == 0 {
-				return fmt.Errorf("%s.from[%d]: %q covers every address", f, j, c)
-			}
-		}
-		if err := validGrantReason(f, p.Reason); err != nil {
-			return err
-		}
-	}
-	for i, d := range g.Discovery {
-		f := fmt.Sprintf("grants.discovery[%d]", i)
-		if d.Protocol != "" {
-			if d.Port != 0 {
-				return fmt.Errorf("%s: give a port or a protocol, not both", f)
-			}
-			if _, ok := mcast.Protocols[d.Protocol]; !ok {
-				return fmt.Errorf("%s.protocol: %q is not one of %s", f, d.Protocol, strings.Join(mcast.ProtocolNames(), ", "))
-			}
-			if slices.ContainsFunc(g.Discovery[:i], func(o v1Discovery) bool { return o.Protocol == d.Protocol }) {
-				return fmt.Errorf("%s.protocol: %s is listed twice", f, d.Protocol)
-			}
-		} else {
-			if err := validPort(d.Port); err != nil {
-				return fmt.Errorf("%s.port: %w", f, err)
-			}
-			if discoveryDenied[d.Port] {
-				return fmt.Errorf("%s.port: %d belongs to the host", f, d.Port)
-			}
-			if slices.ContainsFunc(g.Discovery[:i], func(o v1Discovery) bool { return o.Protocol == "" && o.Port == d.Port }) {
-				return fmt.Errorf("%s.port: %d is listed twice", f, d.Port)
-			}
-		}
-		if err := validGrantReason(f, d.Reason); err != nil {
-			return err
-		}
-	}
-	for i, a := range g.Announce {
-		f := fmt.Sprintf("grants.announce[%d]", i)
-		if !announceTypeRE.MatchString(a.Type) {
-			return fmt.Errorf("%s.type: %q must be _name._tcp or _name._udp, such as _smb._tcp", f, a.Type)
-		}
-		if nameVar, ok := a.nameVar(); ok {
-			d, declared := m.Variable(nameVar)
-			if !declared || d.Kind != VarEnv || (d.Type != "" && d.Type != TypeString) {
-				return fmt.Errorf("%s.name: %s must be a declared env variable of type string", f, a.Name)
-			}
-		} else if a.Name != "" && (len(a.Name) > announceNameMax || !plainText(a.Name)) {
-			return fmt.Errorf("%s.name: at most %d bytes of text without control characters", f, announceNameMax)
-		}
-		if announceMeta[a.Type] {
-			if a.Port != 0 {
-				return fmt.Errorf("%s.port: %s describes another service and takes no port", f, a.Type)
-			}
-		} else {
-			if err := validPort(a.Port); err != nil {
-				return fmt.Errorf("%s.port: %w", f, err)
-			}
-			if !slices.ContainsFunc(g.Ports, func(p v1Port) bool {
-				return p.Port == a.Port && p.Proto == a.proto() && slices.Contains(p.From, FromLAN)
-			}) {
-				return fmt.Errorf("%s.port: announcing port %d needs a ports grant from lan on host port %d/%s", f, a.Port, a.Port, a.proto())
-			}
-		}
-		keys, total := map[string]bool{}, 0
-		for j, t := range a.TXT {
-			tf := fmt.Sprintf("%s.txt[%d]", f, j)
-			key, _, _ := strings.Cut(t, "=")
-			switch {
-			case key == "":
-				return fmt.Errorf("%s: %q needs a key before any =", tf, t)
-			case len(t) > announceTXTMax:
-				return fmt.Errorf("%s: at most %d bytes", tf, announceTXTMax)
-			case strings.ContainsFunc(key, func(r rune) bool { return r < 0x20 || r > 0x7e }):
-				return fmt.Errorf("%s: the key %q must be printable ASCII", tf, key)
-			case !plainText(t):
-				return fmt.Errorf("%s: no control characters", tf)
-			case keys[strings.ToLower(key)]:
-				return fmt.Errorf("%s: the key %q is given twice", tf, key)
-			}
-			keys[strings.ToLower(key)] = true
-			total += len(t) + 1
-		}
-		if total > announceTXTTotal {
-			return fmt.Errorf("%s.txt: at most %d bytes in all", f, announceTXTTotal)
-		}
-		for _, b := range g.Announce[:i] {
-			if b.Name == a.Name && b.Type == a.Type {
-				return fmt.Errorf("%s: %s as %s is listed twice", f, a.instance("the stack's name"), a.Type)
-			}
-		}
-		if err := validGrantReason(f, a.Reason); err != nil {
+		if err := spec.Validate(entriesOfKind(m.grants, spec.Kind), m, stateDir); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (v v1Manifest) validateVariables(stateDir string) error {
+func (v v1Manifest) validateVariables() error {
 	for i, vr := range v.Variables {
 		f := fmt.Sprintf("variables[%d]", i)
 		if !ValidVariableName(vr.Name) {
@@ -910,17 +589,8 @@ func (v v1Manifest) validateVariables(stateDir string) error {
 		if IsBuiltin(vr.Name) {
 			return fmt.Errorf("%s.name: %s is filled in by the host", f, vr.Name)
 		}
-		if vr.Owner != "" || vr.Group != "" {
-			switch {
-			case vr.Kind != VarPath:
-				return fmt.Errorf("%s: owner and group are only for a path", f)
-			case vr.Owner != "" && !accountRE.MatchString(vr.Owner):
-				return fmt.Errorf("%s.owner: %q is not a user name", f, vr.Owner)
-			case vr.Group != "" && !accountRE.MatchString(vr.Group):
-				return fmt.Errorf("%s.group: %q is not a group name", f, vr.Group)
-			case vr.Owner == "root" || vr.Group == "root":
-				return fmt.Errorf("%s: root cannot take a host directory's ids", f)
-			}
+		if vr.Kind != VarPath && (vr.Owner != "" || vr.Group != "") {
+			return fmt.Errorf("%s: owner and group are only for a path", f)
 		}
 		if vr.Single && vr.Kind != VarAddress {
 			return fmt.Errorf("%s: single is only for an address", f)
@@ -955,27 +625,6 @@ func (v v1Manifest) validateVariables(stateDir string) error {
 				return fmt.Errorf("%s.default: a secret has no default", f)
 			case VarAddress:
 				return fmt.Errorf("%s.default: an address is the operator's; it has no default", f)
-			case VarPath:
-				if *d == "" {
-					return fmt.Errorf("%s.default: empty; leave it out for no default", f)
-				}
-				if len(*d) > maxVarValue {
-					return fmt.Errorf("%s.default: longer than %d bytes", f, maxVarValue)
-				}
-				if err := validHostPath(*d, stateDir); err != nil {
-					return fmt.Errorf("%s.default: %w", f, err)
-				}
-			}
-		}
-		if vr.Kind == VarPath {
-			if vr.Mount == "" {
-				return fmt.Errorf("%s.mount: a path needs the mount point inside the stack", f)
-			}
-			if err := validMount(vr.Mount); err != nil {
-				return fmt.Errorf("%s.mount: %w", f, err)
-			}
-			if slices.ContainsFunc(v.Variables[:i], func(o v1Variable) bool { return o.Kind == VarPath && o.Mount == vr.Mount }) {
-				return fmt.Errorf("%s.mount: %q is used twice", f, vr.Mount)
 			}
 		}
 	}

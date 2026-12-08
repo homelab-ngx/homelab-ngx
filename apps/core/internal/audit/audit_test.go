@@ -84,11 +84,16 @@ type fakeStacks struct{ secret string }
 func (f fakeStacks) List(context.Context) ([]stacks.Stack, error) {
 	return []stacks.Stack{{
 		Name: "media", Source: "https://user:pw@example.com/media.git", Running: true,
-		Approved: &stacks.StackRevision{Rev: "abcdef1234567890", Manifest: stacks.StackManifest{
-			Name: "media", Gpu: true, Api: []string{"control"},
-			Routes: []stacks.StackManifestRoute{{Host: "films", Port: 8096}},
-			Ports:  []stacks.StackManifestPort{{Port: 8096, To: 8096, Proto: "tcp", From: []string{"lan"}}},
-		}},
+		Approved: &stacks.StackRevision{
+			Rev:      "abcdef1234567890",
+			Manifest: stacks.StackManifest{Name: "media"},
+			Grants: []stacks.StackGrant{
+				{Key: "route:films", Kind: stacks.StackGrantKindRoute, Subject: "films", Fields: []stacks.StackGrantField{{Name: stacks.GrantFieldPort, Value: "8096"}}},
+				{Key: "gpu", Kind: stacks.StackGrantKindGpu, Subject: "/dev/dri", Fields: []stacks.StackGrantField{}},
+				{Key: "port:8096/tcp", Kind: stacks.StackGrantKindPort, Subject: "8096/tcp", Fields: []stacks.StackGrantField{{Name: stacks.GrantFieldFrom, Value: "lan"}, {Name: stacks.GrantFieldStackPort, Value: "8096"}}},
+				{Key: "api:control", Kind: stacks.StackGrantKindAPI, Subject: "control", Fields: []stacks.StackGrantField{}},
+			},
+		},
 		Variables: []stacks.StackVariable{{Name: "API_KEY", Kind: "secret", Set: true}},
 	}}, nil
 }

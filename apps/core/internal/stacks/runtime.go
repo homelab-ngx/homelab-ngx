@@ -726,7 +726,7 @@ func (s *Service) connect(ctx context.Context, r store.Stack, subnet string, ev 
 	if err := s.linkUp(ctx, r.Name, subnet); err != nil {
 		return err
 	}
-	if err := s.writeRoutes(ctx, r.Name, stackAddr(subnet), ev.effective.Routes); err != nil {
+	if err := s.writeRoutes(ctx, r.Name, stackAddr(subnet), ev.effective.GrantEntries()); err != nil {
 		return err
 	}
 	s.refreshLinkedPeers(ctx, r.Name)

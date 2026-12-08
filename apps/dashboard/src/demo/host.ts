@@ -73,19 +73,30 @@ const rev = (seed: string) =>
     ((seed.charCodeAt(i % seed.length) * (i + 7)) % 16).toString(16),
   ).join("");
 
-function manifest(name: string, m: Partial<Manifest>): Manifest {
-  return {
+interface DemoGrants {
+  routes?: { host: string; port: number; max_body?: string; reason?: string }[];
+  ports?: { port: number; to?: number; proto?: "tcp" | "udp"; from: string[]; reason?: string }[];
+  egress?: { to: string; port: number; proto?: "tcp" | "udp"; reason?: string }[];
+  discovery?: { port?: number; protocol?: string; reason?: string }[];
+  announce?: { name?: string; type: string; port?: number; txt?: string[]; reason?: string }[];
+  gpu?: boolean;
+  containers?: boolean;
+  api?: string[];
+}
+
+const demoGrantData = new WeakMap<Manifest, DemoGrants>();
+
+function manifest(name: string, input: Partial<Manifest & DemoGrants>): Manifest {
+  const { routes, ports, egress, discovery, announce, gpu, containers, api, ...rest } = input;
+  const clean: Manifest = {
     name,
     version: "1.0",
     nixpkgs: "nixos-26.05",
-    containers: false,
-    gpu: false,
-    egress: [],
-    ports: [],
-    routes: [],
     health: { units: [name] },
-    ...m,
+    ...rest,
   };
+  demoGrantData.set(clean, { routes, ports, egress, discovery, announce, gpu, containers, api });
+  return clean;
 }
 
 interface StackSeed {
@@ -95,7 +106,7 @@ interface StackSeed {
   cpu: number;
   memory: number;
   generation: number;
-  manifest: Partial<Manifest>;
+  manifest: Partial<Manifest & DemoGrants>;
   variables?: Schema<"StackVariable">[];
 }
 
@@ -310,8 +321,9 @@ function demoAddrValue(s: string): string {
 }
 
 function demoGrants(m: Manifest): Schema<"StackGrant">[] {
+  const g = demoGrantData.get(m) ?? {};
   const out: Schema<"StackGrant">[] = [];
-  for (const r of m.routes ?? []) {
+  for (const r of g.routes ?? []) {
     const fields: Schema<"StackGrantField">[] = [];
     if (r.port) fields.push({ name: "port", value: String(r.port) });
     if (r.max_body) fields.push({ name: "max_body", value: r.max_body });
@@ -326,10 +338,10 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
     if (v.default !== undefined) fields.push({ name: "default", value: v.default });
     out.push({ key: `storage:${v.name}`, kind: "storage", subject: v.name, fields, may_fail: true, requires_restart: true });
   }
-  if (m.gpu) {
+  if (g.gpu) {
     out.push({ key: "gpu", kind: "gpu", subject: "/dev/dri", fields: [], may_fail: true, requires_restart: true });
   }
-  for (const e of m.egress ?? []) {
+  for (const e of g.egress ?? []) {
     const proto = e.proto ?? "tcp";
     const portSpec = `${e.port}/${proto}`;
     out.push({
@@ -340,7 +352,7 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
       ...(e.reason ? { reason: e.reason } : {}),
     });
   }
-  for (const p of m.ports ?? []) {
+  for (const p of g.ports ?? []) {
     const proto = p.proto ?? "tcp";
     const subject = `${p.port}/${proto}`;
     out.push({
@@ -354,7 +366,7 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
       ...(p.reason ? { reason: p.reason } : {}),
     });
   }
-  for (const d of m.discovery ?? []) {
+  for (const d of g.discovery ?? []) {
     if (d.protocol) {
       const info = DEMO_DISCOVERY_GROUPS[d.protocol];
       const fields: Schema<"StackGrantField">[] = info
@@ -374,7 +386,7 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
       });
     }
   }
-  for (const a of m.announce ?? []) {
+  for (const a of g.announce ?? []) {
     const key = a.name ? `announce:${a.type}:${a.name}` : `announce:${a.type}`;
     const name = a.name?.startsWith("$") ? a.name.slice(1) : (a.name ?? "");
     const fields: Schema<"StackGrantField">[] = [{ name: "name", value: name }];
@@ -382,7 +394,7 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
     if (a.txt?.length) fields.push({ name: "txt", value: a.txt.join(", ") });
     out.push({ key, kind: "announce", subject: a.type, fields, ...(a.reason ? { reason: a.reason } : {}) });
   }
-  if (m.containers) {
+  if (g.containers) {
     out.push({
       key: "containers",
       kind: "containers",
@@ -392,7 +404,7 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
       requires_restart: true,
     });
   }
-  for (const scope of m.api ?? []) {
+  for (const scope of g.api ?? []) {
     out.push({ key: `api:${scope}`, kind: "api", subject: scope, fields: [], requires_restart: true });
   }
   return out;
@@ -727,10 +739,12 @@ export function newHost(now: () => number = Date.now): Host {
 
   // Home's newest commit asks for one more port: a grant to approve.
   const home = stacks.find((s) => s.name === "home")!;
+  const homeGrants = demoGrantData.get(home.approved!.manifest) ?? {};
   const asked = manifest("home", {
     ...home.approved!.manifest,
+    ...homeGrants,
     ports: [
-      ...home.approved!.manifest.ports,
+      ...(homeGrants.ports ?? []),
       { port: 5353, proto: "udp", to: 5353, from: ["$IOT"] },
     ],
   });
@@ -1442,6 +1456,7 @@ export function refreshNetworks(h: Host) {
   for (const s of h.stacks) {
     const gw = s.network.gateway || s.address.replace(/\.2$/, ".1");
     const m = s.approved?.manifest ?? s.fetched.manifest;
+    const g = demoGrantData.get(m) ?? {};
     const linksView: Schema<"StackLink">[] = [];
     const outMap = new Map<string, Schema<"StackLink">>();
     const reachableFrom: Schema<"StackLinkPeer">[] = [];
@@ -1516,7 +1531,7 @@ export function refreshNetworks(h: Host) {
             source: "builtin",
           },
         ],
-        inbound: (m.routes ?? []).map((rt) => ({
+        inbound: (g.routes ?? []).map((rt) => ({
           protocol: "https" as const,
           port: 443,
           target_port: rt.port,
@@ -1527,16 +1542,16 @@ export function refreshNetworks(h: Host) {
     ];
 
     const hostOut: Schema<"StackNetworkPath">[] = [];
-    if (m.api?.length) {
+    if (g.api?.length) {
       hostOut.push({
         protocol: "tcp",
         port: 7781,
         addresses: [gw],
-        scopes: [...m.api],
+        scopes: [...g.api],
         source: "manifest",
       });
     }
-    for (const e of m.egress ?? []) {
+    for (const e of g.egress ?? []) {
       if (e.to === "host") {
         hostOut.push({
           protocol: e.proto ?? "tcp",
@@ -1600,7 +1615,7 @@ export function refreshNetworks(h: Host) {
             : custom;
     const idleGrants: Stack["idle_grants"] = [];
 
-    for (const e of m.egress ?? []) {
+    for (const e of g.egress ?? []) {
       if (e.to === "host") continue;
       const proto = e.proto ?? "tcp";
       const res = resolveDemoRef(s, e.to);
@@ -1637,7 +1652,7 @@ export function refreshNetworks(h: Host) {
       }
     }
 
-    for (const p of m.ports ?? []) {
+    for (const p of g.ports ?? []) {
       const proto = p.proto ?? "tcp";
       const to = p.to ?? p.port;
       const cidrs: string[] = [];

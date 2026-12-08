@@ -12,9 +12,58 @@ import (
 	"strings"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/mcast"
 	"homelab-ngx.com/core/internal/store"
 )
+
+// firewallEnforcer enforces a stack's nftables rules for egress, inbound ports,
+// discovery relay/tunnel rules, IPv6 announce resets, and the stack API port.
+var firewallEnforcer = grantEnforcer{
+	name: "firewall",
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      false,
+		GrantStorage:    false,
+		GrantGPU:        false,
+		GrantEgress:     true,
+		GrantPort:       true,
+		GrantDiscovery:  true,
+		GrantAnnounce:   true,
+		GrantContainers: false,
+		GrantAPI:        true,
+	},
+	canBeIdle: map[StackGrantKind]bool{
+		GrantEgress: true,
+		GrantPort:   true,
+	},
+	idle: func(e GrantEntry, m Manifest, vars []storedVar, nets Nets) (IdleGrant, bool) {
+		switch g := e.(type) {
+		case Egress:
+			if g.To == EgressHost {
+				return IdleGrant{}, false
+			}
+			if why, code, v, ok := idleRefs(m, vars, nets, []string{g.To}); ok {
+				return IdleGrant{Grant: grantOf(g), Reason: why, ReasonCode: code, Variable: v}, true
+			}
+		case Port:
+			if why, code, v, ok := idleRefs(m, vars, nets, g.From); ok {
+				return IdleGrant{Grant: grantOf(g), Reason: why, ReasonCode: code, Variable: v}, true
+			}
+		}
+		return IdleGrant{}, false
+	},
+	clash: func(_ string, mine []GrantEntry, other string, theirs []GrantEntry) error {
+		otherPorts := grantsOf[Port](theirs)
+		for _, p := range grantsOf[Port](mine) {
+			for _, o := range otherPorts {
+				if p.Port == o.Port && p.Proto == o.Proto {
+					return httpx.Conflict("port_taken", "host port %d/%s is already forwarded to stack %q", p.Port, p.Proto, other)
+				}
+			}
+		}
+		return nil
+	},
+}
 
 // Every stack gets one /24 out of 10.99.0.0/16: the host is .1 on the veth
 // `ve-<stack>`, the stack is .2 on `host0`.
@@ -332,11 +381,13 @@ func (s *Service) applyRules(ctx context.Context, r store.Stack, subnet string, 
 func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet string, ev enabledView) error {
 	name := r.Name
 	eff := ev.effective
-	api := len(eff.API) > 0
+	effEntries := eff.GrantEntries()
+	fwEntries := firewallEnforcer.selectFrom(effEntries)
+	api := len(grantsOf[APIGrant](fwEntries)) > 0
 	if api {
 		approved, ok, err := s.approvedManifest(r)
 		effApproved := viewEnabledRow(r, approved).effective
-		api = err == nil && ok && len(effApproved.API) > 0
+		api = err == nil && ok && len(grantsOf[APIGrant](firewallEnforcer.selectFrom(effApproved.GrantEntries()))) > 0
 	}
 	stored, err := s.loadStored(name)
 	if err != nil {
@@ -353,7 +404,14 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 	if err != nil {
 		return err
 	}
-	disc := discoveryRules{LAN: nets.LAN, Ports: eff.discoveryPorts(), Protocols: eff.discoveryProtocols(), Reset6: eff.reset6()}
+	discEntries := discoveryEnforcer.selectFrom(effEntries)
+	annEntries := announceEnforcer.selectFrom(effEntries)
+	disc := discoveryRules{
+		LAN:       nets.LAN,
+		Ports:     discoveryPortsFrom(discEntries),
+		Protocols: discoveryProtocolsFrom(discEntries),
+		Reset6:    reset6From(annEntries),
+	}
 	rules, err := nftRuleset(name, subnet, egress, ports, api, links, disc)
 	if err != nil {
 		return err
@@ -398,8 +456,9 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 // variable has no valid value opens nothing, and a port grant left with no
 // clients is dropped.
 func concreteNet(m Manifest, vars []storedVar, nets Nets) ([]Egress, []Port) {
+	fwEntries := firewallEnforcer.selectFrom(m.GrantEntries())
 	egress := []Egress{}
-	for _, e := range m.Egress {
+	for _, e := range grantsOf[Egress](fwEntries) {
 		if e.To == EgressHost {
 			egress = append(egress, e)
 			continue
@@ -412,7 +471,7 @@ func concreteNet(m Manifest, vars []storedVar, nets Nets) ([]Egress, []Port) {
 		}
 	}
 	ports := []Port{}
-	for _, p := range m.Ports {
+	for _, p := range grantsOf[Port](fwEntries) {
 		var from []string
 		for _, c := range p.From {
 			for _, a := range netRef(m, vars, nets, c) {
@@ -523,64 +582,12 @@ func idleCodeRank(c StackIdleReasonCode) int {
 	}
 }
 
-// IdleGrant is a port or egress grant that opens nothing on this host now,
-// and why.
+// IdleGrant is a grant that opens nothing on this host now, and why.
 type IdleGrant struct {
 	Grant
 	Reason     string
 	ReasonCode StackIdleReasonCode
 	Variable   string
-}
-
-// idleGrants are m's port and egress grants whose addresses all stand for
-// no network on this host now, such as a port grant from lan while the
-// host has no LAN subnet. The firewall leaves them out (concreteNet).
-func idleGrants(m Manifest, vars []storedVar, nets Nets) []IdleGrant {
-	idle := func(refs []string) (reason string, code StackIdleReasonCode, variable string, ok bool) {
-		var why []string
-		bestRank := 99
-		for _, r := range refs {
-			if len(netRef(m, vars, nets, r)) > 0 {
-				return "", "", "", false
-			}
-			for _, c := range whyNothingCauses(m, vars, nets, r) {
-				if !slices.Contains(why, c.reason) {
-					why = append(why, c.reason)
-				}
-				if rank := idleCodeRank(c.code); rank < bestRank {
-					bestRank = rank
-					code = c.code
-					variable = c.variable
-				}
-			}
-		}
-		return strings.Join(why, "; "), code, variable, true
-	}
-	out := []IdleGrant{}
-	for _, e := range m.Egress {
-		if e.To == EgressHost {
-			continue
-		}
-		if why, code, v, ok := idle([]string{e.To}); ok {
-			out = append(out, IdleGrant{Grant: e.grant(), Reason: why, ReasonCode: code, Variable: v})
-		}
-	}
-	for _, p := range m.Ports {
-		if why, code, v, ok := idle(p.From); ok {
-			out = append(out, IdleGrant{Grant: p.grant(), Reason: why, ReasonCode: code, Variable: v})
-		}
-	}
-	for _, d := range m.Discovery {
-		if why, code, v, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant: d.grant(), Reason: why, ReasonCode: code, Variable: v})
-		}
-	}
-	for _, a := range m.Announce {
-		if why, code, v, ok := idle([]string{FromLAN}); ok {
-			out = append(out, IdleGrant{Grant: a.grant(), Reason: why, ReasonCode: code, Variable: v})
-		}
-	}
-	return out
 }
 
 // refreshNet loads a running stack's firewall again, and delivers its

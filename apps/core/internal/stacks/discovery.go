@@ -14,7 +14,55 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"homelab-ngx.com/core/internal/httpx"
 )
+
+// discoveryEnforcer relays UDP broadcast and multicast discovery traffic
+// between a stack and the host's LAN.
+var discoveryEnforcer = grantEnforcer{
+	name: "discovery",
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      false,
+		GrantStorage:    false,
+		GrantGPU:        false,
+		GrantEgress:     false,
+		GrantPort:       false,
+		GrantDiscovery:  true,
+		GrantAnnounce:   false,
+		GrantContainers: false,
+		GrantAPI:        false,
+	},
+	canBeIdle: map[StackGrantKind]bool{
+		GrantDiscovery: true,
+	},
+	idle: func(e GrantEntry, m Manifest, vars []storedVar, nets Nets) (IdleGrant, bool) {
+		d, ok := e.(Discovery)
+		if !ok {
+			return IdleGrant{}, false
+		}
+		if why, code, v, idle := idleRefs(m, vars, nets, []string{FromLAN}); idle {
+			return IdleGrant{Grant: grantOf(d), Reason: why, ReasonCode: code, Variable: v}, true
+		}
+		return IdleGrant{}, false
+	},
+	clash: func(_ string, mine []GrantEntry, other string, theirs []GrantEntry) error {
+		otherDisc := grantsOf[Discovery](theirs)
+		for _, d := range grantsOf[Discovery](mine) {
+			// Many stacks may share a protocol: each gets the LAN's
+			// searches and answers for itself.
+			if d.Protocol != "" {
+				continue
+			}
+			for _, o := range otherDisc {
+				if o.Protocol == "" && o.Port == d.Port {
+					return httpx.Conflict("discovery_taken", "broadcasts on UDP port %d are already relayed to stack %q", d.Port, other)
+				}
+			}
+		}
+		return nil
+	},
+}
 
 // The discovery relay carries IPv4 broadcasts on a stack's discovery ports
 // between the host's LAN and the stack, which sits behind its own routed

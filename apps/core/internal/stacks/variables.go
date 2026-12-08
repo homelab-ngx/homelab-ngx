@@ -560,7 +560,7 @@ func (s *Service) misfitGate(name string, m Manifest) error {
 func missingIn(m Manifest, vars []storedVar, declined []string, stateDir string) []string {
 	var missing []string
 	for _, d := range m.Vars() {
-		if d.Kind == VarPath && slices.Contains(declined, d.grantKey()) {
+		if d.Kind == VarPath && slices.Contains(declined, StorageGrant{Variable: d}.GrantKey()) {
 			continue
 		}
 		if _, src := resolve(d, vars, stateDir); d.Required && src == SourceUnset {
@@ -699,7 +699,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 		}
 		out = append(out, sv)
 	}
-	if len(fetched.API) > 0 || len(approved.API) > 0 {
+	if len(grantsOf[APIGrant](fetched.GrantEntries())) > 0 || len(grantsOf[APIGrant](approved.GrantEntries())) > 0 {
 		sv := StackVariable{
 			Name: BuiltinToken, Kind: StackVariableKindSecret, Declared: true, Builtin: true, Secret: true, Set: tokenSet,
 			Description: "The token this stack calls the homelab API with. The host writes it, with HOMELAB_API_URL, to " +

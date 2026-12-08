@@ -201,9 +201,9 @@
               {#if href.repo}<a class="link" href={href.repo} target="_blank" rel="noreferrer">{src.repo}</a>{:else}{src.repo}{/if}
             </p>
           </div>
-          {#if routeLinks(s.approved?.manifest, s.declined_grants).length > 0}
+          {#if routeLinks(s.approved, s.declined_grants).length > 0}
             <ul class="flex flex-wrap gap-1.5" aria-label="Addresses">
-              {#each routeLinks(s.approved?.manifest, s.declined_grants) as l (l)}
+              {#each routeLinks(s.approved, s.declined_grants) as l (l)}
                 <li>
                   <a
                     href={l}

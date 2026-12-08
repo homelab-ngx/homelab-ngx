@@ -12,6 +12,22 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
 
+// routesEnforcer publishes a stack's HTTPS routes through Caddy.
+var routesEnforcer = grantEnforcer{
+	name: "routes",
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      true,
+		GrantStorage:    false,
+		GrantGPU:        false,
+		GrantEgress:     false,
+		GrantPort:       false,
+		GrantDiscovery:  false,
+		GrantAnnounce:   false,
+		GrantContainers: false,
+		GrantAPI:        false,
+	},
+}
+
 // routeSnippet is the Caddy config for a stack's routes. Caddy imports it
 // inside the private domain's site, after the host's own routes: TLS and logging
 // come from that site, a hostname the host already serves stays with the
@@ -38,7 +54,8 @@ func (s *Service) routeFile(name string) string {
 // writeRoutes publishes the stack's routes and reloads Caddy. Routes that
 // are already in place are left alone, so a daemon restart does not reload
 // Caddy. A config Caddy refuses is taken back.
-func (s *Service) writeRoutes(ctx context.Context, name, addr string, routes []Route) error {
+func (s *Service) writeRoutes(ctx context.Context, name, addr string, active []GrantEntry) error {
+	routes := grantsOf[Route](routesEnforcer.selectFrom(active))
 	if len(routes) == 0 {
 		return s.removeRoutes(ctx, name)
 	}

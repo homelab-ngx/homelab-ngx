@@ -89,7 +89,6 @@ func torrentFixture(approved bool) stacks.Stack {
 		Manifest: stacks.StackManifest{
 			Version: "14",
 			Name:    "torrent",
-			Api:     []string{"read", "control"},
 			Health:  stacks.StackManifestHealth{Units: []string{"vpn.service", "qbittorrent.service", "qui.service", "transmission.service", "deluged.service", "delugeweb.service"}},
 		},
 	}

@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"homelab-ngx.com/core/internal/mcast"
 	"homelab-ngx.com/core/internal/storage"
 )
 
@@ -49,17 +47,9 @@ type Manifest struct {
 	// Nixpkgs is the nixpkgs the repo recommends: a channel
 	// (nixos-unstable, nixos-YY.MM) or a NixOS/nixpkgs commit.
 	Nixpkgs string
-	Routes  []Route
-	GPU     bool
-	Egress  []Egress
-	Ports   []Port
-	// Containers lets the stack run podman, which needs the bpf, add_key
-	// and keyctl system calls nspawn refuses by default.
-	Containers bool
-	Health     Health
-	// API is the daemon API scopes (APIRead, APIControl) the stack may call
-	// on the stack listener with its token.
-	API []string
+	// grants holds every grant this manifest asks of the host in manifest order.
+	grants []GrantEntry
+	Health Health
 	// Variables are the values the stack gets from the host: env, secret,
 	// path and address variables.
 	Variables []Variable
@@ -76,12 +66,6 @@ type Manifest struct {
 	// as a container image pinned by digest or a package in the repo, so a
 	// moved nixpkgs brings only dependencies (appversions.go). Not a grant.
 	AppsPinned bool
-	// Discovery is the UDP broadcast ports and multicast protocols the host
-	// relays between its LAN and the stack (discovery.go, mcast.go). A grant.
-	Discovery []Discovery
-	// Announce is the DNS-SD services the host announces by mDNS on its LAN
-	// for the stack (announce.go). A grant.
-	Announce []Announce
 	// AddedFolders tells the dashboard what the folders the operator adds
 	// are to the stack, such as shares, and where they go. A hint, not a
 	// grant.
@@ -313,82 +297,40 @@ func (m Manifest) addressVar(name string) error {
 	return nil
 }
 
-// pathVars are m's path variables, in manifest order.
+// GrantEntries returns every grant entry m asks of the host, in manifest order.
+func (m Manifest) GrantEntries() []GrantEntry { return m.grants }
+
+// pathVars are m's active path variables (from its storage grants), in manifest order.
 func (m Manifest) pathVars() []Variable {
-	var out []Variable
-	for _, v := range m.Variables {
-		if v.Kind == VarPath {
-			out = append(out, v)
-		}
+	sg := grantsOf[StorageGrant](m.grants)
+	if len(sg) == 0 {
+		return nil
+	}
+	out := make([]Variable, len(sg))
+	for i, s := range sg {
+		out[i] = s.Variable
 	}
 	return out
 }
 
-// API scopes a manifest may ask for. They are the scopes of the same name
-// the daemon registers its operations with.
-const (
-	// APIRead is every GET on the stack listener.
-	APIRead = "read"
-	// APIControl starts, stops and restarts stack units and stacks.
-	APIControl = "control"
-)
-
 // HasAPI reports whether the manifest grants scope.
-func (m Manifest) HasAPI(scope string) bool { return slices.Contains(m.API, scope) }
-
-// Route publishes one hostname through Caddy to a port in the stack. Host
-// may be a single label, which the host serves under its private domain
-// (Host.Domain): "immich" is immich.<domain>.
-type Route struct {
-	Host string
-	Port int
-	// MaxBody raises Caddy's request body limit, e.g. "50GB". Empty keeps
-	// the default.
-	MaxBody string
-	// Reason is why the stack asks for this route, as the manifest states it.
-	Reason string
-}
-
-// Egress opens one destination beyond the default (the internet and Caddy
-// on 443). To is "host", a CIDR, or $NAME, an address variable whose value
-// the operator gives. PortEnd is internal-only (for operator-added egress
-// port ranges) and is never read from a manifest.
-type Egress struct {
-	To      string
-	Port    int
-	PortEnd int
-	Proto   string
-	Reason  string
-}
-
-// Port forwards a port on the host's own addresses to a port in the stack,
-// for clients in From only: CIDRs, "lan" (the host's LAN) and $NAME (an
-// address variable). It is for protocols Caddy cannot carry, such as Plex's
-// direct connections or RTSP.
-type Port struct {
-	Port   int
-	To     int
-	Proto  string
-	From   []string
-	Reason string
-}
-
-// Discovery is one way LAN devices find the stack. Port is a UDP port whose
-// IPv4 broadcasts the host relays both ways between its LAN and the stack,
-// for local discovery such as Syncthing's (21027). Protocol is a multicast
-// discovery protocol (mcast.Protocols) the host tunnels to the stack's
-// relay, which puts the host's LAN address in place of the stack's own
-// (mcast.go). An entry has one or the other.
-type Discovery struct {
-	Port     int
-	Protocol string
-	Reason   string
+func (m Manifest) HasAPI(scope string) bool {
+	return slices.ContainsFunc(grantsOf[APIGrant](m.grants), func(a APIGrant) bool { return a.Scope == scope })
 }
 
 // discoveryPorts are m's broadcast ports.
 func (m Manifest) discoveryPorts() []int {
+	return discoveryPortsFrom(m.grants)
+}
+
+// discoveryProtocols are m's multicast discovery protocols.
+func (m Manifest) discoveryProtocols() []string {
+	return discoveryProtocolsFrom(m.grants)
+}
+
+func discoveryPortsFrom(entries []GrantEntry) []int {
 	var out []int
-	for _, d := range m.Discovery {
+	for _, d := range grantsOf[Discovery](entries) {
 		if d.Protocol == "" {
 			out = append(out, d.Port)
 		}
@@ -396,20 +338,15 @@ func (m Manifest) discoveryPorts() []int {
 	return out
 }
 
-// discoveryProtocols are m's multicast discovery protocols.
-func (m Manifest) discoveryProtocols() []string {
+func discoveryProtocolsFrom(entries []GrantEntry) []string {
 	var out []string
-	for _, d := range m.Discovery {
+	for _, d := range grantsOf[Discovery](entries) {
 		if d.Protocol != "" {
 			out = append(out, d.Protocol)
 		}
 	}
 	return out
 }
-
-// discoveryDenied are ports whose broadcasts are the host's own network:
-// DNS and DHCP.
-var discoveryDenied = map[int]bool{53: true, 67: true, 68: true}
 
 // Health decides whether a generation is kept after a switch.
 type Health struct {
@@ -489,10 +426,6 @@ func StateDirIn(cache string) string { return path.Join(cache, "appdata", "stack
 // hostPathDenied are fixed host trees no stack may be given: the store, the
 // host's own state and configuration, and kernel filesystems.
 var hostPathDenied = []string{"/nix", "/etc", "/run", "/var", "/proc", "/sys", "/dev", "/boot", "/root", "/home", "/tmp", "/usr", "/bin"}
-
-// portDenied are host ports a stack may not take over: SSH, DNS, and
-// Caddy's HTTP and HTTPS.
-var portDenied = map[int]bool{22: true, 53: true, 80: true, 443: true}
 
 // mountDenied are paths inside the stack a bind may not cover.
 var mountDenied = []string{"/nix", "/etc", "/run", "/proc", "/sys", "/dev", "/usr", "/bin"}
@@ -620,24 +553,8 @@ func encodeManifest(m Manifest) (string, error) {
 }
 
 // manifestToAPI converts the daemon's Manifest model to the API's
-// StackManifest view.
+// StackManifest view (non-grant metadata only; grants live in StackRevision.Grants).
 func manifestToAPI(m Manifest) StackManifest {
-	routes := make([]StackManifestRoute, len(m.Routes))
-	for i, r := range m.Routes {
-		routes[i] = StackManifestRoute{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
-	}
-	egress := make([]StackManifestEgress, len(m.Egress))
-	for i, e := range m.Egress {
-		egress[i] = StackManifestEgress{To: e.To, Port: e.Port, Proto: StackManifestEgressProto(e.Proto), Reason: e.Reason}
-	}
-	ports := make([]StackManifestPort, len(m.Ports))
-	for i, p := range m.Ports {
-		from := slices.Clone(p.From)
-		if from == nil {
-			from = []string{}
-		}
-		ports[i] = StackManifestPort{Port: p.Port, To: p.To, Proto: StackManifestPortsProto(p.Proto), From: from, Reason: p.Reason}
-	}
 	healthUnits := slices.Clone(m.Health.Units)
 	if healthUnits == nil {
 		healthUnits = []string{}
@@ -645,10 +562,6 @@ func manifestToAPI(m Manifest) StackManifest {
 	var healthHTTP *StackManifestHealthHttp
 	if m.Health.HTTP != nil {
 		healthHTTP = &StackManifestHealthHttp{Port: m.Health.HTTP.Port, Path: m.Health.HTTP.Path}
-	}
-	var api []string
-	if len(m.API) > 0 {
-		api = slices.Clone(m.API)
 	}
 	var vars []StackManifestVariable
 	if len(m.Variables) > 0 {
@@ -700,20 +613,6 @@ func manifestToAPI(m Manifest) StackManifest {
 			services[i] = manifestServiceView(s)
 		}
 	}
-	var discovery []StackManifestDiscovery
-	if len(m.Discovery) > 0 {
-		discovery = make([]StackManifestDiscovery, len(m.Discovery))
-		for i, d := range m.Discovery {
-			discovery[i] = StackManifestDiscovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
-		}
-	}
-	var announce []StackManifestAnnounce
-	if len(m.Announce) > 0 {
-		announce = make([]StackManifestAnnounce, len(m.Announce))
-		for i, a := range m.Announce {
-			announce[i] = StackManifestAnnounce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT), Reason: a.Reason}
-		}
-	}
 	var addedFolders *StackManifestAddedFolders
 	if m.AddedFolders != nil {
 		addedFolders = &StackManifestAddedFolders{
@@ -727,20 +626,12 @@ func manifestToAPI(m Manifest) StackManifest {
 		Version:      m.Version,
 		Name:         m.Name,
 		Nixpkgs:      m.Nixpkgs,
-		Routes:       routes,
-		Gpu:          m.GPU,
-		Egress:       egress,
-		Ports:        ports,
-		Containers:   m.Containers,
 		Health:       StackManifestHealth{Units: healthUnits, Http: healthHTTP},
-		Api:          api,
 		Variables:    vars,
 		Backup:       backup,
 		Icon:         m.Icon,
 		Services:     services,
 		AppsPinned:   m.AppsPinned,
-		Discovery:    discovery,
-		Announce:     announce,
 		AddedFolders: addedFolders,
 	}
 }
@@ -859,8 +750,8 @@ const (
 
 // GrantField is one named value of a grant.
 type GrantField struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name  StackGrantFieldName `json:"name"`
+	Value string              `json:"value"`
 }
 
 // Grant is one thing a manifest asks of the host, as structured fields.
@@ -882,11 +773,11 @@ func (g Grant) Summary() string {
 	parts := make([]string, 0, len(g.Fields))
 	for _, f := range g.Fields {
 		v := f.Value
-		if v == "" && g.Kind == GrantAnnounce && f.Name == "name" {
+		if v == "" && g.Kind == GrantAnnounce && f.Name == GrantFieldName {
 			v = "stack name"
 		}
 		if v != "" {
-			parts = append(parts, f.Name+"="+v)
+			parts = append(parts, string(f.Name)+"="+v)
 		}
 	}
 	if len(parts) == 0 {
@@ -895,146 +786,24 @@ func (g Grant) Summary() string {
 	return g.Subject + " (" + strings.Join(parts, ", ") + ")"
 }
 
-// MayFail reports whether declining this grant (storage, GPU or containers)
-// may keep the stack from starting.
+// MayFail reports whether declining this grant may keep the stack from starting.
 func (g Grant) MayFail() bool {
-	return g.Kind == GrantStorage || g.Kind == GrantGPU || g.Kind == GrantContainers
+	return grantMayFail(StackGrantKind(g.Kind))
 }
 
 // RequiresRestart reports whether changing this grant after install takes
 // effect at the next restart rather than live.
 func (g Grant) RequiresRestart() bool {
-	return g.Kind == GrantStorage || g.Kind == GrantGPU || g.Kind == GrantContainers || g.Kind == GrantAPI
-}
-
-func (r Route) grantKey() string    { return "route:" + r.Host }
-func (v Variable) grantKey() string { return "storage:" + v.Name }
-func (e Egress) grantKey() string {
-	return "egress:" + e.To + ":" + FormatPortSpec(e.Port, e.PortEnd, e.Proto)
-}
-func (p Port) grantKey() string { return fmt.Sprintf("port:%d/%s", p.Port, p.Proto) }
-func (d Discovery) grantKey() string {
-	if d.Protocol != "" {
-		return "discovery:" + d.Protocol
-	}
-	return fmt.Sprintf("discovery:%d", d.Port)
+	return grantRequiresRestart(StackGrantKind(g.Kind))
 }
 
 // Grants lists everything m asks for, in manifest order.
 func (m Manifest) Grants() []Grant {
-	out := []Grant{}
-	for _, r := range m.Routes {
-		out = append(out, r.grant())
-	}
-	for _, v := range m.pathVars() {
-		out = append(out, v.grant())
-	}
-	if m.GPU {
-		out = append(out, Grant{Key: "gpu", Kind: GrantGPU, Subject: "/dev/dri", Fields: []GrantField{}})
-	}
-	for _, e := range m.Egress {
-		out = append(out, e.grant())
-	}
-	for _, p := range m.Ports {
-		out = append(out, p.grant())
-	}
-	for _, d := range m.Discovery {
-		out = append(out, d.grant())
-	}
-	for _, a := range m.Announce {
-		out = append(out, a.grant())
-	}
-	if m.Containers {
-		out = append(out, Grant{
-			Key:     "containers",
-			Kind:    GrantContainers,
-			Subject: "podman",
-			Fields:  []GrantField{{Name: "syscalls", Value: "bpf, add_key, keyctl"}},
-		})
-	}
-	for _, a := range m.API {
-		out = append(out, Grant{Key: "api:" + a, Kind: GrantAPI, Subject: a, Fields: []GrantField{}})
+	out := make([]Grant, 0, len(m.grants))
+	for _, e := range m.grants {
+		out = append(out, grantOf(e))
 	}
 	return out
-}
-
-func (r Route) grant() Grant {
-	fields := []GrantField{}
-	if r.Port > 0 {
-		fields = append(fields, GrantField{Name: "port", Value: fmt.Sprintf("%d", r.Port)})
-	}
-	if r.MaxBody != "" {
-		fields = append(fields, GrantField{Name: "max_body", Value: r.MaxBody})
-	}
-	return Grant{Key: r.grantKey(), Kind: GrantRoute, Subject: r.Host, Fields: fields, Reason: r.Reason}
-}
-
-func (v Variable) grant() Grant {
-	mode := "read-write"
-	if v.ReadOnly {
-		mode = "read-only"
-	}
-	fields := []GrantField{
-		{Name: "mount", Value: v.Mount},
-		{Name: "mode", Value: mode},
-	}
-	if v.Default != nil {
-		fields = append(fields, GrantField{Name: "default", Value: *v.Default})
-	}
-	return Grant{Key: v.grantKey(), Kind: GrantStorage, Subject: v.Name, Fields: fields}
-}
-
-func (e Egress) grant() Grant {
-	return Grant{
-		Key:     e.grantKey(),
-		Kind:    GrantEgress,
-		Subject: addrValue(e.To),
-		Fields:  []GrantField{{Name: "port", Value: FormatPortSpec(e.Port, e.PortEnd, e.Proto)}},
-		Reason:  e.Reason,
-	}
-}
-
-func (d Discovery) grant() Grant {
-	if p, ok := mcast.Protocols[d.Protocol]; ok {
-		mode := "searches, announcements"
-		if p.Announces == nil {
-			mode = "searches"
-		}
-		return Grant{
-			Key:     d.grantKey(),
-			Kind:    GrantDiscovery,
-			Subject: d.Protocol,
-			Fields: []GrantField{
-				{Name: "group", Value: p.Group.String()},
-				{Name: "mode", Value: mode},
-			},
-			Reason: d.Reason,
-		}
-	}
-	return Grant{
-		Key:     d.grantKey(),
-		Kind:    GrantDiscovery,
-		Subject: fmt.Sprintf("%d/udp", d.Port),
-		Fields:  []GrantField{{Name: "mode", Value: "broadcast"}},
-		Reason:  d.Reason,
-	}
-}
-
-func (p Port) grant() Grant {
-	from := make([]string, len(p.From))
-	for i, c := range p.From {
-		from[i] = addrValue(c)
-	}
-	return Grant{
-		Key:     p.grantKey(),
-		Kind:    GrantPort,
-		Subject: fmt.Sprintf("%d/%s", p.Port, p.Proto),
-		Fields: []GrantField{
-			{Name: "from", Value: strings.Join(from, ", ")},
-			{Name: "stack_port", Value: fmt.Sprintf("%d", p.To)},
-		},
-		Reason: p.Reason,
-	}
 }
 
 // addrValue is an egress destination or port client as a verbatim identifier:
@@ -1049,77 +818,21 @@ func addrValue(s string) string {
 
 // NewGrants returns what next asks for that approved does not already
 // allow. An empty result means next can replace approved without asking.
-// Dropping a grant, and going from read-write to read-only on the same
-// paths, need no approval. A path variable is new unless approved already
-// binds its mount.
+// Dropping a grant, and narrowing an approved grant (such as read-write to
+// read-only or narrower port client ranges), need no approval.
 func NewGrants(approved, next Manifest) []Grant {
-	routes := map[string]bool{}
-	for _, r := range approved.Routes {
-		routes[r.Host] = true
-	}
-	paths := map[string]bool{} // mount of an approved path variable: writable
-	for _, v := range approved.pathVars() {
-		paths[v.Mount] = !v.ReadOnly
-	}
-	type egressKey struct {
-		to            string
-		port, portEnd int
-		proto         string
-	}
-	egress := map[egressKey]bool{}
-	for _, e := range approved.Egress {
-		egress[egressKey{e.To, e.Port, e.PortEnd, e.Proto}] = true
-	}
-
+	approvedEntries := approved.GrantEntries()
 	out := []Grant{}
-	all := next.Grants()
-	i := 0
-	take := func() Grant { g := all[i]; i++; return g }
-	for _, r := range next.Routes {
-		if g := take(); !routes[r.Host] {
-			out = append(out, g)
+	for _, want := range next.GrantEntries() {
+		covered := false
+		for _, have := range approvedEntries {
+			if have.GrantKind() == want.GrantKind() && want.CoveredBy(have) {
+				covered = true
+				break
+			}
 		}
-	}
-	for _, v := range next.pathVars() {
-		g := take()
-		writable, ok := paths[v.Mount]
-		if !ok || (!v.ReadOnly && !writable) {
-			out = append(out, g)
-		}
-	}
-	if next.GPU {
-		if g := take(); !approved.GPU {
-			out = append(out, g)
-		}
-	}
-	for _, e := range next.Egress {
-		if g := take(); !egress[egressKey{e.To, e.Port, e.PortEnd, e.Proto}] {
-			out = append(out, g)
-		}
-	}
-	for _, p := range next.Ports {
-		if g := take(); !portAllowed(approved.Ports, p) {
-			out = append(out, g)
-		}
-	}
-	for _, d := range next.Discovery {
-		if g := take(); !slices.ContainsFunc(approved.Discovery, func(a Discovery) bool { return a.Port == d.Port && a.Protocol == d.Protocol }) {
-			out = append(out, g)
-		}
-	}
-	for _, a := range next.Announce {
-		if g := take(); !slices.ContainsFunc(approved.Announce, a.equal) {
-			out = append(out, g)
-		}
-	}
-	if next.Containers {
-		if g := take(); !approved.Containers {
-			out = append(out, g)
-		}
-	}
-	for _, a := range next.API {
-		if g := take(); !approved.HasAPI(a) {
-			out = append(out, g)
+		if !covered {
+			out = append(out, grantOf(want))
 		}
 	}
 	return out
@@ -1139,41 +852,4 @@ func NewServices(approved, next Manifest) []ServiceMeta {
 		}
 	}
 	return out
-}
-
-// portAllowed reports whether an approved port forward already covers p:
-// the same host port, protocol and target, and every client range of p
-// inside one the operator approved.
-func portAllowed(approved []Port, p Port) bool {
-	for _, a := range approved {
-		if a.Port != p.Port || a.Proto != p.Proto || a.To != p.To {
-			continue
-		}
-		covered := true
-		for _, c := range p.From {
-			if !prefixCovered(a.From, c) {
-				covered = false
-				break
-			}
-		}
-		return covered
-	}
-	return false
-}
-
-func prefixCovered(ranges []string, c string) bool {
-	if _, ok := varRef(c); ok || c == FromLAN {
-		return slices.Contains(ranges, c)
-	}
-	cp, err := netip.ParsePrefix(c)
-	if err != nil {
-		return false
-	}
-	for _, r := range ranges {
-		rp, err := netip.ParsePrefix(r)
-		if err == nil && rp.Bits() <= cp.Bits() && rp.Contains(cp.Addr()) {
-			return true
-		}
-	}
-	return false
 }

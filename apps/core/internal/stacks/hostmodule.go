@@ -23,6 +23,21 @@ func statOwner(path string) (uid, gid uint32, err error) {
 	return sys.Uid, sys.Gid, nil
 }
 
+// hostModuleKinds names every grant kind and whether BuildHostModule reads it
+// into the stack's generated NixOS module. TestEveryGrantKindHasAnEnforcer
+// fails if a grant kind is omitted.
+var hostModuleKinds = map[StackGrantKind]bool{
+	GrantRoute:      true,
+	GrantStorage:    true,
+	GrantGPU:        true,
+	GrantEgress:     false,
+	GrantPort:       true,
+	GrantDiscovery:  true,
+	GrantAnnounce:   false,
+	GrantContainers: false,
+	GrantAPI:        false,
+}
+
 // BuildHostModule is what a stack is given beyond the base module.
 // paths are the host directories its path variables resolve to (by name; an
 // unset optional one is absent), stat reads who owns one, and gpu is the
@@ -41,59 +56,63 @@ func BuildHostModule(m Manifest, paths map[string]string, stat func(string) (uin
 		into[name] = id
 		return nil
 	}
-	for _, v := range m.pathVars() {
-		if v.Owner == "" && v.Group == "" {
-			continue
-		}
-		p, ok := paths[v.Name]
-		if !ok {
-			continue
-		}
-		uid, gid, err := stat(p)
-		if err != nil {
-			return nil, "", fmt.Errorf("%s: reading the owner of %s: %w", v.Name, p, err)
-		}
-		if v.Owner != "" {
-			if err := take("user", v.Owner, p, uid, h.Users); err != nil {
-				return nil, "", err
-			}
-		}
-		if v.Group != "" {
-			if err := take("group", v.Group, p, gid, h.Groups); err != nil {
-				return nil, "", err
-			}
-		}
-	}
 	tcp, udp := map[int]bool{}, map[int]bool{}
-	for _, r := range m.Routes {
-		tcp[r.Port] = true
-	}
 	if m.Health.HTTP != nil {
 		tcp[m.Health.HTTP.Port] = true
 	}
-	for _, p := range m.Ports {
-		if p.Proto == "udp" {
-			udp[p.To] = true
-		} else {
-			tcp[p.To] = true
+	for _, entry := range m.GrantEntries() {
+		if !hostModuleKinds[entry.GrantKind()] {
+			continue
 		}
-	}
-	for _, p := range m.discoveryPorts() {
-		udp[p] = true
-	}
-	// The relay's tunnel, and the groups' ports, where the relay's
-	// re-emitted searches reach the stack's services.
-	if ps := m.discoveryProtocols(); len(ps) > 0 {
-		udp[mcast.TunnelPort] = true
-		for _, p := range ps {
-			udp[int(mcast.Protocols[p].Group.Port())] = true
+		switch g := entry.(type) {
+		case StorageGrant:
+			v := g.Variable
+			if v.Owner == "" && v.Group == "" {
+				continue
+			}
+			p, ok := paths[v.Name]
+			if !ok {
+				continue
+			}
+			uid, gid, err := stat(p)
+			if err != nil {
+				return nil, "", fmt.Errorf("%s: reading the owner of %s: %w", v.Name, p, err)
+			}
+			if v.Owner != "" {
+				if err := take("user", v.Owner, p, uid, h.Users); err != nil {
+					return nil, "", err
+				}
+			}
+			if v.Group != "" {
+				if err := take("group", v.Group, p, gid, h.Groups); err != nil {
+					return nil, "", err
+				}
+			}
+		case Route:
+			tcp[g.Port] = true
+		case Port:
+			if g.Proto == "udp" {
+				udp[g.To] = true
+			} else {
+				tcp[g.To] = true
+			}
+		case Discovery:
+			if g.Protocol == "" {
+				udp[g.Port] = true
+			} else {
+				// The relay's tunnel, and the groups' ports, where the relay's
+				// re-emitted searches reach the stack's services.
+				udp[mcast.TunnelPort] = true
+				udp[int(mcast.Protocols[g.Protocol].Group.Port())] = true
+			}
+		case GPUGrant:
+			if len(gpu.Packages) > 0 {
+				cp := gpu
+				h.GPU = &cp
+			}
 		}
 	}
 	h.TCP, h.UDP = sortedInts(tcp), sortedInts(udp)
-	if m.GPU && len(gpu.Packages) > 0 {
-		g := gpu
-		h.GPU = &g
-	}
 	var parts []string
 	for _, n := range sortedKeys(h.Users) {
 		parts = append(parts, fmt.Sprintf("user %s=%d", n, h.Users[n]))

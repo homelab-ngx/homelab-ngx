@@ -241,6 +241,12 @@ func TestBackupFoldersMapAStorageBindAndSkipStacksWithoutASection(t *testing.T) 
 			m.Variables[i].Default = &pool
 		}
 	}
+	for i, g := range m.grants {
+		if sg, ok := g.(StorageGrant); ok {
+			sg.Default = &pool
+			m.grants[i] = sg
+		}
+	}
 	p, err := svc.backupHostPath("immich", viewEnabled(m, nil, nil), nil, nil, BackupDir{Label: "l", Path: "/pool/immich/upload"})
 	if err != nil || p != upload {
 		t.Errorf("under a storage bind = %q, %v", p, err)

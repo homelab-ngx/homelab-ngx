@@ -144,8 +144,8 @@ func TestV1StackPortAndReasonChangesAskNothing(t *testing.T) {
 	    "announce": [{ "type": "_syslog._udp", "port": 514 }]
 	  }
 	}`)
-	if base.Ports[0].To != 1514 {
-		t.Fatalf("stack_port -> To = %d, want 1514", base.Ports[0].To)
+	if ports := grantsOf[Port](base.GrantEntries()); ports[0].To != 1514 {
+		t.Fatalf("stack_port -> To = %d, want 1514", ports[0].To)
 	}
 	withReasons := mustParse(t, `{
 	  "version": "1.0",
@@ -163,8 +163,8 @@ func TestV1StackPortAndReasonChangesAskNothing(t *testing.T) {
 	if ng := NewGrants(base, withReasons); len(ng) != 0 {
 		t.Errorf("adding grant reasons asked for new grants: %+v", ng)
 	}
-	if !equalNetGrants(base, withReasons) {
-		t.Error("equalNetGrants returned false when only grant reasons changed")
+	if !equalGrantEntries(base.GrantEntries(), withReasons.GrantEntries()) {
+		t.Error("equalGrantEntries returned false when only grant reasons changed")
 	}
 }
 
@@ -319,17 +319,11 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 			},
 		},
 	}
-	withoutReason := v1ManifestNode(v1Manifest{
-		Version: "1.0", Name: "app",
-		Grants: &v1Grants{Routes: []v1Route{{Host: "app", Port: 8080}}},
-	})
+	withoutReason := v1ManifestNode(v1Manifest{Version: "1.0", Name: "app"}, []GrantEntry{Route{Host: "app", Port: 8080}})
 	if got := minManifestMinor(withoutReason, syntheticSchema); got != 0 {
 		t.Errorf("minManifestMinor without 1.1 field = %d, want 0", got)
 	}
-	withReason := v1ManifestNode(v1Manifest{
-		Version: "1.0", Name: "app",
-		Grants: &v1Grants{Routes: []v1Route{{Host: "app", Port: 8080, Reason: "Web UI."}}},
-	})
+	withReason := v1ManifestNode(v1Manifest{Version: "1.0", Name: "app"}, []GrantEntry{Route{Host: "app", Port: 8080, Reason: "Web UI."}})
 	if got := minManifestMinor(withReason, syntheticSchema); got != 1 {
 		t.Errorf("minManifestMinor with 1.1 field = %d, want 1", got)
 	}

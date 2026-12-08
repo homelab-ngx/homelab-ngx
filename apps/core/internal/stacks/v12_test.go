@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -27,58 +26,6 @@ const v12Manifest = `{
     "discovery": [{"protocol": "ssdp"}, {"protocol": "gdm"}, {"port": 32414}]
   }
 }`
-
-func TestV12DiscoveryProtocols(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, manifest, want string }{
-		{"unknown", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"mdns"}]}}`, `grants.discovery[0].protocol: "mdns" is not one of gdm, ssdp, wsd`},
-		{"both", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd","port":3702}]}}`, "grants.discovery[0]: give a port or a protocol, not both"},
-		{"twice", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"protocol":"wsd"},{"protocol":"wsd"}]}}`, "grants.discovery[1].protocol: wsd is listed twice"},
-		{"neither", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest), "")
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %v, want it to contain %q", err, tc.want)
-			}
-		})
-	}
-
-	m := mustParse(t, v12Manifest)
-	if p := m.discoveryProtocols(); !slices.Equal(p, []string{"ssdp", "gdm"}) {
-		t.Errorf("protocols = %v", p)
-	}
-	if p := m.discoveryPorts(); !slices.Equal(p, []int{32414}) {
-		t.Errorf("ports = %v", p)
-	}
-	g := m.Grants()
-	want := []Grant{
-		{
-			Key: "discovery:ssdp", Kind: GrantDiscovery, Subject: "ssdp",
-			Fields: []GrantField{{Name: "group", Value: "239.255.255.250:1900"}, {Name: "mode", Value: "searches, announcements"}},
-		},
-		{
-			Key: "discovery:gdm", Kind: GrantDiscovery, Subject: "gdm",
-			Fields: []GrantField{{Name: "group", Value: "239.0.0.250:32414"}, {Name: "mode", Value: "searches"}},
-		},
-		{
-			Key: "discovery:32414", Kind: GrantDiscovery, Subject: "32414/udp",
-			Fields: []GrantField{{Name: "mode", Value: "broadcast"}},
-		},
-	}
-	if !reflect.DeepEqual(g[len(g)-3:], want) {
-		t.Errorf("grants = %+v", g)
-	}
-	// A protocol entry encodes without a port, and a port entry as before.
-	if e := encode(m); !strings.Contains(e, `{"protocol":"ssdp"}`) || !strings.Contains(e, `{"port":32414}`) {
-		t.Errorf("encoded: %s", e)
-	}
-
-	approved := mustParse(t, strings.Replace(v12Manifest, `{"protocol": "gdm"}, `, "", 1))
-	if g := NewGrants(approved, m); len(g) != 1 || g[0].Subject != "gdm" {
-		t.Errorf("new grants = %+v", g)
-	}
-}
 
 func TestStacksShareADiscoveryProtocol(t *testing.T) {
 	t.Parallel()

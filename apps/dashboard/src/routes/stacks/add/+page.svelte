@@ -4,7 +4,7 @@
   import { page } from "$app/state";
   import { api, call, describe, ProblemError, type Draft, type Schema, type Stack } from "#lib/api/client.ts";
   import { busy, checkStackEnabled, fetchStack, fetchUpdates, keys, markStale, poll } from "#lib/api/queries.ts";
-  import GrantsTable, { type GrantRow } from "#lib/components/GrantsTable.svelte";
+  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
@@ -121,7 +121,6 @@
       declined: !g.on,
     })),
   );
-  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
   const declinedMayFail = $derived(mayFailKinds(declinedGrantItems));
   const hasLastLocked = $derived(svcList.some((svc) => svc.lock_reason === "last_service"));
 
@@ -551,7 +550,7 @@
       </div>
       {#if declinedMayFail.length > 0}
         <p class="mt-2 text-xs text-warn">
-          May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}. Failed starts roll back.
+          May not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
         </p>
       {/if}
       {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,8 +84,8 @@ func TestAddStoresTheStackUnapprovedWithEveryGrantWaiting(t *testing.T) {
 	if s.Name != "immich" || s.Approved != nil || len(s.NewGrants) != 4 || s.Fetched.Rev != "aaaaaaa1" {
 		t.Errorf("got %+v", s)
 	}
-	if s.Fetched.Manifest.Health.Http == nil || s.Fetched.Manifest.Routes[0].Host != "immich.example.com" {
-		t.Errorf("manifest did not reach the API shape: %+v", s.Fetched.Manifest)
+	if s.Fetched.Manifest.Health.Http == nil || s.Fetched.Grants[0].Kind != StackGrantKindRoute || s.Fetched.Grants[0].Subject != "immich.example.com" {
+		t.Errorf("manifest did not reach the API shape: %+v", s.Fetched)
 	}
 	_, err = svc.Add(context.Background(), src, "")
 	wantCode(t, err, 409, "stack_exists")
@@ -138,7 +139,15 @@ func TestApproveOnlyTheCommitThatWasShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Approved == nil || s.Approved.Rev != "bbbbbbb2" || len(s.NewGrants) != 0 || len(s.Approved.Manifest.Egress) != 2 {
+	egCount := 0
+	if s.Approved != nil {
+		for _, g := range s.Approved.Grants {
+			if g.Kind == StackGrantKindEgress {
+				egCount++
+			}
+		}
+	}
+	if s.Approved == nil || s.Approved.Rev != "bbbbbbb2" || len(s.NewGrants) != 0 || egCount != 2 {
 		t.Errorf("got %+v", s)
 	}
 
@@ -174,7 +183,7 @@ func TestFetchApprovesACommitThatAsksForNothingNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Approved.Rev != "ccccccc3" || s.Approved.Manifest.Routes[0].Port != 3001 || len(s.NewGrants) != 0 {
+	if s.Approved.Rev != "ccccccc3" || len(s.Approved.Grants) == 0 || !slices.Contains(s.Approved.Grants[0].Fields, StackGrantField{Name: GrantFieldPort, Value: "3001"}) || len(s.NewGrants) != 0 {
 		t.Errorf("got %+v", s)
 	}
 

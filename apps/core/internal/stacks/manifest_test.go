@@ -31,19 +31,19 @@ func mustParse(t *testing.T, s string) Manifest {
 func TestParseManifestAcceptsAFullManifestAndFillsDefaults(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, immichManifest)
-	if m.Egress[0].Proto != "tcp" {
-		t.Errorf("proto default = %q, want tcp", m.Egress[0].Proto)
+	if eg := grantsOf[Egress](m.GrantEntries()); len(eg) == 0 || eg[0].Proto != "tcp" {
+		t.Errorf("proto default = %+v, want tcp", eg)
 	}
 	min := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable"}`)
-	if min.Routes == nil || min.Egress == nil || min.Ports == nil || min.Health.Units == nil {
-		t.Errorf("absent lists must decode as empty, got %+v", min)
+	if min.Health.Units == nil {
+		t.Errorf("absent health.units must decode as empty, got %+v", min)
 	}
 }
 
 func TestParseManifestNormalizesACIDRToItsNetwork(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"egress":[{"to":"192.168.1.7/24","port":80}]}}`)
-	if got := m.Egress[0].To; got != "192.168.1.0/24" {
+	if got := grantsOf[Egress](m.GrantEntries())[0].To; got != "192.168.1.0/24" {
 		t.Errorf("to = %q, want 192.168.1.0/24", got)
 	}
 }
@@ -196,10 +196,10 @@ const mediaManifest = `{
 func TestPortsAndContainers(t *testing.T) {
 	t.Parallel()
 	m := mustParse(t, mediaManifest)
-	if p := m.Ports[0]; p.To != 32400 || p.Proto != "tcp" {
+	if p := grantsOf[Port](m.GrantEntries())[0]; p.To != 32400 || p.Proto != "tcp" {
 		t.Errorf("defaults not filled: %+v", p)
 	}
-	if got := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":1,"from":["192.168.1.7/24"]}]}}`).Ports[0].From[0]; got != "192.168.1.0/24" {
+	if got := grantsOf[Port](mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":1,"from":["192.168.1.7/24"]}]}}`).GrantEntries())[0].From[0]; got != "192.168.1.0/24" {
 		t.Errorf("from = %q, want 192.168.1.0/24", got)
 	}
 	want := []Grant{
@@ -243,14 +243,14 @@ func TestAPIGrants(t *testing.T) {
 		t.Errorf("Grants = %v, want %v", got, want)
 	}
 	if !m.HasAPI(APIRead) || !m.HasAPI(APIControl) {
-		t.Errorf("scopes not granted: %v", m.API)
+		t.Errorf("scopes not granted: %v", grantsOf[APIGrant](m.GrantEntries()))
 	}
 
 	t.Run("an empty list is no api and encodes without api", func(t *testing.T) {
 		t.Parallel()
 		empty := mustParse(t, `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"api":[]}}`)
-		if empty.API != nil || strings.Contains(encode(empty), "api") {
-			t.Errorf("api = %#v, encoded %s", empty.API, encode(empty))
+		if len(grantsOf[APIGrant](empty.GrantEntries())) != 0 || strings.Contains(encode(empty), "api") {
+			t.Errorf("api = %#v, encoded %s", grantsOf[APIGrant](empty.GrantEntries()), encode(empty))
 		}
 	})
 	t.Run("a new scope needs approval, dropping one does not", func(t *testing.T) {

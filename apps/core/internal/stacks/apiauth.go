@@ -24,6 +24,35 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
+// tokenEnforcer issues, revokes, and checks the bearer token a stack calls
+// the daemon API with.
+var tokenEnforcer = grantEnforcer{
+	name: "token",
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      false,
+		GrantStorage:    false,
+		GrantGPU:        false,
+		GrantEgress:     false,
+		GrantPort:       false,
+		GrantDiscovery:  false,
+		GrantAnnounce:   false,
+		GrantContainers: false,
+		GrantAPI:        true,
+	},
+}
+
+func apiScopesFrom(entries []GrantEntry) []string {
+	gs := grantsOf[APIGrant](entries)
+	if len(gs) == 0 {
+		return nil
+	}
+	out := make([]string, len(gs))
+	for i, g := range gs {
+		out[i] = g.Scope
+	}
+	return out
+}
+
 // APIPort is the stack listener's TCP port. A stack whose approved manifest
 // has an `api` scope may reach it on its host address (.1); its token, its
 // source address and the operation's scope decide the rest (APIAuth).
@@ -81,7 +110,8 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 		return err
 	}
 	effApproved := viewEnabledRow(r, approved).effective
-	if !ok || len(effApproved.API) == 0 {
+	scopes := apiScopesFrom(tokenEnforcer.selectFrom(effApproved.GrantEntries()))
+	if !ok || len(scopes) == 0 {
 		return s.dropAPIToken(ctx, name, r.ApiTokenHash != "")
 	}
 	subnet, err := s.ensureSubnet(ctx, name)
@@ -113,7 +143,7 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err := s.st.Queries().SetStackAPITokenHash(ctx, store.SetStackAPITokenHashParams{Name: name, Hash: hashToken(token)}); err != nil {
 		return err
 	}
-	s.log.Info("stack API token issued", "stack", name, "scopes", strings.Join(effApproved.API, ","))
+	s.log.Info("stack API token issued", "stack", name, "scopes", strings.Join(scopes, ","))
 	return nil
 }
 
@@ -205,14 +235,15 @@ func (s *Service) apiCallers(ctx context.Context) ([]apiCaller, error) {
 		}
 		m, ok, err := s.approvedManifest(r)
 		eff := viewEnabledRow(r, m).effective
-		if err != nil || !ok || len(eff.API) == 0 {
+		scopes := apiScopesFrom(tokenEnforcer.selectFrom(eff.GrantEntries()))
+		if err != nil || !ok || len(scopes) == 0 {
 			continue
 		}
 		_, addr, err := addrs(r.Subnet)
 		if err != nil {
 			continue
 		}
-		out = append(out, apiCaller{name: r.Name, addr: addr, hash: []byte(r.ApiTokenHash), scopes: eff.API})
+		out = append(out, apiCaller{name: r.Name, addr: addr, hash: []byte(r.ApiTokenHash), scopes: scopes})
 	}
 	s.auth.callers, s.auth.valid = out, true
 	return out, nil

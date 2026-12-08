@@ -3,7 +3,7 @@
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { mayFailKinds, revisionGrants } from "#lib/stack-wizard.ts";
-  import GrantsTable, { type GrantRow } from "./GrantsTable.svelte";
+  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
   interface Props {
@@ -16,7 +16,6 @@
   let error = $state("");
   let restartHint = $state(false);
 
-  const MAY_FAIL_LABEL: Record<string, string> = { storage: "storage", gpu: "GPU", containers: "containers" };
   const list = $derived(revisionGrants(stack.approved ?? stack.fetched));
   const declinedSet = $derived(new Set(stack.declined_grants ?? []));
   const declinedMayFail = $derived(mayFailKinds(list.filter((g) => declinedSet.has(g.key))));
@@ -71,7 +70,7 @@
     </div>
     {#if declinedMayFail.length > 0 || restartHint}
       <p class="mt-2 text-xs text-warn">
-        {#if declinedMayFail.length > 0}May not start without {declinedMayFail.map((k) => MAY_FAIL_LABEL[k] ?? k).join(", ")}.{/if}{#if declinedMayFail.length > 0 && restartHint}{" "}{/if}{#if restartHint}Applies on next restart.{/if}
+        {#if declinedMayFail.length > 0}May not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}.{/if}{#if declinedMayFail.length > 0 && restartHint}{" "}{/if}{#if restartHint}Applies on next restart.{/if}
       </p>
     {/if}
   {:else}

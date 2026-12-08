@@ -235,7 +235,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		return false, errors.New("already installed")
 	}
 	disabled, declined, eff := restoreEnabled(m, e.MaskedUnits, e.DeclinedGrants)
-	if err := s.portClash(ctx, e.Name, eff); err != nil {
+	if err := s.grantClash(ctx, e.Name, eff.GrantEntries()); err != nil {
 		return false, err
 	}
 	var resealed bool

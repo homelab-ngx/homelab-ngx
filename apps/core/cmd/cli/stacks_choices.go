@@ -653,9 +653,9 @@ func grantEffectSuffix(name string, s *stacks.Stack) string {
 	return ""
 }
 
-func formatGrantFieldValue(kind stacks.StackGrantKind, name, value string) string {
+func formatGrantFieldValue(kind stacks.StackGrantKind, name stacks.StackGrantFieldName, value string) string {
 	if value == "" {
-		if kind == stacks.StackGrantKindAnnounce && name == "name" {
+		if kind == stacks.StackGrantKindAnnounce && name == stacks.GrantFieldName {
 			return "stack name"
 		}
 		return "-"
@@ -669,7 +669,7 @@ func formatGrantFieldsInline(kind stacks.StackGrantKind, fields []stacks.StackGr
 	}
 	parts := make([]string, len(fields))
 	for i, f := range fields {
-		parts[i] = f.Name + "=" + formatGrantFieldValue(kind, f.Name, f.Value)
+		parts[i] = string(f.Name) + "=" + formatGrantFieldValue(kind, f.Name, f.Value)
 	}
 	return strings.Join(parts, "; ")
 }
@@ -688,13 +688,13 @@ func formatGrantFieldChangesInline(kind stacks.StackGrantKind, fields []stacks.S
 	}
 	parts := make([]string, len(fields))
 	for i, f := range fields {
-		parts[i] = f.Name + "=" + formatGrantFieldChangeValue(kind, f)
+		parts[i] = string(f.Name) + "=" + formatGrantFieldChangeValue(kind, f)
 	}
 	return strings.Join(parts, "; ")
 }
 
-func grantFieldHeader(name string) string {
-	return strings.ToUpper(strings.ReplaceAll(name, "_", " "))
+func grantFieldHeader(name stacks.StackGrantFieldName) string {
+	return strings.ToUpper(strings.ReplaceAll(string(name), "_", " "))
 }
 
 func printStackGrants(c *cli.Context, s stacks.Stack) error {
@@ -731,7 +731,7 @@ func printStackGrants(c *cli.Context, s stacks.Stack) error {
 		return nil
 	}
 	if len(rows) > 0 {
-		var fieldCols []string
+		var fieldCols []stacks.StackGrantFieldName
 		for _, r := range rows {
 			for _, f := range r.Fields {
 				if !slices.Contains(fieldCols, f.Name) {
@@ -767,7 +767,7 @@ func printStackGrants(c *cli.Context, s stacks.Stack) error {
 			}
 			cols := []string{r.Key, string(r.Kind), r.Subject}
 			if dedicated {
-				byName := make(map[string]string, len(r.Fields))
+				byName := make(map[stacks.StackGrantFieldName]string, len(r.Fields))
 				for _, f := range r.Fields {
 					byName[f.Name] = formatGrantFieldValue(r.Kind, f.Name, f.Value)
 				}
@@ -825,7 +825,7 @@ func printPendingServices(svcs []stacks.StackManifestService) {
 }
 
 func printPendingGrants(grants []stacks.StackGrant) {
-	var fieldCols []string
+	var fieldCols []stacks.StackGrantFieldName
 	for _, g := range grants {
 		for _, f := range g.Fields {
 			if !slices.Contains(fieldCols, f.Name) {
@@ -855,7 +855,7 @@ func printPendingGrants(grants []stacks.StackGrant) {
 		}
 		cols := []string{"  " + string(g.Kind), g.Key, g.Subject}
 		if dedicated {
-			byName := make(map[string]string, len(g.Fields))
+			byName := make(map[stacks.StackGrantFieldName]string, len(g.Fields))
 			for _, f := range g.Fields {
 				byName[f.Name] = formatGrantFieldValue(g.Kind, f.Name, f.Value)
 			}
@@ -876,7 +876,7 @@ func printPendingGrants(grants []stacks.StackGrant) {
 }
 
 func printGrantChanges(changes []stacks.StackGrantChange) {
-	var fieldCols []string
+	var fieldCols []stacks.StackGrantFieldName
 	for _, c := range changes {
 		for _, f := range c.Fields {
 			if !slices.Contains(fieldCols, f.Name) {
@@ -906,7 +906,7 @@ func printGrantChanges(changes []stacks.StackGrantChange) {
 		}
 		cols := []string{"  " + string(c.Change), string(c.Kind), c.Key, c.Subject}
 		if dedicated {
-			byName := make(map[string]string, len(c.Fields))
+			byName := make(map[stacks.StackGrantFieldName]string, len(c.Fields))
 			for _, f := range c.Fields {
 				byName[f.Name] = formatGrantFieldChangeValue(c.Kind, f)
 			}

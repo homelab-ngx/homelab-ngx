@@ -6,15 +6,19 @@ import StackGrid from "./StackGrid.svelte";
 const unit = (name: string, active_state: string, stack = "media"): ServiceInfo =>
   ({ name, stack, active_state, sub_state: "", type: "Native", description: "", unit_name: name + ".service", started_at: null }) as ServiceInfo;
 
-const manifest = (icon?: string, hosts: string[] = []) => ({
+const manifest = (icon?: string) => ({
   version: "1.0",
   name: "x",
-  routes: hosts.map((host) => ({ host, port: 80 })),
-  egress: [],
-  gpu: false,
   health: { units: [] },
   ...(icon ? { icon } : {}),
 });
+const routeGrants = (hosts: string[]) =>
+  hosts.map((host) => ({
+    key: `route:${host}`,
+    kind: "route" as const,
+    subject: host,
+    fields: [{ name: "port" as const, value: "80" }],
+  }));
 const stack = (name: string, extra: Partial<Stack> = {}, icon?: string, hosts: string[] = []): Stack =>
   ({
     name,
@@ -24,8 +28,8 @@ const stack = (name: string, extra: Partial<Stack> = {}, icon?: string, hosts: s
     health: { state: "running", active: 0, total: 0, failed: [] },
     generation: 2,
     generations: [{ id: 2, rev: "abcdef0123", built_at: "", failed: false }],
-    fetched: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon, hosts) },
-    approved: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon, hosts) },
+    fetched: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon), grants: routeGrants(hosts) },
+    approved: { rev: "abcdef0123", url: "", at: "", manifest: manifest(icon), grants: routeGrants(hosts) },
     update_state: "up_to_date",
     update_reasons: [],
     commits: [],

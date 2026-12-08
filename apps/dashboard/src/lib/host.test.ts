@@ -153,7 +153,7 @@ describe("host settings", () => {
     expect(isDashboardTarget("photos", { domain: "home.example", dashboard_label: "" })).toBe(false);
     expect(loginMinutesLeft("2026-11-27T08:10:00Z", Date.parse("2026-11-27T08:01:30Z"))).toBe(9);
     const opts = approvedStackTargets(
-      [{ name: "immich", label: "Photos", approved: { manifest: { routes: [{ host: "photos.home.example", port: 2283 }] } } }] as never,
+      [{ name: "immich", label: "Photos", approved: { grants: [{ key: "route:photos.home.example", kind: "route", subject: "photos.home.example", fields: [{ name: "port", value: "2283" }] }] } }] as never,
       { domain: "home.example", dashboard_label: "homelab" },
     );
     expect(opts).toEqual([{ stack: "immich", stackTitle: "Photos", host: "photos.home.example", target: "photos" }]);

@@ -17,7 +17,8 @@ var minorRE = regexp.MustCompile(`^1\.(0|[1-9][0-9]*)$`)
 
 // The schema names exactly the fields the version 1.x Go types decode, and
 // every property carries x-since (1.0, 1.1, …), so a field added to
-// v1Manifest without the schema (or the other way round) fails here.
+// v1Manifest or to a grant kind without the schema (or the other way round)
+// fails here.
 func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 	t.Parallel()
 	var root map[string]any
@@ -31,28 +32,8 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 	props := func(node any) map[string]any { return node.(map[string]any)["properties"].(map[string]any) }
 	health := props(root)["health"]
 	backupFolder := defs["backupFolder"]
-	cases := []struct {
-		typ  any
-		node any
-	}{
-		{v1Manifest{}, root},
-		{v1Grants{}, defs["grants"]},
-		{v1Route{}, defs["route"]},
-		{v1Variable{}, defs["variable"]},
-		{v1Egress{}, defs["egress"]},
-		{v1Port{}, defs["port"]},
-		{v1Discovery{}, defs["discovery"]},
-		{v1Announce{}, defs["announce"]},
-		{v1Health{}, health},
-		{v1HTTPProbe{}, props(health)["http"]},
-		{v1Backup{}, props(root)["backup"]},
-		{v1BackupDir{}, backupFolder},
-		{v1BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"]},
-		{v1AddedFoldersHint{}, props(root)["added_folders"]},
-		{v1ServiceMeta{}, defs["service"]},
-	}
-	for _, c := range cases {
-		rt := reflect.TypeOf(c.typ)
+
+	checkStruct := func(rt reflect.Type, node map[string]any) {
 		var fields []string
 		for i := range rt.NumField() {
 			name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
@@ -60,7 +41,7 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 				fields = append(fields, name)
 			}
 		}
-		p := props(c.node)
+		p := props(node)
 		var schema []string
 		for k, raw := range p {
 			schema = append(schema, k)
@@ -74,10 +55,198 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 		if !slices.Equal(fields, schema) {
 			t.Errorf("%s: the type decodes %v, the schema names %v", rt.Name(), fields, schema)
 		}
-		if c.node.(map[string]any)["additionalProperties"] != false {
+		if node["additionalProperties"] != false {
 			t.Errorf("%s: the schema allows unknown fields; ParseManifest refuses them", rt.Name())
 		}
 	}
+
+	nonGrantCases := []struct {
+		typ  any
+		node any
+	}{
+		{v1Manifest{}, root},
+		{v1Variable{}, defs["variable"]},
+		{v1Health{}, health},
+		{v1HTTPProbe{}, props(health)["http"]},
+		{v1Backup{}, props(root)["backup"]},
+		{v1BackupDir{}, backupFolder},
+		{v1BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"]},
+		{v1AddedFoldersHint{}, props(root)["added_folders"]},
+		{v1ServiceMeta{}, defs["service"]},
+	}
+	for _, c := range nonGrantCases {
+		checkStruct(reflect.TypeOf(c.typ), c.node.(map[string]any))
+	}
+
+	// Walk every declared grant kind against definitions.grants and its item definition.
+	grantsDef := defs["grants"].(map[string]any)
+	if grantsDef["additionalProperties"] != false {
+		t.Errorf("grants: the schema allows unknown fields; ParseManifest refuses them")
+	}
+	grantsProps := props(grantsDef)
+	var declaredKeys, schemaKeys []string
+	for k, raw := range grantsProps {
+		schemaKeys = append(schemaKeys, k)
+		prop, _ := raw.(map[string]any)
+		if since, _ := prop["x-since"].(string); !minorRE.MatchString(since) {
+			t.Errorf("grants.%s: x-since = %q, want 1.N", k, since)
+		}
+	}
+	for _, spec := range grantKindsInOrder() {
+		if spec.SchemaCustom != nil {
+			for _, msg := range spec.SchemaCustom(root, defs) {
+				t.Error(msg)
+			}
+		}
+		if spec.JSONKey == "" {
+			continue
+		}
+		declaredKeys = append(declaredKeys, spec.JSONKey)
+		prop, ok := grantsProps[spec.JSONKey].(map[string]any)
+		if !ok {
+			t.Errorf("grant kind %q: grants.%s missing from schema", spec.Kind, spec.JSONKey)
+			continue
+		}
+		if spec.SchemaType != "" {
+			if got, _ := prop["type"].(string); got != spec.SchemaType {
+				t.Errorf("grants.%s: schema type = %q, want %q", spec.JSONKey, got, spec.SchemaType)
+			}
+		}
+		target := prop
+		if spec.WireType != nil {
+			items, _ := prop["items"].(map[string]any)
+			ref, _ := items["$ref"].(string)
+			defName, ok := strings.CutPrefix(ref, "#/definitions/")
+			if !ok {
+				t.Errorf("grants.%s: items.$ref = %q, want #/definitions/...", spec.JSONKey, ref)
+				continue
+			}
+			itemDef, ok := defs[defName].(map[string]any)
+			if !ok {
+				t.Errorf("grants.%s: definition %q missing from schema", spec.JSONKey, defName)
+				continue
+			}
+			checkStruct(spec.WireType, itemDef)
+			target = itemDef
+		}
+		for _, chk := range spec.SchemaChecks {
+			node := target
+			label := "grants." + spec.JSONKey
+			if chk.Property != "" {
+				label += "." + chk.Property
+				tp, _ := target["properties"].(map[string]any)
+				sub, ok := tp[chk.Property].(map[string]any)
+				if !ok {
+					t.Errorf("%s: property missing from schema", label)
+					continue
+				}
+				node = sub
+			}
+			checkSchemaProp(t, label, node, defs, chk)
+		}
+	}
+	slices.Sort(declaredKeys)
+	slices.Sort(schemaKeys)
+	if !slices.Equal(declaredKeys, schemaKeys) {
+		t.Errorf("grants: declared kinds decode %v, the schema names %v", declaredKeys, schemaKeys)
+	}
+}
+
+func resolveSchemaRef(node, defs map[string]any) map[string]any {
+	if ref, ok := node["$ref"].(string); ok {
+		if defName, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
+			if target, ok := defs[defName].(map[string]any); ok {
+				return target
+			}
+		}
+	}
+	return node
+}
+
+func checkSchemaProp(t *testing.T, label string, node, defs map[string]any, chk schemaPropCheck) {
+	t.Helper()
+	node = resolveSchemaRef(node, defs)
+	if chk.Pattern != "" {
+		if got, _ := node["pattern"].(string); got != chk.Pattern {
+			t.Errorf("%s: schema pattern = %q, want %q", label, got, chk.Pattern)
+		}
+	}
+	if len(chk.Enum) > 0 {
+		got := schemaStringSlice(node["enum"])
+		want := slices.Clone(chk.Enum)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: schema enum = %v, want %v", label, got, want)
+		}
+	}
+	if len(chk.ItemEnum) > 0 {
+		items, _ := node["items"].(map[string]any)
+		items = resolveSchemaRef(items, defs)
+		got := schemaStringSlice(items["enum"])
+		want := slices.Clone(chk.ItemEnum)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s.items: schema enum = %v, want %v", label, got, want)
+		}
+	}
+	if len(chk.NotIntEnum) > 0 {
+		notNode, _ := node["not"].(map[string]any)
+		if notNode == nil {
+			if allOf, ok := node["allOf"].([]any); ok {
+				for _, elem := range allOf {
+					if em, ok := elem.(map[string]any); ok {
+						if n, ok := em["not"].(map[string]any); ok {
+							notNode = n
+							break
+						}
+					}
+				}
+			}
+		}
+		got := schemaIntSlice(notNode["enum"])
+		want := slices.Clone(chk.NotIntEnum)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s.not.enum: schema = %v, want %v", label, got, want)
+		}
+	}
+	if chk.MaxLength > 0 {
+		if got, _ := node["maxLength"].(float64); int(got) != chk.MaxLength {
+			t.Errorf("%s: schema maxLength = %v, want %d", label, node["maxLength"], chk.MaxLength)
+		}
+	}
+	if chk.ItemMaxLength > 0 {
+		items, _ := node["items"].(map[string]any)
+		items = resolveSchemaRef(items, defs)
+		if got, _ := items["maxLength"].(float64); int(got) != chk.ItemMaxLength {
+			t.Errorf("%s.items: schema maxLength = %v, want %d", label, items["maxLength"], chk.ItemMaxLength)
+		}
+	}
+}
+
+func schemaStringSlice(raw any) []string {
+	arr, _ := raw.([]any)
+	out := make([]string, 0, len(arr))
+	for _, v := range arr {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func schemaIntSlice(raw any) []int {
+	arr, _ := raw.([]any)
+	out := make([]int, 0, len(arr))
+	for _, v := range arr {
+		if f, ok := v.(float64); ok {
+			out = append(out, int(f))
+		}
+	}
+	return out
 }
 
 func parseMinor(s string) (int, bool) {

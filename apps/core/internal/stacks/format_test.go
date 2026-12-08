@@ -429,17 +429,44 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 			}
 		}
 	}
+	seenGrantKeys := map[string]bool{}
 	for _, v := range decoded {
 		walk(reflect.ValueOf(v))
+		if len(v.Grants) == 0 {
+			continue
+		}
+		var gmap map[string]json.RawMessage
+		if err := json.Unmarshal(v.Grants, &gmap); err != nil {
+			t.Fatalf("unmarshal grants: %v", err)
+		}
+		for k, raw := range gmap {
+			seenGrantKeys[k] = true
+			spec, ok := grantKindByJSONKey(k)
+			if !ok || spec.WireType == nil {
+				continue
+			}
+			slicePtr := reflect.New(reflect.SliceOf(spec.WireType))
+			if err := json.Unmarshal(raw, slicePtr.Interface()); err != nil {
+				t.Fatalf("unmarshal grants.%s: %v", k, err)
+			}
+			walk(slicePtr.Elem())
+		}
 	}
 
-	structs := []any{
-		v1Manifest{}, v1Grants{}, v1ServiceMeta{}, v1Route{}, v1Port{}, v1Egress{},
-		v1Discovery{}, v1Announce{}, v1Variable{}, v1AddedFoldersHint{}, v1Backup{},
-		v1BackupDir{}, v1BackupIgnore{}, v1Health{}, v1HTTPProbe{},
+	structs := []reflect.Type{
+		reflect.TypeOf(v1Manifest{}), reflect.TypeOf(v1ServiceMeta{}),
+		reflect.TypeOf(v1Variable{}), reflect.TypeOf(v1AddedFoldersHint{}), reflect.TypeOf(v1Backup{}),
+		reflect.TypeOf(v1BackupDir{}), reflect.TypeOf(v1BackupIgnore{}), reflect.TypeOf(v1Health{}), reflect.TypeOf(v1HTTPProbe{}),
 	}
-	for _, s := range structs {
-		rt := reflect.TypeOf(s)
+	for _, spec := range grantKindsInOrder() {
+		if spec.JSONKey != "" && !seenGrantKeys[spec.JSONKey] {
+			t.Errorf("grants.%s was not exercised in TestFormatManifestCoversAllFields; update FormatManifest and this test", spec.JSONKey)
+		}
+		if spec.WireType != nil {
+			structs = append(structs, spec.WireType)
+		}
+	}
+	for _, rt := range structs {
 		for i := range rt.NumField() {
 			f := rt.Field(i)
 			tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")

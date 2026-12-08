@@ -45,8 +45,8 @@ const status: TunnelStatus = {
 };
 
 const stacks = [
-  { name: "immich", label: "Photos", approved: { manifest: { routes: [{ host: "photos.home.example", port: 2283 }] } } },
-  { name: "calibre", label: "Calibre", approved: { manifest: { routes: [{ host: "calibre.home.example", port: 8083 }] } } },
+  { name: "immich", label: "Photos", approved: { grants: [{ key: "route:photos.home.example", kind: "route", subject: "photos.home.example", fields: [{ name: "port", value: "2283" }] }] } },
+  { name: "calibre", label: "Calibre", approved: { grants: [{ key: "route:calibre.home.example", kind: "route", subject: "calibre.home.example", fields: [{ name: "port", value: "8083" }] }] } },
 ] as unknown as Stack[];
 
 describe("TunnelRoutes", () => {

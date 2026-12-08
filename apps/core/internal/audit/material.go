@@ -243,18 +243,19 @@ func (s *Service) exposure(ctx context.Context, list []stacks.Stack, stackErr er
 		b.WriteString("no stacks\n")
 	}
 	for _, st := range list {
-		m := approved(st)
-		if m == nil {
+		if st.Approved == nil {
 			fmt.Fprintf(&b, "%s: not approved yet\n", st.Name)
 			continue
 		}
-		for _, r := range m.Routes {
-			fmt.Fprintf(&b, "%s: route https://%s -> its port %d\n", st.Name, routeHost(r.Host, src.Domain), r.Port)
+		routes := grantsOfKind(st.Approved, stacks.StackGrantKindRoute)
+		for _, r := range routes {
+			fmt.Fprintf(&b, "%s: route https://%s -> its port %s\n", st.Name, routeHost(r.Subject, src.Domain), grantField(r, stacks.GrantFieldPort))
 		}
-		for _, p := range m.Ports {
-			fmt.Fprintf(&b, "%s: host port %d/%s -> its port %d, from %s\n", st.Name, p.Port, p.Proto, p.To, list0(p.From))
+		ports := grantsOfKind(st.Approved, stacks.StackGrantKindPort)
+		for _, p := range ports {
+			fmt.Fprintf(&b, "%s: host port %s -> its port %s, from %s\n", st.Name, p.Subject, grantField(p, stacks.GrantFieldStackPort), orNone(grantField(p, stacks.GrantFieldFrom)))
 		}
-		if len(m.Routes) == 0 && len(m.Ports) == 0 {
+		if len(routes) == 0 && len(ports) == 0 {
 			fmt.Fprintf(&b, "%s: no routes or ports\n", st.Name)
 		}
 	}
@@ -321,8 +322,8 @@ func (s *Service) access(ctx context.Context, list []stacks.Stack, stackErr erro
 	default:
 		any := false
 		for _, st := range list {
-			if m := approved(st); m != nil && len(m.Api) > 0 {
-				fmt.Fprintf(&b, "%s: api grant %s\n", st.Name, strings.Join(m.Api, ", "))
+			if scopes := apiScopes(st.Approved); len(scopes) > 0 {
+				fmt.Fprintf(&b, "%s: api grant %s\n", st.Name, strings.Join(scopes, ", "))
 				any = true
 			}
 		}
@@ -362,22 +363,22 @@ func stacksMaterial(list []stacks.Stack, stackErr error, known bool) string {
 		}
 		b.WriteString("\n")
 		fmt.Fprintf(&b, "running: %t\n", st.Running)
-		m := approved(st)
-		if m == nil {
+		if st.Approved == nil {
 			b.WriteString("not approved yet\n")
 			continue
 		}
 		fmt.Fprintf(&b, "approved commit %s at %s\n", short(st.Approved.Rev), day(st.Approved.At))
-		fmt.Fprintf(&b, "gpu grant (binds /dev/dri): %t\n", m.Gpu)
-		fmt.Fprintf(&b, "containers grant (nested containers; allows bpf, add_key, keyctl system calls): %t\n", m.Containers)
-		for _, e := range m.Egress {
-			fmt.Fprintf(&b, "egress to %s port %d/%s\n", e.To, e.Port, e.Proto)
+		fmt.Fprintf(&b, "gpu grant (binds /dev/dri): %t\n", len(grantsOfKind(st.Approved, stacks.StackGrantKindGpu)) > 0)
+		fmt.Fprintf(&b, "containers grant (nested containers; allows bpf, add_key, keyctl system calls): %t\n", len(grantsOfKind(st.Approved, stacks.StackGrantKindContainers)) > 0)
+		egress := grantsOfKind(st.Approved, stacks.StackGrantKindEgress)
+		for _, e := range egress {
+			fmt.Fprintf(&b, "egress to %s port %s\n", e.Subject, grantField(e, stacks.GrantFieldPort))
 		}
-		if len(m.Egress) == 0 {
+		if len(egress) == 0 {
 			b.WriteString("egress: only what the stack's network gives every stack (internet, not the LAN)\n")
 		}
-		if len(m.Api) > 0 {
-			fmt.Fprintf(&b, "api grant: %s\n", strings.Join(m.Api, ", "))
+		if scopes := apiScopes(st.Approved); len(scopes) > 0 {
+			fmt.Fprintf(&b, "api grant: %s\n", strings.Join(scopes, ", "))
 		}
 		for _, v := range st.Variables {
 			if v.Builtin {
@@ -627,11 +628,45 @@ func scrubURL(raw string) string {
 	return u.String()
 }
 
-func approved(st stacks.Stack) *stacks.StackManifest {
-	if st.Approved == nil {
+func grantsOfKind(rev *stacks.StackRevision, kind stacks.StackGrantKind) []stacks.StackGrant {
+	if rev == nil {
 		return nil
 	}
-	return &st.Approved.Manifest
+	var out []stacks.StackGrant
+	for _, g := range rev.Grants {
+		if g.Kind == kind {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func grantField(g stacks.StackGrant, name stacks.StackGrantFieldName) string {
+	for _, f := range g.Fields {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	return ""
+}
+
+func apiScopes(rev *stacks.StackRevision) []string {
+	apis := grantsOfKind(rev, stacks.StackGrantKindAPI)
+	if len(apis) == 0 {
+		return nil
+	}
+	out := make([]string, len(apis))
+	for i, g := range apis {
+		out[i] = g.Subject
+	}
+	return out
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }
 
 // routeHost is a route's full host name: a bare label is served under the

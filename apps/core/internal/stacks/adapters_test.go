@@ -275,11 +275,11 @@ func TestHostDomainAndStateDirArePerService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s1.Fetched.Manifest.Routes[0].Host != "app.one.test" {
-		t.Errorf("svc1 route = %q, want app.one.test", s1.Fetched.Manifest.Routes[0].Host)
+	if s1.Fetched.Grants[0].Subject != "app.one.test" {
+		t.Errorf("svc1 route = %q, want app.one.test", s1.Fetched.Grants[0].Subject)
 	}
-	if s2.Fetched.Manifest.Routes[0].Host != "app.two.test" {
-		t.Errorf("svc2 route = %q, want app.two.test", s2.Fetched.Manifest.Routes[0].Host)
+	if s2.Fetched.Grants[0].Subject != "app.two.test" {
+		t.Errorf("svc2 route = %q, want app.two.test", s2.Fetched.Grants[0].Subject)
 	}
 	svc1.host.StateDir = "/custom-one/appdata/stacks"
 	svc2.host.StateDir = "/custom-two/appdata/stacks"

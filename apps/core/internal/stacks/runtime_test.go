@@ -714,7 +714,8 @@ func TestNftRulesetDeniesByDefaultAndOpensGrants(t *testing.T) {
 		{"to":"host","port":25},
 		{"to":"192.168.1.10/32","port":53,"proto":"udp"},
 		{"to":"fd00::/64","port":443}]}}`)
-	got, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, false, linkRules{}, discoveryRules{})
+	eg, ports := grantsOf[Egress](m.GrantEntries()), grantsOf[Port](m.GrantEntries())
+	got, err := nftRuleset("my-app", "10.99.3.0/24", eg, ports, false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +756,7 @@ table inet homelab_stack_my_app {
 	if strings.Contains(got, "7781") {
 		t.Errorf("the stack listener is open without an api grant")
 	}
-	withAPI, err := nftRuleset("my-app", "10.99.3.0/24", m.Egress, m.Ports, true, linkRules{}, discoveryRules{})
+	withAPI, err := nftRuleset("my-app", "10.99.3.0/24", eg, ports, true, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +773,7 @@ func TestNftRulesetForwardsGrantedPortsFromNamedClientsOnly(t *testing.T) {
 	m := mustParse(t, `{"version":"1.0","name":"media","nixpkgs":"nixos-unstable","grants":{"ports":[
 		{"port":32400,"from":["192.168.1.0/24"]},
 		{"port":8555,"stack_port":8556,"proto":"udp","from":["192.168.1.102/32","192.168.1.236/32"]}]}}`)
-	got, err := nftRuleset("media", "10.99.1.0/24", m.Egress, m.Ports, false, linkRules{}, discoveryRules{})
+	got, err := nftRuleset("media", "10.99.1.0/24", grantsOf[Egress](m.GrantEntries()), grantsOf[Port](m.GrantEntries()), false, linkRules{}, discoveryRules{})
 	if err != nil {
 		t.Fatal(err)
 	}

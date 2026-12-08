@@ -13,7 +13,7 @@ const stack = (over: Partial<Stack> = {}): Stack =>
     want_running: true,
     generation: 3,
     generations: [],
-    fetched: { rev: "b", url: "", at: "", manifest: { version: "1.0", name: "media", routes: [], egress: [], gpu: false, health: { units: [] } } },
+    fetched: { rev: "b", url: "", at: "", manifest: { version: "1.0", name: "media", health: { units: [] } } },
     ...over,
   }) as Stack;
 
@@ -108,7 +108,7 @@ describe("nixpkgsOnly", () => {
 });
 
 describe("updateReasons, updateChipLabel, and updateBanner", () => {
-  const manifest = { version: "1.0", name: "media", nixpkgs: "nixos-unstable", containers: false, ports: [], routes: [], egress: [], gpu: false, health: { units: [] } };
+  const manifest = { version: "1.0", name: "media", nixpkgs: "nixos-unstable", health: { units: [] } };
   const gen = { id: 2, rev: "aaaaaaa111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" };
   const revOf = (rev: string): Stack["fetched"] => ({ rev, url: "", at: "", manifest });
   const approved = revOf("bbbbbbb222");

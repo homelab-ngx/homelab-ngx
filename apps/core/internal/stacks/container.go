@@ -20,6 +20,25 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
+// containerEnforcer sets systemd-nspawn's binds, device permissions, and
+// system-call filters when a container boots. Changes to its owned grants
+// take effect on the next container restart.
+var containerEnforcer = grantEnforcer{
+	name:            "container",
+	requiresRestart: true,
+	owns: map[StackGrantKind]bool{
+		GrantRoute:      false,
+		GrantStorage:    true,
+		GrantGPU:        true,
+		GrantEgress:     false,
+		GrantPort:       false,
+		GrantDiscovery:  false,
+		GrantAnnounce:   false,
+		GrantContainers: true,
+		GrantAPI:        true,
+	},
+}
+
 // Host is what the runtime uses of the machine it runs on.
 type Host struct {
 	Runner cmdrunner.Runner
@@ -213,7 +232,8 @@ type hostBind struct {
 // its own root instead.
 func hostBinds(m Manifest, vars []storedVar, folders []storedFolder, stateDir string) ([]hostBind, error) {
 	var out []hostBind
-	for _, d := range m.pathVars() {
+	for _, sg := range grantsOf[StorageGrant](containerEnforcer.selectFrom(m.GrantEntries())) {
+		d := sg.Variable
 		value, src := resolve(d, vars, stateDir)
 		if src == SourceUnset {
 			if d.Required {
@@ -330,13 +350,14 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"--bind-ro="+filepath.Join(stateDir, netDirName)+":"+stackNetDir,
 		"--bind-ro="+varsDir+":"+stackVarsDir+":idmap",
 	)
-	if m.GPU {
+	active := containerEnforcer.selectFrom(m.GrantEntries())
+	if len(grantsOf[GPUGrant](active)) > 0 {
 		a = append(a, "--bind=/dev/dri", "--property=DeviceAllow=char-drm rwm")
 	}
-	if m.Containers {
+	if len(grantsOf[ContainersGrant](active)) > 0 {
 		a = append(a, "--system-call-filter=bpf add_key keyctl")
 	}
-	if len(m.API) > 0 {
+	if len(grantsOf[APIGrant](active)) > 0 {
 		a = append(a, "--bind-ro="+filepath.Join(stateDir, apiEnvDirName)+":"+stackAPIDir+":idmap")
 	}
 	for _, b := range binds {
@@ -554,7 +575,7 @@ func (s *Service) boot(ctx context.Context, name, subnet string, ev enabledView)
 		return fmt.Errorf("issuing the stack's API token: %w", err)
 	}
 	eff := ev.effective
-	if len(eff.API) > 0 {
+	if len(grantsOf[APIGrant](containerEnforcer.selectFrom(eff.GrantEntries()))) > 0 {
 		if err := mkdirs(0o700, s.apiEnvDir(name)); err != nil {
 			return err
 		}

@@ -469,45 +469,6 @@ func (s *Service) ApproveStack(ctx context.Context, name string, req StackApprov
 	return s.approveWithEnabled(ctx, name, req)
 }
 
-// portClash refuses a manifest that forwards a host port another stack's
-// approved manifest already forwards: only one of them could get it. The
-// same goes for a discovery port, since the LAN's answers go to one stack,
-// and for an mDNS service another stack announces under the same name.
-func (s *Service) portClash(ctx context.Context, name string, m Manifest) error {
-	if len(m.Ports) == 0 && len(m.Discovery) == 0 && len(m.Announce) == 0 {
-		return nil
-	}
-	rows, err := s.st.Queries().ListStacks(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		other, ok, err := s.approvedManifest(r)
-		if err != nil || !ok || r.Name == name {
-			continue
-		}
-		other = viewEnabledRow(r, other).effective
-		for _, p := range m.Ports {
-			for _, o := range other.Ports {
-				if p.Port == o.Port && p.Proto == o.Proto {
-					return httpx.Conflict("port_taken", "host port %d/%s is already forwarded to stack %q", p.Port, p.Proto, r.Name)
-				}
-			}
-		}
-		for _, d := range m.Discovery {
-			// Many stacks may share a protocol: each gets the LAN's
-			// searches and answers for itself.
-			if d.Protocol == "" && slices.Contains(other.Discovery, d) {
-				return httpx.Conflict("discovery_taken", "broadcasts on UDP port %d are already relayed to stack %q", d.Port, r.Name)
-			}
-		}
-		if err := announceClash(name, m, r.Name, other); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Remove forgets a stopped stack: its approvals, generations, routes, rules,
 // profile and delivered variables. Its state directory, with the stored
 // variables, is left in place.
@@ -666,7 +627,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 			return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 		}
 	}
-	for i, r := range m.Routes {
+	for i, r := range grantsOf[Route](m.GrantEntries()) {
 		if IsLabel(r.Host) { // left a label: this host has no domain set
 			return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
 				"%s at %s: routes[%d].host %q is a label, and this host has no domain to serve it under (services.homelab-daemon.stacks.domain)", ManifestFile, f.Rev, i, r.Host)
@@ -825,7 +786,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 			v.IdleGrants = append(v.IdleGrants, StackIdleGrant{
 				Kind:       StackGrantKindEgress,
 				Subject:    e.To,
-				Fields:     []StackGrantField{{Name: "port", Value: FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))}},
+				Fields:     []StackGrantField{{Name: GrantFieldPort, Value: FormatPortSpec(e.Port, e.PortEnd, string(e.Proto))}},
 				ReasonCode: e.IdleReasonCode,
 			})
 		}

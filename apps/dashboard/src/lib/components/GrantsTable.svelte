@@ -1,6 +1,23 @@
 <script lang="ts" module>
+  import type { Schema } from "#lib/api/client.ts";
+
+  export type GrantKind = Schema<"StackGrant">["kind"];
+  export type GrantFieldName = Schema<"StackGrantField">["name"];
+
+  export const GRANT_KIND_LABEL: Record<GrantKind, string> = {
+    route: "route",
+    storage: "storage",
+    gpu: "GPU",
+    egress: "egress",
+    port: "port",
+    discovery: "discovery",
+    announce: "announce",
+    containers: "containers",
+    api: "API",
+  };
+
   export interface GrantFieldRow {
-    name: string;
+    name: GrantFieldName;
     value: string;
     /** Present (even if empty) when this field changed from old to value. */
     old?: string;
@@ -8,7 +25,7 @@
 
   export interface GrantRow {
     key: string;
-    kind: string;
+    kind: GrantKind;
     subject: string;
     fields: readonly GrantFieldRow[];
     reason?: string;
@@ -36,7 +53,7 @@
   }
   let { rows, mode, disabled = false, onToggle }: Props = $props();
 
-  const SUBJECT_HEADERS: Record<string, string> = {
+  const SUBJECT_HEADERS: Record<GrantKind, string> = {
     route: "Host",
     storage: "Path",
     gpu: "Device",
@@ -48,7 +65,7 @@
     api: "Scope",
   };
 
-  const FIELD_LABELS: Record<string, string> = {
+  const FIELD_LABELS: Record<GrantFieldName, string> = {
     name: "Name",
     port: "Port",
     txt: "TXT",
@@ -62,13 +79,13 @@
     syscalls: "System calls",
   };
 
-  const HAS_FIELD_HELP = new Set(["name", "txt", "mount", "default", "from", "group", "syscalls"]);
+  const HAS_FIELD_HELP = new Set<GrantFieldName>(["name", "txt", "mount", "default", "from", "group", "syscalls"]);
 
-  function fieldLabel(name: string): string {
-    return FIELD_LABELS[name] ?? name.replace(/_/g, " ");
+  function fieldLabel(name: GrantFieldName): string {
+    return FIELD_LABELS[name];
   }
 
-  function displayValue(kind: string, name: string, value: string): string {
+  function displayValue(kind: GrantKind, name: GrantFieldName, value: string): string {
     if (value === "") {
       if (kind === "announce" && name === "name") return "stack name";
       return "–";
@@ -76,7 +93,7 @@
     return value;
   }
 
-  function isMutedValue(kind: string, name: string, value: string): boolean {
+  function isMutedValue(kind: GrantKind, name: GrantFieldName, value: string): boolean {
     return value === "" || (kind === "announce" && name === "name" && value === "");
   }
 
@@ -90,7 +107,7 @@
   }
 
   const fieldCols = $derived.by(() => {
-    const out: string[] = [];
+    const out: GrantFieldName[] = [];
     for (const r of rows) {
       for (const f of r.fields) {
         if (!out.includes(f.name)) out.push(f.name);
@@ -102,10 +119,10 @@
   const dedicated = $derived(fieldCols.length <= 4);
 
   const subjectHeader = $derived.by(() => {
-    const kinds = new Set(rows.map((r) => r.kind));
+    const kinds = new Set<GrantKind>(rows.map((r) => r.kind));
     if (kinds.size === 1) {
       const only = [...kinds][0]!;
-      return SUBJECT_HEADERS[only] ?? "Target";
+      return SUBJECT_HEADERS[only];
     }
     return "Target";
   });
@@ -113,7 +130,7 @@
   const compactHelpCols = $derived(fieldCols.filter((name) => HAS_FIELD_HELP.has(name)));
 </script>
 
-{#snippet helpFor(col: string)}
+{#snippet helpFor(col: GrantFieldName)}
   {#if col === "name"}
     Instance name announced on the LAN. A variable uses the host name when empty; blank uses the stack name.
   {:else if col === "txt"}

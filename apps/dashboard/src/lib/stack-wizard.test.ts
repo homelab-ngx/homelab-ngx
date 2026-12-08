@@ -65,11 +65,6 @@ describe("stack-wizard display helpers", () => {
       manifest: {
         name: "torrent",
         version: "1.0",
-        containers: false,
-        gpu: true,
-        egress: [],
-        ports: [],
-        routes: [{ host: "qui.home.example", port: 7476 }],
         variables: [{ name: "MEDIA_DIR", kind: "path", description: "", required: true, mount: "/pool/media", read_only: false }],
         health: { units: ["vpn.service"] },
       },

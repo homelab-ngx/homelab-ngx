@@ -880,15 +880,15 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 	var restartFn func([]string) bool
 	if running && g != nil && varsErr == nil {
 		gens := []store.StackGeneration{*g}
-		prevAPI := slices.Clone(filterManifest(m, storedDec).API)
+		prevAPI := tokenEnforcer.selectFrom(filterManifest(m, storedDec).GrantEntries())
 		restartFn = func(declined []string) bool {
 			cand := r
 			cand.DeclinedGrants = encodeDeclined(declined)
 			if s.restartNeeded(cand, gens, stored.Variables, stored.Folders) {
 				return true
 			}
-			nextAPI := filterManifest(m, declined).API
-			return !slices.Equal(prevAPI, nextAPI)
+			nextAPI := tokenEnforcer.selectFrom(filterManifest(m, declined).GrantEntries())
+			return !equalGrantEntries(prevAPI, nextAPI)
 		}
 	}
 
@@ -1009,11 +1009,11 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 				}
 			}
 		}
-		if err := s.portClash(ctx, name, filterManifest(m, nextDeclinedToStore)); err != nil {
+		if err := s.grantClash(ctx, name, filterManifest(m, nextDeclinedToStore).GrantEntries()); err != nil {
 			return Stack{}, err
 		}
 		if hasApproved {
-			if err := s.portClash(ctx, name, filterManifest(approved, nextDeclinedToStore)); err != nil {
+			if err := s.grantClash(ctx, name, filterManifest(approved, nextDeclinedToStore).GrantEntries()); err != nil {
 				return Stack{}, err
 			}
 		}
@@ -1145,11 +1145,11 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 			updateDeclined = len(nextDeclined) != len(prevDeclined)
 		}
 	}
-	if err := s.portClash(ctx, name, filterManifest(fetched, nextDeclined)); err != nil {
+	if err := s.grantClash(ctx, name, filterManifest(fetched, nextDeclined).GrantEntries()); err != nil {
 		return Stack{}, err
 	}
 	if g != nil {
-		if err := s.portClash(ctx, name, filterManifest(gm, nextDeclined)); err != nil {
+		if err := s.grantClash(ctx, name, filterManifest(gm, nextDeclined).GrantEntries()); err != nil {
 			return Stack{}, err
 		}
 	}
@@ -1466,94 +1466,20 @@ func validateDeclined(declined []string, name string, ms ...Manifest) ([]string,
 }
 
 // filterManifest returns a copy of m with every grant whose key is in
-// declined removed. Declined path variables are omitted from Variables while
-// env, secret and address variables stay as declared.
+// declined removed.
 func filterManifest(m Manifest, declined []string) Manifest {
 	if len(declined) == 0 {
 		return m
 	}
-	skip := make(map[string]bool, len(declined))
-	for _, k := range declined {
-		skip[k] = true
-	}
 	out := m
-	if len(m.Routes) > 0 {
-		routes := make([]Route, 0, len(m.Routes))
-		for _, r := range m.Routes {
-			if !skip[r.grantKey()] {
-				routes = append(routes, r)
-			}
-		}
-		out.Routes = routes
-	}
-	if len(m.Variables) > 0 {
-		vars := make([]Variable, 0, len(m.Variables))
-		for _, v := range m.Variables {
-			if v.Kind == VarPath && skip[v.grantKey()] {
-				continue
-			}
-			vars = append(vars, v)
-		}
-		out.Variables = vars
-	}
-	if skip["gpu"] {
-		out.GPU = false
-	}
-	if len(m.Egress) > 0 {
-		eg := make([]Egress, 0, len(m.Egress))
-		for _, e := range m.Egress {
-			if !skip[e.grantKey()] {
-				eg = append(eg, e)
-			}
-		}
-		out.Egress = eg
-	}
-	if len(m.Ports) > 0 {
-		ports := make([]Port, 0, len(m.Ports))
-		for _, p := range m.Ports {
-			if !skip[p.grantKey()] {
-				ports = append(ports, p)
-			}
-		}
-		out.Ports = ports
-	}
-	if len(m.Discovery) > 0 {
-		disc := make([]Discovery, 0, len(m.Discovery))
-		for _, d := range m.Discovery {
-			if !skip[d.grantKey()] {
-				disc = append(disc, d)
-			}
-		}
-		out.Discovery = disc
-	}
-	if len(m.Announce) > 0 {
-		ann := make([]Announce, 0, len(m.Announce))
-		for _, a := range m.Announce {
-			if !skip[a.grantKey()] {
-				ann = append(ann, a)
-			}
-		}
-		out.Announce = ann
-	}
-	if skip["containers"] {
-		out.Containers = false
-	}
-	if len(m.API) > 0 {
-		api := make([]string, 0, len(m.API))
-		for _, a := range m.API {
-			if !skip["api:"+a] {
-				api = append(api, a)
-			}
-		}
-		out.API = api
-	}
+	out.grants = filterGrants(m.grants, declined)
 	return out
 }
 
 // applyLiveGrants updates Caddy routes and firewall/relay/tunnel/mDNS rules
-// for a running stack when its declined grants change. Grants that need a
-// container restart (storage, GPU, containers) touch nothing live and instead
-// flag restart_needed.
+// for a running stack when its declined grants change. Grants owned by a
+// restart-requiring enforcer touch nothing live and instead flag
+// restart_needed.
 func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next []string) error {
 	if !s.isRunning(ctx, r.Name) || r.Subnet == "" {
 		return nil
@@ -1562,14 +1488,21 @@ func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next
 	if err != nil {
 		return err
 	}
-	effPrev := filterManifest(m, prev)
-	effNext := filterManifest(m, next)
-	if !slices.Equal(effPrev.Routes, effNext.Routes) {
-		if err := s.writeRoutes(ctx, r.Name, stackAddr(r.Subnet), effNext.Routes); err != nil {
+	prevEntries := filterManifest(m, prev).GrantEntries()
+	nextEntries := filterManifest(m, next).GrantEntries()
+	if !equalGrantEntries(routesEnforcer.selectFrom(prevEntries), routesEnforcer.selectFrom(nextEntries)) {
+		if err := s.writeRoutes(ctx, r.Name, stackAddr(r.Subnet), nextEntries); err != nil {
 			return err
 		}
 	}
-	if !equalNetGrants(effPrev, effNext) {
+	netChanged := false
+	for _, enf := range []*grantEnforcer{&firewallEnforcer, &discoveryEnforcer, &announceEnforcer} {
+		if !equalGrantEntries(enf.selectFrom(prevEntries), enf.selectFrom(nextEntries)) {
+			netChanged = true
+			break
+		}
+	}
+	if netChanged {
 		s.netMu.Lock()
 		err := s.refreshNetLocked(ctx, r.Name, false)
 		s.netMu.Unlock()
@@ -1578,39 +1511,4 @@ func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next
 		}
 	}
 	return nil
-}
-
-func equalNetGrants(a, b Manifest) bool {
-	if !slices.Equal(a.API, b.API) || len(a.Egress) != len(b.Egress) || len(a.Discovery) != len(b.Discovery) {
-		return false
-	}
-	for i := range a.Egress {
-		if a.Egress[i].To != b.Egress[i].To || a.Egress[i].Port != b.Egress[i].Port ||
-			a.Egress[i].PortEnd != b.Egress[i].PortEnd || a.Egress[i].Proto != b.Egress[i].Proto {
-			return false
-		}
-	}
-	for i := range a.Discovery {
-		if a.Discovery[i].Port != b.Discovery[i].Port || a.Discovery[i].Protocol != b.Discovery[i].Protocol {
-			return false
-		}
-	}
-	if len(a.Ports) != len(b.Ports) {
-		return false
-	}
-	for i := range a.Ports {
-		if a.Ports[i].Port != b.Ports[i].Port || a.Ports[i].Proto != b.Ports[i].Proto ||
-			a.Ports[i].To != b.Ports[i].To || !slices.Equal(a.Ports[i].From, b.Ports[i].From) {
-			return false
-		}
-	}
-	if len(a.Announce) != len(b.Announce) {
-		return false
-	}
-	for i := range a.Announce {
-		if !a.Announce[i].equal(b.Announce[i]) {
-			return false
-		}
-	}
-	return true
 }

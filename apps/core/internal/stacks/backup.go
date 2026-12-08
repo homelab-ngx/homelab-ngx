@@ -104,7 +104,7 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 		if !ok || v.Kind != VarPath {
 			return "", fmt.Errorf("%s is not a path variable of the stack", d.Variable)
 		}
-		if ev.grantDeclined(v.grantKey()) {
+		if ev.grantDeclined(StorageGrant{Variable: v}.GrantKey()) {
 			return "", fmt.Errorf("the storage grant for %s is declined", d.Variable)
 		}
 		value, src := resolve(v, vars, s.host.StateDir)
@@ -124,7 +124,7 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 		return within(bind.Host, filepath.Join(bind.Host, strings.TrimPrefix(d.Path, bind.Mount)))
 	}
 	if v, ok := mountOf(ev.manifest, d.Path); ok {
-		if ev.grantDeclined(v.grantKey()) {
+		if ev.grantDeclined(StorageGrant{Variable: v}.GrantKey()) {
 			return "", fmt.Errorf("the storage grant for %s that holds %s is declined", v.Name, d.Path)
 		}
 		return "", fmt.Errorf("the path %s that holds %s has no value", v.Name, d.Path)

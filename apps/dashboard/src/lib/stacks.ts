@@ -15,9 +15,9 @@ export function servicesOf(all: ServiceInfo[] | undefined, stack: string): Servi
 }
 
 /** The https links of a stack's approved (non-declined) routes. */
-export function routeLinks(m: StackManifest | undefined, declined?: readonly string[]): string[] {
+export function routeLinks(rev: Pick<Schema<"StackRevision">, "grants"> | undefined, declined?: readonly string[]): string[] {
   const skip = declined?.length ? new Set(declined) : null;
-  return (m?.routes ?? []).filter((r) => !skip?.has(`route:${r.host}`)).map((r) => `https://${r.host}`);
+  return (rev?.grants ?? []).filter((g) => g.kind === "route" && !skip?.has(g.key)).map((g) => `https://${g.subject}`);
 }
 
 /**

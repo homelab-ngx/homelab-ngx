@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -21,63 +20,6 @@ const v11Manifest = `{
     "discovery": [{"port": 21027}]
   }
 }`
-
-func TestV11Discovery(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, manifest, want string }{
-		{"DHCP", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":67}]}}`, "grants.discovery[0].port: 67 belongs to the host"},
-		{"DNS", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":53}]}}`, "belongs to the host"},
-		{"twice", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027},{"port":21027}]}}`, "grants.discovery[1].port: 21027 is listed twice"},
-		{"no port", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{}]}}`, "grants.discovery[0].port"},
-		{"a protocol", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":21027,"proto":"udp"}]}}`, "proto"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseManifest([]byte(tc.manifest), "")
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %v, want it to contain %q", err, tc.want)
-			}
-		})
-	}
-
-	m, err := ParseManifest([]byte(v11Manifest), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m.Discovery) != 1 || m.Discovery[0].Port != 21027 {
-		t.Errorf("discovery = %+v", m.Discovery)
-	}
-	want := Grant{
-		Key:     "discovery:21027",
-		Kind:    GrantDiscovery,
-		Subject: "21027/udp",
-		Fields:  []GrantField{{Name: "mode", Value: "broadcast"}},
-	}
-	if g := m.Grants(); !reflect.DeepEqual(g[len(g)-1], want) {
-		t.Errorf("grants = %+v", g)
-	}
-
-	// Empty discovery list normalizes away when encoded.
-	plain, err := ParseManifest([]byte(`{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[]}}`), "")
-	if err != nil || strings.Contains(encode(plain), "discovery") || plain.Discovery != nil {
-		t.Errorf("an empty discovery list: %s, %v", encode(plain), err)
-	}
-}
-
-func TestNewGrantsForDiscovery(t *testing.T) {
-	t.Parallel()
-	approved := mustParse(t, v11Manifest)
-	if g := NewGrants(approved, approved); len(g) != 0 {
-		t.Errorf("the same manifest asks for %+v", g)
-	}
-	more := mustParse(t, strings.Replace(v11Manifest, `[{"port": 21027}]`, `[{"port": 21027}, {"port": 32414}]`, 1))
-	g := NewGrants(approved, more)
-	if len(g) != 1 || g[0].Kind != GrantDiscovery || g[0].Subject != "32414/udp" {
-		t.Errorf("new grants = %+v", g)
-	}
-	if g := NewGrants(more, approved); len(g) != 0 {
-		t.Errorf("dropping a port asks for %+v", g)
-	}
-}
 
 func TestApproveRefusesADiscoveryPortAnotherStackRelays(t *testing.T) {
 	t.Parallel()
@@ -96,18 +38,6 @@ func TestApproveRefusesADiscoveryPortAnotherStackRelays(t *testing.T) {
 	}
 	_, err := svc.Approve(ctx, "other", "bbbbbbb1")
 	wantCode(t, err, 409, "discovery_taken")
-}
-
-func TestIdleDiscoveryWithoutALAN(t *testing.T) {
-	t.Parallel()
-	m := mustParse(t, v11Manifest)
-	idle := idleGrants(m, nil, Nets{})
-	if len(idle) != 3 || idle[2].Kind != GrantDiscovery || !strings.Contains(idle[2].Reason, "no LAN subnet") {
-		t.Errorf("idle = %+v", idle)
-	}
-	if idle := idleGrants(m, nil, Nets{LAN: []string{"192.168.1.0/24"}}); len(idle) != 0 {
-		t.Errorf("idle with a LAN = %+v", idle)
-	}
 }
 
 func TestNftRulesetRelaysDiscovery(t *testing.T) {

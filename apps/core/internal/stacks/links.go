@@ -710,8 +710,9 @@ func (s *Service) linksAndNetworkView(
 	}
 
 	// 2. Reverse proxy.
-	rpInbound := make([]StackNetworkPath, 0, len(m.Routes))
-	for _, rt := range m.Routes {
+	routes := grantsOf[Route](routesEnforcer.selectFrom(m.GrantEntries()))
+	rpInbound := make([]StackNetworkPath, 0, len(routes))
+	for _, rt := range routes {
 		rpInbound = append(rpInbound, StackNetworkPath{
 			Protocol:   "https",
 			Port:       443,
@@ -735,17 +736,22 @@ func (s *Service) linksAndNetworkView(
 	}
 
 	// 3. Host.
+	fwEntries := firewallEnforcer.selectFrom(m.GrantEntries())
+	mAPI := apiScopesFrom(fwEntries)
+	approvedAPI := apiScopesFrom(firewallEnforcer.selectFrom(approved.GrantEntries()))
+	mEgress := grantsOf[Egress](fwEntries)
+	mPorts := grantsOf[Port](fwEntries)
 	hostOut := []StackNetworkPath{}
-	if len(m.API) > 0 && hasApproved && len(approved.API) > 0 {
+	if len(mAPI) > 0 && hasApproved && len(approvedAPI) > 0 {
 		hostOut = append(hostOut, StackNetworkPath{
 			Protocol:  "tcp",
 			Port:      APIPort,
 			Addresses: gwSlice,
-			Scopes:    slices.Clone(m.API),
+			Scopes:    mAPI,
 			Source:    NetworkSourceManifest,
 		})
 	}
-	for _, e := range m.Egress {
+	for _, e := range mEgress {
 		if e.To == EgressHost {
 			hostOut = append(hostOut, StackNetworkPath{
 				Protocol:  e.Proto,
@@ -816,7 +822,7 @@ func (s *Service) linksAndNetworkView(
 	}
 
 	if varsOK {
-		for _, e := range m.Egress {
+		for _, e := range mEgress {
 			if e.To == EgressHost {
 				continue
 			}
@@ -855,7 +861,7 @@ func (s *Service) linksAndNetworkView(
 			}
 		}
 
-		for _, p := range m.Ports {
+		for _, p := range mPorts {
 			var resolved []string
 			for _, c := range p.From {
 				for _, a := range netRef(m, vars, nets, c) {

@@ -23,15 +23,6 @@ func toStackGrant(g Grant) StackGrant {
 	}
 }
 
-func grantFieldVal(g Grant, name string) (string, bool) {
-	for _, f := range g.Fields {
-		if f.Name == name {
-			return f.Value, true
-		}
-	}
-	return "", false
-}
-
 func sameGrantFields(a, b []GrantField) bool {
 	if len(a) != len(b) {
 		return false
@@ -53,11 +44,11 @@ func unchangedFieldChanges(fields []GrantField) []StackGrantFieldChange {
 }
 
 func diffGrantFields(oldF, newF []GrantField) []StackGrantFieldChange {
-	oldByName := make(map[string]string, len(oldF))
+	oldByName := make(map[StackGrantFieldName]string, len(oldF))
 	for _, f := range oldF {
 		oldByName[f.Name] = f.Value
 	}
-	newByName := make(map[string]bool, len(newF))
+	newByName := make(map[StackGrantFieldName]bool, len(newF))
 	out := make([]StackGrantFieldChange, 0, len(newF)+len(oldF))
 	for _, f := range newF {
 		newByName[f.Name] = true
@@ -85,9 +76,11 @@ func diffGrantFields(oldF, newF []GrantField) []StackGrantFieldChange {
 // grantChanges returns the grant differences between approved and next, per
 // field: added, changed (with old and new on each changed field), and removed.
 // Grants match first on exact key, then among remaining grants on (kind,
-// subject), so a renamed announce entry shows as one changed row rather than
-// one added and one removed.
+// subject), then by same-kind coverage (e.g. a renamed path variable at the
+// same mount).
 func grantChanges(approved, next Manifest) []StackGrantChange {
+	oldEntries := approved.GrantEntries()
+	newEntries := next.GrantEntries()
 	oldGrants := approved.Grants()
 	newGrants := next.Grants()
 	needSet := make(map[string]bool)
@@ -154,32 +147,20 @@ func grantChanges(approved, next Manifest) []StackGrantChange {
 		}
 	}
 
-	// Pass 3: match remaining storage grants on the same mount (e.g. fixed
-	// storage migrating to a path variable at the same mount).
-	oldByMount := make(map[string]int)
-	for i, g := range oldGrants {
-		if !matchedOld[i] && g.Kind == GrantStorage {
-			if m, ok := grantFieldVal(g, "mount"); ok {
-				oldByMount[m] = i
-			}
-		}
-	}
-	for j, newG := range newGrants {
-		if matchedNew[j] || newG.Kind != GrantStorage {
+	// Pass 3: match remaining entries of the same kind where one covers the other.
+	for j, newE := range newEntries {
+		if matchedNew[j] {
 			continue
 		}
-		if m, ok := grantFieldVal(newG, "mount"); ok {
-			if i, found := oldByMount[m]; found && !matchedOld[i] {
+		for i, oldE := range oldEntries {
+			if matchedOld[i] || oldE.GrantKind() != newE.GrantKind() {
+				continue
+			}
+			if newE.CoveredBy(oldE) || oldE.CoveredBy(newE) {
 				matchedOld[i] = true
 				matchedNew[j] = true
-				oldMode, _ := grantFieldVal(oldGrants[i], "mode")
-				newMode, _ := grantFieldVal(newG, "mode")
-				// An equivalent storage-to-path-variable migration asks for
-				// nothing new and drops nothing.
-				if !needSet[newG.Key] && oldMode == newMode {
-					continue
-				}
 				recordChanged(i, j)
+				break
 			}
 		}
 	}

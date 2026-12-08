@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -325,7 +326,7 @@ type StackServiceVerdict struct {
 // StackGrantVerdict is the daemon's decision on one grant under the checked state.
 type StackGrantVerdict struct {
 	Key          string            `json:"key" doc:"Stable identifier for this grant."`
-	Kind         StackGrantKind    `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Kind         StackGrantKind    `json:"kind"`
 	Subject      string            `json:"subject" doc:"Primary value naming this grant."`
 	Fields       []StackGrantField `json:"fields" doc:"Ordered fields describing this grant."`
 	Reason       string            `json:"reason,omitempty" doc:"Why the stack asks for this grant."`
@@ -411,15 +412,25 @@ type StackOwnNixpkgs struct {
 
 // StackGrantField is one labelled value of a grant.
 type StackGrantField struct {
-	Name  string `json:"name" doc:"Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls."`
-	Value string `json:"value" doc:"Literal value for this field."`
+	Name  StackGrantFieldName `json:"name" doc:"Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls."`
+	Value string              `json:"value" doc:"Literal value for this field."`
+}
+
+// Schema returns a closed string enum of every field name declared by a grant kind.
+func (StackGrantFieldName) Schema(_ huma.Registry) *huma.Schema {
+	names := allGrantFieldNames()
+	vals := make([]any, len(names))
+	for i, n := range names {
+		vals[i] = string(n)
+	}
+	return &huma.Schema{Type: huma.TypeString, Enum: vals}
 }
 
 // StackGrant One thing a manifest asks of the host, as structured fields.
 type StackGrant struct {
 	// Key Stable identifier for this grant.
 	Key  string         `json:"key" doc:"Stable identifier for this grant: route:<host>, port:<port>/<proto>, storage:<variable>, egress:<to>:<port>/<proto>, discovery:<port|protocol>, announce:<type>[:<name>], gpu, containers or api:<scope>."`
-	Kind StackGrantKind `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Kind StackGrantKind `json:"kind"`
 	// Subject The primary value naming this grant (host, path, variable, port, service type, protocol or scope).
 	Subject string `json:"subject" doc:"Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope."`
 	// Fields Ordered name/value pairs describing the rest of the grant.
@@ -440,11 +451,11 @@ func (g StackGrant) Summary() string {
 	parts := make([]string, 0, len(g.Fields))
 	for _, f := range g.Fields {
 		v := f.Value
-		if v == "" && g.Kind == StackGrantKindAnnounce && f.Name == "name" {
+		if v == "" && g.Kind == StackGrantKindAnnounce && f.Name == GrantFieldName {
 			v = "stack name"
 		}
 		if v != "" {
-			parts = append(parts, f.Name+"="+v)
+			parts = append(parts, string(f.Name)+"="+v)
 		}
 	}
 	if len(parts) == 0 {
@@ -471,16 +482,16 @@ const (
 // StackGrantFieldChange is one field of a grant in a review diff.
 // Old is present (possibly empty) only when the field changed from Old to Value.
 type StackGrantFieldChange struct {
-	Name  string  `json:"name" doc:"Field identifier."`
-	Value string  `json:"value" doc:"Fetched value, or approved value when the grant was removed."`
-	Old   *string `json:"old,omitempty" doc:"Approved value when this field changed."`
+	Name  StackGrantFieldName `json:"name" doc:"Field identifier."`
+	Value string              `json:"value" doc:"Fetched value, or approved value when the grant was removed."`
+	Old   *string             `json:"old,omitempty" doc:"Approved value when this field changed."`
 }
 
 // StackGrantChange is one grant difference between the approved and fetched manifests.
 type StackGrantChange struct {
 	Change          StackGrantChangeKind    `json:"change" enum:"added,removed,changed" doc:"Whether the fetched commit adds, removes or changes this grant."`
 	Key             string                  `json:"key" doc:"Stable key of the grant (fetched key for added and changed, approved key for removed)."`
-	Kind            StackGrantKind          `json:"kind" enum:"route,storage,gpu,egress,port,discovery,announce,containers,api"`
+	Kind            StackGrantKind          `json:"kind"`
 	Subject         string                  `json:"subject" doc:"Primary value naming this grant."`
 	Fields          []StackGrantFieldChange `json:"fields" doc:"Ordered fields of the grant, with old set on any field that changed."`
 	Reason          string                  `json:"reason,omitempty" doc:"Why the stack asks for this grant, as its manifest states it."`
@@ -505,7 +516,7 @@ const (
 // StackIdleGrant A port, egress, discovery, announce or link grant that opens nothing on this host now.
 type StackIdleGrant struct {
 	Key        string              `json:"key,omitempty" doc:"Stable key of the grant, when it is a manifest grant."`
-	Kind       StackGrantKind      `json:"kind" enum:"egress,port,discovery,announce,link"`
+	Kind       StackGrantKind      `json:"kind"`
 	Subject    string              `json:"subject" doc:"Primary value naming this grant."`
 	Fields     []StackGrantField   `json:"fields" doc:"Ordered fields of this grant."`
 	ReasonCode StackIdleReasonCode `json:"reason_code" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason the grant opens nothing now."`
@@ -514,8 +525,32 @@ type StackIdleGrant struct {
 	Reason string `json:"reason,omitempty" doc:"What it waits for: a host setting, a variable's value, or a linked stack that is stopped or frozen."`
 }
 
+// TransformSchema derives the idle grant kind enum from the enforcers that can
+// report an idle grant, plus "link" for added stack links.
+func (StackIdleGrant) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	kinds := append(idleGrantKinds(), StackGrantKindLink)
+	vals := make([]any, len(kinds))
+	for i, k := range kinds {
+		vals[i] = string(k)
+	}
+	if p := s.Properties["kind"]; p != nil {
+		p.Enum = vals
+	}
+	return s
+}
+
 // StackGrantKind is the kind of a StackGrant.
 type StackGrantKind string
+
+// Schema returns a closed string enum of every declared manifest grant kind.
+func (StackGrantKind) Schema(_ huma.Registry) *huma.Schema {
+	kinds := allGrantKinds()
+	vals := make([]any, len(kinds))
+	for i, k := range kinds {
+		vals[i] = string(k)
+	}
+	return &huma.Schema{Type: huma.TypeString, Enum: vals}
+}
 
 // Values of StackGrantKind. The generated client named them Route, Storage
 // and so on; here those names are the manifest's own types.
@@ -547,9 +582,9 @@ type StackLockEntry struct {
 	// DeclinedGrants Stable keys of grants the operator declined.
 	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the operator declined."`
 
-	// Manifest The validated `homelab-stack.json` of a commit, with defaults filled
-	// in. The system built is its `nixosModules.default` on the daemon's base module.
-	Manifest StackManifest `json:"manifest"`
+	// Manifest The validated `homelab-stack.json` of a commit, kept verbatim in
+	// its 1.x wire format so a restore reinstates every grant.
+	Manifest json.RawMessage `json:"manifest"`
 
 	// Label The name the dashboard shows for the stack. Absent: its name.
 	Label string `json:"label,omitempty" doc:"The name the dashboard shows for the stack. Absent: its name."`
@@ -575,20 +610,23 @@ type StackLockEntry struct {
 	WantRunning bool   `json:"want_running"`
 }
 
-// StackManifest The validated `homelab-stack.json` of a commit, with defaults filled
-// in. The system built is its `nixosModules.default` on the daemon's base module.
+// TransformSchema exposes manifest as an open JSON object matching homelab-stack.json.
+func (StackLockEntry) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	s.Properties["manifest"] = &huma.Schema{
+		Type:                 huma.TypeObject,
+		AdditionalProperties: true,
+		Description:          "The validated homelab-stack.json of a commit, in its 1.x format.",
+	}
+	return s
+}
+
+// StackManifest Non-grant metadata from the validated `homelab-stack.json` of a
+// commit, with defaults filled in. Grants are carried alongside it in
+// StackRevision.Grants.
 type StackManifest struct {
 	// AddedFolders How the dashboard asks for added folders: each is named and mounted under one directory.
 	AddedFolders *StackManifestAddedFolders `json:"added_folders,omitempty" doc:"How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant."`
-
-	// Api Scopes of the daemon API the stack may call.
-	Api []string `json:"api,omitempty" enum:"read,control" doc:"Scopes of the daemon API the stack may call on the stack listener."`
-
-	// Containers The stack may run podman.
-	Containers bool                  `json:"containers" doc:"The stack may run podman."`
-	Egress     []StackManifestEgress `json:"egress"`
-	Gpu        bool                  `json:"gpu"`
-	Health     StackManifestHealth   `json:"health"`
+	Health       StackManifestHealth        `json:"health"`
 
 	// Icon The stack's icon: an https URL, a file in the repo or an icon name.
 	Icon string `json:"icon,omitempty" doc:"The stack's icon: an https URL, a file in the stack's repo (such as icons/app.svg), or a name in the dashboard-icons set (such as jellyfin)."`
@@ -602,16 +640,6 @@ type StackManifest struct {
 
 	// Backup What the stack recommends backing up.
 	Backup *StackManifestBackup `json:"backup,omitempty" doc:"What the stack recommends backing up, and the unit that prepares it."`
-
-	// Discovery How LAN devices find the stack: broadcast ports and multicast protocols.
-	Discovery []StackManifestDiscovery `json:"discovery,omitempty" doc:"How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's."`
-
-	// Announce DNS-SD services the host announces by mDNS on its LAN for the stack.
-	Announce []StackManifestAnnounce `json:"announce,omitempty" doc:"DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number."`
-
-	// Ports Host ports forwarded to the stack for the named clients.
-	Ports  []StackManifestPort  `json:"ports" doc:"Host ports forwarded to the stack for the named clients."`
-	Routes []StackManifestRoute `json:"routes"`
 
 	// Services What the manifest says about the stack's services, each by its unit.
 	Services []StackManifestService `json:"services,omitempty" doc:"What the manifest says about the stack's services, each by its unit inside the stack."`
@@ -718,16 +746,6 @@ type StackManifestVariable struct {
 	Type string `json:"type,omitempty" enum:"string,number,boolean" doc:"What an env variable's value is, for the dashboard's input. Values are not checked against it."`
 }
 
-// StackManifestEgress is an egress grant.
-type StackManifestEgress struct {
-	Port   int                      `json:"port"`
-	Proto  StackManifestEgressProto `json:"proto" enum:"tcp,udp"`
-	Reason string                   `json:"reason,omitempty" doc:"Why the stack asks for this egress grant."`
-
-	// To `host`, a CIDR, or $NAME, an address variable.
-	To string `json:"to" doc:"host, a CIDR, or $NAME, an address variable."`
-}
-
 // StackManifestHealth is the health check.
 type StackManifestHealth struct {
 	Http  *StackManifestHealthHttp `json:"http,omitempty"`
@@ -740,72 +758,19 @@ type StackManifestHealthHttp struct {
 	Port int    `json:"port"`
 }
 
-// StackManifestDiscovery is a discovery grant.
-type StackManifestDiscovery struct {
-	// Port The UDP port of a broadcast grant.
-	Port int `json:"port,omitempty" doc:"The UDP port of a broadcast grant, the same on the LAN and in the stack."`
-	// Protocol The multicast discovery protocol of a protocol grant.
-	Protocol string `json:"protocol,omitempty" enum:"ssdp,wsd,gdm" doc:"The multicast discovery protocol of a protocol grant."`
-	// Reason Why the stack asks for this discovery grant.
-	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this discovery grant."`
-}
-
-// StackManifestAnnounce is an announce grant.
-type StackManifestAnnounce struct {
-	// Name The instance name a client shows.
-	Name string `json:"name,omitempty" doc:"The instance name a client shows; the stack's name when absent."`
-	// Type The DNS-SD service type.
-	Type string `json:"type" doc:"The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp."`
-	// Port The host port.
-	Port int `json:"port,omitempty" doc:"The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service."`
-	// TXT The text record.
-	TXT []string `json:"txt,omitempty" doc:"The text record, as key=value strings."`
-	// Reason Why the stack asks for this announce grant.
-	Reason string `json:"reason,omitempty" doc:"Why the stack asks for this announce grant."`
-}
-
-// StackManifestPort is a port grant.
-type StackManifestPort struct {
-	// From Clients allowed through.
-	From []string `json:"from" doc:"Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable)."`
-
-	// Port Port on the host's own addresses.
-	Port   int                     `json:"port" doc:"Port on the host's own addresses."`
-	Proto  StackManifestPortsProto `json:"proto" enum:"tcp,udp"`
-	Reason string                  `json:"reason,omitempty" doc:"Why the stack asks for this port grant."`
-
-	// To Port in the stack.
-	To int `json:"to" doc:"Port in the stack."`
-}
-
-// StackManifestRoute is a route grant.
-type StackManifestRoute struct {
-	Host string `json:"host"`
-
-	// MaxBody Request body limit, such as 50GB.
-	MaxBody string `json:"max_body,omitempty" doc:"Request body limit, such as 50GB."`
-	Port    int    `json:"port"`
-	Reason  string `json:"reason,omitempty" doc:"Why the stack asks for this route."`
-}
-
 // TransformSchema documents the schema.
 func (StackManifest) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	s.Description = "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module."
+	s.Description = "Non-grant metadata from the validated homelab-stack.json of a commit, with defaults filled in. Grants are carried alongside it in StackRevision.Grants."
 	return s
 }
 
-// StackManifestEgressProto is an egress grant's protocol.
-type StackManifestEgressProto string
+// StackEgressProto is an added egress entry's protocol.
+type StackEgressProto string
 
-// StackManifestPortsProto is a port grant's protocol.
-type StackManifestPortsProto string
-
-// Values of the protocols.
+// Values of StackEgressProto.
 const (
-	StackManifestEgressProtoTcp StackManifestEgressProto = "tcp"
-	StackManifestEgressProtoUdp StackManifestEgressProto = "udp"
-	StackManifestPortsProtoTcp  StackManifestPortsProto  = "tcp"
-	StackManifestPortsProtoUdp  StackManifestPortsProto  = "udp"
+	StackEgressProtoTcp StackEgressProto = "tcp"
+	StackEgressProtoUdp StackEgressProto = "udp"
 )
 
 // StackBuildingPackage is a package nix is building now.
@@ -1162,22 +1127,22 @@ type StackLinkAdd struct {
 // StackEgress is an added egress entry: an outbound destination, port or
 // port range, and protocol opened by the operator on top of the manifest.
 type StackEgress struct {
-	To             string                   `json:"to" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
-	Port           int                      `json:"port" doc:"Port number, or the start of a port range."`
-	PortEnd        int                      `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port."`
-	Proto          StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
-	Addresses      []string                 `json:"addresses,omitempty" doc:"Resolved destination addresses or CIDRs on this host; empty while idle."`
-	Idle           bool                     `json:"idle,omitempty" doc:"True when the destination word stands for a network that is off on this host."`
-	IdleReasonCode StackIdleReasonCode      `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason an idle entry opens nothing now."`
-	UpdatedAt      time.Time                `json:"updated_at"`
+	To             string              `json:"to" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
+	Port           int                 `json:"port" doc:"Port number, or the start of a port range."`
+	PortEnd        int                 `json:"port_end,omitempty" doc:"End of a port range (inclusive); absent for a single port."`
+	Proto          StackEgressProto    `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
+	Addresses      []string            `json:"addresses,omitempty" doc:"Resolved destination addresses or CIDRs on this host; empty while idle."`
+	Idle           bool                `json:"idle,omitempty" doc:"True when the destination word stands for a network that is off on this host."`
+	IdleReasonCode StackIdleReasonCode `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason an idle entry opens nothing now."`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 // StackEgressIn is one added egress entry in StackEgressSet.
 type StackEgressIn struct {
-	To      string                   `json:"to" minLength:"1" maxLength:"64" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
-	Port    int                      `json:"port" minimum:"1" maximum:"65535" doc:"Port number, or the start of a port range."`
-	PortEnd int                      `json:"port_end,omitempty" maximum:"65535" doc:"End of a port range (inclusive); omit for a single port."`
-	Proto   StackManifestEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
+	To      string           `json:"to" minLength:"1" maxLength:"64" doc:"Destination: lan, vpn, tailnet, host, an IPv4 address, or a CIDR."`
+	Port    int              `json:"port" minimum:"1" maximum:"65535" doc:"Port number, or the start of a port range."`
+	PortEnd int              `json:"port_end,omitempty" maximum:"65535" doc:"End of a port range (inclusive); omit for a single port."`
+	Proto   StackEgressProto `json:"proto" enum:"tcp,udp" doc:"Protocol: tcp or udp."`
 }
 
 // StackEgressSet replaces a stack's added egress entries.

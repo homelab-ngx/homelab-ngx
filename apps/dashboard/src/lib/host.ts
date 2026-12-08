@@ -297,8 +297,9 @@ export function approvedStackTargets(stacks: Stack[] | undefined, domain: { doma
   const seen = new Set<string>();
   for (const s of stacks ?? []) {
     const title = s.label || s.name;
-    for (const r of s.approved?.manifest?.routes ?? []) {
-      const host = r.host.toLowerCase();
+    for (const g of s.approved?.grants ?? []) {
+      if (g.kind !== "route") continue;
+      const host = g.subject.toLowerCase();
       if (!host || seen.has(host) || isDashboardTarget(host, domain)) continue;
       seen.add(host);
       const target = suffix && host.endsWith(suffix) ? host.slice(0, -suffix.length) : host;

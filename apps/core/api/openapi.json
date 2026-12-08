@@ -7730,6 +7730,19 @@
         "properties": {
           "name": {
             "description": "Field identifier, such as port, mount, mode, default, from, stack_port, max_body, group, name, txt or syscalls.",
+            "enum": [
+              "port",
+              "max_body",
+              "mount",
+              "mode",
+              "default",
+              "from",
+              "stack_port",
+              "group",
+              "name",
+              "txt",
+              "syscalls"
+            ],
             "type": "string"
           },
           "value": {
@@ -7748,6 +7761,19 @@
         "properties": {
           "name": {
             "description": "Field identifier.",
+            "enum": [
+              "port",
+              "max_body",
+              "mount",
+              "mode",
+              "default",
+              "from",
+              "stack_port",
+              "group",
+              "name",
+              "txt",
+              "syscalls"
+            ],
             "type": "string"
           },
           "old": {
@@ -8121,7 +8147,9 @@
             "type": "string"
           },
           "manifest": {
-            "$ref": "#/components/schemas/StackManifest"
+            "additionalProperties": true,
+            "description": "The validated homelab-stack.json of a commit, in its 1.x format.",
+            "type": "object"
           },
           "name": {
             "type": "string"
@@ -8173,29 +8201,11 @@
       },
       "StackManifest": {
         "additionalProperties": false,
-        "description": "The validated homelab-stack.json of a commit, with defaults filled in. The system built is its nixosModules.default on the daemon's base module.",
+        "description": "Non-grant metadata from the validated homelab-stack.json of a commit, with defaults filled in. Grants are carried alongside it in StackRevision.Grants.",
         "properties": {
           "added_folders": {
             "$ref": "#/components/schemas/StackManifestAddedFolders",
             "description": "How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant."
-          },
-          "announce": {
-            "description": "DNS-SD services the host announces by mDNS on its LAN for the stack, such as _smb._tcp for a Mac's Finder. Each port needs a ports grant from lan on the same number.",
-            "items": {
-              "$ref": "#/components/schemas/StackManifestAnnounce"
-            },
-            "type": "array"
-          },
-          "api": {
-            "description": "Scopes of the daemon API the stack may call on the stack listener.",
-            "items": {
-              "enum": [
-                "read",
-                "control"
-              ],
-              "type": "string"
-            },
-            "type": "array"
           },
           "apps_pinned": {
             "description": "The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update.",
@@ -8204,26 +8214,6 @@
           "backup": {
             "$ref": "#/components/schemas/StackManifestBackup",
             "description": "What the stack recommends backing up, and the unit that prepares it."
-          },
-          "containers": {
-            "description": "The stack may run podman.",
-            "type": "boolean"
-          },
-          "discovery": {
-            "description": "How LAN devices find the stack: UDP ports whose IPv4 broadcasts the host relays both ways, and multicast discovery protocols relayed with the host's LAN address in place of the stack's.",
-            "items": {
-              "$ref": "#/components/schemas/StackManifestDiscovery"
-            },
-            "type": "array"
-          },
-          "egress": {
-            "items": {
-              "$ref": "#/components/schemas/StackManifestEgress"
-            },
-            "type": "array"
-          },
-          "gpu": {
-            "type": "boolean"
           },
           "health": {
             "$ref": "#/components/schemas/StackManifestHealth"
@@ -8238,19 +8228,6 @@
           "nixpkgs": {
             "description": "The nixpkgs the repo recommends: nixos-unstable, nixos-YY.MM or a NixOS/nixpkgs commit.",
             "type": "string"
-          },
-          "ports": {
-            "description": "Host ports forwarded to the stack for the named clients.",
-            "items": {
-              "$ref": "#/components/schemas/StackManifestPort"
-            },
-            "type": "array"
-          },
-          "routes": {
-            "items": {
-              "$ref": "#/components/schemas/StackManifestRoute"
-            },
-            "type": "array"
           },
           "services": {
             "description": "What the manifest says about the stack's services, each by its unit inside the stack.",
@@ -8272,13 +8249,8 @@
           }
         },
         "required": [
-          "containers",
-          "egress",
-          "gpu",
           "health",
           "name",
-          "ports",
-          "routes",
           "version"
         ],
         "type": "object"
@@ -8307,39 +8279,6 @@
           "under",
           "label",
           "read_only"
-        ],
-        "type": "object"
-      },
-      "StackManifestAnnounce": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "description": "The instance name a client shows; the stack's name when absent.",
-            "type": "string"
-          },
-          "port": {
-            "description": "The host port the service is on, forwarded by a ports grant from lan; absent for _adisk._tcp and _device-info._tcp, which describe another service.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "reason": {
-            "description": "Why the stack asks for this announce grant.",
-            "type": "string"
-          },
-          "txt": {
-            "description": "The text record, as key=value strings.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "type": {
-            "description": "The DNS-SD service type, _name._tcp or _name._udp, such as _smb._tcp.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
         ],
         "type": "object"
       },
@@ -8403,60 +8342,6 @@
         ],
         "type": "object"
       },
-      "StackManifestDiscovery": {
-        "additionalProperties": false,
-        "properties": {
-          "port": {
-            "description": "The UDP port of a broadcast grant, the same on the LAN and in the stack.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "protocol": {
-            "description": "The multicast discovery protocol of a protocol grant.",
-            "enum": [
-              "ssdp",
-              "wsd",
-              "gdm"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why the stack asks for this discovery grant.",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "StackManifestEgress": {
-        "additionalProperties": false,
-        "properties": {
-          "port": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "proto": {
-            "enum": [
-              "tcp",
-              "udp"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why the stack asks for this egress grant.",
-            "type": "string"
-          },
-          "to": {
-            "description": "host, a CIDR, or $NAME, an address variable.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "port",
-          "proto",
-          "to"
-        ],
-        "type": "object"
-      },
       "StackManifestHealth": {
         "additionalProperties": false,
         "properties": {
@@ -8488,71 +8373,6 @@
         },
         "required": [
           "path",
-          "port"
-        ],
-        "type": "object"
-      },
-      "StackManifestPort": {
-        "additionalProperties": false,
-        "properties": {
-          "from": {
-            "description": "Clients allowed through: CIDRs, lan (the host's LAN) and $NAME (an address variable).",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "description": "Port on the host's own addresses.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "proto": {
-            "enum": [
-              "tcp",
-              "udp"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why the stack asks for this port grant.",
-            "type": "string"
-          },
-          "to": {
-            "description": "Port in the stack.",
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "from",
-          "port",
-          "proto",
-          "to"
-        ],
-        "type": "object"
-      },
-      "StackManifestRoute": {
-        "additionalProperties": false,
-        "properties": {
-          "host": {
-            "type": "string"
-          },
-          "max_body": {
-            "description": "Request body limit, such as 50GB.",
-            "type": "string"
-          },
-          "port": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "reason": {
-            "description": "Why the stack asks for this route.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "host",
           "port"
         ],
         "type": "object"

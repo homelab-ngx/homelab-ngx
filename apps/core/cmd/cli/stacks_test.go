@@ -16,7 +16,7 @@ import (
 
 // stackJSON is a stack as the daemon reports it, with the given operation.
 func stackJSON(operation string) string {
-	rev := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","manifest":{"version":"1","name":"immich","routes":[],"storage":[],"gpu":false,"egress":[],"health":{"units":[]}}}`
+	rev := `{"rev":"aaaaaaa1","url":"github:o/r/aaaaaaa1","at":"2026-11-15T21:00:00Z","grants":[],"manifest":{"version":"1.0","name":"immich","health":{"units":[]}}}`
 	return fmt.Sprintf(`{"name":"immich","source":"github:o/r","created_at":"2026-11-15T21:00:00Z","fetched":%s,"approved":%s,"new_grants":[],
 		"running":true,"want_running":true,"generation":1,"generations":[],"address":"10.99.0.2","operation":%s,
 		"variables_ready":false,"restart_needed":false,
@@ -90,8 +90,9 @@ func TestStackShowPrintsTheGrantedAPIScopes(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/stacks/ha", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		s := strings.ReplaceAll(stackJSON("null"), `"name":"immich","routes"`, `"name":"ha","api":["read","control"],"routes"`)
-		fmt.Fprint(w, strings.Replace(s, `"name":"immich"`, `"name":"ha"`, 1))
+		apiGrants := `[{"key":"api:read","kind":"api","subject":"read","fields":[]},{"key":"api:control","kind":"api","subject":"control","fields":[]}]`
+		s := strings.ReplaceAll(stackJSON("null"), `"grants":[]`, `"grants":`+apiGrants)
+		fmt.Fprint(w, strings.ReplaceAll(s, `"name":"immich"`, `"name":"ha"`))
 	})
 	serve(t, mux)
 	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "ha") })

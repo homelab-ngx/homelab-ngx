@@ -40,8 +40,8 @@ const stack = (variables_ready: boolean): Stack =>
         needs_approval: true,
       },
     ],
-    fetched: { rev: "abcdef123456", manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
-    approved: { rev: "111111111111", manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } } },
+    fetched: { rev: "abcdef123456", manifest: { variables: [], health: { units: [] } } },
+    approved: { rev: "111111111111", manifest: { variables: [], health: { units: [] } } },
     variables: variables_ready ? [] : [{ name: "API_KEY", kind: "secret", required: true, set: false, secret: true, in_env: false, declared: true, source: "unset", description: "" }],
   }) as unknown as Stack;
 
@@ -317,7 +317,7 @@ describe("ReviewDialog", () => {
         rev: "0252cdc000",
         url: "",
         at: "",
-        manifest: { routes: [], variables: [], egress: [], ports: [], gpu: false, containers: false, health: { units: [] } },
+        manifest: { variables: [], health: { units: [] } },
       },
     } as unknown as Stack;
 
