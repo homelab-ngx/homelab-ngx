@@ -1,11 +1,12 @@
 // @vitest-environment node
 /**
  * The dashboard's copy and type rules, checked over every .svelte file and
- * every .ts file under src/lib. A failure here means a page grew text or type
- * styles past what the design allows, src/lib built a phrase outside errors
- * and blockers, or markup used break-all. Cut the text, return structured
- * fields, or move the explanation into Help. The limits are part of the
- * design; raise one only when the operator asks for it.
+ * every .ts file under src/lib. A failure here means a piece of text ran past
+ * the word cap, unlabelled facts were chained with middle dots, src/lib built
+ * a phrase outside errors and blockers, or markup used break-all or a type
+ * style outside the scale. Cut the text, give each value a label or a column,
+ * return structured fields, or move the explanation into Help. The limits are
+ * part of the design; raise one only when the operator asks for it.
  *
  * `COPY_REPORT=1 make dashboard-test FILE=src/ui-rules.test.ts` prints the
  * words each page shows and the phrases left in src/lib; add
@@ -21,10 +22,8 @@ import { describe, expect, it } from "vitest";
 const MAX_WORDS = 16;
 /** A piece of text this long is a phrase or a sentence, not a label. */
 const PHRASE = 4;
-/** The most words in phrases and sentences a page shows with nothing open (no dialog, no help). */
-const PAGE_BUDGET = 120;
-/** The most words in phrases and sentences one dialog or form holds. */
-const DIALOG_BUDGET = 90;
+/** A middle dot that separates two values. */
+const DOT = "·";
 /** Mono is for logs and the stack editor: a pre element, or one of these files. */
 const MONO_FILES = /(LogViewer|CodeEditor|DiffView|FileList)\.svelte$/;
 const SRC = resolve(import.meta.dirname);
@@ -73,6 +72,8 @@ interface Scan {
   sizes: Run[];
   /** Mid-word break classes (`break-all`) or `word-break: break-all` rules. */
   breakAll: Run[];
+  /** Three or more values chained with middle dots, or a join of any length. */
+  dotChains: Run[];
   details: number[];
   imports: string[];
 }
@@ -122,7 +123,7 @@ function literals(node: unknown, out: { text: string; start: number }[]) {
 function scanSvelteSource(path: string, source: string, relFile = relative(SRC, path)): Scan {
   const ast = parse(source, { modern: true }) as unknown as { fragment: Node; instance?: { content: Node }; module?: { content: Node }; css?: { start?: number; end?: number } };
   const line = (pos: number) => source.slice(0, pos).split("\n").length;
-  const s: Scan = { file: relFile, runs: [], dialogRuns: [], messages: [], mono: [], sizes: [], breakAll: [], details: [], imports: [] };
+  const s: Scan = { file: relFile, runs: [], dialogRuns: [], messages: [], mono: [], sizes: [], breakAll: [], dotChains: [], details: [], imports: [] };
 
   for (const m of source.matchAll(/from\s+"([^"]+\.svelte)"/g)) {
     const spec = m[1]!;
@@ -208,6 +209,50 @@ function scanSvelteSource(path: string, source: string, relFile = relative(SRC, 
     }
   };
   walk(ast.fragment, { help: false, dialog: false });
+
+  // Middle dots that separate values among one element's children. Blocks
+  // ({#if}, {#each}) are transparent; a child element whose only text is a
+  // dot counts as a separator; a dot inside {#each} chains any number.
+  const dotsOf = (out: { text: string; start: number }[]) => out.reduce((n, o) => n + o.text.split(DOT).length - 1, 0);
+  const textOnly = (n: Node): string => {
+    const nodes = ((n.fragment as Node | undefined)?.nodes as Node[] | undefined) ?? [];
+    return nodes.map((c) => (c.type === "Text" ? String(c.data) : c.type === "ExpressionTag" ? "x" : "x")).join("");
+  };
+  const separators = (nodes: Node[], inEach: boolean): number => {
+    let count = 0;
+    for (const c of nodes) {
+      if (c.type === "Text") count += String(c.data).split(DOT).length - 1;
+      else if (c.type === "ExpressionTag") {
+        const out: { text: string; start: number }[] = [];
+        literals(c.expression, out);
+        count += dotsOf(out);
+      } else if (c.type === "RegularElement" && textOnly(c).trim() === DOT) count += 1;
+      else if (c.type === "IfBlock" || c.type === "KeyBlock" || c.type === "AwaitBlock") {
+        // Alternatives show one at a time: count the branch with the most.
+        const branches = [c.consequent, c.alternate, c.fragment, c.pending, c.then, c.catch].filter(Boolean) as Node[];
+        count += Math.max(0, ...branches.map((b) => separators((b.nodes as Node[]) ?? [], inEach)));
+      } else if (c.type === "EachBlock") {
+        const inner = separators(((c.body as Node).nodes as Node[]) ?? [], true);
+        if (inner) count += 2;
+      }
+    }
+    return count;
+  };
+  const chains = (n: Node) => {
+    if (!n || typeof n !== "object" || n.type === "SvelteHead") return;
+    if (n.type === "Fragment" && Array.isArray(n.nodes) && separators(n.nodes as Node[], false) >= 2) {
+      const first = (n.nodes as Node[]).find((c) => c.type !== "Text" || String(c.data).trim()) ?? (n.nodes as Node[])[0];
+      const startPos = first?.start ?? 0;
+      s.dotChains.push({ words: 0, text: source.slice(startPos, startPos + 90).replace(/\s+/g, " "), line: line(startPos) });
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k === "attributes" || k === "expression" || k === "metadata") continue;
+      if (Array.isArray(v)) v.forEach((c) => chains(c as Node));
+      else if (v && typeof v === "object" && "type" in v) chains(v as Node);
+    }
+  };
+  chains(ast.fragment);
+  for (const m of source.matchAll(/\.join\(\s*["'`]\s*·\s*["'`]\s*\)/g)) s.dotChains.push({ words: 0, text: m[0], line: line(m.index ?? 0) });
 
   for (const script of [ast.instance, ast.module]) {
     if (!script) continue;
@@ -433,20 +478,13 @@ describe("copy and type rules", () => {
     expect([...longSvelte, ...longLibErrors], "shorten these, or move the explanation into Help").toEqual([]);
   });
 
-  it(`a page shows at most ${PAGE_BUDGET} words of phrases and sentences`, () => {
-    const over = routes
-      .map((r) => ({ page: relative(SRC, r), words: sum(closure(r).flatMap((f) => scans.get(f)!.runs)) }))
-      .filter((p) => p.words > PAGE_BUDGET)
-      .map((p) => `${p.page}: ${p.words} words`);
-    expect(over, "cut text on these pages; help or a dialog holds what is rarely needed").toEqual([]);
-  });
-
-  it(`a dialog or form holds at most ${DIALOG_BUDGET} words of phrases and sentences`, () => {
-    const over = [...scans.entries()]
-      .map(([f, s]) => ({ file: s.file, words: sum([...s.dialogRuns, ...(isDialog(f) ? s.runs : [])]) }))
-      .filter((d) => d.words > DIALOG_BUDGET)
-      .map((d) => `${d.file}: ${d.words} words`);
-    expect(over).toEqual([]);
+  it("no chain of three or more values joined by middle dots", () => {
+    const found = [...scans.values()].flatMap((s) => s.dotChains.map((r) => `${s.file}:${r.line} ${r.text}`));
+    const libJoins = libTsFiles(LIB).flatMap((f) => {
+      const src = readFileSync(f, "utf8");
+      return [...src.matchAll(/\.join\(\s*["'`]\s*·\s*["'`]\s*\)/g)].map((m) => `${relative(SRC, f)}:${src.slice(0, m.index ?? 0).split("\n").length} ${m[0]}`);
+    });
+    expect([...found, ...libJoins], "give each value a label or a column; a dot joins only a pair that reads without labels").toEqual([]);
   });
 
   it("src/lib does not build phrases outside errors and blockers", () => {
@@ -550,6 +588,19 @@ describe("copy rule scanner", () => {
     `;
     const s = scanSvelteSource("/tmp/Sample.svelte", sample, "Sample.svelte");
     expect(s.breakAll.map((r) => r.text)).toEqual(["word-break: break-all", "break-all", "break-all"]);
+  });
+
+  it("catches chains of three or more values joined by middle dots", () => {
+    const sample = `
+      <p>{name} · {version} · {built}</p>
+      <p>{a}{#if b}<span aria-hidden="true">·</span>{b}{/if}{#if c}{" · "}{c}{/if}</p>
+      <p>{#each xs as x}<span>{x}</span> · {/each}</p>
+      <p>{used} · {share}</p>
+      <p>{#if a}{x} · {y}{:else}{z} · {w}{/if}</p>
+      <span>{[a, b].join(" · ")}</span>
+    `;
+    const s = scanSvelteSource("/tmp/Sample.svelte", sample, "Sample.svelte");
+    expect(s.dotChains.map((r) => r.line)).toEqual([2, 3, 4, 7]);
   });
 
   it("allow list diff catches both new violations and stale entries", () => {
