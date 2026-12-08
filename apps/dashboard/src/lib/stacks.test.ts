@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -292,5 +292,18 @@ describe("icons", () => {
     expect(unitWord({ ...unit("media-plex", "inactive"), skipped: true } as ServiceInfo)).toBe("skipped");
     expect(unitWord({ ...unit("media-plex", "inactive"), masked: true, skipped: true } as ServiceInfo)).toBe("disabled");
     expect(unitWord(unit("media-plex", "failed"))).toBe("failed");
+  });
+});
+
+describe("isActionableIdleReason", () => {
+  it("flags host LAN and variable gaps as actionable and leaves tailnet/VPN/stopped calm", () => {
+    expect(isActionableIdleReason("no_lan")).toBe(true);
+    expect(isActionableIdleReason("variable_unset")).toBe(true);
+    expect(isActionableIdleReason("variable_invalid")).toBe(true);
+    expect(isActionableIdleReason("no_tailnet")).toBe(false);
+    expect(isActionableIdleReason("vpn_off")).toBe(false);
+    expect(isActionableIdleReason("stack_stopped")).toBe(false);
+    expect(isActionableIdleReason("stack_frozen")).toBe(false);
+    expect(isActionableIdleReason(undefined)).toBe(false);
   });
 });

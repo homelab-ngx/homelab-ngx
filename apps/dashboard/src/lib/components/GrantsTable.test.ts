@@ -143,4 +143,35 @@ describe("GrantsTable", () => {
     expect(within(table).getByText("model=MacSamba")).toBeTruthy();
     expect(within(table).getAllByRole("button", { name: "Decline" })).toHaveLength(4);
   });
+
+  it("shows idle state and reason for approved grants that are currently idle", () => {
+    const rows: GrantRow[] = [
+      {
+        key: "egress:$REMOTE:8443/tcp",
+        kind: "egress",
+        subject: "REMOTE",
+        fields: [{ name: "port", value: "8443/tcp" }],
+        idle: true,
+        idleReason: "no tailnet",
+      },
+      {
+        key: "egress:$HUB:80/tcp",
+        kind: "egress",
+        subject: "HUB",
+        fields: [{ name: "port", value: "80/tcp" }],
+        declined: true,
+        idle: true,
+        idleReason: "no tailnet",
+      },
+    ];
+    render(Harness, { props: { rows, mode: "manage" } });
+
+    const bodyRows = screen.getByRole("table").querySelectorAll<HTMLElement>("tbody tr");
+    expect(within(bodyRows[0]!).getByText("idle")).toBeTruthy();
+    expect(within(bodyRows[0]!).getByText("no tailnet")).toBeTruthy();
+    expect(within(bodyRows[0]!).queryByText("approved")).toBeNull();
+    // Declined takes precedence over idle.
+    expect(within(bodyRows[1]!).getByText("declined")).toBeTruthy();
+    expect(within(bodyRows[1]!).queryByText("no tailnet")).toBeNull();
+  });
 });

@@ -7,6 +7,7 @@
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
+  import { GRANT_KIND_LABEL } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
   import HistoryTable from "#lib/components/HistoryTable.svelte";
   import Modal from "#lib/components/Modal.svelte";
@@ -18,11 +19,14 @@
   import RowMenu from "#lib/components/RowMenu.svelte";
   import ServicesTable from "#lib/components/ServicesTable.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
+  import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import UpdateChip from "#lib/components/UpdateChip.svelte";
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
+  import { serviceDisplayName } from "#lib/stack-wizard.ts";
   import {
     idleReasonLabel,
+    isActionableIdleReason,
     routeLinks,
     servicesOf,
     stackIcon,
@@ -163,11 +167,11 @@
   };
 
   const ACCESS_CHANGE_LABEL: Record<UpdateAccessChange, string> = {
-    new_services_and_access: "new services & access",
+    new_services_and_access: "new services & grants",
     new_services: "new services",
-    new_access: "new access",
-    less_access: "less access",
-    unchanged: "same access",
+    new_access: "new grants",
+    less_access: "fewer grants",
+    unchanged: "same grants",
   };
 
   /** The host directories a removal leaves alone: the paths' values and the added folders. */
@@ -263,6 +267,18 @@
                       {shortRev(def.from)} → {shortRev(def.to)} · {def.commits || "new"} commit{def.commits === 1 ? "" : "s"} · {ACCESS_CHANGE_LABEL[def.access]}
                     </dd>
                   {/if}
+                  {#if s.update_state === "needs_approval" && s.new_grants.length > 0}
+                    <dt class="label self-baseline">New grants</dt>
+                    <dd class="min-w-0 break-words text-fg">
+                      {s.new_grants.map((g) => `${GRANT_KIND_LABEL[g.kind]} ${g.subject}`).join(", ")}
+                    </dd>
+                  {/if}
+                  {#if s.update_state === "needs_approval" && (s.new_services?.length ?? 0) > 0}
+                    <dt class="label self-baseline">New services</dt>
+                    <dd class="min-w-0 break-words text-fg">
+                      {s.new_services.map((svc) => serviceDisplayName(svc, s.name)).join(", ")}
+                    </dd>
+                  {/if}
                   {#each banner.apps as a (a.name)}
                     <dt class="label self-baseline">{a.name}</dt>
                     <dd class="min-w-0 text-muted">{a.from} → {a.to}</dd>
@@ -288,7 +304,7 @@
                 </button>
               {/if}
             </div>
-            {#if s.commits.length > 0 && s.update_state === "commits_available"}
+            {#if s.commits.length > 0}
               <Disclosure label="What changed" class="mt-1.5">
                 <ul class="text-xs">
                   {#each s.commits as c (c.rev)}
@@ -343,20 +359,30 @@
         </div>
       {/if}
       {#if s.idle_grants.length}
-        <div role="status" class="grid gap-1 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>Open nothing now:</p>
-          <ul class="grid gap-1">
+        {@const actionableIdle = s.idle_grants.some((g) => isActionableIdleReason(g.reason_code))}
+        <div
+          role="status"
+          class="grid gap-1.5 rounded-lg px-4 py-2.5 {actionableIdle
+            ? 'bg-warn-soft text-warn'
+            : 'border border-line bg-surface'}"
+        >
+          <p class="flex items-center gap-1.5 font-medium {actionableIdle ? '' : 'text-fg'}">
+            <StatusMark tone={actionableIdle ? "warn" : "idle"} />
+            <span>Idle grants</span>
+          </p>
+          <ul class="grid gap-1 text-xs">
             {#each s.idle_grants as g (`${g.kind}:${g.key ?? g.subject}`)}
               {@const idleWhy = idleReasonLabel(g.reason_code, g.variable) || g.reason}
-              <li>
-                <span class="label mr-1.5 text-warn">{g.kind}</span>
-                <span>{g.subject}</span>{#each g.fields ?? [] as f (f.name)}{#if f.value}<span class="text-warn/80"> · {f.value}</span>{/if}{/each}
-                {#if idleWhy}<span class="text-warn/80"> · {idleWhy}</span>{/if}
+              <li class="flex flex-wrap items-baseline gap-x-1.5">
+                <span class="label {actionableIdle ? 'text-warn' : ''}">{g.kind}</span>
+                <span>
+                  <span>{g.subject}</span>{#each g.fields ?? [] as f (f.name)}{#if f.value}<span class={actionableIdle ? "text-warn/80" : "text-muted"}>{" · "}{f.value}</span>{/if}{/each}{#if idleWhy}<span class={actionableIdle ? "text-warn/80" : "text-muted"}>{" · "}{idleWhy}</span>{/if}
+                </span>
               </li>
             {/each}
           </ul>
           {#if s.idle_grants.some((g) => g.reason_code === "no_lan")}
-            <p><a class="underline" href="/settings/lan">LAN settings</a></p>
+            <p class="text-xs"><a class="underline" href="/settings/lan">LAN settings</a></p>
           {/if}
         </div>
       {/if}

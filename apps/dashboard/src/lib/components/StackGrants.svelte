@@ -3,7 +3,8 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import type { Stack } from "#lib/api/client.ts";
   import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
-  import GrantsTable, { GRANT_KIND_LABEL } from "./GrantsTable.svelte";
+  import { idleReasonLabel } from "#lib/stacks.ts";
+  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
   interface Props {
@@ -22,7 +23,16 @@
     untrack(() => void session.open({ name: stack.name }));
   });
 
-  const rows = $derived(session.grantRows);
+  const idleByKey = $derived(
+    new Map(
+      (stack.idle_grants ?? [])
+        .filter((g): g is typeof g & { key: string } => Boolean(g.key))
+        .map((g) => [g.key, idleReasonLabel(g.reason_code, g.variable) || g.reason || ""]),
+    ),
+  );
+  const rows = $derived<GrantRow[]>(
+    session.grantRows.map((r) => ({ ...r, idle: idleByKey.has(r.key), idleReason: idleByKey.get(r.key) || undefined })),
+  );
   const declinedMayFail = $derived(session.declinedMayFail);
   const restartHint = $derived(session.restartNeeded);
 </script>

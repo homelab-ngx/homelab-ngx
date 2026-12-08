@@ -262,6 +262,11 @@ export function idleReasonLabel(code?: StackIdleReasonCode, variable?: string): 
   }
 }
 
+/** True when an idle grant is caused by a missing host setting or invalid/unset stack variable. */
+export function isActionableIdleReason(code?: StackIdleReasonCode): boolean {
+  return code === "no_lan" || code === "variable_unset" || code === "variable_invalid";
+}
+
 export type UpdateBannerKind =
   | "definition_app"
   | "definition_packages"

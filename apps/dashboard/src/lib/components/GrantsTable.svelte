@@ -37,6 +37,10 @@
     selectable?: boolean;
     /** True when declined or unchecked. */
     declined?: boolean;
+    /** True when approved but currently opening nothing. */
+    idle?: boolean;
+    /** Short reason the grant is currently idle (e.g. "no tailnet"). */
+    idleReason?: string;
   }
 </script>
 
@@ -103,6 +107,7 @@
       if (mode === "select" && row.mayFail) return { tone: "warn", word: "may fail" };
       return { tone: row.mayFail ? "warn" : "idle", word: "declined" };
     }
+    if (row.idle) return { tone: "idle", word: "idle" };
     return { tone: "ok", word: "approved" };
   }
 
@@ -289,14 +294,19 @@
           {/if}
 
           <td
-            class="px-3 py-2.5 align-middle whitespace-nowrap {mode === 'select'
-              ? 'max-sm:col-start-3 max-sm:row-start-1 max-sm:justify-self-end max-sm:p-0'
+            class="px-3 py-2.5 align-middle {mode === 'select'
+              ? 'whitespace-nowrap max-sm:col-start-3 max-sm:row-start-1 max-sm:justify-self-end max-sm:p-0'
               : 'max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 max-sm:p-0 max-sm:pt-0.5'}"
           >
             {#if mode === "manage"}
               <span class="label whitespace-nowrap sm:hidden">State</span>
             {/if}
-            <Pill tone={st.tone}>{st.word}</Pill>
+            <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
+              <Pill tone={st.tone}>{st.word}</Pill>
+              {#if row.idle && !row.declined && row.idleReason}
+                <span class="text-xs text-muted">{row.idleReason}</span>
+              {/if}
+            </span>
           </td>
 
           {#if mode === "manage"}

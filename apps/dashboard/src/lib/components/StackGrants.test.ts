@@ -170,4 +170,21 @@ describe("StackGrants", () => {
     expect(await screen.findByText(/May not start without storage\./)).toBeTruthy();
     expect(screen.getByText(/Applies on next restart\./)).toBeTruthy();
   });
+
+  it("marks approved grants that appear in stack.idle_grants as idle with their reason", async () => {
+    const s = grantsStack();
+    s.idle_grants = [
+      {
+        key: "route:qui.home.example",
+        kind: "egress",
+        subject: "qui.home.example",
+        fields: [],
+        reason_code: "no_tailnet",
+      },
+    ];
+    render(Harness, { props: { client: new QueryClient(), calls: fakeCalls(), stack: s } });
+
+    expect(await screen.findByText("idle")).toBeTruthy();
+    expect(screen.getByText("no tailnet")).toBeTruthy();
+  });
 });
