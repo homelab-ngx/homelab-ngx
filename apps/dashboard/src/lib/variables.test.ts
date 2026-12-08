@@ -100,8 +100,8 @@ describe("address values", () => {
 
   it("previews what the stack gets for an address value", () => {
     const nets = { lan: ["192.168.1.0/24"], vpn: [], tailnet: ["100.64.0.0/10"] };
-    expect(addressPreview("lan,192.168.1.102", nets)).toBe("192.168.1.0/24 · 192.168.1.102");
-    expect(addressPreview("vpn,tailnet", nets)).toBe("VPN off · 100.64.0.0/10");
-    expect(addressPreview("", nets)).toBe("");
+    expect(addressPreview("lan,192.168.1.102", nets)).toEqual({ addresses: ["192.168.1.0/24", "192.168.1.102"], off: [] });
+    expect(addressPreview("vpn,tailnet", nets)).toEqual({ addresses: ["100.64.0.0/10"], off: ["vpn"] });
+    expect(addressPreview("", nets)).toEqual({ addresses: [], off: [] });
   });
 });

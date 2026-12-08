@@ -4,7 +4,7 @@
   import type { Stack } from "#lib/api/client.ts";
   import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
   import { shortRev } from "#lib/format.ts";
-  import { serviceDisplayName, serviceUnitsLine } from "#lib/stack-wizard.ts";
+  import { serviceDisplayName, serviceUnitParts } from "#lib/stack-wizard.ts";
   import { packageChannelLabel, runningNixpkgs, serviceIcon, stackTitle, updateReasons } from "#lib/stacks.ts";
   import GrantsTable, { GRANT_KIND_LABEL } from "./GrantsTable.svelte";
   import Modal from "./Modal.svelte";
@@ -72,10 +72,14 @@
     open={true}
     wide
     onOpenChange={(o) => !o && close()}
-    title="{s.generation > 0 ? 'Update' : 'Approve'} {stackTitle(s)} · {shortRev(s.fetched.rev)}"
+    title={`${s.generation > 0 ? "Update" : "Approve"} Stack "${stackTitle(s)}"`}
     description="Nothing is built before approval."
   >
     <div class="flex flex-col gap-4">
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 tabular-nums">
+        <dt class="text-muted">Commit</dt>
+        <dd>{#if s.generation > 0 && s.approved}{shortRev(s.approved.rev)} → {/if}{shortRev(s.fetched.rev)}</dd>
+      </dl>
       {#if s.commits.length > 0}
         <section aria-labelledby="review-commits">
           <h3 id="review-commits" class="label">Commits <span class="ml-1.5 font-normal">{s.commits.length}</span></h3>
@@ -89,7 +93,7 @@
 
       {#if session.addedServices.length > 0}
         <section aria-labelledby="review-services">
-          <h3 id="review-services" class="label">New services</h3>
+          <h3 id="review-services" class="label">New Services</h3>
           <ul class="mt-1 divide-y divide-line">
             {#each session.addedServices as v (v.unit)}
               {@const checked = v.on}
@@ -97,7 +101,7 @@
               {@const required = v.lock_reason === "required"}
               {@const lastOne = v.lock_reason === "last_service"}
               {@const label = serviceDisplayName(v, s.name)}
-              {@const sub = serviceUnitsLine(v, verdictByUnit, s.name)}
+              {@const sub = serviceUnitParts(v, verdictByUnit, s.name)}
               <li>
                 <label class="flex items-center gap-3 py-2 {locked ? 'cursor-default' : 'cursor-pointer'}">
                   <input
@@ -110,7 +114,7 @@
                   <StackIcon src={serviceIcon(s, v)} name={label} size="sm" dim={!checked} />
                   <span class="min-w-0 flex-1">
                     <span class="block truncate">{label}</span>
-                    <span class="block truncate text-xs text-muted">{sub}</span>
+                    <span class="block truncate text-xs text-muted">{sub.units.join(", ")}{#if sub.needs.length}{" · "}needs {sub.needs.join(", ")}{/if}</span>
                   </span>
                   {#if required}
                     <span class="shrink-0 text-xs text-muted">required</span>
@@ -126,7 +130,11 @@
           {#if session.cascade}
             {@const cascade = session.cascade}
             <p class="mt-1.5 text-xs text-muted">
-              {cascade.affected.join(", ")} {cascade.action === "disabled" ? "off" : "on"} · {cascade.action === "disabled" ? "needs" : "needed by"} {cascade.target}
+              {#if cascade.action === "disabled"}
+                {cascade.affected.join(", ")} {cascade.affected.length === 1 ? "is" : "are"} turned off too: {cascade.affected.length === 1 ? "it needs" : "they need"} {cascade.target}.
+              {:else}
+                {cascade.affected.join(", ")} {cascade.affected.length === 1 ? "is" : "are"} turned on too: {cascade.target} needs {cascade.affected.length === 1 ? "it" : "them"}.
+              {/if}
             </p>
           {/if}
         </section>
@@ -147,7 +155,7 @@
           </div>
           {#if session.declinedMayFail.length > 0}
             <p class="mt-2 text-xs text-warn">
-              May not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. Failed starts roll back.
+              The stack may not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. A failed start rolls back.
             </p>
           {/if}
         </section>
@@ -155,8 +163,13 @@
 
       {#if updateReasons(s).some((r) => r === "packages" || r === "app" || r === "dependencies")}
         <section aria-labelledby="review-packages">
-          <h3 id="review-packages" class="label">Package update</h3>
-          <p class="mt-1.5 text-xs">{packageChannelLabel(s)} · {shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</p>
+          <h3 id="review-packages" class="label">Package Update</h3>
+          <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-xs tabular-nums">
+            <dt class="text-muted">Channel</dt>
+            <dd>{packageChannelLabel(s)}</dd>
+            <dt class="text-muted">nixpkgs</dt>
+            <dd>{shortRev(runningNixpkgs(s))} → {shortRev(s.nixpkgs_rev)}</dd>
+          </dl>
         </section>
       {/if}
       {#if currentCheck?.blocker}
@@ -171,9 +184,9 @@
           {:else if s.variables_error}
             {s.variables_error}
           {:else}
-            Needs values first: {missing.join(", ") || "its variables"}.
+            {#if missing.length}The stack needs values first: {missing.join(", ")}.{:else}The stack needs values first.{/if}
           {/if}
-          <a class="underline" href="/stacks/{s.name}/settings" onclick={close}>Open settings</a>
+          <a class="underline" href="/stacks/{s.name}/settings" onclick={close}>Go to Settings</a>
         </p>
       {/if}
       {#if session.error}
@@ -185,10 +198,10 @@
         type="button"
         class="btn btn-primary"
         disabled={session.busy || !currentCheck || !ready}
-        title={!ready ? "Set required values in Settings first" : undefined}
+        title={!ready ? "Set the required values in Settings first." : undefined}
         onclick={() => void approve(s)}
       >
-        {session.writing ? "Approving…" : s.generation > 0 ? "Approve and update" : "Approve"}
+        {session.writing ? "Approving…" : s.generation > 0 ? "Approve and Update" : "Approve"}
       </button>
     {/snippet}
   </Modal>

@@ -25,7 +25,6 @@
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import { serviceDisplayName } from "#lib/stack-wizard.ts";
   import {
-    idleReasonLabel,
     isActionableIdleReason,
     routeLinks,
     servicesOf,
@@ -35,6 +34,7 @@
     stateLabel,
     stateTone,
     updateBanner,
+    type StackIdleReasonCode,
     type UpdateAccessChange,
     type UpdateBannerKind,
   } from "#lib/stacks.ts";
@@ -146,33 +146,54 @@
     start.isPending || stop.isPending || restart.isPending || update.isPending || freeze.isPending || thaw.isPending || rollback.isPending || (stack.data ? busy(stack.data) : false),
   );
 
-  /** The Controls card's menu: the rarer actions, Remove last. A fork starts in the Source code tab. */
+  /** The Controls card's menu: the rarer actions, Remove last. A fork starts in the Source Code tab; versions open from Details. */
   function menu() {
     return [
-      { label: "Versions…", onSelect: () => (versionsOpen = true) },
-      { label: "Rename…", onSelect: () => (renaming = true) },
-      { label: "Remove…", danger: true, disabled: working, onSelect: () => (removing = true) },
+      { label: "Rename Stack", onSelect: () => (renaming = true) },
+      { label: "Remove Stack…", danger: true, disabled: working, onSelect: () => (removing = true) },
     ];
   }
 
   const BANNER_HEADING: Record<UpdateBannerKind, string> = {
-    definition_app: "Definition + app update",
-    definition_packages: "Definition + package update",
-    definition: "Definition update",
-    app: "App update",
-    dependencies: "Dependency update",
-    packages: "Package update",
-    owners: "Rebuild needed",
-    ready: "Update ready",
+    definition_app: "Definition and App Update",
+    definition_packages: "Definition and Package Update",
+    definition: "Definition Update",
+    app: "App Update",
+    dependencies: "Dependency Update",
+    packages: "Package Update",
+    owners: "Rebuild Needed",
+    ready: "Update Ready",
   };
 
   const ACCESS_CHANGE_LABEL: Record<UpdateAccessChange, string> = {
-    new_services_and_access: "new services & grants",
+    new_services_and_access: "new services and grants",
     new_services: "new services",
     new_access: "new grants",
     less_access: "fewer grants",
-    unchanged: "same grants",
+    unchanged: "unchanged",
   };
+
+  /** Why an idle grant opens nothing now, as a sentence. */
+  function idleSentence(code: StackIdleReasonCode | undefined, variable: string | undefined, fallback: string): string {
+    switch (code) {
+      case "no_lan":
+        return "The LAN subnet is not set.";
+      case "vpn_off":
+        return "The VPN is off.";
+      case "no_tailnet":
+        return "Tailscale is not set up.";
+      case "variable_unset":
+        return `${variable ?? "A variable"} is not set.`;
+      case "variable_invalid":
+        return `${variable ?? "A variable"} is not valid.`;
+      case "stack_stopped":
+        return "The stack it reaches is stopped.";
+      case "stack_frozen":
+        return "The stack it reaches is frozen.";
+      default:
+        return fallback;
+    }
+  }
 
   /** The host directories a removal leaves alone: the paths' values and the added folders. */
   function keptPaths(s: Stack): string[] {
@@ -229,27 +250,6 @@
                   {/each}
                 </ul>
               {/if}
-              <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-muted tabular-nums {links.length > 0 ? 'mt-2.5' : 'mt-1.5'}">
-                {#if slug}<span>{slug}</span>{/if}
-                {#if gen}
-                  {#if slug}<span aria-hidden="true">·</span>{/if}<span>version {shortRev(gen.rev)}</span><span aria-hidden="true">·</span><span>built {stamp(gen.built_at)}</span>
-                {/if}
-                {#if showVersions}
-                  {#if slug || gen}<span aria-hidden="true">·</span>{/if}<button
-                    type="button"
-                    class="rounded-sm hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                    onclick={() => (versionsOpen = true)}>Versions…</button
-                  >
-                {/if}
-                {#if src.name}
-                  {#if slug || gen || showVersions}<span aria-hidden="true" class="max-sm:hidden">·</span>{/if}<span class="max-sm:basis-full">{#if src.web_url}<a
-                        class="rounded-sm break-words hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        href={src.web_url}
-                        target="_blank"
-                        rel="noreferrer">{src.name}</a
-                      >{:else}<span class="break-words">{src.name}</span>{/if}{#if src.folder}<span class="break-words"> · {src.folder}</span>{/if}</span>
-                {/if}
-              </div>
             </div>
           </div>
         </div>
@@ -263,18 +263,18 @@
                   {#if banner.definition}
                     {@const def = banner.definition}
                     <dt class="label self-baseline">Definition</dt>
-                    <dd class="min-w-0 text-muted">
-                      {shortRev(def.from)} → {shortRev(def.to)} · {def.commits || "new"} commit{def.commits === 1 ? "" : "s"} · {ACCESS_CHANGE_LABEL[def.access]}
-                    </dd>
+                    <dd class="min-w-0 text-muted">{shortRev(def.from)} → {shortRev(def.to)}</dd>
+                    <dt class="label self-baseline">Access</dt>
+                    <dd class="min-w-0 text-muted">{ACCESS_CHANGE_LABEL[def.access]}</dd>
                   {/if}
                   {#if s.update_state === "needs_approval" && s.new_grants.length > 0}
-                    <dt class="label self-baseline">New grants</dt>
+                    <dt class="label self-baseline">New Grants</dt>
                     <dd class="min-w-0 break-words text-fg">
-                      {s.new_grants.map((g) => `${GRANT_KIND_LABEL[g.kind]} ${g.subject}`).join(", ")}
+                      {s.new_grants.map((g) => `${g.kind === "link" ? "stack" : GRANT_KIND_LABEL[g.kind]} ${g.subject}`).join(", ")}
                     </dd>
                   {/if}
                   {#if s.update_state === "needs_approval" && (s.new_services?.length ?? 0) > 0}
-                    <dt class="label self-baseline">New services</dt>
+                    <dt class="label self-baseline">New Services</dt>
                     <dd class="min-w-0 break-words text-fg">
                       {s.new_services.map((svc) => serviceDisplayName(svc, s.name)).join(", ")}
                     </dd>
@@ -285,19 +285,17 @@
                   {/each}
                   {#if banner.packages}
                     {@const pkg = banner.packages}
-                    <dt class="label self-baseline">{pkg.channel}</dt>
-                    <dd class="min-w-0 text-muted">
-                      {shortRev(pkg.from)} → {shortRev(pkg.to)}{#if pkg.dependenciesOnly}{" · "}dependencies only{/if}
-                    </dd>
+                    <dt class="label self-baseline">Packages</dt>
+                    <dd class="min-w-0 text-muted">{shortRev(pkg.from)} → {shortRev(pkg.to)}{" · "}{pkg.channel}</dd>
                   {/if}
                   {#if banner.ownersChanged}
                     <dt class="label self-baseline">Owners</dt>
-                    <dd class="min-w-0 text-muted">folder ids changed</dd>
+                    <dd class="min-w-0 text-muted">folder IDs changed</dd>
                   {/if}
                 </dl>
               </div>
               {#if banner.action === "review"}
-                <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review…</button>
+                <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review Update</button>
               {:else}
                 <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready || Boolean(s.update_blocker)} onclick={() => update.mutate()}>
                   {banner.action === "rebuild" ? "Rebuild" : "Update"}
@@ -305,7 +303,7 @@
               {/if}
             </div>
             {#if s.commits.length > 0}
-              <Disclosure label="What changed" class="mt-1.5">
+              <Disclosure label="Commits" summary={String(s.commits.length)} class="mt-1.5">
                 <ul class="text-xs">
                   {#each s.commits as c (c.rev)}
                     <li class="truncate"><span class="text-muted">{shortRev(c.rev)}</span> {c.subject}</li>
@@ -320,14 +318,15 @@
       {#if s.invalid}
         <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">
           {#if s.invalid.code === "manifest_too_new"}
-            Needs manifest {s.invalid.declared_version || "a newer version"}; this host reads {s.invalid.readable_version}. Update the host or remove the stack.
+            {#if s.invalid.declared_version}The stack needs manifest version {s.invalid.declared_version}, and this host reads up to {s.invalid.readable_version}.{:else}The stack needs a newer manifest version than this host reads.{/if}
+            Update the host or remove the stack.
           {:else}
-            Its manifest can't be read. Remove the stack and add it again.
+            The stack's manifest cannot be read. Remove the stack and add it again.
           {/if}
         </p>
       {/if}
       {#if s.frozen}
-        <p role="status" class="rounded-md bg-accent-soft px-3 py-2 text-accent">Frozen. Its addresses don't answer, and a reboot loses its memory.</p>
+        <p role="status" class="rounded-md bg-accent-soft px-3 py-2 text-accent">The stack is frozen. Its addresses do not answer, and a reboot loses its memory.</p>
       {/if}
       {#if error}
         <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
@@ -341,12 +340,12 @@
         {@const missing = missingVariables(s)}
         <p role="alert" class="rounded-md bg-warn-soft px-3 py-2 text-warn">
           {#if s.variables_key_mismatch}
-            Variables are sealed to another host's key.
-            <button type="button" class="underline" onclick={() => (resealing = true)}>Unlock…</button>
+            The variables are sealed to another host's key.
+            <button type="button" class="underline" onclick={() => (resealing = true)}>Unlock Variables</button>
           {:else if s.variables_error}
             {s.variables_error}
           {:else if missing.length}
-            Needs values before it can update: {missing.join(", ")}. <a class="underline" href="/stacks/{name}/settings">Settings</a>
+            The stack needs values before it can update: {missing.join(", ")}. <a class="underline" href="/stacks/{name}/settings">Go to Settings</a>
           {:else}
             The variables could not be read. See the daemon's log.
           {/if}
@@ -354,7 +353,7 @@
       {/if}
       {#if s.restart_needed}
         <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>Restart to apply changed values, folders or grants.</p>
+          <p>Changed values, folders or grants apply after a restart.</p>
           <button type="button" class="btn btn-sm" disabled={working} onclick={() => restart.mutate()}>Restart</button>
         </div>
       {/if}
@@ -368,21 +367,19 @@
         >
           <p class="flex items-center gap-1.5 font-medium {actionableIdle ? '' : 'text-fg'}">
             <StatusMark tone={actionableIdle ? "warn" : "idle"} />
-            <span>Idle grants</span>
+            <span>Idle Grants</span>
           </p>
-          <ul class="grid gap-1 text-xs">
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             {#each s.idle_grants as g (`${g.kind}:${g.key ?? g.subject}`)}
-              {@const idleWhy = idleReasonLabel(g.reason_code, g.variable) || g.reason}
-              <li class="flex flex-wrap items-baseline gap-x-1.5">
-                <span class="label {actionableIdle ? 'text-warn' : ''}">{g.kind}</span>
-                <span>
-                  <span>{g.subject}</span>{#each g.fields ?? [] as f (f.name)}{#if f.value}<span class={actionableIdle ? "text-warn/80" : "text-muted"}>{" · "}{f.value}</span>{/if}{/each}{#if idleWhy}<span class={actionableIdle ? "text-warn/80" : "text-muted"}>{" · "}{idleWhy}</span>{/if}
-                </span>
-              </li>
+              <dt class="min-w-0">
+                <span class="label {actionableIdle ? 'text-warn' : ''}">{g.kind === "link" ? "stack" : GRANT_KIND_LABEL[g.kind]}</span>
+                {g.subject}
+              </dt>
+              <dd class="min-w-0 {actionableIdle ? '' : 'text-muted'}">{idleSentence(g.reason_code, g.variable, g.reason ?? "")}</dd>
             {/each}
-          </ul>
+          </dl>
           {#if s.idle_grants.some((g) => g.reason_code === "no_lan")}
-            <p class="text-xs"><a class="underline" href="/settings/lan">LAN settings</a></p>
+            <p class="text-xs"><a class="underline" href="/settings/lan">Go to LAN Settings</a></p>
           {/if}
         </div>
       {/if}
@@ -412,7 +409,7 @@
           <button type="button" class="btn" disabled={working} onclick={() => restart.mutate()}><RotateCcw class="size-3.5" aria-hidden="true" />Restart</button>
           <button type="button" class="btn" disabled={working} onclick={() => stop.mutate()}><Square class="size-3.5" aria-hidden="true" />Stop</button>
           <button type="button" class="btn" disabled={working} onclick={() => freeze.mutate()}><Snowflake class="size-3.5" aria-hidden="true" />Freeze</button>
-          <button type="button" class="btn" onclick={() => openShellWindow(name)}><SquareTerminal class="size-3.5" aria-hidden="true" />Shell</button>
+          <button type="button" class="btn" onclick={() => openShellWindow(name)}><SquareTerminal class="size-3.5" aria-hidden="true" />Open Shell</button>
         {:else}
           <button type="button" class="btn btn-primary" disabled={working || !s.approved} onclick={() => start.mutate()}><Play class="size-3.5" aria-hidden="true" />Start</button>
         {/if}
@@ -420,14 +417,14 @@
 
       <div class="-mx-4 flex flex-col gap-3 border-y border-line px-4 py-4">
         <div class="flex items-center justify-between gap-3">
-          <span>Start at boot</span>
-          <Switch checked={s.autostart} label="Start at boot" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
+          <span>Start at Boot</span>
+          <Switch checked={s.autostart} label="Start at Boot" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <Help label="Quiet updates">Dependency-only updates, at night, at most weekly.</Help>
+          <Help label="Quiet Updates">Dependency-only updates, at night, at most weekly.</Help>
           <select
             id="quiet-updates"
-            aria-label="Quiet updates"
+            aria-label="Quiet Updates"
             class="input w-auto"
             disabled={quiet.isPending}
             value={s.quiet_updates}
@@ -440,9 +437,36 @@
         </div>
       </div>
 
-      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 tabular-nums">
+      <h3 id="details-h" class="label -mb-2">Details</h3>
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 tabular-nums" aria-labelledby="details-h">
+        {#if slug}
+          <dt class="text-muted">Name</dt>
+          <dd class="truncate" title={slug}>{slug}</dd>
+        {/if}
+        {#if gen}
+          <dt class="text-muted">Version</dt>
+          <dd>{shortRev(gen.rev)}</dd>
+          <dt class="text-muted">Built</dt>
+          <dd>{stamp(gen.built_at)}</dd>
+        {/if}
+        {#if src.name}
+          <dt class="text-muted">Source</dt>
+          <dd class="break-words">
+            {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
+          </dd>
+        {/if}
+        {#if src.folder}
+          <dt class="text-muted">Folder</dt>
+          <dd class="break-words">{src.folder}</dd>
+        {/if}
+        <dt class="text-muted">Branch</dt>
+        <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}</dd>
+        {#if s.approved && s.approved.rev !== gen?.rev}
+          <dt class="text-muted">Approved</dt>
+          <dd>{shortRev(s.approved.rev)}</dd>
+        {/if}
         {#if s.app_versions?.length}
-          <dt class="text-muted">Runs</dt>
+          <dt class="text-muted">Apps</dt>
           <dd class="break-words">{s.app_versions.map((a) => `${a.name} ${a.version}`).join(", ")}</dd>
         {/if}
         <dt class="text-muted">CPU</dt>
@@ -453,32 +477,29 @@
           <dt class="text-muted">Address</dt>
           <dd class="truncate" title={s.address}>{s.address}</dd>
         {/if}
-        <dt class="text-muted">Stack repo</dt>
-        <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}{#if s.approved && s.approved.rev !== gen?.rev}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
       </dl>
+      {#if showVersions}
+        <button type="button" class="link -mt-2 self-start" onclick={() => (versionsOpen = true)}>View Versions</button>
+      {/if}
     </aside>
   </div>
 
-  <Modal open={versionsOpen} onOpenChange={(o) => (versionsOpen = o)} wide title="{title} versions">
+  <Modal open={versionsOpen} onOpenChange={(o) => (versionsOpen = o)} wide title="Versions of {title}">
     {#if rollbackError}<p role="alert" class="mb-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{rollbackError}</p>{/if}
     <HistoryTable stack={s} attempts={attempts.data ?? []} {working} onRollback={(g) => rollback.mutate(g)} />
   </Modal>
 
-  <Modal open={removing} onOpenChange={(o) => (removing = o)} title="Remove {title}?" description="Data stays on this host.">
+  <Modal open={removing} onOpenChange={(o) => (removing = o)} title={`Remove Stack "${title}"`}>
     <div class="space-y-3">
+      <p>This removes the stack's container, web addresses, firewall rules, versions and history.</p>
       <div>
-        <p class="label">Deleted</p>
-        <p>Running stack, web addresses, firewall rules, saved versions and history.</p>
-      </div>
-      <div>
-        <p class="label">Kept</p>
-        <p>Data folder, variables and host folders.</p>
+        <p>The data folder, the variables and these host folders are kept:</p>
         <ul class="mt-1">{#each keptPaths(s) as p (p)}<li class="break-words">{p}</li>{/each}</ul>
       </div>
-      {#if s.running}<p class="text-warn">Stop the stack first.</p>{/if}
+      {#if s.running}<p class="text-warn">Stop the stack before removing it.</p>{/if}
     </div>
     {#snippet actions()}
-      <button type="button" class="btn btn-danger" disabled={s.running || remove.isPending} onclick={() => remove.mutate()}>Remove {title}</button>
+      <button type="button" class="btn btn-danger" disabled={s.running || remove.isPending} onclick={() => remove.mutate()}>Remove</button>
     {/snippet}
   </Modal>
 

@@ -25,12 +25,12 @@
     {@const missing = missingVariables(s)}
     <p role="alert" class="mb-4 rounded-md bg-warn-soft px-3 py-2 text-warn">
       {#if s.variables_key_mismatch}
-        Variables are sealed to another host's key.
-        <button type="button" class="underline" onclick={() => (resealing = true)}>Unlock…</button>
+        The variables are sealed to another host's key.
+        <button type="button" class="underline" onclick={() => (resealing = true)}>Unlock Variables</button>
       {:else if s.variables_error}
         {s.variables_error}
       {:else if missing.length}
-        Needs values before it can update: {missing.join(", ")}.
+        The stack needs values before it can update: {missing.join(", ")}.
       {:else}
         The variables could not be read. See the daemon's log.
       {/if}

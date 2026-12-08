@@ -18,8 +18,8 @@
     { href: base, label: "Overview", Icon: LayoutDashboard },
     { href: `${base}/logs`, label: "Logs", Icon: ScrollText },
     { href: `${base}/settings`, label: "Settings", Icon: SlidersHorizontal },
-    { href: `${base}/access`, label: "Network & grants", Icon: Shield },
-    { href: `${base}/source`, label: "Source code", Icon: Code, separated: true },
+    { href: `${base}/access`, label: "Network & Grants", Icon: Shield },
+    { href: `${base}/source`, label: "Source Code", Icon: Code, separated: true },
   ]);
   /** Settings carries a warn mark while a value is missing. */
   const needsValues = $derived(stack.data ? !stack.data.variables_ready : false);
@@ -61,7 +61,7 @@
           : 'border-transparent text-muted hover:text-fg'}"
       >
         <t.Icon class="size-4 max-sm:hidden" aria-hidden="true" />{t.label}
-        {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
+        {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">, needs values</span>{/if}
       </a>
     {/each}
   </div>

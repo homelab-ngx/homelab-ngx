@@ -42,20 +42,20 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Rename {stack.label || stack.name}">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Rename Stack "${stack.label || stack.name}"`}>
   <form id="{id}-form" class="grid gap-1" onsubmit={submit}>
-    <label for="{id}-label" class="text-muted">Dashboard name</label>
+    <label for="{id}-label" class="text-muted">Dashboard Name</label>
     <input id="{id}-label" class="input" autocomplete="off" placeholder={stack.name} bind:value={draft} aria-invalid={tooLong} />
     {#if tooLong}
-      <p class="text-bad">At most {MAX_STACK_LABEL} characters.</p>
+      <p class="text-bad">A name has at most {MAX_STACK_LABEL} characters.</p>
     {/if}
-    <p class="mt-1 text-xs text-muted">Services, folders and logs keep the name {stack.name}.</p>
+    <p class="mt-1 text-xs text-muted">Services, folders and logs keep the installed name {stack.name}.</p>
     {#if error}<p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
   </form>
   {#snippet actions()}
     {#if stack.label}
-      <button type="button" class="btn" disabled={pending} onclick={() => save("")}>Reset to {stack.name}</button>
+      <button type="button" class="btn" disabled={pending} onclick={() => save("")}>Reset Name</button>
     {/if}
-    <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || tooLong}>Save</button>
+    <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || tooLong}>Rename</button>
   {/snippet}
 </Modal>

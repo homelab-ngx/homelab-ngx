@@ -158,7 +158,7 @@
         : [
             { label: "Start", disabled: action.isPending || !stack.running, onSelect: () => action.mutate({ unit: u.name, verb: "start" as const }) },
             ...(assistantOn && u.active_state === "failed"
-              ? [{ label: "Ask…", onSelect: () => (askOf = { title: shortName(stack.name, u.name), unit: logId(u.name) }) }]
+              ? [{ label: "Ask Assistant", onSelect: () => (askOf = { title: shortName(stack.name, u.name), unit: logId(u.name) }) }]
               : []),
           ];
     const v = verdictFor(u.unit_name) ?? verdictFor(u.name);
@@ -166,16 +166,16 @@
     const lockReason = v?.lock_reason;
     return [
       ...items,
-      { label: "Logs", onSelect: () => void goto(`/stacks/${stack.name}/logs?unit=${encodeURIComponent(logId(u.name))}`) },
+      { label: "View Logs", onSelect: () => void goto(`/stacks/${stack.name}/logs?unit=${encodeURIComponent(logId(u.name))}`) },
       {
-        label: "Disable…",
+        label: "Disable Service…",
         danger: true,
         disabled: mutating || locked,
         title:
           lockReason === "required"
-            ? "Required by this stack"
+            ? "The stack requires this service."
             : lockReason === "last_service"
-              ? "A stack runs at least one service"
+              ? "A stack runs at least one service."
               : undefined,
         onSelect: () => askDisable(u),
       },
@@ -204,20 +204,17 @@
     <tbody>
       {#each services as u (u.name)}
         {@const tone = unitTone(u)}
-        {@const mobileUsage = [
-          u.usage?.cpu_percent !== undefined ? `${cpu(u.usage.cpu_percent)} CPU` : "",
-          u.usage?.memory_bytes !== undefined ? bytes(u.usage.memory_bytes) : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")}
         <tr class="border-b border-line last:border-0 {tone === 'bad' ? 'bg-bad-soft' : ''}">
           <td class="py-1.5 pr-3 pl-4">
             <div class="flex min-w-0 items-center gap-2.5">
               <StackIcon src={unitIcon(stack, u)} name={shortName(stack.name, u.name)} size="sm" dim={tone === "idle"} />
               <div class="min-w-0">
                 <div class="truncate">{shortName(stack.name, u.name)}</div>
-                {#if mobileUsage}
-                  <div class="text-xs text-muted tabular-nums sm:hidden">{mobileUsage}</div>
+                {#if u.usage?.cpu_percent !== undefined || u.usage?.memory_bytes !== undefined}
+                  <div class="flex gap-x-3 text-xs tabular-nums sm:hidden">
+                    {#if u.usage?.cpu_percent !== undefined}<span><span class="text-muted">CPU</span> {cpu(u.usage.cpu_percent)}</span>{/if}
+                    {#if u.usage?.memory_bytes !== undefined}<span><span class="text-muted">Memory</span> {bytes(u.usage.memory_bytes)}</span>{/if}
+                  </div>
                 {/if}
               </div>
             </div>
@@ -231,7 +228,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="6" class="px-4 py-2 text-muted">No services listed</td></tr>
+        <tr><td colspan="6" class="px-4 py-2 text-muted">No services.</td></tr>
       {/each}
     </tbody>
   </table>
@@ -242,7 +239,7 @@
   onOpenChange={(o) => {
     if (!o) session.cancel();
   }}
-  title="Disable {disabling?.title}?"
+  title={`Disable Service "${disabling?.title ?? ""}"`}
   description={disabling && disabling.switched.length === 0 && disabling.groupUnits.length <= 1 ? "Stops now and stays stopped after restarts and updates." : undefined}
 >
   {#if disabling}
@@ -260,19 +257,13 @@
     {:else if disabling.groupUnits.length > 1}
       <p>{groupDisableText(disabling.groupUnits)}</p>
     {:else}
-      <p class="text-muted">A route or health check it serves stops answering. Enable brings it back.</p>
+      <p class="text-muted">A route or health check it serves stops answering until the service is enabled again.</p>
     {/if}
   {/if}
   {#if session.error}<p role="alert" class="mt-2 text-bad">{session.error}</p>{/if}
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={mutating} onclick={() => void session.confirm()}>
-      {#if disabling && disabling.switched.length === 1}
-        Disable both
-      {:else if disabling && disabling.switched.length > 1}
-        Disable all {disabling.switched.length + 1}
-      {:else}
-        Disable
-      {/if}
+      Disable
     </button>
   {/snippet}
 </Modal>
@@ -282,7 +273,7 @@
   onOpenChange={(o) => {
     if (!o) session.cancel();
   }}
-  title="Enable {enabling?.title}?"
+  title={`Enable Service "${enabling?.title ?? ""}"`}
 >
   {#if enabling}
     <p>{enableNeedsText(enabling.title, enabling.switched)}</p>
@@ -290,7 +281,7 @@
   {#if session.error}<p role="alert" class="mt-2 text-bad">{session.error}</p>{/if}
   {#snippet actions()}
     <button type="button" class="btn btn-primary" disabled={mutating} onclick={() => void session.confirm()}>
-      {enabling && enabling.switched.length === 1 ? "Enable both" : `Enable all ${(enabling?.switched.length ?? 0) + 1}`}
+      Enable
     </button>
   {/snippet}
 </Modal>

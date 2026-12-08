@@ -61,14 +61,14 @@ describe("StackLinks", () => {
 
     expect(screen.getByRole("link", { name: "Media" }).getAttribute("href")).toBe("/stacks/media/access");
     expect(screen.getByText(/Outbound →/)).toBeTruthy();
-    expect(screen.getByText(/Idle: stopped/)).toBeTruthy();
+    expect(screen.getByText("idle")).toBeTruthy();
     expect(screen.getByText("stopped")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Media two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Media" })).toBeTruthy();
 
     expect(screen.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/stacks/downloads/access");
     expect(screen.getByText(/Inbound ←/)).toBeTruthy();
-    expect(screen.getByText("running")).toBeTruthy();
+    expect(screen.getByText("allowed")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Downloads two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Downloads" })).toBeTruthy();
 
@@ -99,7 +99,7 @@ describe("StackLinks", () => {
         },
       });
       await fireEvent.change(screen.getByLabelText("Other stack"), { target: { value: "photos" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Two-way ↔" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Two-Way ↔" }));
       await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
       expect(post).toHaveBeenCalledWith("/stacks/{name}/links", {
         params: { path: { name: "home" } },
@@ -173,13 +173,14 @@ describe("StackLinks", () => {
           ]),
         },
       });
-      expect(screen.getByText(/Two-way ↔ · 10\.99\.2\.2/)).toBeTruthy();
+      expect(screen.getByText("Two-way ↔")).toBeTruthy();
+      expect(screen.getByText("10.99.2.2")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Make Media two-way" })).toBeNull();
       await fireEvent.click(screen.getByRole("button", { name: "Remove Media" }));
       expect(del).toHaveBeenCalledWith("/stacks/{name}/links/{target}", {
         params: { path: { name: "home", target: "media" } },
       });
-      expect((await screen.findByRole("status")).textContent).toBe("Removed Media.");
+      expect((await screen.findByRole("status")).textContent).toBe("Removed the link to Media.");
     } finally {
       del.mockRestore();
     }

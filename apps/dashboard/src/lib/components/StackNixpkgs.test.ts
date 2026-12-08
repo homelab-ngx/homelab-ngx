@@ -33,7 +33,7 @@ describe("StackNixpkgs", () => {
       render(Harness, { props: { client: withChannels(), stack: stack() } });
       const pick = screen.getByRole("combobox") as HTMLSelectElement;
       expect([...pick.options].map((o) => o.textContent)).toEqual([
-        "Stack default (Unstable)",
+        "Stack default: Unstable",
         "Unstable",
         "26.11",
         "26.05",
@@ -56,16 +56,19 @@ describe("StackNixpkgs", () => {
     ];
     const generations = [{ id: 5, rev: "r", built_at: "", failed: false, nixpkgs_rev: running, own_nixpkgs: own }];
     render(Harness, { props: { client: withChannels(), stack: stack({ generations } as Partial<Stack>) } });
-    expect(screen.getByText("Pinned in stack definition")).toBeTruthy();
-    expect(screen.getByText("deemix: nixpkgs 25.11 (abc1234)")).toBeTruthy();
+    expect(screen.getByText("Pinned in Stack Definition")).toBeTruthy();
+    const rows = screen.getAllByRole("row").slice(1).map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent?.trim()));
     // Not found to be of a release: its day shows.
-    expect(screen.getByText("early: nixpkgs of 2026-06-22 (def5678)")).toBeTruthy();
-    expect(screen.getByText("tool: nixpkgs")).toBeTruthy();
+    expect(rows).toEqual([
+      ["deemix", "25.11", "abc1234"],
+      ["early", "2026-06-22", "def5678"],
+      ["tool", "–", "–"],
+    ]);
   });
 
   it("shows no pinned group for a stack without such inputs", () => {
     render(Harness, { props: { client: withChannels(), stack: stack() } });
-    expect(screen.queryByText("Pinned in stack definition")).toBeNull();
+    expect(screen.queryByText("Pinned in Stack Definition")).toBeNull();
   });
 
   it("asks for consent before going back to an older version", async () => {
@@ -108,7 +111,7 @@ describe("StackNixpkgs", () => {
 
   it("shows the commit the next update builds with", () => {
     render(Harness, { props: { client: withChannels(), stack: stack({ nixpkgs: "nixos-26.11", nixpkgs_rev: "e".repeat(40) }) } });
-    expect(screen.getByText("Next update")).toBeTruthy();
+    expect(screen.getByText("After Update")).toBeTruthy();
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("nixos-26.11");
   });
 

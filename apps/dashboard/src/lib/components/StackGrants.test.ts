@@ -127,17 +127,19 @@ const show = (declined: string[] = []) => {
 };
 
 describe("StackGrants", () => {
-  it("lists approved and declined grants with live vs next restart labels", async () => {
+  it("lists allowed and declined grants with Now and After restart labels", async () => {
     show(["route:transmission.home.example"]);
 
-    expect(await screen.findByText("qui.home.example")).toBeTruthy();
+    const qui = await screen.findByRole("button", { name: "qui.home.example" });
+    expect(screen.queryByText("Web UI for downloads.")).toBeNull();
+    await fireEvent.click(qui);
     expect(screen.getByText("Web UI for downloads.")).toBeTruthy();
     expect(screen.getByText("transmission.home.example")).toBeTruthy();
     expect(screen.getByText("MEDIA_DIR")).toBeTruthy();
     expect(screen.getByText("/pool/media")).toBeTruthy();
     expect(screen.getByText("read-write")).toBeTruthy();
-    expect(screen.getAllByText("live").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("next restart").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Now").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("After restart").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Decline" })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
   });
@@ -149,7 +151,7 @@ describe("StackGrants", () => {
 
     await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { declined: ["route:qui.home.example"] }));
     expect(calls.check).toHaveBeenCalledWith("torrent", { toggle: { grant: "route:qui.home.example", on: false } });
-    expect(screen.queryByText(/Applies on next restart/)).toBeNull();
+    expect(screen.queryByText(/applies after a restart/)).toBeNull();
   });
 
   it("approves a declined route", async () => {
@@ -167,8 +169,8 @@ describe("StackGrants", () => {
     await vi.waitFor(() => expect(calls.setEnabled).toHaveBeenCalledWith("torrent", { declined: ["storage:MEDIA_DIR"] }));
     // The page passes the written stack back down; the hint stays.
     await rerender({ client: new QueryClient(), calls, stack: grantsStack(["storage:MEDIA_DIR"]) });
-    expect(await screen.findByText(/May not start without storage\./)).toBeTruthy();
-    expect(screen.getByText(/Applies on next restart\./)).toBeTruthy();
+    expect(await screen.findByText(/may not start without storage\./)).toBeTruthy();
+    expect(screen.getByText(/The change applies after a restart\./)).toBeTruthy();
   });
 
   it("marks approved grants that appear in stack.idle_grants as idle with their reason", async () => {

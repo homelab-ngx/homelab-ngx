@@ -58,7 +58,7 @@ describe("StackMappings", () => {
 
   it("refuses a bad or taken name for a new mapping", async () => {
     render(Harness, { props: { client: new QueryClient(), stack: stack([variable("TZ", { value: "UTC" })]) } });
-    await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
     const name = screen.getByLabelText("New variable name");
     await fireEvent.input(screen.getByLabelText("New variable value"), { target: { value: "x" } });
     await fireEvent.input(name, { target: { value: "9lives" } });
@@ -83,11 +83,12 @@ describe("StackMappings", () => {
         ]),
       },
     });
-    for (const h of ["Env mappings", "Path mappings"]) expect(screen.getByRole("heading", { name: h })).toBeTruthy();
+    for (const h of ["Env Mappings", "Path Mappings"]) expect(screen.getByRole("heading", { name: h })).toBeTruthy();
     // The mount is in the label's help; the row keeps one button, Browse, once it has a path.
-    expect(screen.queryByText(/\/media · read-write/)).toBeNull();
+    expect(screen.queryByText("/media")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "MEDIA_DIR" }));
-    expect(screen.getByText("/media · read-write")).toBeTruthy();
+    expect(screen.getByText("/media")).toBeTruthy();
+    expect(screen.getByText("read-write")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /^Browse/ })).toHaveLength(1);
     const media = screen.getByLabelText("Host path for MEDIA_DIR") as HTMLInputElement;
     expect(media.value).toBe("/pool/media");
@@ -110,7 +111,7 @@ describe("StackMappings", () => {
       props: { client: new QueryClient(), stack: stack([variable("LOG_LEVEL", { declared: true, value: "debug", default: "info" })]) },
     });
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for LOG_LEVEL" }), { key: "Enter" });
-    expect(await screen.findByRole("menuitem", { name: "Clear value…" })).toBeTruthy();
+    expect(await screen.findByRole("menuitem", { name: "Clear Value…" })).toBeTruthy();
   });
 
   it("shows a refused path under its row", async () => {
@@ -161,9 +162,9 @@ describe("StackMappings", () => {
         props: { client: new QueryClient(), stack: stack([path("DATA", { read_only: false }), path("LIB", { read_only: true })]) },
       });
       await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for LIB" }), { key: "Enter" });
-      expect(screen.queryByRole("menuitem", { name: "Make read-only" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Make Read-Only" })).toBeNull();
       await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for DATA" }), { key: "Enter" });
-      await fireEvent.click(await screen.findByRole("menuitem", { name: "Make read-only" }));
+      await fireEvent.click(await screen.findByRole("menuitem", { name: "Make Read-Only" }));
       expect(put).toHaveBeenCalledWith("/stacks/{name}/variables/{var}", {
         params: { path: { name: "media", var: "DATA" } },
         body: { value: "/var/mnt/pool/x", read_only: true },
@@ -186,7 +187,7 @@ describe("StackMappings", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([]), response: new Response(null, { status: 200 }) } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), stack: stack([], [music]) } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
       await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films/" } });
       expect((screen.getByLabelText("Mount in the stack") as HTMLInputElement).value).toBe("/mnt/films");
@@ -229,7 +230,7 @@ describe("StackMappings", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: hinted([]), response: new Response(null, { status: 200 }) } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), stack: hinted([]) } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
       await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/photos" } });
       expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("photos");
@@ -252,13 +253,13 @@ describe("StackMappings", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([]), response: new Response(null, { status: 200 }) } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), stack: stack([]) } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
       await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films" } });
       await fireEvent.click(screen.getByRole("button", { name: "Discard the new mapping" }));
       expect(screen.queryByLabelText("Host folder")).toBeNull();
       expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
-      await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
       await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films" } });
       await fireEvent.click(screen.getByRole("button", { name: "RW" }));
@@ -301,7 +302,7 @@ describe("StackMappings", () => {
       const networks = { lan: ["192.168.1.0/24"], vpn: [], tailnet: ["100.64.0.0/10"] };
       const clients = variable("CLIENTS", { declared: true, kind: "address", source: "stored", value: "lan,192.168.1.5", networks });
       render(Harness, { props: { client: new QueryClient(), stack: stack([clients]) } });
-      expect(screen.getByText("Gets 192.168.1.0/24 · 192.168.1.5")).toBeTruthy();
+      expect(screen.getByText("Gets 192.168.1.0/24, 192.168.1.5")).toBeTruthy();
       const box = screen.getByLabelText("Custom") as HTMLInputElement;
       expect(box.checked).toBe(true);
       // Unticked, the addresses leave the value and the field goes; ticked again, they come back.
@@ -309,7 +310,7 @@ describe("StackMappings", () => {
       expect(screen.queryByLabelText("Custom addresses for CLIENTS")).toBeNull();
       expect(screen.getByText("Gets 192.168.1.0/24")).toBeTruthy();
       await fireEvent.click(screen.getByLabelText("VPN"));
-      expect(screen.getByText("Gets 192.168.1.0/24 · VPN off")).toBeTruthy();
+      expect(screen.getByText("Gets 192.168.1.0/24, VPN off")).toBeTruthy();
       await fireEvent.click(box);
       expect((screen.getByLabelText("Custom addresses for CLIENTS") as HTMLInputElement).value).toBe("192.168.1.5");
       await fireEvent.click(box);
@@ -345,7 +346,7 @@ describe("StackMappings", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([]), response: new Response(null, { status: 200 }) } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), stack: stack([]) } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add mapping" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.input(screen.getByLabelText("New variable name"), { target: { value: "token" } });
       await fireEvent.input(screen.getByLabelText("New variable value"), { target: { value: "abc" } });
       await fireEvent.click(screen.getByLabelText("Secret"));
@@ -363,7 +364,7 @@ describe("StackMappings", () => {
       variables_error: "variables are sealed to another host's age key",
     } as Stack;
     render(Harness, { props: { client: new QueryClient(), stack: locked } });
-    expect((screen.getByRole("button", { name: "Add mapping" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Add Mapping" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

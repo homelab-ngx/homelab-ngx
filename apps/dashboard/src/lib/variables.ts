@@ -101,13 +101,16 @@ export function addressValue(words: readonly AddressWord[], other: string): stri
 }
 
 /**
- * What the stack gets for an address value on this host, as one line: each
- * network as its CIDRs, then the custom addresses; a network that is off
- * reads "VPN off". "" for no value.
+ * What the stack gets for an address value on this host: each ticked
+ * network's CIDRs, then the custom addresses; and the ticked networks that
+ * are off on this host, which add nothing.
  */
-export function addressPreview(value: string, networks: Schema<"StackAddressNetworks">): string {
+export function addressPreview(value: string, networks: Schema<"StackAddressNetworks">): { addresses: string[]; off: AddressWord[] } {
   const { words, other } = addressParts(value);
   const nets: Record<AddressWord, string[]> = { lan: networks.lan ?? [], vpn: networks.vpn ?? [], tailnet: networks.tailnet ?? [] };
-  const out = ADDRESS_WORDS.filter((w) => words.includes(w.word)).flatMap((w) => (nets[w.word].length ? nets[w.word] : [`${w.label} off`]));
-  return [...out, ...other.split(/[\s,]+/).filter(Boolean)].join(" · ");
+  const ticked = ADDRESS_WORDS.map((w) => w.word).filter((w) => words.includes(w));
+  return {
+    addresses: [...ticked.flatMap((w) => nets[w]), ...other.split(/[\s,]+/).filter(Boolean)],
+    off: ticked.filter((w) => nets[w].length === 0),
+  };
 }

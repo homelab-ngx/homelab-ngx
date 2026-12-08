@@ -51,7 +51,7 @@ describe("StackEgress", () => {
     expect(screen.getByText("25/tcp")).toBeTruthy();
     expect(screen.getByText("8000-8100/udp")).toBeTruthy();
     expect(screen.getByText("192.0.2.0/24")).toBeTruthy();
-    expect(screen.getByText(/Idle: no tailnet/)).toBeTruthy();
+    expect(screen.getByText("no tailnet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Host 25/tcp" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove LAN 8000-8100/udp" })).toBeTruthy();
   });
@@ -103,7 +103,7 @@ describe("StackEgress", () => {
       await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "8100-8000" } });
       await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
       expect(put).not.toHaveBeenCalled();
-      expect((await screen.findByRole("alert")).textContent).toContain("Port range end must not be before start.");
+      expect((await screen.findByRole("alert")).textContent).toContain("The range must not end before it starts.");
     } finally {
       put.mockRestore();
     }

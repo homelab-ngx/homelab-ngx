@@ -14,7 +14,7 @@
   const allStacks = createQuery(() => stacksQuery());
 </script>
 
-<svelte:head><title>Network & grants · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Network & Grants · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
 
 {#if stack.error}
   <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(stack.error)}</p>

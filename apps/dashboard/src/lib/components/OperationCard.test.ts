@@ -67,7 +67,7 @@ describe("OperationCard", () => {
     const op = { phase: "built generation 2", steps: ["fetch", "build"], finished_at: new Date().toISOString() };
     const log = `building '/nix/store/${"a".repeat(32)}-etc.drv'\ncopying path '/nix/store/${"a".repeat(32)}-glibc' from 'https://cache'`;
     render(Harness, { props: { client: withLog(log, done), stack: stack(op), attempt: attempt(done) } });
-    expect(document.body.textContent).toMatch(/1 built, 1 fetched/);
+    expect(document.body.textContent?.replace(/\s+/g, " ")).toMatch(/Built 1 package Fetched 1 package/);
     expect(screen.queryByText("Switch")).toBeNull();
     expect(screen.getByText("Output")).toBeTruthy();
   });

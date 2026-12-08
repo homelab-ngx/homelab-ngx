@@ -4,7 +4,6 @@
  */
 import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
-import { shortRev } from "./format.ts";
 
 export type Health = Stack["health"];
 export type StackState = Health["state"];
@@ -175,14 +174,15 @@ export function runningNixpkgs(s: Pick<Stack, "generation" | "generations">): st
 }
 
 /**
- * How a nixpkgs an input of a stack brings is named: its NixOS release when
- * the daemon found it to be a commit of one, else its day. The number a
- * commit carries does not say: unstable carries the next release's.
+ * Which nixpkgs an input of a stack brings: its NixOS release when the
+ * daemon found it to be a commit of one, else its day (YYYY-MM-DD), else "".
+ * The number a commit carries does not say: unstable carries the next
+ * release's.
  */
-export function pinnedNixpkgs(p: { release?: string; modified: string; rev?: string }): string {
+export function pinnedNixpkgs(p: { release?: string; modified: string }): string {
+  if (p.release) return p.release;
   const at = Date.parse(p.modified);
-  const which = p.release ? ` ${p.release}` : Number.isNaN(at) || at <= 0 ? "" : ` of ${new Date(at).toISOString().slice(0, 10)}`;
-  return `nixpkgs${which}${p.rev ? ` (${shortRev(p.rev)})` : ""}`;
+  return Number.isNaN(at) || at <= 0 ? "" : new Date(at).toISOString().slice(0, 10);
 }
 
 /** The update waiting is only a newer nixpkgs: the stack already runs the approved commit. */

@@ -77,10 +77,10 @@
     mode: "Mode",
     default: "Default",
     from: "From",
-    stack_port: "Stack port",
-    max_body: "Body limit",
+    stack_port: "Stack Port",
+    max_body: "Body Limit",
     group: "Group",
-    syscalls: "System calls",
+    syscalls: "System Calls",
   };
 
   const HAS_FIELD_HELP = new Set<GrantFieldName>(["name", "txt", "mount", "default", "from", "group", "syscalls"]);
@@ -108,7 +108,7 @@
       return { tone: row.mayFail ? "warn" : "idle", word: "declined" };
     }
     if (row.idle) return { tone: "idle", word: "idle" };
-    return { tone: "ok", word: "approved" };
+    return { tone: "ok", word: mode === "manage" ? "allowed" : "approved" };
   }
 
   const fieldCols = $derived.by(() => {
@@ -249,9 +249,10 @@
               ? 'max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0'
               : 'max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2 max-sm:p-0'}"
           >
-            <span class="block max-w-full truncate sm:max-w-xs" title={row.subject}>{row.subject}</span>
             {#if row.reason}
-              <span class="mt-0.5 block max-w-full text-xs text-muted sm:max-w-xs">{row.reason}</span>
+              <Help label={row.subject} title={row.subject} class="block max-w-full truncate sm:max-w-xs">{row.reason}</Help>
+            {:else}
+              <span class="block max-w-full truncate sm:max-w-xs" title={row.subject}>{row.subject}</span>
             {/if}
           </td>
 
@@ -289,7 +290,7 @@
               class="px-3 py-2.5 align-middle whitespace-nowrap text-muted max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:items-baseline max-sm:gap-x-3 max-sm:p-0 max-sm:pt-0.5"
             >
               <span class="label whitespace-nowrap sm:hidden">Applies</span>
-              <span>{row.requiresRestart ? "next restart" : "live"}</span>
+              <span>{row.requiresRestart ? "After restart" : "Now"}</span>
             </td>
           {/if}
 

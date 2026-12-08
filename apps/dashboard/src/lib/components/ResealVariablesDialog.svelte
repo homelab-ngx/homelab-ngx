@@ -53,16 +53,16 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Unlock {stackTitle(stack)} variables">
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title="Unlock Variables of {stackTitle(stack)}">
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
-    <p class="text-muted">Provide the previous host's keys.txt to re-seal variables to this host.</p>
+    <p class="text-muted">The previous host's keys.txt re-seals the variables to this host.</p>
     <div class="grid gap-1">
-      <label for="{id}-file" class="text-muted">Age key file (keys.txt)</label>
+      <label for="{id}-file" class="text-muted">Age Key File</label>
       <input id="{id}-file" type="file" accept=".txt,text/plain" onchange={pickFile} />
       {#if fileName}<p class="text-xs text-muted">Loaded {fileName}.</p>{/if}
     </div>
     <div class="grid gap-1">
-      <label for="{id}-key" class="text-muted">Or paste age key</label>
+      <label for="{id}-key" class="text-muted">Age Key</label>
       <textarea
         id="{id}-key"
         class="input min-h-24"

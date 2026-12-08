@@ -51,13 +51,13 @@
   function parsePortInput(raw: string): { port: number; port_end?: number } | string {
     const s = raw.trim();
     const m = /^(\d+)(?:-(\d+))?$/.exec(s);
-    if (!m) return "Give a port (8080) or range (8000-8100).";
+    if (!m) return "Enter a port, such as 8080, or a range, such as 8000-8100.";
     const lo = Number(m[1]);
     const hi = m[2] ? Number(m[2]) : 0;
-    if (lo < 1 || lo > 65535) return "Port must be between 1 and 65535.";
+    if (lo < 1 || lo > 65535) return "The port must be between 1 and 65535.";
     if (hi !== 0) {
-      if (hi < 1 || hi > 65535) return "Port range end must be between 1 and 65535.";
-      if (hi < lo) return "Port range end must not be before start.";
+      if (hi < 1 || hi > 65535) return "The range must end between 1 and 65535.";
+      if (hi < lo) return "The range must not end before it starts.";
       if (hi > lo) return { port: lo, port_end: hi };
     }
     return { port: lo };
@@ -132,46 +132,65 @@
 
 <section id="outbound" class="card" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold">
-    <Help label="Outbound access">
-      Extra outbound destinations opened here on top of Approved grants: a host network, the host, or an IPv4 address or CIDR, with one port or a range. Reloads the firewall live.
+    <Help label="Outbound Access">
+      Extra outbound destinations opened here on top of approved grants: a host network, the host, or an IPv4 address or CIDR, with one port or a range. Changes reload the firewall now.
     </Help>
   </h2>
 
   {#if entries.length > 0}
-    <ul class="mt-2 divide-y divide-line">
-      {#each entries as e (`${e.to}|${e.port}|${e.port_end ?? 0}|${e.proto}`)}
-        {@const portSpec = formatPort(e)}
-        {@const label = destLabel(e.to)}
-        {@const addrLine =
-          e.addresses?.length && !(e.addresses.length === 1 && (e.addresses[0] === e.to || e.addresses[0] === `${e.to}/32`))
-            ? e.addresses.join(", ")
-            : ""}
-        {@const idleText = e.idle ? idleReasonLabel(e.idle_reason_code) : ""}
-        <li class="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
-          <span class="min-w-0 flex-1">
-            <span class="font-medium">{label}</span>
-            <span class="ml-1.5 text-muted">{portSpec}</span>
-            {#if addrLine || idleText}
-              <span class="block text-xs text-muted">
-                {[addrLine, idleText ? `Idle: ${idleText}` : ""].filter(Boolean).join(" · ")}
+    <table class="mt-2 w-full border-collapse text-left max-sm:block">
+      <thead class="max-sm:hidden">
+        <tr class="border-y border-line bg-sunken">
+          <th scope="col" class="label px-3 py-2">Destination</th>
+          <th scope="col" class="label px-3 py-2">Port</th>
+          <th scope="col" class="label px-3 py-2">Addresses</th>
+          <th scope="col" class="label px-3 py-2">State</th>
+          <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody class="max-sm:block max-sm:divide-y max-sm:divide-line">
+        {#each entries as e (`${e.to}|${e.port}|${e.port_end ?? 0}|${e.proto}`)}
+          {@const portSpec = formatPort(e)}
+          {@const label = destLabel(e.to)}
+          {@const addrs =
+            e.addresses?.length && !(e.addresses.length === 1 && (e.addresses[0] === e.to || e.addresses[0] === `${e.to}/32`))
+              ? e.addresses.join(", ")
+              : ""}
+          {@const idleText = e.idle ? idleReasonLabel(e.idle_reason_code) : ""}
+          <tr class="border-b border-line last:border-0 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:border-0 max-sm:py-2">
+            <td class="min-w-0 px-3 py-2 align-middle font-medium max-sm:p-0">{label}</td>
+            <td class="px-3 py-2 align-middle whitespace-nowrap max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0">
+              <span class="label sm:hidden">Port</span>
+              <span>{portSpec}</span>
+            </td>
+            <td class="px-3 py-2 align-middle max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0">
+              <span class="label sm:hidden">Addresses</span>
+              <span class="break-words {addrs ? '' : 'text-muted'}">{addrs || "–"}</span>
+            </td>
+            <td class="px-3 py-2 align-middle max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 max-sm:p-0">
+              <span class="label sm:hidden">State</span>
+              <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
+                <Pill tone={e.idle ? "idle" : "ok"}>{e.idle ? "idle" : "allowed"}</Pill>
+                {#if idleText}<span class="text-xs text-muted">{idleText}</span>{/if}
               </span>
-            {/if}
-          </span>
-          <Pill tone={e.idle ? "idle" : "ok"}>{e.idle ? "idle" : "open"}</Pill>
-          <button
-            type="button"
-            class="btn btn-sm"
-            disabled={pending || unreadable}
-            aria-label="Remove {label} {portSpec}"
-            onclick={() => removeEntry(e)}
-          >
-            Remove
-          </button>
-        </li>
-      {/each}
-    </ul>
+            </td>
+            <td class="px-3 py-2 text-right align-middle max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={pending || unreadable}
+                aria-label="Remove {label} {portSpec}"
+                onclick={() => removeEntry(e)}
+              >
+                Remove
+              </button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {:else}
-    <p class="py-2 text-muted">None</p>
+    <p class="py-2 text-muted">No outbound destinations have been added.</p>
   {/if}
 
   <form class="flex flex-wrap items-center gap-2 border-t border-line pt-3" onsubmit={addEntry}>

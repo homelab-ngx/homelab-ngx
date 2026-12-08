@@ -36,7 +36,7 @@
   const hasMeta = $derived(Boolean(draft.data?.forked_from_parts || forks.length > 0 || stack.data?.source_dirty));
 </script>
 
-<svelte:head><title>Source code · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Source Code · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
 
 {#snippet maybeLink(href: string | undefined, text: string)}
   {#if href}<a class="link" {href} target="_blank" rel="noreferrer">{text}</a>{:else}{text}{/if}
@@ -49,10 +49,12 @@
     <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-4 py-2 text-xs">
       {#if draft.data?.forked_from_parts}
         <span>
-          <span class="text-muted">Forked from</span>
+          <span class="text-muted">Forked From</span>
           {@render maybeLink(draft.data.forked_from_parts.web_url, draft.data.forked_from_parts.name)}
-          {#if draft.data.forked_rev}· {shortRev(draft.data.forked_rev)}{/if}
         </span>
+        {#if draft.data.forked_rev}
+          <span><span class="text-muted">Commit</span> {shortRev(draft.data.forked_rev)}</span>
+        {/if}
       {/if}
       {#if forks.length > 0}
         <span class="flex flex-wrap items-center gap-1.5">
@@ -83,7 +85,7 @@
       <StackSource stack={stack.data} files={files.data} onUnsaved={(buffer, error) => (carried = { buffer, error })} />
     {/key}
   {:else if stack.data && rev === ""}
-    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">Nothing fetched yet.</p>
+    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">The source has not been fetched yet.</p>
   {:else}
     <p class="text-muted">Loading…</p>
   {/if}

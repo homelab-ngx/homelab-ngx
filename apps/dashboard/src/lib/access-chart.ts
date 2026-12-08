@@ -3,7 +3,7 @@
  * directional edges, and SVG layout geometry for the Access page chart.
  */
 import type { Schema } from "./api/client.ts";
-import { idleReasonLabel, stackTitle, type StackIdleReasonCode } from "./stacks.ts";
+import { stackTitle, type StackIdleReasonCode } from "./stacks.ts";
 
 export type StackNetwork = Schema<"StackNetwork">;
 export type StackNetworkNode = Schema<"StackNetworkNode">;
@@ -13,22 +13,38 @@ export type StackNetworkKind = StackNetworkNode["kind"];
 export type EdgeState = "open" | "idle" | "blocked";
 export type NodeTone = "linked" | "open" | "idle" | "blocked";
 
+/** One path through the firewall, as fields: the component labels them. */
 export interface ChartPath {
   direction: "out" | "in";
-  label: string;
-  lines: string[];
+  protocol: StackNetworkPath["protocol"];
+  /** "443/tcp" or "8000-8100/udp"; "" when every port is open, or for a route (its hostname says it). */
+  port: string;
+  hostname?: string;
+  /** The port inside the stack a host port or route forwards to. */
+  targetPort?: number;
+  /** Destination (out) or client (in) addresses. */
+  addresses: string[];
+  /** An unresolved destination: a network word or a variable name. */
+  target?: string;
+  scopes: string[];
   added: boolean;
   idle: boolean;
   idleReasonCode?: StackIdleReasonCode;
   idleVariable?: string;
-  idleReason: string;
   source: StackNetworkPath["source"];
 }
 
+/** One direction between the stack and a node, as counts. */
 export interface ChartEdge {
   direction: "out" | "in";
   state: EdgeState;
-  summary: string;
+  /** Paths in this direction. */
+  count: number;
+  /** Of them, paths that open nothing now. */
+  idle: number;
+  /** The first idle path's reason, for a direction that is all idle. */
+  idleReasonCode?: StackIdleReasonCode;
+  idleVariable?: string;
   added: boolean;
 }
 
@@ -36,11 +52,12 @@ export interface ChartNode {
   id: string;
   kind: StackNetworkKind;
   label: string;
-  subtitle: string;
+  /** A linked stack's installed name, when it differs from its label. */
+  stack?: string;
+  addresses: string[];
   href: string;
   tone: NodeTone;
   active: boolean;
-  stack?: string;
   outbound: ChartEdge;
   inbound: ChartEdge;
   paths: ChartPath[];
@@ -73,33 +90,8 @@ const NODE_WIDTH = 512;
 const TOP_PAD = 12;
 const BOTTOM_PAD = 12;
 const NODE_GAP = 12;
-const HEADER_HEIGHT = 28;
-const LINE_HEIGHT = 17;
-const IDLE_REASON_HEIGHT = 15;
-const NODE_PAD_Y = 10;
-const MAX_LINE_CHARS = 58;
-
-/** Wraps text on word or separator boundaries so SVG lines never overflow a node box. */
-export function wrapText(text: string, maxChars = MAX_LINE_CHARS): string[] {
-  const clean = text.trim();
-  if (!clean) return [];
-  if (clean.length <= maxChars) return [clean];
-  const words = clean.split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (!current) {
-      current = word;
-    } else if (current.length + 1 + word.length <= maxChars) {
-      current += " " + word;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
+/** A node card: its name, then one line each for Out and In. */
+const NODE_HEIGHT = 80;
 
 function edgeState(paths: StackNetworkPath[]): EdgeState {
   if (paths.length === 0) return "blocked";
@@ -108,54 +100,21 @@ function edgeState(paths: StackNetworkPath[]): EdgeState {
 }
 
 function formatPort(p: StackNetworkPath): string {
-  if (p.protocol === "all") return "all ports";
-  if (p.protocol === "https" && p.hostname) return p.hostname;
-  if (p.port) {
-    return p.port_end && p.port_end > p.port ? `${p.port}-${p.port_end}/${p.protocol}` : `${p.port}/${p.protocol}`;
-  }
-  return p.protocol;
+  if (p.protocol === "all" || p.protocol === "https" || !p.port) return "";
+  return p.port_end && p.port_end > p.port ? `${p.port}-${p.port_end}/${p.protocol}` : `${p.port}/${p.protocol}`;
 }
 
-function summarizeEdge(kind: StackNetworkKind, direction: "out" | "in", paths: StackNetworkPath[], state: EdgeState): string {
-  if (state === "blocked") return "blocked";
-  if (state === "idle") return "idle";
-  const open = paths.filter((p) => !p.idle);
-  if (kind === "internet" && direction === "out") return "IPv4";
-  if (kind === "stack") return "all ports";
-  if (kind === "reverse_proxy" && direction === "in") {
-    if (open.length === 1 && open[0]!.hostname) return open[0]!.hostname;
-    return `${open.length} routes`;
-  }
-  const unique = [...new Set(open.map(formatPort))];
-  if (unique.length <= 2) return unique.join(", ");
-  return `${unique.slice(0, 2).join(", ")} +${unique.length - 2}`;
-}
-
-function formatPathLabel(kind: StackNetworkKind, direction: "out" | "in", p: StackNetworkPath): string {
-  if (p.protocol === "all") {
-    return kind === "internet" && direction === "out" ? "IPv4" : "all ports";
-  }
-  if (p.protocol === "https" && p.hostname) {
-    return p.target_port ? `${p.hostname} → :${p.target_port}` : p.hostname;
-  }
-  const portSpec = formatPort(p);
-  if (kind === "reverse_proxy" && direction === "out" && p.source === "builtin") {
-    return `${portSpec} · Caddy`;
-  }
-  if (p.scopes?.length) {
-    return `${portSpec} · API: ${p.scopes.join(", ")}`;
-  }
-  if (direction === "in" && p.target_port) {
-    const base = `${portSpec} → :${p.target_port}`;
-    return p.addresses?.length ? `${base} · ${p.addresses.join(", ")}` : base;
-  }
-  if (p.target) {
-    return `${p.target} · ${portSpec}`;
-  }
-  if (p.addresses?.length && kind !== "host") {
-    return `${p.addresses.join(", ")} · ${portSpec}`;
-  }
-  return portSpec;
+function toEdge(direction: "out" | "in", paths: StackNetworkPath[]): ChartEdge {
+  const idle = paths.filter((p) => p.idle);
+  return {
+    direction,
+    state: edgeState(paths),
+    count: paths.length,
+    idle: idle.length,
+    idleReasonCode: idle[0]?.idle_reason_code,
+    idleVariable: idle[0]?.idle_variable,
+    added: paths.some((p) => p.source === "added"),
+  };
 }
 
 function nodeHref(node: StackNetworkNode): string {
@@ -174,22 +133,6 @@ function nodeTone(kind: StackNetworkKind, out: EdgeState, inn: EdgeState): NodeT
   return "blocked";
 }
 
-function nodeDisplayLabel(node: StackNetworkNode): string {
-  if (node.kind === "other_stacks") return `${node.label}: blocked`;
-  return node.label;
-}
-
-function nodeSubtitle(node: StackNetworkNode): string {
-  const parts: string[] = [];
-  if (node.kind === "stack" && node.stack && node.stack !== node.label) {
-    parts.push(node.stack);
-  }
-  if (node.addresses?.length) {
-    parts.push(node.addresses.join(", "));
-  }
-  return parts.join(" · ");
-}
-
 /** Builds the complete chart view model and desktop SVG layout from a stack's network view. */
 export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" | "network">): ChartModel {
   const title = stackTitle(stack);
@@ -198,68 +141,43 @@ export function buildAccessChart(stack: Pick<Schema<"Stack">, "name" | "label" |
 
   let cursorY = TOP_PAD;
   const nodes: ChartNode[] = rawNodes.map((node) => {
-    const outState = edgeState(node.outbound);
-    const inState = edgeState(node.inbound);
-    const outbound: ChartEdge = {
-      direction: "out",
-      state: outState,
-      summary: summarizeEdge(node.kind, "out", node.outbound, outState),
-      added: node.outbound.some((p) => p.source === "added"),
-    };
-    const inbound: ChartEdge = {
-      direction: "in",
-      state: inState,
-      summary: summarizeEdge(node.kind, "in", node.inbound, inState),
-      added: node.inbound.some((p) => p.source === "added"),
-    };
+    const outbound = toEdge("out", node.outbound);
+    const inbound = toEdge("in", node.inbound);
+    const toPath = (direction: "out" | "in", p: StackNetworkPath): ChartPath => ({
+      direction,
+      protocol: p.protocol,
+      port: formatPort(p),
+      hostname: p.hostname,
+      targetPort: p.target_port,
+      addresses: p.addresses ?? [],
+      target: p.target,
+      scopes: p.scopes ?? [],
+      added: p.source === "added",
+      idle: Boolean(p.idle),
+      idleReasonCode: p.idle_reason_code,
+      idleVariable: p.idle_variable,
+      source: p.source,
+    });
+    const paths: ChartPath[] = [...node.outbound.map((p) => toPath("out", p)), ...node.inbound.map((p) => toPath("in", p))];
 
-    const toPath = (direction: "out" | "in", p: StackNetworkPath): ChartPath => {
-      const label = formatPathLabel(node.kind, direction, p);
-      return {
-        direction,
-        label,
-        lines: wrapText(label, p.source === "added" ? MAX_LINE_CHARS - 12 : MAX_LINE_CHARS),
-        added: p.source === "added",
-        idle: Boolean(p.idle),
-        idleReasonCode: p.idle_reason_code,
-        idleVariable: p.idle_variable,
-        idleReason: idleReasonLabel(p.idle_reason_code, p.idle_variable),
-        source: p.source,
-      };
-    };
-
-    const paths: ChartPath[] = [
-      ...node.outbound.map((p) => toPath("out", p)),
-      ...node.inbound.map((p) => toPath("in", p)),
-    ];
-
-    const bodyHeight =
-      paths.length === 0
-        ? node.kind === "other_stacks"
-          ? 0
-          : LINE_HEIGHT
-        : paths.reduce((acc, p) => acc + p.lines.length * LINE_HEIGHT + (p.idle && p.idleReason ? IDLE_REASON_HEIGHT : 0) + 3, 0);
-
-    const height = Math.max(52, NODE_PAD_Y * 2 + HEADER_HEIGHT + bodyHeight);
     const y = cursorY;
-    const midY = y + height / 2;
-    cursorY += height + NODE_GAP;
+    const midY = y + NODE_HEIGHT / 2;
+    cursorY += NODE_HEIGHT + NODE_GAP;
 
-    const label = nodeDisplayLabel(node);
     return {
       id: node.id,
       kind: node.kind,
-      label,
-      subtitle: nodeSubtitle(node),
+      label: node.label,
+      stack: node.kind === "stack" && node.stack && node.stack !== node.label ? node.stack : undefined,
+      addresses: node.addresses ?? [],
       href: nodeHref(node),
-      tone: nodeTone(node.kind, outState, inState),
+      tone: nodeTone(node.kind, outbound.state, inbound.state),
       active: node.active,
-      stack: node.stack,
       outbound,
       inbound,
       paths,
       y,
-      height,
+      height: NODE_HEIGHT,
       outY: midY - 11,
       inY: midY + 11,
     };

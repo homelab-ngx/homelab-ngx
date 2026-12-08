@@ -68,8 +68,8 @@
   }
 </script>
 
-<section aria-label="nixpkgs version">
-  <Disclosure label="nixpkgs version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
+<section aria-label="nixpkgs Version">
+  <Disclosure label="nixpkgs Version" summary={isNixpkgsCommit(choice) ? shortRev(choice) : nixpkgsLabel(choice || recommended)} remember="stack-nixpkgs">
     {#snippet help()}
       The version of nixpkgs, the NixOS package collection, that this stack's packages come from. Unstable gets new versions first; a
       numbered release changes less and gets security fixes. When the version followed moves on, the stack shows an update. Going back to an older release can break a stack whose
@@ -80,7 +80,7 @@
   {:else}
     <form class="grid gap-2" onsubmit={save}>
       <select class="input" aria-label="nixpkgs version" value={selected} onchange={(e) => (picked = e.currentTarget.value)}>
-        <option value="">Stack default ({nixpkgsLabel(recommended)})</option>
+        <option value="">Stack default: {nixpkgsLabel(recommended)}</option>
         {#each offered as c (c)}
           <option value={c}>{nixpkgsLabel(c)}</option>
         {/each}
@@ -96,7 +96,7 @@
           spellcheck="false"
           bind:value={commit}
         />
-        {#if commitProblem}<p class="text-xs text-warn">Needs the full 40-character hash.</p>{/if}
+        {#if commitProblem}<p class="text-xs text-warn">A commit is the full 40-character hash.</p>{/if}
       {/if}
       {#if warned}
         <div role="alert" class="rounded-md border border-warn/40 bg-warn-soft p-3">
@@ -111,30 +111,43 @@
       {#if error}<p role="alert" class="text-xs text-bad">{error}</p>{/if}
       <div class="flex flex-wrap items-center gap-3">
         <button type="submit" class="btn btn-primary" disabled={pending || !changed || (warned && !consent)}>{pending ? "Applying…" : "Apply"}</button>
-        <p class="text-xs text-muted">Applies on next update.</p>
+        <p class="text-xs text-muted">The change applies at the next update.</p>
       </div>
     </form>
     <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-      <dt class="text-muted">Running</dt>
+      <dt class="text-muted">Now</dt>
       <dd>{running ? shortRev(running) : "not built"}</dd>
       {#if stack.nixpkgs_rev && stack.nixpkgs_rev !== running}
-        <dt class="text-muted">Next update</dt>
+        <dt class="text-muted">After Update</dt>
         <dd>{shortRev(stack.nixpkgs_rev)}</dd>
       {/if}
     </dl>
     {#if pinned.length > 0}
       <div class="mt-3">
         <p class="label">
-          <Help label="Pinned in stack definition">
+          <Help label="Pinned in Stack Definition">
             These parts of the stack come from a flake that brings its own nixpkgs, so the version chosen above does not change them. The
             stack's repo decides this.
           </Help>
         </p>
-        <ul class="mt-1">
-          {#each pinned as p (p.input)}
-            <li class="break-words">{p.input}: {pinnedNixpkgs(p)}</li>
-          {/each}
-        </ul>
+        <table class="mt-1 w-full border-collapse text-left tabular-nums">
+          <thead>
+            <tr class="border-b border-line">
+              <th scope="col" class="label py-1.5 pr-3">Input</th>
+              <th scope="col" class="label py-1.5 pr-3">nixpkgs</th>
+              <th scope="col" class="label py-1.5">Commit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each pinned as p (p.input)}
+              <tr class="border-b border-line last:border-0">
+                <td class="py-1.5 pr-3 break-words">{p.input}</td>
+                <td class="py-1.5 pr-3 {pinnedNixpkgs(p) ? '' : 'text-muted'}">{pinnedNixpkgs(p) || "–"}</td>
+                <td class="py-1.5 {p.rev ? '' : 'text-muted'}">{p.rev ? shortRev(p.rev) : "–"}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
       </div>
     {/if}
   {/if}

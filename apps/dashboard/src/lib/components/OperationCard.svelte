@@ -23,14 +23,12 @@
   const running = $derived(!op.finished_at);
   /** The steps the daemon says this operation has: an update of a stopped stack ends with the build. */
   const { steps, current } = $derived(operationSteps(op));
+  const installing = $derived(op.kind === "start" && stack.generation <= 1 && attempt?.kind === "install");
+  /** While it runs the card says what is happening; once it has ended, what it was. */
   const title = $derived(
-    {
-      start: stack.generation <= 1 && attempt?.kind === "install" ? "Installing" : "Starting",
-      stop: "Stopping",
-      restart: "Restarting",
-      update: "Updating",
-      rollback: "Rolling back",
-    }[op.kind] +
+    (running
+      ? { start: installing ? "Installing" : "Starting", stop: "Stopping", restart: "Restarting", update: "Updating", rollback: "Rolling Back" }
+      : { start: installing ? "Install of" : "Start of", stop: "Stop of", restart: "Restart of", update: "Update of", rollback: "Rollback of" })[op.kind] +
       ` ${stackTitle(stack)}` +
       (op.kind === "update" && stack.approved ? ` to ${shortRev(stack.approved.rev)}` : ""),
   );
@@ -78,11 +76,11 @@
 
 <section class="card" aria-live="polite" aria-label="{title} progress">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="font-semibold">{running ? title : `${title}: ${op.error ? "failed" : "done"}`}</h3>
+    <h3 class="font-semibold">{title}</h3>
     {#if running}
       <span class="text-xs text-muted tabular-nums" aria-live="off">{op.step ? stepWord[op.step] : "Starting"} · {duration(op.started_at, op.finished_at, now)}</span>
     {:else if op.error}
-      <Pill tone="bad">Failed</Pill>
+      <Pill tone="bad">failed</Pill>
     {:else}
       <Pill tone="ok">done</Pill>
     {/if}
@@ -118,7 +116,7 @@
       <table class="mt-3 w-full border-collapse text-left tabular-nums" aria-live="off">
         <thead>
           <tr class="border-b border-line">
-            <th scope="col" class="label py-2">Building</th>
+            <th scope="col" class="label py-2">Package</th>
             <th scope="col" class="label px-3 py-2">Phase</th>
             <th scope="col" class="label py-2 text-right">Time</th>
           </tr>
@@ -136,9 +134,16 @@
     {/if}
   {/if}
   {#if !running}
-    <p class="mt-3 text-xs text-muted tabular-nums">
-      {duration(op.started_at, op.finished_at, now)}{#if totals.built || totals.fetched}{" · "}{totals.built} built, {totals.fetched} fetched{/if}
-    </p>
+    <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-xs tabular-nums">
+      <dt class="text-muted">Duration</dt>
+      <dd>{duration(op.started_at, op.finished_at, now)}</dd>
+      {#if totals.built || totals.fetched}
+        <dt class="text-muted">Built</dt>
+        <dd>{totals.built} {totals.built === 1 ? "package" : "packages"}</dd>
+        <dt class="text-muted">Fetched</dt>
+        <dd>{totals.fetched} {totals.fetched === 1 ? "package" : "packages"}</dd>
+      {/if}
+    </dl>
   {/if}
   {#if op.error}
     <div class="mt-2 flex items-start gap-2">
@@ -163,12 +168,13 @@
     </Disclosure>
   {/if}
   {#if changes.length > 0}
-    <Disclosure label="{changes.length} package change{changes.length === 1 ? '' : 's'}" class="mt-3">
-      <ul class="text-xs">
+    <Disclosure label="Package Changes" summary={String(changes.length)} class="mt-3">
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-xs">
         {#each changes as c (c.name)}
-          <li>{c.name}: {c.from || "∅"} → {c.to || "∅"}</li>
+          <dt class="text-muted">{c.name}</dt>
+          <dd class="min-w-0 break-words">{c.from || "none"} → {c.to || "none"}</dd>
         {/each}
-      </ul>
+      </dl>
     </Disclosure>
   {/if}
 </section>

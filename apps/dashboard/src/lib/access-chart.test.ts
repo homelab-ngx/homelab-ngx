@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAccessChart, wrapText, type StackNetwork } from "./access-chart.ts";
+import { buildAccessChart, type StackNetwork } from "./access-chart.ts";
 
 const makeStack = (network: StackNetwork, name = "home", label = "Home") => ({
   name,
@@ -100,45 +100,47 @@ describe("buildAccessChart", () => {
     const byId = new Map(model.nodes.map((n) => [n.id, n]));
 
     // Internet: open outbound, blocked inbound
-    expect(byId.get("internet")!.outbound).toMatchObject({ state: "open", summary: "IPv4", added: false });
-    expect(byId.get("internet")!.inbound).toMatchObject({ state: "blocked", summary: "blocked" });
+    expect(byId.get("internet")!.outbound).toMatchObject({ state: "open", count: 1, idle: 0, added: false });
+    expect(byId.get("internet")!.inbound).toMatchObject({ state: "blocked", count: 0 });
     expect(byId.get("internet")!.href).toBe("#grants");
 
     // Reverse proxy: both open, route hostname shown
-    expect(byId.get("reverse_proxy")!.outbound).toMatchObject({ state: "open", summary: "443/tcp" });
-    expect(byId.get("reverse_proxy")!.inbound).toMatchObject({ state: "open", summary: "home" });
-    expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "in")!.label).toBe("home → :8123");
+    expect(byId.get("reverse_proxy")!.outbound).toMatchObject({ state: "open", count: 1 });
+    expect(byId.get("reverse_proxy")!.inbound).toMatchObject({ state: "open", count: 1 });
+    expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "in")).toMatchObject({ hostname: "home", port: "", targetPort: 8123 });
 
     // LAN: outbound + inbound port grant with resolved client addresses, links to #outbound
     const lan = byId.get("lan")!;
     expect(lan.outbound.state).toBe("open");
     expect(lan.inbound.state).toBe("open");
     expect(lan.href).toBe("#outbound");
-    expect(lan.paths.find((p) => p.direction === "in")!.label).toBe("1883/tcp → :1883 · 192.0.2.0/26");
+    expect(lan.paths.find((p) => p.direction === "in")).toMatchObject({ port: "1883/tcp", targetPort: 1883, addresses: ["192.0.2.0/26"] });
     expect(byId.get("host")!.href).toBe("#outbound");
 
     // Outgoing linked stack: green linked tone, added mark, links to #links
     const media = byId.get("stack:media")!;
     expect(media.tone).toBe("linked");
-    expect(media.outbound).toMatchObject({ state: "open", summary: "all ports", added: true });
+    expect(media.outbound).toMatchObject({ state: "open", count: 1, added: true });
+    expect(media.paths[0]).toMatchObject({ protocol: "all", port: "" });
     expect(media.inbound.state).toBe("blocked");
     expect(media.href).toBe("#links");
-    expect(media.subtitle).toBe("media · 10.99.2.2");
+    expect(media).toMatchObject({ stack: "media", addresses: ["10.99.2.2"] });
 
     // Incoming-only linked stack: links to #links (unified Other stacks list)
     const downloads = byId.get("stack:downloads")!;
     expect(downloads.tone).toBe("linked");
     expect(downloads.outbound.state).toBe("blocked");
-    expect(downloads.inbound).toMatchObject({ state: "open", summary: "all ports", added: true });
+    expect(downloads.inbound).toMatchObject({ state: "open", count: 1, added: true });
     expect(downloads.href).toBe("#links");
 
-    // Other stacks: blocked tone, label includes ": blocked"
+    // Other stacks: blocked both ways
     const other = byId.get("other_stacks")!;
     expect(other.tone).toBe("blocked");
-    expect(other.label).toBe("3 other stacks: blocked");
+    expect(other.label).toBe("3 other stacks");
+    expect(other.outbound.state).toBe("blocked");
     expect(other.href).toBe("#links");
-    expect(byId.get("host")!.paths[0]!.label).toBe("7781/tcp · API: read");
-    expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "out")!.label).toBe("443/tcp · Caddy");
+    expect(byId.get("host")!.paths[0]).toMatchObject({ port: "7781/tcp", scopes: ["read"] });
+    expect(byId.get("reverse_proxy")!.paths.find((p) => p.direction === "out")).toMatchObject({ port: "443/tcp", source: "builtin" });
   });
 
   it("marks idle grants and idle links with their structured reason codes", () => {
@@ -191,18 +193,18 @@ describe("buildAccessChart", () => {
 
     const tailnet = model.nodes[0]!;
     expect(tailnet.tone).toBe("idle");
-    expect(tailnet.outbound).toMatchObject({ state: "idle", summary: "idle" });
+    expect(tailnet.outbound).toMatchObject({ state: "idle", count: 1, idle: 1, idleReasonCode: "no_tailnet", idleVariable: "REMOTE" });
     expect(tailnet.paths[0]).toMatchObject({
-      label: "REMOTE · 8443/tcp",
+      target: "REMOTE",
+      port: "8443/tcp",
       idle: true,
       idleReasonCode: "no_tailnet",
-      idleReason: "no tailnet",
     });
 
     const media = model.nodes[1]!;
     expect(media.tone).toBe("idle");
-    expect(media.outbound).toMatchObject({ state: "idle", summary: "idle", added: true });
-    expect(media.paths[0]).toMatchObject({ idle: true, idleReasonCode: "stack_stopped", idleReason: "stopped", added: true });
+    expect(media.outbound).toMatchObject({ state: "idle", idleReasonCode: "stack_stopped", added: true });
+    expect(media.paths[0]).toMatchObject({ idle: true, idleReasonCode: "stack_stopped", added: true });
   });
 
   it("handles a stack with no links and blocked defaults", () => {
@@ -258,14 +260,8 @@ describe("buildAccessChart", () => {
     expect(model.stackLabel).toBe("photos");
     expect(model.nodes.find((n) => n.id === "host")!.tone).toBe("blocked");
     expect(model.nodes.find((n) => n.id === "lan")!.tone).toBe("blocked");
-    expect(model.nodes.find((n) => n.id === "other_stacks")!.label).toBe("1 other stack: blocked");
+    expect(model.nodes.find((n) => n.id === "other_stacks")!.label).toBe("1 other stack");
     expect(model.height).toBeGreaterThan(model.stackBox.height);
-  });
-
-  it("wraps long path labels without dropping text", () => {
-    const lines = wrapText("1883/tcp → :1883 · 192.0.2.0/26, 10.99.0.0/24, 198.51.100.0/24", 30);
-    expect(lines.length).toBeGreaterThan(1);
-    expect(lines.join(" ")).toBe("1883/tcp → :1883 · 192.0.2.0/26, 10.99.0.0/24, 198.51.100.0/24");
   });
 
   it("formats added egress port ranges and marks them added here", () => {
@@ -300,7 +296,7 @@ describe("buildAccessChart", () => {
 
     const lan = model.nodes[0]!;
     expect(lan.href).toBe("#outbound");
-    expect(lan.outbound).toMatchObject({ state: "open", summary: "8000-8100/udp", added: true });
-    expect(lan.paths[0]).toMatchObject({ added: true, label: "192.0.2.50 · 8000-8100/udp" });
+    expect(lan.outbound).toMatchObject({ state: "open", count: 1, added: true });
+    expect(lan.paths[0]).toMatchObject({ added: true, target: "192.0.2.50", port: "8000-8100/udp" });
   });
 });

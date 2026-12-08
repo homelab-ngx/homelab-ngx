@@ -53,11 +53,11 @@ describe("ReviewDialog", () => {
   it("disables Approve and update and links to Settings until required variables are ready", async () => {
     show(stack(false), fakeCalls(() => checkResp({ variables_ready: false, missing_variables: ["API_KEY"] })));
 
-    const link = await screen.findByRole("link", { name: "Open settings" });
+    const link = await screen.findByRole("link", { name: "Go to Settings" });
     expect(link.getAttribute("href")).toBe("/stacks/media/settings");
-    expect(await screen.findByText(/Needs values first: API_KEY/)).toBeTruthy();
+    expect(await screen.findByText(/needs values first: API_KEY/)).toBeTruthy();
 
-    const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "Approve and Update" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
   });
 
@@ -65,7 +65,7 @@ describe("ReviewDialog", () => {
     show(stack(true), fakeCalls(() => checkResp()));
 
     await vi.waitFor(() => {
-      const btn = screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement;
+      const btn = screen.getByRole("button", { name: "Approve and Update" }) as HTMLButtonElement;
       expect(btn.disabled).toBe(false);
     });
     expect(screen.queryByRole("link", { name: "Open configuration" })).toBeNull();
@@ -86,16 +86,16 @@ describe("ReviewDialog", () => {
     show(locked, fakeCalls(() => checkResp({ variables_ready: false })));
 
     expect(await screen.findByText(/sealed to another host's key/)).toBeTruthy();
-    expect(screen.queryByText(/Needs values first/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open settings" }).getAttribute("href")).toBe("/stacks/media/settings");
-    expect((screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/needs values first/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to Settings" }).getAttribute("href")).toBe("/stacks/media/settings");
+    expect((screen.getByRole("button", { name: "Approve and Update" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("shows a package update section only when packages also moved", async () => {
     const calls = fakeCalls(() => checkResp());
     const base = stack(true);
     show(base, calls);
-    expect(screen.queryByText("Package update")).toBeNull();
+    expect(screen.queryByText("Package Update")).toBeNull();
     cleanup();
 
     const withPackages = {
@@ -107,8 +107,9 @@ describe("ReviewDialog", () => {
       update_reasons: ["definition", "packages"],
     } as Stack;
     show(withPackages, calls);
-    expect(screen.getByText("Package update")).toBeTruthy();
-    expect(screen.getByText("NixOS 26.11 · 1111111 → 2222222")).toBeTruthy();
+    expect(screen.getByText("Package Update")).toBeTruthy();
+    expect(screen.getByText("NixOS 26.11")).toBeTruthy();
+    expect(screen.getByText("1111111 → 2222222")).toBeTruthy();
   });
 
   it("shows checkboxes for added services and grant changes only, and approves with the proposal", async () => {
@@ -194,10 +195,10 @@ describe("ReviewDialog", () => {
     await vi.waitFor(() => expect(boxes()[2]!.disabled).toBe(false));
     await fireEvent.click(boxes()[2]!);
     expect(await screen.findByText("may fail")).toBeTruthy();
-    expect(screen.getByText("May not start without storage. Failed starts roll back.")).toBeTruthy();
+    expect(screen.getByText("The stack may not start without storage. A failed start rolls back.")).toBeTruthy();
 
-    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Approve and update" }) as HTMLButtonElement).disabled).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Approve and update" }));
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Approve and Update" }) as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Approve and Update" }));
     await vi.waitFor(() =>
       expect(calls.approve).toHaveBeenCalledWith("torrent", {
         rev: "9c1e2ab000",
@@ -252,7 +253,7 @@ describe("ReviewDialog", () => {
     } as unknown as Stack;
 
     show(s, calls);
-    expect(screen.getByText("Update Samba · 0252cdc")).toBeTruthy();
+    expect(screen.getByText('Update Stack "Samba"')).toBeTruthy();
     expect(await screen.findByText("2 changed")).toBeTruthy();
     const table = screen.getByRole("table");
     expect(table.querySelectorAll("tbody tr")).toHaveLength(2);

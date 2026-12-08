@@ -30,7 +30,7 @@ describe("ResealVariablesDialog", () => {
     const onClose = vi.fn();
     try {
       render(Harness, { props: { client, stack: stack(), onClose } });
-      await fireEvent.input(screen.getByLabelText("Or paste age key"), { target: { value: "  AGE-SECRET-KEY-1TESTKEY  " } });
+      await fireEvent.input(screen.getByLabelText("Age Key"), { target: { value: "  AGE-SECRET-KEY-1TESTKEY  " } });
       await fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(post).toHaveBeenCalledWith("/stacks/{name}/variables/reseal", {
@@ -51,7 +51,7 @@ describe("ResealVariablesDialog", () => {
     const onClose = vi.fn();
     try {
       render(Harness, { props: { client: new QueryClient(), stack: stack(), onClose } });
-      await fireEvent.input(screen.getByLabelText("Or paste age key"), { target: { value: "AGE-SECRET-KEY-1WRONG" } });
+      await fireEvent.input(screen.getByLabelText("Age Key"), { target: { value: "AGE-SECRET-KEY-1WRONG" } });
       await fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
       expect(await screen.findByRole("alert")).toBeTruthy();
       expect(screen.getByText(/does not unlock stack "media"/)).toBeTruthy();

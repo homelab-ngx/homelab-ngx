@@ -272,7 +272,7 @@
     const label = folderLabel(f);
     return [
       {
-        label: f.read_only ? "Allow writes" : "Make read-only",
+        label: f.read_only ? "Allow Writes" : "Make Read-Only",
         onSelect: () =>
           void act(async () =>
             (await saveFolders(
@@ -284,7 +284,7 @@
           ),
       },
       {
-        label: "Remove",
+        label: "Remove Folder",
         danger: true,
         onSelect: () =>
           void act(async () => ((await saveFolders(key, folders.filter((o) => o.mount !== f.mount).map(asIn))) ? `${label} removed. The folder stays.` : "")),
@@ -332,15 +332,15 @@
   function menuOf(v: StackVariable): MenuItem[] {
     const items: MenuItem[] = [];
     if (v.secret) items.push({ label: "Generate", onSelect: () => (drafts[v.name] = generateKey()) });
-    if (!v.declared && !v.secret && v.value) items.push({ label: "Make secret", onSelect: () => void act(async () => ((await put(v, v.value!, true)) ? `${v.name} is a secret now.` : "")) });
-    if (!v.declared) items.push({ label: "Remove…", danger: true, onSelect: () => (removing = v) });
-    else if (!v.required && v.set) items.push({ label: "Clear value…", danger: true, onSelect: () => (removing = v) });
+    if (!v.declared && !v.secret && v.value) items.push({ label: "Make Secret", onSelect: () => void act(async () => ((await put(v, v.value!, true)) ? `${v.name} is a secret now.` : "")) });
+    if (!v.declared) items.push({ label: "Remove Variable…", danger: true, onSelect: () => (removing = v) });
+    else if (!v.required && v.set) items.push({ label: "Clear Value…", danger: true, onSelect: () => (removing = v) });
     if (v.kind === "path" && v.declared && v.set && v.value && !declaredReadOnly(v)) {
       const ro = !v.read_only_by_operator;
-      items.push({ label: ro ? "Make read-only" : "Allow writes", onSelect: () => setReadOnly(v, ro) });
+      items.push({ label: ro ? "Make Read-Only" : "Allow Writes", onSelect: () => setReadOnly(v, ro) });
     }
     if (v.kind === "path" && v.value && v.owner_state && v.owner_state !== "ok")
-      items.push({ label: "Change owner…", danger: true, onSelect: () => ((owning = v), (typed = ""), delete errors[v.name]) });
+      items.push({ label: "Change Owner…", danger: true, onSelect: () => ((owning = v), (typed = ""), delete errors[v.name]) });
     return items;
   }
 </script>
@@ -351,16 +351,20 @@
     <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
       <dt class="label self-baseline">Mount</dt>
       <dd class="min-w-0 break-words">
-        {v.mount ?? "?"} · {v.read_only ? "read-only" : "read-write"}{#if v.read_only_by_operator} · host override{/if}
+        {v.mount ?? "–"}
+      </dd>
+      <dt class="label self-baseline">Access</dt>
+      <dd class="min-w-0">
+        {v.read_only ? "read-only" : "read-write"}{#if v.read_only_by_operator}<span class="text-muted">{" · "}set on this host</span>{/if}
       </dd>
       {#if v.owner || v.group}
-        <dt class="label self-baseline">Stack id</dt>
+        <dt class="label self-baseline">Stack IDs</dt>
         <dd class="min-w-0">
           {[v.owner, v.group].filter(Boolean).join(":")}
         </dd>
       {/if}
       {#if v.owner_state}
-        <dt class="label self-baseline">Folder ids</dt>
+        <dt class="label self-baseline">Folder IDs</dt>
         <dd class="min-w-0">
           {ids(v.folder_uid, v.folder_gid)} ·
           {#if v.owner_state === "ok"}
@@ -368,13 +372,14 @@
           {:else if v.owner_state === "own"}
             folder's own
           {:else if v.owner_state === "root"}
-            root (use Change owner in the row menu)
+            root
           {:else if v.owner_state === "group_differs"}
             group {v.group} differs from another stack's folder
           {/if}
         </dd>
       {/if}
     </dl>
+    {#if v.owner_state === "root"}<span class="mt-1 block">Change Owner, in the row's menu, gives the folder the stack's IDs.</span>{/if}
     {#if v.owner || v.group}
       <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this folder's ids.</span>
     {/if}
@@ -446,7 +451,10 @@
         {@const parts = addressParts(draft ?? v.value ?? "")}
         {@const text = otherText[v.name] ?? parts.other}
         {@const customOn = custom[v.name] ?? parts.other !== ""}
-        {@const gets = v.networks ? addressPreview(draft ?? v.value ?? "", v.networks) : ""}
+        {@const preview = v.networks ? addressPreview(draft ?? v.value ?? "", v.networks) : null}
+        {@const gets = preview
+          ? [...preview.addresses, ...preview.off.map((w) => `${ADDRESS_WORDS.find((x) => x.word === w)?.label ?? w} off`)].join(", ")
+          : ""}
         <span class="flex min-w-0 flex-col gap-1">
           <span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" role="group" aria-label="Addresses for {v.name}">
             {#each ADDRESS_WORDS as w (w.word)}
@@ -521,7 +529,7 @@
             <FolderOpen class="size-4" aria-hidden="true" />
           </a>
         {:else if v.kind === "path" && v.declared}
-          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create…</button>
+          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create Folder…</button>
         {/if}
         <RowMenu name={v.name} items={menuOf(v)} />
       </span>
@@ -569,7 +577,7 @@
 
   <form onsubmit={apply}>
     <!-- Bands from edge to edge of the card, like a table's header row. -->
-    <h3 class="label -mx-4 border-y border-line bg-sunken px-4 py-1.5">Env mappings</h3>
+    <h3 class="label -mx-4 border-y border-line bg-sunken px-4 py-1.5">Env Mappings</h3>
     {#if envRows.length}
       <ul class="divide-y divide-line">
         {#each envRows as v (v.name)}
@@ -577,10 +585,10 @@
         {/each}
       </ul>
     {:else}
-      <p class="py-2 text-muted">None.</p>
+      <p class="py-2 text-muted">No env mappings.</p>
     {/if}
     {#if host.length}
-      <Disclosure label="From the host" summary={String(host.length)} remember="variables-host" class="border-t border-line py-2">
+      <Disclosure label="From the Host" summary={String(host.length)} remember="variables-host" class="border-t border-line py-2">
         <ul class="divide-y divide-line">
           {#each host as v (v.name)}
             {@render row(v)}
@@ -589,7 +597,7 @@
       </Disclosure>
     {/if}
 
-    <h3 class="label -mx-4 border-y border-line bg-sunken px-4 py-1.5">Path mappings</h3>
+    <h3 class="label -mx-4 border-y border-line bg-sunken px-4 py-1.5">Path Mappings</h3>
     {#if pathRows.length || unnamed.length}
       <ul class="divide-y divide-line">
         {#each pathRows as v (v.name)}
@@ -600,13 +608,13 @@
         {/each}
       </ul>
     {:else if !hint}
-      <p class="py-2 text-muted">None.</p>
+      <p class="py-2 text-muted">No path mappings.</p>
     {/if}
     {#if hint}
       <h4 class="label border-t border-line pt-2">
         <Help label={hint.label}>
           {#if hint.description}<span class="block">{hint.description}</span>{/if}
-          <span class="block">Each is a host folder with a name, mounted at {hint.under}/name. Add one with Add mapping, as a path.</span>
+          <span class="block">Each is a host folder with a name, mounted at {hint.under}/name. Add one with Add Mapping, as a path.</span>
         </Help>
       </h4>
       {#if named.length}
@@ -616,7 +624,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="py-2 text-muted">None.</p>
+        <p class="py-2 text-muted">No folders have been added.</p>
       {/if}
     {/if}
 
@@ -697,7 +705,7 @@
     <div class="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
       <!-- It stays in place and folds the form away again, like a fold's label. -->
       <button type="button" class="btn mr-auto" disabled={unreadable} aria-expanded={adding} aria-controls="{id}-new" onclick={() => (adding ? closeAdd() : openAdd())}>
-        Add mapping
+        Add Mapping
       </button>
       {#if note}<p role="status" class="text-muted">{note}</p>{/if}
       <button type="button" class="btn" disabled={pending || (changed.length === 0 && Object.keys(drafts).length === 0 && !adding)} onclick={reset}>Reset</button>
@@ -711,7 +719,7 @@
   onOpenChange={(o) => {
     if (!o) removing = null;
   }}
-  title="{removing?.declared ? 'Clear' : 'Remove'} {removing?.name}?"
+  title={removing?.declared ? `Clear Variable "${removing.name}"` : `Remove Variable "${removing?.name ?? ""}"`}
   description={removeText(removing)}
 >
   {#if removing?.secret}<p class="text-muted">A secret's value cannot be recovered.</p>{/if}
@@ -726,12 +734,12 @@
   onOpenChange={(o) => {
     if (!o) creating = null;
   }}
-  title="New folder for {creating?.name}"
+  title="New Folder for {creating?.name}"
   description={creating?.owner || creating?.group ? "It is made with the owner the stack needs." : undefined}
 >
   <form id="{id}-create" class="grid gap-3" onsubmit={create}>
     <label class="grid gap-1">
-      <span class="text-muted">On</span>
+      <span class="text-muted">Location</span>
       <select class="input" bind:value={() => chosenPlace, (v) => (place = v)} disabled={places.length < 2}>
         {#each places as p (p)}<option value={p}>{p}</option>{/each}
       </select>
@@ -741,7 +749,7 @@
       <input class="input" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" maxlength="64" bind:value={folder} />
     </label>
     {#if storage.isSuccess && places.length === 0}
-      <p class="text-muted">No pool or partition is mounted. <a class="link" href="/storage">Mount one</a> first.</p>
+      <p class="text-muted">No pool or partition is mounted. <a class="link" href="/storage">Go to Storage</a></p>
     {/if}
     {#if creating && errors[creating.name]}<p role="alert" class="text-bad">{errors[creating.name]}</p>{/if}
   </form>
@@ -755,7 +763,7 @@
   onOpenChange={(o) => {
     if (!o) owning = null;
   }}
-  title="Change the owner of {owning?.value}?"
+  title={`Change Owner of "${owning?.value ?? ""}"`}
   description="Everything in it gets this host's ids for the stack. This cannot be undone here."
 >
   <form id="{id}-own" class="grid gap-1" onsubmit={own}>
@@ -766,6 +774,6 @@
     {#if owning && errors[owning.name]}<p role="alert" class="text-bad">{errors[owning.name]}</p>{/if}
   </form>
   {#snippet actions()}
-    <button type="submit" form="{id}-own" class="btn btn-danger" disabled={pending || stack.running || typed !== owning?.value}>Change owner</button>
+    <button type="submit" form="{id}-own" class="btn btn-danger" disabled={pending || stack.running || typed !== owning?.value}>Change Owner</button>
   {/snippet}
 </Modal>

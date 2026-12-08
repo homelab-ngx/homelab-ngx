@@ -88,22 +88,22 @@
             <td class="px-3 py-2 whitespace-nowrap">{stamp(row.at)}</td>
             <td class="px-3 py-2">
               {#if row.attempt?.result === "build_failed"}
-                <Pill tone="bad">Build failed</Pill>
+                <Pill tone="bad">build failed</Pill>
               {:else if row.failed || row.attempt?.result === "rolled_back"}
-                <Pill tone="bad">Rolled back</Pill>
+                <Pill tone="bad">rolled back</Pill>
                 {#if row.attempt?.reason}<span class="ml-1 text-xs text-muted">{row.attempt.reason.split(";")[0]}</span>{/if}
               {:else if row.attempt?.result === "failed"}
-                <Pill tone="bad">Failed</Pill>
+                <Pill tone="bad">failed</Pill>
               {:else if row.attempt?.result === "running"}
-                <Pill tone="info">Running</Pill>
+                <Pill tone="info">running</Pill>
               {:else}
-                <span class="text-muted">Healthy</span>
+                <span class="text-muted">healthy</span>
               {/if}
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               {#if row.generation !== null && row.generation !== stack.generation && !row.failed}
                 <button type="button" class="btn btn-sm" disabled={working} onclick={() => onRollback(row.generation!)}>
-                  Roll back to {row.generation}
+                  Roll Back to {row.generation}
                 </button>
               {/if}
               {#if row.attempt}
@@ -116,7 +116,7 @@
                   onclick={() => toggle(a.id)}
                 >
                   <ChevronRight class="size-3 transition-transform {shown === a.id ? 'rotate-90' : ''}" aria-hidden="true" />
-                  Log
+                  View Log
                 </button>
               {/if}
             </td>
@@ -136,10 +136,13 @@
                     </div>
                   {/if}
                   {#if log.data.changes.length > 0}
-                    <Disclosure label="{log.data.changes.length} package change{log.data.changes.length === 1 ? '' : 's'}" class="mb-2">
-                      <ul class="text-xs">
-                        {#each log.data.changes as c (c.name)}<li>{c.name}: {c.from || "∅"} → {c.to || "∅"}</li>{/each}
-                      </ul>
+                    <Disclosure label="Package Changes" summary={String(log.data.changes.length)} class="mb-2">
+                      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-xs">
+                        {#each log.data.changes as c (c.name)}
+                          <dt class="text-muted">{c.name}</dt>
+                          <dd class="min-w-0 break-words">{c.from || "none"} → {c.to || "none"}</dd>
+                        {/each}
+                      </dl>
                     </Disclosure>
                   {/if}
                   <pre class="max-h-72 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap" {@attach followEnd(log.data.log)}>{log.data.log || "No log."}</pre>
@@ -150,7 +153,7 @@
             </tr>
           {/if}
         {:else}
-          <tr><td colspan="5" class="px-3 py-3 text-muted">Nothing built yet.</td></tr>
+          <tr><td colspan="5" class="px-3 py-3 text-muted">No versions have been built.</td></tr>
         {/each}
       </tbody>
     </table>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Stack } from "#lib/api/client.ts";
   import { buildAccessChart, type ChartEdge, type ChartNode, type ChartPath } from "#lib/access-chart.ts";
+  import { idleReasonLabel } from "#lib/stacks.ts";
   import Help from "./Help.svelte";
 
   interface Props {
@@ -10,27 +11,46 @@
 
   const id = $props.id();
   const chart = $derived(buildAccessChart(stack));
-  const stackSubtitle = $derived(
-    [chart.stackName !== chart.stackLabel ? chart.stackName : "", chart.stackAddress].filter(Boolean).join(" · "),
-  );
+
+  /** A direction's value on a node card: a count, Idle or Blocked. */
+  function edgeValue(edge: ChartEdge): { main: string; extra: string } {
+    if (edge.state === "blocked") return { main: "Blocked", extra: "" };
+    if (edge.state === "idle") return { main: "Idle", extra: idleReasonLabel(edge.idleReasonCode, edge.idleVariable) };
+    const open = edge.count - edge.idle;
+    return { main: `${open} ${open === 1 ? "grant" : "grants"}`, extra: edge.idle ? `${edge.idle} idle` : "" };
+  }
+  const edgeText = (edge: ChartEdge) => {
+    const v = edgeValue(edge);
+    return v.extra ? `${v.main}, ${v.extra}` : v.main;
+  };
+
+  /** One path's values, each with its label, for the node's tooltip. */
+  function pathFields(node: ChartNode, p: ChartPath): string {
+    const fields: [string, string][] = [];
+    if (p.hostname) fields.push(["Route", p.hostname]);
+    if (p.port) fields.push(["Port", p.port]);
+    else if (p.protocol === "all") fields.push(["Ports", node.kind === "internet" && p.direction === "out" ? "all, IPv4" : "all"]);
+    if (p.targetPort) fields.push(["Stack Port", String(p.targetPort)]);
+    if (p.target) fields.push(["Target", p.target]);
+    if (p.addresses.length && node.kind !== "host") fields.push([p.direction === "in" ? "From" : "To", p.addresses.join(", ")]);
+    if (p.scopes.length) fields.push(["API Scopes", p.scopes.join(", ")]);
+    fields.push(["Source", p.source === "added" ? "added here" : p.source === "builtin" ? "default" : "grant"]);
+    if (p.idle) fields.push(["Idle", idleReasonLabel(p.idleReasonCode, p.idleVariable) || "yes"]);
+    return fields.map(([k, v]) => `${k} ${v}`).join(", ");
+  }
+
+  /** The node's tooltip: every path's values, one line each. */
+  function nodeTitle(node: ChartNode): string {
+    const lines = node.paths.map((p) => `${p.direction === "out" ? "Out" : "In"}: ${pathFields(node, p)}`);
+    return [node.label, ...lines].join("\n");
+  }
 
   function nodeAria(node: ChartNode): string {
-    if (node.outbound.state === "blocked" && node.inbound.state === "blocked") {
-      return `${node.label}: blocked`;
-    }
-    const fmt = (list: ChartPath[]) =>
-      list.map((p) => [p.label, p.added ? "added here" : "", p.idle && p.idleReason ? `idle: ${p.idleReason}` : ""].filter(Boolean).join(", ")).join("; ");
-    const outPaths = node.paths.filter((p) => p.direction === "out");
-    const inPaths = node.paths.filter((p) => p.direction === "in");
-    const outPart = outPaths.length > 0 ? `out ${fmt(outPaths)}` : "out blocked";
-    const inPart = inPaths.length > 0 ? `in ${fmt(inPaths)}` : "in blocked";
-    return `${node.label}: ${outPart}; ${inPart}`;
+    return `${node.label}: Out ${edgeText(node.outbound)}; In ${edgeText(node.inbound)}`;
   }
 
   const chartSummary = $derived(
-    chart.nodes.length === 0
-      ? `${chart.stackLabel}: no network data.`
-      : `${chart.stackLabel}${chart.stackAddress ? ` (${chart.stackAddress})` : ""}: ${chart.nodes.map(nodeAria).join(". ")}.`,
+    chart.nodes.length === 0 ? `${chart.stackLabel}: No network data.` : `${chart.stackLabel}: ${chart.nodes.map(nodeAria).join(". ")}.`,
   );
 
   /** Distribute curve anchors evenly along the stack box's right edge so curves fan cleanly. */
@@ -65,23 +85,13 @@
     return "var(--line)";
   }
 
-  /** Computes the vertical y-offset of each path row inside a desktop SVG node card. */
-  function pathOffsets(paths: ChartPath[]): number[] {
-    const out: number[] = [];
-    let y = 38;
-    for (const p of paths) {
-      out.push(y);
-      y += p.lines.length * 17 + (p.idle && p.idleReason ? 15 : 0) + 3;
-    }
-    return out;
-  }
 </script>
 
 <section class="card" aria-labelledby="{id}-h">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 id="{id}-h" class="font-semibold">
       <Help label="Network">
-        What this stack can reach and what reaches it, from its loaded firewall rules. Solid green lines are open; dashed lines are blocked. Select a network to jump to its settings.
+        What this stack can reach and what reaches it, from its loaded firewall rules. Solid green lines are allowed; dashed lines are blocked. Each card counts its grants; hover it for their values, or read them in the tables below.
       </Help>
     </h2>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" aria-hidden="true">
@@ -90,7 +100,7 @@
           <line x1="0" y1="5" x2="18" y2="5" stroke="var(--ok)" stroke-width="2" />
           <path d="M16 1.5 L23 5 L16 8.5 Z" fill="var(--ok)" />
         </svg>
-        Open
+        Allowed
       </span>
       <span class="inline-flex items-center gap-1.5">
         <svg viewBox="0 0 24 10" class="h-2.5 w-6 shrink-0">
@@ -105,9 +115,6 @@
           <circle cx="19.5" cy="5" r="3" fill="none" stroke="var(--muted)" stroke-width="1.5" />
         </svg>
         Idle
-      </span>
-      <span class="inline-flex items-center gap-1.5">
-        <span class="rounded-full bg-accent-soft px-1.5 py-0.5 text-xs text-accent">added here</span>
       </span>
     </div>
   </div>
@@ -150,26 +157,11 @@
           />
         {/each}
 
-        <!-- Directional marks and edge summary pills -->
+        <!-- Directional marks -->
         {#each chart.nodes as node (node.id)}
           {@const nx = chart.nodeX}
-          {@const labelW = Math.min(132, Math.max(44, node.outbound.summary.length * 6.5 + 14))}
-          {@const inLabelW = Math.min(132, Math.max(44, node.inbound.summary.length * 6.5 + 14))}
-
           {#if node.outbound.state === "open"}
             <path d="M {nx - 12} {node.outY - 4} L {nx - 3} {node.outY} L {nx - 12} {node.outY + 4} Z" fill="var(--ok)" />
-            <rect x={nx - 18 - labelW} y={node.outY - 8} width={labelW} height="16" rx="4" fill="var(--surface)" stroke="var(--ok)" stroke-opacity="0.35" stroke-width="1" />
-            <text
-              x={nx - 18 - labelW / 2}
-              y={node.outY + 4}
-              text-anchor="middle"
-              font-size="11"
-              font-weight="500"
-              fill="var(--ok)"
-              font-family="var(--font-sans)"
-            >
-              {node.outbound.summary}
-            </text>
           {:else if node.outbound.state === "idle"}
             <circle cx={nx - 8} cy={node.outY} r="3.5" fill="var(--surface)" stroke="var(--muted)" stroke-width="1.5" />
           {:else}
@@ -183,18 +175,6 @@
 
           {#if node.inbound.state === "open"}
             <path d="M {nx - 4} {node.inY - 4} L {nx - 13} {node.inY} L {nx - 4} {node.inY + 4} Z" fill="var(--ok)" />
-            <rect x={nx - 18 - inLabelW} y={node.inY - 8} width={inLabelW} height="16" rx="4" fill="var(--surface)" stroke="var(--ok)" stroke-opacity="0.35" stroke-width="1" />
-            <text
-              x={nx - 18 - inLabelW / 2}
-              y={node.inY + 4}
-              text-anchor="middle"
-              font-size="11"
-              font-weight="500"
-              fill="var(--ok)"
-              font-family="var(--font-sans)"
-            >
-              {node.inbound.summary}
-            </text>
           {:else if node.inbound.state === "idle"}
             <circle cx={nx - 8} cy={node.inY} r="3.5" fill="var(--surface)" stroke="var(--muted)" stroke-width="1.5" />
           {:else}
@@ -253,14 +233,10 @@
           {/if}
         </g>
 
-        <!-- Network nodes column on the right -->
+        <!-- Network nodes column on the right: counts on the card, values in its tooltip. -->
         {#each chart.nodes as node (node.id)}
-          {@const offsets = pathOffsets(node.paths)}
-          <a
-            href={node.href}
-            aria-label={nodeAria(node)}
-            class="access-node focus:outline-none"
-          >
+          <a href={node.href} aria-label={nodeAria(node)} class="access-node focus:outline-none">
+            <title>{nodeTitle(node)}</title>
             <g>
               <rect
                 x={chart.nodeX}
@@ -273,7 +249,6 @@
                 stroke-width="1"
                 class="access-node-rect transition-colors"
               />
-              <!-- Node header -->
               <text
                 x={chart.nodeX + 14}
                 y={node.y + 23}
@@ -284,7 +259,7 @@
               >
                 {node.label}
               </text>
-              {#if node.subtitle}
+              {#if node.stack || node.addresses.length}
                 <text
                   x={chart.nodeX + chart.nodeWidth - 14}
                   y={node.y + 23}
@@ -293,81 +268,19 @@
                   fill="var(--muted)"
                   font-family="var(--font-sans)"
                 >
-                  {node.subtitle}
+                  {#if node.stack}{node.stack}{/if}{#if node.stack && node.addresses.length}{" · "}{/if}{node.addresses.join(", ")}
                 </text>
               {/if}
-
-              <!-- Path rows -->
-              {#if node.paths.length === 0 && node.kind !== "other_stacks"}
-                <text
-                  x={chart.nodeX + 14}
-                  y={node.y + 44}
-                  font-size="12"
-                  fill="var(--muted)"
-                  font-family="var(--font-sans)"
-                >
-                  Blocked
+              {#each [node.outbound, node.inbound] as edge, ei (edge.direction)}
+                {@const v = edgeValue(edge)}
+                {@const ly = node.y + 46 + ei * 19}
+                <text x={chart.nodeX + 14} y={ly} font-size="11" fill="var(--muted)" font-family="var(--font-sans)">
+                  {edge.direction === "out" ? "Out" : "In"}
                 </text>
-              {:else}
-                {#each node.paths as path, pi (pi)}
-                  {@const py = node.y + (offsets[pi] ?? 38)}
-                  <g opacity={path.idle ? 0.85 : 1}>
-                    <text
-                      x={chart.nodeX + 14}
-                      y={py + 12}
-                      font-size="12"
-                      font-weight="600"
-                      fill={path.idle ? "var(--muted)" : "var(--ok)"}
-                      font-family="var(--font-sans)"
-                    >
-                      {path.direction === "out" ? "→" : "←"}
-                    </text>
-                    {#each path.lines as line, li (li)}
-                      <text
-                        x={chart.nodeX + 30}
-                        y={py + 12 + li * 17}
-                        font-size="12"
-                        fill={path.idle ? "var(--muted)" : "var(--fg)"}
-                        font-family="var(--font-sans)"
-                      >
-                        {line}
-                      </text>
-                    {/each}
-                    {#if path.added}
-                      <rect
-                        x={chart.nodeX + chart.nodeWidth - 82}
-                        y={py}
-                        width="68"
-                        height="16"
-                        rx="8"
-                        fill="var(--accent-soft)"
-                      />
-                      <text
-                        x={chart.nodeX + chart.nodeWidth - 48}
-                        y={py + 11.5}
-                        text-anchor="middle"
-                        font-size="10"
-                        font-weight="500"
-                        fill="var(--accent)"
-                        font-family="var(--font-sans)"
-                      >
-                        added here
-                      </text>
-                    {/if}
-                    {#if path.idle && path.idleReason}
-                      <text
-                        x={chart.nodeX + 30}
-                        y={py + 12 + path.lines.length * 17 - 2}
-                        font-size="11"
-                        fill="var(--muted)"
-                        font-family="var(--font-sans)"
-                      >
-                        Idle: {path.idleReason}
-                      </text>
-                    {/if}
-                  </g>
-                {/each}
-              {/if}
+                <text x={chart.nodeX + 48} y={ly} font-size="12" font-family="var(--font-sans)">
+                  <tspan fill={edge.state === "open" ? "var(--fg)" : "var(--muted)"}>{v.main}</tspan>{#if v.extra}<tspan fill="var(--muted)">{` · ${v.extra}`}</tspan>{/if}
+                </text>
+              {/each}
             </g>
           </a>
         {/each}
@@ -378,7 +291,11 @@
     <div class="mt-3 md:hidden">
       <div class="rounded-lg border border-accent bg-surface px-3 py-2.5">
         <div class="font-semibold">{chart.stackLabel}</div>
-        {#if stackSubtitle}<div class="text-xs text-muted">{stackSubtitle}</div>{/if}
+        {#if chart.stackName !== chart.stackLabel || chart.stackAddress}
+          <div class="text-xs text-muted">
+            {#if chart.stackName !== chart.stackLabel}{chart.stackName}{/if}{#if chart.stackName !== chart.stackLabel && chart.stackAddress}{" · "}{/if}{chart.stackAddress}
+          </div>
+        {/if}
       </div>
 
       <ul class="mt-2 space-y-2 border-l-2 border-line pl-3">
@@ -387,6 +304,7 @@
             <a
               href={node.href}
               aria-label={nodeAria(node)}
+              title={nodeTitle(node)}
               class="block rounded-lg border px-3 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {node.tone === 'linked'
                 ? 'border-ok bg-ok-soft'
                 : node.tone === 'open'
@@ -395,19 +313,22 @@
             >
               <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                 <span class="font-semibold {node.tone === 'linked' ? 'text-ok' : node.tone === 'blocked' ? 'text-muted' : 'text-fg'}">{node.label}</span>
-                {#if node.subtitle}
-                  <span class="text-xs break-words text-muted">{node.subtitle}</span>
+                {#if node.stack || node.addresses.length}
+                  <span class="text-xs break-words text-muted">
+                    {#if node.stack}{node.stack}{/if}{#if node.stack && node.addresses.length}{" · "}{/if}{node.addresses.join(", ")}
+                  </span>
                 {/if}
               </div>
 
-              <!-- Direction summary bar: always shows both directions with shape + stroke -->
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-hidden="true">
-                <span class="inline-flex items-center gap-1 {node.outbound.state === 'open' ? 'text-ok' : 'text-muted'}">
-                  <svg viewBox="0 0 18 10" class="h-2.5 w-4 shrink-0">
-                    {#if node.outbound.state === "open"}
+              <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-xs" aria-hidden="true">
+                {#each [node.outbound, node.inbound] as edge (edge.direction)}
+                  {@const v = edgeValue(edge)}
+                  <dt class="flex items-center gap-1.5 text-muted">
+                  <svg viewBox="0 0 18 10" class="h-2.5 w-4 shrink-0 {edge.direction === 'in' ? '-scale-x-100' : ''}">
+                    {#if edge.state === "open"}
                       <line x1="0" y1="5" x2="12" y2="5" stroke="var(--ok)" stroke-width="2" />
                       <path d="M10 1.5 L17 5 L10 8.5 Z" fill="var(--ok)" />
-                    {:else if node.outbound.state === "idle"}
+                    {:else if edge.state === "idle"}
                       <line x1="0" y1="5" x2="9" y2="5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2 2" />
                       <circle cx="13.5" cy="5" r="3" fill="none" stroke="var(--muted)" stroke-width="1.5" />
                     {:else}
@@ -415,43 +336,13 @@
                       <path d="M11 2.5 L16 7.5 M16 2.5 L11 7.5" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" />
                     {/if}
                   </svg>
-                  Out: {node.outbound.summary}
-                </span>
-                <span class="inline-flex items-center gap-1 {node.inbound.state === 'open' ? 'text-ok' : 'text-muted'}">
-                  <svg viewBox="0 0 18 10" class="h-2.5 w-4 shrink-0">
-                    {#if node.inbound.state === "open"}
-                      <line x1="6" y1="5" x2="18" y2="5" stroke="var(--ok)" stroke-width="2" />
-                      <path d="M8 1.5 L1 5 L8 8.5 Z" fill="var(--ok)" />
-                    {:else if node.inbound.state === "idle"}
-                      <line x1="9" y1="5" x2="18" y2="5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2 2" />
-                      <circle cx="4.5" cy="5" r="3" fill="none" stroke="var(--muted)" stroke-width="1.5" />
-                    {:else}
-                      <line x1="9" y1="5" x2="18" y2="5" stroke="var(--muted)" stroke-width="1.25" stroke-dasharray="3 2" />
-                      <path d="M2 2.5 L7 7.5 M7 2.5 L2 7.5" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" />
-                    {/if}
-                  </svg>
-                  In: {node.inbound.summary}
-                </span>
-              </div>
-
-              {#if node.paths.length > 0}
-                <ul class="mt-1.5 space-y-1 border-t border-line/70 pt-1.5 text-xs">
-                  {#each node.paths as path, pi (pi)}
-                    <li class={path.idle ? "opacity-70" : ""}>
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="font-semibold {path.idle ? 'text-muted' : 'text-ok'}">{path.direction === "out" ? "→" : "←"}</span>
-                        <span class="break-words {path.idle ? 'text-muted' : 'text-fg'}">{path.label}</span>
-                        {#if path.added}
-                          <span class="rounded-full bg-accent-soft px-1.5 py-0.5 text-xs text-accent">added here</span>
-                        {/if}
-                      </div>
-                      {#if path.idle && path.idleReason}
-                        <div class="pl-4 text-muted">Idle: {path.idleReason}</div>
-                      {/if}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
+                  {edge.direction === "out" ? "Out" : "In"}
+                  </dt>
+                  <dd class={edge.state === "open" ? "text-ok" : "text-muted"}>
+                    {v.main}{#if v.extra}<span class="text-muted">{` · ${v.extra}`}</span>{/if}
+                  </dd>
+                {/each}
+              </dl>
             </a>
           </li>
         {/each}

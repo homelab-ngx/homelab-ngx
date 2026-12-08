@@ -40,7 +40,7 @@
 <section id="grants" class="card mt-4 scroll-mt-16" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold">
     <Help label="Grants">
-      What this stack may reach outside its container. Route, port, egress, discovery and announce changes apply live. Storage, GPU, containers and API changes apply at the next restart.
+      What this stack may reach outside its container. Route, port, egress, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
     </Help>
   </h2>
 
@@ -59,10 +59,10 @@
     </div>
     {#if declinedMayFail.length > 0 || restartHint}
       <p class="mt-2 text-xs text-warn">
-        {#if declinedMayFail.length > 0}May not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}.{/if}{#if declinedMayFail.length > 0 && restartHint}{" "}{/if}{#if restartHint}Applies on next restart.{/if}
+        {#if declinedMayFail.length > 0}The stack may not start without {declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}.{/if}{#if declinedMayFail.length > 0 && restartHint}{" "}{/if}{#if restartHint}The change applies after a restart.{/if}
       </p>
     {/if}
   {:else if session.answer}
-    <p class="mt-2 text-muted">None</p>
+    <p class="mt-2 text-muted">No grants.</p>
   {/if}
 </section>
