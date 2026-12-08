@@ -30,7 +30,7 @@ try {
     await page.waitForTimeout(2500);
     const text = (await page.locator("main, body").first().innerText()).trim();
     if (text.length < 40) problems.push(`${at}: the page is empty`);
-    if (!at.includes("installer") && !(await page.getByText("Demo. Dummy data").count())) problems.push(`${at}: the demo notice is missing`);
+    if (!at.includes("installer") && !(await page.getByText("This is a demo with sample data").count())) problems.push(`${at}: the demo notice is missing`);
     console.log(`${at}: ${text.length} characters`);
   }
 } finally {
