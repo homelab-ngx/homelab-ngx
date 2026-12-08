@@ -25,7 +25,7 @@
     units: LogUnit[];
     /** The unit shown first. */
     initial: string;
-    /** Inside a dialog: the lines scroll in a box of their own. */
+    /** Inside a dialog: skip syncing filters to the page URL. */
     boxed?: boolean;
   }
   let { units, initial, boxed = false }: Props = $props();
@@ -44,6 +44,7 @@
   let follow = $state(false);
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let pane = $state<HTMLElement>();
 
   onDestroy(() => clearTimeout(copyTimer));
 
@@ -91,6 +92,30 @@
     refetchInterval: follow ? FOLLOW_MS : false,
   }));
   const lines = $derived(logs.data?.pages.flatMap((p) => p.entries) ?? []);
+  const queryId = $derived(`${unit}\0${search}\0${level}`);
+  const latestCursor = $derived(logs.data?.pages[0]?.entries.at(-1)?.cursor);
+
+  let scrolledQuery = "";
+  let scrolledCursor: string | undefined;
+
+  $effect(() => {
+    const el = pane;
+    const q = queryId;
+    const cursor = latestCursor;
+    const following = follow;
+    if (!el || !cursor) {
+      if (!cursor) {
+        scrolledQuery = "";
+        scrolledCursor = undefined;
+      }
+      return;
+    }
+    if (scrolledQuery !== q || (following && scrolledCursor !== cursor)) {
+      el.scrollTop = el.scrollHeight;
+    }
+    scrolledQuery = q;
+    scrolledCursor = cursor;
+  });
 
   const levelOf = (p: number) => ({
     word: levelWord(p),
@@ -122,7 +147,7 @@
 <div class="flex min-h-0 flex-col gap-3">
   <div class="flex flex-wrap items-center gap-2">
     {#if units.length > 1}
-      <label class="min-w-40 flex-1 sm:max-w-64">
+      <label class="min-w-0 flex-1 max-sm:order-1 sm:w-56 sm:flex-none">
         <span class="sr-only">Service</span>
         <select class="input" bind:value={unit}>
           {#if !units.some((u) => u.id === unit)}
@@ -140,33 +165,36 @@
         </select>
       </label>
     {/if}
-    <label class="min-w-40 flex-[2]">
+    <label class="max-sm:order-3 max-sm:basis-full sm:min-w-40 sm:flex-1">
       <span class="sr-only">Search</span>
       <input class="input" type="search" placeholder="Search" bind:value={text} />
     </label>
-    <label class="w-full sm:w-48">
+    <label class="min-w-0 flex-1 max-sm:order-2 sm:w-48 sm:flex-none">
       <span class="sr-only">Level</span>
       <select class="input" bind:value={level}>
         {#each LOG_LEVELS as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
       </select>
     </label>
-    <label class="flex items-center gap-1.5">
-      <input type="checkbox" class="accent-accent" bind:checked={follow} />
-      Follow
-    </label>
-    <button type="button" class="btn" disabled={logs.isFetching} onclick={() => logs.refetch()}>
-      {logs.isFetching ? "Reading…" : "Refresh"}
-    </button>
-    {#if lines.length}
-      <button type="button" class="btn" onclick={copyLogs}>{copied ? "Copied" : "Copy"}</button>
-      <button type="button" class="btn" onclick={downloadLogs}>Download</button>
-      <AskButton title="{label} logs" subject={{ kind: "logs", ref: unit, q: search || undefined, priority }} />
-    {/if}
+    <div class="flex flex-wrap items-center gap-2 max-sm:order-4 max-sm:w-full">
+      <label class="flex items-center gap-1.5">
+        <input type="checkbox" class="accent-accent" bind:checked={follow} />
+        Follow
+      </label>
+      <button type="button" class="btn" disabled={logs.isFetching} onclick={() => logs.refetch()}>
+        {logs.isFetching ? "Reading…" : "Refresh"}
+      </button>
+      {#if lines.length}
+        <button type="button" class="btn" onclick={copyLogs}>{copied ? "Copied" : "Copy"}</button>
+        <button type="button" class="btn" onclick={downloadLogs}>Download</button>
+        <AskButton title="{label} logs" subject={{ kind: "logs", ref: unit, q: search || undefined, priority }} />
+      {/if}
+    </div>
   </div>
 
   <section
+    bind:this={pane}
     aria-label="Log lines of {label}"
-    class="rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-5 {boxed ? 'h-[60vh] overflow-auto' : ''}"
+    class="h-[60vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-5"
   >
     {#if logs.error}
       <p role="alert" class="text-bad">{describe(logs.error)}</p>
