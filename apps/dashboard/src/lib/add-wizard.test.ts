@@ -355,23 +355,18 @@ describe("AddWizard: a stack it did not read", () => {
     expect(fake.ops()).toEqual(["add", "check", "approve", "start"]);
   });
 
-  it("continueWith the open stack goes to its first step", async () => {
-    const { fake, wizard } = setup();
-    await wizard.read("github:example/guarded", "", null);
-    wizard.back();
-    wizard.back();
-    expect(wizard.step).toBe(0);
-    wizard.continueWith("guarded");
-    expect(wizard.step).toBe(2);
-    expect(fake.ops()).toEqual(["add", "check"]);
+  it("nameReadFor gives the name chosen for the same source and app, else empty", async () => {
+    const { wizard } = setup();
+    await wizard.read("github:example/media", "media2", "web");
+    expect(wizard.nameReadFor("github:example/media", "web")).toBe("media2");
+    expect(wizard.nameReadFor("github:example/media", "worker")).toBe("");
+    expect(wizard.nameReadFor("github:example/other", "web")).toBe("");
   });
 
-  it("continueWith another stack closes the session and returns to Source", async () => {
-    const { session, wizard } = setup();
-    await wizard.read("github:example/media", "", null);
-    wizard.continueWith("duo");
-    expect(session.target).toBeNull();
-    expect(wizard.step).toBe(0);
+  it("nameReadFor is empty when the stack's own name was used", async () => {
+    const { wizard } = setup();
+    await wizard.read("github:example/media", "", "web");
+    expect(wizard.nameReadFor("github:example/media", "web")).toBe("");
   });
 });
 

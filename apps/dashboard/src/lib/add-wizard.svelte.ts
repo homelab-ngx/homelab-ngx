@@ -143,14 +143,14 @@ export class AddWizard {
     void this.#session.refresh();
   }
 
-  /** Continues with an added stack: its steps at once when it is the one open. */
-  continueWith(name: string): void {
-    if (this.#session.target?.name === name && this.#session.answer) {
-      this.step = this.#firstStep();
-      return;
-    }
-    this.#session.close();
-    this.step = 0;
+  /**
+   * The name the operator chose when source was read for app, so picking the
+   * same app again continues with that stack; empty when none was chosen.
+   */
+  nameReadFor(source: string, app: string | null): string {
+    const t = this.#session.target;
+    if (!this.#read || this.#read.source !== source || !t || (t.app ?? null) !== app) return "";
+    return this.#read.name;
   }
 
   /** Approves the proposal and starts the stack. */
