@@ -613,7 +613,7 @@ function seedBackups(now: number): {
         repository: "s3:s3.eu-central-003.example/home-backup",
         env_names: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
       },
-      used_by: ["Photos", "Documents and git"],
+      used_by: [],
       created_at: iso(now - 110 * DAY),
       updated_at: iso(now - 30 * DAY),
     },
@@ -625,7 +625,7 @@ function seedBackups(now: number): {
       delete_removed: true,
       password_confirmed: true,
       rclone: { remote: "cellar", type: "sftp", path: "backups/homelab" },
-      used_by: ["Photos", "Core"],
+      used_by: [],
       created_at: iso(now - 90 * DAY),
       updated_at: iso(now - 90 * DAY),
     },
@@ -660,12 +660,13 @@ function seedBackups(now: number): {
     bytes: number,
     lastAgo: number,
     failed = false,
+    period = DAY,
   ): Backup => {
     const recent = [0, 1, 2, 3, 4].map((k) =>
       run(
         id * 100 - k,
         { id, name },
-        lastAgo + k * DAY,
+        lastAgo + k * period,
         (6 + k) * MIN,
         bytes,
         now,
@@ -688,7 +689,7 @@ function seedBackups(now: number): {
       overdue: false,
       last_run: recent[0] ?? null,
       last_success: failed ? recent[1]!.finished_at : recent[0]!.finished_at,
-      next_run: iso(now - lastAgo + DAY),
+      next_run: iso(now - lastAgo + period),
       recent_runs: recent,
       created_at: iso(now - 100 * DAY),
       updated_at: iso(now - 12 * DAY),
@@ -698,52 +699,56 @@ function seedBackups(now: number): {
     ...source("", "Core", "/var/lib/homelab"),
     kind: "core",
   };
-  return {
-    destinations,
-    backups: [
-      make(
-        1,
-        "Photos",
-        "0 2 * * *",
-        [1, 2],
-        [
-          source("photos", "Library", "/var/mnt/tank/photos"),
-          source("photos", "Database dump", "/var/backup"),
-        ],
-        2.4 * GB,
-        9 * HOUR,
-      ),
-      make(
-        2,
-        "Documents and git",
-        "30 2 * * *",
-        [1],
-        [
-          source("documents", "Documents", "/var/mnt/tank/documents"),
-          source("git", "Repositories", "/var/lib/forgejo"),
-        ],
-        310 * 1024 ** 2,
-        8.5 * HOUR,
-      ),
-      make(3, "Core", "0 3 * * *", [2], [core], 48 * 1024 ** 2, 8 * HOUR),
-      make(
-        4,
-        "Media, weekly",
-        "0 4 * * 0",
-        [2],
-        [
-          {
-            ...source("media", "Media", "/var/mnt/tank/media"),
-            kind: "path",
-            stack: "",
-          },
-        ],
-        38 * GB,
-        3 * DAY,
-        true,
-      ),
-    ],
-  };
+  const backups: Backup[] = [
+    make(
+      1,
+      "Photos",
+      "0 2 * * *",
+      [1, 2],
+      [
+        source("photos", "Library", "/var/mnt/tank/photos"),
+        source("photos", "Database dump", "/var/backup"),
+      ],
+      2.4 * GB,
+      9 * HOUR,
+    ),
+    make(
+      2,
+      "Documents and git",
+      "30 2 * * *",
+      [1],
+      [
+        source("documents", "Documents", "/var/mnt/tank/documents"),
+        source("git", "Repositories", "/var/lib/forgejo"),
+      ],
+      310 * 1024 ** 2,
+      8.5 * HOUR,
+    ),
+    make(3, "Core", "0 3 * * *", [2], [core], 48 * 1024 ** 2, 8 * HOUR),
+    make(
+      4,
+      "Media, weekly",
+      "0 4 * * 0",
+      [2],
+      [
+        {
+          ...source("media", "Media", "/var/mnt/tank/media"),
+          kind: "path",
+          stack: "",
+        },
+      ],
+      38 * GB,
+      3 * DAY,
+      true,
+      7 * DAY,
+    ),
+  ];
+  for (const d of destinations) {
+    d.used_by = backups
+      .filter((b) => b.destinations.some((bd) => bd.id === d.id))
+      .map((b) => b.name);
+  }
+  return { destinations, backups };
 }
 
 /** A fresh host. `now` is the clock, so a test can move time. */

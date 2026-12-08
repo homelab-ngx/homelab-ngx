@@ -181,6 +181,16 @@ describe("the demo's API", () => {
 
   it("runs a backup and keeps the run", async () => {
     const d = demo();
+    const backups = await d.get<Schema<"Backup">[]>("/backups");
+    const weekly = backups.find((b) => b.name === "Media, weekly")!;
+    const lastStart = new Date(weekly.recent_runs[0]!.started_at).getTime();
+    const prevStart = new Date(weekly.recent_runs[1]!.started_at).getTime();
+    expect(lastStart - prevStart).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(new Date(weekly.next_run!).getTime() - lastStart).toBe(7 * 24 * 60 * 60 * 1000);
+    const dests = await d.get<Schema<"Destination">[]>("/backup-destinations");
+    expect(dests.find((x) => x.name === "Offsite")!.used_by).toEqual(["Photos", "Documents and git"]);
+    expect(dests.find((x) => x.name === "NAS in the cellar")!.used_by).toEqual(["Photos", "Core", "Media, weekly"]);
+
     const { body } = await d.post<{ run_id: number }>("/backups/2/run");
     expect((await d.get<Schema<"Backup">>("/backups/2")).running).toBe(true);
     expect((await d.post("/backups/2/run")).status).toBe(409);

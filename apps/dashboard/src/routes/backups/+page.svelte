@@ -211,15 +211,35 @@
 
 {#if missing.length > 0}
   <section class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5" aria-label="Not backed up">
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <Pill tone="warn">Not backed up</Pill>
-      <p class="min-w-40 flex-1">
-        <Help label="{missing.length} recommended folder{missing.length === 1 ? '' : 's'}">
-          Each stack lists the folders worth keeping, such as database copies or photos. None is copied until it is added to a backup, so a large folder
-          never uploads unasked.
-        </Help>
-      </p>
-      <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Pill tone="warn">Not backed up</Pill>
+          <p>
+            <Help label="{missing.length} recommended folder{missing.length === 1 ? '' : 's'}">
+              Each stack lists the folders worth keeping, such as database copies or photos. None is copied until it is added to a backup, so a large folder
+              never uploads unasked.
+            </Help>
+          </p>
+        </div>
+        <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          {#each missing as m (m.stack + m.key)}
+            <li class="inline-flex items-center gap-1.5">
+              <span>{title(m.stack)}: {m.label}</span>
+              <button
+                type="button"
+                class="link text-xs"
+                disabled={op.isPending}
+                aria-label="Ignore {title(m.stack)}: {m.label}"
+                onclick={() => ignoreFolder(m.stack, m.key)}
+              >
+                Ignore
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
         {#if list.length > 0}
           <label class="sr-only" for="not-backed-up-target">Add them to</label>
           <select id="not-backed-up-target" class="input w-auto" bind:value={target}>
@@ -238,22 +258,6 @@
         </button>
       </div>
     </div>
-    <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-      {#each missing as m (m.stack + m.key)}
-        <li class="inline-flex items-center gap-1.5">
-          <span>{title(m.stack)}: {m.label}</span>
-          <button
-            type="button"
-            class="link text-xs"
-            disabled={op.isPending}
-            aria-label="Ignore {title(m.stack)}: {m.label}"
-            onclick={() => ignoreFolder(m.stack, m.key)}
-          >
-            Ignore
-          </button>
-        </li>
-      {/each}
-    </ul>
   </section>
 {/if}
 
@@ -337,6 +341,9 @@
                   {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}<div class="text-xs break-words text-bad">{last.error}</div>{/if}
                 {/if}
               </div>
+              <div class="mt-1 text-xs text-muted md:hidden" title={stamp(b.next_run)}>
+                {formatSchedule(b.schedule)}{#if b.next_run}{" · "}{ago(b.next_run)}{/if}
+              </div>
             </td>
             <td class="px-3 py-2.5 max-sm:hidden"><RunStrip {days} href={runHref(b)} name={b.name} /></td>
             <td class="px-3 py-2.5 max-sm:hidden">
@@ -356,8 +363,8 @@
               <span class="whitespace-nowrap">{b.next_run ? ago(b.next_run) : "–"}</span>
               <div class="text-xs text-muted">{formatSchedule(b.schedule)}</div>
             </td>
-            <td class="px-3 py-2.5">
-              <div class="flex flex-wrap items-center justify-end gap-2">
+            <td class="w-px px-3 py-2.5 whitespace-nowrap">
+              <div class="flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   role="switch"
@@ -370,9 +377,9 @@
                   <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {b.enabled ? 'left-3.5' : 'left-0.5'}"></span>
                 </button>
                 {#if busy(b)}
-                  <button type="button" class="btn btn-sm" disabled={op.isPending} onclick={() => askStop(b)}>Stop</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>Stop</button>
                 {:else}
-                  <button type="button" class="btn btn-sm" disabled={op.isPending} onclick={() => runNow(b)}>Run now</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run now</button>
                 {/if}
                 <RowMenu
                   name={b.name}
@@ -427,6 +434,9 @@
                   {KIND_LABEL[d.kind]}{#if d.kind === "restic" && !d.password_confirmed}{" · "}<span class="text-warn">password not saved</span>{/if}
                 </div>
                 <div class="max-w-[13rem] truncate text-xs text-muted md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</div>
+                {#if d.used_by.length > 0}
+                  <div class="text-xs text-muted md:hidden">Used by {d.used_by.join(", ")}</div>
+                {/if}
               </td>
               <td class="px-3 py-2.5">
                 <Pill tone={st.tone}>{st.label}</Pill>
