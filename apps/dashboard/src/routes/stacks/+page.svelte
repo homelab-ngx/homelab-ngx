@@ -3,6 +3,7 @@
   import { LayoutGrid, Rows3, Search } from "@lucide/svelte";
   import { api, call, describe } from "#lib/api/client.ts";
   import { busy, fetchDrafts, keys, markStale, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import Help from "#lib/components/Help.svelte";
   import RestoreStacksDialog from "#lib/components/RestoreStacksDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import StackGrid from "#lib/components/StackGrid.svelte";
@@ -25,10 +26,14 @@
   const summary = $derived.by(() => {
     const svcs = (services.data ?? []).filter((s) => s.stack);
     const down = list.reduce((n, s) => n + s.health.failed.length, 0);
+    const updatesReady = list.filter((s) => s.generation > 0 && s.update_state === "commits_available").length;
+    const needsApproval = list.filter((s) => s.generation > 0 && s.update_state === "needs_approval").length;
     return [
       `${list.length} stack${list.length === 1 ? "" : "s"}`,
       `${svcs.length} service${svcs.length === 1 ? "" : "s"}`,
       down > 0 ? `${down} down` : "",
+      updatesReady > 0 ? `${updatesReady} update${updatesReady === 1 ? "" : "s"} ready` : "",
+      needsApproval > 0 ? `${needsApproval} need${needsApproval === 1 ? "s" : ""} approval` : "",
     ].filter(Boolean);
   });
 
@@ -64,13 +69,13 @@
     {
       label: ready > 0 ? `Update ${ready} stack${ready === 1 ? "" : "s"}` : "Update stacks",
       disabled: ready === 0 || updateAll.isPending || anyBusy,
-      title: ready === 0 ? "No update can go without approval" : anyBusy ? "A stack is busy" : undefined,
+      title: ready === 0 ? "No approved updates ready" : anyBusy ? "A stack is busy" : undefined,
       onSelect: (): void => {
         updateAll.mutate();
       },
     },
     {
-      label: "Restore…",
+      label: "Restore stacks…",
       disabled: anyBusy,
       onSelect: (): void => {
         restoring = true;
@@ -81,43 +86,53 @@
 
 <svelte:head><title>Stacks · Homelab-ngx</title></svelte:head>
 
-<div class="flex flex-wrap items-end justify-between gap-3">
-  <div>
-    <h1 class="text-xl font-semibold">Stacks</h1>
-    <p class="mt-0.5 text-muted">{summary.join(" · ")}</p>
-  </div>
-  <a class="btn btn-primary" href="/stacks/add">Add stack</a>
+<div class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 sm:items-end">
+  <h1 class="text-xl font-semibold">
+    <Help label="Stacks">
+      Each stack runs its services in an isolated system. Updates that change grants or routes wait for approval on the stack's page; ready updates run together from the actions menu.
+    </Help>
+  </h1>
+  <a class="btn btn-primary shrink-0 sm:row-span-2" href="/stacks/add">Add stack</a>
+  <p class="col-span-2 text-muted sm:col-span-1">{summary.join(" · ")}</p>
 </div>
 
 {#if stacks.data && list.length > 0}
-  <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-    <label class="relative flex min-w-0 flex-[1_1_18rem] items-center">
+  <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
+    <label class="relative flex min-w-0 items-center sm:flex-[1_1_18rem]">
       <Search class="pointer-events-none absolute left-2.5 size-4 text-muted" aria-hidden="true" />
-      <input type="search" class="input pl-8" placeholder="Search {list.length} stacks" aria-label="Search stacks" bind:value={query} />
+      <input
+        type="search"
+        class="input h-9 py-0 pl-8"
+        placeholder="Search stacks or services"
+        aria-label="Search stacks or services"
+        bind:value={query}
+      />
     </label>
-    <div role="group" aria-label="Card detail" class="inline-flex overflow-hidden rounded-md border border-line">
-      <button
-        type="button"
-        aria-pressed={stacksView.view === "minimal"}
-        onclick={() => setStacksView("minimal")}
-        class="btn rounded-none border-0 focus-visible:-outline-offset-2 {stacksView.view === 'minimal' ? 'bg-accent-soft text-accent hover:bg-accent-soft' : ''}"
-      >
-        <LayoutGrid class="size-3.5" aria-hidden="true" /><span class="max-sm:sr-only">Minimal</span>
-      </button>
-      <button
-        type="button"
-        aria-pressed={stacksView.view === "detailed"}
-        onclick={() => setStacksView("detailed")}
-        class="btn rounded-none border-y-0 border-r-0 focus-visible:-outline-offset-2 {stacksView.view === 'detailed' ? 'bg-accent-soft text-accent hover:bg-accent-soft' : ''}"
-      >
-        <Rows3 class="size-3.5" aria-hidden="true" /><span class="max-sm:sr-only">Detailed</span>
-      </button>
-    </div>
-    <div class="flex items-center gap-2">
-      <button type="button" class="btn" disabled={check.isPending} onclick={() => check.mutate()}>
-        {check.isPending ? "Checking…" : "Check for updates"}
-      </button>
-      <RowMenu name="Stacks" items={menu} vertical />
+    <div class="flex items-center gap-2 sm:contents">
+      <div role="group" aria-label="Card detail" class="inline-flex h-9 shrink-0 overflow-hidden rounded-md border border-line">
+        <button
+          type="button"
+          aria-pressed={stacksView.view === "minimal"}
+          onclick={() => setStacksView("minimal")}
+          class="btn h-full gap-1 rounded-none border-0 px-2 py-0 sm:gap-1.5 sm:px-3 focus-visible:-outline-offset-2 {stacksView.view === 'minimal' ? 'bg-accent-soft text-accent hover:bg-accent-soft' : ''}"
+        >
+          <LayoutGrid class="size-3.5 shrink-0" aria-hidden="true" /><span>Minimal</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={stacksView.view === "detailed"}
+          onclick={() => setStacksView("detailed")}
+          class="btn h-full gap-1 rounded-none border-y-0 border-r-0 px-2 py-0 sm:gap-1.5 sm:px-3 focus-visible:-outline-offset-2 {stacksView.view === 'detailed' ? 'bg-accent-soft text-accent hover:bg-accent-soft' : ''}"
+        >
+          <Rows3 class="size-3.5 shrink-0" aria-hidden="true" /><span>Detailed</span>
+        </button>
+      </div>
+      <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <button type="button" class="btn h-9 px-2.5 sm:px-3" disabled={check.isPending} onclick={() => check.mutate()}>
+          {check.isPending ? "Checking…" : "Check for updates"}
+        </button>
+        <RowMenu name="Stacks" items={menu} vertical />
+      </div>
     </div>
   </div>
 {/if}
@@ -128,7 +143,7 @@
 
 {#if unfinished.length}
   <section aria-labelledby="drafts-h" class="mt-4 rounded-lg border border-dashed border-line px-3 py-2">
-    <h2 id="drafts-h" class="label">Being written</h2>
+    <h2 id="drafts-h" class="label">Drafts</h2>
     <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
       {#each unfinished as d (d.name)}
         <li>
@@ -148,7 +163,7 @@
       <p>No stacks yet.</p>
       <div class="mt-3 flex justify-center gap-2">
         <a class="btn btn-primary" href="/stacks/add">Add stack</a>
-        <button type="button" class="btn" onclick={() => (restoring = true)}>Restore…</button>
+        <button type="button" class="btn" onclick={() => (restoring = true)}>Restore stacks…</button>
       </div>
     </div>
   {:else if stacks.data && shown.length === 0}

@@ -31,7 +31,7 @@
      button, the rest live here, the destructive ones last. -->
 {#if items.length}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger class={vertical ? "btn px-1.5" : "btn btn-sm px-1.5"} aria-label="More actions for {name}">
+    <DropdownMenu.Trigger class={vertical ? "btn h-9 w-9 justify-center px-0" : "btn btn-sm px-1.5"} aria-label="More actions for {name}">
       {#if vertical}<EllipsisVertical class="size-4" aria-hidden="true" />{:else}<Ellipsis class="size-4" aria-hidden="true" />{/if}
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
