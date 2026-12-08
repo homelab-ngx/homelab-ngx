@@ -94,6 +94,16 @@
   });
   const uiBuild = __DASHBOARD_BUILD__;
   const uptimeText = $derived(version.data?.booted_at ? uptime(version.data.booted_at, nowMs) : "");
+
+  let navLinksEl = $state<HTMLDivElement | undefined>();
+  $effect(() => {
+    const currentHref = active;
+    if (!navLinksEl || !currentHref) return;
+    navLinksEl.querySelector<HTMLElement>('a[aria-current="page"]')?.scrollIntoView?.({
+      inline: "nearest",
+      block: "nearest",
+    });
+  });
 </script>
 
 <svelte:window {onkeydown} />
@@ -103,60 +113,71 @@
     <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">Demo. Dummy data; reloading resets it.</p>
   {/if}
   <header class="sticky top-0 z-30 min-w-0 border-b border-line bg-surface/95 backdrop-blur">
-    <nav aria-label="Main" class="mx-auto flex max-w-6xl items-center gap-1 px-4 py-2">
-      <!-- The page links scroll sideways on a phone; Help and Settings stay on screen. -->
-      <div class="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+    <nav aria-label="Main" class="mx-auto flex max-w-6xl flex-wrap items-center sm:flex-nowrap sm:gap-1 sm:px-4 sm:py-2">
       {#if hostname}
-        <a href="/" class="mr-1 shrink-0 whitespace-nowrap font-semibold tracking-tight sm:mr-3" title={shortName === hostname ? undefined : hostname}>{shortName}</a>
-      {/if}
-      {#each nav as item (item.href)}
         <a
-          href={item.href}
-          aria-current={active === item.href ? "page" : undefined}
-          class="shrink-0 rounded-md px-2 py-1 sm:px-2.5 text-muted hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-accent"
+          href="/"
+          class="order-1 shrink-0 whitespace-nowrap font-semibold tracking-tight max-sm:py-2 max-sm:pl-4 sm:mr-3"
+          title={shortName === hostname ? undefined : hostname}
         >
-          {item.label}
-          {#if item.href === "/stacks" && pending > 0}
-            <span class="ml-1 rounded-full bg-warn-soft px-1.5 text-xs text-warn" aria-label="{pending} stacks with updates">{pending}</span>
+          {shortName}
+        </a>
+      {/if}
+      <!-- Below sm, the section links take their own full-width row so all four fit unclipped. -->
+      <div
+        bind:this={navLinksEl}
+        class="order-3 relative flex min-w-0 items-center gap-1 overflow-x-auto max-sm:basis-full max-sm:border-t max-sm:border-line/70 max-sm:px-4 max-sm:py-1.5 sm:order-2 sm:flex-1"
+      >
+        {#each nav as item (item.href)}
+          <a
+            href={item.href}
+            aria-current={active === item.href ? "page" : undefined}
+            class="shrink-0 rounded-md px-2 py-1 text-muted hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-accent sm:px-2.5"
+          >
+            {item.label}
+            {#if item.href === "/stacks" && pending > 0}
+              <span class="ml-1 rounded-full bg-warn-soft px-1.5 text-xs text-warn" aria-label="{pending} stacks with updates">{pending}</span>
+            {/if}
+          </a>
+        {/each}
+      </div>
+      <div class="order-2 ml-auto flex shrink-0 items-center gap-1 max-sm:py-2 max-sm:pr-4 sm:order-3 sm:ml-0">
+        <button
+          type="button"
+          class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
+          aria-label={count > 0 ? (problems > 0 ? `Notifications, ${count} need attention` : `Notifications, ${count} unread`) : "Notifications"}
+          aria-expanded={notificationsTray.open}
+          onclick={() => (notificationsTray.open = !notificationsTray.open)}
+        >
+          <span class="relative">
+            <Bell class="size-4" aria-hidden="true" />
+            {#if count > 0}<span class="absolute -top-1.5 left-full ml-px text-xs leading-none font-semibold tabular-nums {problems > 0 ? 'text-bad' : 'text-accent'}" aria-hidden="true">{count}</span>{/if}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="relative flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
+          aria-pressed={help.all}
+          title="Show the help under every label (F1). A single label unfolds its own when clicked."
+          onclick={toggleHelp}
+        >
+          <CircleQuestionMark class="size-4" aria-hidden="true" />
+          <span class="max-sm:sr-only">Help</span>
+        </button>
+        <a
+          href={settings.href}
+          aria-current={active === settings.href ? "page" : undefined}
+          class="relative flex shrink-0 items-center gap-1.5 border-l border-line pl-2 text-muted hover:text-fg aria-[current=page]:font-semibold aria-[current=page]:text-core sm:pl-3"
+        >
+          <!-- A phone has no room for the word; the gear keeps Settings on screen. -->
+          <Settings class="size-4 sm:hidden" aria-hidden="true" />
+          <span class="max-sm:sr-only">{settings.label}</span>
+          {#if settingsTone}
+            <StatusMark tone={settingsTone} />
+            <span class="sr-only">, {settingsHint}</span>
           {/if}
         </a>
-      {/each}
       </div>
-      <button
-        type="button"
-        class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
-        aria-label={count > 0 ? (problems > 0 ? `Notifications, ${count} need attention` : `Notifications, ${count} unread`) : "Notifications"}
-        aria-expanded={notificationsTray.open}
-        onclick={() => (notificationsTray.open = !notificationsTray.open)}
-      >
-        <span class="relative">
-          <Bell class="size-4" aria-hidden="true" />
-          {#if count > 0}<span class="absolute -top-1.5 left-full ml-px text-xs leading-none font-semibold tabular-nums {problems > 0 ? 'text-bad' : 'text-accent'}" aria-hidden="true">{count}</span>{/if}
-        </span>
-      </button>
-      <button
-        type="button"
-        class="relative flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-        aria-pressed={help.all}
-        title="Show the help under every label (F1). A single label unfolds its own when clicked."
-        onclick={toggleHelp}
-      >
-        <CircleQuestionMark class="size-4" aria-hidden="true" />
-        <span class="max-sm:sr-only">Help</span>
-      </button>
-      <a
-        href={settings.href}
-        aria-current={active === settings.href ? "page" : undefined}
-        class="relative flex shrink-0 items-center gap-1.5 border-l border-line pl-2 text-muted hover:text-fg aria-[current=page]:font-semibold aria-[current=page]:text-core sm:pl-3"
-      >
-        <!-- A phone has no room for the word; the gear keeps Settings on screen. -->
-        <Settings class="size-4 sm:hidden" aria-hidden="true" />
-        <span class="max-sm:sr-only">{settings.label}</span>
-        {#if settingsTone}
-          <StatusMark tone={settingsTone} />
-          <span class="sr-only">, {settingsHint}</span>
-        {/if}
-      </a>
     </nav>
   </header>
   <main class="mx-auto w-full min-w-0 flex-1 {wide ? 'px-2 py-2 sm:px-3' : 'max-w-6xl px-4 py-6'}">

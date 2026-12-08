@@ -23,31 +23,48 @@
   ]);
   /** Settings carries a warn mark while a value is missing. */
   const needsValues = $derived(stack.data ? !stack.data.variables_ready : false);
+
+  let tabsEl = $state<HTMLDivElement | undefined>();
+  $effect(() => {
+    const path = page.url.pathname;
+    if (!tabsEl || !path) return;
+    tabsEl.querySelector<HTMLElement>('a[aria-current="page"]')?.scrollIntoView?.({
+      inline: "nearest",
+      block: "nearest",
+    });
+  });
 </script>
 
 <!-- A stack's page is tabs, each its own address. -->
-<nav aria-label="Stack" class="flex items-stretch overflow-x-auto border-b border-line">
-  <a href="/stacks" class="flex shrink-0 items-center pr-3 text-muted hover:text-fg" aria-label="Back to Stacks">
-    <ArrowLeft class="size-4" aria-hidden="true" />
-  </a>
-  <span class="mr-2 flex min-w-0 shrink-0 items-center gap-2 border-l border-line pl-3 pr-2 font-semibold">
-    {#if stack.data}<StackIcon src={stackIcon(stack.data)} name={stackTitle(stack.data)} size="xs" />{/if}
-    <span class="max-w-40 truncate">{stack.data ? stackTitle(stack.data) : name}</span>
-  </span>
-  {#each tabs as t (t.href)}
-    {@const on = page.url.pathname === t.href}
-    {#if t.separated}<span class="my-2 mx-1 shrink-0 border-l border-line" aria-hidden="true"></span>{/if}
-    <a
-      href={t.href}
-      aria-current={on ? "page" : undefined}
-      class="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {on
-        ? 'border-accent text-accent'
-        : 'border-transparent text-muted hover:text-fg'}"
-    >
-      <t.Icon class="size-4" aria-hidden="true" />{t.label}
-      {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
+<nav aria-label="Stack" class="border-b border-line sm:flex sm:items-stretch sm:overflow-x-auto">
+  <div class="flex shrink-0 items-center max-sm:pb-2 sm:items-stretch">
+    <a href="/stacks" class="flex shrink-0 items-center pr-3 text-muted hover:text-fg" aria-label="Back to Stacks">
+      <ArrowLeft class="size-4" aria-hidden="true" />
     </a>
-  {/each}
+    <span class="mr-2 flex min-w-0 shrink-0 items-center gap-2 border-l border-line pl-3 pr-2 font-semibold">
+      {#if stack.data}<StackIcon src={stackIcon(stack.data)} name={stackTitle(stack.data)} size="xs" />{/if}
+      <span class="max-w-48 truncate sm:max-w-40">{stack.data ? stackTitle(stack.data) : name}</span>
+    </span>
+  </div>
+  <div
+    bind:this={tabsEl}
+    class="-mb-px flex min-w-0 items-stretch overflow-x-auto max-sm:border-t max-sm:border-line/70 sm:overflow-visible"
+  >
+    {#each tabs as t (t.href)}
+      {@const on = page.url.pathname === t.href}
+      {#if t.separated}<span class="my-2 mx-1 shrink-0 border-l border-line" aria-hidden="true"></span>{/if}
+      <a
+        href={t.href}
+        aria-current={on ? "page" : undefined}
+        class="flex shrink-0 items-center gap-1 border-b-2 px-2 py-2 font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:gap-1.5 sm:px-3 sm:py-2.5 {on
+          ? 'border-accent text-accent'
+          : 'border-transparent text-muted hover:text-fg'}"
+      >
+        <t.Icon class="size-3.5 sm:size-4" aria-hidden="true" />{t.label}
+        {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">(needs values)</span>{/if}
+      </a>
+    {/each}
+  </div>
 </nav>
 
 <div class="mt-5">{@render children()}</div>
