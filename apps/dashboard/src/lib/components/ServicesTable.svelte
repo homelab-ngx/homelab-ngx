@@ -35,9 +35,16 @@
   const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
   const assistantOn = $derived(!!assistant.data && assistant.data.provider !== "none");
 
-  /** What the session checks against: re-opened when the stack's stored choice changes. */
+  /** What the session checks against: re-opened when the stack's stored choice changes, or it starts, stops or freezes (systemd's edges count only while it runs). */
   const enabledKey = $derived(
-    [stack.name, stack.generation, (stack.disabled_services ?? []).join(","), (stack.declined_grants ?? []).join(",")].join("|"),
+    [
+      stack.name,
+      stack.generation,
+      stack.running,
+      stack.frozen,
+      (stack.disabled_services ?? []).join(","),
+      (stack.declined_grants ?? []).join(","),
+    ].join("|"),
   );
   $effect(() => {
     void enabledKey;

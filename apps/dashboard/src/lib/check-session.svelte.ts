@@ -88,7 +88,10 @@ export class CheckSession {
   /** Change mode: the last applied change takes effect at the next restart. */
   restartNeeded = $state(false);
 
+  /** The latest check; an older answer is dropped. */
   #seq = 0;
+  /** The latest write, guarded apart so a check never strands writing. */
+  #writes = 0;
   #calls: StackCalls;
   #client: QueryClient;
 
@@ -146,6 +149,7 @@ export class CheckSession {
   /** Forgets the target; an answer still on its way is dropped. */
   close(): void {
     this.#seq++;
+    this.#writes++;
     this.target = null;
     this.answer = null;
     this.checking = false;
@@ -207,20 +211,20 @@ export class CheckSession {
     const t = this.target;
     const a = this.answer;
     if (!t?.rev || !a) return false;
-    const seq = ++this.#seq;
+    const seq = ++this.#writes;
     this.writing = true;
     this.error = "";
     try {
       const s = await this.#calls.approve(t.name, { rev: t.rev, disabled: a.disabled, declined: a.declined });
-      if (seq === this.#seq) this.#client.setQueryData(keys.stack(t.name), s);
+      if (seq === this.#writes) this.#client.setQueryData(keys.stack(t.name), s);
       if (then === "start") await this.#calls.start(t.name);
       else if (then === "update") await this.#calls.update(t.name);
-      return seq === this.#seq;
+      return seq === this.#writes;
     } catch (err) {
-      if (seq === this.#seq) this.error = describe(err);
+      if (seq === this.#writes) this.error = describe(err);
       return false;
     } finally {
-      if (seq === this.#seq) this.writing = false;
+      if (seq === this.#writes) this.writing = false;
       void markStale(this.#client);
     }
   }
@@ -231,6 +235,8 @@ export class CheckSession {
     if (a) {
       body.disabled = a.disabled;
       body.declined = a.declined;
+    } else if (this.target?.app) {
+      body.app = this.target.app;
     }
     return body;
   }
@@ -258,21 +264,21 @@ export class CheckSession {
   async #apply(toggle: StackEnabledToggle, res: StackEnabledCheck): Promise<void> {
     const t = this.target;
     if (!t) return;
-    const seq = ++this.#seq;
+    const seq = ++this.#writes;
     this.writing = true;
     this.error = "";
     try {
       const body = toggle.service ? { disabled: res.disabled } : { declined: res.declined };
       const s = await this.#calls.setEnabled(t.name, body);
-      if (seq !== this.#seq) return;
+      if (seq !== this.#writes) return;
       this.#client.setQueryData(keys.stack(t.name), s);
       this.answer = res;
-      this.pending = null;
+      if (this.pending?.answer === res) this.pending = null;
       this.restartNeeded = res.restart_needed;
     } catch (err) {
-      if (seq === this.#seq) this.error = describe(err);
+      if (seq === this.#writes) this.error = describe(err);
     } finally {
-      if (seq === this.#seq) this.writing = false;
+      if (seq === this.#writes) this.writing = false;
       void markStale(this.#client, "stacks");
     }
   }

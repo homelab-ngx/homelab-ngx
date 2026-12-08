@@ -127,7 +127,7 @@ export class AddWizard {
    * when its variables change on the Configure step.
    */
   seen(s: Stack): void {
-    if (this.installing) return;
+    if (this.installing || this.#session.writing) return;
     const t = this.#session.target;
     const sig = varsSignature(s);
     if (t?.name !== s.name) {

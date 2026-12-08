@@ -444,7 +444,7 @@ describe("CheckSession: change mode", () => {
     expect(session.writing).toBe(false);
   });
 
-  it("a newer toggle drops a write still on its way", async () => {
+  it("a write still on its way lands without clearing a newer pending toggle", async () => {
     const { fake, client, session } = setup();
     await session.open({ name: "media" });
     const release = fake.hold((r) => r.op === "setEnabled");
@@ -454,9 +454,10 @@ describe("CheckSession: change mode", () => {
     await session.toggle({ grant: "gpu", on: false }, { confirm: true });
     release();
     await slow;
-    expect(session.answer?.declined).toEqual([]);
+    expect(session.answer?.declined).toEqual(["route:web"]);
     expect(session.pending?.toggle.grant).toBe("gpu");
-    expect(client.getQueryData(keys.stack("media"))).toBeUndefined();
+    expect(client.getQueryData(keys.stack("media"))).toBeDefined();
+    expect(session.writing).toBe(false);
   });
 
   it("refresh in change mode checks with no proposal", async () => {

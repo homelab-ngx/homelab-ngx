@@ -184,7 +184,7 @@
       <button
         type="button"
         class="btn btn-primary"
-        disabled={session.busy || !ready}
+        disabled={session.busy || !currentCheck || !ready}
         title={!ready ? "Set required values in Settings first" : undefined}
         onclick={() => void approve(s)}
       >
