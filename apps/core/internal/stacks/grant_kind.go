@@ -79,6 +79,7 @@ type grantKindSpec struct {
 	Validate     func(entries []GrantEntry, m Manifest, stateDir string) error
 	Encode       func(entries []GrantEntry) (json.RawMessage, bool, error)
 	Format       func(entries []GrantEntry) (jsonNode, bool)
+	MinMinor     func(entries []GrantEntry) int
 }
 
 var (

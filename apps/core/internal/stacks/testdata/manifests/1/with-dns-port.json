@@ -1,0 +1,16 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.2",
+  "name": "example-dns",
+  "description": "Local DNS server for the LAN.",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "example-dns.service", "label": "Example DNS" }],
+  "grants": {
+    "routes": [{ "host": "dns", "port": 3000, "reason": "Admin web interface." }],
+    "ports": [
+      { "port": 53, "proto": "udp", "from": ["lan"], "reason": "LAN DNS queries." },
+      { "port": 53, "from": ["lan"], "reason": "Large DNS responses and zone transfers." }
+    ]
+  },
+  "health": { "http": { "port": 3000, "path": "/" } }
+}

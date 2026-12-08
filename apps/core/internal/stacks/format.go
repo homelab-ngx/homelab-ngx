@@ -46,6 +46,14 @@ func FormatManifest(data []byte) ([]byte, error) {
 	}
 	root := v1ManifestNode(v, m.GrantEntries())
 	minor := minManifestMinor(root, embeddedManifestSchema())
+	for _, spec := range grantKindsInOrder() {
+		if spec.MinMinor == nil {
+			continue
+		}
+		if gm := spec.MinMinor(entriesOfKind(m.GrantEntries(), spec.Kind)); gm > minor {
+			minor = gm
+		}
+	}
 	setVersionField(&root, fmt.Sprintf("%d.%d", ManifestMajor, minor))
 	var buf bytes.Buffer
 	writeNode(&buf, root, 0, 0, false, true)

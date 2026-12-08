@@ -308,6 +308,9 @@ func nftRuleset(name, subnet string, egress []Egress, ports []Port, api bool, li
 	if len(ports) > 0 {
 		line(1, "chain prerouting {")
 		line(2, "type nat hook prerouting priority dstnat; policy accept;")
+		// Never DNAT host-local loopback traffic (including systemd-resolved on 127.0.0.53/54).
+		line(2, `iifname "lo" return`)
+		line(2, "ip daddr 127.0.0.0/8 return")
 		for _, f := range ports {
 			line(2, "ip saddr { %s } fib daddr type local %s dport %d dnat ip to %s:%d",
 				strings.Join(f.From, ", "), f.Proto, f.Port, stack, f.To)

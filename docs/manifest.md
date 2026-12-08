@@ -8,7 +8,7 @@ The JSON Schema is published at `https://homelab-ngx.com/schema/stack-1.json` an
 
 A manifest version is a `"major.minor"` string, such as `"1.0"` or `"1.2"`. A string avoids JSON number ambiguity where `1.10` and `1.1` would decode to the same value.
 
-The daemon checks the major version and reads every field it knows. You do not need to track minor numbers by hand: `homelab stacks fmt` formats the file and sets `"version"` to the lowest `1.x` minor that defines every field the manifest uses.
+The daemon checks the major version and reads every field it knows. You do not need to track minor numbers by hand: `homelab stacks fmt` formats the file and sets `"version"` to the lowest `1.x` minor that defines every field and rule the manifest uses.
 
 Within `1.x`, an older daemon reads every field it knows and ignores fields added in a later minor at any depth, including a manifest whose minor is newer than its own. What it ignores has no effect on that host, and the daemon logs the ignored fields once per stack and check. Hosts on `v0.6.16` or older predate this change and still refuse unknown fields. `homelab stacks fmt`, `homelab stacks build`, draft checks and the JSON Schema warn on or flag unknown fields so typos are still caught while authoring.
 
@@ -43,6 +43,7 @@ Three checks in `make verify` guard the `1.x` contract:
 
 - `"1.0"`: the base format (stack identity, services, grants, variables, added folders, backup and health).
 - `"1.1"`: optional `description` on the stack, and optional `description` and `upstream` on `services[]` (200 bytes, one line; `https://` without user info).
+- `"1.2"`: `grants.ports` accepts host port `53` (TCP and UDP); loopback CIDRs (`127.0.0.0/8`) are refused in `grants.ports[].from` and port forwarding skips loopback traffic so a stack cannot shadow the host's own resolver.
 
 ## Deprecating a field
 

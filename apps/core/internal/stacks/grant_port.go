@@ -29,9 +29,12 @@ type v1Port struct {
 	Reason    string   `json:"reason,omitempty"`
 }
 
-// portDenied are host ports a stack may not take over: SSH, DNS, and
-// Caddy's HTTP and HTTPS.
-var portDenied = map[int]bool{22: true, 53: true, 80: true, 443: true}
+// portDenied are host ports a stack may not take over: SSH and Caddy's
+// HTTP and HTTPS. Port 53 is allowed because systemd-resolved listens on
+// loopback only (127.0.0.53/54) and prerouting DNAT skips loopback.
+var portDenied = map[int]bool{22: true, 80: true, 443: true}
+
+var loopbackV4 = netip.MustParsePrefix("127.0.0.0/8")
 
 func (p Port) GrantKind() StackGrantKind { return GrantPort }
 func (p Port) GrantKey() string          { return fmt.Sprintf("port:%d/%s", p.Port, p.Proto) }
@@ -178,6 +181,9 @@ func init() {
 					if pr.Bits() == 0 {
 						return fmt.Errorf("%s.from[%d]: %q covers every address", f, j, c)
 					}
+					if pr.Overlaps(loopbackV4) {
+						return fmt.Errorf("%s.from[%d]: %q overlaps loopback (127.0.0.0/8)", f, j, c)
+					}
 				}
 				if err := validGrantReason(f, p.Reason); err != nil {
 					return err
@@ -225,6 +231,14 @@ func init() {
 				items[i] = objNode(fields...)
 			}
 			return arrayNode(items), true
+		},
+		MinMinor: func(entries []GrantEntry) int {
+			for _, ent := range entries {
+				if ent.(Port).Port == 53 {
+					return 2
+				}
+			}
+			return 0
 		},
 	})
 }

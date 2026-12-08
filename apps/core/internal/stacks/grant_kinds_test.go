@@ -201,7 +201,12 @@ func TestGrantKindsTable(t *testing.T) {
 			}`,
 			emptyJSON: `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[]}}`,
 			invalid: []invalidCase{
-				{"denied port 443", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":443,"from":["lan"]}]}}`, "grants.ports[0].port"},
+				{"denied port 22", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":22,"from":["lan"]}]}}`, "grants.ports[0].port: 22 belongs to the host"},
+				{"denied port 80", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":80,"from":["lan"]}]}}`, "grants.ports[0].port: 80 belongs to the host"},
+				{"denied port 443", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":443,"from":["lan"]}]}}`, "grants.ports[0].port: 443 belongs to the host"},
+				{"loopback host from", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":53,"proto":"udp","from":["127.0.0.1/32"]}]}}`, "overlaps loopback"},
+				{"loopback range from", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":53,"proto":"udp","from":["127.0.0.0/8"]}]}}`, "overlaps loopback"},
+				{"supernet overlapping loopback", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":53,"proto":"udp","from":["120.0.0.0/5"]}]}}`, "overlaps loopback"},
 				{"empty from", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":8080,"from":[]}]}}`, "grants.ports[0].from"},
 				{"duplicate port", `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":8080,"from":["lan"]},{"port":8080,"from":["lan"]}]}}`, "grants.ports[1]"},
 			},

@@ -1,0 +1,40 @@
+{
+  "version": "1.2",
+  "name": "example-dns",
+  "description": "Local DNS server for the LAN.",
+  "grants": [
+    {
+      "key": "route:dns",
+      "kind": "route",
+      "reason": "Admin web interface."
+    },
+    {
+      "key": "port:53/udp",
+      "kind": "port",
+      "reason": "LAN DNS queries."
+    },
+    {
+      "key": "port:53/tcp",
+      "kind": "port",
+      "reason": "Large DNS responses and zone transfers."
+    }
+  ],
+  "services": [
+    {
+      "Unit": "example-dns.service",
+      "Icon": "example-dns",
+      "Package": "",
+      "Label": "Example DNS",
+      "Description": "",
+      "Upstream": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "example-dns.service"
+  ],
+  "variables": [],
+  "backup_folders": []
+}

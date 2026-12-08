@@ -784,6 +784,8 @@ func TestNftRulesetForwardsGrantedPortsFromNamedClientsOnly(t *testing.T) {
 			"\t\toifname \"ve-media\" drop\n",
 		"\tchain prerouting {\n" +
 			"\t\ttype nat hook prerouting priority dstnat; policy accept;\n" +
+			"\t\tiifname \"lo\" return\n" +
+			"\t\tip daddr 127.0.0.0/8 return\n" +
 			"\t\tip saddr { 192.168.1.0/24 } fib daddr type local tcp dport 32400 dnat ip to 10.99.1.2:32400\n" +
 			"\t\tip saddr { 192.168.1.102/32, 192.168.1.236/32 } fib daddr type local udp dport 8555 dnat ip to 10.99.1.2:8556\n" +
 			"\t}\n",

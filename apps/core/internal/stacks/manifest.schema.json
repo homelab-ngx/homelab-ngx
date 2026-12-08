@@ -3,7 +3,7 @@
   "$id": "https://homelab-ngx.com/schema/stack-1.json",
   "title": "homelab-stack.json",
   "description": "A stack's manifest, version 1.x: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
-  "x-minor": "1.1",
+  "x-minor": "1.2",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
@@ -14,9 +14,9 @@
       "x-since": "1.0"
     },
     "version": {
-      "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields used.",
+      "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields and rules used.",
       "type": "string",
-      "enum": ["1.0", "1.1"],
+      "enum": ["1.0", "1.1", "1.2"],
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
       "x-since": "1.0"
     },
@@ -150,7 +150,7 @@
           "x-since": "1.0"
         },
         "ports": {
-          "description": "Ports on the host forwarded into the stack, for protocols Caddy cannot carry (RTSP, a game server, a media server's direct connections).",
+          "description": "Ports on the host forwarded into the stack, for protocols Caddy cannot carry (DNS, RTSP, a game server, a media server's direct connections).",
           "type": "array",
           "items": { "$ref": "#/definitions/port" },
           "x-since": "1.0"
@@ -343,8 +343,8 @@
       "required": ["port", "from"],
       "properties": {
         "port": {
-          "description": "The port on the host. Never 22, 53, 80 or 443.",
-          "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [22, 53, 80, 443] } }],
+          "description": "The port on the host. Never 22, 80 or 443. Port 53 requires manifest 1.2.",
+          "allOf": [{ "$ref": "#/definitions/portNumber" }, { "not": { "enum": [22, 80, 443] } }],
           "x-since": "1.0"
         },
         "stack_port": { "description": "The port in the stack. Defaults to port.", "$ref": "#/definitions/portNumber", "x-since": "1.0" },

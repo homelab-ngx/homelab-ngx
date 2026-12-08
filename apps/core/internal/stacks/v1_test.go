@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"homelab-ngx.com/core/internal/httpx"
 )
 
 const v1SambaManifest = `{
@@ -687,5 +689,114 @@ func TestV1UnknownFieldsIgnoredAndLogged(t *testing.T) {
 	}
 	if n := countWarns(); n != 2 {
 		t.Errorf("after CheckUpdates: warn count = %d, want 2\nlogs:\n%s", n, logBuf.String())
+	}
+}
+
+func TestV12Port53GrantAndLoopbackGuard(t *testing.T) {
+	t.Parallel()
+	raw := `{
+		"version": "1.0",
+		"name": "dns",
+		"nixpkgs": "nixos-unstable",
+		"services": [{ "unit": "adguardhome.service" }],
+		"grants": {
+			"ports": [
+				{ "port": 53, "proto": "udp", "from": ["lan"], "reason": "LAN DNS queries." },
+				{ "port": 53, "proto": "tcp", "from": ["lan"], "reason": "Large DNS responses." }
+			]
+		}
+	}`
+	m, err := ParseManifest([]byte(raw), "")
+	if err != nil {
+		t.Fatalf("ParseManifest port 53: %v", err)
+	}
+	wantGrants := []Grant{
+		{
+			Key: "port:53/udp", Kind: GrantPort, Subject: "53/udp",
+			Fields: []GrantField{{Name: GrantFieldFrom, Value: "lan"}, {Name: GrantFieldStackPort, Value: "53"}},
+			Reason: "LAN DNS queries.",
+		},
+		{
+			Key: "port:53/tcp", Kind: GrantPort, Subject: "53/tcp",
+			Fields: []GrantField{{Name: GrantFieldFrom, Value: "lan"}, {Name: GrantFieldStackPort, Value: "53"}},
+			Reason: "Large DNS responses.",
+		},
+	}
+	if got := m.Grants(); !reflect.DeepEqual(got, wantGrants) {
+		t.Fatalf("Grants =\n%+v\nwant:\n%+v", got, wantGrants)
+	}
+
+	// FormatManifest raises the minor to 1.2 whenever host port 53 is granted,
+	// and keeps 1.0 when only other ports are used.
+	formatted, err := FormatManifest([]byte(raw))
+	if err != nil {
+		t.Fatalf("FormatManifest: %v", err)
+	}
+	if !strings.Contains(string(formatted), `"version": "1.2"`) {
+		t.Errorf("FormatManifest did not set version 1.2 for port 53:\n%s", formatted)
+	}
+	otherPort := strings.ReplaceAll(raw, `"port": 53`, `"port": 5353`)
+	formattedOther, err := FormatManifest([]byte(otherPort))
+	if err != nil {
+		t.Fatalf("FormatManifest non-53: %v", err)
+	}
+	if !strings.Contains(string(formattedOther), `"version": "1.0"`) {
+		t.Errorf("FormatManifest bumped minor without port 53:\n%s", formattedOther)
+	}
+
+	// Host module opens both 53/tcp and 53/udp inside the stack.
+	hm, _, err := BuildHostModule(m, nil, nil, GPU{})
+	if err != nil {
+		t.Fatalf("BuildHostModule: %v", err)
+	}
+	if !slices.Equal(hm.TCP, []int{53}) || !slices.Equal(hm.UDP, []int{53}) {
+		t.Errorf("HostModule ports tcp=%v udp=%v, want [53] / [53]", hm.TCP, hm.UDP)
+	}
+
+	// nftRuleset skips loopback (lo and 127.0.0.0/8) so systemd-resolved on
+	// 127.0.0.53/54 is never shadowed, while forwarding LAN TCP and UDP 53.
+	egress, ports := concreteNet(m, nil, Nets{LAN: []string{"192.168.0.0/24"}})
+	rules, err := nftRuleset("dns", "10.99.2.0/24", egress, ports, false, linkRules{}, discoveryRules{})
+	if err != nil {
+		t.Fatalf("nftRuleset: %v", err)
+	}
+	for _, want := range []string{
+		"\t\toifname \"ve-dns\" ip saddr { 192.168.0.0/24 } ip daddr 10.99.2.2 udp dport 53 ct status dnat accept\n",
+		"\t\toifname \"ve-dns\" ip saddr { 192.168.0.0/24 } ip daddr 10.99.2.2 tcp dport 53 ct status dnat accept\n",
+		"\tchain prerouting {\n" +
+			"\t\ttype nat hook prerouting priority dstnat; policy accept;\n" +
+			"\t\tiifname \"lo\" return\n" +
+			"\t\tip daddr 127.0.0.0/8 return\n" +
+			"\t\tip saddr { 192.168.0.0/24 } fib daddr type local udp dport 53 dnat ip to 10.99.2.2:53\n" +
+			"\t\tip saddr { 192.168.0.0/24 } fib daddr type local tcp dport 53 dnat ip to 10.99.2.2:53\n" +
+			"\t}\n",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("ruleset lacks:\n%s\ngot:\n%s", want, rules)
+		}
+	}
+
+	// Two stacks cannot both claim host port 53.
+	err = firewallEnforcer.clash("other", m.GrantEntries(), "dns", m.GrantEntries())
+	var prob *httpx.Problem
+	if !errors.As(err, &prob) || prob.Code != "port_taken" {
+		t.Errorf("clash err = %v, want 409 port_taken", err)
+	}
+
+	// Discovery still refuses port 53, and ports still refuse 22, 80 and 443.
+	for _, denied := range []struct {
+		name string
+		json string
+		want string
+	}{
+		{"discovery 53", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"discovery":[{"port":53}]}}`, "53 belongs to the host"},
+		{"port 22", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":22,"from":["lan"]}]}}`, "22 belongs to the host"},
+		{"port 80", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":80,"from":["lan"]}]}}`, "80 belongs to the host"},
+		{"port 443", `{"version":"1.0","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":443,"from":["lan"]}]}}`, "443 belongs to the host"},
+		{"loopback from", `{"version":"1.2","name":"a","nixpkgs":"nixos-unstable","grants":{"ports":[{"port":53,"proto":"udp","from":["127.0.0.0/8"]}]}}`, "overlaps loopback"},
+	} {
+		if _, err := ParseManifest([]byte(denied.json), ""); err == nil || !strings.Contains(err.Error(), denied.want) {
+			t.Errorf("%s: err = %v, want %q", denied.name, err, denied.want)
+		}
 	}
 }
