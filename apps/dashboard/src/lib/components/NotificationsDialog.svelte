@@ -15,6 +15,8 @@
     entryHref,
     entryUrgency,
     failingOf,
+    isCoreHref,
+    isEntryExpandable,
     LOG_PAGE,
     notificationHref,
     notificationKeys,
@@ -109,6 +111,11 @@
     >
       <div class="flex items-center gap-2 border-b border-line px-4 py-3">
         <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">Notifications</Dialog.Title>
+        <a
+          class="rounded-sm px-1.5 py-0.5 text-xs text-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          href="/settings/notifications"
+          onclick={onClose}
+        >Channels</a>
         <Dialog.Close class="rounded-md p-1 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="Close">
           <X class="size-4" aria-hidden="true" />
         </Dialog.Close>
@@ -117,18 +124,26 @@
       <div class="min-h-0 flex-1 overflow-y-auto">
         {#if failing.length > 0}
           <section aria-labelledby="tray-failing-h">
-            <h2 id="tray-failing-h" class="label bg-sunken px-4 py-2">Delivery</h2>
+            <div class="flex items-center justify-between gap-2 bg-sunken px-4 py-1.5">
+              <h2 id="tray-failing-h" class="label py-0.5">Delivery</h2>
+              <a class="link text-xs" href="/settings/notifications" onclick={onClose}>Fix in Settings</a>
+            </div>
             <ul class="divide-y divide-line border-y border-line">
               {#each failing as f (f.name)}
-                <li class="flex flex-wrap items-baseline gap-x-2 px-4 py-2">
-                  <Pill tone="bad">failing</Pill>
-                  <span class="min-w-0 flex-1 truncate">{f.name}</span>
-                  <span class="text-xs text-muted">since {stamp(f.since)}</span>
-                  <span class="basis-full text-xs break-words text-muted">{f.error}</span>
+                <li class="px-4 py-2">
+                  <div class="flex items-start gap-2">
+                    <div class="min-w-0 flex-1">
+                      <span class="block truncate">{f.name}</span>
+                      <p class="text-xs break-words text-muted">
+                        <time datetime={f.since} title={stamp(f.since)}>{ago(f.since)}</time>{#if f.error}&nbsp;·&nbsp;{f.error}{/if}
+                      </p>
+                    </div>
+                    <span class="min-w-18 shrink-0"><Pill tone="bad">failing</Pill></span>
+                    <span class="w-7 shrink-0" aria-hidden="true"></span>
+                  </div>
                 </li>
               {/each}
             </ul>
-            <p class="px-4 py-2 text-right"><a class="link text-xs" href="/settings/notifications" onclick={onClose}>Fix in Settings</a></p>
           </section>
         {/if}
 
@@ -140,20 +155,31 @@
             <ul class="divide-y divide-line border-t border-line">
               {#each open as p (p.key)}
                 {@const href = notificationHref(p.key, p.title)}
+                {@const isCore = isCoreHref(href)}
                 {@const entry = entryOf(p.key)}
+                {@const more = entry ? detail(entry) : ""}
                 {@const expanded = !!expandedOpen[p.key]}
                 <li class="px-4 py-2">
-                  <div class="flex items-center gap-2">
-                    <Pill tone="bad">open</Pill>
-                    {#if href}
-                      <a class="link min-w-0 flex-1 {expanded ? 'break-words' : 'truncate'}" {href} onclick={onClose}>{p.title}</a>
-                    {:else}
-                      <span class="min-w-0 flex-1 {expanded ? 'break-words' : 'truncate'}">{p.title}</span>
-                    {/if}
-                    <span class="shrink-0 text-xs text-muted" title={stamp(p.opened_at)}>since {ago(p.opened_at)}</span>
+                  <div class="flex items-start gap-2">
+                    <div class="min-w-0 flex-1">
+                      {#if href}
+                        <a
+                          class="block rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 {isCore ? 'text-core focus-visible:outline-core' : 'text-accent focus-visible:outline-accent'} {expanded ? 'font-medium break-words' : 'truncate'}"
+                          {href}
+                          title={p.title}
+                          onclick={onClose}
+                        >{p.title}</a>
+                      {:else}
+                        <span class="block {expanded ? 'font-medium break-words' : 'truncate'}" title={p.title}>{p.title}</span>
+                      {/if}
+                      <p class="text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
+                        <time datetime={p.opened_at} title={stamp(p.opened_at)}>{ago(p.opened_at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
+                      </p>
+                    </div>
+                    <span class="min-w-18 shrink-0"><Pill tone="bad">open</Pill></span>
                     <button
                       type="button"
-                      class="btn btn-sm px-1.5"
+                      class="btn btn-sm shrink-0 px-1.5"
                       aria-expanded={expanded}
                       aria-label={expanded ? "Collapse notification" : "Expand notification"}
                       onclick={() => (expandedOpen[p.key] = !expanded)}
@@ -203,22 +229,23 @@
                 {@const hasError = status.kind === "issues" && status.hasError}
                 {@const more = detail(e)}
                 {@const href = entryHref(e)}
+                {@const isCore = isCoreHref(href)}
                 {@const unread = e.id > seenUpTo}
                 {@const expanded = !!expandedLog[e.id]}
                 {@const hasBody = Boolean(e.body.trim() && e.body.trim() !== e.title.trim())}
                 {@const errors = e.deliveries.filter((d) => !d.ok && !d.filtered && d.error)}
-                {@const expandable = hasBody || errors.length > 0}
+                {@const expandable = isEntryExpandable(e, statusText)}
                 <li class="px-4 py-2">
                   <div class="flex items-start gap-2">
                     {#if href}
                       <a
-                        class="group block min-w-0 flex-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        class="group block min-w-0 flex-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 {isCore ? 'focus-visible:outline-core' : 'focus-visible:outline-accent'}"
                         {href}
                         onclick={onClose}
                       >
                         <span class="flex items-start gap-1.5">
-                          {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-label="Unread"></span>{/if}
-                          <span class="min-w-0 flex-1 text-accent group-hover:underline {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
+                          {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full {isCore ? 'bg-core' : 'bg-accent'}" aria-label="Unread"></span>{/if}
+                          <span class="min-w-0 flex-1 group-hover:underline {isCore ? 'text-core' : 'text-accent'} {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
                         </span>
                         <span class="block text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
                           <time datetime={e.at}>{stamp(e.at)}</time>{#if statusText}&nbsp;·&nbsp;<span class={hasError ? "text-bad" : ""}>{statusText}</span>{/if}{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
@@ -235,7 +262,7 @@
                         </span>
                       </div>
                     {/if}
-                    <span class="shrink-0"><Pill tone={urgency.tone}>{URGENCY_LABEL[urgency.level]}</Pill></span>
+                    <span class="min-w-18 shrink-0"><Pill tone={urgency.tone}>{URGENCY_LABEL[urgency.level]}</Pill></span>
                     {#if expandable}
                       <button
                         type="button"
@@ -246,6 +273,8 @@
                       >
                         <ChevronDown class="size-3.5 transition-transform {expanded ? 'rotate-180' : ''}" aria-hidden="true" />
                       </button>
+                    {:else}
+                      <span class="w-7 shrink-0" aria-hidden="true"></span>
                     {/if}
                     {#if urgency.tone === "bad" || urgency.tone === "warn"}
                       <AskButton small title={e.title} subject={{ kind: "notification", ref: String(e.id) }} />

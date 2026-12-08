@@ -55,8 +55,8 @@ export function seedNotifications(t: number): DemoNotificationsState {
         event: "core.available",
         path: "/settings/updates",
         severity: "info",
-        title: "Version 0.2.6 is ready to install",
-        body: "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
+        title: "Version 0.2.6 available",
+        body: "0.2.5 → 0.2.6 · download in Updates",
         deliveries: [
           { at: iso(t - 20 * MIN), channel: "Phone", ok: true, error: "" },
           { at: iso(t - 20 * MIN), channel: "Home Assistant", ok: false, filtered: true, error: "" },
@@ -71,7 +71,7 @@ export function seedNotifications(t: number): DemoNotificationsState {
         path: "/storage",
         severity: "alert",
         title: "Disk sdb reports 8 bad sectors",
-        body: "ST8000VN004 in pool tank. The pool keeps two copies of everything.",
+        body: "ST8000VN004 · pool tank · 2 copies",
         deliveries: [{ at: iso(t - 2 * DAY), channel: "Phone", ok: true, error: "" }],
       },
       {
@@ -95,7 +95,7 @@ export function seedNotifications(t: number): DemoNotificationsState {
         path: "/settings/updates",
         severity: "info",
         title: "Updated to 0.2.5",
-        body: "The host runs 0.2.5.",
+        body: "",
         deliveries: [{ at: iso(t - 6 * DAY), channel: "Phone", ok: true, error: "" }],
       },
     ],

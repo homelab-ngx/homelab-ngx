@@ -60,12 +60,15 @@ describe("NotificationsDialog", () => {
 
     const problemLink = await screen.findByRole("link", { name: "Backup 4 failed" });
     expect(problemLink.getAttribute("href")).toBe("/backups/4");
+    const channelsLink = screen.getByRole("link", { name: "Channels" });
+    expect(channelsLink.getAttribute("href")).toBe("/settings/notifications");
 
     // History rows link directly instead of showing a separate "Open" link.
     const mediaLink = await screen.findByRole("link", { name: /Stack media failed with a very long headline/ });
     expect(mediaLink.getAttribute("href")).toBe("/stacks/media");
     const updateLink = screen.getByRole("link", { name: /Updated to 0\.2\.5/ });
     expect(updateLink.getAttribute("href")).toBe("/settings/updates");
+    expect(updateLink.innerHTML).toContain("text-core");
     expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
 
     // Urgency labels replace raw kind/sent pills, and "not sent" is hidden when no channels are configured.

@@ -12,6 +12,8 @@ import {
   entryHref,
   entryUrgency,
   failingOf,
+  isCoreHref,
+  isEntryExpandable,
   notificationHref,
   openOf,
   problemCount,
@@ -205,5 +207,26 @@ describe("the tray", () => {
     expect(entryHref({ path: "/settings/system", key: null, title: "Host rebooting" })).toBe("/settings/system");
     expect(entryHref({ path: "/", key: "stack:media", title: "Stack media" })).toBe("/stacks/media");
     expect(entryHref({ path: "", key: null, title: "Unrelated message" })).toBeNull();
+
+    expect(isCoreHref("/settings/updates")).toBe(true);
+    expect(isCoreHref("/settings/system")).toBe(true);
+    expect(isCoreHref("/settings/notifications")).toBe(false);
+    expect(isCoreHref("/storage")).toBe(false);
+    expect(isCoreHref(null)).toBe(false);
+
+    expect(isEntryExpandable(entry({ title: "Updated to 0.2.5", body: "" }))).toBe(false);
+    expect(isEntryExpandable(entry({ title: "Disk sdb", body: "ST8000VN004 · pool tank · 2 copies" }))).toBe(false);
+    expect(isEntryExpandable(entry({ title: "Backup", body: "the destination did not answer: dial tcp: i/o timeout" }))).toBe(true);
+    expect(isEntryExpandable(entry({ title: "Version 0.2.6 available", body: "0.2.5 → 0.2.6 · download in Updates" }), "Home Assistant filtered")).toBe(true);
+    expect(isEntryExpandable(entry({ title: "Stack", body: "line 1\nline 2" }))).toBe(true);
+    expect(
+      isEntryExpandable(
+        entry({
+          title: "Short",
+          body: "",
+          deliveries: [{ channel: "ntfy", ok: false, error: "502", at: "" }],
+        }),
+      ),
+    ).toBe(true);
   });
 });

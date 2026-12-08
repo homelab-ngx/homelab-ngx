@@ -241,3 +241,25 @@ export function entryHref(e: Pick<Entry, "path" | "key" | "title">): string | nu
   if (p && p.startsWith("/") && p !== "/") return p;
   return notificationHref(e.key, e.title);
 }
+
+/** Whether a notification link targets a core-host settings surface (styled in Core Violet). */
+export function isCoreHref(href: string | null): boolean {
+  if (!href) return false;
+  return href === "/settings/updates" || href.startsWith("/settings/updates?") || href === "/settings/system" || href.startsWith("/settings/system?");
+}
+
+/**
+ * Whether a history row has hidden detail worth expanding: delivery errors, a multi-line body,
+ * or a single-line body long enough to truncate in the row's subtitle.
+ */
+export function isEntryExpandable(e: Pick<Entry, "title" | "body" | "deliveries">, statusText = ""): boolean {
+  if (e.deliveries.some((d) => !d.ok && !d.filtered && d.error)) return true;
+  const body = e.body.trim();
+  if (!body || body === e.title.trim()) return false;
+  if (body.includes("\n")) return true;
+  const more = detail({ title: e.title, body } as Entry);
+  if (!more) return false;
+  // Subtitle: timestamp (~15 chars) + " · " + optional statusText + " · " + more.
+  const subtitleChars = 18 + (statusText ? statusText.length + 3 : 0) + more.length;
+  return subtitleChars > 54;
+}
