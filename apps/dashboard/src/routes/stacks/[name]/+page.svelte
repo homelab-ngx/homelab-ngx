@@ -79,6 +79,16 @@
   let reviewing = $state<Stack | null>(null);
 
   const own = $derived(servicesOf(services.data, name));
+  const serviceCounts = $derived(
+    own.length > 0
+      ? {
+          active: own.filter((u) => !u.masked && !u.skipped && u.active_state === "active").length,
+          total: own.length,
+        }
+      : stack.data
+        ? { active: stack.data.health.active, total: stack.data.health.total }
+        : { active: 0, total: 0 },
+  );
 
   const refresh = () => markStale(client);
   const op = (fn: () => Promise<Stack>) =>
@@ -179,6 +189,9 @@
   {@const slug = stackSlug(s)}
   {@const h = s.health}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
+  {@const links = routeLinks(s.approved, s.declined_grants)}
+  {@const routesDim = !s.running || s.frozen}
+  {@const showVersions = Boolean(gen || (attempts.data?.length ?? 0) > 0)}
   <div class="flex flex-wrap items-start gap-4">
     <div class="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
       <section aria-labelledby="stack-h" class="overflow-hidden rounded-lg border border-line bg-surface">
@@ -195,28 +208,44 @@
                   </Pill>
                 </div>
               </div>
-              <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted">
-                {#if slug}<span>{slug}</span>{/if}
-                {#if gen}<span>version {shortRev(gen.rev)}</span><span>built {stamp(gen.built_at)}</span>{/if}
-                {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button>{/if}
-                {#if src.web_url}<a class="link break-words" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}<span class="break-words">{src.name}</span>{/if}
-                {#if src.folder}<span class="break-words">{src.folder}</span>{/if}
-              </div>
-              {#if routeLinks(s.approved, s.declined_grants).length > 0}
-                <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Addresses">
-                  {#each routeLinks(s.approved, s.declined_grants) as l (l)}
+              {#if links.length > 0}
+                <ul class="mt-2.5 flex flex-wrap gap-2" aria-label="Web routes">
+                  {#each links as l (l)}
                     <li>
                       <a
                         href={l}
                         target="_blank"
                         rel="noreferrer"
-                        class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-sunken px-1.5 text-xs text-fg hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        >{l.slice(8)}<ExternalLink class="size-3 text-muted" aria-hidden="true" /></a
+                        class="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-2.5 py-1 font-medium text-accent transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {routesDim
+                          ? 'opacity-60'
+                          : ''}"
+                        ><span>{l.slice(8)}</span><ExternalLink class="size-3.5 shrink-0" aria-hidden="true" /></a
                       >
                     </li>
                   {/each}
                 </ul>
               {/if}
+              <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-muted tabular-nums {links.length > 0 ? 'mt-2.5' : 'mt-1.5'}">
+                {#if slug}<span>{slug}</span>{/if}
+                {#if gen}
+                  {#if slug}<span aria-hidden="true">·</span>{/if}<span>version {shortRev(gen.rev)}</span><span aria-hidden="true">·</span><span>built {stamp(gen.built_at)}</span>
+                {/if}
+                {#if showVersions}
+                  {#if slug || gen}<span aria-hidden="true">·</span>{/if}<button
+                    type="button"
+                    class="rounded-sm hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    onclick={() => (versionsOpen = true)}>Versions…</button
+                  >
+                {/if}
+                {#if src.name}
+                  {#if slug || gen || showVersions}<span aria-hidden="true" class="max-sm:hidden">·</span>{/if}<span class="max-sm:basis-full">{#if src.web_url}<a
+                        class="rounded-sm break-words hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        href={src.web_url}
+                        target="_blank"
+                        rel="noreferrer">{src.name}</a
+                      >{:else}<span class="break-words">{src.name}</span>{/if}{#if src.folder}<span class="break-words"> · {src.folder}</span>{/if}</span>
+                {/if}
+              </div>
             </div>
           </div>
         </div>
@@ -338,7 +367,7 @@
       <section aria-labelledby="services-h" class="overflow-hidden rounded-lg border border-line bg-surface">
         <div class="flex items-baseline gap-2 border-b border-line bg-sunken px-4 py-2">
           <h2 id="services-h" class="font-semibold">Services</h2>
-          {#if h.total > 0}<span class="text-muted">{h.active} of {h.total} active</span>{/if}
+          {#if serviceCounts.total > 0}<span class="text-muted tabular-nums">{serviceCounts.active} of {serviceCounts.total} active</span>{/if}
         </div>
         <ServicesTable stack={s} services={own} />
       </section>
