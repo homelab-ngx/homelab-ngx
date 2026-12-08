@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 )
 
@@ -202,7 +203,7 @@ func parseIndexVersion(raw json.RawMessage) (string, error) {
 }
 
 func validStackEntry(s IndexStack) bool {
-	if !stacks.ValidSource(s.Source) || strings.HasPrefix(s.Source, "git+file://") {
+	if src, err := source.ParseStored(s.Source); err != nil || src.Forge() == source.Local {
 		return false
 	}
 	if !stacks.ValidName(s.Name) {

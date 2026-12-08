@@ -1,6 +1,10 @@
 package drafts
 
-import "time"
+import (
+	"time"
+
+	"homelab-ngx.com/core/internal/source"
+)
 
 // The API's view of drafts. Huma names each schema after its Go type.
 
@@ -40,17 +44,18 @@ type DraftSummary struct {
 // Draft is a stack written in the dashboard: its files at the last save, and
 // the last check and build.
 type Draft struct {
-	Name        string      `json:"name" doc:"The draft's name; the name it is installed under."`
-	Source      string      `json:"source" doc:"The draft's repo as a stack source (git+file://), for POST /stacks."`
-	Rev         string      `json:"rev" doc:"The commit of the last save."`
-	SavedAt     time.Time   `json:"saved_at" doc:"When it was last saved."`
-	CreatedAt   time.Time   `json:"created_at"`
-	Files       []DraftFile `json:"files" doc:"Every file of the repo at the last save, by path."`
-	InstalledAs []string    `json:"installed_as" doc:"The installed stacks built from this draft; empty when none is. A save shows there as an update."`
-	Check       *DraftCheck `json:"check,omitempty" doc:"The last check, absent before the first."`
-	Build       *DraftBuild `json:"build,omitempty" doc:"The running or last build, absent before the first."`
-	ForkedFrom  string      `json:"forked_from,omitempty" doc:"The source of the stack the draft was forked from; absent for one started from the template."`
-	ForkedRev   string      `json:"forked_rev,omitempty" doc:"The commit of that stack the draft started from."`
+	Name            string        `json:"name" doc:"The draft's name; the name it is installed under."`
+	Source          string        `json:"source" doc:"The draft's repo as a stack source (git+file://), for POST /stacks."`
+	Rev             string        `json:"rev" doc:"The commit of the last save."`
+	SavedAt         time.Time     `json:"saved_at" doc:"When it was last saved."`
+	CreatedAt       time.Time     `json:"created_at"`
+	Files           []DraftFile   `json:"files" doc:"Every file of the repo at the last save, by path."`
+	InstalledAs     []string      `json:"installed_as" doc:"The installed stacks built from this draft; empty when none is. A save shows there as an update."`
+	Check           *DraftCheck   `json:"check,omitempty" doc:"The last check, absent before the first."`
+	Build           *DraftBuild   `json:"build,omitempty" doc:"The running or last build, absent before the first."`
+	ForkedFrom      string        `json:"forked_from,omitempty" doc:"The source of the stack the draft was forked from; absent for one started from the template."`
+	ForkedFromParts *source.Parts `json:"forked_from_parts,omitempty" doc:"That source as parts; absent with forked_from."`
+	ForkedRev       string        `json:"forked_rev,omitempty" doc:"The commit of that stack the draft started from."`
 }
 
 // DraftCreate starts a draft.

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
-	"homelab-ngx.com/core/internal/store"
 )
 
 const fixtureIndexMain = `{
@@ -404,7 +404,7 @@ func TestSearchDeduplicatesWithinSameMarketplace(t *testing.T) {
 
 func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 	t.Parallel()
-	svc, ff, st, _ := newTestService(t)
+	svc, ff, _, _ := newTestService(t)
 	ctx := context.Background()
 
 	// Refresh default marketplace with fixtureIndexMain.
@@ -419,38 +419,16 @@ func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 		t.Fatalf("add extra: %v", err)
 	}
 
-	insertStack := func(name, source string, approved bool) {
-		t.Helper()
-		err := st.Queries().InsertStack(ctx, store.InsertStackParams{
-			Name:     name,
-			Source:   source,
-			Now:      1000,
-			Rev:      "aaaa1111",
-			Url:      source,
-			Manifest: `{"version":"1.0","name":"` + name + `","nixpkgs":"nixos-unstable"}`,
-		})
-		if err != nil {
-			t.Fatalf("insert stack %s: %v", name, err)
-		}
-		if approved {
-			if _, err := st.Queries().ApproveStackFetched(ctx, store.ApproveStackFetchedParams{
-				Now:  2000,
-				Name: name,
-				Rev:  "aaaa1111",
-			}); err != nil {
-				t.Fatalf("approve stack %s: %v", name, err)
-			}
-		}
-	}
-
-	// 1. Approved stack with github: ref stripped and mixed case.
-	insertStack("my-arr", "github:Homelab-NGX/Stack-Arr/main", true)
-	// 2. Unapproved ("added") stack with git+https://github.com/o/r.git.
-	insertStack("immich", "git+https://github.com/homelab-ngx/stack-immich.git", false)
-	// 3. Approved stack with git+https://github.com/o/r?ref=v1 (no .git) and uppercase host.
-	insertStack("dl", "git+https://GITHUB.COM/Homelab-NGX/stack-torrent?ref=v1", true)
-	// 4. Approved stack with case-only difference on github:.
-	insertStack("budget", "github:HOMELAB-NGX/STACK-ACTUAL", true)
+	// The host's stacks, in other forms of the listed sources: github: with a
+	// branch and mixed case, git+https://github.com with .git, with ?ref=
+	// and an uppercase host. Waiting stacks count like approved ones.
+	svc.SetInstalled(fakeInstalled{
+		"github:Homelab-NGX/Stack-Arr/main",
+		"github:homelab-ngx/stack-arr",
+		"git+https://github.com/homelab-ngx/stack-immich.git",
+		"git+https://GITHUB.COM/Homelab-NGX/stack-torrent?ref=v1",
+		"github:HOMELAB-NGX/STACK-ACTUAL",
+	})
 
 	results, err := svc.Search(ctx, "")
 	if err != nil {
@@ -477,30 +455,26 @@ func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 	}
 
 	// Check installed / added matching across source forms, propagated to each app in the stack.
-	wantInstalled := map[string]*MarketplaceInstalledStack{
-		"Sonarr":        {Name: "my-arr", Approved: true},
-		"Radarr":        {Name: "my-arr", Approved: true},
-		"Prowlarr":      {Name: "my-arr", Approved: true},
-		"Immich":        {Name: "immich", Approved: false},
-		"qBittorrent":   {Name: "dl", Approved: true},
-		"Transmission":  {Name: "dl", Approved: true},
-		"Deluge":        {Name: "dl", Approved: true},
-		"Actual Budget": {Name: "budget", Approved: true},
-		"FreshRSS":      nil,
-		"rTorrent":      nil,
-		"Gallery":       nil,
+	wantInstalled := map[string]int{
+		"Sonarr":        2,
+		"Radarr":        2,
+		"Prowlarr":      2,
+		"Immich":        1,
+		"qBittorrent":   1,
+		"Transmission":  1,
+		"Deluge":        1,
+		"Actual Budget": 1,
+		"FreshRSS":      0,
+		"rTorrent":      0,
+		"Gallery":       0,
 	}
 	for label, want := range wantInstalled {
 		got, ok := byLabel[label]
 		if !ok {
 			t.Fatalf("missing app %q in results", label)
 		}
-		if want == nil {
-			if got.Installed != nil {
-				t.Errorf("%s: Installed = %+v, want nil", label, got.Installed)
-			}
-		} else if got.Installed == nil || *got.Installed != *want {
-			t.Errorf("%s: Installed = %+v, want %+v", label, got.Installed, want)
+		if got.Installed != want {
+			t.Errorf("%s: Installed = %d, want %d", label, got.Installed, want)
 		}
 	}
 
@@ -512,15 +486,15 @@ func TestSearchInstalledSourceNormalizationAndReadability(t *testing.T) {
 		t.Errorf("single-app stack_apps: Immich=%d Actual=%d, want 1 1", byLabel["Immich"].StackApps, byLabel["Actual Budget"].StackApps)
 	}
 
-	// Check owner derivation.
-	if byLabel["Sonarr"].Owner != "homelab-ngx" {
-		t.Errorf("Sonarr owner = %q, want homelab-ngx", byLabel["Sonarr"].Owner)
+	// Check the source's parts.
+	if p := byLabel["Sonarr"].SourceParts; p.Owner != "homelab-ngx" || p.Name != "homelab-ngx/stack-arr" {
+		t.Errorf("Sonarr parts = %+v, want homelab-ngx/stack-arr", p)
 	}
-	if byLabel["rTorrent"].Owner != "kim" {
-		t.Errorf("rTorrent owner = %q, want kim", byLabel["rTorrent"].Owner)
+	if p := byLabel["rTorrent"].SourceParts; p.Owner != "kim" {
+		t.Errorf("rTorrent parts = %+v, want owner kim", p)
 	}
-	if byLabel["FreshRSS"].Owner != "codeberg.org" {
-		t.Errorf("FreshRSS owner = %q, want codeberg.org", byLabel["FreshRSS"].Owner)
+	if p := byLabel["FreshRSS"].SourceParts; p.Owner != "codeberg.org" {
+		t.Errorf("FreshRSS parts = %+v, want owner codeberg.org", p)
 	}
 
 	// Check manifest version and readability: 1.0, 1.1, 1.9 readable; 2.0 not readable.
@@ -733,4 +707,19 @@ func TestHTTPMarketplacesSearchAndIcon(t *testing.T) {
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"code":"icon_fetch_failed"`) {
 		t.Fatalf("broken slug = %d %s, want 502 icon_fetch_failed", w.Code, w.Body.String())
 	}
+}
+
+// fakeInstalled counts the stacks of the sources it lists.
+type fakeInstalled []string
+
+func (f fakeInstalled) SourceCounts(context.Context) (source.Counts, error) {
+	out := source.Counts{}
+	for _, s := range f {
+		src, err := source.Parse(s)
+		if err != nil {
+			return nil, err
+		}
+		out.Add(src)
+	}
+	return out, nil
 }

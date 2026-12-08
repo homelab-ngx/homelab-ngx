@@ -10,7 +10,7 @@
   import RowMenu from "#lib/components/RowMenu.svelte";
   import { bufferOf, changesOf, MANIFEST, type Buffer } from "#lib/drafts.ts";
   import { shortRev } from "#lib/format.ts";
-  import { describeSource, sourceHref, stackTitle } from "#lib/stacks.ts";
+  import { stackTitle } from "#lib/stacks.ts";
   import FileList from "./FileList.svelte";
 
   type StackFiles = Schema<"StackFiles">;
@@ -37,8 +37,7 @@
   const changes = $derived(changesOf(files.files, buffer));
   const changed = $derived(changes.map((c) => c.path));
   const dirty = $derived(changes.length > 0);
-  const src = $derived(describeSource(stack.source));
-  const repoHref = $derived(sourceHref(stack.source).repo);
+  const src = $derived(stack.source_parts);
   const title = $derived(stackTitle(stack));
 
   /**
@@ -103,7 +102,7 @@
     <h1 class="sr-only">{title} source code</h1>
     <p class="min-w-0 flex-1 truncate text-muted">
       Read only ·
-      {#if repoHref}<a class="link" href={repoHref} target="_blank" rel="noreferrer">{src.repo}</a>{:else}{src.repo}{/if}
+      {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
       · {shortRev(files.rev)}
     </p>
     <div class="ml-auto flex items-center gap-2" role="toolbar" aria-label="Source code">
@@ -118,7 +117,7 @@
         {#if src.local}
           Not saved. Edit the folder and commit, or fork to edit here.
         {:else}
-          Not saved: {src.repo} is read only. Fork to keep edits.
+          Not saved: {src.name} is read only. Fork to keep edits.
         {/if}
       </p>
       <button type="button" class="btn btn-sm" disabled={working} onclick={() => (buffer = bufferOf(files.files))}>Discard</button>

@@ -7,13 +7,13 @@
   import StackSource from "#lib/components/drafts/StackSource.svelte";
   import { building, type Buffer } from "#lib/drafts.ts";
   import { shortRev } from "#lib/format.ts";
-  import { describeSource, draftOf, sourceHref, stackTitle } from "#lib/stacks.ts";
+  import { stackTitle } from "#lib/stacks.ts";
 
   const name = $derived(page.params.name ?? "");
   const stack = createQuery(() => stackQuery(name));
 
   /** A stack that runs from a draft is edited here; any other is read from its commit. */
-  const draftName = $derived(stack.data ? draftOf(stack.data.source) : null);
+  const draftName = $derived(stack.data?.draft ?? null);
   const draft = createQuery(() => ({
     queryKey: keys.draft(draftName ?? ""),
     queryFn: () => fetchDraft(draftName!),
@@ -33,12 +33,12 @@
 
   /** Edits a fork did not save: the draft's editor starts from them. */
   let carried = $state<{ buffer: Buffer; error: string } | null>(null);
-  const hasMeta = $derived(Boolean(draft.data?.forked_from || forks.length > 0 || stack.data?.source_dirty));
+  const hasMeta = $derived(Boolean(draft.data?.forked_from_parts || forks.length > 0 || stack.data?.source_dirty));
 </script>
 
 <svelte:head><title>Source code · {stack.data ? stackTitle(stack.data) : name} · Homelab-ngx</title></svelte:head>
 
-{#snippet maybeLink(href: string | null, text: string)}
+{#snippet maybeLink(href: string | undefined, text: string)}
   {#if href}<a class="link" {href} target="_blank" rel="noreferrer">{text}</a>{:else}{text}{/if}
 {/snippet}
 
@@ -47,10 +47,10 @@
 {:else}
   {#if hasMeta}
     <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-4 py-2 text-xs">
-      {#if draft.data?.forked_from}
+      {#if draft.data?.forked_from_parts}
         <span>
           <span class="text-muted">Forked from</span>
-          {@render maybeLink(sourceHref(draft.data.forked_from).repo, describeSource(draft.data.forked_from).repo)}
+          {@render maybeLink(draft.data.forked_from_parts.web_url, draft.data.forked_from_parts.name)}
           {#if draft.data.forked_rev}· {shortRev(draft.data.forked_rev)}{/if}
         </span>
       {/if}

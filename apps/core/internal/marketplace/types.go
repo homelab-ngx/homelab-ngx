@@ -1,11 +1,11 @@
 package marketplace
 
 import (
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"homelab-ngx.com/core/internal/source"
 )
 
 // MarketplaceState is a marketplace's fetch state.
@@ -43,77 +43,22 @@ type Marketplace struct {
 
 // MarketplaceAdd is the body of POST /marketplaces.
 type MarketplaceAdd struct {
-	Source string `json:"source" doc:"Git flake reference (github:owner/repo, github:owner/repo/branch, or git+https://, git+ssh://, git+file://)."`
-}
-
-// MarketplaceInstalledStack identifies a stack on this host whose source matches
-// a marketplace search result.
-type MarketplaceInstalledStack struct {
-	Name     string `json:"name" doc:"The stack's installed name on this host."`
-	Approved bool   `json:"approved" doc:"Whether the stack has an approved commit. False means it was added and is waiting in the wizard."`
+	Source string `json:"source" doc:"The marketplace's git repo: github:owner/repo[/branch], a git+https://, git+ssh:// or git+file:// URL, an https:// or scp-style address, or an absolute path. Stored in the first two forms."`
 }
 
 // MarketplaceSearchApp is one app (a service with a description) returned by
 // GET /marketplaces-search.
 type MarketplaceSearchApp struct {
-	Unit        string                     `json:"unit" doc:"Service unit inside the stack (for example sonarr.service)."`
-	Label       string                     `json:"label" doc:"Display name of the app."`
-	Description string                     `json:"description" doc:"One-line description of what the app does."`
-	Upstream    string                     `json:"upstream,omitempty" doc:"Upstream project homepage URL."`
-	Icon        string                     `json:"icon,omitempty" doc:"Dashboard-icons slug."`
-	Source      string                     `json:"source" doc:"Git flake reference of the stack that provides this app."`
-	Owner       string                     `json:"owner" doc:"GitHub owner for github: sources, or the git host for git URLs."`
-	Stack       string                     `json:"stack" doc:"Suggested stack name from the manifest."`
-	StackApps   int                        `json:"stack_apps" doc:"Number of apps listed by the stack (1 for a single-app stack)."`
-	Version     string                     `json:"version" doc:"Manifest format version listed in the stack's index entry."`
-	Readable    bool                       `json:"readable" doc:"Whether this host can read the stack's manifest version."`
-	Installed   *MarketplaceInstalledStack `json:"installed,omitempty" doc:"Set when a stack with the same source is already on this host."`
-}
-
-// SourceName derives the shown name of a marketplace from its source:
-// owner/repo for github:, host/path for a git URL.
-func SourceName(source string) string {
-	if rest, ok := strings.CutPrefix(source, "github:"); ok {
-		parts := strings.Split(rest, "/")
-		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-			return parts[0] + "/" + parts[1]
-		}
-		return rest
-	}
-	if raw, ok := strings.CutPrefix(source, "git+"); ok {
-		if u, err := url.Parse(raw); err == nil {
-			p := strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), ".git")
-			if u.Host != "" {
-				return u.Host + p
-			}
-			if p != "" {
-				return p
-			}
-		}
-	}
-	return source
-}
-
-// SourceOwner derives the owner of a stack source: the GitHub owner for
-// github: (and git+https://github.com/o/r) sources, or the git host for other
-// git URLs.
-func SourceOwner(source string) string {
-	if rest, ok := strings.CutPrefix(source, "github:"); ok {
-		if owner, _, ok := strings.Cut(rest, "/"); ok && owner != "" {
-			return owner
-		}
-		return rest
-	}
-	if raw, ok := strings.CutPrefix(source, "git+"); ok {
-		if u, err := url.Parse(raw); err == nil && u.Host != "" {
-			if strings.EqualFold(u.Hostname(), "github.com") {
-				parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-				if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-					return parts[0]
-				}
-			}
-			return u.Host
-		}
-	}
-	return ""
+	Unit        string       `json:"unit" doc:"Service unit inside the stack (for example sonarr.service)."`
+	Label       string       `json:"label" doc:"Display name of the app."`
+	Description string       `json:"description" doc:"One-line description of what the app does."`
+	Upstream    string       `json:"upstream,omitempty" doc:"Upstream project homepage URL."`
+	Icon        string       `json:"icon,omitempty" doc:"Dashboard-icons slug."`
+	Source      string       `json:"source" doc:"Git flake reference of the stack that provides this app."`
+	SourceParts source.Parts `json:"source_parts" doc:"The source as parts, so that no client reads the string."`
+	Stack       string       `json:"stack" doc:"Suggested stack name from the manifest."`
+	StackApps   int          `json:"stack_apps" doc:"Number of apps listed by the stack (1 for a single-app stack)."`
+	Version     string       `json:"version" doc:"Manifest format version listed in the stack's index entry."`
+	Readable    bool         `json:"readable" doc:"Whether this host can read the stack's manifest version."`
+	Installed   int          `json:"installed" doc:"How many stacks on this host have this stack's repo (any branch), waiting ones included."`
 }

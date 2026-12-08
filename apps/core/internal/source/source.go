@@ -1,0 +1,608 @@
+// Package source reads a stack's source: the git repo, and the branch, that
+// the daemon fetches a stack, a marketplace or the image's build from. A
+// source is stored and sent as a string (github:owner/repo[/branch], or a
+// git+https://, git+ssh:// or git+file:// URL with an optional ?ref=); this
+// package is the only code that reads one.
+//
+// A source never holds a commit: At gives the pinned reference of one.
+package source
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// Forge is the kind of place a source's repo is in.
+type Forge string
+
+const (
+	// GitHub is a repo on github.com, stored as github:owner/repo.
+	GitHub Forge = "github"
+	// Git is a repo on any other git host, read over https or ssh.
+	Git Forge = "git"
+	// Local is a git checkout on the host (git+file://).
+	Local Forge = "local"
+)
+
+// Source is a parsed source. The zero value is no source.
+type Source struct {
+	forge Forge
+	// scheme is "https" or "ssh" for Git; empty otherwise.
+	scheme string
+	// user is the login of a Git source (git+ssh://git@host/…).
+	user string
+	// host is the host[:port] of a Git source; empty otherwise.
+	host string
+	// owner and repo are a GitHub source's repo.
+	owner, repo string
+	// path is a Git source's URL path, or a Local source's folder; it
+	// starts with "/".
+	path   string
+	branch string
+	// dotGit: a Git source's path ended in ".git". The stored form drops
+	// it; git is still asked for the path as it was given, since a plain
+	// git server may serve the repo only under that name.
+	dotGit bool
+}
+
+// ErrInvalid is wrapped by every error Parse returns.
+var ErrInvalid = errors.New("not a stack source")
+
+var (
+	githubName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	branchRE   = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
+	hostRE     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*(:[0-9]{1,5})?$`)
+	userRE     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	pathRE     = regexp.MustCompile(`^(/[A-Za-z0-9_.~+@-]+)+$`)
+	scpRE      = regexp.MustCompile(`^(?:([A-Za-z0-9_.-]+)@)?([A-Za-z0-9_.-]+):([^/].*)$`)
+	commitRE   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// Forms lists what Parse reads, for an error shown to a person.
+const Forms = "github:owner/repo[/branch], a git+https://, git+ssh:// or git+file:// URL, " +
+	"an https:// or scp-style (git@host:owner/repo) repo address, or an absolute path"
+
+// Parse reads a source in its stored form or as an operator pastes it:
+//
+//   - github:owner/repo[/branch]
+//   - git+https://host/path[?ref=branch], git+ssh://[user@]host/path[?ref=branch]
+//   - git+file:///folder[?ref=branch]
+//   - https://github.com/owner/repo[.git][/tree/branch], github.com/owner/repo
+//   - https://host/path[.git] for another host
+//   - ssh://[user@]host/path, or scp-style [user@]host:path
+//   - file:///folder, or an absolute path /folder
+//
+// A GitHub repo comes back as github:owner/repo[/branch] whatever form it was
+// given in; another host's repo as git+https or git+ssh with ".git" and a
+// trailing "/" trimmed. A local folder keeps its path. A query other than
+// ref, a fragment, a password and plain http are refused.
+func Parse(s string) (Source, error) {
+	in := strings.TrimSpace(s)
+	if in == "" {
+		return Source{}, fmt.Errorf("%w: empty", ErrInvalid)
+	}
+	src, err := parse(in)
+	if err != nil {
+		return Source{}, fmt.Errorf("%w: %q: %v", ErrInvalid, in, err)
+	}
+	return src, nil
+}
+
+func parse(in string) (Source, error) {
+	switch {
+	case strings.HasPrefix(in, "github:"):
+		return parseGitHubRef(strings.TrimPrefix(in, "github:"))
+	case strings.HasPrefix(in, "git+"):
+		return parseURL(strings.TrimPrefix(in, "git+"), true)
+	case strings.HasPrefix(in, "/"):
+		return parseLocal(in, "")
+	case strings.Contains(in, "://"):
+		return parseURL(in, false)
+	case hasFold(in, "github.com/"), hasFold(in, "www.github.com/"):
+		return parseURL("https://"+in, false)
+	}
+	if m := scpRE.FindStringSubmatch(in); m != nil && (m[1] != "" || strings.Contains(m[2], ".")) {
+		if isGitHub(m[2]) {
+			return parseGitHubWeb("/"+m[3], "", true)
+		}
+		return parseRemote("ssh", m[1], m[2], "/"+m[3], "")
+	}
+	return Source{}, errors.New("use " + Forms)
+}
+
+func hasFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// parseGitHubRef reads owner/repo[/branch] after github:.
+func parseGitHubRef(rest string) (Source, error) {
+	if strings.ContainsAny(rest, "?#") {
+		return Source{}, errors.New("a github: source takes no query")
+	}
+	parts := strings.SplitN(rest, "/", 3)
+	if len(parts) < 2 {
+		return Source{}, errors.New("use github:owner/repo")
+	}
+	branch := ""
+	if len(parts) == 3 {
+		branch = parts[2]
+		if branch == "" {
+			return Source{}, errors.New("empty branch")
+		}
+	}
+	return gitHub(parts[0], parts[1], branch)
+}
+
+func gitHub(owner, repo, branch string) (Source, error) {
+	repo = trimGit(repo)
+	if !githubName.MatchString(owner) || !githubName.MatchString(repo) ||
+		strings.HasPrefix(owner, ".") || strings.HasPrefix(owner, "-") || repo == "." || repo == ".." || strings.HasPrefix(repo, "-") {
+		return Source{}, errors.New("not a GitHub owner/repo")
+	}
+	if branch != "" && (!branchRE.MatchString(branch) || hasDotSegment("/"+branch)) {
+		return Source{}, fmt.Errorf("%q is not a branch", branch)
+	}
+	return Source{forge: GitHub, owner: owner, repo: repo, branch: branch}, nil
+}
+
+// parseURL reads a URL; stored is set for the git+ form, which may carry a
+// ?ref= but not a forge's web path.
+func parseURL(raw string, stored bool) (Source, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return Source{}, errors.New("not a URL")
+	}
+	if u.Fragment != "" || strings.Contains(raw, "#") {
+		return Source{}, errors.New("a source takes no fragment")
+	}
+	if u.Opaque != "" {
+		return Source{}, errors.New("not a URL")
+	}
+	if _, has := u.User.Password(); has {
+		return Source{}, errors.New("a source takes no password")
+	}
+	q := u.Query()
+	ref := ""
+	for k := range q {
+		if k != "ref" {
+			return Source{}, fmt.Errorf("a source takes no %q", k)
+		}
+	}
+	if q.Has("ref") {
+		if len(q["ref"]) != 1 || q.Get("ref") == "" {
+			return Source{}, errors.New("one non-empty ref")
+		}
+		ref = q.Get("ref")
+		if !branchRE.MatchString(ref) || hasDotSegment("/"+ref) {
+			return Source{}, fmt.Errorf("%q is not a branch", ref)
+		}
+	}
+	user := u.User.Username()
+	switch strings.ToLower(u.Scheme) {
+	case "file":
+		if u.Host != "" || u.User != nil {
+			return Source{}, errors.New("use file:///folder")
+		}
+		return parseLocal(u.Path, ref)
+	case "https", "http":
+		if isGitHub(u.Host) {
+			return parseGitHubWeb(u.Path, ref, stored)
+		}
+		if strings.ToLower(u.Scheme) != "https" {
+			return Source{}, errors.New("use https")
+		}
+		return parseRemote("https", user, u.Host, u.Path, ref)
+	case "ssh":
+		if isGitHub(u.Host) {
+			return parseGitHubWeb(u.Path, ref, true)
+		}
+		return parseRemote("ssh", user, u.Host, u.Path, ref)
+	}
+	return Source{}, fmt.Errorf("unsupported scheme %q", u.Scheme)
+}
+
+func isGitHub(host string) bool {
+	return strings.EqualFold(host, "github.com") || strings.EqualFold(host, "www.github.com")
+}
+
+// parseGitHubWeb reads the path of a github.com URL: /owner/repo[.git], and
+// for a pasted page /owner/repo/tree/branch.
+func parseGitHubWeb(p, ref string, stored bool) (Source, error) {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) < 2 {
+		return Source{}, errors.New("use github.com/owner/repo")
+	}
+	branch := ref
+	switch {
+	case len(parts) == 2:
+	case !stored && len(parts) == 4 && parts[2] == "tree" && ref == "":
+		branch = parts[3]
+	case !stored && len(parts) > 4 && parts[2] == "tree":
+		return Source{}, errors.New("a folder of a repo is not a source")
+	default:
+		return Source{}, errors.New("use github.com/owner/repo or its /tree/<branch> page")
+	}
+	return gitHub(parts[0], parts[1], branch)
+}
+
+// parseRemote reads a repo on another git host.
+func parseRemote(scheme, user, host, p, ref string) (Source, error) {
+	host = strings.ToLower(host)
+	if !hostRE.MatchString(host) || strings.HasPrefix(host, ".") || strings.HasPrefix(host, "-") {
+		return Source{}, errors.New("no host")
+	}
+	if user != "" && !userRE.MatchString(user) {
+		return Source{}, fmt.Errorf("%q is not a user", user)
+	}
+	p = strings.TrimRight(p, "/")
+	trimmed := trimGit(p)
+	if !pathRE.MatchString(trimmed) || hasDotSegment(trimmed) {
+		return Source{}, errors.New("no repo path")
+	}
+	if isGitHub(host) {
+		return Source{}, errors.New("use github.com/owner/repo")
+	}
+	return Source{forge: Git, scheme: scheme, user: user, host: host, path: trimmed, branch: ref, dotGit: trimmed != p}, nil
+}
+
+func parseLocal(p, ref string) (Source, error) {
+	clean := strings.TrimRight(p, "/")
+	if !pathRE.MatchString(clean) || hasDotSegment(clean) || path.Clean(clean) != clean {
+		return Source{}, errors.New("not an absolute path")
+	}
+	return Source{forge: Local, path: clean, branch: ref}, nil
+}
+
+func hasDotSegment(p string) bool {
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func trimGit(s string) string {
+	if len(s) > 4 && strings.EqualFold(s[len(s)-4:], ".git") {
+		return s[:len(s)-4]
+	}
+	return s
+}
+
+// ParseStored reads a source only in a stored form: github:… or git+….
+// A file that lists sources, such as a marketplace's, holds stored forms.
+func ParseStored(s string) (Source, error) {
+	if !strings.HasPrefix(s, "github:") && !strings.HasPrefix(s, "git+") {
+		return Source{}, fmt.Errorf("%w: %q: use github:owner/repo or a git+ URL", ErrInvalid, s)
+	}
+	return Parse(s)
+}
+
+// IsZero reports whether s is no source.
+func (s Source) IsZero() bool { return s.forge == "" }
+
+// Forge is where the repo is.
+func (s Source) Forge() Forge { return s.forge }
+
+// Branch is the branch named by the source; "" is the repo's default branch
+// (a local checkout's checked-out branch).
+func (s Source) Branch() string { return s.branch }
+
+// String is the stored form.
+func (s Source) String() string {
+	switch s.forge {
+	case GitHub:
+		out := "github:" + s.owner + "/" + s.repo
+		if s.branch != "" {
+			out += "/" + s.branch
+		}
+		return out
+	case Git, Local:
+		return "git+" + s.base() + s.query("")
+	}
+	return ""
+}
+
+// base is the repo's URL without a query: https://host/path,
+// ssh://[user@]host/path or file:///folder.
+func (s Source) base() string {
+	switch s.forge {
+	case GitHub:
+		return "https://github.com/" + s.owner + "/" + s.repo
+	case Local:
+		return "file://" + s.path
+	}
+	at := ""
+	if s.user != "" {
+		at = s.user + "@"
+	}
+	return s.scheme + "://" + at + s.host + s.path
+}
+
+// fetchBase is base with the ".git" the source was given with: what git
+// and nix are asked for.
+func (s Source) fetchBase() string {
+	if s.forge == Git && s.dotGit {
+		return s.base() + ".git"
+	}
+	return s.base()
+}
+
+// query is ?ref=branch[&rev=commit] for a git URL, or "".
+func (s Source) query(commit string) string {
+	var q []string
+	if s.branch != "" {
+		q = append(q, "ref="+s.branch)
+	}
+	if commit != "" {
+		q = append(q, "rev="+commit)
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + strings.Join(q, "&")
+}
+
+// At is the flake reference of commit in the source's repo: the pinned
+// reference nix and git fetch.
+func (s Source) At(commit string) string {
+	switch s.forge {
+	case GitHub:
+		return "github:" + s.owner + "/" + s.repo + "/" + commit
+	case Git, Local:
+		return "git+" + s.fetchBase() + s.query(commit)
+	}
+	return ""
+}
+
+// Key is the same for two sources of one repo: the same forge and repo,
+// a GitHub repo in any case, whatever the branch. Another host's repo is
+// its host (any case) and path, whatever the scheme and user.
+func (s Source) Key() string {
+	switch s.forge {
+	case GitHub:
+		return "github:" + strings.ToLower(s.owner+"/"+s.repo)
+	case Git:
+		return "git:" + s.host + s.path
+	case Local:
+		return "local:" + s.path
+	}
+	return ""
+}
+
+// Equal reports whether a and b name the same repo (see Key).
+func (s Source) Equal(o Source) bool { return !s.IsZero() && s.Key() == o.Key() }
+
+// GitHubRepo is the owner and name of a GitHub source's repo.
+func (s Source) GitHubRepo() (owner, repo string, ok bool) {
+	if s.forge != GitHub {
+		return "", "", false
+	}
+	return s.owner, s.repo, true
+}
+
+// LocalPath is a local source's folder, or "".
+func (s Source) LocalPath() string {
+	if s.forge != Local {
+		return ""
+	}
+	return s.path
+}
+
+// Name is the repo's short name: owner/repo on GitHub, host/path on
+// another host, the folder of a local checkout.
+func (s Source) Name() string {
+	switch s.forge {
+	case GitHub:
+		return s.owner + "/" + s.repo
+	case Git:
+		return s.host + s.path
+	case Local:
+		return s.path
+	}
+	return ""
+}
+
+// Repo is the repo for a message: github.com/owner/repo, host/path, or the
+// local folder.
+func (s Source) Repo() string {
+	if s.forge == GitHub {
+		return "github.com/" + s.Name()
+	}
+	return s.Name()
+}
+
+// Owner is the GitHub owner, or another repo's host; "" for a local one.
+func (s Source) Owner() string {
+	switch s.forge {
+	case GitHub:
+		return s.owner
+	case Git:
+		return s.host
+	}
+	return ""
+}
+
+// WebURL is the repo's web page: GitHub's (its branch's, when the source
+// names one), or an https repo's address; "" for others.
+func (s Source) WebURL() string {
+	switch {
+	case s.forge == GitHub && s.branch != "":
+		return s.base() + "/tree/" + s.branch
+	case s.forge == GitHub, s.forge == Git && s.scheme == "https":
+		return s.base()
+	}
+	return ""
+}
+
+// Remote is where git fetches the source from: a URL and a ref (the branch
+// or HEAD), or the folder of a local checkout.
+func (s Source) Remote() (u, ref, local string) {
+	if s.forge == Local {
+		return "", "", s.path
+	}
+	ref = s.branch
+	if ref == "" {
+		ref = "HEAD"
+	}
+	u = s.fetchBase()
+	if s.forge == GitHub {
+		u += ".git"
+	}
+	return u, ref, ""
+}
+
+// IsSSH reports whether the source is already read over ssh.
+func (s Source) IsSSH() bool { return s.forge == Git && s.scheme == "ssh" }
+
+// SSH is the source read over ssh, as a private repo is with a deploy
+// key: an https repo's ssh address as the git user, an ssh one as it is;
+// ok is false for a local source. A GitHub branch that is a commit hash,
+// which older hosts stored, stays a commit.
+func (s Source) SSH() (ref string, ok bool) {
+	switch s.forge {
+	case GitHub:
+		base := "git+ssh://git@github.com/" + s.owner + "/" + s.repo + ".git"
+		switch {
+		case s.branch == "":
+			return base, true
+		case commitRE.MatchString(s.branch):
+			return base + "?rev=" + s.branch, true
+		}
+		return base + "?ref=" + s.branch, true
+	case Git:
+		return "git+" + s.asSSH().fetchBase() + s.query(""), true
+	}
+	return "", false
+}
+
+// asSSH is a Git source read over ssh: an https one as the git user.
+func (s Source) asSSH() Source {
+	if s.scheme != "ssh" {
+		s.scheme = "ssh"
+		if s.user == "" {
+			s.user = "git"
+		}
+	}
+	return s
+}
+
+// SSHRemote is where git fetches the source from over ssh: a URL and a ref
+// (the branch or HEAD).
+func (s Source) SSHRemote() (u, ref string, ok bool) {
+	switch s.forge {
+	case GitHub:
+		u, ref = "ssh://git@github.com/"+s.owner+"/"+s.repo+".git", s.branch
+	case Git:
+		u, ref = s.asSSH().fetchBase(), s.branch
+	default:
+		return "", "", false
+	}
+	if ref == "" {
+		ref = "HEAD"
+	}
+	return u, ref, true
+}
+
+// DeployKeyURL is the forge's page for adding a deploy key to the repo, or
+// "" when the host is not one this package knows.
+func (s Source) DeployKeyURL() string {
+	switch {
+	case s.forge == GitHub:
+		return "https://github.com/" + s.owner + "/" + s.repo + "/settings/keys/new"
+	case s.forge != Git:
+		return ""
+	}
+	slug := strings.TrimPrefix(s.path, "/")
+	switch s.host {
+	case "gitlab.com":
+		return "https://gitlab.com/" + slug + "/-/settings/repository#js-deploy-keys-settings"
+	case "codeberg.org":
+		return "https://codeberg.org/" + slug + "/settings/keys"
+	}
+	return ""
+}
+
+// Parts is a source as the API shows it beside its string, so that no
+// client reads the string.
+type Parts struct {
+	Name   string `json:"name" doc:"Short name of the repo: owner/repo on GitHub, host/path on another git host, the folder of a local checkout. The source itself when the host cannot read it."`
+	Owner  string `json:"owner,omitempty" doc:"GitHub owner, or the git host of another repo. Absent for a local checkout."`
+	WebURL string `json:"web_url,omitempty" doc:"The repo's web page (its branch's page on GitHub, when the source names a branch). Absent when there is none."`
+	Branch string `json:"branch,omitempty" doc:"The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch."`
+	Local  bool   `json:"local" doc:"The source is a git checkout on this host."`
+}
+
+// Parts is s as the API shows it.
+func (s Source) Parts() Parts {
+	return Parts{Name: s.Name(), Owner: s.Owner(), WebURL: s.WebURL(), Branch: s.branch, Local: s.forge == Local}
+}
+
+// PartsOf is the parts of a stored source. A stored string this host cannot
+// read is named as it is.
+func PartsOf(stored string) Parts {
+	s, err := ParseStored(stored)
+	if err != nil {
+		return Parts{Name: stored}
+	}
+	return s.Parts()
+}
+
+// Counts is how many of a set of sources name each repo.
+type Counts map[string]int
+
+// Add counts one more source of s's repo.
+func (c Counts) Add(s Source) { c[s.Key()]++ }
+
+// Of is how many of the counted sources name s's repo.
+func (c Counts) Of(s Source) int {
+	if s.IsZero() {
+		return 0
+	}
+	return c[s.Key()]
+}
+
+// RefPath is the folder of any flake reference to a local checkout
+// (git+file://, with or without a query, a commit included), or "".
+func RefPath(ref string) string {
+	rest, ok := strings.CutPrefix(ref, "git+file://")
+	if !ok {
+		return ""
+	}
+	p, _, _ := strings.Cut(rest, "?")
+	return p
+}
+
+// Committed makes a flake reference to a local checkout read its checked-out
+// commit, not the working tree: without a ref, nix copies uncommitted changes
+// too. Any other reference comes back as it is.
+func Committed(ref string) string {
+	if RefPath(ref) == "" || strings.Contains(ref, "ref=") {
+		return ref
+	}
+	if strings.Contains(ref, "?") {
+		return ref + "&ref=HEAD"
+	}
+	return ref + "?ref=HEAD"
+}
+
+// Locked is the pinned reference of what `nix flake prefetch` locked: its
+// type (github or git), GitHub owner and repo, git URL and ref, and commit.
+func Locked(typ, owner, repo, gitURL, ref, rev string) (string, error) {
+	switch typ {
+	case "github":
+		return "github:" + owner + "/" + repo + "/" + rev, nil
+	case "git":
+		// The branch stays in the reference: without it nix may not find
+		// a commit that is not on the default branch.
+		if ref != "" {
+			return fmt.Sprintf("git+%s?ref=%s&rev=%s", gitURL, ref, rev), nil
+		}
+		return fmt.Sprintf("git+%s?rev=%s", gitURL, rev), nil
+	}
+	return "", fmt.Errorf("unsupported source type %q", typ)
+}

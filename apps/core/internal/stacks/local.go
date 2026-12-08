@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // A local folder source (git+file://) is the operator's own checkout, owned
@@ -20,16 +21,6 @@ import (
 // it: git refuses a repository another user owns, and a repo config such as
 // core.fsmonitor would otherwise run as root. Both run as the folder's owner
 // instead, and root builds only the store copy that fetch produces.
-
-// localPath is the folder of a git+file source, or "".
-func localPath(ref string) string {
-	rest, ok := strings.CutPrefix(ref, "git+file://")
-	if !ok {
-		return ""
-	}
-	path, _, _ := strings.Cut(rest, "?")
-	return path
-}
 
 // fileOwner is the user that owns path, or "" when that is root or unknown.
 func fileOwner(path string) string {
@@ -46,18 +37,6 @@ func fileOwner(path string) string {
 		return ""
 	}
 	return u.Username
-}
-
-// committedRef makes a local folder source read its checked-out commit, not
-// the working tree: without a ref, nix copies uncommitted changes too.
-func committedRef(source string) string {
-	if localPath(source) == "" || strings.Contains(source, "ref=") {
-		return source
-	}
-	if strings.Contains(source, "?") {
-		return source + "&ref=HEAD"
-	}
-	return source + "?ref=HEAD"
 }
 
 // prefetched is what `nix flake prefetch --json` prints.
@@ -85,7 +64,7 @@ func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []
 			"flake", "prefetch", "--json", "--refresh", "--", ref},
 		Env: append([]string{"GIT_TERMINAL_PROMPT=0"}, env...),
 	}
-	if p := localPath(ref); p != "" {
+	if p := source.RefPath(ref); p != "" {
 		if ownerFn == nil {
 			ownerFn = fileOwner
 		}
@@ -117,7 +96,7 @@ func (s *Service) prefetch(ctx context.Context, ref string, extraEnv []string) (
 // another user is fetched as that user first; root then builds the store
 // copy, pinned by its hash.
 func (s *Service) buildRef(ctx context.Context, ref string) (string, error) {
-	p := localPath(ref)
+	p := source.RefPath(ref)
 	if p == "" || s.owner(p) == "" {
 		return ref, nil
 	}

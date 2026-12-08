@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -47,8 +48,10 @@ type Service struct {
 	st      *store.Store
 	fetcher Fetcher
 	icons   IconFetcher
-	log     *slog.Logger
-	now     func() time.Time
+	// installed counts the host's stacks by source; nil counts none.
+	installed Installed
+	log       *slog.Logger
+	now       func() time.Time
 
 	firstTick time.Duration
 	tickEvery time.Duration
@@ -81,6 +84,16 @@ func New(st *store.Store, fetcher Fetcher, log *slog.Logger) *Service {
 		bgActive:  map[int64]bool{},
 	}
 }
+
+// Installed counts the stacks on this host by source. *stacks.Service
+// satisfies it.
+type Installed interface {
+	SourceCounts(ctx context.Context) (source.Counts, error)
+}
+
+// SetInstalled wires what a search result's installed count comes from;
+// without it every count is 0.
+func (s *Service) SetInstalled(in Installed) { s.installed = in }
 
 // SetIcons wires the shared dashboard-icons slug cache.
 func (s *Service) SetIcons(icons IconFetcher) { s.icons = icons }
@@ -118,13 +131,27 @@ func (s *Service) List(ctx context.Context) ([]Marketplace, error) {
 	return out, nil
 }
 
-// Add fetches, validates and stores a new marketplace.
-func (s *Service) Add(ctx context.Context, source string) (Marketplace, error) {
-	source = strings.TrimSpace(source)
-	if !stacks.ValidSource(source) {
-		return Marketplace{}, httpx.BadRequest("invalid_source",
-			"%q is not a git flake reference (github:owner/repo, git+ssh://, git+https:// or git+file://)", source)
+// Add fetches, validates and stores a new marketplace. given is a source
+// in any form source.Parse reads; it is stored in its stored form. A
+// marketplace of the same repo and branch, in any form, is refused.
+func (s *Service) Add(ctx context.Context, given string) (Marketplace, error) {
+	src, err := source.Parse(given)
+	if err != nil {
+		return Marketplace{}, httpx.BadRequest("invalid_source", "%q is not a git repo: use %s", strings.TrimSpace(given), source.Forms)
 	}
+	rows, err := s.st.Queries().ListMarketplaces(ctx)
+	if err != nil {
+		return Marketplace{}, err
+	}
+	for _, r := range rows {
+		if have, err := source.Parse(r.Source); err == nil && have.Equal(src) && have.Branch() == src.Branch() {
+			return Marketplace{}, httpx.Conflict("marketplace_exists", "marketplace %q is already added", r.Source)
+		}
+	}
+	return s.add(ctx, src.String())
+}
+
+func (s *Service) add(ctx context.Context, source string) (Marketplace, error) {
 	if _, err := s.st.Queries().GetMarketplaceBySource(ctx, source); err == nil {
 		return Marketplace{}, httpx.Conflict("marketplace_exists", "marketplace %q is already added", source)
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -236,9 +263,11 @@ func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearch
 	if err != nil {
 		return nil, err
 	}
-	stackRows, err := s.st.Queries().ListStacks(ctx)
-	if err != nil {
-		return nil, err
+	counts := source.Counts{}
+	if s.installed != nil {
+		if counts, err = s.installed.SourceCounts(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	nowMS := s.now().UnixMilli()
@@ -254,16 +283,7 @@ func (s *Service) Search(ctx context.Context, query string) ([]MarketplaceSearch
 		}
 	}
 
-	installed := make(map[string]MarketplaceInstalledStack, len(stackRows))
-	for _, sr := range stackRows {
-		norm := NormalizeSource(sr.Source)
-		approved := sr.ApprovedRev != ""
-		if cur, ok := installed[norm]; !ok || (!cur.Approved && approved) {
-			installed[norm] = MarketplaceInstalledStack{Name: sr.Name, Approved: approved}
-		}
-	}
-
-	return searchIndexes(indexes, installed, query)
+	return searchIndexes(indexes, counts, query)
 }
 
 // Icon returns a dashboard-icons image by slug from the shared slug cache.
@@ -438,7 +458,7 @@ func view(r store.Marketplace) Marketplace {
 	m := Marketplace{
 		ID:      r.ID,
 		Source:  r.Source,
-		Name:    SourceName(r.Source),
+		Name:    source.PartsOf(r.Source).Name,
 		Skipped: int(r.Skipped),
 		Error:   r.Error,
 	}

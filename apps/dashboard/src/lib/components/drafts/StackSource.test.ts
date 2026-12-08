@@ -18,8 +18,10 @@ const files = {
     { path: "icon.png", size: 2048, binary: true, content: "" },
   ],
 } as Schema<"StackFiles">;
-const stack = (source = files.source, approved = true) =>
-  ({ name: "media", label: "Media", source, approved: approved ? { rev: "abcdef0123", url: "", at: "", manifest: {} } : null }) as unknown as Stack;
+const github: Schema<"Parts"> = { name: "homelab-ngx/stack-media", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-media", local: false };
+const folder: Schema<"Parts"> = { name: "/srv/stacks/media", local: true };
+const stack = (source_parts = github, approved = true) =>
+  ({ name: "media", label: "Media", source: files.source, source_parts, approved: approved ? { rev: "abcdef0123", url: "", at: "", manifest: {} } : null }) as unknown as Stack;
 const draft = { name: "media", files: files.files, installed_as: ["media"] };
 const ok = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) }) as never;
 
@@ -40,13 +42,21 @@ describe("StackSource", () => {
     expect(screen.queryByRole("button", { name: "New file" })).toBeNull();
     expect(screen.queryByRole("button", { name: /More actions for flake.nix/ })).toBeNull();
     expect(screen.getByText(/Read only/)).toBeTruthy();
+    // The daemon's parts: their name, linked to their web page.
+    expect(screen.getByRole("link", { name: "homelab-ngx/stack-media" }).getAttribute("href")).toBe("https://github.com/homelab-ngx/stack-media");
+  });
+
+  it("links nothing when the source has no web page", () => {
+    show(stack({ name: "git.example.com/me/stack", owner: "git.example.com", local: false }));
+    expect(screen.getByText(/git\.example\.com\/me\/stack/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "git.example.com/me/stack" })).toBeNull();
   });
 
   it("says a change cannot be saved once something is typed, and Discard takes it back", async () => {
     show();
     expect(screen.queryByRole("status")).toBeNull();
     await type('{ "version": 10 }\n');
-    expect(screen.getByRole("status").textContent).toMatch(/github.com\/homelab-ngx\/stack-media is read only\. Fork to keep edits/);
+    expect(screen.getByRole("status").textContent).toMatch(/homelab-ngx\/stack-media is read only\. Fork to keep edits/);
     await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -79,7 +89,7 @@ describe("StackSource", () => {
   });
 
   it("tells a folder's stack to edit the folder and commit", async () => {
-    show(stack("git+file:///srv/stacks/media"));
+    show(stack(folder));
     await type("changed");
     expect(screen.getByRole("status").textContent).toMatch(/Edit the folder and commit/);
   });
@@ -97,7 +107,7 @@ describe("StackSource", () => {
   });
 
   it("explains why Fork is disabled before a stack is approved", () => {
-    show(stack(files.source, false));
+    show(stack(github, false));
     const btn = screen.getByRole("button", { name: "Fork…" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe("Approve the stack first.");

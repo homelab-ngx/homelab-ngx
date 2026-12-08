@@ -60,6 +60,9 @@ type Host struct {
 	ProfilesDir string
 	// RoutesDir is the directory of route snippets Caddy imports.
 	RoutesDir string
+	// DraftsDir holds the repos of the stacks written in the dashboard
+	// (drafts); a stack whose source is one of them shows its draft.
+	DraftsDir string
 	// MirrorsDir holds a bare git mirror per stack, for its commit list.
 	// Empty: commits are not read.
 	MirrorsDir string

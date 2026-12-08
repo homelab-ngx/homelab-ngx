@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -121,35 +121,15 @@ func (h gitHistory) gitAs(ctx context.Context, asUser string, env []string, args
 	return res.Stdout, err
 }
 
-// remote is where git reads a source from: a URL and ref, or a local path.
-func remote(source string) (u, ref, local string, err error) {
-	switch {
-	case strings.HasPrefix(source, "github:"):
-		parts := strings.SplitN(strings.TrimPrefix(source, "github:"), "/", 3)
-		if len(parts) < 2 {
-			return "", "", "", fmt.Errorf("unreadable source %q", source)
-		}
-		ref = "HEAD"
-		if len(parts) == 3 {
-			ref = parts[2]
-		}
-		return "https://github.com/" + parts[0] + "/" + parts[1] + ".git", ref, "", nil
-	case strings.HasPrefix(source, "git+"):
-		p, err := url.Parse(strings.TrimPrefix(source, "git+"))
-		if err != nil {
-			return "", "", "", err
-		}
-		ref = p.Query().Get("ref")
-		p.RawQuery = ""
-		if p.Scheme == "file" {
-			return "", "", p.Path, nil
-		}
-		if ref == "" {
-			ref = "HEAD"
-		}
-		return p.String(), ref, "", nil
+// remote is where git reads a stored source from: a URL and ref, or a
+// local path.
+func remote(stored string) (u, ref, local string, err error) {
+	src, err := source.Parse(stored)
+	if err != nil {
+		return "", "", "", fmt.Errorf("unreadable source %q", stored)
 	}
-	return "", "", "", fmt.Errorf("unreadable source %q", source)
+	u, ref, local = src.Remote()
+	return u, ref, local, nil
 }
 
 func (h gitHistory) Log(ctx context.Context, name, source, since, rev string) ([]commit, bool, error) {
@@ -160,13 +140,17 @@ func (h gitHistory) Log(ctx context.Context, name, source, since, rev string) ([
 	return h.logWith(ctx, name, u, ref, local, h.auth(u), since, rev)
 }
 
-func (h gitHistory) LogWithKey(ctx context.Context, name, source, sshKey, since, rev string) ([]commit, bool, error) {
+func (h gitHistory) LogWithKey(ctx context.Context, name, stored, sshKey, since, rev string) ([]commit, bool, error) {
 	if sshKey == "" || h.keys == nil {
-		return h.Log(ctx, name, source, since, rev)
+		return h.Log(ctx, name, stored, since, rev)
 	}
-	u, ref, ok := sshGitURL(source)
+	src, err := source.Parse(stored)
+	if err != nil {
+		return h.Log(ctx, name, stored, since, rev)
+	}
+	u, ref, ok := src.SSHRemote()
 	if !ok {
-		return h.Log(ctx, name, source, since, rev)
+		return h.Log(ctx, name, stored, since, rev)
 	}
 	env, err := h.keys.sshEnv(sshKey)
 	if err != nil {

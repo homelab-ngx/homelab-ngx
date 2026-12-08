@@ -2230,6 +2230,10 @@
             "description": "The source of the stack the draft was forked from; absent for one started from the template.",
             "type": "string"
           },
+          "forked_from_parts": {
+            "$ref": "#/components/schemas/Parts",
+            "description": "That source as parts; absent with forked_from."
+          },
           "forked_rev": {
             "description": "The commit of that stack the draft started from.",
             "type": "string"
@@ -4014,30 +4018,12 @@
         "additionalProperties": false,
         "properties": {
           "source": {
-            "description": "Git flake reference (github:owner/repo, github:owner/repo/branch, or git+https://, git+ssh://, git+file://).",
+            "description": "The marketplace's git repo: github:owner/repo[/branch], a git+https://, git+ssh:// or git+file:// URL, an https:// or scp-style address, or an absolute path. Stored in the first two forms.",
             "type": "string"
           }
         },
         "required": [
           "source"
-        ],
-        "type": "object"
-      },
-      "MarketplaceInstalledStack": {
-        "additionalProperties": false,
-        "properties": {
-          "approved": {
-            "description": "Whether the stack has an approved commit. False means it was added and is waiting in the wizard.",
-            "type": "boolean"
-          },
-          "name": {
-            "description": "The stack's installed name on this host.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "approved"
         ],
         "type": "object"
       },
@@ -4053,15 +4039,12 @@
             "type": "string"
           },
           "installed": {
-            "$ref": "#/components/schemas/MarketplaceInstalledStack",
-            "description": "Set when a stack with the same source is already on this host."
+            "description": "How many stacks on this host have this stack's repo (any branch), waiting ones included.",
+            "format": "int64",
+            "type": "integer"
           },
           "label": {
             "description": "Display name of the app.",
-            "type": "string"
-          },
-          "owner": {
-            "description": "GitHub owner for github: sources, or the git host for git URLs.",
             "type": "string"
           },
           "readable": {
@@ -4071,6 +4054,10 @@
           "source": {
             "description": "Git flake reference of the stack that provides this app.",
             "type": "string"
+          },
+          "source_parts": {
+            "$ref": "#/components/schemas/Parts",
+            "description": "The source as parts, so that no client reads the string."
           },
           "stack": {
             "description": "Suggested stack name from the manifest.",
@@ -4099,11 +4086,12 @@
           "label",
           "description",
           "source",
-          "owner",
+          "source_parts",
           "stack",
           "stack_apps",
           "version",
-          "readable"
+          "readable",
+          "installed"
         ],
         "type": "object"
       },
@@ -4971,6 +4959,36 @@
         "required": [
           "free",
           "total"
+        ],
+        "type": "object"
+      },
+      "Parts": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch.",
+            "type": "string"
+          },
+          "local": {
+            "description": "The source is a git checkout on this host.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Short name of the repo: owner/repo on GitHub, host/path on another git host, the folder of a local checkout. The source itself when the host cannot read it.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "GitHub owner, or the git host of another repo. Absent for a local checkout.",
+            "type": "string"
+          },
+          "web_url": {
+            "description": "The repo's web page (its branch's page on GitHub, when the source names a branch). Absent when there is none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "local"
         ],
         "type": "object"
       },
@@ -6853,6 +6871,10 @@
             },
             "type": "array"
           },
+          "draft": {
+            "description": "The draft the stack is installed from, when its source is the repo of a stack written in the dashboard. Absent otherwise.",
+            "type": "string"
+          },
           "fetched": {
             "$ref": "#/components/schemas/StackRevision"
           },
@@ -6970,6 +6992,10 @@
             "description": "A local checkout had uncommitted changes at the last fetch. Only its commits are installed.",
             "type": "boolean"
           },
+          "source_parts": {
+            "$ref": "#/components/schemas/Parts",
+            "description": "The source as parts, so that no client reads the string."
+          },
           "update_blocker": {
             "$ref": "#/components/schemas/StackDisabledBlocker",
             "description": "Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."
@@ -7046,6 +7072,7 @@
           "running",
           "restart_needed",
           "source",
+          "source_parts",
           "source_dirty",
           "update_reasons",
           "app_versions",

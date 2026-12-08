@@ -58,12 +58,12 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 				"upstream": "https://sonarr.tv",
 				"icon": "sonarr",
 				"source": "github:homelab-ngx/stack-arr",
-				"owner": "homelab-ngx",
+				"source_parts": {"name": "homelab-ngx/stack-arr", "owner": "homelab-ngx", "local": false},
 				"stack": "arr",
 				"stack_apps": 8,
 				"version": "1.1",
 				"readable": true,
-				"installed": {"name": "media-arr", "approved": true}
+				"installed": 2
 			},
 			{
 				"unit": "actual.service",
@@ -72,7 +72,7 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 				"upstream": "https://actualbudget.org",
 				"icon": "actual-budget",
 				"source": "github:homelab-ngx/stack-actual",
-				"owner": "homelab-ngx",
+				"source_parts": {"name": "homelab-ngx/stack-actual", "owner": "homelab-ngx", "local": false},
 				"stack": "actual",
 				"stack_apps": 1,
 				"version": "1.1",
@@ -89,10 +89,13 @@ func TestMarketplaceSearchHumanAndJSON(t *testing.T) {
 	if seenQuery != "sonarr" {
 		t.Errorf("query = %q, want sonarr", seenQuery)
 	}
-	for _, want := range []string{"Sonarr", "(part of arr)", "github:homelab-ngx/stack-arr", "installed as media-arr", "Smart PVR.", "Actual Budget  github:homelab-ngx/stack-actual"} {
+	for _, want := range []string{"Sonarr", "(part of arr)", "github:homelab-ngx/stack-arr  [installed (2)]", "Smart PVR.", "Actual Budget  github:homelab-ngx/stack-actual"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("search output missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "stack-actual  [") {
+		t.Errorf("an app not installed showed a note:\n%s", out)
 	}
 	if strings.Contains(out, "part of actual") {
 		t.Errorf("single-app stack showed part of:\n%s", out)

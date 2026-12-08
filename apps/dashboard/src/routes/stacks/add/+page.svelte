@@ -14,7 +14,7 @@
   import Pill from "#lib/components/Pill.svelte";
   import StackIcon from "#lib/components/StackIcon.svelte";
   import StackMappings from "#lib/components/StackMappings.svelte";
-  import { marketplaceAppKey, marketplaceSourceGitUrl, preselectedDisabled } from "#lib/marketplace.ts";
+  import { marketplaceAppKey, preselectedDisabled } from "#lib/marketplace.ts";
   import {
     mayFailKinds,
     serviceDisplayName,
@@ -23,7 +23,7 @@
     type ServiceCascade,
     type StackEnabledCheck,
   } from "#lib/stack-wizard.ts";
-  import { describeSource, draftOf, folderSource, gitSource, serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
+  import { serviceIcon, stackTitle, validStackName } from "#lib/stacks.ts";
 
   type Kind = "marketplace" | "git" | "folder" | "write";
   type Step = 0 | 1 | 2 | 3;
@@ -42,9 +42,9 @@
   let marketplacePickedUnit = $state<string | null>(null);
   let addingKey = $state<string | null>(null);
   let marketplacesOpen = $state(false);
+  /** The marketplace app's name was taken: its step asks for another one. */
+  let askName = $state(false);
   let url = $state("");
-  let branch = $state("");
-  let gitPickedUnit = $state<string | null>(null);
   let folder = $state("");
   /** The name to install under; empty takes the one the stack suggests. */
   let chosenName = $state("");
@@ -75,25 +75,17 @@
   let privateKey = $state<PrivateKeyPrompt | null>(null);
   let copied = $state(false);
 
+  /** What goes to the daemon as the source: the text as typed. It reads it, and says why when it cannot. */
   const source = $derived(
     kind === "marketplace"
       ? marketplaceSource
       : kind === "git"
-        ? gitSource(url, branch)
+        ? url.trim() || null
         : kind === "folder"
-          ? folderSource(folder)
+          ? folder.trim() || null
           : null,
   );
   const shownKey = $derived(privateKey && privateKey.source === source ? privateKey : null);
-  const sourceHint = $derived(
-    kind === "git"
-      ? url.trim() && !source
-        ? "Not a git URL. Use https://github.com/owner/repo, git@host:path or ssh://…"
-        : ""
-      : kind === "folder" && folder.trim() && !source
-        ? "Not an absolute path."
-        : "",
-  );
 
   const nameHint = $derived(
     chosenName.trim() && !validStackName(chosenName.trim())
@@ -283,19 +275,6 @@
     }
   }
 
-  async function switchToGit(src: string, errMsg = "", pickedUnit: string | null = null) {
-    const parsed = marketplaceSourceGitUrl(src);
-    kind = "git";
-    url = parsed.url;
-    branch = parsed.branch;
-    gitPickedUnit = pickedUnit;
-    chosenName = "";
-    privateKey = null;
-    error = errMsg;
-    await tick();
-    nameInput?.focus();
-  }
-
   async function applyPreselection(s: Stack, base: StackEnabledCheck, pickedUnit: string | null): Promise<StackEnabledCheck> {
     const disabled = preselectedDisabled(base.services, s.fetched.manifest.services ?? [], pickedUnit);
     if (disabled.length === 0) return base;
@@ -365,14 +344,12 @@
         };
         copied = false;
       } else if (err instanceof ProblemError && (err.code === "stack_exists" || err.code === "iface_taken")) {
-        const msg = `${describe(err)}. Set another name below.`;
-        if (fromMarketplace) {
-          await switchToGit(src, msg, pickedUnit);
-        } else {
-          privateKey = null;
-          error = msg;
-          nameInput?.focus();
-        }
+        privateKey = null;
+        error = `${describe(err)}. Set another name below.`;
+        // The step stays as it is, the picked app with it: only the name changes.
+        if (fromMarketplace) askName = true;
+        await tick();
+        nameInput?.focus();
       } else {
         privateKey = null;
         error = describe(err);
@@ -384,29 +361,31 @@
   }
 
   async function submitAdd() {
-    if (!source || (kind !== "marketplace" && nameHint)) return;
-    const pickedUnit = kind === "marketplace" ? marketplacePickedUnit : kind === "git" ? gitPickedUnit : null;
-    await submitSource(source, kind === "marketplace" ? "" : chosenName.trim(), kind === "marketplace", pickedUnit);
+    const market = kind === "marketplace";
+    if (!source || ((!market || askName) && nameHint)) return;
+    const requested = !market || askName ? chosenName.trim() : "";
+    await submitSource(source, requested, market, market ? marketplacePickedUnit : null);
   }
 
   async function addFromMarketplace(app: MarketplaceSearchApp) {
+    // The app just added under a name of the operator's: the same stack again.
+    if (stack.data && app.source === addedSource && app.unit === addedPickedUnit && addedChosenName) {
+      await submitSource(app.source, addedChosenName, true, app.unit);
+      return;
+    }
     marketplaceSource = app.source;
     marketplacePickedUnit = app.unit;
+    askName = false;
+    chosenName = "";
     await submitSource(app.source, "", true, app.unit);
   }
 
-  async function continueStack(stackName: string, src: string) {
-    marketplaceSource = src;
+  /** Another kind of source drops a name asked for the last one. */
+  function leaveNameRetry() {
+    if (!askName) return;
+    askName = false;
+    chosenName = "";
     error = "";
-    privateKey = null;
-    if (stack.data?.name === stackName && check) {
-      currentStep = firstStepAfterSource(check);
-    } else {
-      name = stackName;
-      initializedFor = null;
-      check = null;
-    }
-    await goto(`/stacks/add?stack=${encodeURIComponent(stackName)}`);
   }
 
   async function copyKey() {
@@ -506,7 +485,7 @@
     </legend>
     {#each KINDS as [value, label] (value)}
       <label class="card flex cursor-pointer items-center gap-2.5 px-3 py-2.5 has-checked:border-accent">
-        <input type="radio" name="kind" {value} bind:group={kind} class="accent-accent" />
+        <input type="radio" name="kind" {value} bind:group={kind} onchange={leaveNameRetry} class="accent-accent" />
         {label}
       </label>
     {/each}
@@ -515,28 +494,50 @@
   {#if kind === "marketplace"}
     {@render deployKeyCard()}
 
+    {#if askName && marketplaceSource}
+      <form
+        class="mt-4 flex max-w-2xl flex-col gap-1"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitAdd();
+        }}
+      >
+        <span class="label">Name</span>
+        <div class="flex max-w-md gap-2">
+          <input
+            bind:this={nameInput}
+            class="input min-w-0 flex-1"
+            bind:value={chosenName}
+            aria-label="Name"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            aria-invalid={!!nameHint}
+          />
+          <button type="submit" class="btn btn-primary" disabled={!chosenName.trim() || !!nameHint || working}>
+            {working ? "Reading…" : "Add"}
+          </button>
+        </div>
+        {#if nameHint}<p class="text-warn">{nameHint}</p>{/if}
+      </form>
+    {/if}
+
     <MarketplaceSearch
       query={searchQuery}
       onQueryChange={(q) => (searchQuery = q)}
       {working}
       {addingKey}
       onAdd={(app) => void addFromMarketplace(app)}
-      onContinue={(stackName, src) => void continueStack(stackName, src)}
-      onAddAnotherName={(app) => void switchToGit(app.source, "", app.unit)}
       onOpenMarketplaces={() => (marketplacesOpen = true)}
     />
   {:else}
     <form class="mt-4 flex max-w-2xl flex-col gap-4" onsubmit={add}>
       {#if kind === "git"}
-        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-          <label class="flex flex-col gap-1">
-            <span class="label">URL</span>
-            <input class="input" bind:value={url} oninput={() => (gitPickedUnit = null)} placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="label">Branch or tag (optional)</span>
-            <input class="input" bind:value={branch} placeholder="default branch" autocomplete="off" spellcheck="false" />
-          </label>
+        <div class="flex flex-col gap-1">
+          <span class="label">
+            <Help label="URL">For a branch, paste its page (…/tree/dev) or add ?ref=dev to a git+https:// URL.</Help>
+          </span>
+          <input class="input" bind:value={url} aria-label="URL" placeholder="https://github.com/owner/homelab-paperless" autocomplete="off" spellcheck="false" required />
         </div>
       {:else if kind === "folder"}
         <label class="flex flex-col gap-1">
@@ -544,7 +545,6 @@
           <PathInput bind:value={folder} placeholder="/srv/stacks/paperless" required />
         </label>
       {/if}
-      {#if sourceHint}<p class="text-warn">{sourceHint}</p>{/if}
 
       <div class="flex max-w-xs flex-col gap-1">
         <span class="label">
@@ -582,7 +582,7 @@
   <MarketplacesDialog open={marketplacesOpen} onOpenChange={(o) => (marketplacesOpen = o)} />
 {:else if stack.data && check}
   {@const s = stack.data}
-  {@const summaryLine = `${stackTitle(s)} · ${draftOf(s.source) ? "written in the dashboard" : describeSource(s.source).repo} · ${s.fetched.rev.slice(0, 7)}`}
+  {@const summaryLine = `${stackTitle(s)} · ${s.draft ? "written in the dashboard" : s.source_parts.name} · ${s.fetched.rev.slice(0, 7)}`}
   {#if currentStep === 1}
     <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
       <h2 id="services-step-h" class="font-semibold">

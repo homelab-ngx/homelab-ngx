@@ -308,19 +308,6 @@ func TestStageKeepsBuildsAfterARelease(t *testing.T) {
 	}
 }
 
-func TestGitURL(t *testing.T) {
-	for in, want := range map[string]string{
-		"github:o/r":                    "https://github.com/o/r.git",
-		"github:o/r/main":               "https://github.com/o/r.git",
-		"git+file:///var/lib/src":       "/var/lib/src",
-		"git+https://example.com/x.git": "https://example.com/x.git",
-	} {
-		if got, err := gitURL(in); err != nil || got != want {
-			t.Errorf("%s = %q %v, want %q", in, got, err, want)
-		}
-	}
-}
-
 func TestBuildJobs(t *testing.T) {
 	for env, want := range map[string]string{"": "1", "4": "4", " auto ": "auto", "0": "1", "-2": "1", "two": "1"} {
 		t.Setenv(buildJobsEnv, env)

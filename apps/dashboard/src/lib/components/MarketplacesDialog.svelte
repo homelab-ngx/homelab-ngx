@@ -3,7 +3,6 @@
   import { api, call, describe, type Marketplace } from "#lib/api/client.ts";
   import { fetchMarketplaces, keys, markStale } from "#lib/api/queries.ts";
   import { ago, stamp } from "#lib/format.ts";
-  import { marketplaceAddSource } from "#lib/marketplace.ts";
   import Help from "./Help.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
@@ -37,10 +36,8 @@
   }));
 
   const rows = $derived<Marketplace[]>(marketplaces.data ?? []);
-  const parsedAdd = $derived(marketplaceAddSource(addInput));
-  const addHint = $derived(
-    addInput.trim() && !parsedAdd ? "Not a git URL. Use https://github.com/owner/repo or git@host:path" : "",
-  );
+  /** What was typed, sent as it is: the daemon reads it, and says why when it cannot. */
+  const typedAdd = $derived(addInput.trim());
   const view = $derived<"list" | "add" | "remove">(pendingAdd ? "add" : pendingRemove ? "remove" : "list");
   const isRefreshing = $derived(refreshing.length > 0);
   const busy = $derived(adding || removing || isRefreshing);
@@ -71,9 +68,9 @@
 
   function startAdd(e: SubmitEvent) {
     e.preventDefault();
-    if (!parsedAdd || busy) return;
+    if (!typedAdd || busy) return;
     addError = "";
-    pendingAdd = parsedAdd;
+    pendingAdd = typedAdd;
   }
 
   async function confirmAdd() {
@@ -251,11 +248,8 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <button type="submit" class="btn" disabled={!parsedAdd || busy}>Add</button>
+        <button type="submit" class="btn" disabled={!typedAdd || busy}>Add</button>
       </div>
-      {#if addHint}
-        <p class="text-xs text-warn">{addHint}</p>
-      {/if}
     </form>
   {:else if view === "add" && pendingAdd}
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

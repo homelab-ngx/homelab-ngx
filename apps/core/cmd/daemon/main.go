@@ -122,6 +122,7 @@ func run(configPath string) error {
 	r := cmdrunner.OS{}
 	stackLog := logging.Logger("stacks")
 	stackHost := stacks.DefaultHost(r, nix.Paths.Cache())
+	stackHost.DraftsDir = filepath.Join(nix.Paths.StateDir, "drafts")
 	stackHost.Relay = stacks.NewDiscoveryRelay(stackLog)
 	stackHost.Tunnel = stacks.NewMcastTunnel(stackLog)
 	stackHost.Announcer = stacks.NewAnnouncer(stackLog)
@@ -170,6 +171,7 @@ func run(configPath string) error {
 	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
 	marketplaceSvc := marketplace.New(st, nixSrc, logging.Logger("marketplace"))
 	marketplaceSvc.SetIcons(stacksSvc)
+	marketplaceSvc.SetInstalled(stacksSvc)
 	stacksSvc.LogEventsTo(journal.Send)
 	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
 		list, err := stacksSvc.List(ctx)
@@ -198,7 +200,7 @@ func run(configPath string) error {
 	bkCfg.Runner = nix.Paths.BackupRunner
 	bkCfg.KeyFile = stackHost.AgeKeyFile
 	assistant := llm.NewSettings(st, stackHost.AgeKeyFile, logging.Logger("llm"))
-	draftsSvc := drafts.New(filepath.Join(nix.Paths.StateDir, "drafts"), r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
+	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
 	bkCfg.DBBackupDir, bkCfg.StacksDir, bkCfg.DraftsDir = nix.Paths.DBBackupDir, stackHost.StateDir, draftsSvc.Dir()
 	bkCfg.Snapshot = func(ctx context.Context) error {

@@ -96,7 +96,7 @@ func TestAddRefusals(t *testing.T) {
 	svc, fs := newService(t)
 	ctx := context.Background()
 
-	for _, bad := range []string{"path:/tmp/x", "/tmp/x", "--help", "github:only-owner", "git+ssh://host/x?rev=1&dir=y", "https://example.com/x.tar.gz"} {
+	for _, bad := range []string{"path:/tmp/x", "tmp/x", "--help", "github:only-owner", "git+ssh://host/x?rev=1&dir=y", "http://example.com/x", "gitlab:o/r"} {
 		_, err := svc.Add(ctx, bad, "")
 		wantCode(t, err, 400, "invalid_source")
 	}

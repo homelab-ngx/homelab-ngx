@@ -24,6 +24,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/services"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -281,22 +282,23 @@ func (s *Service) Get(ctx context.Context, name string) (Stack, error) {
 // manifest suggests when name is empty. Nothing is approved, built or
 // started; the variables its manifest declares can be filled in before the
 // first build.
-func (s *Service) Add(ctx context.Context, source, name string) (Stack, error) {
-	if !ValidSource(source) {
-		return Stack{}, httpx.BadRequest("invalid_source",
-			"%q is not a git flake reference (github:owner/repo, git+ssh://, git+https:// or git+file://)", source)
+func (s *Service) Add(ctx context.Context, given, name string) (Stack, error) {
+	src, err := source.Parse(given)
+	if err != nil {
+		return Stack{}, httpx.BadRequest("invalid_source", "%q is not a stack source: use %s", given, source.Forms)
 	}
 	if name != "" && !ValidName(name) {
 		return Stack{}, httpx.BadRequest("invalid_name",
 			"%q is not a stack name: use 1-32 characters of a-z, 0-9 and '-', starting with a letter", name)
 	}
-	f, m, sshKey, err := s.fetchForAdd(ctx, source, name, "")
+	f, m, sshKey, err := s.fetchForAdd(ctx, src, name, "")
 	if err != nil {
 		return Stack{}, err
 	}
 	if name == "" {
 		name = m.Name
 	}
+	stored := src.String()
 	if _, err := s.st.Queries().GetStack(ctx, name); err == nil {
 		return Stack{}, httpx.Conflict("stack_exists", "a stack named %q is already installed", name)
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -306,13 +308,13 @@ func (s *Service) Add(ctx context.Context, source, name string) (Stack, error) {
 		return Stack{}, err
 	}
 	if err := s.st.Queries().InsertStack(ctx, store.InsertStackParams{
-		Name: name, Source: source, Now: s.now().UnixMilli(),
+		Name: name, Source: stored, Now: s.now().UnixMilli(),
 		Rev: f.Rev, Url: f.URL, Manifest: encode(m), MinVersion: f.MinVersion, SshKey: sshKey,
 	}); err != nil {
 		return Stack{}, err
 	}
-	s.storeInfo(ctx, name, s.learn(ctx, name, source, sshKey, f, ""))
-	s.log.Info("stack installed", "stack", name, "source", source, "rev", f.Rev)
+	s.storeInfo(ctx, name, s.learn(ctx, name, stored, sshKey, f, ""))
+	s.log.Info("stack installed", "stack", name, "source", stored, "rev", f.Rev)
 	s.writeLock(ctx)
 	return s.Get(ctx, name)
 }
@@ -401,9 +403,11 @@ func (s *Service) Fetch(ctx context.Context, name string) (Stack, error) {
 	}
 	fetchSource, env := r.Source, []string(nil)
 	if r.SshKey != "" {
-		if sshRef, ok := sshFlakeRef(r.Source); ok {
-			fetchSource = sshRef
-			env = s.nixEnvFor(r.SshKey)
+		if src, err := source.Parse(r.Source); err == nil {
+			if sshRef, ok := src.SSH(); ok {
+				fetchSource = sshRef
+				env = s.nixEnvFor(r.SshKey)
+			}
 		}
 	}
 	f, m, err := s.fetchOne(ctx, fetchSource, name, env)
@@ -542,14 +546,14 @@ func (s *Service) fetch(ctx context.Context, source, name string) (Fetched, Mani
 	return s.fetchOne(ctx, source, name, nil)
 }
 
-func (s *Service) fetchForAdd(ctx context.Context, source, name, excludeStack string) (Fetched, Manifest, string, error) {
-	sshRef, canSSH := sshFlakeRef(source)
+func (s *Service) fetchForAdd(ctx context.Context, src source.Source, name, excludeStack string) (Fetched, Manifest, string, error) {
+	sshRef, canSSH := src.SSH()
 	if s.sshKeys == nil || !canSSH {
-		f, m, err := s.fetch(ctx, source, name)
+		f, m, err := s.fetch(ctx, src.String(), name)
 		return f, m, "", err
 	}
-	if !strings.HasPrefix(source, "git+ssh://") {
-		f, m, err := s.fetchOne(ctx, source, name, nil)
+	if !src.IsSSH() {
+		f, m, err := s.fetchOne(ctx, src.String(), name, nil)
 		if err == nil {
 			return f, m, "", nil
 		}
@@ -568,8 +572,8 @@ func (s *Service) fetchForAdd(ctx context.Context, source, name, excludeStack st
 	if !isPrivateRepoError(sshErr) {
 		return Fetched{}, Manifest{}, "", sshErr
 	}
-	if owner, repo, isGH := githubRepo(source); isGH {
-		inUse, uerr := s.hostKeyUsedByOtherGitHubRepo(ctx, owner, repo, excludeStack)
+	if owner, repo, isGH := src.GitHubRepo(); isGH {
+		inUse, uerr := s.hostKeyUsedByOtherGitHubRepo(ctx, src, excludeStack)
 		if uerr != nil {
 			return Fetched{}, Manifest{}, "", uerr
 		}
@@ -588,10 +592,10 @@ func (s *Service) fetchForAdd(ctx context.Context, source, name, excludeStack st
 			if derr != nil {
 				return Fetched{}, Manifest{}, "", httpx.BadGateway("fetch_failed", "preparing SSH deploy key: %v", derr)
 			}
-			return Fetched{}, Manifest{}, "", privateRepoProblem(source, dedKey, false)
+			return Fetched{}, Manifest{}, "", privateRepoProblem(src, dedKey, false)
 		}
 	}
-	return Fetched{}, Manifest{}, "", privateRepoProblem(source, hostKey, true)
+	return Fetched{}, Manifest{}, "", privateRepoProblem(src, hostKey, true)
 }
 
 func (s *Service) fetchOne(ctx context.Context, source, name string, env []string) (Fetched, Manifest, error) {
@@ -685,7 +689,8 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	}
 	declined := declinedAcross(r, runningMan, approved, fetched)
 	v := Stack{
-		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
+		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
+		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		DisabledServices: evActive.disabled,
 		DeclinedGrants:   declined,
 		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
@@ -867,7 +872,8 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, units []Unit, cause error) (Stack, error) {
 	isRunning, isFrozen := l.state(ctx, r.Name)
 	v := Stack{
-		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
+		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
+		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		Invalid:          invalidView(cause),
 		DisabledServices: []string{}, DeclinedGrants: []string{},
 		Fetched:   revision(r.FetchedRev, r.FetchedUrl, Manifest{}, r.FetchedAt),

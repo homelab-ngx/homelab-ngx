@@ -1,7 +1,6 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { goto } from "$app/navigation";
 import { api, type Marketplace, type MarketplaceSearchApp, type Schema, type Stack } from "#lib/api/client.ts";
 import Harness from "./AddHarness.test.svelte";
 
@@ -20,6 +19,7 @@ const addedStack = (name: string, source = `github:alice/${name}`): Stack =>
     label: "",
     address: "",
     source,
+    source_parts: { name: `alice/${name}`, owner: "alice", web_url: `https://github.com/alice/${name}`, local: false },
     source_dirty: false,
     created_at: "2026-11-26T00:00:00Z",
     fetched: {
@@ -97,11 +97,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://actualbudget.org",
     icon: "actual-budget",
     source: "github:homelab-ngx/stack-actual",
-    owner: "homelab-ngx",
+    source_parts: { name: "homelab-ngx/stack-actual", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-actual", local: false },
     stack: "actual",
     stack_apps: 1,
     version: "1.1",
     readable: true,
+    installed: 0,
   },
   {
     unit: "bazarr.service",
@@ -110,12 +111,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://www.bazarr.media",
     icon: "bazarr",
     source: "github:homelab-ngx/stack-arr",
-    owner: "homelab-ngx",
+    source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
     readable: true,
-    installed: { name: "arr", approved: true },
+    installed: 2,
   },
   {
     unit: "immich-server.service",
@@ -124,12 +125,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://immich.app",
     icon: "immich",
     source: "github:homelab-ngx/stack-immich",
-    owner: "homelab-ngx",
+    source_parts: { name: "homelab-ngx/stack-immich", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-immich", local: false },
     stack: "immich",
     stack_apps: 1,
     version: "1.1",
     readable: true,
-    installed: { name: "immich", approved: false },
+    installed: 1,
   },
   {
     unit: "radarr.service",
@@ -138,12 +139,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://radarr.video",
     icon: "radarr",
     source: "github:homelab-ngx/stack-arr",
-    owner: "homelab-ngx",
+    source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
     readable: true,
-    installed: { name: "arr", approved: true },
+    installed: 2,
   },
   {
     unit: "rtorrent.service",
@@ -152,11 +153,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://github.com/rakshasa/rtorrent",
     icon: "rtorrent",
     source: "github:kim/stack-rtorrent",
-    owner: "kim",
+    source_parts: { name: "kim/stack-rtorrent", owner: "kim", web_url: "https://github.com/kim/stack-rtorrent", local: false },
     stack: "rtorrent",
     stack_apps: 1,
     version: "2.0",
     readable: false,
+    installed: 0,
   },
   {
     unit: "sonarr.service",
@@ -165,12 +167,12 @@ const fixtureApps: MarketplaceSearchApp[] = [
     upstream: "https://sonarr.tv",
     icon: "sonarr",
     source: "github:homelab-ngx/stack-arr",
-    owner: "homelab-ngx",
+    source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
     stack: "arr",
     stack_apps: 3,
     version: "1.1",
     readable: true,
-    installed: { name: "arr", approved: true },
+    installed: 2,
   },
 ];
 
@@ -219,8 +221,49 @@ describe("stacks/add (Git repository)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Read the repo" }));
 
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
-    expect(post).toHaveBeenCalledWith("/stacks", { body: { source: "github:alice/public-app", name: undefined } });
+    // The pasted URL goes to the daemon as it is: the daemon reads it.
+    expect(post).toHaveBeenCalledWith("/stacks", { body: { source: "https://github.com/alice/public-app", name: undefined } });
     expect(screen.queryByText("Deploy key needed")).toBeNull();
+  });
+
+  it("sends any pasted text, has no branch box, and shows the daemon's invalid_source", async () => {
+    mockMarketplaceGet();
+    const post = vi.spyOn(api, "POST").mockResolvedValueOnce({
+      error: { code: "invalid_source", detail: "not a source: use github:owner/repo or a git URL" },
+      response: new Response(null, { status: 400 }),
+    } as never);
+
+    render(Harness, { props: { client: new QueryClient() } });
+    await selectGitKind();
+    const read = screen.getByRole("button", { name: "Read the repo" }) as HTMLButtonElement;
+    expect(read.disabled).toBe(true);
+    expect(screen.queryByPlaceholderText("default branch")).toBeNull();
+
+    await fireEvent.input(screen.getByPlaceholderText("https://github.com/owner/homelab-paperless"), {
+      target: { value: "not a url" },
+    });
+    expect(read.disabled).toBe(false);
+    expect(screen.queryByText(/Not a git URL/)).toBeNull();
+    await fireEvent.click(read);
+
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("not a source"));
+    expect(post).toHaveBeenCalledWith("/stacks", { body: { source: "not a url", name: undefined } });
+  });
+
+  it("sends a folder path as typed", async () => {
+    mockMarketplaceGet();
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValueOnce({ data: addedStack("media"), response: new Response(null, { status: 201 }) } as never)
+      .mockResolvedValueOnce({ data: singleCheck("media"), response: new Response(null, { status: 200 }) } as never);
+
+    render(Harness, { props: { client: new QueryClient() } });
+    await fireEvent.click(screen.getByRole("radio", { name: "Local folder" }));
+    await fireEvent.input(screen.getByPlaceholderText("/srv/stacks/paperless"), { target: { value: "/srv/stacks/media" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Read the repo" }));
+
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    expect(post).toHaveBeenCalledWith("/stacks", { body: { source: "/srv/stacks/media", name: undefined } });
   });
 
   it("shows the deploy key and link on private_repo, then retries to install", async () => {
@@ -433,7 +476,7 @@ describe("stacks/add (Git repository)", () => {
 });
 
 describe("stacks/add (Marketplace)", () => {
-  it("opens on Marketplace by default with top-level app rows, part-of stack links only for multi-app stacks, and all four states", async () => {
+  it("opens on Marketplace by default with top-level app rows, part-of stack links only for multi-app stacks, and the daemon's installed count", async () => {
     mockMarketplaceGet();
     render(Harness, { props: { client: new QueryClient() } });
 
@@ -448,7 +491,7 @@ describe("stacks/add (Marketplace)", () => {
 
     const actualRow = screen.getByText("Actual Budget").closest("tr")!;
     expect(within(actualRow).queryByText(/part of/)).toBeNull();
-    expect(within(actualRow).getAllByText("available").length).toBeGreaterThan(0);
+    expect(within(actualRow).queryByText(/Installed/)).toBeNull();
     expect(within(actualRow).getByRole("button", { name: "Add" })).toBeTruthy();
 
     // Previously-fetched failed marketplace does not show the top alert.
@@ -456,11 +499,14 @@ describe("stacks/add (Marketplace)", () => {
 
     const immichRow = screen.getByText("Immich").closest("tr")!;
     expect(within(immichRow).queryByText(/part of/)).toBeNull();
-    expect(within(immichRow).getAllByText("added").length).toBeGreaterThan(0);
-    expect(within(immichRow).getByRole("button", { name: "Continue" })).toBeTruthy();
+    expect(within(immichRow).getAllByText("Installed").length).toBeGreaterThan(0);
+    expect(within(immichRow).getByRole("button", { name: "Add" })).toBeTruthy();
 
-    expect(within(sonarrRow).getAllByText("installed").length).toBeGreaterThan(0);
-    expect(within(sonarrRow).getByRole("button", { name: "Add under another name" })).toBeTruthy();
+    // Installed twice: the count shows, and Add is still offered.
+    expect(within(sonarrRow).getAllByText("Installed (2)").length).toBeGreaterThan(0);
+    expect(within(sonarrRow).getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add under another name" })).toBeNull();
 
     const rtorrentRow = screen.getByText("rTorrent").closest("tr")!;
     expect(within(rtorrentRow).getByText("kim/stack-rtorrent")).toBeTruthy();
@@ -526,22 +572,24 @@ describe("stacks/add (Marketplace)", () => {
         label: "Sonarr",
         description: "Smart PVR.",
         source: "github:homelab-ngx/stack-arr",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
         stack: "arr",
         stack_apps: 2,
         version: "1.1",
         readable: true,
+        installed: 0,
       },
       {
         unit: "radarr.service",
         label: "Radarr",
         description: "Movie manager.",
         source: "github:homelab-ngx/stack-arr",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
         stack: "arr",
         stack_apps: 2,
         version: "1.1",
         readable: true,
+        installed: 0,
       },
     ];
     mockMarketplaceGet({ search: () => arrApps });
@@ -623,44 +671,31 @@ describe("stacks/add (Marketplace)", () => {
     expect(post.mock.calls.filter((c) => (c as unknown[])[0] === "/stacks")).toHaveLength(1);
   });
 
-  it("continues an added stack at ?stack=<name>", async () => {
-    const immich = addedStack("immich", "github:homelab-ngx/stack-immich");
-    mockMarketplaceGet({ stack: () => immich });
-    vi.spyOn(api, "POST").mockResolvedValueOnce({
-      data: {
-        ...singleCheck("immich"),
-        services: [
-          { unit: "immich-server.service", label: "Immich", on: true, locked: false },
-          { unit: "postgresql.service", label: "PostgreSQL", on: true, locked: true, lock_reason: "required" },
-        ],
-      },
-      response: new Response(null, { status: 200 }),
-    } as never);
-
-    render(Harness, { props: { client: new QueryClient() } });
-    const immichRow = (await screen.findByText("Immich")).closest("tr")!;
-    await fireEvent.click(within(immichRow).getByRole("button", { name: "Continue" }));
-
-    expect(goto).toHaveBeenCalledWith("/stacks/add?stack=immich");
-    await vi.waitFor(() => expect(screen.getByText("PostgreSQL")).toBeTruthy());
-  });
-
-  it("switches to Git repository with URL filled and Name focused on stack_exists", async () => {
+  it("asks for another name on the Marketplace step on stack_exists, keeping the picked app", async () => {
     mockMarketplaceGet();
-    vi.spyOn(api, "POST").mockResolvedValueOnce({
-      error: { code: "stack_exists", detail: 'stack "actual" already exists' },
-      response: new Response(null, { status: 409 }),
-    } as never);
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValueOnce({
+        error: { code: "stack_exists", detail: 'stack "arr" already exists' },
+        response: new Response(null, { status: 409 }),
+      } as never)
+      .mockResolvedValueOnce({ data: addedStack("arr2", "github:homelab-ngx/stack-arr"), response: new Response(null, { status: 201 }) } as never)
+      .mockResolvedValueOnce({ data: singleCheck("arr2"), response: new Response(null, { status: 200 }) } as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
-    await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
+    const sonarrRow = (await screen.findByText("Sonarr")).closest("tr")!;
+    await fireEvent.click(within(sonarrRow).getByRole("button", { name: "Add" }));
 
-    await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
-    const urlInput = screen.getByPlaceholderText("https://github.com/owner/homelab-paperless") as HTMLInputElement;
-    expect(urlInput.value).toBe("https://github.com/homelab-ngx/stack-actual");
-    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-    expect(screen.getByRole("alert").textContent).toContain("Set another name below.");
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Set another name below."));
+    expect((screen.getByRole("radio", { name: "Marketplace" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByPlaceholderText("https://github.com/owner/homelab-paperless")).toBeNull();
+    const nameInput = screen.getByLabelText("Name");
+    expect(document.activeElement).toBe(nameInput);
+
+    await fireEvent.input(nameInput, { target: { value: "arr2" } });
+    await fireEvent.submit(nameInput.closest("form")!);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Approve and install" })).toBeTruthy());
+    expect(post).toHaveBeenNthCalledWith(2, "/stacks", { body: { source: "github:homelab-ngx/stack-arr", name: "arr2" } });
   });
 
   it("shows the deploy-key card for a private repo added from Marketplace", async () => {
@@ -730,23 +765,24 @@ describe("stacks/add (Marketplace)", () => {
     });
 
     // Add a marketplace shows confirm step with Close, Back, Add marketplace and the not-reviewed alert.
+    expect((within(dialog).getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(within(dialog).getByLabelText("Marketplace URL"), {
       target: { value: "https://github.com/alex/homelab-market" },
     });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    expect(await within(dialog).findByText("github:alex/homelab-market")).toBeTruthy();
+    expect(await within(dialog).findByText("https://github.com/alex/homelab-market")).toBeTruthy();
     expect(within(dialog).getByText(/Listings are not reviewed by homelab-ngx/)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Back" })).toBeTruthy();
 
     await fireEvent.click(within(dialog).getByRole("button", { name: "Add marketplace" }));
     await vi.waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/marketplaces", { body: { source: "github:alex/homelab-market" } }),
+      expect(post).toHaveBeenCalledWith("/marketplaces", { body: { source: "https://github.com/alex/homelab-market" } }),
     );
   });
 
-  it("switches to Git repository on iface_taken and on Add under another name, and shows empty states", async () => {
+  it("stays on the Marketplace step on iface_taken", async () => {
     mockMarketplaceGet();
     vi.spyOn(api, "POST").mockResolvedValueOnce({
       error: { code: "iface_taken", detail: 'interface prefix for "actual" is already taken' },
@@ -757,21 +793,10 @@ describe("stacks/add (Marketplace)", () => {
     const actualRow = (await screen.findByText("Actual Budget")).closest("tr")!;
     await fireEvent.click(within(actualRow).getByRole("button", { name: "Add" }));
 
-    await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
-    expect((screen.getByPlaceholderText("https://github.com/owner/homelab-paperless") as HTMLInputElement).value).toBe(
-      "https://github.com/homelab-ngx/stack-actual",
-    );
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("already taken"));
+    expect((screen.getByRole("radio", { name: "Marketplace" }) as HTMLInputElement).checked).toBe(true);
     expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-
-    // Return to Marketplace and click Add under another name on the installed row.
-    await fireEvent.click(screen.getByRole("radio", { name: "Marketplace" }));
-    const sonarrRow = (await screen.findByText("Sonarr")).closest("tr")!;
-    await fireEvent.click(within(sonarrRow).getByRole("button", { name: "Add under another name" }));
-    await vi.waitFor(() => expect((screen.getByRole("radio", { name: "Git repository" }) as HTMLInputElement).checked).toBe(true));
-    expect((screen.getByPlaceholderText("https://github.com/owner/homelab-paperless") as HTMLInputElement).value).toBe(
-      "https://github.com/homelab-ngx/stack-arr",
-    );
-    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+    expect(screen.getByText("Actual Budget")).toBeTruthy();
   });
 
   it("shows empty messages when no marketplaces are configured or a search has no matches", async () => {

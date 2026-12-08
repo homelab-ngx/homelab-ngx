@@ -9,12 +9,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // Fetched is one commit of a stack's source.
@@ -46,13 +46,6 @@ const MaxManifestSize = 1 << 20
 
 // fetchTimeout bounds one fetch; a stack repo is small.
 const fetchTimeout = 2 * time.Minute
-
-// A source is a flake reference to a git repo. Local paths and tarballs are
-// refused: a stack is pinned to a commit.
-var sourceRE = regexp.MustCompile(`^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?|git\+(ssh|https|file)://[A-Za-z0-9_.@:/~+-]+(\?ref=[A-Za-z0-9_./-]+)?)$`)
-
-// ValidSource reports whether s is a source the daemon accepts.
-func ValidSource(s string) bool { return sourceRE.MatchString(s) }
 
 // NixSource fetches a stack's source with the host's nix.
 type NixSource struct {
@@ -109,8 +102,8 @@ func (n *NixSource) FetchFile(ctx context.Context, source, name string, maxBytes
 	return n.readFile(out.StorePath, name, maxBytes)
 }
 
-func (n *NixSource) prefetchLocked(ctx context.Context, source string, env []string) (prefetched, string, error) {
-	out, err := prefetchWithEnv(ctx, n.r, committedRef(source), env, n.ownerOf)
+func (n *NixSource) prefetchLocked(ctx context.Context, ref string, env []string) (prefetched, string, error) {
+	out, err := prefetchWithEnv(ctx, n.r, source.Committed(ref), env, n.ownerOf)
 	if err != nil {
 		return prefetched{}, "", err
 	}
@@ -118,19 +111,9 @@ func (n *NixSource) prefetchLocked(ctx context.Context, source string, env []str
 	if l.Rev == "" || !strings.HasPrefix(out.StorePath, "/nix/store/") {
 		return prefetched{}, "", errors.New("nix flake prefetch: the source did not resolve to a commit")
 	}
-	var url string
-	switch l.Type {
-	case "github":
-		url = fmt.Sprintf("github:%s/%s/%s", l.Owner, l.Repo, l.Rev)
-	case "git":
-		// The branch stays in the reference: without it nix may not find a
-		// commit that is not on the default branch.
-		url = fmt.Sprintf("git+%s?rev=%s", l.URL, l.Rev)
-		if l.Ref != "" {
-			url = fmt.Sprintf("git+%s?ref=%s&rev=%s", l.URL, l.Ref, l.Rev)
-		}
-	default:
-		return prefetched{}, "", fmt.Errorf("nix flake prefetch: unsupported source type %q", l.Type)
+	url, err := source.Locked(l.Type, l.Owner, l.Repo, l.URL, l.Ref, l.Rev)
+	if err != nil {
+		return prefetched{}, "", fmt.Errorf("nix flake prefetch: %w", err)
 	}
 	return out, url, nil
 }

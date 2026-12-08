@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // The kinds of update operation.
@@ -330,22 +331,6 @@ func (x *deployRun) work(ctx context.Context) (result, reason string) {
 	return DeployFailed, "unknown kind " + x.o.Kind
 }
 
-// gitURL is a clonable URL for a flake reference of the repository.
-func gitURL(source string) (string, error) {
-	switch {
-	case strings.HasPrefix(source, "github:"):
-		parts := strings.SplitN(strings.TrimPrefix(source, "github:"), "/", 3)
-		if len(parts) < 2 {
-			return "", fmt.Errorf("%q is not github:owner/repo", source)
-		}
-		return "https://github.com/" + parts[0] + "/" + strings.SplitN(parts[1], "?", 2)[0] + ".git", nil
-	case strings.HasPrefix(source, "git+"):
-		u := strings.SplitN(strings.TrimPrefix(source, "git+"), "?", 2)[0]
-		return strings.TrimPrefix(u, "file://"), nil
-	}
-	return "", fmt.Errorf("%q is not a github: or git+ reference", source)
-}
-
 // gitEnv authenticates a fetch from GitHub with the host's token, when it
 // has one, without putting it on a command line.
 func gitEnv() []string {
@@ -373,9 +358,14 @@ func (x *deployRun) cmd(ctx context.Context, timeout time.Duration, env []string
 // into the update folder.
 func (x *deployRun) build(ctx context.Context) (string, string) {
 	x.step(StepFetch)
-	url, err := gitURL(x.o.Source)
+	from, err := source.Parse(x.o.Source)
 	if err != nil {
 		return DeployFailed, err.Error()
+	}
+	// The build fetches the repo's HEAD, whatever branch the source names.
+	url, _, local := from.Remote()
+	if local != "" {
+		url = local
 	}
 	src := filepath.Join(imageBuildDir, "src")
 	if _, err := os.Stat(filepath.Join(src, ".git")); err != nil {

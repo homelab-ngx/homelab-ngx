@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -38,18 +39,21 @@ func (s *Service) ApprovedTree(ctx context.Context, name string) (dir, source, r
 // shows as an update otherwise. The running generation, the variables and
 // the data stay. Used by a fork, and by patchStack when a stack's repo has
 // moved. When the fetch fails the stack keeps its old source.
-func (s *Service) SetSource(ctx context.Context, name, source string) (Stack, error) {
-	if !ValidSource(source) {
-		return Stack{}, httpx.Unprocessable("invalid_source", "%q is not a stack source", source)
+func (s *Service) SetSource(ctx context.Context, name, given string) (Stack, error) {
+	src, err := source.Parse(given)
+	if err != nil {
+		return Stack{}, httpx.Unprocessable("invalid_source", "%q is not a stack source: use %s", given, source.Forms)
 	}
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, err
 	}
-	if r.Source == source {
+	stored := src.String()
+	// The same source in another form of it is no move.
+	if old, err := source.Parse(r.Source); err == nil && old.String() == stored {
 		return s.Get(ctx, name)
 	}
-	f, m, sshKey, err := s.fetchForAdd(ctx, source, name, name)
+	f, m, sshKey, err := s.fetchForAdd(ctx, src, name, name)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -59,10 +63,10 @@ func (s *Service) SetSource(ctx context.Context, name, source string) (Stack, er
 		}
 		return s.st.Queries().SetStackSSHKey(ctx, store.SetStackSSHKeyParams{Name: name, SshKey: key})
 	}
-	if err := set(source, sshKey); err != nil {
+	if err := set(stored, sshKey); err != nil {
 		return Stack{}, err
 	}
-	st, err := s.applyFetched(ctx, r, source, sshKey, f, m)
+	st, err := s.applyFetched(ctx, r, stored, sshKey, f, m)
 	if err != nil {
 		if rerr := set(r.Source, r.SshKey); rerr != nil {
 			return Stack{}, errors.Join(err, fmt.Errorf("restoring the source: %w", rerr))
@@ -73,6 +77,6 @@ func (s *Service) SetSource(ctx context.Context, name, source string) (Stack, er
 	if s.host.MirrorsDir != "" {
 		_ = os.RemoveAll(filepath.Join(s.host.MirrorsDir, name+".git"))
 	}
-	s.log.Info("stack source changed", "stack", name, "from", r.Source, "to", source)
+	s.log.Info("stack source changed", "stack", name, "from", r.Source, "to", stored)
 	return st, nil
 }

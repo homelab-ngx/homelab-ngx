@@ -144,24 +144,6 @@ func wantProblem(t *testing.T, err error, status int, code string) {
 	}
 }
 
-func TestSourceName(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"github:homelab-ngx/marketplace":                      "homelab-ngx/marketplace",
-		"github:homelab-ngx/marketplace/main":                 "homelab-ngx/marketplace",
-		"github:kim/homelab-marketplace/refs/heads/v2":        "kim/homelab-marketplace",
-		"git+https://codeberg.org/kim/marketplace.git":        "codeberg.org/kim/marketplace",
-		"git+https://codeberg.org/kim/marketplace?ref=main":   "codeberg.org/kim/marketplace",
-		"git+ssh://git@git.example.com/kim/market.git?ref=v1": "git.example.com/kim/market",
-		"git+file:///tmp/my-market":                           "/tmp/my-market",
-	}
-	for in, want := range cases {
-		if got := SourceName(in); got != want {
-			t.Errorf("SourceName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSeededDefault(t *testing.T) {
 	t.Parallel()
 	svc, ff, _, _ := newTestService(t)
@@ -206,10 +188,14 @@ func TestAddCasesAndLimit(t *testing.T) {
 	ctx := context.Background()
 
 	// Invalid source.
-	_, err := svc.Add(ctx, "https://github.com/kim/marketplace")
+	_, err := svc.Add(ctx, "http://git.example.org/kim/marketplace")
 	wantProblem(t, err, http.StatusBadRequest, "invalid_source")
 	_, err = svc.Add(ctx, "")
 	wantProblem(t, err, http.StatusBadRequest, "invalid_source")
+
+	// The default marketplace again, as a pasted page of its repo.
+	_, err = svc.Add(ctx, "https://github.com/Homelab-NGX/marketplace")
+	wantProblem(t, err, http.StatusConflict, "marketplace_exists")
 
 	// Missing index -> no_index.
 	ff.set("github:kim/no-index", nil, fs.ErrNotExist)
@@ -437,11 +423,14 @@ func TestRunTicker(t *testing.T) {
 		svc.Run(ctx)
 	}()
 
+	// Wait for the refresh to be stored, not only started: cancelling
+	// between the fetch and the write would lose it.
+	fetched := func() bool {
+		list, err := svc.List(context.Background())
+		return err == nil && len(list) == 1 && list[0].State == StateFetched
+	}
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if ff.callCount(DefaultSource) >= 1 {
-			break
-		}
+	for time.Now().Before(deadline) && !fetched() {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()

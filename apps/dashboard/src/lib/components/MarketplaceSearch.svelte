@@ -3,14 +3,7 @@
   import { untrack } from "svelte";
   import { describe, type Marketplace, type MarketplaceSearchApp } from "#lib/api/client.ts";
   import { fetchMarketplaces, keys, searchMarketplaces } from "#lib/api/queries.ts";
-  import {
-    marketplaceAppKey,
-    marketplaceAppState,
-    marketplaceIcon,
-    marketplaceSourceLabel,
-    repoHref,
-    upstreamHost,
-  } from "#lib/marketplace.ts";
+  import { marketplaceAppKey, marketplaceIcon, upstreamHost } from "#lib/marketplace.ts";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
   import RowMenu, { type MenuItem } from "./RowMenu.svelte";
@@ -21,13 +14,11 @@
     /** Current search input value, owned by the page so Back preserves it. */
     query: string;
     onQueryChange: (q: string) => void;
-    /** True while an Add or Continue action is in flight. */
+    /** True while an Add is in flight. */
     working: boolean;
     /** Row key currently being read by Add, if any. */
     addingKey: string | null;
     onAdd: (app: MarketplaceSearchApp) => void;
-    onContinue: (stackName: string, source: string) => void;
-    onAddAnotherName: (app: MarketplaceSearchApp) => void;
     onOpenMarketplaces: () => void;
   }
 
@@ -37,8 +28,6 @@
     working,
     addingKey,
     onAdd,
-    onContinue,
-    onAddAnotherName,
     onOpenMarketplaces,
   }: Props = $props();
 
@@ -79,7 +68,7 @@
         },
       });
     }
-    const repoUrl = repoHref(app.source);
+    const repoUrl = app.source_parts.web_url;
     if (repoUrl) {
       items.push({
         label: "Open repository",
@@ -88,29 +77,20 @@
         },
       });
     }
-    if (app.readable) {
-      items.push({
-        label: "Add under another name",
-        disabled: working,
-        onSelect: () => onAddAnotherName(app),
-      });
-    }
     return items;
   }
 </script>
 
-{#snippet stateBadge(state: ReturnType<typeof marketplaceAppState>)}
-  {#if state === "available"}
-    <Pill tone="idle">available</Pill>
-  {:else if state === "added"}
-    <Pill tone="info">added</Pill>
-  {:else if state === "installed"}
-    <Pill tone="ok">installed</Pill>
-  {:else}
+<!-- What the daemon says of the app on this host: it cannot read the
+     stack's manifest, or how many stacks have its repo. -->
+{#snippet stateBadge(app: MarketplaceSearchApp)}
+  {#if !app.readable}
     <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-normal lowercase">
       <StatusMark tone="warn" />
       <Help label="needs update" class="whitespace-nowrap">Needs a newer homelab-ngx. Update the host to add it.</Help>
     </span>
+  {:else if app.installed > 0}
+    <Pill tone="ok">Installed{app.installed > 1 ? ` (${app.installed})` : ""}</Pill>
   {/if}
 {/snippet}
 
@@ -170,8 +150,7 @@
       <tbody>
         {#each results as app (marketplaceAppKey(app))}
           {@const key = marketplaceAppKey(app)}
-          {@const state = marketplaceAppState(app)}
-          {@const repoUrl = repoHref(app.source)}
+          {@const repoUrl = app.source_parts.web_url}
           <tr class="border-b border-line last:border-0">
             <td class="max-w-44 px-3 py-2 max-sm:w-full max-sm:max-w-0">
               <span class="flex min-w-0 items-center gap-2">
@@ -199,7 +178,7 @@
                     </span>
                   {/if}
                   <span class="mt-1 block sm:hidden">
-                    {@render stateBadge(state)}
+                    {@render stateBadge(app)}
                   </span>
                 </span>
               </span>
@@ -209,36 +188,18 @@
             </td>
             <td
               class="max-w-36 truncate px-3 py-2 text-muted max-md:hidden lg:max-w-44"
-              title={marketplaceSourceLabel(app.source)}
+              title={app.source_parts.name}
             >
-              {marketplaceSourceLabel(app.source)}
+              {app.source_parts.name}
             </td>
             <td class="px-3 py-2 whitespace-nowrap max-sm:hidden">
-              {@render stateBadge(state)}
+              {@render stateBadge(app)}
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <span class="inline-flex items-center gap-1.5">
-                {#if state === "available"}
+                {#if app.readable}
                   <button type="button" class="btn btn-sm" disabled={working} onclick={() => onAdd(app)}>
                     {addingKey === key ? "Reading…" : "Add"}
-                  </button>
-                {:else if state === "added" && app.installed}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    disabled={working}
-                    onclick={() => onContinue(app.installed!.name, app.source)}
-                  >
-                    Continue
-                  </button>
-                {:else if state === "installed"}
-                  <button
-                    type="button"
-                    class="btn btn-sm max-sm:hidden"
-                    disabled={working}
-                    onclick={() => onAddAnotherName(app)}
-                  >
-                    Add under another name
                   </button>
                 {/if}
                 <RowMenu name={app.label} items={rowMenuItems(app)} />

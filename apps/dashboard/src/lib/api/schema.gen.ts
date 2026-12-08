@@ -3719,6 +3719,8 @@ export interface components {
             files: components["schemas"]["DraftFile"][];
             /** @description The source of the stack the draft was forked from; absent for one started from the template. */
             forked_from?: string;
+            /** @description That source as parts; absent with forked_from. */
+            forked_from_parts?: components["schemas"]["Parts"];
             /** @description The commit of that stack the draft started from. */
             forked_rev?: string;
             /** @description The installed stacks built from this draft; empty when none is. A save shows there as an update. */
@@ -4361,30 +4363,27 @@ export interface components {
             state: "fetched" | "pending" | "failed";
         };
         MarketplaceAdd: {
-            /** @description Git flake reference (github:owner/repo, github:owner/repo/branch, or git+https://, git+ssh://, git+file://). */
+            /** @description The marketplace's git repo: github:owner/repo[/branch], a git+https://, git+ssh:// or git+file:// URL, an https:// or scp-style address, or an absolute path. Stored in the first two forms. */
             source: string;
-        };
-        MarketplaceInstalledStack: {
-            /** @description Whether the stack has an approved commit. False means it was added and is waiting in the wizard. */
-            approved: boolean;
-            /** @description The stack's installed name on this host. */
-            name: string;
         };
         MarketplaceSearchApp: {
             /** @description One-line description of what the app does. */
             description: string;
             /** @description Dashboard-icons slug. */
             icon?: string;
-            /** @description Set when a stack with the same source is already on this host. */
-            installed?: components["schemas"]["MarketplaceInstalledStack"];
+            /**
+             * Format: int64
+             * @description How many stacks on this host have this stack's repo (any branch), waiting ones included.
+             */
+            installed: number;
             /** @description Display name of the app. */
             label: string;
-            /** @description GitHub owner for github: sources, or the git host for git URLs. */
-            owner: string;
             /** @description Whether this host can read the stack's manifest version. */
             readable: boolean;
             /** @description Git flake reference of the stack that provides this app. */
             source: string;
+            /** @description The source as parts, so that no client reads the string. */
+            source_parts: components["schemas"]["Parts"];
             /** @description Suggested stack name from the manifest. */
             stack: string;
             /**
@@ -4668,6 +4667,18 @@ export interface components {
             free: number;
             /** Format: int64 */
             total: number;
+        };
+        Parts: {
+            /** @description The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch. */
+            branch?: string;
+            /** @description The source is a git checkout on this host. */
+            local: boolean;
+            /** @description Short name of the repo: owner/repo on GitHub, host/path on another git host, the folder of a local checkout. The source itself when the host cannot read it. */
+            name: string;
+            /** @description GitHub owner, or the git host of another repo. Absent for a local checkout. */
+            owner?: string;
+            /** @description The repo's web page (its branch's page on GitHub, when the source names a branch). Absent when there is none. */
+            web_url?: string;
         };
         PasswordInBody: {
             password: string;
@@ -5322,6 +5333,8 @@ export interface components {
             dependencies_since?: string;
             /** @description Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included. */
             disabled_services: string[];
+            /** @description The draft the stack is installed from, when its source is the repo of a stack written in the dashboard. Absent otherwise. */
+            draft?: string;
             fetched: components["schemas"]["StackRevision"];
             /** @description The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval. */
             folders: components["schemas"]["StackFolder"][];
@@ -5372,6 +5385,8 @@ export interface components {
             source: string;
             /** @description A local checkout had uncommitted changes at the last fetch. Only its commits are installed. */
             source_dirty: boolean;
+            /** @description The source as parts, so that no client reads the string. */
+            source_parts: components["schemas"]["Parts"];
             /** @description Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled. */
             update_blocker?: components["schemas"]["StackDisabledBlocker"];
             /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */

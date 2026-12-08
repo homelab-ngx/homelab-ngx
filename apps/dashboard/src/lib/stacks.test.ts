@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { describeSource, draftOf, hostUnitName, stackIcon, unitIcon, unitWord, folderSource, gitSource, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, sourceHref, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, stackIcon, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -16,34 +16,6 @@ const stack = (over: Partial<Stack> = {}): Stack =>
     fetched: { rev: "b", url: "", at: "", manifest: { version: "1.0", name: "media", health: { units: [] } } },
     ...over,
   }) as Stack;
-
-describe("gitSource", () => {
-  it("turns GitHub URLs into github: sources", () => {
-    expect(gitSource("https://github.com/example/stack-email", "")).toBe("github:example/stack-email");
-    expect(gitSource("https://github.com/example/stack-email.git/", "dev")).toBe("github:example/stack-email/dev");
-    expect(gitSource("git@github.com:example/stack-email.git", "")).toBe("github:example/stack-email");
-  });
-  it("keeps other hosts as git+ sources with the branch as ref", () => {
-    expect(gitSource("https://git.example/a/b.git", "main")).toBe("git+https://git.example/a/b.git?ref=main");
-    expect(gitSource("git@git.example:a/b.git", "")).toBe("git+ssh://git@git.example/a/b.git");
-  });
-  it("refuses what is not a git URL", () => {
-    expect(gitSource("homelab-email", "")).toBeNull();
-    expect(gitSource("http://insecure/a/b", "")).toBeNull();
-  });
-});
-
-describe("folderSource and describeSource", () => {
-  it("round-trips a local checkout", () => {
-    const s = folderSource("/home/alice/repos/homelab-media/")!;
-    expect(s).toBe("git+file:///home/alice/repos/homelab-media");
-    expect(describeSource(s)).toEqual({ repo: "/home/alice/repos/homelab-media", branch: "checked-out branch", local: true });
-    expect(folderSource("repos/x")).toBeNull();
-  });
-  it("names the repo and branch of a github source", () => {
-    expect(describeSource("github:example/stack-media/dev")).toEqual({ repo: "github.com/example/stack-media", branch: "dev", local: false });
-  });
-});
 
 describe("operationSteps", () => {
   const op = (over: object) => ({ kind: "update", phase: "", started_at: "", steps: ["fetch", "build", "switch", "health"], ...over }) as Schema<"StackOperation">;
@@ -264,26 +236,6 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
       packages: undefined,
       ownersChanged: true,
     });
-  });
-});
-
-describe("draftOf", () => {
-  it("names the draft of a source the daemon keeps", () => {
-    expect(draftOf("git+file:///var/lib/homelab-daemon/drafts/site")).toBe("site");
-    expect(draftOf("git+file:///var/lib/homelab-daemon/drafts/site?ref=HEAD")).toBe("site");
-    expect(draftOf("git+file:///home/me/repos/site")).toBeNull();
-    expect(draftOf("github:o/drafts")).toBeNull();
-  });
-});
-
-describe("sourceHref", () => {
-  it("links GitHub's repo and branch pages, an https remote as is, and nothing else", () => {
-    expect(sourceHref("github:example/stack-media/dev")).toEqual({ repo: "https://github.com/example/stack-media", branch: "https://github.com/example/stack-media/tree/dev" });
-    expect(sourceHref("github:example/stack-media")).toEqual({ repo: "https://github.com/example/stack-media", branch: null });
-    expect(sourceHref("git+https://git.example.com/me/stack.git?ref=main")).toEqual({ repo: "https://git.example.com/me/stack.git", branch: null });
-    expect(sourceHref("https://git.example.com/me/stack")).toEqual({ repo: "https://git.example.com/me/stack", branch: null });
-    expect(sourceHref("git+ssh://git@git.example.com/me/stack?ref=main")).toEqual({ repo: null, branch: null });
-    expect(sourceHref("git+file:///srv/stacks/paperless")).toEqual({ repo: null, branch: null });
   });
 });
 

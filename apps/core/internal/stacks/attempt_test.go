@@ -246,34 +246,8 @@ func TestGitHistoryReadsALocalCheckout(t *testing.T) {
 	}
 }
 
-func TestRemoteOfASource(t *testing.T) {
-	t.Parallel()
-	for src, want := range map[string][3]string{
-		"github:example/stack-media":                     {"https://github.com/example/stack-media.git", "HEAD", ""},
-		"github:example/stack-media/dev":                 {"https://github.com/example/stack-media.git", "dev", ""},
-		"git+https://git.example/a/b.git?ref=main":       {"https://git.example/a/b.git", "main", ""},
-		"git+file:///home/alice/repos/homelab-media":     {"", "", "/home/alice/repos/homelab-media"},
-		"git+ssh://git@github.com/example/x.git?ref=dev": {"ssh://git@github.com/example/x.git", "dev", ""},
-	} {
-		u, ref, local, err := remote(src)
-		if err != nil || [3]string{u, ref, local} != want {
-			t.Errorf("remote(%q) = %q %q %q %v", src, u, ref, local, err)
-		}
-	}
-}
-
 func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
 	t.Parallel()
-	if got := committedRef("git+file:///home/alice/repos/x"); got != "git+file:///home/alice/repos/x?ref=HEAD" {
-		t.Errorf("committedRef = %q", got)
-	}
-	if got := committedRef("git+file:///home/alice/repos/x?ref=dev"); got != "git+file:///home/alice/repos/x?ref=dev" {
-		t.Errorf("committedRef with a ref = %q", got)
-	}
-	if got := committedRef("github:o/r"); got != "github:o/r" {
-		t.Errorf("committedRef of a remote = %q", got)
-	}
-
 	h := newFakeHost()
 	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
 		Reply(`{"hash":"sha256-abc+/=","storePath":"/nix/store/xyz-source","locked":{"type":"git","rev":"r1"}}`)

@@ -21,11 +21,9 @@
   import UpdateChip from "#lib/components/UpdateChip.svelte";
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import {
-    describeSource,
     idleReasonLabel,
     routeLinks,
     servicesOf,
-    sourceHref,
     stackIcon,
     stackTitle,
     stateLabel,
@@ -174,8 +172,7 @@
   <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(stack.error)}</p>
 {:else if stack.data}
   {@const s = stack.data}
-  {@const src = describeSource(s.source)}
-  {@const href = sourceHref(s.source)}
+  {@const src = s.source_parts}
   {@const title = stackTitle(s)}
   {@const h = s.health}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
@@ -198,7 +195,7 @@
               {#if s.label}{s.name} ·{/if}
               {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
               {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
-              {#if href.repo}<a class="link" href={href.repo} target="_blank" rel="noreferrer">{src.repo}</a>{:else}{src.repo}{/if}
+              {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
             </p>
           </div>
           {#if routeLinks(s.approved, s.declined_grants).length > 0}
@@ -395,7 +392,7 @@
           <dd class="truncate" title={s.address}>{s.address}</dd>
         {/if}
         <dt class="text-muted">Stack repo</dt>
-        <dd class="break-words">{src.branch}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
+        <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}{#if s.approved}{" · "}pinned {shortRev(s.approved.rev)}{/if}</dd>
       </dl>
     </aside>
   </div>

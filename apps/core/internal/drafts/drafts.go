@@ -24,6 +24,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -174,6 +175,10 @@ func (s *Service) view(ctx context.Context, r store.StackDraft) (Draft, error) {
 		CreatedAt: time.UnixMilli(r.CreatedAt), Files: files.list(),
 		InstalledAs: orEmpty(s.installed(ctx)[r.Name]),
 		ForkedFrom:  r.ForkedFrom, ForkedRev: r.ForkedRev,
+	}
+	if r.ForkedFrom != "" {
+		parts := source.PartsOf(r.ForkedFrom)
+		d.ForkedFromParts = &parts
 	}
 	if r.CheckResult != "" {
 		var c DraftCheck

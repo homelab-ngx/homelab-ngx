@@ -345,8 +345,15 @@ describe("the demo's API", () => {
       "Transmission",
     ]);
     expect(all.find((a) => a.label === "PostgreSQL")).toBeUndefined();
-    expect(all.find((a) => a.label === "Immich")?.installed).toEqual({ name: "photos", approved: false });
-    expect(all.find((a) => a.label === "Sonarr")?.installed).toEqual({ name: "downloads", approved: true });
+    expect(all.find((a) => a.label === "Immich")?.installed).toBe(1);
+    expect(all.find((a) => a.label === "Sonarr")?.installed).toBe(1);
+    expect(all.find((a) => a.label === "Actual Budget")?.installed).toBe(0);
+    expect(all.find((a) => a.label === "Sonarr")?.source_parts).toEqual({
+      name: "homelab-ngx/stack-arr",
+      owner: "homelab-ngx",
+      web_url: "https://github.com/homelab-ngx/stack-arr",
+      local: false,
+    });
     expect(all.find((a) => a.label === "Sonarr")?.stack_apps).toBe(8);
     expect(all.find((a) => a.label === "Actual Budget")?.stack_apps).toBe(1);
     expect(all.find((a) => a.label === "rTorrent")?.readable).toBe(false);
@@ -373,7 +380,7 @@ describe("the demo's API", () => {
     expect([refreshed.status, refreshed.body.state]).toEqual([200, "fetched"]);
 
     const added = await d.post<Schema<"Marketplace">>("/marketplaces", { source: "github:alex/stacks" });
-    expect([added.status, added.body.name]).toEqual([201, "alex/stacks"]);
+    expect([added.status, added.body.name]).toEqual([201, "github:alex/stacks"]);
     expect((await d.post<{ code: string }>("/marketplaces", { source: "github:alex/stacks" })).body.code).toBe("marketplace_exists");
 
     expect((await d.send("DELETE", "/marketplaces/2")).status).toBe(204);

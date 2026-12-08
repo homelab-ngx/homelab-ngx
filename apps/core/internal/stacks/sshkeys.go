@@ -10,7 +10,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // HostSSHKeyName is the name of the host's default deploy key under
@@ -247,131 +247,6 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
-// sshFlakeRef converts a stack source to a git+ssh:// flake reference when
-// SSH can reach it; local sources return "", false.
-func sshFlakeRef(source string) (string, bool) {
-	switch {
-	case strings.HasPrefix(source, "github:"):
-		parts := strings.SplitN(strings.TrimPrefix(source, "github:"), "/", 3)
-		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-			return "", false
-		}
-		repo := strings.TrimSuffix(parts[1], ".git")
-		base := "git+ssh://git@github.com/" + parts[0] + "/" + repo + ".git"
-		if len(parts) == 3 && parts[2] != "" {
-			if commitRE.MatchString(parts[2]) {
-				return base + "?rev=" + parts[2], true
-			}
-			return base + "?ref=" + parts[2], true
-		}
-		return base, true
-	case strings.HasPrefix(source, "git+ssh://"):
-		return source, true
-	case strings.HasPrefix(source, "git+https://"):
-		p, err := url.Parse(strings.TrimPrefix(source, "git+"))
-		if err != nil || p.Host == "" {
-			return "", false
-		}
-		p.Scheme = "ssh"
-		if p.User == nil {
-			p.User = url.User("git")
-		}
-		if strings.EqualFold(p.Hostname(), "github.com") && !strings.HasSuffix(p.Path, ".git") {
-			p.Path += ".git"
-		}
-		return "git+" + p.String(), true
-	}
-	return "", false
-}
-
-// sshGitURL returns the plain ssh:// URL and ref for git fetch when a stack
-// uses an SSH key.
-func sshGitURL(source string) (u, ref string, ok bool) {
-	sshRef, ok := sshFlakeRef(source)
-	if !ok {
-		return "", "", false
-	}
-	p, err := url.Parse(strings.TrimPrefix(sshRef, "git+"))
-	if err != nil {
-		return "", "", false
-	}
-	q := p.Query()
-	ref = q.Get("ref")
-	if ref == "" {
-		ref = q.Get("rev")
-	}
-	if ref == "" {
-		ref = "HEAD"
-	}
-	p.RawQuery = ""
-	return p.String(), ref, true
-}
-
-// githubRepo extracts owner and repository name from a GitHub source.
-func githubRepo(source string) (owner, repo string, ok bool) {
-	switch {
-	case strings.HasPrefix(source, "github:"):
-		parts := strings.SplitN(strings.TrimPrefix(source, "github:"), "/", 3)
-		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-			return "", "", false
-		}
-		return parts[0], strings.TrimSuffix(parts[1], ".git"), true
-	case strings.HasPrefix(source, "git+https://"), strings.HasPrefix(source, "git+ssh://"):
-		p, err := url.Parse(strings.TrimPrefix(source, "git+"))
-		if err != nil || !strings.EqualFold(p.Hostname(), "github.com") {
-			return "", "", false
-		}
-		parts := strings.Split(strings.TrimPrefix(p.Path, "/"), "/")
-		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-			return "", "", false
-		}
-		return parts[0], strings.TrimSuffix(parts[1], ".git"), true
-	}
-	return "", "", false
-}
-
-// deployKeyURL returns the forge's deploy-keys page for source, or "" when
-// the host is self-hosted or unknown.
-func deployKeyURL(source string) string {
-	if owner, repo, ok := githubRepo(source); ok {
-		return fmt.Sprintf("https://github.com/%s/%s/settings/keys/new", owner, repo)
-	}
-	if !strings.HasPrefix(source, "git+https://") && !strings.HasPrefix(source, "git+ssh://") {
-		return ""
-	}
-	p, err := url.Parse(strings.TrimPrefix(source, "git+"))
-	if err != nil {
-		return ""
-	}
-	slug := strings.TrimSuffix(strings.Trim(p.Path, "/"), ".git")
-	if slug == "" {
-		return ""
-	}
-	switch strings.ToLower(p.Hostname()) {
-	case "gitlab.com":
-		return fmt.Sprintf("https://gitlab.com/%s/-/settings/repository#js-deploy-keys-settings", slug)
-	case "codeberg.org":
-		return fmt.Sprintf("https://codeberg.org/%s/settings/keys", slug)
-	}
-	return ""
-}
-
-// repoDisplay returns a short repository name (host/path) for messages and UI.
-func repoDisplay(source string) string {
-	if strings.HasPrefix(source, "github:") {
-		parts := strings.SplitN(strings.TrimPrefix(source, "github:"), "/", 3)
-		if len(parts) >= 2 {
-			return "github.com/" + parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")
-		}
-	}
-	if strings.HasPrefix(source, "git+https://") || strings.HasPrefix(source, "git+ssh://") {
-		if p, err := url.Parse(strings.TrimPrefix(source, "git+")); err == nil && p.Hostname() != "" {
-			return p.Hostname() + "/" + strings.TrimSuffix(strings.Trim(p.Path, "/"), ".git")
-		}
-	}
-	return source
-}
-
 // isPrivateRepoError reports whether a fetch error looks like missing
 // authorization or an invisible private repository rather than a network, DNS,
 // or manifest error.
@@ -444,7 +319,7 @@ func (s *Service) nixEnvFor(sshKey string) []string {
 	return append(nixEnv(s.host.GitHubTokenFiles), s.sshEnvFor(sshKey)...)
 }
 
-func (s *Service) hostKeyUsedByOtherGitHubRepo(ctx context.Context, owner, repo, excludeStack string) (bool, error) {
+func (s *Service) hostKeyUsedByOtherGitHubRepo(ctx context.Context, src source.Source, excludeStack string) (bool, error) {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		return false, err
@@ -453,17 +328,20 @@ func (s *Service) hostKeyUsedByOtherGitHubRepo(ctx context.Context, owner, repo,
 		if r.Name == excludeStack || r.SshKey != HostSSHKeyName {
 			continue
 		}
-		o, rp, ok := githubRepo(r.Source)
-		if ok && (!strings.EqualFold(o, owner) || !strings.EqualFold(rp, repo)) {
+		other, err := source.Parse(r.Source)
+		if err != nil {
+			continue
+		}
+		if _, _, ok := other.GitHubRepo(); ok && !other.Equal(src) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-func privateRepoProblem(source string, key sshKeyInfo, hostKey bool) *httpx.Problem {
-	repo := repoDisplay(source)
-	url := deployKeyURL(source)
+func privateRepoProblem(src source.Source, key sshKeyInfo, hostKey bool) *httpx.Problem {
+	repo := src.Repo()
+	url := src.DeployKeyURL()
 	detail := fmt.Sprintf("cannot access private repository %s; add this read-only deploy key (%s) and retry:\n%s",
 		repo, key.Fingerprint, key.PublicKey)
 	if url != "" {
@@ -512,8 +390,17 @@ func (s *Service) SSHKeys(ctx context.Context) (StackSSHKeys, error) {
 			PublicKey:   k.PublicKey,
 			Fingerprint: k.Fingerprint,
 			Stack:       r.Name,
-			Repo:        repoDisplay(r.Source),
+			Repo:        repoOf(r.Source),
 		})
 	}
 	return out, nil
+}
+
+// repoOf is a stored source's repo for a message, or the source as it is
+// when the host cannot read it.
+func repoOf(stored string) string {
+	if src, err := source.Parse(stored); err == nil {
+		return src.Repo()
+	}
+	return stored
 }

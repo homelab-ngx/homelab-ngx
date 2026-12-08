@@ -49,13 +49,17 @@ export interface DemoMarketplaceService {
 
 export interface DemoMarketplaceStack {
   source: string;
-  owner: string;
+  /** The source's parts, as the daemon would send them: written here, not read from the source. */
+  source_parts: Schema<"Parts">;
+  /** The id of the marketplace that lists it. */
+  marketplace: number;
   name: string;
   description?: string;
   icon?: string;
   version: string;
   readable: boolean;
-  installed?: Schema<"MarketplaceInstalledStack">;
+  /** How many stacks on the host have its repo. */
+  installed: number;
   services: DemoMarketplaceService[];
 }
 
@@ -449,7 +453,13 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     // Replaced in newHost by a value read from the stack and its services.
     health: { state: "stopped", active: 0, total: 0, failed: [] },
     address: `10.88.${i + 1}.2`,
-    source: `https://git.home.example/stacks/${s.name}`,
+    source: `git+https://git.home.example/stacks/${s.name}`,
+    source_parts: {
+      name: `git.home.example/stacks/${s.name}`,
+      owner: "git.home.example",
+      web_url: `https://git.home.example/stacks/${s.name}`,
+      local: false,
+    },
     source_dirty: false,
     created_at: iso(now - (120 - i * 11) * DAY),
     approved,
@@ -1230,7 +1240,9 @@ export function newHost(now: () => number = Date.now): Host {
     marketplaceStacks: [
       {
         source: "github:homelab-ngx/stack-actual",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-actual", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-actual", local: false },
+        marketplace: 1,
+        installed: 0,
         name: "actual",
         description: "Actual Budget, a local-first personal finance app.",
         icon: "actual-budget",
@@ -1248,13 +1260,14 @@ export function newHost(now: () => number = Date.now): Host {
       },
       {
         source: "github:homelab-ngx/stack-arr",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-arr", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-arr", local: false },
+        marketplace: 1,
+        installed: 1,
         name: "arr",
         description: "The arr apps for TV, films and music, with Usenet and indexers.",
         icon: "sonarr",
         version: "1.1",
         readable: true,
-        installed: { name: "downloads", approved: true },
         services: [
           {
             unit: "sonarr.service",
@@ -1322,7 +1335,9 @@ export function newHost(now: () => number = Date.now): Host {
       },
       {
         source: "github:homelab-ngx/stack-audiobookshelf",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-audiobookshelf", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-audiobookshelf", local: false },
+        marketplace: 1,
+        installed: 0,
         name: "audiobookshelf",
         description: "Audiobookshelf, the audiobook and podcast server.",
         icon: "audiobookshelf",
@@ -1340,13 +1355,14 @@ export function newHost(now: () => number = Date.now): Host {
       },
       {
         source: "github:homelab-ngx/stack-immich",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-immich", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-immich", local: false },
+        marketplace: 1,
+        installed: 1,
         name: "immich",
         description: "Immich, the self-hosted photo and video library.",
         icon: "immich",
         version: "1.1",
         readable: true,
-        installed: { name: "photos", approved: false },
         services: [
           {
             unit: "immich-server.service",
@@ -1371,7 +1387,9 @@ export function newHost(now: () => number = Date.now): Host {
       },
       {
         source: "github:kim/stack-rtorrent",
-        owner: "kim",
+        source_parts: { name: "kim/stack-rtorrent", owner: "kim", web_url: "https://github.com/kim/stack-rtorrent", local: false },
+        marketplace: 2,
+        installed: 0,
         name: "rtorrent",
         description: "rTorrent with the ruTorrent web interface.",
         icon: "rtorrent",
@@ -1389,7 +1407,9 @@ export function newHost(now: () => number = Date.now): Host {
       },
       {
         source: "github:homelab-ngx/stack-torrent",
-        owner: "homelab-ngx",
+        source_parts: { name: "homelab-ngx/stack-torrent", owner: "homelab-ngx", web_url: "https://github.com/homelab-ngx/stack-torrent", local: false },
+        marketplace: 1,
+        installed: 0,
         name: "torrent",
         description: "qBittorrent, Transmission and Deluge behind one WireGuard tunnel.",
         icon: "qbittorrent",
@@ -1473,11 +1493,11 @@ export function addMarketplace(h: Host, source: string): Schema<"Marketplace"> {
     throw new DemoProblem(409, "marketplace_exists", `marketplace "${src}" is already added`);
   }
   const id = h.marketplaces.reduce((max, m) => Math.max(max, m.id), 0) + 1;
-  const name = src.startsWith("github:") ? src.slice(7).split("/").slice(0, 2).join("/") : src.replace(/^git\+https?:\/\//, "").replace(/\.git$/, "");
   const created: Schema<"Marketplace"> = {
     id,
     source: src,
-    name,
+    // The daemon names it from the source's parts; the demo keeps the text.
+    name: src,
     stacks: 0,
     skipped: 0,
     fetched_at: iso(h.now()),
@@ -1502,10 +1522,7 @@ export function removeMarketplace(h: Host, id: number): void {
   if (idx === -1) throw new DemoProblem(404, "unknown_marketplace", `no marketplace with id ${id}`);
   const removed = h.marketplaces[idx]!;
   h.marketplaces.splice(idx, 1);
-  if (removed.source.startsWith("github:")) {
-    const owner = removed.source.slice(7).split("/")[0];
-    if (owner) h.marketplaceStacks = h.marketplaceStacks.filter((s) => s.owner !== owner);
-  }
+  h.marketplaceStacks = h.marketplaceStacks.filter((s) => s.marketplace !== removed.id);
 }
 
 export function searchMarketplace(
@@ -1558,12 +1575,12 @@ export function searchMarketplace(
           ...(svc.upstream ? { upstream: svc.upstream } : {}),
           ...(svc.icon ? { icon: svc.icon } : {}),
           source: st.source,
-          owner: st.owner,
+          source_parts: st.source_parts,
           stack: st.name,
           stack_apps: apps.length,
           version: st.version,
           readable: st.readable,
-          ...(st.installed ? { installed: st.installed } : {}),
+          installed: st.installed,
         },
       });
     }

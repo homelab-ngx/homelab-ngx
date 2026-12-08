@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/stacks"
@@ -95,11 +94,7 @@ func (s *Service) stack(ctx context.Context, name string) (stacks.Stack, error) 
 
 // draftOf is the draft a stack source is, or "".
 func (s *Service) draftOf(source string) string {
-	src, _, _ := strings.Cut(source, "?")
-	if name, ok := strings.CutPrefix(src, "git+file://"+s.dir+"/"); ok && stacks.ValidName(name) {
-		return name
-	}
-	return ""
+	return stacks.DraftOf(s.dir, source)
 }
 
 // drop removes a draft that was just made, after a later step failed.

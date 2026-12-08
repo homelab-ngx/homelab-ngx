@@ -15,6 +15,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
@@ -124,7 +125,7 @@ func TestCreateStartsFromTheTemplate(t *testing.T) {
 	if !strings.Contains(file(d, "homelab-stack.json"), `"name": "site"`) {
 		t.Fatalf("the template keeps its placeholder: %s", file(d, "homelab-stack.json"))
 	}
-	if !stacks.ValidSource(d.Source) {
+	if _, err := source.Parse(d.Source); err != nil {
 		t.Fatalf("%s is not a source the stacks accept", d.Source)
 	}
 	// The template passes its own check.

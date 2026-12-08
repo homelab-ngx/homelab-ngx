@@ -1,7 +1,6 @@
 /**
- * What the stacks pages derive from a stack and its services: its state and
- * its source in both directions (what the operator types, what the daemon
- * stores).
+ * What the stacks pages derive from a stack and its services. A stack's
+ * source is the daemon's to read: it sends its parts with it.
  */
 import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
@@ -18,69 +17,6 @@ export function servicesOf(all: ServiceInfo[] | undefined, stack: string): Servi
 export function routeLinks(rev: Pick<Schema<"StackRevision">, "grants"> | undefined, declined?: readonly string[]): string[] {
   const skip = declined?.length ? new Set(declined) : null;
   return (rev?.grants ?? []).filter((g) => g.kind === "route" && !skip?.has(g.key)).map((g) => `https://${g.subject}`);
-}
-
-/**
- * The draft a stack was installed from, when its source is a repo the
- * daemon keeps for a stack written in the dashboard
- * (git+file://<state>/drafts/<name>); else null.
- */
-export function draftOf(source: string): string | null {
-  return source.match(/^git\+file:\/\/\/[^?]*\/homelab-daemon\/drafts\/([a-z][a-z0-9-]{0,31})(\?|$)/)?.[1] ?? null;
-}
-
-export interface SourceParts {
-  repo: string;
-  branch: string;
-  local: boolean;
-}
-
-/** A stored source in words: github:o/r/dev → github.com/o/r, dev. */
-export function describeSource(source: string): SourceParts {
-  if (source.startsWith("github:")) {
-    const [owner, repo, ...ref] = source.slice(7).split("/");
-    return { repo: `github.com/${owner}/${repo}`, branch: ref.join("/") || "default branch", local: false };
-  }
-  const u = source.replace(/^git\+/, "");
-  const [base, query = ""] = u.split("?");
-  const ref = new URLSearchParams(query).get("ref") ?? "";
-  if (base!.startsWith("file://")) return { repo: base!.slice(7), branch: ref || "checked-out branch", local: true };
-  return { repo: base!, branch: ref || "default branch", local: false };
-}
-
-/** Web addresses for a stored source's repo and branch: GitHub's pages, or an https remote as is; null where there is none. */
-export function sourceHref(source: string): { repo: string | null; branch: string | null } {
-  if (source.startsWith("github:")) {
-    const [owner, repo, ...ref] = source.slice(7).split("/");
-    const base = `https://github.com/${owner}/${repo}`;
-    return { repo: base, branch: ref.length ? `${base}/tree/${ref.join("/")}` : null };
-  }
-  const https = source.match(/^(?:git\+)?(https:\/\/[^?]+)/);
-  return { repo: https ? https[1]! : null, branch: null };
-}
-
-/**
- * The source the daemon accepts for a git URL and branch. GitHub URLs, in
- * https or scp form, become github:owner/repo[/branch]; others git+https or
- * git+ssh with ?ref=. Null for something that is not a git URL.
- */
-export function gitSource(url: string, branch: string): string | null {
-  const u = url.trim().replace(/\/+$/, "");
-  const b = branch.trim();
-  const gh = u.match(/^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);
-  if (gh) return `github:${gh[1]}/${gh[2]}${b ? `/${b}` : ""}`;
-  const ref = b ? `?ref=${b}` : "";
-  if (/^https:\/\/[\w.-]+\/[\w./~-]+$/.test(u)) return `git+${u}${ref}`;
-  const scp = u.match(/^([\w.-]+)@([\w.-]+):([\w./~-]+)$/);
-  if (scp) return `git+ssh://${scp[1]}@${scp[2]}/${scp[3]}${ref}`;
-  if (/^ssh:\/\/[\w.@:/~-]+$/.test(u)) return `git+${u}${ref}`;
-  return null;
-}
-
-/** The source for a local git checkout. Null for a relative path. */
-export function folderSource(path: string): string | null {
-  const p = path.trim().replace(/\/+$/, "");
-  return p.startsWith("/") ? `git+file://${p}` : null;
 }
 
 type StackStep = NonNullable<Schema<"StackOperation">["step"]>;

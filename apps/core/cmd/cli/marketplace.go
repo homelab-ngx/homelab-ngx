@@ -86,7 +86,7 @@ func marketplaceCmd() *cli.Command {
 						w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 						fmt.Fprintln(w, "APP\tSTACK\tSTATE\tSOURCE\tDESCRIPTION")
 						for _, r := range list {
-							fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Label, r.Stack, marketplaceAppState(r), r.Source, r.Description)
+							fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Label, r.Stack, marketplaceAppNote(r), r.Source, r.Description)
 						}
 						return w.Flush()
 					}
@@ -114,34 +114,21 @@ func marketplaceCmd() *cli.Command {
 	}
 }
 
-func marketplaceAppState(r marketplace.MarketplaceSearchApp) string {
+// installedWord is a search result's installed count: "", "installed" or
+// "installed (2)".
+func installedWord(n int) string {
 	switch {
-	case !r.Readable:
-		return "needs-update"
-	case r.Installed != nil && r.Installed.Approved:
+	case n <= 0:
+		return ""
+	case n == 1:
 		return "installed"
-	case r.Installed != nil:
-		return "added"
-	default:
-		return "available"
 	}
+	return fmt.Sprintf("installed (%d)", n)
 }
 
 func marketplaceAppNote(r marketplace.MarketplaceSearchApp) string {
-	switch {
-	case !r.Readable:
+	if !r.Readable {
 		return "needs update: manifest " + r.Version
-	case r.Installed != nil && r.Installed.Approved:
-		if r.Installed.Name != r.Stack {
-			return "installed as " + r.Installed.Name
-		}
-		return "installed"
-	case r.Installed != nil:
-		if r.Installed.Name != r.Stack {
-			return "added as " + r.Installed.Name
-		}
-		return "added"
-	default:
-		return ""
 	}
+	return installedWord(r.Installed)
 }

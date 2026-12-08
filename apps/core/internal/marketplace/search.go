@@ -2,55 +2,18 @@ package marketplace
 
 import (
 	"cmp"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 )
 
 // MaxSearchQuery bounds the search query parameter in bytes.
 const MaxSearchQuery = 100
-
-// NormalizeSource canonicalizes a stack source for deduplication across
-// marketplaces and matching against installed stacks:
-//   - github:owner/repo[/ref] -> github:owner/repo (lowercased)
-//   - git+https://github.com/owner/repo[.git][?ref=...] -> github:owner/repo (lowercased)
-//   - other git+ URLs -> query stripped, trailing "/" and ".git" trimmed, host lowercased
-func NormalizeSource(source string) string {
-	source = strings.TrimSpace(source)
-	if rest, ok := strings.CutPrefix(source, "github:"); ok {
-		parts := strings.Split(rest, "/")
-		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-			return "github:" + strings.ToLower(parts[0]) + "/" + strings.ToLower(parts[1])
-		}
-		return "github:" + strings.ToLower(rest)
-	}
-	if raw, ok := strings.CutPrefix(source, "git+"); ok {
-		if u, err := url.Parse(raw); err == nil && u.Scheme != "" {
-			u.RawQuery = ""
-			u.Fragment = ""
-			p := strings.TrimSuffix(u.Path, "/")
-			if strings.HasSuffix(strings.ToLower(p), ".git") {
-				p = p[:len(p)-4]
-			}
-			if strings.EqualFold(u.Scheme, "https") && strings.EqualFold(u.Hostname(), "github.com") && (u.Port() == "" || u.Port() == "443") {
-				parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
-				if len(parts) == 2 && parts[0] != "" && parts[1] != "" {
-					return "github:" + strings.ToLower(parts[0]) + "/" + strings.ToLower(parts[1])
-				}
-			}
-			u.Scheme = strings.ToLower(u.Scheme)
-			u.Host = strings.ToLower(u.Host)
-			u.Path = p
-			return "git+" + u.String()
-		}
-	}
-	return source
-}
 
 // readableManifestVersion reports whether this daemon can read a stack
 // manifest with the given "major.minor" version string. Within major 1 the
@@ -62,9 +25,10 @@ func readableManifestVersion(version string) bool {
 }
 
 // searchIndexes runs search over already-parsed indexes in marketplace order,
-// deduplicating stacks by normalized source, listing every service with a
-// description as its own app entry, and annotating installed stack state.
-func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledStack, query string) ([]MarketplaceSearchApp, error) {
+// deduplicating stacks that name one repo, listing every service with a
+// description as its own app entry, and counting the stacks installed from
+// each repo.
+func searchIndexes(indexes []Index, installed source.Counts, query string) ([]MarketplaceSearchApp, error) {
 	if len(query) > MaxSearchQuery {
 		return nil, httpx.BadRequest("invalid_query", "query is longer than %d bytes", MaxSearchQuery)
 	}
@@ -84,11 +48,14 @@ func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledSta
 
 	for _, idx := range indexes {
 		for _, st := range idx.Stacks {
-			norm := NormalizeSource(st.Source)
-			if _, dup := seen[norm]; dup {
+			src, err := source.Parse(st.Source)
+			if err != nil {
 				continue
 			}
-			seen[norm] = struct{}{}
+			if _, dup := seen[src.Key()]; dup {
+				continue
+			}
+			seen[src.Key()] = struct{}{}
 
 			apps := make([]IndexService, 0, len(st.Services))
 			for _, svc := range st.Services {
@@ -100,9 +67,9 @@ func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledSta
 				continue
 			}
 
-			owner := SourceOwner(st.Source)
+			parts := src.Parts()
 			readable := readableManifestVersion(st.Version)
-			inst, hasInst := installed[norm]
+			count := installed.Of(src)
 
 			var stackNameWords, stackDescWords []string
 			if !empty {
@@ -134,15 +101,12 @@ func searchIndexes(indexes []Index, installed map[string]MarketplaceInstalledSta
 					Upstream:    svc.Upstream,
 					Icon:        svc.Icon,
 					Source:      st.Source,
-					Owner:       owner,
+					SourceParts: parts,
 					Stack:       st.Name,
 					StackApps:   len(apps),
 					Version:     st.Version,
 					Readable:    readable,
-				}
-				if hasInst {
-					instCopy := inst
-					res.Installed = &instCopy
+					Installed:   count,
 				}
 				hits = append(hits, hit{
 					score: score,

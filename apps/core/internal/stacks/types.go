@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"homelab-ngx.com/core/internal/services"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/sysupdates"
 )
 
@@ -94,6 +95,12 @@ type Stack struct {
 	RestartNeeded bool `json:"restart_needed" doc:"What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own."`
 
 	Source string `json:"source"`
+
+	// SourceParts The source as parts, so that no client reads the string.
+	SourceParts source.Parts `json:"source_parts" doc:"The source as parts, so that no client reads the string."`
+
+	// Draft The draft the stack is installed from, when its source is one.
+	Draft string `json:"draft,omitempty" doc:"The draft the stack is installed from, when its source is the repo of a stack written in the dashboard. Absent otherwise."`
 
 	// SourceDirty A local checkout had uncommitted changes at the last fetch. Only its commits are installed.
 	SourceDirty bool `json:"source_dirty" doc:"A local checkout had uncommitted changes at the last fetch. Only its commits are installed."`
