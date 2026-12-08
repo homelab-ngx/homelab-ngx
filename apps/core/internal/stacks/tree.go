@@ -3,20 +3,23 @@ package stacks
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"golang.org/x/sync/singleflight"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // maxTrees bounds the store paths remembered, one per locked source.
 const maxTrees = 256
 
 // Tree is the stack's commit as a folder: its copy in the Nix store,
-// read-only, with the stack's source and the commit. It is the approved
+// read-only (the stack's folder of it, for a stack in a folder of its repo),
+// with the stack's source and the commit. It is the approved
 // commit, or the fetched one while nothing is approved, as Icon reads.
-func (s *Service) Tree(ctx context.Context, name string) (dir, source, rev string, err error) {
+func (s *Service) Tree(ctx context.Context, name string) (dir, src, rev string, err error) {
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return "", "", "", err
@@ -31,6 +34,13 @@ func (s *Service) Tree(ctx context.Context, name string) (dir, source, rev strin
 	dir, err = s.trees.storePath(ctx, url, s.sshEnvFor(r.SshKey))
 	if err != nil {
 		return "", "", "", err
+	}
+	if sub := source.RefDir(url); sub != "" {
+		fi, err := lstatNoLinks(dir, sub)
+		if err != nil || !fi.IsDir() {
+			return "", "", "", httpx.Conflict("no_folder", "%s has no folder %s at %s", name, sub, rev)
+		}
+		dir = filepath.Join(dir, sub)
 	}
 	return dir, r.Source, rev, nil
 }

@@ -25,16 +25,20 @@ type Fetched struct {
 	URL string
 	// Manifest is the raw homelab-stack.json of that commit.
 	Manifest []byte
-	// StorePath is the commit's tree in the store; empty in tests.
+	// StorePath is the commit's tree in the store, the whole repo; empty
+	// in tests.
 	StorePath string
-	// NoFlake means the commit has no flake.nix at its root.
+	// Dir is the folder of the repo the stack is in (the source's dir);
+	// "" is the repo's root. The manifest and flake.nix are read there.
+	Dir string
+	// NoFlake means the commit has no flake.nix in the stack's folder.
 	NoFlake bool
 	// MinVersion is the manifest's minimum version, from manifest
 	// validation; the host stores it with the manifest.
 	MinVersion string
 }
 
-// ErrNoManifest means the source has no homelab-stack.json.
+// ErrNoManifest means the source has no homelab-stack.json (in its folder).
 var ErrNoManifest = errors.New("the repo has no " + ManifestFile)
 
 // ErrFileInvalid means a file read from a fetched repo is not a regular file
@@ -70,24 +74,28 @@ func (n *NixSource) Fetch(ctx context.Context, source string) (Fetched, error) {
 
 // FetchWithEnv resolves source to its newest commit using extra environment
 // variables (such as GIT_SSH_COMMAND for a private repository).
-func (n *NixSource) FetchWithEnv(ctx context.Context, source string, env []string) (Fetched, error) {
-	out, url, err := n.prefetchLocked(ctx, source, env)
+func (n *NixSource) FetchWithEnv(ctx context.Context, src string, env []string) (Fetched, error) {
+	out, url, err := n.prefetchLocked(ctx, src, env)
 	if err != nil {
 		return Fetched{}, err
 	}
-	data, err := n.readFile(out.StorePath, ManifestFile, MaxManifestSize)
+	dir := source.RefDir(url)
+	data, err := n.readFile(out.StorePath, path.Join(dir, ManifestFile), MaxManifestSize)
 	if errors.Is(err, fs.ErrNotExist) {
+		if dir != "" {
+			return Fetched{}, fmt.Errorf("%w in %s", ErrNoManifest, dir)
+		}
 		return Fetched{}, ErrNoManifest
 	}
 	if err != nil {
 		return Fetched{}, err
 	}
-	_, err = n.readFile(out.StorePath, FlakeFile, MaxManifestSize)
+	_, err = n.readFile(out.StorePath, path.Join(dir, FlakeFile), MaxManifestSize)
 	noFlake := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !noFlake {
 		return Fetched{}, err
 	}
-	return Fetched{Rev: out.Locked.Rev, URL: url, Manifest: data, StorePath: out.StorePath, NoFlake: noFlake}, nil
+	return Fetched{Rev: out.Locked.Rev, URL: url, Manifest: data, StorePath: out.StorePath, Dir: dir, NoFlake: noFlake}, nil
 }
 
 func (n *NixSource) prefetchLocked(ctx context.Context, ref string, env []string) (prefetched, string, error) {
@@ -99,7 +107,13 @@ func (n *NixSource) prefetchLocked(ctx context.Context, ref string, env []string
 	if l.Rev == "" || !strings.HasPrefix(out.StorePath, "/nix/store/") {
 		return prefetched{}, "", errors.New("nix flake prefetch: the source did not resolve to a commit")
 	}
-	url, err := source.Locked(l.Type, l.Owner, l.Repo, l.URL, l.Ref, l.Rev)
+	// The folder is taken from the reference asked for; nix's locked dir
+	// is used only when that has none.
+	dir := source.RefDir(ref)
+	if dir == "" {
+		dir = l.Dir
+	}
+	url, err := source.Locked(l.Type, l.Owner, l.Repo, l.URL, l.Ref, l.Rev, dir)
 	if err != nil {
 		return prefetched{}, "", fmt.Errorf("nix flake prefetch: %w", err)
 	}

@@ -369,7 +369,7 @@
   <MarketplacesDialog open={marketplacesOpen} onOpenChange={(o) => (marketplacesOpen = o)} />
 {:else if stack.data && answer}
   {@const s = stack.data}
-  {@const summaryLine = `${stackTitle(s)} · ${s.draft ? "written in the dashboard" : s.source_parts.name} · ${s.fetched.rev.slice(0, 7)}`}
+  {@const summaryLine = `${stackTitle(s)} · ${s.draft ? "written in the dashboard" : s.source_parts.name}${s.source_parts.folder ? ` · ${s.source_parts.folder}` : ""} · ${s.fetched.rev.slice(0, 7)}`}
   {#if wizard.step === 1}
     <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
       <h2 id="services-step-h" class="font-semibold">

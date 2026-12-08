@@ -53,7 +53,8 @@ const (
 	// ProblemFetchFailed means the stack's repo could not be read; the last
 	// entry read from it, if any, is still shown.
 	ProblemFetchFailed StackProblem = "fetch_failed"
-	// ProblemNoManifest means the repo has no homelab-stack.json.
+	// ProblemNoManifest means the stack's folder of its repo (the root, when
+	// its source names none) has no homelab-stack.json.
 	ProblemNoManifest StackProblem = "no_manifest"
 	// ProblemInvalidManifest means the manifest fails this host's rules.
 	ProblemInvalidManifest StackProblem = "invalid_manifest"

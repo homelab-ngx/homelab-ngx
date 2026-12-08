@@ -196,6 +196,7 @@
               {#if gen}version {shortRev(gen.rev)} · built {stamp(gen.built_at)} ·{/if}
               {#if gen || (attempts.data?.length ?? 0) > 0}<button type="button" class="link" onclick={() => (versionsOpen = true)}>Versions…</button> ·{/if}
               {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
+              {#if src.folder}· {src.folder}{/if}
             </p>
           </div>
           {#if routeLinks(s.approved, s.declined_grants).length > 0}

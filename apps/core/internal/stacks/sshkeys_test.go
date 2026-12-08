@@ -15,6 +15,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -384,5 +385,82 @@ func TestAddTokenFallbackStillWorksWithoutSSH(t *testing.T) {
 	}
 	if row, _ := svc.st.Queries().GetStack(context.Background(), s.Name); row.SshKey != "" {
 		t.Errorf("token stack got ssh_key = %q, want empty", row.SshKey)
+	}
+}
+
+// Two folders of one private repo share its deploy key: the second stack
+// asks for nothing new, even when the key is the repo's own (dedicated)
+// key and the host key is free again.
+func TestAddFoldersOfAPrivateRepoShareItsKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	granted := map[string]map[string]bool{"alice/other": {}, "alice/mono": {}}
+	src := &fakeEnvSource{fn: func(_ context.Context, ref string, env []string) (Fetched, error) {
+		if strings.HasPrefix(ref, "github:") {
+			return Fetched{}, errors.New("error: unable to download 'https://api.github.com/repos/x/commits/HEAD': HTTP error 404")
+		}
+		sshCmd := sshCmdFromEnv(env)
+		for repo, keys := range granted {
+			base := "git+ssh://git@github.com/" + repo + ".git"
+			if ref != base && !strings.HasPrefix(ref, base+"?") {
+				continue
+			}
+			for keyPath := range keys {
+				if strings.Contains(sshCmd, keyPath) {
+					dir := source.RefDir(ref)
+					name := strings.TrimPrefix(repo, "alice/")
+					if dir != "" {
+						name = strings.ReplaceAll(dir, "/", "-")
+					}
+					return Fetched{
+						Rev: "rev1", URL: base + "?rev=rev1" + map[bool]string{true: "&dir=" + dir}[dir != ""], Dir: dir,
+						Manifest: []byte(`{"version":"1.0","name":"` + name + `","nixpkgs":"nixos-unstable"}`),
+					}, nil
+				}
+			}
+			return Fetched{}, errors.New("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.")
+		}
+		return Fetched{}, errors.New("unexpected source: " + ref)
+	}}
+	svc, _ := newSSHTestService(t, src)
+	hostInfo, err := svc.sshKeys.ensureHostKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The host key is on another repo, so alice/mono gets a key of its own.
+	granted["alice/other"][hostInfo.KeyPath] = true
+	if _, err := svc.Add(ctx, "github:alice/other", ""); err != nil {
+		t.Fatalf("add other: %v", err)
+	}
+	_, err = svc.Add(ctx, "github:alice/mono?dir=stacks/a", "")
+	var p *httpx.Problem
+	if !errors.As(err, &p) || p.Code != "private_repo" || p.Ext["host_key"] != false {
+		t.Fatalf("first folder add = %v, want private_repo with the repo's own key", err)
+	}
+	dedName := repoKeyName("alice", "mono")
+	dedInfo, err := svc.sshKeys.readKey(dedName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted["alice/mono"][dedInfo.KeyPath] = true
+	a, err := svc.Add(ctx, "github:alice/mono?dir=stacks/a", "")
+	if err != nil {
+		t.Fatalf("retry first folder: %v", err)
+	}
+	if a.Source != "github:alice/mono?dir=stacks/a" || a.SourceParts.Folder != "stacks/a" {
+		t.Fatalf("stack a = %q %+v", a.Source, a.SourceParts)
+	}
+	// The host key is free again; the second folder still uses mono's key.
+	if err := svc.Remove(ctx, "other"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.Add(ctx, "github:alice/mono?dir=stacks/b", "")
+	if err != nil {
+		t.Fatalf("second folder add asked for something: %v", err)
+	}
+	for _, n := range []string{a.Name, b.Name} {
+		if row, _ := svc.st.Queries().GetStack(ctx, n); row.SshKey != dedName {
+			t.Errorf("%s ssh_key = %q, want %q", n, row.SshKey, dedName)
+		}
 	}
 }

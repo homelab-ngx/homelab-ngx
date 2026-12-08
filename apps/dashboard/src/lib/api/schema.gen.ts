@@ -4678,6 +4678,8 @@ export interface components {
         Parts: {
             /** @description The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch. */
             branch?: string;
+            /** @description The folder of the repo the stack is in, relative to the repo's root. Absent for a stack at the root. */
+            folder?: string;
             /** @description The source is a git checkout on this host. */
             local: boolean;
             /** @description Short name of the repo: owner/repo on GitHub, host/path on another git host, the folder of a local checkout. The source itself when the host cannot read it. */

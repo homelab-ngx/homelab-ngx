@@ -10,7 +10,18 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"homelab-ngx.com/core/internal/source"
 )
+
+// testMarket is the marketplace the index tests read an index of.
+var testMarket = func() source.Source {
+	src, err := source.ParseStored("github:kim/market")
+	if err != nil {
+		panic(err)
+	}
+	return src
+}()
 
 // indexOf is a version 2.0 index listing the raw JSON entries.
 func indexOf(entries ...string) string {
@@ -71,10 +82,81 @@ func TestParseIndex(t *testing.T) {
 			want: []IndexEntry{{Source: "github:example/a", Featured: true}},
 		},
 		{
-			name:    "a path entry dropped",
-			in:      indexOf(`{"path":"stacks/a"}`, `{"path":"stacks/b","source":"github:example/b"}`, `{"source":"github:example/c"}`),
-			want:    []IndexEntry{{Source: "github:example/c"}},
-			skipped: 2,
+			name: "path entries are folders of the marketplace's repo",
+			in: indexOf(
+				`{"path":"stacks/a","featured":true}`,
+				`{"path":"stacks/b/"}`,
+				`{"source":"github:kim/market?dir=stacks/c"}`,
+				`{"source":"github:kim/market"}`,
+			),
+			want: []IndexEntry{
+				{Source: "github:kim/market?dir=stacks/a", Featured: true},
+				{Source: "github:kim/market?dir=stacks/b"},
+				{Source: "github:kim/market?dir=stacks/c"},
+				{Source: "github:kim/market"},
+			},
+		},
+		{
+			name: "sources with a folder",
+			in: indexOf(
+				`{"source":"github:example/a?dir=stacks/x"}`,
+				`{"source":"github:example/a?dir=stacks/y"}`,
+				`{"source":"github:example/a/dev?dir=stacks/z"}`,
+				`{"source":"git+https://codeberg.org/x/y.git?ref=main&dir=one"}`,
+				`{"source":"git+https://codeberg.org/x/y?dir=two&ref=main"}`,
+				`{"source":"git+https://codeberg.org/x/y?dir=three"}`,
+			),
+			want: []IndexEntry{
+				{Source: "github:example/a?dir=stacks/x"},
+				{Source: "github:example/a?dir=stacks/y"},
+				{Source: "github:example/a/dev?dir=stacks/z"},
+				{Source: "git+https://codeberg.org/x/y?ref=main&dir=one"},
+				{Source: "git+https://codeberg.org/x/y?ref=main&dir=two"},
+				{Source: "git+https://codeberg.org/x/y?dir=three"},
+			},
+		},
+		{
+			name: "faulty path entries dropped",
+			in: indexOf(
+				`{"path":"stacks/a","source":"github:example/a"}`,
+				`{"path":""}`,
+				`{"path":"/stacks/a"}`,
+				`{"path":"../a"}`,
+				`{"path":"stacks/../a"}`,
+				`{"path":"./a"}`,
+				`{"path":"stacks//a"}`,
+				`{"path":"a?b"}`,
+				`{"path":42}`,
+				`{"path":["a"]}`,
+				`{"path":"stacks/ok"}`,
+			),
+			want:    []IndexEntry{{Source: "github:kim/market?dir=stacks/ok"}},
+			skipped: 10,
+		},
+		{
+			name: "a folder listed twice dropped",
+			in: indexOf(
+				`{"path":"stacks/a"}`,
+				`{"source":"github:Kim/Market?dir=stacks/a"}`,
+				`{"source":"github:kim/market/dev?dir=stacks/a"}`,
+				`{"source":"git+https://codeberg.org/x/y?dir=a"}`,
+				`{"source":"git+https://codeberg.org/x/y.git?dir=a/"}`,
+			),
+			want:    []IndexEntry{{Source: "github:kim/market?dir=stacks/a"}, {Source: "git+https://codeberg.org/x/y?dir=a"}},
+			skipped: 3,
+		},
+		{
+			name: "faulty folders in a source dropped",
+			in: indexOf(
+				`{"source":"github:example/a?dir=../b"}`,
+				`{"source":"github:example/a?dir=/b"}`,
+				`{"source":"github:example/a?dir="}`,
+				`{"source":"github:example/a?ref=main"}`,
+				`{"source":"git+https://codeberg.org/x/y?dir=a&dir=b"}`,
+				`{"source":"git+ssh://git@codeberg.org/x/y?dir=a"}`,
+			),
+			want:    []IndexEntry{},
+			skipped: 6,
 		},
 		{
 			name: "non-public sources dropped",
@@ -132,7 +214,7 @@ func TestParseIndex(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			idx, skipped, err := ParseIndex([]byte(tt.in))
+			idx, skipped, err := ParseIndex([]byte(tt.in), testMarket)
 			if err != nil {
 				t.Fatalf("ParseIndex: %v", err)
 			}
@@ -156,11 +238,41 @@ func TestParseIndex(t *testing.T) {
 	}
 }
 
+func TestParseIndexPathOnABranch(t *testing.T) {
+	t.Parallel()
+	in := []byte(indexOf(`{"path":"stacks/a"}`, `{"source":"github:example/b"}`))
+	for _, tt := range []struct {
+		market string
+		want   []IndexEntry
+	}{
+		{"github:kim/market/release", []IndexEntry{{Source: "github:kim/market/release?dir=stacks/a"}, {Source: "github:example/b"}}},
+		{"git+https://codeberg.org/kim/market.git?ref=dev", []IndexEntry{{Source: "git+https://codeberg.org/kim/market?ref=dev&dir=stacks/a"}, {Source: "github:example/b"}}},
+		// A marketplace in a folder, or none, has no folder to list.
+		{"github:kim/market?dir=x", []IndexEntry{{Source: "github:example/b"}}},
+		{"", []IndexEntry{{Source: "github:example/b"}}},
+	} {
+		var market source.Source
+		if tt.market != "" {
+			var err error
+			if market, err = source.ParseStored(tt.market); err != nil {
+				t.Fatal(err)
+			}
+		}
+		idx, skipped, err := ParseIndex(in, market)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.market, err)
+		}
+		if !reflect.DeepEqual(idx.Stacks, tt.want) || skipped != 2-len(tt.want) {
+			t.Errorf("%s: stacks %+v (skipped %d), want %+v", tt.market, idx.Stacks, skipped, tt.want)
+		}
+	}
+}
+
 func TestParseIndexRefused(t *testing.T) {
 	t.Parallel()
 	exact := []byte(indexOf())
 	exact = append(exact, bytes.Repeat([]byte(" "), MaxIndexSize-len(exact))...)
-	if _, _, err := ParseIndex(exact); err != nil {
+	if _, _, err := ParseIndex(exact, testMarket); err != nil {
 		t.Fatalf("an index of exactly MaxIndexSize bytes: %v", err)
 	}
 
@@ -193,7 +305,7 @@ func TestParseIndexRefused(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := ParseIndex([]byte(tt.in))
+			_, _, err := ParseIndex([]byte(tt.in), testMarket)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want one with %q", err, tt.want)
 			}
@@ -242,8 +354,10 @@ func TestIndexSchema(t *testing.T) {
 		t.Errorf("stacks maxItems = %d, want %d", root.Properties.Stacks.MaxItems, MaxStacks)
 	}
 
-	// An entry's properties are IndexEntry's fields.
-	var fields, props []string
+	// An entry's properties are IndexEntry's fields and path, which the
+	// host turns into a source.
+	fields := []string{"path"}
+	var props []string
 	rt := reflect.TypeFor[IndexEntry]()
 	for i := range rt.NumField() {
 		name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
@@ -255,26 +369,85 @@ func TestIndexSchema(t *testing.T) {
 	slices.Sort(fields)
 	slices.Sort(props)
 	if !slices.Equal(fields, props) {
-		t.Errorf("IndexEntry has %v, the schema's stack has %v", fields, props)
+		t.Errorf("IndexEntry has %v and path, the schema's stack has %v", fields, props)
 	}
 
 	// The source pattern accepts what ParseIndex keeps, and refuses what
 	// it drops as not public.
 	src := regexp.MustCompile(root.Definitions.Stack.Properties["source"].Pattern)
 	for s, want := range map[string]bool{
-		"github:homelab-ngx/stack-arr":                true,
-		"github:example/stack-branch/release/v1":      true,
-		"git+https://codeberg.org/example/stack-foo":  true,
-		"git+https://codeberg.org/x/stack.git?ref=v1": true,
-		"git+ssh://git@example.org/org/private.git":   false,
-		"git+file:///srv/stacks/a":                    false,
+		"github:homelab-ngx/stack-arr":                       true,
+		"github:example/stack-branch/release/v1":             true,
+		"github:example/stacks?dir=immich":                   true,
+		"github:example/stacks/dev?dir=apps/immich":          true,
+		"git+https://codeberg.org/example/stack-foo":         true,
+		"git+https://codeberg.org/x/stack.git?ref=v1":        true,
+		"git+https://codeberg.org/x/stacks?dir=a/b":          true,
+		"git+https://codeberg.org/x/stacks?ref=v1&dir=a":     true,
+		"git+https://codeberg.org/x/stacks?dir=a&ref=v1":     true,
+		"git+ssh://git@example.org/org/private.git":          false,
+		"git+file:///srv/stacks/a":                           false,
+		"github:example/stacks?dir=../a":                     false,
+		"github:example/stacks?dir=/a":                       false,
+		"github:example/stacks?ref=main":                     false,
+		"git+https://codeberg.org/x/stacks?dir=a&ref=v1&x=1": false,
 	} {
 		if src.MatchString(s) != want {
 			t.Errorf("source pattern on %q = %v, want %v", s, !want, want)
 		}
-		idx, _, err := ParseIndex([]byte(indexOf(`{"source":"` + s + `"}`)))
+		idx, _, err := ParseIndex([]byte(indexOf(`{"source":"`+s+`"}`)), testMarket)
 		if err != nil || (len(idx.Stacks) == 1) != want {
 			t.Errorf("ParseIndex keeps %q = %v (%v), want %v", s, len(idx.Stacks) == 1, err, want)
 		}
+	}
+
+	// The path pattern accepts what ParseIndex keeps.
+	pathRE := regexp.MustCompile(root.Definitions.Stack.Properties["path"].Pattern)
+	for p, want := range map[string]bool{
+		"immich":         true,
+		"stacks/immich":  true,
+		"stacks/immich/": true,
+		"a.b/c_d-e":      true,
+		"":               false,
+		"/stacks":        false,
+		"..":             false,
+		"stacks/../a":    false,
+		"./a":            false,
+		"a/.":            false,
+		"a//b":           false,
+		"a b":            false,
+	} {
+		if pathRE.MatchString(p) != want {
+			t.Errorf("path pattern on %q = %v, want %v", p, !want, want)
+		}
+		idx, _, err := ParseIndex([]byte(indexOf(`{"path":"`+p+`"}`)), testMarket)
+		if err != nil || (len(idx.Stacks) == 1) != want {
+			t.Errorf("ParseIndex keeps path %q = %v (%v), want %v", p, len(idx.Stacks) == 1, err, want)
+		}
+	}
+
+	// An entry has a source or a path, not both.
+	var stack struct {
+		OneOf []struct {
+			Required []string `json:"required"`
+		} `json:"oneOf"`
+	}
+	var defs struct {
+		Definitions struct {
+			Stack json.RawMessage `json:"stack"`
+		} `json:"definitions"`
+	}
+	if err := json.Unmarshal(IndexSchema, &defs); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(defs.Definitions.Stack, &stack); err != nil {
+		t.Fatal(err)
+	}
+	var oneOf []string
+	for _, o := range stack.OneOf {
+		oneOf = append(oneOf, strings.Join(o.Required, ","))
+	}
+	if !slices.Equal(oneOf, []string{"source", "path"}) {
+		t.Errorf("stack oneOf requires %v, want source or path", oneOf)
 	}
 }

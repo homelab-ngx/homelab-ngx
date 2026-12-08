@@ -362,6 +362,9 @@ func (x *deployRun) build(ctx context.Context) (string, string) {
 	if err != nil {
 		return DeployFailed, err.Error()
 	}
+	if from.Dir() != "" {
+		return DeployFailed, "the image is built from the root of its repo; the source names the folder " + from.Dir()
+	}
 	// The build fetches the repo's HEAD, whatever branch the source names.
 	url, _, local := from.Remote()
 	if local != "" {

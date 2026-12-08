@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"strings"
 	"sync"
 
@@ -92,7 +93,8 @@ func (s *Service) readStacks(ctx context.Context, idx Index, old cache) []cached
 	return out
 }
 
-// readStack reads one stack's manifest at its newest commit and lists it.
+// readStack reads one stack's manifest, in its folder of its repo, at the
+// repo's newest commit, and lists it.
 func (s *Service) readStack(ctx context.Context, src source.Source, last cachedStack) cachedStack {
 	failed := func(err error) cachedStack {
 		last.Problem, last.ProblemDetail = ProblemFetchFailed, err.Error()
@@ -113,8 +115,10 @@ func (s *Service) readStack(ctx context.Context, src source.Source, last cachedS
 			return last
 		}
 	}
-	commit, data, err := s.files.File(ctx, src, stacks.ManifestFile, stacks.MaxManifestSize)
+	commit, data, err := s.files.File(ctx, src, path.Join(src.Dir(), stacks.ManifestFile), stacks.MaxManifestSize)
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && src.Dir() != "":
+		return cachedStack{Commit: commit, Problem: ProblemNoManifest, ProblemDetail: "folder " + src.Dir() + " of the repo has no " + stacks.ManifestFile}
 	case errors.Is(err, fs.ErrNotExist):
 		return cachedStack{Commit: commit, Problem: ProblemNoManifest, ProblemDetail: "the repo has no " + stacks.ManifestFile}
 	case errors.Is(err, stacks.ErrFileInvalid):

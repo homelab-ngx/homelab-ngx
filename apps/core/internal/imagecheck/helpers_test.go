@@ -1511,6 +1511,200 @@ func (s *S) legacyManifestRefused() {
 	s.ok("legacy integer manifest version 15 refused with migrate guidance")
 }
 
+// hasStackFolders is a probe for has: the API's source parts name a folder
+// of the repo (nix's ?dir=). A version without /api/openapi.json has not.
+func (s *S) hasStackFolders() (bool, error) {
+	r, err := s.try(http.MethodGet, "openapi.json", nil)
+	if err != nil {
+		return false, err
+	}
+	if r.Status == http.StatusNotFound {
+		return false, nil
+	}
+	if r.Status/100 != 2 {
+		return false, fmt.Errorf("GET /api/openapi.json: %s", r)
+	}
+	return at(parse(r.Body), "components.schemas.Parts.properties.folder") != nil, nil
+}
+
+// stackFolders installs two stacks from two folders of one local repo
+// (git+file://…?dir=stacks/a and ?dir=stacks/b); suba imports a module from
+// shared/, outside its folder. One commit that changes only shared/ is an
+// update for both: after a fetch each has it approved (no new grants or
+// services) and waiting as a definition update, and the update builds it.
+// It then removes both, restores them from the lock's entries, and checks
+// that both come back from their folders and run the same commit.
+func (s *S) stackFolders() {
+	s.t.Helper()
+	if !s.has("stacks in a folder of a repo", s.hasStackFolders) {
+		return
+	}
+	const repo = "/var/lib/stack-src/mono"
+	names := []string{"suba", "subb"}
+	folder := map[string]string{"suba": "stacks/a", "subb": "stacks/b"}
+	source := func(n string) string { return "git+file://" + repo + "?dir=" + folder[n] }
+	manifest := func(n string) string {
+		return `{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.0",
+  "name": "` + n + `",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "nginx.service", "label": "Web", "required": true }],
+  "grants": { "routes": [{ "host": "` + n + `", "port": 8080 }] },
+  "health": { "http": { "port": 8080, "path": "/" } }
+}
+`
+	}
+	web := func(body string) string {
+		return `{ ... }:
+{
+  services.nginx = {
+    enable = true;
+    virtualHosts.default = {
+      default = true;
+      listen = [{ addr = "0.0.0.0"; port = 8080; }];
+      locations."/".extraConfig = "default_type text/html; return 200 '<p>` + body + `</p>';";
+    };
+  };
+}
+`
+	}
+	const commit = "git -c user.name=check -c user.email=check@example.com commit -q"
+	stop := func(n string) {
+		s.ask("POST", "stacks/"+n+"/stop", nil, n+" stop refused")
+		if !s.until(2*time.Minute, func() bool {
+			v := s.getJ("stacks/" + n)
+			return !bAt(v, "running") && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+		}) {
+			s.die("%s did not stop", n)
+		}
+	}
+	// runsRev waits until n runs a generation built from rev.
+	runsRev := func(n, rev, what string) {
+		if !s.until(10*time.Minute, func() bool {
+			v := s.getJ("stacks/" + n)
+			if e := sAt(v, "operation.error"); e != "" {
+				s.die("%s %s failed: %s", n, what, e)
+			}
+			if !bAt(v, "running") || (at(v, "operation") != nil && at(v, "operation.finished_at") == nil) {
+				return false
+			}
+			cur := nAt(v, "generation")
+			for _, g := range list(v, "generations") {
+				if nAt(g, "id") == cur && sAt(g, "rev") == rev {
+					return true
+				}
+			}
+			return false
+		}) {
+			s.die("%s did not run %s after its %s in 10 minutes: %s", n, rev, what,
+				pick(s.getJ("stacks/"+n), "running", "generation", "operation"))
+		}
+	}
+
+	s.must("rm -rf " + repo + " && mkdir -p " + repo + "/shared " + repo + "/stacks/a " + repo + "/stacks/b")
+	s.putData(repo+"/shared/web.nix", web("suba-1"))
+	s.putData(repo+"/stacks/a/flake.nix", "{\n  outputs = _: { nixosModules.default = import ../../shared/web.nix; };\n}\n")
+	s.putData(repo+"/stacks/a/homelab-stack.json", manifest("suba"))
+	s.putData(repo+"/stacks/b/flake.nix", "{\n  outputs = _: {\n    nixosModules.default =\n"+web("subb-1")+"    ;\n  };\n}\n")
+	s.putData(repo+"/stacks/b/homelab-stack.json", manifest("subb"))
+	s.must("cd " + repo + " && git init -q && git add -A && " + commit + "m folders-1")
+	rev1 := s.must("git -C " + repo + " rev-parse HEAD")
+
+	for _, n := range names {
+		st := s.post("stacks", map[string]string{"name": n, "source": source(n)}, n+" install from "+folder[n]+" refused")
+		if sAt(st, "fetched.rev") != rev1 {
+			s.die("%s fetched %s from %s, want %s", n, sAt(st, "fetched.rev"), source(n), rev1)
+		}
+		if sAt(st, "source_parts.folder") != folder[n] {
+			s.die("%s source_parts = %s, want folder %s", n, compact(at(st, "source_parts")), folder[n])
+		}
+		s.ask("POST", "stacks/"+n+"/approve", map[string]any{"rev": rev1}, n+" approve refused")
+		s.ask("POST", "stacks/"+n+"/start", nil, n+" start refused")
+	}
+	for _, n := range names {
+		runsRev(n, rev1, "start")
+		if !s.serves(n, "/", n+"-1") {
+			s.die("%s does not serve its page from %s", n, folder[n])
+		}
+	}
+
+	// One commit that changes only shared/, outside both folders.
+	s.putData(repo+"/shared/web.nix", web("suba-2"))
+	s.must("cd " + repo + " && " + commit + "am shared-2")
+	rev2 := s.must("git -C " + repo + " rev-parse HEAD")
+	for _, n := range names {
+		s.ask("POST", "stacks/"+n+"/fetch", nil, n+" fetch refused")
+		st := s.getJ("stacks/" + n)
+		if sAt(st, "fetched.rev") != rev2 || sAt(st, "approved.rev") != rev2 {
+			s.die("%s after a commit outside its folder: fetched=%s approved=%s, want %s for both",
+				n, sAt(st, "fetched.rev"), sAt(st, "approved.rev"), rev2)
+		}
+		if sAt(st, "update_state") != "commits_available" || !contains(list(st, "update_reasons"), "definition") {
+			s.die("%s offers no update for %s: %s", n, rev2, pick(st, "update_state", "update_reasons"))
+		}
+	}
+	for _, n := range names {
+		s.ask("POST", "stacks/"+n+"/update", nil, n+" update refused")
+		runsRev(n, rev2, "update")
+	}
+	if !s.serves("suba", "/", "suba-2") {
+		s.die("suba does not serve the changed module from shared/ after its update")
+	}
+	if !s.serves("subb", "/", "subb-1") {
+		s.die("subb does not serve its page after its update")
+	}
+
+	// The lock's entries, before a removal rewrites it.
+	var entries []any
+	for _, e := range list(s.getJ("stacks-lock"), "stacks") {
+		n := sAt(e, "name")
+		if folder[n] == "" {
+			continue
+		}
+		if sAt(e, "rev") != rev2 || !strings.Contains(sAt(e, "source"), "dir="+folder[n]) || !strings.Contains(sAt(e, "url"), "dir="+folder[n]) {
+			s.die("the lock's entry for %s does not name %s at %s: %s", n, folder[n], rev2, pick(e, "source", "url", "rev"))
+		}
+		entries = append(entries, e)
+	}
+	if len(entries) != len(names) {
+		s.die("the lock has %d of %v", len(entries), names)
+	}
+	version := nAt(s.getJ("stacks-lock"), "version")
+	for _, n := range names {
+		stop(n)
+		s.ask("DELETE", "stacks/"+n, nil, n+" removal refused")
+		if c := s.code(http.MethodGet, "stacks/"+n, nil); c != http.StatusNotFound {
+			s.die("GET /api/stacks/%s after removal = %d, want 404", n, c)
+		}
+	}
+	res := s.post("stacks-lock/restore", map[string]any{"version": int(version), "stacks": entries}, "restoring the folder stacks refused")
+	for _, n := range names {
+		if !contains(list(res, "restored"), n) {
+			s.die("the restore did not bring back %s: %s", n, compact(res))
+		}
+	}
+	for _, n := range names {
+		// The lock's entries were taken while both ran, so the restore starts them.
+		runsRev(n, rev2, "restore")
+		if st := s.getJ("stacks/" + n); sAt(st, "source_parts.folder") != folder[n] || sAt(st, "approved.rev") != rev2 {
+			s.die("%s after the restore: %s", n, pick(st, "source", "source_parts", "approved"))
+		}
+	}
+	if !s.serves("suba", "/", "suba-2") || !s.serves("subb", "/", "subb-1") {
+		s.die("the restored folder stacks do not serve their pages")
+	}
+
+	// Clean up so later steps see only site.
+	for _, n := range names {
+		stop(n)
+		s.ask("DELETE", "stacks/"+n, nil, n+" removal refused")
+	}
+	s.must("rm -rf " + repo)
+	s.st.StackFolders = true
+	s.ok("two stacks installed from two folders of one repo, one importing a module outside its folder; one commit there was an update for both, and both came back from the lock")
+}
+
 // stackEnabledLive exercises a later service toggle (with manifest dependency
 // cascade) and a live route decline/re-approval on a running stack through
 // POST /stacks/{name}/enabled/check and PUT /stacks/{name}/enabled.

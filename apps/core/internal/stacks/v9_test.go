@@ -105,7 +105,7 @@ func TestCheckIconFiles(t *testing.T) {
 		"icons/app.svg/x.svg":       "not a plain file",
 	} {
 		m := Manifest{Version: "1.0", Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
-		err := CheckIconFiles(root, m)
+		err := CheckIconFiles(root, "", m)
 		switch {
 		case want == "" && err != nil:
 			t.Errorf("%s: %v", icon, err)
@@ -114,6 +114,38 @@ func TestCheckIconFiles(t *testing.T) {
 		case want != "" && !strings.HasPrefix(err.Error(), "services[0].icon: "):
 			t.Errorf("%s: %v does not name the field", icon, err)
 		}
+	}
+}
+
+// A stack in a folder of its repo names its icon files from that folder,
+// and none of them can climb out of it.
+func TestCheckIconFilesInAFolder(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, name := range []string{"stacks/a/icons/app.svg", "icons/root.svg"} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("<svg/>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for icon, want := range map[string]string{
+		"icons/app.svg":  "",
+		"icons/root.svg": "is not in the repo",
+	} {
+		m := Manifest{Version: "1.0", Services: []ServiceMeta{{Unit: "a.service", Icon: icon}}}
+		err := CheckIconFiles(root, "stacks/a", m)
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v", icon, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: err %v, want %q", icon, err, want)
+		}
+	}
+	if validIcon("../icons/root.svg") == nil {
+		t.Error("an icon path may leave the stack's folder")
 	}
 }
 

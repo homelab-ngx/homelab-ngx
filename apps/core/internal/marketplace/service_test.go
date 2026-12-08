@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"reflect"
 	"sync"
 	"testing"
@@ -54,8 +55,9 @@ type fakeRepo struct {
 	files   map[string]fakeFile
 }
 
-// fakeFiles is a set of repos keyed by stored source. A repo it does not
-// have cannot be reached.
+// fakeFiles is a set of repos keyed by the stored source of the repo's
+// root; a file's name is its path in the repo. A repo it does not have
+// cannot be reached.
 type fakeFiles struct {
 	mu    sync.Mutex
 	repos map[string]*fakeRepo
@@ -75,12 +77,21 @@ func stored(s string) string {
 	return src.String()
 }
 
+// rootOf is the stored source of the root of src's repo.
+func rootOf(src string) string {
+	s, err := source.Parse(src)
+	if err != nil {
+		panic(err)
+	}
+	return s.Root().String()
+}
+
 // repo returns src's repo, made at commit "c0" when it is new. f.mu is held.
 func (f *fakeFiles) repo(src string) *fakeRepo {
-	r := f.repos[stored(src)]
+	r := f.repos[rootOf(src)]
 	if r == nil {
 		r = &fakeRepo{commit: "c0", files: map[string]fakeFile{}}
-		f.repos[stored(src)] = r
+		f.repos[rootOf(src)] = r
 	}
 	return r
 }
@@ -149,7 +160,7 @@ func (f *fakeFiles) Head(_ context.Context, src source.Source) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.heads[src.String()]++
-	r := f.repos[src.String()]
+	r := f.repos[src.Root().String()]
 	switch {
 	case r == nil:
 		return "", errUnreachable
@@ -163,11 +174,11 @@ func (f *fakeFiles) File(_ context.Context, src source.Source, name string, maxB
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads[src.String()+" "+name]++
-	want := map[string]int64{IndexFile: MaxIndexSize, stacks.ManifestFile: stacks.MaxManifestSize}[name]
+	want := map[string]int64{IndexFile: MaxIndexSize, path.Join(src.Dir(), stacks.ManifestFile): stacks.MaxManifestSize}[name]
 	if want == 0 || maxBytes != want {
 		return "", nil, fmt.Errorf("unexpected read of %s (max %d)", name, maxBytes)
 	}
-	r := f.repos[src.String()]
+	r := f.repos[src.Root().String()]
 	switch {
 	case r == nil:
 		return "", nil, errUnreachable
@@ -346,6 +357,8 @@ func TestAddRefusals(t *testing.T) {
 		{name: "the default as a pasted page", given: "https://github.com/Homelab-NGX/marketplace", status: http.StatusConflict, code: "marketplace_exists"},
 		{name: "ssh", given: "git@example.org:kim/marketplace.git", status: http.StatusUnprocessableEntity, code: "not_public"},
 		{name: "local", given: "/srv/marketplace", status: http.StatusUnprocessableEntity, code: "not_public"},
+		{name: "a folder", given: "github:kim/market?dir=stacks", status: http.StatusBadRequest, code: "invalid_source"},
+		{name: "a folder's page", given: "https://github.com/kim/market/tree/main/stacks", status: http.StatusBadRequest, code: "invalid_source"},
 		{
 			name: "refused by the reader as not public", given: "git+https://example.org/kim/odd",
 			setup: func() {
@@ -434,7 +447,7 @@ func listedMarketplace(ff *fakeFiles) {
 		`{"source":"`+srcNew+`"}`,
 		`{"source":"`+srcBig+`"}`,
 		`{"source":"`+srcDown+`"}`,
-		`{"path":"stacks/local"}`,
+		`{"path":"../outside"}`,
 		`{"source":"git+ssh://git@example.org/kim/private"}`,
 	))
 	ff.put(srcJellyfin, "j1", stacks.ManifestFile, jellyfinManifest)
@@ -621,7 +634,7 @@ func TestRefreshReadsAMovedIndex(t *testing.T) {
 
 	// The index drops arr and features jellyfin: jellyfin's listing is
 	// kept without a fetch, and arr is gone.
-	ff.put(DefaultSource, "m2", IndexFile, indexOf(`{"source":"`+srcJellyfin+`","featured":true}`, `{"path":"x"}`))
+	ff.put(DefaultSource, "m2", IndexFile, indexOf(`{"source":"`+srcJellyfin+`","featured":true}`, `{"path":"/x"}`))
 	m, err := svc.Refresh(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -899,5 +912,135 @@ func TestHTTPScopesAndEndpoints(t *testing.T) {
 	opMux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/marketplaces/%d", added.ID), nil))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRefreshReadsStacksInFolders(t *testing.T) {
+	t.Parallel()
+	svc, ff, st, now := newTestService(t)
+	ctx := context.Background()
+	id := defaultID(t, svc)
+
+	const (
+		mono       = "github:kim/monorepo"
+		inJellyfin = DefaultSource + "?dir=stacks/jellyfin"
+		inArr      = DefaultSource + "?dir=stacks/arr"
+		inEmpty    = DefaultSource + "?dir=stacks/empty"
+		inPlain    = mono + "?dir=apps/plain"
+	)
+	ff.put(DefaultSource, "m1", IndexFile, indexOf(
+		`{"path":"stacks/jellyfin","featured":true}`,
+		`{"path":"stacks/arr"}`,
+		`{"source":"`+inPlain+`"}`,
+		`{"path":"stacks/empty"}`,
+		`{"source":"`+inPlain+`/"}`,
+		`{"source":"`+inArr+`"}`,
+	))
+	ff.put(DefaultSource, "m1", "stacks/jellyfin/"+stacks.ManifestFile, jellyfinManifest)
+	ff.put(DefaultSource, "m1", "stacks/arr/"+stacks.ManifestFile, arrManifest)
+	// The monorepo's root holds another stack, which is not listed.
+	ff.put(mono, "p1", stacks.ManifestFile, arrManifest)
+	ff.put(mono, "p1", "apps/plain/"+stacks.ManifestFile, plainManifest)
+
+	m, err := svc.Refresh(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.State != StateFetched || m.Stacks != 4 || m.Skipped != 2 {
+		t.Fatalf("refreshed = %+v, want 4 stacks and 2 skipped", m)
+	}
+	c := storedCache(t, st, id)
+	got := bySource(c)
+	for _, tt := range []struct {
+		src      string
+		featured bool
+		commit   string
+		manifest string
+		problem  StackProblem
+	}{
+		{inJellyfin, true, "m1", jellyfinManifest, ""},
+		{inArr, false, "m1", arrManifest, ""},
+		{inPlain, false, "p1", plainManifest, ""},
+		{inEmpty, false, "m1", "", ProblemNoManifest},
+	} {
+		s, ok := got[tt.src]
+		if !ok {
+			t.Fatalf("no %s in %+v", tt.src, c.Stacks)
+		}
+		if s.Featured != tt.featured || s.Commit != tt.commit || s.Problem != tt.problem {
+			t.Errorf("%s: featured %v commit %q problem %q, want %v %q %q", tt.src, s.Featured, s.Commit, s.Problem, tt.featured, tt.commit, tt.problem)
+		}
+		switch {
+		case tt.manifest == "" && s.Listing != nil:
+			t.Errorf("%s: listing %+v, want none", tt.src, s.Listing)
+		case tt.manifest != "" && !reflect.DeepEqual(s.Listing, mustListing(t, tt.manifest)):
+			t.Errorf("%s: listing %+v, want %+v", tt.src, s.Listing, mustListing(t, tt.manifest))
+		}
+	}
+	if d := got[inEmpty].ProblemDetail; d != "folder stacks/empty of the repo has no "+stacks.ManifestFile {
+		t.Errorf("no_manifest detail = %q", d)
+	}
+	if n := ff.fileCalls(mono, stacks.ManifestFile); n != 0 {
+		t.Errorf("the monorepo's root manifest was read %d times", n)
+	}
+
+	// Nothing has moved: no stack is read again, the marketplace's own
+	// folders included.
+	reads := func() int {
+		n := 0
+		for _, s := range []string{inJellyfin, inArr, inEmpty, inPlain} {
+			n += ff.fileCalls(s, path.Join(mustSource(t, s).Dir(), stacks.ManifestFile))
+		}
+		return n
+	}
+	before := reads()
+	*now = now.Add(25 * time.Hour)
+	if _, err := svc.Refresh(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if n := reads(); n != before || before != 4 {
+		t.Errorf("manifest reads = %d after %d, want 4 and none again", n, before)
+	}
+	if n := ff.fileCalls(DefaultSource, IndexFile); n != 1 {
+		t.Errorf("index reads = %d, want 1", n)
+	}
+	if !reflect.DeepEqual(storedCache(t, st, id), c) {
+		t.Errorf("cache changed with nothing moved:\n%+v\nwant\n%+v", storedCache(t, st, id), c)
+	}
+
+	// Search lists each folder as its own stack and counts what is
+	// installed from that folder only.
+	svc.SetInstalled(fakeInstalled{inArr, mono, "github:homelab-ngx/marketplace"})
+	results, err := svc.Search(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]MarketplaceSearchApp{}
+	for _, r := range results {
+		by[r.Source+" "+r.Label] = r
+	}
+	if len(results) != 5 {
+		t.Errorf("results = %v, want Jellyfin, Sonarr, Radarr, plain and the empty folder", labels(results))
+	}
+	for key, want := range map[string]struct {
+		installed int
+		folder    string
+	}{
+		inJellyfin + " Jellyfin": {0, "stacks/jellyfin"},
+		inArr + " Sonarr":        {1, "stacks/arr"},
+		inArr + " Radarr":        {1, "stacks/arr"},
+		inPlain + " plain":       {0, "apps/plain"},
+	} {
+		r, ok := by[key]
+		if !ok {
+			t.Errorf("no %q in %v", key, labels(results))
+			continue
+		}
+		if r.Installed != want.installed || r.SourceParts.Folder != want.folder {
+			t.Errorf("%s: installed %d folder %q, want %d %q", key, r.Installed, r.SourceParts.Folder, want.installed, want.folder)
+		}
+	}
+	if r := by[inEmpty+" homelab-ngx/marketplace"]; r.Problem != ProblemNoManifest || r.SourceParts.Folder != "stacks/empty" {
+		t.Errorf("empty folder = %+v, want no_manifest in stacks/empty", r)
 	}
 }

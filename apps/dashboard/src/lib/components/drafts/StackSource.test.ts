@@ -112,4 +112,17 @@ describe("StackSource", () => {
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe("Approve the stack first.");
   });
+
+  it("names a stack's folder and does not fork it", async () => {
+    show(stack({ ...github, folder: "stacks/media", web_url: "https://github.com/homelab-ngx/stack-media/tree/HEAD/stacks/media" }));
+    expect(screen.getByText(/Read only/).textContent).toMatch(/homelab-ngx\/stack-media\s+· stacks\/media/);
+    const btn = screen.getByRole("button", { name: "Fork…" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toBe("Fork a folder's stack by hand.");
+    await type("changed");
+    expect(screen.getByRole("status").textContent).not.toMatch(/Fork to keep edits/);
+    expect((screen.getByRole("button", { name: "Fork and save" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Source code" }), { key: "Enter" });
+    expect((await screen.findByRole("menuitem", { name: "Copy to a new draft…" })).getAttribute("aria-disabled")).toBe("true");
+  });
 });

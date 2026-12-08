@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // DashboardIconsURL is where an icon named by slug is fetched from: the
@@ -151,7 +152,9 @@ func (c *iconCache) file(ctx context.Context, url, rel string, env []string) (Ic
 	if err != nil {
 		return Icon{}, err
 	}
-	fi, err := lstatNoLinks(root, rel)
+	// A stack in a folder of its repo names its icon files from there.
+	inRepo := path.Join(source.RefDir(url), rel)
+	fi, err := lstatNoLinks(root, inRepo)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Icon{}, noIcon("%s is not in the repo", rel)
@@ -162,7 +165,7 @@ func (c *iconCache) file(ctx context.Context, url, rel string, env []string) (Ic
 	case fi.Size() > MaxIconFile:
 		return Icon{}, httpx.Unprocessable("invalid_icon", "%s is larger than %d KiB", rel, MaxIconFile>>10)
 	}
-	data, err := os.ReadFile(filepath.Join(root, rel))
+	data, err := os.ReadFile(filepath.Join(root, inRepo))
 	if err != nil {
 		return Icon{}, err
 	}

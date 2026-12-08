@@ -148,6 +148,9 @@ func (s *Service) Add(ctx context.Context, given string) (Marketplace, error) {
 	if err != nil {
 		return Marketplace{}, httpx.BadRequest("invalid_source", "%q is not a git repo: use %s", strings.TrimSpace(given), source.Forms)
 	}
+	if src.Dir() != "" {
+		return Marketplace{}, httpx.BadRequest("invalid_source", "%q names folder %s of a repo: a marketplace is a whole repo, with %s at its root", strings.TrimSpace(given), src.Dir(), IndexFile)
+	}
 	rows, err := s.st.Queries().ListMarketplaces(ctx)
 	if err != nil {
 		return Marketplace{}, err
@@ -478,11 +481,16 @@ func nextFailureTry(r store.Marketplace, now time.Time) time.Time {
 }
 
 // fetchIndex reads source's marketplace.json. When old was read at the
-// commit the repo is still at, its stacks are the index, without a fetch.
+// commit the repo is still at, its stacks are the index, without a fetch:
+// old keeps each stack's source as ParseIndex made it, a path entry's
+// included.
 func (s *Service) fetchIndex(ctx context.Context, given string, old cache) (Index, string, int, *httpx.Problem) {
 	src, err := source.ParseStored(given)
 	if err != nil {
 		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%v", err)
+	}
+	if src.Dir() != "" {
+		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%s names a folder: a marketplace is a whole repo, with %s at its root", given, IndexFile)
 	}
 	if !public(src) {
 		return Index{}, "", 0, httpx.Unprocessable("not_public", "%s: %v", given, ErrNotPublic)
@@ -507,7 +515,7 @@ func (s *Service) fetchIndex(ctx context.Context, given string, old cache) (Inde
 	case err != nil:
 		return Index{}, "", 0, httpx.BadGateway("fetch_failed", "fetching %s: %v", given, err)
 	}
-	idx, skipped, err := ParseIndex(data)
+	idx, skipped, err := ParseIndex(data, src)
 	if err != nil {
 		return Index{}, "", 0, httpx.Unprocessable("invalid_index", "%s: %v", IndexFile, err)
 	}

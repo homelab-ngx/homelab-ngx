@@ -30,4 +30,17 @@ describe("ForkStack", () => {
     await vi.waitFor(() => expect(goto).toHaveBeenCalledWith("/stacks/drafts/mine"));
     expect(post).not.toHaveBeenCalledWith("/stacks/{name}/fork", expect.anything());
   });
+
+  it("shows why the daemon refuses to fork a folder's stack", async () => {
+    const detail = "photos is the folder apps/photos of github.com/o/stacks; fork it by hand: copy the repo, then add the copy's folder as a stack";
+    vi.spyOn(api, "POST").mockResolvedValue({
+      error: { status: 409, code: "fork_folder", detail, folder: "apps/photos" },
+      response: new Response(null, { status: 409 }),
+    } as never);
+    render(Harness, { props: { client: new QueryClient(), stack, onClose: vi.fn() } });
+    await fireEvent.input(screen.getByLabelText("Draft name"), { target: { value: "mine" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(detail);
+    expect(goto).not.toHaveBeenCalled();
+  });
 });

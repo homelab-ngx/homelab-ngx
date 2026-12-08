@@ -561,6 +561,20 @@ func (s *Service) fetchForAdd(ctx context.Context, src source.Source, name, excl
 			return Fetched{}, Manifest{}, "", err
 		}
 	}
+	// One deploy key per repo: a stack from a repo another stack already
+	// reads with a key (another folder, or another branch) uses that key,
+	// and the operator is asked for nothing new.
+	if shared, err := s.repoSSHKey(ctx, src, excludeStack); err != nil {
+		return Fetched{}, Manifest{}, "", err
+	} else if shared != "" {
+		f, m, err := s.fetchOne(ctx, sshRef, name, s.nixEnvFor(shared))
+		if err == nil {
+			return f, m, shared, nil
+		}
+		if !isPrivateRepoError(err) {
+			return Fetched{}, Manifest{}, "", err
+		}
+	}
 	hostKey, kerr := s.sshKeys.ensureHostKey()
 	if kerr != nil {
 		return Fetched{}, Manifest{}, "", httpx.BadGateway("fetch_failed", "preparing SSH deploy key: %v", kerr)
@@ -623,7 +637,7 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 			"%s at %s: a stack needs a %s that exposes nixosModules.default", ManifestFile, f.Rev, FlakeFile)
 	}
 	vm, err := ValidateManifest(f.Manifest, ManifestHost{
-		Domain: s.hostDomain(), NeedDomain: true, StateDir: s.host.StateDir, StorePath: f.StorePath, Name: name,
+		Domain: s.hostDomain(), NeedDomain: true, StateDir: s.host.StateDir, StorePath: f.StorePath, Dir: f.Dir, Name: name,
 	})
 	var tooNewErr *ManifestTooNewError
 	if errors.As(err, &tooNewErr) {

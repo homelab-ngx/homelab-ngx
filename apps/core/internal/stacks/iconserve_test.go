@@ -305,3 +305,27 @@ func TestIconFileRefusals(t *testing.T) {
 		}
 	}
 }
+
+// A stack in a folder of its repo reads its icon files from that folder of
+// the commit's tree.
+func TestIconFileOfAStackInAFolder(t *testing.T) {
+	t.Parallel()
+	svc, _, _, _, _ := iconService(t, nil)
+	tree := t.TempDir()
+	write(t, filepath.Join(tree, "stacks", "a", "icons", "app.svg"), testSVG)
+	write(t, filepath.Join(tree, "icons", "root.svg"), testSVG)
+	svc.trees.lookup = func(_ context.Context, url string) (string, error) {
+		if url != "github:o/mono/aaaaaaa1?dir=stacks/a" {
+			t.Errorf("tree of %q", url)
+		}
+		return tree, nil
+	}
+	ctx := context.Background()
+	icon, err := svc.icons.file(ctx, "github:o/mono/aaaaaaa1?dir=stacks/a", "icons/app.svg", nil)
+	if err != nil || string(icon.Data) != testSVG {
+		t.Fatalf("icon in folder = %q, %v", icon.Data, err)
+	}
+	if _, err := svc.icons.file(ctx, "github:o/mono/aaaaaaa1?dir=stacks/a", "icons/root.svg", nil); err == nil {
+		t.Error("an icon outside the stack's folder was read")
+	}
+}

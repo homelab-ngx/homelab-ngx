@@ -1,8 +1,9 @@
-// Package source reads a stack's source: the git repo, and the branch, that
-// the daemon fetches a stack, a marketplace or the image's build from. A
-// source is stored and sent as a string (github:owner/repo[/branch], or a
-// git+https://, git+ssh:// or git+file:// URL with an optional ?ref=); this
-// package is the only code that reads one.
+// Package source reads a stack's source: the git repo, the branch and the
+// folder that the daemon fetches a stack, a marketplace or the image's build
+// from. A source is stored and sent as a string (github:owner/repo[/branch],
+// or a git+https://, git+ssh:// or git+file:// URL with an optional ?ref=,
+// either with nix's ?dir=<folder>); this package is the only code that reads
+// one.
 //
 // A source never holds a commit: At gives the pinned reference of one.
 package source
@@ -44,6 +45,9 @@ type Source struct {
 	// starts with "/".
 	path   string
 	branch string
+	// dir is the folder of the repo the stack is in (nix's ?dir=), with no
+	// leading or trailing "/"; "" is the repo's root.
+	dir string
 	// dotGit: a Git source's path ended in ".git". The stored form drops
 	// it; git is still asked for the path as it was given, since a plain
 	// git server may serve the repo only under that name.
@@ -61,28 +65,33 @@ var (
 	pathRE     = regexp.MustCompile(`^(/[A-Za-z0-9_.~+@-]+)+$`)
 	scpRE      = regexp.MustCompile(`^(?:([A-Za-z0-9_.-]+)@)?([A-Za-z0-9_.-]+):([^/].*)$`)
 	commitRE   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	dirRE      = regexp.MustCompile(`^[A-Za-z0-9_.~@-]+(/[A-Za-z0-9_.~@-]+)*$`)
 )
 
 // Forms lists what Parse reads, for an error shown to a person.
-const Forms = "github:owner/repo[/branch], a git+https://, git+ssh:// or git+file:// URL, " +
+const Forms = "github:owner/repo[/branch][?dir=folder], a git+https://, git+ssh:// or git+file:// URL, " +
 	"an https:// or scp-style (git@host:owner/repo) repo address, or an absolute path"
 
 // Parse reads a source in its stored form or as an operator pastes it:
 //
-//   - github:owner/repo[/branch]
-//   - git+https://host/path[?ref=branch], git+ssh://[user@]host/path[?ref=branch]
-//   - git+file:///folder[?ref=branch]
-//   - https://github.com/owner/repo[.git][/tree/branch], github.com/owner/repo
-//   - https://host/path[.git] for another host, or the page of a branch
-//     there: https://host/path/-/tree/branch (GitLab) or
-//     https://host/path/src/branch/branch (Gitea, Forgejo)
+//   - github:owner/repo[/branch][?dir=folder]
+//   - git+https://host/path[?ref=branch][&dir=folder],
+//     git+ssh://[user@]host/path[?ref=branch][&dir=folder]
+//   - git+file:///folder[?ref=branch][&dir=folder]
+//   - https://github.com/owner/repo[.git][/tree/branch[/folder]],
+//     github.com/owner/repo
+//   - https://host/path[.git] for another host, or the page of a branch or
+//     a folder there: https://host/path/-/tree/branch[/folder] (GitLab) or
+//     https://host/path/src/branch/branch[/folder] (Gitea, Forgejo)
 //   - ssh://[user@]host/path, or scp-style [user@]host:path
 //   - file:///folder, or an absolute path /folder
 //
 // A GitHub repo comes back as github:owner/repo[/branch] whatever form it was
 // given in; another host's repo as git+https or git+ssh with ".git" and a
-// trailing "/" trimmed. A local folder keeps its path. A query other than
-// ref, a fragment, a password and plain http are refused.
+// trailing "/" trimmed. A local folder keeps its path. A folder of the repo
+// (nix's dir) is kept as it was given, with no "." or ".." in it; a pasted
+// page's first segment after tree/ is its branch. A query other than ref
+// and dir, a fragment, a password and plain http are refused.
 func Parse(s string) (Source, error) {
 	in := strings.TrimSpace(s)
 	if in == "" {
@@ -121,10 +130,29 @@ func hasFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
-// parseGitHubRef reads owner/repo[/branch] after github:.
+// parseGitHubRef reads owner/repo[/branch][?dir=folder] after github:.
 func parseGitHubRef(rest string) (Source, error) {
-	if strings.ContainsAny(rest, "?#") {
-		return Source{}, errors.New("a github: source takes no query")
+	rest, rawQuery, hasQuery := strings.Cut(rest, "?")
+	if strings.Contains(rest, "#") || strings.Contains(rawQuery, "#") {
+		return Source{}, errors.New("a github: source takes no fragment")
+	}
+	dir := ""
+	if hasQuery {
+		q, err := url.ParseQuery(rawQuery)
+		if err != nil {
+			return Source{}, errors.New("not a query")
+		}
+		for k := range q {
+			if k != "dir" {
+				return Source{}, fmt.Errorf("a github: source takes no %q", k)
+			}
+		}
+		if dir, err = queryDir(q); err != nil {
+			return Source{}, err
+		}
+		if dir == "" {
+			return Source{}, errors.New("an empty query")
+		}
 	}
 	parts := strings.SplitN(rest, "/", 3)
 	if len(parts) < 2 {
@@ -137,7 +165,31 @@ func parseGitHubRef(rest string) (Source, error) {
 			return Source{}, errors.New("empty branch")
 		}
 	}
-	return gitHub(parts[0], parts[1], branch)
+	src, err := gitHub(parts[0], parts[1], branch)
+	src.dir = dir
+	return src, err
+}
+
+// queryDir reads a query's dir: one, non-empty, a relative folder with no
+// "." or "..". No dir gives "".
+func queryDir(q url.Values) (string, error) {
+	if !q.Has("dir") {
+		return "", nil
+	}
+	if len(q["dir"]) != 1 {
+		return "", errors.New("one dir")
+	}
+	return checkDir(q.Get("dir"))
+}
+
+// checkDir reads a folder of a repo: relative, no "." or "..", a trailing
+// "/" trimmed.
+func checkDir(d string) (string, error) {
+	clean := strings.TrimRight(d, "/")
+	if !dirRE.MatchString(clean) || hasDotSegment(clean) {
+		return "", fmt.Errorf("%q is not a folder of the repo", d)
+	}
+	return clean, nil
 }
 
 func gitHub(owner, repo, branch string) (Source, error) {
@@ -168,10 +220,13 @@ func parseURL(raw string, stored bool) (Source, error) {
 	if _, has := u.User.Password(); has {
 		return Source{}, errors.New("a source takes no password")
 	}
-	q := u.Query()
-	page := ""
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return Source{}, errors.New("not a query")
+	}
+	page, pageDir := "", ""
 	if !stored && !isGitHub(u.Host) && strings.EqualFold(u.Scheme, "https") {
-		if page, err = webPage(u.Path); err != nil {
+		if page, pageDir, err = webPage(u.Path); err != nil {
 			return Source{}, err
 		}
 		if page != "" && q.Get("ref_type") == "heads" && len(q["ref_type"]) == 1 {
@@ -181,9 +236,13 @@ func parseURL(raw string, stored bool) (Source, error) {
 	}
 	ref := ""
 	for k := range q {
-		if k != "ref" {
+		if k != "ref" && k != "dir" {
 			return Source{}, fmt.Errorf("a source takes no %q", k)
 		}
+	}
+	dir, err := queryDir(q)
+	if err != nil {
+		return Source{}, err
 	}
 	if q.Has("ref") {
 		if len(q["ref"]) != 1 || q.Get("ref") == "" {
@@ -194,6 +253,22 @@ func parseURL(raw string, stored bool) (Source, error) {
 			return Source{}, fmt.Errorf("%q is not a branch", ref)
 		}
 	}
+	src, err := parseURLForge(u, ref, page, pageDir, stored)
+	if err != nil {
+		return Source{}, err
+	}
+	if dir != "" {
+		if src.dir != "" {
+			return Source{}, errors.New("a folder's page takes no dir")
+		}
+		src.dir = dir
+	}
+	return src, nil
+}
+
+// parseURLForge reads a parsed URL's forge, repo and branch (and a pasted
+// page's folder).
+func parseURLForge(u *url.URL, ref, page, pageDir string, stored bool) (Source, error) {
 	user := u.User.Username()
 	switch strings.ToLower(u.Scheme) {
 	case "file":
@@ -218,7 +293,14 @@ func parseURL(raw string, stored bool) (Source, error) {
 				return Source{}, fmt.Errorf("%q is not a branch", ref)
 			}
 		}
-		return parseRemote("https", user, u.Host, p, ref)
+		src, err := parseRemote("https", user, u.Host, p, ref)
+		if err != nil || pageDir == "" {
+			return src, err
+		}
+		if src.dir, err = checkDir(pageDir); err != nil {
+			return Source{}, err
+		}
+		return src, nil
 	case "ssh":
 		if isGitHub(u.Host) {
 			return parseGitHubWeb(u.Path, ref, true)
@@ -233,7 +315,7 @@ func isGitHub(host string) bool {
 }
 
 // parseGitHubWeb reads the path of a github.com URL: /owner/repo[.git], and
-// for a pasted page /owner/repo/tree/branch.
+// for a pasted page /owner/repo/tree/branch[/folder].
 func parseGitHubWeb(p, ref string, stored bool) (Source, error) {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) < 2 {
@@ -244,20 +326,28 @@ func parseGitHubWeb(p, ref string, stored bool) (Source, error) {
 	case len(parts) == 2:
 	case !stored && len(parts) == 4 && parts[2] == "tree" && ref == "":
 		branch = parts[3]
-	case !stored && len(parts) > 4 && parts[2] == "tree":
-		return Source{}, errors.New("a folder of a repo is not a source")
+	case !stored && len(parts) > 4 && parts[2] == "tree" && ref == "":
+		branch = parts[3]
+		src, err := gitHub(parts[0], parts[1], branch)
+		if err != nil {
+			return Source{}, err
+		}
+		if src.dir, err = checkDir(strings.Join(parts[4:], "/")); err != nil {
+			return Source{}, err
+		}
+		return src, nil
 	default:
-		return Source{}, errors.New("use github.com/owner/repo or its /tree/<branch> page")
+		return Source{}, errors.New("use github.com/owner/repo or its /tree/<branch>[/<folder>] page")
 	}
 	return gitHub(parts[0], parts[1], branch)
 }
 
 // webPage reads the path of a pasted link to a branch's page on another
-// forge: /group/repo/-/tree/<branch> (GitLab) or
-// /owner/repo/src/branch/<branch> (Gitea and Forgejo). It returns
-// "<repo path>/<branch>", or "" for a path that is no such page. A path
-// past the branch is a folder of the repo, which is not a source.
-func webPage(p string) (string, error) {
+// forge: /group/repo/-/tree/<branch>[/<folder>] (GitLab) or
+// /owner/repo/src/branch/<branch>[/<folder>] (Gitea and Forgejo). It returns
+// "<repo path>/<branch>" and the folder, or "" for a path that is no such
+// page.
+func webPage(p string) (page, dir string, err error) {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
 	for i := 1; i+1 < len(segs); i++ {
 		gitlab := segs[i] == "-" && segs[i+1] == "tree"
@@ -266,18 +356,15 @@ func webPage(p string) (string, error) {
 			continue
 		}
 		rest := segs[i+2:]
-		switch {
-		case len(rest) == 0 || rest[0] == "":
-			return "", errors.New("no branch")
-		case len(rest) > 1:
-			return "", errors.New("a folder of a repo is not a source")
+		if len(rest) == 0 || rest[0] == "" {
+			return "", "", errors.New("no branch")
 		}
-		return "/" + strings.Join(segs[:i], "/") + "/" + rest[0], nil
+		return "/" + strings.Join(segs[:i], "/") + "/" + rest[0], strings.Join(rest[1:], "/"), nil
 	}
 	if slices.Contains(segs, "-") {
-		return "", errors.New("use the repo's address or its branch's page")
+		return "", "", errors.New("use the repo's address or its branch's page")
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // parseRemote reads a repo on another git host.
@@ -343,6 +430,33 @@ func (s Source) Forge() Forge { return s.forge }
 // (a local checkout's checked-out branch).
 func (s Source) Branch() string { return s.branch }
 
+// Dir is the folder of the repo the stack is in, relative to the repo's
+// root with no leading or trailing "/"; "" is the root.
+func (s Source) Dir() string { return s.dir }
+
+// Root is the source of the repo's root: s without its folder.
+func (s Source) Root() Source {
+	s.dir = ""
+	return s
+}
+
+// In is the source of folder dir of s's repo, on s's branch. dir is
+// relative to the repo's root; "" is the root.
+func (s Source) In(dir string) (Source, error) {
+	if s.IsZero() {
+		return Source{}, fmt.Errorf("%w: no source", ErrInvalid)
+	}
+	if dir == "" {
+		return s.Root(), nil
+	}
+	d, err := checkDir(dir)
+	if err != nil {
+		return Source{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	s.dir = d
+	return s, nil
+}
+
 // String is the stored form.
 func (s Source) String() string {
 	switch s.forge {
@@ -351,7 +465,7 @@ func (s Source) String() string {
 		if s.branch != "" {
 			out += "/" + s.branch
 		}
-		return out
+		return out + s.dirQuery()
 	case Git, Local:
 		return "git+" + s.base() + s.query("")
 	}
@@ -383,7 +497,7 @@ func (s Source) fetchBase() string {
 	return s.base()
 }
 
-// query is ?ref=branch[&rev=commit] for a git URL, or "".
+// query is ?ref=branch[&rev=commit][&dir=folder] for a git URL, or "".
 func (s Source) query(commit string) string {
 	var q []string
 	if s.branch != "" {
@@ -392,40 +506,58 @@ func (s Source) query(commit string) string {
 	if commit != "" {
 		q = append(q, "rev="+commit)
 	}
+	if s.dir != "" {
+		q = append(q, "dir="+s.dir)
+	}
 	if len(q) == 0 {
 		return ""
 	}
 	return "?" + strings.Join(q, "&")
 }
 
-// At is the flake reference of commit in the source's repo: the pinned
-// reference nix and git fetch.
+// dirQuery is ?dir=folder for a github: reference, or "".
+func (s Source) dirQuery() string {
+	if s.dir == "" {
+		return ""
+	}
+	return "?dir=" + s.dir
+}
+
+// At is the flake reference of commit in the source's repo, in its folder:
+// the pinned reference nix and git fetch.
 func (s Source) At(commit string) string {
 	switch s.forge {
 	case GitHub:
-		return "github:" + s.owner + "/" + s.repo + "/" + commit
+		return "github:" + s.owner + "/" + s.repo + "/" + commit + s.dirQuery()
 	case Git, Local:
 		return "git+" + s.fetchBase() + s.query(commit)
 	}
 	return ""
 }
 
-// Key is the same for two sources of one repo: the same forge and repo,
-// a GitHub repo in any case, whatever the branch. Another host's repo is
-// its host (any case) and path, whatever the scheme and user.
+// Key is the same for two sources of one stack: the same forge, repo and
+// folder, a GitHub repo in any case, whatever the branch. Another host's
+// repo is its host (any case) and path, whatever the scheme and user.
+// Root().Key() is the same for every folder of one repo.
 func (s Source) Key() string {
+	k := ""
 	switch s.forge {
 	case GitHub:
-		return "github:" + strings.ToLower(s.owner+"/"+s.repo)
+		k = "github:" + strings.ToLower(s.owner+"/"+s.repo)
 	case Git:
-		return "git:" + s.host + s.path
+		k = "git:" + s.host + s.path
 	case Local:
-		return "local:" + s.path
+		k = "local:" + s.path
+	default:
+		return ""
 	}
-	return ""
+	if s.dir != "" {
+		k += "?dir=" + s.dir
+	}
+	return k
 }
 
-// Equal reports whether a and b name the same repo (see Key).
+// Equal reports whether a and b name the same repo and folder (see Key).
 func (s Source) Equal(o Source) bool { return !s.IsZero() && s.Key() == o.Key() }
 
 // GitHubRepo is the owner and name of a GitHub source's repo.
@@ -479,9 +611,15 @@ func (s Source) Owner() string {
 }
 
 // WebURL is the repo's web page: GitHub's (its branch's, when the source
-// names one), or an https repo's address; "" for others.
+// names one, and its folder's), or an https repo's address; "" for others.
 func (s Source) WebURL() string {
 	switch {
+	case s.forge == GitHub && s.dir != "":
+		branch := s.branch
+		if branch == "" {
+			branch = "HEAD"
+		}
+		return s.base() + "/tree/" + branch + "/" + s.dir
 	case s.forge == GitHub && s.branch != "":
 		return s.base() + "/tree/" + s.branch
 	case s.forge == GitHub, s.forge == Git && s.scheme == "https":
@@ -490,8 +628,9 @@ func (s Source) WebURL() string {
 	return ""
 }
 
-// Remote is where git fetches the source from: a URL and a ref (the branch
-// or HEAD), or the folder of a local checkout.
+// Remote is where git fetches the source's repo from: a URL and a ref (the
+// branch or HEAD), or the folder of a local checkout. The stack's files are
+// in Dir of it.
 func (s Source) Remote() (u, ref, local string) {
 	if s.forge == Local {
 		return "", "", s.path
@@ -518,13 +657,25 @@ func (s Source) SSH() (ref string, ok bool) {
 	switch s.forge {
 	case GitHub:
 		base := "git+ssh://git@github.com/" + s.owner + "/" + s.repo + ".git"
+		dir := ""
+		if s.dir != "" {
+			dir = "dir=" + s.dir
+		}
 		switch {
 		case s.branch == "":
+			if dir != "" {
+				return base + "?" + dir, true
+			}
 			return base, true
 		case commitRE.MatchString(s.branch):
-			return base + "?rev=" + s.branch, true
+			base += "?rev=" + s.branch
+		default:
+			base += "?ref=" + s.branch
 		}
-		return base + "?ref=" + s.branch, true
+		if dir != "" {
+			base += "&" + dir
+		}
+		return base, true
 	case Git:
 		return "git+" + s.asSSH().fetchBase() + s.query(""), true
 	}
@@ -585,12 +736,13 @@ type Parts struct {
 	Owner  string `json:"owner,omitempty" doc:"GitHub owner, or the git host of another repo. Absent for a local checkout."`
 	WebURL string `json:"web_url,omitempty" doc:"The repo's web page (its branch's page on GitHub, when the source names a branch). Absent when there is none."`
 	Branch string `json:"branch,omitempty" doc:"The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch."`
+	Folder string `json:"folder,omitempty" doc:"The folder of the repo the stack is in, relative to the repo's root. Absent for a stack at the root."`
 	Local  bool   `json:"local" doc:"The source is a git checkout on this host."`
 }
 
 // Parts is s as the API shows it.
 func (s Source) Parts() Parts {
-	return Parts{Name: s.Name(), Owner: s.Owner(), WebURL: s.WebURL(), Branch: s.branch, Local: s.forge == Local}
+	return Parts{Name: s.Name(), Owner: s.Owner(), WebURL: s.WebURL(), Branch: s.branch, Folder: s.dir, Local: s.forge == Local}
 }
 
 // PartsOf is the parts of a stored source. A stored string this host cannot
@@ -628,6 +780,24 @@ func RefPath(ref string) string {
 	return p
 }
 
+// RefDir is the folder (nix's dir) of any flake reference: a source, a
+// pinned reference or a path: reference; "" for the repo's root.
+func RefDir(ref string) string {
+	_, rawQuery, ok := strings.Cut(ref, "?")
+	if !ok {
+		return ""
+	}
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return ""
+	}
+	d, err := checkDir(q.Get("dir"))
+	if err != nil {
+		return ""
+	}
+	return d
+}
+
 // Committed makes a flake reference to a local checkout read its checked-out
 // commit, not the working tree: without a ref, nix copies uncommitted changes
 // too. Any other reference comes back as it is.
@@ -642,18 +812,34 @@ func Committed(ref string) string {
 }
 
 // Locked is the pinned reference of what `nix flake prefetch` locked: its
-// type (github or git), GitHub owner and repo, git URL and ref, and commit.
-func Locked(typ, owner, repo, gitURL, ref, rev string) (string, error) {
+// type (github or git), GitHub owner and repo, git URL and ref, commit, and
+// the folder of the repo (dir).
+func Locked(typ, owner, repo, gitURL, ref, rev, dir string) (string, error) {
+	if dir != "" {
+		d, err := checkDir(dir)
+		if err != nil {
+			return "", err
+		}
+		dir = d
+	}
 	switch typ {
 	case "github":
-		return "github:" + owner + "/" + repo + "/" + rev, nil
+		out := "github:" + owner + "/" + repo + "/" + rev
+		if dir != "" {
+			out += "?dir=" + dir
+		}
+		return out, nil
 	case "git":
 		// The branch stays in the reference: without it nix may not find
 		// a commit that is not on the default branch.
+		q := "rev=" + rev
 		if ref != "" {
-			return fmt.Sprintf("git+%s?ref=%s&rev=%s", gitURL, ref, rev), nil
+			q = "ref=" + ref + "&" + q
 		}
-		return fmt.Sprintf("git+%s?rev=%s", gitURL, rev), nil
+		if dir != "" {
+			q += "&dir=" + dir
+		}
+		return "git+" + gitURL + "?" + q, nil
 	}
 	return "", fmt.Errorf("unsupported source type %q", typ)
 }

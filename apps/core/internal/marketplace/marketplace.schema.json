@@ -17,7 +17,7 @@
       "pattern": "^2\\.(0|[1-9][0-9]*)$"
     },
     "stacks": {
-      "description": "The stacks this marketplace lists (at most 1000). Each must be a public git repo.",
+      "description": "The stacks this marketplace lists (at most 1000). Each is a folder of this repo or of another public git repo.",
       "type": "array",
       "maxItems": 1000,
       "items": { "$ref": "#/definitions/stack" }
@@ -26,12 +26,20 @@
   "definitions": {
     "stack": {
       "type": "object",
-      "required": ["source"],
+      "oneOf": [
+        { "required": ["source"] },
+        { "required": ["path"] }
+      ],
       "properties": {
         "source": {
-          "description": "The stack's git repo: github:owner/repo[/branch], or git+https://host/path[?ref=branch].",
+          "description": "The stack's git repo: github:owner/repo[/branch][?dir=folder], or git+https://host/path with an optional ?ref=branch and dir=folder. With a folder, the stack's homelab-stack.json is in that folder of the repo.",
           "type": "string",
-          "pattern": "^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?|git\\+https://[^\\s?#]+(\\?ref=[A-Za-z0-9_./-]+)?)$"
+          "pattern": "^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?(\\?dir=(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+)(/(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+))*/?)?|git\\+https://[^\\s?#]+(\\?(ref=[A-Za-z0-9_./-]+|dir=(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+)(/(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+))*/?|ref=[A-Za-z0-9_./-]+&dir=(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+)(/(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+))*/?|dir=(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+)(/(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+))*/?&ref=[A-Za-z0-9_./-]+))?)$"
+        },
+        "path": {
+          "description": "A folder of this marketplace's own repo that holds the stack, relative to the repo's root, such as stacks/immich. The host reads it on the branch the marketplace was added with. Use either source or path.",
+          "type": "string",
+          "pattern": "^(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+)(/(\\.?[A-Za-z0-9_~@-][A-Za-z0-9_.~@-]*|\\.\\.[A-Za-z0-9_.~@-]+))*/?$"
         },
         "featured": {
           "description": "Shown first in search, with a Featured badge.",

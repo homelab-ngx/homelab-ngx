@@ -12,7 +12,7 @@ func TestParseIndexDropsPrivateAddressHosts(t *testing.T) {
 		{"source":"git+https://[::1]/o/r"},
 		{"source":"git+https://100.64.1.2/o/r"},
 		{"source":"git+https://8.8.8.8/o/r"},
-		{"source":"git+https://git.example.org/o/r"}]}`))
+		{"source":"git+https://git.example.org/o/r"}]}`), testMarket)
 	if err != nil {
 		t.Fatal(err)
 	}

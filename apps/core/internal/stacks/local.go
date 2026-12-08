@@ -50,6 +50,7 @@ type prefetched struct {
 		URL   string `json:"url"`
 		Ref   string `json:"ref"`
 		Rev   string `json:"rev"`
+		Dir   string `json:"dir"`
 	} `json:"locked"`
 }
 
@@ -107,5 +108,15 @@ func (s *Service) buildRef(ctx context.Context, ref string) (string, error) {
 	if !strings.HasPrefix(f.StorePath, "/nix/store/") || f.Hash == "" {
 		return "", errors.New("nix flake prefetch: no store path for the local source")
 	}
-	return "path:" + f.StorePath + "?narHash=" + url.QueryEscape(f.Hash), nil
+	return storeRef(f.StorePath, f.Hash, source.RefDir(ref)), nil
+}
+
+// storeRef is the flake reference of a store copy of a repo, pinned by its
+// hash, read in folder dir ("" for its root).
+func storeRef(storePath, hash, dir string) string {
+	ref := "path:" + storePath + "?narHash=" + url.QueryEscape(hash)
+	if dir != "" {
+		ref += "&dir=" + url.QueryEscape(dir)
+	}
+	return ref
 }

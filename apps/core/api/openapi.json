@@ -4983,6 +4983,10 @@
             "description": "The branch the source names. Absent for the repo's default branch, or a local checkout's checked-out branch.",
             "type": "string"
           },
+          "folder": {
+            "description": "The folder of the repo the stack is in, relative to the repo's root. Absent for a stack at the root.",
+            "type": "string"
+          },
           "local": {
             "description": "The source is a git checkout on this host.",
             "type": "boolean"

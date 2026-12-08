@@ -172,6 +172,7 @@
         {#each results as app (marketplaceAppKey(app))}
           {@const key = marketplaceAppKey(app)}
           {@const repoUrl = app.source_parts.web_url}
+          {@const source = app.source_parts.folder ? `${app.source_parts.name} · ${app.source_parts.folder}` : app.source_parts.name}
           <tr class="border-b border-line last:border-0">
             <td class="max-w-44 px-3 py-2 max-sm:w-full max-sm:max-w-0">
               <span class="flex min-w-0 items-center gap-2">
@@ -207,11 +208,8 @@
             <td class="max-w-52 truncate px-3 py-2 text-muted max-md:hidden lg:max-w-72" title={app.description || undefined}>
               {app.description}
             </td>
-            <td
-              class="max-w-36 truncate px-3 py-2 text-muted max-md:hidden lg:max-w-44"
-              title={app.source_parts.name}
-            >
-              {app.source_parts.name}
+            <td class="max-w-36 truncate px-3 py-2 text-muted max-md:hidden lg:max-w-44" title={source}>
+              {source}
             </td>
             <td class="px-3 py-2 whitespace-nowrap max-sm:hidden">
               {@render stateBadge(app)}

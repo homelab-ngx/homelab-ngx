@@ -1,11 +1,13 @@
 package marketplace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +56,7 @@ func gitRepo(t *testing.T) string {
 	git("config", "uploadpack.allowAnySHA1InWant", "true")
 	write("homelab-stack.json", `{"name":"main"}`)
 	write("sub/dir/file.json", `{"deep":true}`)
+	write("stacks/x/homelab-stack.json", `{"name":"x"}`)
 	write("big.json", strings.Repeat("x", 4096))
 	if err := os.Symlink("homelab-stack.json", filepath.Join(dir, "link.json")); err != nil {
 		t.Fatal(err)
@@ -141,6 +144,32 @@ func TestGitFilesBranch(t *testing.T) {
 	}
 	if _, err := g.Head(ctx, mustSource(t, "git+file://"+dir+"?ref=nope")); err == nil {
 		t.Fatal("Head of a missing branch: no error")
+	}
+}
+
+func TestGitFilesFolder(t *testing.T) {
+	dir := gitRepo(t)
+	g := testGitFiles()
+	ctx := context.Background()
+
+	// A source with a folder reads the whole repo; the stack's files are
+	// named by their path in it.
+	for _, s := range []string{"git+file://" + dir + "?dir=stacks/x", "git+file://" + dir + "?ref=next&dir=stacks/x"} {
+		src := mustSource(t, s)
+		commit, data, err := g.File(ctx, src, path.Join(src.Dir(), stacks.ManifestFile), 1<<20)
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		if want := revParse(t, dir, cmp.Or(src.Branch(), "main")); commit != want || string(data) != `{"name":"x"}` {
+			t.Fatalf("%s: got %s %q, want %s", s, commit, data, want)
+		}
+		if head, err := g.Head(ctx, src); err != nil || head != commit {
+			t.Fatalf("%s: Head = %s, %v; want %s", s, head, err, commit)
+		}
+	}
+	src := mustSource(t, "git+file://"+dir+"?dir=stacks/none")
+	if _, _, err := g.File(ctx, src, path.Join(src.Dir(), stacks.ManifestFile), 1<<20); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a folder with no manifest: %v, want fs.ErrNotExist", err)
 	}
 }
 

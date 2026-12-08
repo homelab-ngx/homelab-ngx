@@ -39,6 +39,8 @@
   const dirty = $derived(changes.length > 0);
   const src = $derived(stack.source_parts);
   const title = $derived(stackTitle(stack));
+  /** Why it cannot be forked here, or undefined: a draft holds a whole repo, so a stack in a folder of one is forked by hand. */
+  const unforkable = $derived(!stack.approved ? "Approve the stack first." : src.folder ? "Fork a folder's stack by hand." : undefined);
 
   /**
    * Moves the stack onto a copy on this host (a draft), then saves what was
@@ -103,19 +105,24 @@
     <p class="min-w-0 flex-1 truncate text-muted">
       Read only ·
       {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}
+      {#if src.folder}· {src.folder}{/if}
       · {shortRev(files.rev)}
     </p>
     <div class="ml-auto flex items-center gap-2" role="toolbar" aria-label="Source code">
-      <button type="button" class="btn btn-sm" disabled={working || !stack.approved} title={stack.approved ? undefined : "Approve the stack first."} onclick={() => (confirming = true)}>Fork…</button>
-      <RowMenu name="Source code" items={[{ label: "Copy to a new draft…", onSelect: () => (copying = true) }]} />
+      <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork…</button>
+      <RowMenu name="Source code" items={[{ label: "Copy to a new draft…", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
     </div>
   </div>
 
   {#if dirty}
     <div role="status" class="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-3 py-1.5 text-warn">
       <p class="min-w-48 flex-1">
-        {#if src.local}
+        {#if src.local && src.folder}
+          Not saved. Edit the folder and commit.
+        {:else if src.local}
           Not saved. Edit the folder and commit, or fork to edit here.
+        {:else if src.folder}
+          Not saved: {src.name} is read only.
         {:else}
           Not saved: {src.name} is read only. Fork to keep edits.
         {/if}
@@ -124,8 +131,8 @@
       <button
         type="button"
         class="btn btn-sm btn-primary"
-        disabled={working || !stack.approved}
-        title={stack.approved ? undefined : "Approve the stack first."}
+        disabled={working || !!unforkable}
+        title={unforkable}
         onclick={() => fork(true)}
       >
         {working ? "Forking…" : "Fork and save"}
@@ -168,7 +175,7 @@
   <p class="text-muted">Starts from {shortRev(stack.approved?.rev ?? files.rev)}, without the repo's history.</p>
   {#if error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
   {#snippet actions()}
-    <button type="button" class="btn btn-primary" disabled={working || !stack.approved} title={stack.approved ? undefined : "Approve the stack first."} onclick={() => fork(dirty)}>
+    <button type="button" class="btn btn-primary" disabled={working || !!unforkable} title={unforkable} onclick={() => fork(dirty)}>
       {working ? "Forking…" : "Fork"}
     </button>
   {/snippet}

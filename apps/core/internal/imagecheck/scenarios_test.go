@@ -99,6 +99,7 @@ type State struct {
 	LegacyRefused  bool   `json:"legacy_refused"`  // legacy integer manifest refusal was checked
 	EnabledLive    bool   `json:"enabled_live"`    // live service toggle and route decline via /enabled were checked
 	InvalidStack   bool   `json:"invalid_stack"`   // a stack whose stored manifest the host cannot read fails alone
+	StackFolders   bool   `json:"stack_folders"`   // two stacks from two folders of one repo update together and restore
 	Rev            string `json:"rev"`             // the stack's first commit
 	Region         uint64 `json:"region"`          // where step 2 installed
 }

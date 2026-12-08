@@ -182,6 +182,9 @@ func updateSteps(s *S) {
 			if !s.st.InvalidStack {
 				s.invalidStack()
 			}
+			if !s.st.StackFolders {
+				s.stackFolders()
+			}
 		})
 	} else {
 		s.Step(9, "core and image updates skipped: image/out has one version", func() {})

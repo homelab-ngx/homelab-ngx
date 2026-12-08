@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/source"
 )
 
 // placeholderID is the uid or gid a stack's user or group takes in a build
@@ -95,15 +95,21 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	if !strings.HasPrefix(f.StorePath, "/nix/store/") || f.Hash == "" {
 		return "", errors.New("copying the files: nix gave no store path")
 	}
-	raw, err := os.ReadFile(filepath.Join(f.StorePath, ManifestFile))
+	// A stack in a folder of its repo is read there; the whole repo is in
+	// the store, so its flake may use files outside the folder.
+	stackDir := source.RefDir(b.Ref)
+	if stackDir == "" {
+		stackDir = f.Locked.Dir
+	}
+	raw, err := os.ReadFile(filepath.Join(f.StorePath, stackDir, ManifestFile))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}
-	if _, err := os.Stat(filepath.Join(f.StorePath, FlakeFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(f.StorePath, stackDir, FlakeFile)); err != nil {
 		return "", fmt.Errorf("%s: %w", FlakeFile, err)
 	}
 	name := b.Name
-	vm, err := ValidateManifest(raw, ManifestHost{Domain: b.Domain, NeedDomain: true, StorePath: f.StorePath, Name: name})
+	vm, err := ValidateManifest(raw, ManifestHost{Domain: b.Domain, NeedDomain: true, StorePath: f.StorePath, Dir: stackDir, Name: name})
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}
@@ -133,7 +139,7 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	defer os.RemoveAll(dir)
 	w := Wrapper{
 		Name: name, NixpkgsRev: rev, TimeZone: b.TimeZone, Host: host,
-		Ref: "path:" + f.StorePath + "?narHash=" + url.QueryEscape(f.Hash),
+		Ref: storeRef(f.StorePath, f.Hash, stackDir),
 	}
 	if err := w.Write(dir); err != nil {
 		return "", err

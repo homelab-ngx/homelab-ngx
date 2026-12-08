@@ -332,11 +332,33 @@ func (s *Service) hostKeyUsedByOtherGitHubRepo(ctx context.Context, src source.S
 		if err != nil {
 			continue
 		}
-		if _, _, ok := other.GitHubRepo(); ok && !other.Equal(src) {
+		if _, _, ok := other.GitHubRepo(); ok && !other.Root().Equal(src.Root()) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// repoSSHKey is the deploy key another stack of src's repo (any folder or
+// branch) reads it with, or "" when none does. excludeStack is left out.
+func (s *Service) repoSSHKey(ctx context.Context, src source.Source, excludeStack string) (string, error) {
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range rows {
+		if r.Name == excludeStack || r.SshKey == "" {
+			continue
+		}
+		other, err := source.Parse(r.Source)
+		if err != nil || !other.Root().Equal(src.Root()) {
+			continue
+		}
+		if r.SshKey == HostSSHKeyName || s.sshKeys.hasKey(r.SshKey) {
+			return r.SshKey, nil
+		}
+	}
+	return "", nil
 }
 
 func privateRepoProblem(src source.Source, key sshKeyInfo, hostKey bool) *httpx.Problem {

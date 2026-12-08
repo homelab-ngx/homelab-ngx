@@ -17,7 +17,8 @@ import (
 const (
 	// IconURL is an https URL.
 	IconURL = "url"
-	// IconFile is a file in the stack's repo, relative to its root.
+	// IconFile is a file in the stack's repo, relative to the stack's
+	// folder (the repo's root for most stacks).
 	IconFile = "file"
 	// IconSlug is a name in the dashboard-icons set, such as jellyfin.
 	IconSlug = "slug"
@@ -93,12 +94,13 @@ func (m Manifest) iconFiles() (fields, files []string) {
 }
 
 // CheckIconFiles checks that every icon m names as a file is a regular file
-// of at most MaxIconFile bytes in the repo tree at root. A symbolic link on
-// the way is refused, so an icon cannot point outside the tree.
-func CheckIconFiles(root string, m Manifest) error {
+// of at most MaxIconFile bytes in folder dir ("" for the root) of the repo
+// tree at root. A symbolic link on the way is refused, so an icon cannot
+// point outside the tree.
+func CheckIconFiles(root, dir string, m Manifest) error {
 	fields, files := m.iconFiles()
 	for i, file := range files {
-		fi, err := lstatNoLinks(root, file)
+		fi, err := lstatNoLinks(root, path.Join(dir, file))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("%s: %s is not in the repo", fields[i], file)

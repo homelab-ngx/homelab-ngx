@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -61,17 +62,25 @@ func (s *Service) fork(ctx context.Context, name, from, ownStack string) error {
 	if s.stacks == nil {
 		return errors.New("no stacks to fork")
 	}
-	if _, err := s.stack(ctx, from); err != nil {
-		return err
-	}
-	dir, source, rev, err := s.stacks.ApprovedTree(ctx, from)
+	st, err := s.stack(ctx, from)
 	if err != nil {
 		return err
 	}
-	if err := s.createFrom(ctx, name, dir, fmt.Sprintf("Copy of %s at %s", source, short(rev)), ownStack); err != nil {
+	// A draft is a whole repo with the stack at its root, so a stack in a
+	// folder of its repo is not forked here: the operator copies the repo.
+	if src, err := source.Parse(st.Source); err == nil && src.Dir() != "" {
+		return httpx.Conflict("fork_folder",
+			"%s is the folder %s of %s; fork it by hand: copy the repo, then add the copy's folder as a stack",
+			from, src.Dir(), src.Repo()).With("folder", src.Dir())
+	}
+	dir, forkedFrom, rev, err := s.stacks.ApprovedTree(ctx, from)
+	if err != nil {
 		return err
 	}
-	if err := s.st.Queries().SetDraftFork(ctx, store.SetDraftForkParams{ForkedFrom: source, ForkedRev: rev, Name: name}); err != nil {
+	if err := s.createFrom(ctx, name, dir, fmt.Sprintf("Copy of %s at %s", forkedFrom, short(rev)), ownStack); err != nil {
+		return err
+	}
+	if err := s.st.Queries().SetDraftFork(ctx, store.SetDraftForkParams{ForkedFrom: forkedFrom, ForkedRev: rev, Name: name}); err != nil {
 		s.drop(ctx, name)
 		return err
 	}

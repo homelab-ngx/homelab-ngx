@@ -3,10 +3,12 @@ package drafts
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/stacks"
 )
 
@@ -90,6 +92,31 @@ func TestConvertMovesTheStackOntoItsDraft(t *testing.T) {
 	}
 	if len(fs.fetched) != 1 || fs.fetched[0] != "photos" {
 		t.Errorf("fetched = %v", fs.fetched)
+	}
+}
+
+func TestForkRefusesAStackInAFolder(t *testing.T) {
+	t.Parallel()
+	s, fs := newService(t)
+	ctx := context.Background()
+	fs.tree = stackTree(t)
+	fs.list = []stacks.Stack{{Name: "photos", Source: "github:o/stacks?dir=apps/photos"}}
+
+	for what, fork := range map[string]func() error{
+		"fork":    func() error { _, err := s.Fork(ctx, "mine", "photos"); return err },
+		"convert": func() error { _, err := s.Convert(ctx, "photos"); return err },
+	} {
+		err := fork()
+		var p *httpx.Problem
+		if !errors.As(err, &p) || p.Code != "fork_folder" || p.Status != http.StatusConflict || p.Ext["folder"] != "apps/photos" {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if fs.list[0].Source != "github:o/stacks?dir=apps/photos" {
+		t.Errorf("the stack moved: %s", fs.list[0].Source)
+	}
+	if l, _ := s.List(ctx); len(l) != 0 {
+		t.Errorf("drafts = %+v", l)
 	}
 }
 

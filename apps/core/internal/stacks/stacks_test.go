@@ -270,6 +270,36 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 		t.Errorf("err = %v, want ErrNoManifest", err)
 	}
 
+	// A stack in a folder: the whole repo is fetched, the manifest and
+	// flake.nix are read in the folder, and the pinned reference keeps it.
+	folder := cmdrunnertest.NewFake()
+	folder.On("nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"mono","rev":"abc123","type":"github"},"storePath":"/nix/store/mono-source"}`)
+	n = NewNixSource(folder)
+	var reads []string
+	n.readFile = func(root, rel string, _ int64) ([]byte, error) {
+		reads = append(reads, root+"|"+rel)
+		return []byte("{}"), nil
+	}
+	got, err = n.Fetch(context.Background(), "github:example/mono/dev?dir=stacks/immich")
+	if err != nil || got.URL != "github:example/mono/abc123?dir=stacks/immich" || got.Dir != "stacks/immich" {
+		t.Errorf("folder source: %+v, %v", got, err)
+	}
+	if want := []string{"/nix/store/mono-source|stacks/immich/" + ManifestFile, "/nix/store/mono-source|stacks/immich/" + FlakeFile}; !slices.Equal(reads, want) {
+		t.Errorf("reads = %v, want %v", reads, want)
+	}
+	gitFolder := cmdrunnertest.NewFake()
+	gitFolder.On("nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"https://gitlab.com/o/mono","dir":"x"},"storePath":"/nix/store/yyy-source"}`)
+	n = NewNixSource(gitFolder)
+	n.readFile = func(string, string, int64) ([]byte, error) { return []byte("{}"), nil }
+	got, err = n.Fetch(context.Background(), "git+https://gitlab.com/o/mono?ref=main&dir=x")
+	if err != nil || got.URL != "git+https://gitlab.com/o/mono?ref=main&rev=def456&dir=x" {
+		t.Errorf("git folder source: %+v, %v", got, err)
+	}
+	n.readFile = func(string, string, int64) ([]byte, error) { return nil, fs.ErrNotExist }
+	if _, err := n.Fetch(context.Background(), "git+https://gitlab.com/o/mono?ref=main&dir=x"); !errors.Is(err, ErrNoManifest) || !strings.Contains(err.Error(), "in x") {
+		t.Errorf("err = %v, want ErrNoManifest in x", err)
+	}
+
 	unlocked := cmdrunnertest.NewFake()
 	unlocked.On("nix").Reply(`{"locked":{"type":"path","path":"/tmp/x"},"storePath":"/nix/store/zzz-source"}`)
 	if _, err := NewNixSource(unlocked).Fetch(context.Background(), src); err == nil {

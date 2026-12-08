@@ -1,6 +1,6 @@
 # Marketplace format
 
-A marketplace is a public git repository with a `marketplace.json` at its root. The file lists stack repositories and is kept by hand. The host reads it, then reads each listed stack's own `homelab-stack.json` and makes the stack's search entry from it with the same rules it applies when a stack is added. Nothing in either repository is evaluated, and a marketplace needs no workflow or generator.
+A marketplace is a public git repository with a `marketplace.json` at its root. The file lists stacks, each a repository or a folder of one, and is kept by hand. The host reads it, then reads each listed stack's own `homelab-stack.json` and makes the stack's search entry from it with the same rules it applies when a stack is added. Nothing in either repository is evaluated, and a marketplace needs no workflow or generator.
 
 The JSON Schema is published at `https://homelab-ngx.com/schema/marketplace-2.json` and embedded in the daemon at `apps/core/internal/marketplace/marketplace.schema.json`.
 
@@ -13,15 +13,22 @@ The JSON Schema is published at `https://homelab-ngx.com/schema/marketplace-2.js
   "stacks": [
     { "source": "github:homelab-ngx/stack-immich", "featured": true },
     { "source": "github:homelab-ngx/stack-arr" },
-    { "source": "git+https://codeberg.org/someone/stack-x?ref=stable" }
+    { "source": "git+https://codeberg.org/someone/stack-x?ref=stable" },
+    { "source": "github:someone/stacks?dir=apps/paperless" },
+    { "path": "stacks/freshrss" }
   ]
 }
 ```
 
-Each entry has a `source` and may set `featured`:
+Each entry has either a `source` or a `path`, and may set `featured`:
 
-- `source` is `github:owner/repo[/branch]` or `git+https://host/path[?ref=branch]`.
+- `source` is `github:owner/repo[/branch][?dir=folder]` or `git+https://host/path` with an optional `?ref=branch` and `dir=folder`.
+- `path` is a folder of the marketplace's own repository, such as `stacks/freshrss`.
 - `featured: true` puts the stack's apps first in search, with a Featured badge.
+
+A stack with a folder has its `homelab-stack.json` in that folder, and the host reads it there. A `path` entry is read from the branch the marketplace was added with, at that branch's newest commit, the same as any other stack. The host stores it as the marketplace's source with `?dir=`, so `{ "path": "stacks/freshrss" }` in `github:someone/market` lists `github:someone/market?dir=stacks/freshrss`. Two folders of one repository are two stacks.
+
+A marketplace itself is a whole repository: adding one by a folder's address is refused.
 
 The file has no name of its own. The host names a marketplace after its source (`owner/repo` on GitHub, `host/path` elsewhere).
 
@@ -31,7 +38,7 @@ The host reads index version `2.x` and ignores fields it does not know, at every
 
 The whole file is refused when it is over 1 MiB, is not valid JSON, has a major version other than 2, has no `stacks` array, or lists more than 1000 stacks. The host then keeps the stacks it read last time.
 
-A single entry is dropped and counted as skipped when it is not an object, has no valid `source`, names a repository already listed, reads it over ssh or from a local folder, or names its host by a private or local address. An entry with a `path` (a stack inside the marketplace's own repository) is also dropped; this host version does not read one.
+A single entry is dropped and counted as skipped when it is not an object, has both or neither of `source` and `path`, has a `source` that is not valid, names a stack already listed, reads it over ssh or from a local folder, or names its host by a private or local address. A `path` is dropped when it is empty, starts with `/`, or has a `.` or `..` part. A stack is already listed when an earlier entry names the same repository and folder, on any branch.
 
 ## Public repositories only
 
@@ -53,7 +60,7 @@ The stack's entry comes from its manifest:
 Every listed stack shows in search. A stack that fails one of these checks shows why, and cannot be added from search:
 
 - `fetch_failed`: the repository could not be fetched. The entry read last time, if any, stays.
-- `no_manifest`: the repository has no `homelab-stack.json` at its root.
+- `no_manifest`: the repository has no `homelab-stack.json` at its root, or in the stack's folder.
 - `invalid_manifest`: the manifest breaks one of this host's rules.
 - `manifest_too_new`: the manifest needs a newer host.
 

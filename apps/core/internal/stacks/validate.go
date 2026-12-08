@@ -19,6 +19,9 @@ type ManifestHost struct {
 	// StorePath is the repo's tree, for the icon files the manifest names;
 	// "" skips them.
 	StorePath string
+	// Dir is the folder of the repo the stack is in; the manifest's icon
+	// files are relative to it. "" is the repo's root.
+	Dir string
 	// Name is the name the stack is installed under, for its host units;
 	// "" uses the manifest's own.
 	Name string
@@ -93,7 +96,7 @@ func hostChecks(m Manifest, h ManifestHost) error {
 		}
 	}
 	if h.StorePath != "" {
-		if err := CheckIconFiles(h.StorePath, m); err != nil {
+		if err := CheckIconFiles(h.StorePath, h.Dir, m); err != nil {
 			return err
 		}
 	}

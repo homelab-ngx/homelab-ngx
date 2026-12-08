@@ -2,6 +2,8 @@
 
 Each stack repo has a `homelab-stack.json` file that declares the stack's services, grants, variables, backup folders and health check. Starting with version `"1.0"`, the manifest format follows a compatibility promise.
 
+A repo can hold several stacks, each in a folder with its own `homelab-stack.json` and `flake.nix`. Add one with nix's `dir` parameter (`github:owner/repo?dir=stacks/immich`, `git+https://host/path?ref=main&dir=stacks/immich`) or by pasting the folder's GitHub page (`https://github.com/owner/repo/tree/main/stacks/immich`; the part after `tree/` up to the next `/` is read as the branch, so a branch with a `/` in its name needs the `dir` form). The host fetches the whole repo, so the flake can import files outside its folder. Icon file paths in the manifest are relative to the folder and cannot leave it. Every commit to the repo is an update for each of its stacks, and a private repo needs one deploy key for all of them. Fork in the dashboard is refused for such a stack: copy the repo yourself and add the copy's folder.
+
 The JSON Schema is published at `https://homelab-ngx.com/schema/stack-1.json` and embedded in the daemon at `GET /api/stacks-manifest-schema`. Every field in the schema carries an `x-since` annotation naming the `1.x` minor that added it.
 
 ## Version numbers

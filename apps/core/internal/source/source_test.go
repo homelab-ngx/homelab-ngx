@@ -73,6 +73,25 @@ func TestParseAccepts(t *testing.T) {
 		{"https://codeberg.org/o/r/src/branch/main", "git+https://codeberg.org/o/r?ref=main", source.Git, "main"},
 		{"https://codeberg.org/o/src", "git+https://codeberg.org/o/src", source.Git, ""},
 
+		// A folder of the repo (nix's dir) is kept.
+		{"github:o/r?dir=stacks/immich", "github:o/r?dir=stacks/immich", source.GitHub, ""},
+		{"github:o/r/dev?dir=stacks/immich", "github:o/r/dev?dir=stacks/immich", source.GitHub, "dev"},
+		{"github:o/r?dir=stacks/immich/", "github:o/r?dir=stacks/immich", source.GitHub, ""},
+		{"git+https://gitlab.com/o/r?ref=main&dir=sub", "git+https://gitlab.com/o/r?ref=main&dir=sub", source.Git, "main"},
+		{"git+https://gitlab.com/o/r?dir=sub&ref=main", "git+https://gitlab.com/o/r?ref=main&dir=sub", source.Git, "main"},
+		{"git+https://gitlab.com/o/r?dir=a/b", "git+https://gitlab.com/o/r?dir=a/b", source.Git, ""},
+		{"git+ssh://git@git.example.org/srv/x?dir=s", "git+ssh://git@git.example.org/srv/x?dir=s", source.Git, ""},
+		{"git+file:///home/me/mono?dir=stacks/a", "git+file:///home/me/mono?dir=stacks/a", source.Local, ""},
+		{"git+https://github.com/o/r?ref=dev&dir=sub", "github:o/r/dev?dir=sub", source.GitHub, "dev"},
+		{"git+ssh://git@github.com/o/r.git?dir=sub", "github:o/r?dir=sub", source.GitHub, ""},
+		{"https://github.com/o/r/tree/main/sub", "github:o/r/main?dir=sub", source.GitHub, "main"},
+		{"https://github.com/o/r/tree/main/stacks/immich/", "github:o/r/main?dir=stacks/immich", source.GitHub, "main"},
+		{"github.com/o/r/tree/dev/stacks/a", "github:o/r/dev?dir=stacks/a", source.GitHub, "dev"},
+		{"https://gitlab.com/o/r/-/tree/main/sub", "git+https://gitlab.com/o/r?ref=main&dir=sub", source.Git, "main"},
+		{"https://gitlab.com/o/r/-/tree/main/a/b?ref_type=heads", "git+https://gitlab.com/o/r?ref=main&dir=a/b", source.Git, "main"},
+		{"https://codeberg.org/o/r/src/branch/main/sub", "git+https://codeberg.org/o/r?ref=main&dir=sub", source.Git, "main"},
+		{"https://gitlab.com/o/r?dir=sub", "git+https://gitlab.com/o/r?dir=sub", source.Git, ""},
+
 		// Local keeps its path.
 		{"file:///home/me/stack", "git+file:///home/me/stack", source.Local, ""},
 		{"/home/me/stack", "git+file:///home/me/stack", source.Local, ""},
@@ -118,7 +137,6 @@ func TestParseRefuses(t *testing.T) {
 		"https://gitlab.com/o/r#readme",
 		"github:o/r#x",
 		"git+https://gitlab.com/o/r?rev=" + sha,
-		"git+https://gitlab.com/o/r?ref=main&dir=sub",
 		"https://github.com/o/r?tab=readme",
 		"git+https://gitlab.com/o/r?ref=",
 		"git+https://gitlab.com/o/r?ref=a&ref=b",
@@ -143,8 +161,6 @@ func TestParseRefuses(t *testing.T) {
 		"/home/./me",
 		"git+file:///home/../etc",
 		"https://gitlab.com/o/../r",
-		"https://github.com/o/r/tree/main/sub",
-		"https://gitlab.com/o/r/-/tree/main/sub",
 		"https://gitlab.com/o/r/-/tree/a%20b",
 		"https://gitlab.com/o/r/-/tree/..",
 		"https://codeberg.org/o/r/src/branch/a;b",
@@ -152,7 +168,6 @@ func TestParseRefuses(t *testing.T) {
 		"https://gitlab.com/o/r/-/tree/dev?ref=main",
 		"https://gitlab.com/o/r/-/issues",
 		"https://gitlab.com/o/r?ref_type=heads",
-		"https://codeberg.org/o/r/src/branch/main/sub",
 		"https://codeberg.org/o/r/src/branch/",
 		"https://github.com/o/r/issues",
 		"https://github.com/o",
@@ -162,6 +177,30 @@ func TestParseRefuses(t *testing.T) {
 		"file://host/home/me",
 		"https://gitlab.com",
 		"https://gitlab.com/",
+
+		// A folder is relative, in the repo, and given once.
+		"github:o/r?dir=",
+		"github:o/r?dir=../x",
+		"github:o/r?dir=a/../../x",
+		"github:o/r?dir=/abs",
+		"github:o/r?dir=a//b",
+		"github:o/r?dir=./a",
+		"github:o/r?dir=a%20b",
+		"github:o/r?dir=a&dir=b",
+		"github:o/r?dir=c++",
+		"github:o/r?dir=a%2Bb",
+		"https://github.com/o/r/tree/main/c++",
+		"github:o/r?ref=main",
+		"github:o/r?rev=" + sha,
+		"github:o/r?",
+		"git+https://gitlab.com/o/r?dir=..",
+		"git+https://gitlab.com/o/r?dir=a&dir=b",
+		"git+https://gitlab.com/o/r?ref=main&dir=",
+		"https://github.com/o/r/tree/main/..",
+		"https://github.com/o/r/tree/main/a/../..",
+		"https://github.com/o/r/tree/main/a?dir=b",
+		"https://gitlab.com/o/r/-/tree/main/a?dir=b",
+		"https://codeberg.org/o/r/src/branch/main/a;b",
 	}
 	for _, in := range tests {
 		t.Run(in, func(t *testing.T) {
@@ -205,6 +244,13 @@ func TestEqual(t *testing.T) {
 		{"git+file:///srv/o/r", "git+https://gitlab.com/o/r", false},
 		{"git+file:///home/me/stack", "github:me/stack", false},
 		{"git+file:///home/me/a", "git+file:///home/me/b", false},
+
+		// A folder is part of the stack; the branch still is not.
+		{"github:o/r?dir=a", "github:O/r/dev?dir=a", true},
+		{"https://github.com/o/r/tree/main/a", "github:o/r?dir=a", true},
+		{"github:o/r?dir=a", "github:o/r?dir=b", false},
+		{"github:o/r?dir=a", "github:o/r", false},
+		{"git+https://gitlab.com/o/r?dir=a", "git+https://gitlab.com/o/r", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.a+"="+tt.b, func(t *testing.T) {
@@ -270,6 +316,17 @@ func TestAccessors(t *testing.T) {
 		{"git+file:///home/me/stack?ref=wip", want{
 			name: "/home/me/stack", repo: "/home/me/stack", localPath: "/home/me/stack",
 			parts: source.Parts{Name: "/home/me/stack", Branch: "wip", Local: true},
+		}}, {"github:o/r?dir=stacks/a", want{
+			name: "o/r", repo: "github.com/o/r", owner: "o", webURL: "https://github.com/o/r/tree/HEAD/stacks/a",
+			ghOwner: "o", ghRepo: "r", ghOK: true,
+			deployKey: "https://github.com/o/r/settings/keys/new",
+			parts:     source.Parts{Name: "o/r", Owner: "o", WebURL: "https://github.com/o/r/tree/HEAD/stacks/a", Folder: "stacks/a"},
+		}},
+		{"github:o/r/dev?dir=stacks/a", want{
+			name: "o/r", repo: "github.com/o/r", owner: "o", webURL: "https://github.com/o/r/tree/dev/stacks/a",
+			ghOwner: "o", ghRepo: "r", ghOK: true,
+			deployKey: "https://github.com/o/r/settings/keys/new",
+			parts:     source.Parts{Name: "o/r", Owner: "o", WebURL: "https://github.com/o/r/tree/dev/stacks/a", Branch: "dev", Folder: "stacks/a"},
 		}},
 	}
 	for _, tt := range tests {
@@ -317,6 +374,9 @@ func TestAt(t *testing.T) {
 		{"git+ssh://git@git.example.org/srv/x?ref=b", "git+ssh://git@git.example.org/srv/x?ref=b&rev=" + sha},
 		{"git+file:///home/me/stack", "git+file:///home/me/stack?rev=" + sha},
 		{"git+file:///home/me/stack?ref=wip", "git+file:///home/me/stack?ref=wip&rev=" + sha},
+		{"github:o/r/dev?dir=stacks/a", "github:o/r/" + sha + "?dir=stacks/a"},
+		{"git+https://gitlab.com/o/r?ref=b&dir=x", "git+https://gitlab.com/o/r?ref=b&rev=" + sha + "&dir=x"},
+		{"git+file:///home/me/mono?dir=x", "git+file:///home/me/mono?rev=" + sha + "&dir=x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
@@ -383,6 +443,25 @@ func TestRemoteAndSSH(t *testing.T) {
 		{
 			in:  "git+file:///home/me/stack?ref=wip",
 			loc: "/home/me/stack",
+		},
+		// A folder: git reads the whole repo, nix the folder.
+		{
+			in:        "github:o/r?dir=stacks/a",
+			remoteURL: "https://github.com/o/r.git", remoteRef: "HEAD",
+			ssh: "git+ssh://git@github.com/o/r.git?dir=stacks/a", sshOK: true,
+			sshRemoteURL: "ssh://git@github.com/o/r.git", sshRemoteRef: "HEAD",
+		},
+		{
+			in:        "github:o/r/dev?dir=stacks/a",
+			remoteURL: "https://github.com/o/r.git", remoteRef: "dev",
+			ssh: "git+ssh://git@github.com/o/r.git?ref=dev&dir=stacks/a", sshOK: true,
+			sshRemoteURL: "ssh://git@github.com/o/r.git", sshRemoteRef: "dev",
+		},
+		{
+			in:        "git+https://gitlab.com/o/r?ref=main&dir=x",
+			remoteURL: "https://gitlab.com/o/r", remoteRef: "main",
+			ssh: "git+ssh://git@gitlab.com/o/r?ref=main&dir=x", sshOK: true,
+			sshRemoteURL: "ssh://git@gitlab.com/o/r", sshRemoteRef: "main",
 		},
 	}
 	for _, tt := range tests {
@@ -454,6 +533,57 @@ func TestRefPath(t *testing.T) {
 	}
 }
 
+func TestRefDir(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"github:o/r/" + sha + "?dir=stacks/a", "stacks/a"},
+		{"git+https://gitlab.com/o/r?ref=b&rev=" + sha + "&dir=x", "x"},
+		{"path:/nix/store/abc-source?narHash=sha256-x%3D&dir=a/b", "a/b"},
+		{"git+file:///home/me/mono?dir=a&ref=HEAD", "a"},
+		{"github:o/r/" + sha, ""},
+		{"git+https://gitlab.com/o/r?ref=b", ""},
+		{"github:o/r?dir=../x", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := source.RefDir(tt.in); got != tt.want {
+			t.Errorf("RefDir(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestRootAndIn(t *testing.T) {
+	s := mustParse(t, "github:o/r/dev?dir=stacks/a")
+	if got := s.Dir(); got != "stacks/a" {
+		t.Errorf("Dir = %q", got)
+	}
+	root := s.Root()
+	if got := root.String(); got != "github:o/r/dev" {
+		t.Errorf("Root = %q, want github:o/r/dev", got)
+	}
+	if root.Equal(s) || root.Key() != mustParse(t, "github:o/r?dir=b").Root().Key() {
+		t.Errorf("Root keys: %q vs %q", root.Key(), s.Key())
+	}
+	in, err := root.In("stacks/b/")
+	if err != nil || in.String() != "github:o/r/dev?dir=stacks/b" {
+		t.Errorf("In(stacks/b/) = %q, %v", in.String(), err)
+	}
+	if in, err := s.In(""); err != nil || in.String() != "github:o/r/dev" {
+		t.Errorf("In(\"\") = %q, %v", in.String(), err)
+	}
+	for _, bad := range []string{"../x", "/abs", "a/./b", "a b"} {
+		if got, err := root.In(bad); err == nil || !errors.Is(err, source.ErrInvalid) {
+			t.Errorf("In(%q) = %q, %v; want ErrInvalid", bad, got.String(), err)
+		}
+	}
+	if _, err := (source.Source{}).In("a"); err == nil {
+		t.Error("zero In = nil error")
+	}
+	m := mustParse(t, "git+https://gitlab.com/o/r?ref=main")
+	if in, err := m.In("x"); err != nil || in.String() != "git+https://gitlab.com/o/r?ref=main&dir=x" {
+		t.Errorf("git In = %q, %v", in.String(), err)
+	}
+}
+
 func TestCommitted(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"git+file:///home/me/stack", "git+file:///home/me/stack?ref=HEAD"},
@@ -471,16 +601,19 @@ func TestCommitted(t *testing.T) {
 
 func TestLocked(t *testing.T) {
 	tests := []struct {
-		typ, owner, repo, gitURL, ref string
-		want                          string
+		typ, owner, repo, gitURL, ref, dir string
+		want                               string
 	}{
-		{"github", "o", "r", "", "", "github:o/r/" + sha},
-		{"github", "o", "r", "", "dev", "github:o/r/" + sha},
-		{"git", "", "", "https://gitlab.com/o/r", "main", "git+https://gitlab.com/o/r?ref=main&rev=" + sha},
-		{"git", "", "", "https://gitlab.com/o/r", "", "git+https://gitlab.com/o/r?rev=" + sha},
+		{"github", "o", "r", "", "", "", "github:o/r/" + sha},
+		{"github", "o", "r", "", "dev", "", "github:o/r/" + sha},
+		{"git", "", "", "https://gitlab.com/o/r", "main", "", "git+https://gitlab.com/o/r?ref=main&rev=" + sha},
+		{"git", "", "", "https://gitlab.com/o/r", "", "", "git+https://gitlab.com/o/r?rev=" + sha},
+		{"github", "o", "r", "", "", "stacks/a", "github:o/r/" + sha + "?dir=stacks/a"},
+		{"git", "", "", "https://gitlab.com/o/r", "main", "x", "git+https://gitlab.com/o/r?ref=main&rev=" + sha + "&dir=x"},
+		{"git", "", "", "file:///home/me/mono", "", "x/", "git+file:///home/me/mono?rev=" + sha + "&dir=x"},
 	}
 	for _, tt := range tests {
-		got, err := source.Locked(tt.typ, tt.owner, tt.repo, tt.gitURL, tt.ref, sha)
+		got, err := source.Locked(tt.typ, tt.owner, tt.repo, tt.gitURL, tt.ref, sha, tt.dir)
 		if err != nil {
 			t.Errorf("Locked(%q, …, %q): %v", tt.typ, tt.ref, err)
 			continue
@@ -490,9 +623,12 @@ func TestLocked(t *testing.T) {
 		}
 	}
 	for _, typ := range []string{"path", "tarball", ""} {
-		if got, err := source.Locked(typ, "o", "r", "", "", sha); err == nil {
+		if got, err := source.Locked(typ, "o", "r", "", "", sha, ""); err == nil {
 			t.Errorf("Locked(%q) = %q, want an error", typ, got)
 		}
+	}
+	if got, err := source.Locked("github", "o", "r", "", "", sha, "../x"); err == nil {
+		t.Errorf("Locked(dir ../x) = %q, want an error", got)
 	}
 }
 

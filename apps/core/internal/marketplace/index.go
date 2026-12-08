@@ -44,7 +44,9 @@ type Index struct {
 
 // IndexEntry is one stack listed in a marketplace index: its source and
 // whether the marketplace features it. What the stack is comes from its own
-// manifest, which the host reads.
+// manifest, which the host reads. An entry the index gives as a path (a
+// folder of the marketplace's own repo) holds the marketplace's source, its
+// branch included, with that folder.
 type IndexEntry struct {
 	Source   string `json:"source"`
 	Featured bool   `json:"featured,omitempty"`
@@ -55,19 +57,22 @@ var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
 
 var majorMinorRE = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-// ParseIndex validates and decodes a marketplace index.
+// ParseIndex validates and decodes the marketplace index of market, the
+// marketplace's own source: a path entry is a folder of market's repo, on
+// market's branch.
 //
 // Validation has two levels:
 //   - Structural faults (over MaxIndexSize, invalid JSON, missing or non-2.x
 //     version, stacks missing or not an array, over MaxStacks entries) refuse
 //     the whole index with an error.
-//   - Per-entry faults (not an object, no source or one that is not a public
-//     git repo, a path entry, featured not a boolean, a repo listed twice)
-//     drop only that entry and increment skipped.
+//   - Per-entry faults (not an object, neither or both of source and path, a
+//     source that is not a public git repo, a path that is not a folder of
+//     the repo, featured not a boolean, a stack listed twice) drop only that
+//     entry and increment skipped. Two folders of one repo are two stacks.
 //
 // Unknown fields at any level are ignored so a newer 2.x index does not
 // break an older host.
-func ParseIndex(data []byte) (idx Index, skipped int, err error) {
+func ParseIndex(data []byte, market source.Source) (idx Index, skipped int, err error) {
 	if len(data) > MaxIndexSize {
 		return Index{}, 0, fmt.Errorf("index is larger than %d bytes", MaxIndexSize)
 	}
@@ -108,7 +113,7 @@ func ParseIndex(data []byte) (idx Index, skipped int, err error) {
 	valid := make([]IndexEntry, 0, len(rawStacks))
 	seen := map[string]bool{}
 	for _, elem := range rawStacks {
-		e, ok := parseEntry(elem)
+		e, ok := parseEntry(elem, market)
 		if !ok {
 			skipped++
 			continue
@@ -125,25 +130,31 @@ func ParseIndex(data []byte) (idx Index, skipped int, err error) {
 	return Index{Version: ver, Stacks: valid}, skipped, nil
 }
 
-// parseEntry reads one entry of the stacks array. A path entry (a stack in
-// the marketplace's own repo) is not read yet.
-func parseEntry(elem json.RawMessage) (IndexEntry, bool) {
+// parseEntry reads one entry of the stacks array: a source, or a path in
+// market's repo.
+func parseEntry(elem json.RawMessage, market source.Source) (IndexEntry, bool) {
 	entry := bytes.TrimSpace(elem)
 	if len(entry) == 0 || entry[0] != '{' {
 		return IndexEntry{}, false
 	}
 	var e struct {
-		Source   *string         `json:"source"`
-		Path     json.RawMessage `json:"path"`
-		Featured *bool           `json:"featured"`
+		Source   *string `json:"source"`
+		Path     *string `json:"path"`
+		Featured *bool   `json:"featured"`
 	}
 	if err := json.Unmarshal(entry, &e); err != nil {
 		return IndexEntry{}, false
 	}
-	if e.Path != nil || e.Source == nil {
+	var src source.Source
+	var err error
+	switch {
+	case e.Source != nil && e.Path == nil:
+		src, err = source.ParseStored(*e.Source)
+	case e.Path != nil && e.Source == nil && *e.Path != "" && !market.IsZero() && market.Dir() == "":
+		src, err = market.In(*e.Path)
+	default:
 		return IndexEntry{}, false
 	}
-	src, err := source.ParseStored(*e.Source)
 	if err != nil || !public(src) {
 		return IndexEntry{}, false
 	}
