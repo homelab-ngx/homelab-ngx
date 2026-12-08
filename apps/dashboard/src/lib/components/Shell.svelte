@@ -110,7 +110,7 @@
 
 <div class="flex min-h-dvh flex-col">
   {#if DEMO}
-    <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">Demo. Dummy data; reloading resets it.</p>
+    <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">This is a demo with sample data. Reloading the page resets it.</p>
   {/if}
   <header class="sticky top-0 z-30 min-w-0 border-b border-line bg-surface/95 backdrop-blur">
     <nav aria-label="Main" class="mx-auto flex max-w-6xl flex-wrap items-center sm:flex-nowrap sm:gap-1 sm:px-4 sm:py-2">
@@ -183,8 +183,13 @@
   <main class="mx-auto w-full min-w-0 flex-1 {wide ? 'px-2 py-2 sm:px-3' : 'max-w-6xl px-4 py-6'}">
     {@render children()}
   </main>
-  <footer class="px-4 py-4 text-center text-xs text-muted tabular-nums">
-    homelab-ngx{#if version.data?.version}&nbsp;· core {version.data.version}{/if}&nbsp;· ui {uiBuild}{#if uptimeText}&nbsp;· up {uptimeText}{/if}
+  <footer class="flex flex-wrap justify-center gap-x-5 gap-y-1 px-4 py-4 text-xs text-muted tabular-nums">
+    <span>homelab-ngx</span>
+    <dl class="contents">
+      {#if version.data?.version}<div class="flex gap-1.5"><dt>Core</dt><dd class="text-fg">{version.data.version}</dd></div>{/if}
+      <div class="flex gap-1.5"><dt>Dashboard</dt><dd class="text-fg">{uiBuild}</dd></div>
+      {#if uptimeText}<div class="flex gap-1.5"><dt>Uptime</dt><dd class="text-fg">{uptimeText}</dd></div>{/if}
+    </dl>
   </footer>
 </div>
 

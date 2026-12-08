@@ -2,10 +2,13 @@
 export const MIN_PASSWORD = 10;
 export const MAX_PASSWORD = 256;
 
-/** Why a new password cannot be set yet, or "" when it can. */
-export function newPasswordProblem(password: string, again: string): string {
-  if (password.length < MIN_PASSWORD) return `At least ${MIN_PASSWORD} characters.`;
-  if (new TextEncoder().encode(password).length > MAX_PASSWORD) return `At most ${MAX_PASSWORD} characters.`;
-  if (again !== password) return "The two passwords differ.";
-  return "";
+/** Why a new password cannot be set yet: too short, too long, or the two entries differ. */
+export type PasswordProblem = "short" | "long" | "differ";
+
+/** Why a new password cannot be set yet, or undefined when it can. */
+export function newPasswordProblem(password: string, again: string): PasswordProblem | undefined {
+  if (password.length < MIN_PASSWORD) return "short";
+  if (new TextEncoder().encode(password).length > MAX_PASSWORD) return "long";
+  if (again !== password) return "differ";
+  return undefined;
 }

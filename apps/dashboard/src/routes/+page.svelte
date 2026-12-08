@@ -16,10 +16,10 @@
   import { attentionItems, setupChecklist, type AttentionItem, type SetupStepId } from "#lib/overview.ts";
 
   const SETUP_LABEL: Record<SetupStepId, string> = {
-    storage: "Create a storage pool",
-    remote: "Set up a domain or VPN",
-    stack: "Add a stack",
-    backup: "Configure a backup",
+    storage: "Create a Storage Pool",
+    remote: "Set Up a Domain or VPN",
+    stack: "Add a Stack",
+    backup: "Configure a Backup",
   };
 
   function attentionLabel(item: AttentionItem): string {
@@ -31,7 +31,7 @@
       case "failed-host-services":
         return plural("failed host service");
       case "core-update-failed":
-        return "Update fell back";
+        return "Core update rolled back";
       case "failing-channels":
         return plural("failing channel");
       case "open-problems":
@@ -57,9 +57,9 @@
   type Range = "live" | "24h" | "7d" | "30d";
   const RANGES: { id: Range; label: string }[] = [
     { id: "live", label: "Live" },
-    { id: "24h", label: "24 hours" },
-    { id: "7d", label: "7 days" },
-    { id: "30d", label: "30 days" },
+    { id: "24h", label: "24 Hours" },
+    { id: "7d", label: "7 Days" },
+    { id: "30d", label: "30 Days" },
   ];
   let range = $state<Range>("live");
 
@@ -203,11 +203,11 @@
     medium: { tone: "warn", word: "medium load" },
     heavy: { tone: "bad", word: "heavy load" },
   };
-  const WAITS: Record<Resource, string> = { cpu: "CPU wait", memory: "Memory wait", disks: "Disk wait" };
+  const WAITS: Record<Resource, string> = { cpu: "CPU Wait", memory: "Memory Wait", disks: "Disk Wait" };
   const line = $derived.by(() => {
     if (!health) return live.connected ? "Collecting readings…" : "Connecting…";
     if (health.mood === "idle" || health.mood === "light") return "";
-    return `${health.waits ? WAITS[health.waits] : "CPU usage"} ${pct(health.share)}`;
+    return `${health.waits ? WAITS[health.waits] : "CPU Usage"} ${pct(health.share)}`;
   });
 
   const pct = (v: number) => (v > 0 && v < 0.1 ? "<0.1%" : v < 10 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`);
@@ -264,14 +264,14 @@
       {/if}
     </div>
     {#if line}<p class="mt-0.5 text-muted">{line}</p>{/if}
-    {#if model}<p class="mt-0.5 text-xs text-muted">{model}</p>{/if}
+    {#if model}<p class="mt-0.5 text-xs text-muted">CPU Model <span class="text-fg">{model}</span></p>{/if}
   </div>
 </div>
 
 {#if attention.length > 0}
-  <section aria-label="Needs attention" class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5">
+  <section aria-label="Needs Attention" class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h2 class="font-semibold">Needs attention</h2>
+      <h2 class="font-semibold">Needs Attention</h2>
       <ul class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         {#each attention as item (item.id)}
           <li>
@@ -303,9 +303,9 @@
 {/if}
 
 {#if checklist.length > 0}
-  <section aria-label="Get started" class="card mt-4">
+  <section aria-label="Get Started" class="card mt-4">
     <div class="flex items-center justify-between gap-2">
-      <h2 class="font-semibold">Get started</h2>
+      <h2 class="font-semibold">Get Started</h2>
       <button type="button" class="btn btn-sm" onclick={dismissOnboarding}>Dismiss</button>
     </div>
     <ul class="mt-3 grid gap-2 sm:grid-cols-2">
@@ -331,9 +331,9 @@
   </section>
 {/if}
 
-<section aria-label="Right now" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 {hasPower ? 'lg:grid-cols-5' : ''}">
+<section aria-label="Now" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 {hasPower ? 'lg:grid-cols-5' : ''}">
   <div class="card">
-    <p class="text-muted">CPU usage</p>
+    <p class="text-muted">CPU Usage</p>
     <p class="mt-1 text-lg tabular-nums">{cpuNow === undefined ? "–" : pct(cpuNow)}</p>
     <p class="text-xs text-muted">{cores ? `of ${cores} cores` : ""}</p>
   </div>
@@ -345,7 +345,8 @@
   <div class="card">
     <p class="text-muted">Temperature</p>
     <p class="mt-1 text-lg tabular-nums">{tempCpu === undefined ? "–" : degrees(tempCpu)}</p>
-    <p class="text-xs text-muted">CPU{tempDisk === undefined ? "" : ` · system disk ${degrees(tempDisk)}`}</p>
+    <p class="text-xs text-muted">CPU</p>
+    {#if tempDisk !== undefined}<p class="text-xs text-muted">System Disk <span class="tabular-nums text-fg">{degrees(tempDisk)}</span></p>{/if}
   </div>
   {#if hasPower}
     <a
@@ -357,9 +358,10 @@
         <ChevronRight class="size-3.5 text-muted transition-colors group-hover:text-fg" aria-hidden="true" />
       </p>
       <p class="mt-1 text-lg tabular-nums">{watts(powerWall ?? powerCpu)}</p>
-      <p class="text-xs text-muted">
-        {powerWall === undefined ? "CPU package" : powerCpu === undefined ? "wall" : `wall · CPU ${watts(powerCpu)}`}
-      </p>
+      <p class="text-xs text-muted">{powerWall === undefined ? "CPU Package" : "Wall"}</p>
+      {#if powerWall !== undefined && powerCpu !== undefined}
+        <p class="text-xs text-muted">CPU <span class="tabular-nums text-fg">{watts(powerCpu)}</span></p>
+      {/if}
     </a>
   {/if}
   <a
@@ -380,17 +382,18 @@
           style:width="{pctUsed}%"
         ></div>
       </div>
-      <p class="mt-1.5 text-xs text-muted">
+      <dl class="mt-1.5 text-xs text-muted">
+        <div class="flex gap-1.5"><dt>Free</dt><dd class="tabular-nums text-fg">{bytes(storageSummary.free)}</dd></div>
         {#if storageSummary.singlePool}
-          {bytes(storageSummary.free)} free · {storageSummary.singlePool.mountdir || storageSummary.singlePool.name}
+          <div class="flex min-w-0 gap-1.5"><dt>Pool</dt><dd class="truncate text-fg" title={storageSummary.singlePool.mountdir || storageSummary.singlePool.name}>{storageSummary.singlePool.mountdir || storageSummary.singlePool.name}</dd></div>
         {:else}
-          {bytes(storageSummary.free)} free · {storageSummary.count} pools
+          <div class="flex gap-1.5"><dt>Pools</dt><dd class="tabular-nums text-fg">{storageSummary.count}</dd></div>
         {/if}
-      </p>
+      </dl>
     {:else}
       <p class="mt-1 text-lg">–</p>
       <p class="text-xs text-muted">
-        {storage.isPending ? "" : storage.data?.pools.some((p) => p.state === "mounted") ? "size not available" : "no pool mounted"}
+        {storage.isPending ? "" : storage.data?.pools.some((p) => p.state === "mounted") ? "The size is not available." : "No pool is mounted."}
       </p>
     {/if}
   </a>
@@ -407,9 +410,13 @@
       {r.label}
     </button>
   {/each}
-  <span class="text-xs text-muted">
-    {range === "live" ? "15 minutes · every 2 s" : range === "24h" ? "every minute" : range === "7d" ? "every 5 minutes" : "every 30 minutes"}
-  </span>
+  <dl class="flex flex-wrap gap-x-4 text-xs text-muted">
+    {#if range === "live"}<div class="flex gap-1.5"><dt>Span</dt><dd class="text-fg">15 minutes</dd></div>{/if}
+    <div class="flex gap-1.5">
+      <dt>Interval</dt>
+      <dd class="text-fg">{range === "live" ? "2 s" : range === "24h" ? "1 minute" : range === "7d" ? "5 minutes" : "30 minutes"}</dd>
+    </div>
+  </dl>
 </div>
 
 {#if history.error && range !== "live"}
@@ -420,7 +427,7 @@
   <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 {reloading ? 'opacity-60' : ''}">
     <section class="card min-w-0">
       <h2 class="font-semibold">
-        <Help label="CPU usage">
+        <Help label="CPU Usage">
           Share of total CPU ({cores || "all"} cores) each stack used. Core is the host itself: Core services are the
           host's services and this dashboard, Core sessions are sign-ins and what they start, Core kernel is the kernel's own work.
         </Help>
@@ -494,12 +501,12 @@
 {:else if range !== "live" && history.isPending}
   <p class="mt-4 text-muted">Loading…</p>
 {:else if range !== "live"}
-  <div class="card mt-4 text-center text-muted">Nothing stored for this range yet.</div>
+  <div class="card mt-4 text-center text-muted">No readings are stored for this range.</div>
 {/if}
 
 {#if stackRows.length > 0 || core.cpu !== undefined || core.memory !== undefined}
   <section class="mt-5" aria-labelledby="who">
-    <h2 id="who" class="font-semibold">Now, by stack</h2>
+    <h2 id="who" class="font-semibold">Now, by Stack</h2>
     <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
       <table class="w-full table-fixed border-collapse text-left tabular-nums">
         <thead class="bg-sunken">

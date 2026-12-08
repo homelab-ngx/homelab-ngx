@@ -7,10 +7,10 @@
 
   const STAGE_LABEL: Record<StageId | "done", string> = {
     partition: "Partitioning",
-    copy: "Copying system",
+    copy: "Copying System",
     format: "Formatting",
-    boot: "Boot loader",
-    configure: "Name and network",
+    boot: "Boot Loader",
+    configure: "Name and Network",
     done: "Installed",
   };
   import Disclosure from "#lib/components/Disclosure.svelte";
@@ -251,7 +251,7 @@
         <dd>{#if st.machine.secure_boot}<Pill tone="warn">on</Pill>{:else}off{/if}</dd>
       </div>
       <div class="flex flex-wrap gap-2">
-        <dt class="text-muted"><Help label="Boot entries">Whether the firmware lets the install register the new system. Where it does not, pick the disk in the firmware's boot menu after the install.</Help></dt>
+        <dt class="text-muted"><Help label="Boot Entries">Whether the firmware lets the install register the new system. Where it does not, pick the disk in the firmware's boot menu after the install.</Help></dt>
         <dd>{#if st.machine.boot_entries}writable{:else}<Pill tone="warn">read-only</Pill>{/if}</dd>
       </div>
     </dl>
@@ -266,7 +266,7 @@
           </label>
           <input id="{id}-code" class="input w-32" inputmode="numeric" autocomplete="off" maxlength="6" bind:value={code} />
         </div>
-        <button type="submit" class="btn btn-primary" disabled={code.trim().length !== 6}>Take over</button>
+        <button type="submit" class="btn btn-primary" disabled={code.trim().length !== 6}>Take Over</button>
       </div>
       {#if claimError}<p role="alert" class="text-bad">{claimError}</p>{/if}
     </form>
@@ -324,7 +324,7 @@
           {#if st.can_restart}
             <button type="button" class="btn btn-primary" disabled={pending} onclick={() => act(() => call(api.POST("/installer/restart", { headers })))}>Restart</button>
           {/if}
-          <button type="button" class="btn {st.can_restart ? '' : 'btn-primary'}" disabled={pending} onclick={() => act(() => call(api.POST("/installer/poweroff", { headers })))}>Turn off</button>
+          <button type="button" class="btn {st.can_restart ? '' : 'btn-primary'}" disabled={pending} onclick={() => act(() => call(api.POST("/installer/poweroff", { headers })))}>Turn Off</button>
         </div>
         <!-- On an EFI partition shared with another system the fallback
              loader stays that system's: firmware that ignores its boot
@@ -335,7 +335,7 @@
         {:else if st.shared_esp}
           <p class="text-xs text-muted">The firmware took no boot entry. Add one in its setup for <code>\EFI\systemd\systemd-bootx64.efi</code>.</p>
         {:else if st.can_restart}
-          <p class="text-xs text-muted">After Turn off, remove the installer medium before turning on.</p>
+          <p class="text-xs text-muted">After Turn Off, remove the installer medium before turning on.</p>
         {/if}
       {/if}
     </section>
@@ -348,13 +348,13 @@
       <div class="grid gap-4 p-3 sm:grid-cols-2">
         <div class="grid gap-1">
           <label for="{id}-host" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="Host name">The installed system answers at this name followed by .local on the network.</Help>
+            <Help label="Host Name">The installed system answers at this name followed by .local on the network.</Help>
           </label>
           <input id="{id}-host" class="input" autocomplete="off" bind:value={hostname} />
         </div>
         <div class="grid gap-1">
           <label for="{id}-tz" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="Time zone">Preset from this browser. Logs and schedules use it; it can be changed later in Settings.</Help>
+            <Help label="Time Zone">Preset from this browser. Logs and schedules use it; it can be changed later in Settings.</Help>
           </label>
           <select id="{id}-tz" class="input" bind:value={timezone}>
             {#each zones as z (z)}
@@ -364,7 +364,7 @@
         </div>
         <div class="grid gap-1 sm:col-span-2">
           <label for="{id}-ssh" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="SSH keys">Optional. Public keys that may log in as root over SSH, one per line; they can be changed later in Settings. Without one, only the host's own screen gives a shell.</Help>
+            <Help label="SSH Keys">Optional. Public keys that may log in as root over SSH, one per line; they can be changed later in Settings. Without one, only the host's own screen gives a shell.</Help>
           </label>
           <textarea id="{id}-ssh" class="input min-h-20" autocomplete="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… user@laptop" bind:value={sshKeys}></textarea>
         </div>
@@ -389,21 +389,24 @@
           type="button"
           class="btn {pick.erase ? 'btn-danger' : 'btn-primary'}"
           disabled={pending || !hostname}
-          onclick={() => (pick!.erase ? ((confirm = { kind: "erase", name: pick!.disk }), (typed = "")) : install())}>Install</button>
-        <span class="text-muted">{pick.erase ? "Erases" : "Free space on"} {pick.disk} · opens at http://{hostname || "…"}.local</span>
+          onclick={() => (pick!.erase ? ((confirm = { kind: "erase", name: pick!.disk }), (typed = "")) : install())}>{pick.erase ? "Install…" : "Install"}</button>
+        <dl class="flex flex-wrap gap-x-5 gap-y-1">
+          <div class="flex gap-2"><dt class="text-muted">Disk</dt><dd>{pick.disk} <span class="text-muted">{pick.erase ? "erased" : "free space"}</span></dd></div>
+          <div class="flex gap-2"><dt class="text-muted">Address</dt><dd>http://{hostname || "…"}.local</dd></div>
+        </dl>
       </div>
     </section>
   {:else if pick && disk}
     <section class="card grid gap-0 overflow-hidden p-0" aria-labelledby="{id}-plan">
       <div class="flex flex-wrap items-center gap-2 border-b border-line p-3">
-        <h2 id="{id}-plan" class="flex-1 font-semibold">{pick.erase ? "Erase" : "Free space on"} {pick.disk}</h2>
+        <h2 id="{id}-plan" class="flex-1 font-semibold">{pick.erase ? "Erase" : "Install in Free Space on"} {pick.disk}</h2>
         <button type="button" class="btn" onclick={() => ((pick = null), (plan = null))}>Back</button>
       </div>
       {#if espChoices.length}
         <fieldset class="grid gap-2 border-b border-line p-3">
-          <legend class="sr-only">Boot partition</legend>
+          <legend class="sr-only">Boot Partition</legend>
           <span class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="Boot partition">The EFI partition the boot loader and kernel go on. Sharing another disk's, such as Windows', puts both systems in one boot menu.</Help>
+            <Help label="Boot Partition">The EFI partition the boot loader and kernel go on. Sharing another disk's, such as Windows', puts both systems in one boot menu.</Help>
           </span>
           <div class="flex flex-wrap gap-x-5 gap-y-2">
             <label class="flex items-center gap-2"><input type="radio" name="{id}-esp" value="" bind:group={esp} onchange={replan} /> {pick.disk}</label>
@@ -462,19 +465,21 @@
       <div class="flex flex-wrap items-center gap-2 border-b border-line p-3">
         <select class="input max-w-md min-w-0 flex-1" aria-label="Disk" value={disk.name} onchange={(e) => showDisk(e.currentTarget.value)}>
           {#each st.disks as d (d.name)}
-            <option value={d.name} disabled={d.in_use}>{d.name} · {d.model || "disk"} · {bytes(d.size)}{d.in_use ? " · installer medium" : ""}</option>
+            <option value={d.name} disabled={d.in_use}>{d.name} · {d.in_use ? "installer medium" : bytes(d.size)}</option>
           {/each}
         </select>
         <span class="flex-1"></span>
-        <button type="button" class="btn" disabled={!canDelete || pending} onclick={() => ((confirm = { kind: "delete", name: selected!.members[0]!, parts: selected!.members }), (typed = ""))}>Delete</button>
-        <button type="button" class="btn" disabled={!disk.erase.ok || pending} title={disk.erase.reason} onclick={() => choose(true)}>Erase disk</button>
-        <button type="button" class="btn btn-primary" disabled={!canHere || pending} onclick={() => choose(false)}>Install here</button>
+        <button type="button" class="btn" disabled={!canDelete || pending} onclick={() => ((confirm = { kind: "delete", name: selected!.members[0]!, parts: selected!.members }), (typed = ""))}>Delete Partition…</button>
+        <button type="button" class="btn" disabled={!disk.erase.ok || pending} title={disk.erase.reason} onclick={() => choose(true)}>Erase Disk</button>
+        <button type="button" class="btn btn-primary" disabled={!canHere || pending} onclick={() => choose(false)}>Install Here</button>
       </div>
       <div class="grid gap-1.5 p-3">
-        <div class="flex justify-between text-xs text-muted">
-          <span>{disk.model || "disk"}{disk.bus ? ` · ${disk.bus}` : ""} · {disk.table === "none" ? "blank" : disk.table.toUpperCase()}</span>
-          <span>{bytes(disk.size)}</span>
-        </div>
+        <dl class="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+          {#if disk.model}<div class="flex gap-1.5"><dt class="text-muted">Model</dt><dd>{disk.model}</dd></div>{/if}
+          {#if disk.bus}<div class="flex gap-1.5"><dt class="text-muted">Bus</dt><dd>{disk.bus}</dd></div>{/if}
+          <div class="flex gap-1.5"><dt class="text-muted">Partition Table</dt><dd>{disk.table === "none" ? "none" : disk.table.toUpperCase()}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-muted">Size</dt><dd class="tabular-nums">{bytes(disk.size)}</dd></div>
+        </dl>
         <DiskMap segments={segs} size={disk.size} label="Partitions of {disk.name}" selected={selected?.key} onSelect={(s: Segment) => (selectedKey = s.key)} />
       </div>
       <div class="overflow-x-auto">
@@ -484,7 +489,7 @@
               <th class="px-3 py-2 font-medium">Partition</th>
               <th class="px-3 py-2 font-medium">Holds</th>
               <th class="px-3 py-2 font-medium">Name</th>
-              <th class="px-3 py-2 font-medium">File system</th>
+              <th class="px-3 py-2 font-medium">File System</th>
               <th class="px-3 py-2 text-right font-medium">Size</th>
             </tr>
           </thead>
@@ -503,16 +508,11 @@
           </tbody>
         </table>
       </div>
-      {#if selected}
-        <p class="border-t border-line p-3 text-muted">
-          {#if selected.holds === "free"}
-            {disk.beside.ok ? `${bytes(selected.size)} free` : disk.beside.reason}
-          {:else if selected.holds === "windows"}
-            To make room, shrink this volume in Windows Disk Management.
-          {:else}
-            {selected.names} · {selected.title} · {bytes(selected.size)}
-          {/if}
-        </p>
+      <!-- The selected row is highlighted in the table; this line only says what keeps it from use. -->
+      {#if selected?.holds === "free" && !disk.beside.ok}
+        <p class="border-t border-line p-3 text-muted">{disk.beside.reason}</p>
+      {:else if selected?.holds === "windows"}
+        <p class="border-t border-line p-3 text-muted">To make room, shrink this volume in Windows Disk Management.</p>
       {/if}
     </section>
   {/if}
@@ -523,9 +523,13 @@
   <Modal
     open={true}
     onOpenChange={(o) => !o && (confirm = null)}
-    title={confirm.kind === "erase" ? `Erase ${confirm.name}` : `Delete ${(confirm.parts ?? [confirm.name]).join(" and ")}`}
+    title={confirm.kind === "erase"
+      ? `Erase Disk "${confirm.name}"`
+      : (confirm.parts?.length ?? 1) > 1
+        ? `Delete Partitions ${(confirm.parts ?? []).map((p) => `"${p}"`).join(" and ")}`
+        : `Delete Partition "${confirm.name}"`}
     description={confirm.kind === "erase"
-      ? "Everything on the disk is removed."
+      ? "Everything on the disk is removed, then the system is installed on it."
       : (confirm.parts?.length ?? 1) > 1
         ? "Both partitions and everything on them are removed."
         : "The partition and everything on it are removed."}
@@ -535,7 +539,7 @@
       <input id="{id}-typed" class="input" autocomplete="off" bind:value={typed} />
     </form>
     {#snippet actions()}
-      <button type="submit" form="{id}-confirm" class="btn btn-danger" disabled={typed !== confirm?.name}>{confirm?.kind === "erase" ? "Erase and install" : "Delete"}</button>
+      <button type="submit" form="{id}-confirm" class="btn btn-danger" disabled={typed !== confirm?.name}>{confirm?.kind === "erase" ? "Erase" : "Delete"}</button>
     {/snippet}
   </Modal>
 {/if}

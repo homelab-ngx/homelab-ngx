@@ -57,7 +57,7 @@
     <!-- The power page stands alone: while the host is away no other page works. -->
     <div class="flex min-h-dvh flex-col">
       {#if DEMO}
-        <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">Demo. Dummy data; reloading resets it.</p>
+        <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">This is a demo with sample data. Reloading the page resets it.</p>
       {/if}
       <main class="mx-auto w-full max-w-lg flex-1 px-4 pt-12 pb-10 sm:pt-[12vh]">
         {@render children()}

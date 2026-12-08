@@ -2,6 +2,7 @@
   import { slide } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
   import Pill from "#lib/components/Pill.svelte";
+  import { clock } from "#lib/power.ts";
   import type { Bar, Row } from "#lib/steps.ts";
 
   interface Props {
@@ -26,11 +27,15 @@
   {#each rows as r (r.key)}
     <li class="flex min-h-9 items-center gap-3 py-1.5" title={r.detail} in:slide={{ duration: prefersReducedMotion.current ? 0 : 220 }}>
       <div class={["min-w-0 flex-1", r.indent && "pl-4 text-sm"]}>
-        <p class="truncate">{r.name}</p>
-        {#if r.wait}<p class="truncate text-xs text-muted tabular-nums">{r.wait.what} · {r.wait.when}</p>{/if}
+        <p class="truncate">{r.name}{#if r.version}<span class="ml-2 text-muted tabular-nums">{r.version}</span>{/if}</p>
+        {#if r.wait}
+          <p class="truncate text-xs text-muted tabular-nums" title={r.wait.unit}>
+            Waiting for {r.wait.description ?? r.wait.unit} · {r.wait.killIn > 0 ? `killed in ${clock(r.wait.killIn)}` : "killing"}
+          </p>
+        {/if}
       </div>
       {#if r.force && onforce}
-        <button type="button" class="btn btn-sm btn-danger shrink-0" disabled={forcing === r.force} onclick={() => onforce(r.force!)}>Force stop</button>
+        <button type="button" class="btn btn-sm btn-danger shrink-0" disabled={forcing === r.force} onclick={() => onforce(r.force!)}>Force Stop</button>
       {/if}
       <span class="relative h-1 w-16 shrink-0 overflow-hidden rounded-full bg-sunken sm:w-24" aria-hidden="true">
         {#if r.bar === "run"}

@@ -214,9 +214,9 @@
       stopping: last?.phase === "stopping_backups" ? "Stopping the backups before the stacks and pools." : "Stopping the stacks and unmounting the pools.",
       failed: view.error,
       ready: action === "reboot" ? "Ready. Rebooting now." : "Ready. Powering off now.",
-      down: "Offline while it reboots.",
-      late: "Taking longer than usual. Still checking.",
-      back: landed && to && landed !== to ? `Back on ${landed}; ${to} did not start.` : landed ? `Back on ${landed}.` : "Back.",
+      down: "The host is offline while it reboots.",
+      late: "The reboot is taking longer than usual. The page is still checking.",
+      back: landed && to && landed !== to ? `Back on ${landed}; ${to} did not start.` : landed ? `Back on ${landed}.` : "The host is back.",
       off: "Off. Start it again with its power button.",
     }[view.stage],
   );
@@ -257,7 +257,7 @@
         <pre class="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">{deploy.reason}</pre>
       {/if}
     </div>
-    <div class="flex justify-end"><a class="btn" href={back}>Back</a></div>
+    <div class="flex justify-end"><a class="btn" href={back}>Go Back</a></div>
   {:else}
     <p role="status" class="text-center">{line}</p>
   {/if}

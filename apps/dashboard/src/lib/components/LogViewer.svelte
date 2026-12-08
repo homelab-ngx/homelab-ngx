@@ -217,7 +217,7 @@
       </ol>
       {#if logs.hasNextPage}
         <button type="button" class="btn btn-sm mt-3" disabled={logs.isFetchingNextPage} onclick={() => logs.fetchNextPage()}>
-          {logs.isFetchingNextPage ? "Loading…" : "Load older"}
+          {logs.isFetchingNextPage ? "Loading…" : "Load Older Lines"}
         </button>
       {/if}
     {/if}

@@ -98,10 +98,11 @@ describe("holdup", () => {
   const plex = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", description: "Plex Media Server", kill_in: 58, stopping_for: 5 } };
 
   it("names the unit and counts down to its kill", () => {
-    expect(holdup(plex)).toEqual({ what: "Waiting for Plex Media Server (plex.service)", when: "killed in 0:58" });
+    expect(holdup(plex)).toEqual({ unit: "plex.service", description: "Plex Media Server", killIn: 58 });
     expect(holdup({ ...plex, waiting_on: { unit: "homelab-stack-players.service", kill_in: 0, stopping_for: 90 } })).toEqual({
-      what: "Waiting for homelab-stack-players.service",
-      when: "killing",
+      unit: "homelab-stack-players.service",
+      description: undefined,
+      killIn: 0,
     });
   });
 
@@ -114,79 +115,79 @@ describe("holdup", () => {
 
 describe("phaseRows", () => {
   const rows = (p: Partial<PhaseInput>) =>
-    phaseRows({ action: "reboot", stage: "stopping", phase: "stopping_stacks", sawReady: false, steps: [], ...p }).map((r) => `${r.indent ? "  " : ""}${r.name}:${r.word}`);
+    phaseRows({ action: "reboot", stage: "stopping", phase: "stopping_stacks", sawReady: false, steps: [], ...p }).map((r) => `${r.indent ? "  " : ""}${r.name}${r.version ? ` ${r.version}` : ""}:${r.word}`);
   const stacks = (...states: ("waiting" | "working" | "done" | "failed")[]) => states.map((state, n) => ({ kind: "stack" as const, name: `s${n}`, state }));
 
   it("lists every phase from the start", () => {
-    expect(rows({ stage: "starting", phase: undefined })).toEqual(["Stop stacks:starting", "Unmount pools:waiting", "Reboot:waiting", "Back online:waiting"]);
+    expect(rows({ stage: "starting", phase: undefined })).toEqual(["Stop Stacks:starting", "Unmount Pools:waiting", "Reboot:waiting", "Back Online:waiting"]);
     expect(rows({ stage: "starting", phase: undefined, install: { past: false, reachable: true }, to: "0.5.0" })).toEqual([
       "Install:starting",
-      "Stop stacks:waiting",
-      "Unmount pools:waiting",
+      "Stop Stacks:waiting",
+      "Unmount Pools:waiting",
       "Reboot:waiting",
-      "Back on 0.5.0:waiting",
+      "Back Online 0.5.0:waiting",
     ]);
   });
 
   it("counts the stacks stopped, and the pools once they unmount", () => {
-    expect(rows({ steps: stacks("done", "working", "waiting") })[0]).toBe("Stop stacks:1 of 3");
+    expect(rows({ steps: stacks("done", "working", "waiting") })[0]).toBe("Stop Stacks:1 of 3");
     const mounts = [{ kind: "mount" as const, name: "/var/mnt/tank", state: "working" as const }];
-    expect(rows({ phase: "unmounting", steps: [...stacks("done", "done"), ...mounts] }).slice(0, 2)).toEqual(["Stop stacks:done", "Unmount pools:0 of 1"]);
+    expect(rows({ phase: "unmounting", steps: [...stacks("done", "done"), ...mounts] }).slice(0, 2)).toEqual(["Stop Stacks:done", "Unmount Pools:0 of 1"]);
   });
 
   it("gives a stack slow to stop a row of its own, with the kill countdown", () => {
     const slow = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 85, stopping_for: 5 } };
     const out = phaseRows({ action: "reboot", stage: "stopping", phase: "stopping_stacks", sawReady: false, steps: [...stacks("done", "working"), slow] });
-    expect(out[1]).toMatchObject({ name: "players", indent: true, word: "stopping", wait: { when: "killed in 1:25" } });
+    expect(out[1]).toMatchObject({ name: "players", indent: true, word: "stopping", wait: { unit: "plex.service", killIn: 85 } });
     expect(out).toHaveLength(5);
   });
 
   it("keeps a stack that was killed under its group", () => {
-    expect(rows({ phase: "unmounting", steps: stacks("done", "failed") }).slice(0, 2)).toEqual(["Stop stacks:1 killed", "  s1:killed"]);
+    expect(rows({ phase: "unmounting", steps: stacks("done", "failed") }).slice(0, 2)).toEqual(["Stop Stacks:1 killed", "  s1:killed"]);
   });
 
   it("follows the reboot to the host back", () => {
-    expect(rows({ stage: "down", phase: "going_down", sawReady: true, steps: stacks("done") })).toEqual(["Stop stacks:done", "Unmount pools:done", "Reboot:rebooting", "Back online:waiting"]);
+    expect(rows({ stage: "down", phase: "going_down", sawReady: true, steps: stacks("done") })).toEqual(["Stop Stacks:done", "Unmount Pools:done", "Reboot:rebooting", "Back Online:waiting"]);
     expect(rows({ stage: "late", phase: "going_down", sawReady: true }).at(-2)).toBe("Reboot:late");
-    expect(rows({ stage: "back", phase: "going_down", sawReady: true, to: "0.5.0" }).slice(-2)).toEqual(["Reboot:done", "Back on 0.5.0:back"]);
+    expect(rows({ stage: "back", phase: "going_down", sawReady: true, to: "0.5.0" }).slice(-2)).toEqual(["Reboot:done", "Back Online 0.5.0:back"]);
   });
 
   it("does not guess at a phase the host left unfinished", () => {
-    expect(rows({ stage: "down", phase: "unmounting", steps: stacks("done") }).slice(0, 2)).toEqual(["Stop stacks:done", "Unmount pools:not seen"]);
+    expect(rows({ stage: "down", phase: "unmounting", steps: stacks("done") }).slice(0, 2)).toEqual(["Stop Stacks:done", "Unmount Pools:not seen"]);
   });
 
   it("ends a poweroff at off", () => {
-    expect(rows({ action: "poweroff", stage: "off", phase: "going_down", sawReady: true }).at(-1)).toBe("Power off:off");
+    expect(rows({ action: "poweroff", stage: "off", phase: "going_down", sawReady: true }).at(-1)).toBe("Power Off:off");
   });
 
   it("marks what failed", () => {
-    expect(rows({ stage: "failed", phase: "failed" })[1]).toBe("Unmount pools:failed");
-    expect(rows({ stage: "refused", phase: undefined })[0]).toBe("Stop stacks:failed");
+    expect(rows({ stage: "failed", phase: "failed" })[1]).toBe("Unmount Pools:failed");
+    expect(rows({ stage: "refused", phase: undefined })[0]).toBe("Stop Stacks:failed");
     expect(rows({ stage: "install_failed", install: { past: false, reachable: true } })[0]).toBe("Install:failed");
   });
 
   it("puts the install first, and keeps the rest waiting while it runs", () => {
     const d = install();
-    expect(rows({ stage: "installing", phase: "idle", install: { deploy: d, past: false, reachable: true } }).slice(0, 2)).toEqual(["Install:installing", "Stop stacks:waiting"]);
+    expect(rows({ stage: "installing", phase: "idle", install: { deploy: d, past: false, reachable: true } }).slice(0, 2)).toEqual(["Install:installing", "Stop Stacks:waiting"]);
     expect(rows({ stage: "installing", phase: "idle", install: { deploy: install({ step: "health", phase: "reworded" }), past: false, reachable: true } })[0]).toBe("Install:checking");
     expect(rows({ stage: "installing", phase: "idle", install: { deploy: install({ step: "health", rolling_back: true, phase: "reworded" }), past: false, reachable: true } })[0]).toBe("Install:going back");
     expect(rows({ stage: "installing", phase: "idle", install: { deploy: d, past: false, reachable: false } })[0]).toBe("Install:restarting");
-    expect(rows({ stage: "stopping", install: { past: true, reachable: true }, steps: stacks("working") }).slice(0, 2)).toEqual(["Install:done", "Stop stacks:0 of 1"]);
+    expect(rows({ stage: "stopping", install: { past: true, reachable: true }, steps: stacks("working") }).slice(0, 2)).toEqual(["Install:done", "Stop Stacks:0 of 1"]);
   });
 
   it("shows backups before stacks only when backups are stopping", () => {
     const bk = [{ kind: "backup" as const, name: "Nightly", state: "working" as const }];
     expect(rows({ phase: "stopping_backups", steps: bk })).toEqual([
-      "Stop backups:0 of 1",
-      "Stop stacks:waiting",
-      "Unmount pools:waiting",
+      "Stop Backups:0 of 1",
+      "Stop Stacks:waiting",
+      "Unmount Pools:waiting",
       "Reboot:waiting",
-      "Back online:waiting",
+      "Back Online:waiting",
     ]);
     expect(rows({ phase: "stopping_stacks", steps: [{ kind: "backup", name: "Nightly", state: "failed" }, ...stacks("working")] }).slice(0, 3)).toEqual([
-      "Stop backups:1 failed",
+      "Stop Backups:1 failed",
       "  Nightly:failed",
-      "Stop stacks:0 of 1",
+      "Stop Stacks:0 of 1",
     ]);
   });
 });
@@ -197,8 +198,8 @@ describe("titleOf", () => {
     expect(titleOf("stopping", "reboot", false)).toBe("Rebooting");
     expect(titleOf("down", "reboot", false)).toBe("Rebooting");
     expect(titleOf("late", "reboot", false)).toBe("Offline");
-    expect(titleOf("back", "reboot", false)).toBe("Back online");
-    expect(titleOf("stopping", "poweroff", false)).toBe("Shutting down");
+    expect(titleOf("back", "reboot", false)).toBe("Back Online");
+    expect(titleOf("stopping", "poweroff", false)).toBe("Shutting Down");
   });
 });
 
@@ -315,7 +316,7 @@ describe("the timer and the rows", () => {
 
   it("shows a stack's holdup on its row, and nothing once the host is gone", () => {
     const step = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 5, stopping_for: 85 } };
-    expect(powerRows([step])[0]).toMatchObject({ bar: "run", word: "stopping", wait: { what: "Waiting for plex.service", when: "killed in 0:05" } });
+    expect(powerRows([step])[0]).toMatchObject({ bar: "run", word: "stopping", wait: { unit: "plex.service", killIn: 5 } });
     expect(powerRows([step], true)[0]).toMatchObject({ bar: "unknown", word: "not seen", wait: undefined });
   });
 });

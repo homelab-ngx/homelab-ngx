@@ -7,7 +7,7 @@
 import { api, call, type Schema } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
 import { deployError, deployStep, stepsOf, type CoreDeploy } from "#lib/components/core/core.ts";
-import type { Bar, Row } from "#lib/steps.ts";
+import type { Bar, Row, Wait } from "#lib/steps.ts";
 import { keys } from "#lib/api/sync.ts";
 
 export type PowerStatus = Schema<"PowerStatus">;
@@ -185,16 +185,16 @@ export function titleOf(stage: Stage, action: PowerAction, installing: boolean):
   switch (stage) {
     case "down":
     case "ready":
-      return action === "reboot" ? "Rebooting" : "Shutting down";
+      return action === "reboot" ? "Rebooting" : "Shutting Down";
     case "late":
       return "Offline";
     case "back":
-      return "Back online";
+      return "Back Online";
     case "off":
       return "Off";
   }
   if (installing) return "Updating";
-  return action === "reboot" ? "Rebooting" : "Shutting down";
+  return action === "reboot" ? "Rebooting" : "Shutting Down";
 }
 
 // How far the old boot got, by the last phase read from it.
@@ -265,30 +265,30 @@ export function phaseRows(i: PhaseInput): Row[] {
     if (n === first && !i.install && stage === "refused") return [row(key, name, "bad", "failed", "bad")];
     return [row(key, name, "idle", "waiting", "empty")];
   };
-  if (hasBackups) out.push(...group(0, "backup", "Stop backups", "failed"));
-  out.push(...group(1, "stack", "Stop stacks", "killed"), ...group(2, "mount", "Unmount pools", "busy"));
+  if (hasBackups) out.push(...group(0, "backup", "Stop Backups", "failed"));
+  out.push(...group(1, "stack", "Stop Stacks", "killed"), ...group(2, "mount", "Unmount Pools", "busy"));
   out.push(...last(i));
   return out;
 }
 
 /** The rows after the install while it runs: all waiting. */
 function pending(i: PhaseInput): Row[] {
-  return [row("group-stack", "Stop stacks", "idle", "waiting", "empty"), row("group-mount", "Unmount pools", "idle", "waiting", "empty"), ...last({ ...i, stage: "starting" })];
+  return [row("group-stack", "Stop Stacks", "idle", "waiting", "empty"), row("group-mount", "Unmount Pools", "idle", "waiting", "empty"), ...last({ ...i, stage: "starting" })];
 }
 
 /** The reboot and the host back, or the poweroff. */
 function last(i: PhaseInput): Row[] {
   const { stage } = i;
   if (i.action === "poweroff") {
-    if (stage === "off") return [row("off", "Power off", "ok", "off", "full")];
-    if (stage === "ready") return [row("off", "Power off", "info", "powering off", "run")];
-    return [row("off", "Power off", "idle", "waiting", "empty")];
+    if (stage === "off") return [row("off", "Power Off", "ok", "off", "full")];
+    if (stage === "ready") return [row("off", "Power Off", "info", "powering off", "run")];
+    return [row("off", "Power Off", "idle", "waiting", "empty")];
   }
-  const back = i.to ? `Back on ${i.to}` : "Back online";
-  if (stage === "back") return [row("reboot", "Reboot", "ok", "done", "full"), row("back", back, "ok", "back", "full")];
-  if (stage === "ready" || stage === "down") return [row("reboot", "Reboot", "info", "rebooting", "run"), row("back", back, "idle", "waiting", "empty")];
-  if (stage === "late") return [row("reboot", "Reboot", "warn", "late", "run"), row("back", back, "idle", "waiting", "empty")];
-  return [row("reboot", "Reboot", "idle", "waiting", "empty"), row("back", back, "idle", "waiting", "empty")];
+  const back = (tone: Tone, word: string, bar: Bar) => row("back", "Back Online", tone, word, bar, i.to ? { version: i.to } : {});
+  if (stage === "back") return [row("reboot", "Reboot", "ok", "done", "full"), back("ok", "back", "full")];
+  if (stage === "ready" || stage === "down") return [row("reboot", "Reboot", "info", "rebooting", "run"), back("idle", "waiting", "empty")];
+  if (stage === "late") return [row("reboot", "Reboot", "warn", "late", "run"), back("idle", "waiting", "empty")];
+  return [row("reboot", "Reboot", "idle", "waiting", "empty"), back("idle", "waiting", "empty")];
 }
 
 /** The steps worth a row of their own: a stack slow to stop or killed, a pool left busy. */
@@ -343,12 +343,12 @@ export function forceable(s: PowerStep, hostGone = false): boolean {
 }
 
 /**
- * What a stack still stopping after 5 s waits for, and when systemd kills
- * it. Nothing for a step that is not stopping, or once the host is gone.
+ * What a stack still stopping after 5 s waits for (the unit, and its
+ * description when that says more), and the seconds until systemd kills it.
+ * Nothing for a step that is not stopping, or once the host is gone.
  */
-export function holdup(s: PowerStep, hostGone = false): { what: string; when: string } | undefined {
+export function holdup(s: PowerStep, hostGone = false): Wait | undefined {
   const w = s.waiting_on;
   if (!w || hostGone || s.state !== "working") return undefined;
-  const what = w.description && w.description !== w.unit ? `${w.description} (${w.unit})` : w.unit;
-  return { what: `Waiting for ${what}`, when: w.kill_in > 0 ? `killed in ${clock(w.kill_in)}` : "killing" };
+  return { unit: w.unit, description: w.description && w.description !== w.unit ? w.description : undefined, killIn: Math.max(0, w.kill_in) };
 }

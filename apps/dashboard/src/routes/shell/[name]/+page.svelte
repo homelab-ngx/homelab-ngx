@@ -93,7 +93,7 @@
 <svelte:head><title>{name} shell</title></svelte:head>
 
 {#if DEMO}
-  <p class="p-4 text-sm text-muted">Not available in the demo.</p>
+  <p class="p-4 text-sm text-muted">The shell is not available in the demo.</p>
 {:else}
   <div bind:this={host} class="h-dvh w-full overflow-hidden p-2"></div>
 {/if}
