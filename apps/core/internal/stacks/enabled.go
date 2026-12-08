@@ -843,7 +843,7 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			return StackEnabledCheck{}, httpx.Conflict("stale_rev",
 				"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, in.Rev)
 		}
-		m, err = s.decode(r.FetchedManifest)
+		m, err = s.fetchedManifest(r)
 		if err != nil {
 			return StackEnabledCheck{}, err
 		}
@@ -859,7 +859,7 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			return StackEnabledCheck{}, err
 		}
 		if g != nil {
-			m, err = s.decode(g.Manifest)
+			m, err = s.genManifest(g)
 			if err != nil {
 				return StackEnabledCheck{}, err
 			}
@@ -936,7 +936,7 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 	}
 	var m Manifest
 	if g != nil {
-		m, err = s.decode(g.Manifest)
+		m, err = s.genManifest(g)
 		if err != nil {
 			return Stack{}, err
 		}
@@ -1085,7 +1085,10 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 	if err != nil {
 		return Stack{}, err
 	}
-	fetched, err := s.decode(r.FetchedManifest)
+	if err := s.invalid(ctx, r); err != nil {
+		return Stack{}, err
+	}
+	fetched, err := s.fetchedManifest(r)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -1107,7 +1110,7 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		frozen  bool
 	)
 	if g != nil {
-		gm, err = s.decode(g.Manifest)
+		gm, err = s.genManifest(g)
 		if err != nil {
 			return Stack{}, err
 		}

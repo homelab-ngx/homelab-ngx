@@ -56,11 +56,11 @@ func (s *Service) Icon(ctx context.Context, name, unit string) (Icon, error) {
 	if err != nil {
 		return Icon{}, err
 	}
-	man, url := r.FetchedManifest, r.FetchedUrl
+	read, url := s.fetchedManifest, r.FetchedUrl
 	if r.ApprovedRev != "" {
-		man, url = r.ApprovedManifest, r.ApprovedUrl
+		read, url = s.approvedRead, r.ApprovedUrl
 	}
-	m, err := s.decode(man)
+	m, err := read(r)
 	if err != nil {
 		return Icon{}, fmt.Errorf("stack %s: %w", name, err)
 	}

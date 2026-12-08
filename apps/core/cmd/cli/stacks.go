@@ -1168,6 +1168,9 @@ func stackFreezeCmd(verb, usage string) *cli.Command {
 }
 
 func stackState(s stacks.Stack) string {
+	if s.Invalid != nil {
+		return "invalid"
+	}
 	if s.Frozen {
 		return "frozen"
 	}
@@ -1284,6 +1287,9 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		fmt.Printf("Nixpkgs:  %s, %s\n", spec, s.NixpkgsRev)
 	}
 	fmt.Printf("State:    %s\n", stackState(s))
+	if s.Invalid != nil {
+		fmt.Printf("Invalid:  %s\n", invalidText(*s.Invalid))
+	}
 	if len(s.AppVersions) > 0 {
 		apps := make([]string, len(s.AppVersions))
 		for i, a := range s.AppVersions {
@@ -1579,4 +1585,16 @@ func stackSettingsCmd() *cli.Command {
 			return show(c, v)
 		},
 	}
+}
+
+// invalidText words why the host cannot read an invalid stack's manifest.
+func invalidText(v stacks.StackInvalid) string {
+	if v.Code == stacks.CodeManifestTooNew {
+		need := "a newer manifest version"
+		if v.DeclaredVersion != "" {
+			need = "manifest version " + v.DeclaredVersion
+		}
+		return fmt.Sprintf("its manifest needs %s and this host reads %s; update the host, or remove the stack", need, v.ReadableVersion)
+	}
+	return "its stored manifest cannot be read; remove the stack and add it again"
 }

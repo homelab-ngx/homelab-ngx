@@ -967,9 +967,20 @@ func (s *Service) runningManifest(ctx context.Context, r store.Stack) (Manifest,
 		return Manifest{}, err
 	}
 	if g != nil {
-		return s.decode(g.Manifest)
+		return s.genManifest(g)
 	}
 	m, _, err := s.approvedManifest(r)
+	return m, err
+}
+
+// folderManifest is runningManifest for what only reads where the stack's
+// folders are (its backups and the host folders in use): a stack whose
+// manifest needs a newer host still has them.
+func (s *Service) folderManifest(ctx context.Context, r store.Stack) (Manifest, error) {
+	m, err := s.runningManifest(ctx, r)
+	if code, ok := invalidCode(err); ok && code == CodeManifestTooNew && m.Present {
+		return m, nil
+	}
 	return m, err
 }
 
@@ -979,7 +990,7 @@ func (s *Service) manifests(r store.Stack) (approved, fetched Manifest, err erro
 	if approved, _, err = s.approvedManifest(r); err != nil {
 		return
 	}
-	fetched, err = s.decode(r.FetchedManifest)
+	fetched, err = s.fetchedManifest(r)
 	return
 }
 

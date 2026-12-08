@@ -5,19 +5,19 @@ SELECT * FROM stacks ORDER BY name;
 SELECT * FROM stacks WHERE name = ?;
 
 -- name: InsertStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, ssh_key)
-VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now), sqlc.arg(ssh_key));
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key)
+VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now), sqlc.arg(ssh_key));
 
 -- name: SetStackFetched :exec
 UPDATE stacks SET fetched_rev = sqlc.arg(rev), fetched_url = sqlc.arg(url),
-    fetched_manifest = sqlc.arg(manifest), fetched_at = sqlc.arg(now)
+    fetched_manifest = sqlc.arg(manifest), fetched_min_version = sqlc.arg(min_version), fetched_at = sqlc.arg(now)
 WHERE name = sqlc.arg(name);
 
 -- Approves the fetched commit, but only if it is still the one the caller
 -- saw. Returns 0 rows when a newer fetch replaced it.
 -- name: ApproveStackFetched :execrows
 UPDATE stacks SET approved_rev = fetched_rev, approved_url = fetched_url,
-    approved_manifest = fetched_manifest, approved_at = sqlc.arg(now)
+    approved_manifest = fetched_manifest, approved_min_version = fetched_min_version, approved_at = sqlc.arg(now)
 WHERE name = sqlc.arg(name) AND fetched_rev = sqlc.arg(rev);
 
 -- name: DeleteStack :execrows
@@ -72,10 +72,10 @@ UPDATE stacks SET subnet = sqlc.arg(subnet) WHERE name = sqlc.arg(name);
 -- A generation nix reused (the same system built again) is recorded again
 -- and is no longer failed.
 -- name: UpsertStackGeneration :exec
-INSERT INTO stack_generations (stack, id, rev, url, manifest, system, built_at, nixpkgs_rev, host_ids)
-VALUES (sqlc.arg(stack), sqlc.arg(id), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(system), sqlc.arg(now), sqlc.arg(nixpkgs_rev), sqlc.arg(host_ids))
+INSERT INTO stack_generations (stack, id, rev, url, manifest, min_version, system, built_at, nixpkgs_rev, host_ids)
+VALUES (sqlc.arg(stack), sqlc.arg(id), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(system), sqlc.arg(now), sqlc.arg(nixpkgs_rev), sqlc.arg(host_ids))
 ON CONFLICT (stack, id) DO UPDATE SET rev = excluded.rev, url = excluded.url,
-    manifest = excluded.manifest, system = excluded.system, built_at = excluded.built_at,
+    manifest = excluded.manifest, min_version = excluded.min_version, system = excluded.system, built_at = excluded.built_at,
     nixpkgs_rev = excluded.nixpkgs_rev, host_ids = excluded.host_ids, failed = 0;
 
 -- name: SetStackGenerationOwnNixpkgs :exec
@@ -118,10 +118,10 @@ UPDATE stacks SET op_kind = '', op_step = '', op_prev = '', op_started_at = 0 WH
 -- Puts a stack back from the lock: its approved commit is also the fetched
 -- one, and the subnet it had is kept.
 -- name: RestoreStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at,
-    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
-VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now),
-    sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(now), sqlc.arg(want_running), sqlc.arg(autostart), sqlc.arg(subnet), sqlc.arg(label), sqlc.arg(nixpkgs_rev), sqlc.arg(nixpkgs), sqlc.arg(masked_units), sqlc.arg(declined_grants), sqlc.arg(ssh_key), sqlc.arg(quiet_updates));
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at,
+    approved_rev, approved_url, approved_manifest, approved_min_version, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
+VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now),
+    sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now), sqlc.arg(want_running), sqlc.arg(autostart), sqlc.arg(subnet), sqlc.arg(label), sqlc.arg(nixpkgs_rev), sqlc.arg(nixpkgs), sqlc.arg(masked_units), sqlc.arg(declined_grants), sqlc.arg(ssh_key), sqlc.arg(quiet_updates));
 
 -- name: SetStackFetchedInfo :exec
 UPDATE stacks SET fetched_info = sqlc.arg(info) WHERE name = sqlc.arg(name);

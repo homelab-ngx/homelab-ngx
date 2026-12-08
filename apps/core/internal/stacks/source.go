@@ -29,6 +29,9 @@ type Fetched struct {
 	StorePath string
 	// NoFlake means the commit has no flake.nix at its root.
 	NoFlake bool
+	// MinVersion is the manifest's minimum version, from manifest
+	// validation; the host stores it with the manifest.
+	MinVersion string
 }
 
 // ErrNoManifest means the source has no homelab-stack.json.

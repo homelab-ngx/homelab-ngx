@@ -307,7 +307,7 @@ func (s *Service) Add(ctx context.Context, source, name string) (Stack, error) {
 	}
 	if err := s.st.Queries().InsertStack(ctx, store.InsertStackParams{
 		Name: name, Source: source, Now: s.now().UnixMilli(),
-		Rev: f.Rev, Url: f.URL, Manifest: encode(m), SshKey: sshKey,
+		Rev: f.Rev, Url: f.URL, Manifest: encode(m), MinVersion: f.MinVersion, SshKey: sshKey,
 	}); err != nil {
 		return Stack{}, err
 	}
@@ -423,7 +423,7 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 	autoApproved := false
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
 		if err := q.SetStackFetched(ctx, store.SetStackFetchedParams{
-			Name: name, Rev: f.Rev, Url: f.URL, Manifest: encode(m), Now: now,
+			Name: name, Rev: f.Rev, Url: f.URL, Manifest: encode(m), MinVersion: f.MinVersion, Now: now,
 		}); err != nil {
 			return err
 		}
@@ -614,33 +614,27 @@ func (s *Service) fetchOne(ctx context.Context, source, name string, env []strin
 	if err != nil {
 		return Fetched{}, Manifest{}, httpx.BadGateway("fetch_failed", "fetching %s: %v", source, err)
 	}
-	m, err := s.parseManifest(f.Manifest)
-	if err != nil {
-		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
-	}
 	if f.NoFlake {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
 			"%s at %s: a stack needs a %s that exposes nixosModules.default", ManifestFile, f.Rev, FlakeFile)
 	}
-	if f.StorePath != "" {
-		if err := CheckIconFiles(f.StorePath, m); err != nil {
-			return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
-		}
+	vm, err := ValidateManifest(f.Manifest, ManifestHost{
+		Domain: s.hostDomain(), NeedDomain: true, StateDir: s.host.StateDir, StorePath: f.StorePath, Name: name,
+	})
+	var tooNewErr *ManifestTooNewError
+	if errors.As(err, &tooNewErr) {
+		return Fetched{}, Manifest{}, tooNew(http.StatusUnprocessableEntity, tooNewErr.Declared, tooNewErr.Err)
 	}
-	for i, r := range grantsOf[Route](m.GrantEntries()) {
-		if IsLabel(r.Host) { // left a label: this host has no domain set
-			return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest",
-				"%s at %s: routes[%d].host %q is a label, and this host has no domain to serve it under (services.homelab-daemon.stacks.domain)", ManifestFile, f.Rev, i, r.Host)
-		}
-	}
-	if name == "" {
-		name = m.Name
-	}
-	if err := hostUnitsClash(name, m); err != nil {
+	if err != nil {
 		return Fetched{}, Manifest{}, httpx.Unprocessable("invalid_manifest", "%s at %s: %v", ManifestFile, f.Rev, err)
 	}
-	if unknown := UnknownManifestFields(f.Manifest); len(unknown) > 0 {
-		s.log.Warn("manifest has unknown fields; ignoring them", "stack", name, "rev", f.Rev, "version", m.Version, "fields", strings.Join(unknown, ", "))
+	m := vm.Manifest
+	f.MinVersion = vm.MinVersion
+	if len(vm.Unknown) > 0 {
+		if name == "" {
+			name = m.Name
+		}
+		s.log.Warn("manifest has unknown fields; ignoring them", "stack", name, "rev", f.Rev, "version", m.Version, "fields", strings.Join(vm.Unknown, ", "))
 	}
 	return f, m, nil
 }
@@ -653,31 +647,8 @@ func encode(m Manifest) string {
 	return s
 }
 
-func (s *Service) parseManifest(data []byte) (Manifest, error) {
-	return parseManifest(data, s.hostDomain(), s.host.StateDir)
-}
-
 func (s *Service) validHostPath(p string) error {
 	return validHostPath(p, s.host.StateDir)
-}
-
-// decode reads a manifest this daemon stored. It was validated on the way
-// in; it is validated again so a row edited by hand cannot grant anything
-// the validator refuses.
-func (s *Service) decode(raw string) (Manifest, error) {
-	m, err := s.parseManifest([]byte(raw))
-	if err != nil {
-		return Manifest{}, fmt.Errorf("stored manifest: %w", err)
-	}
-	return m, nil
-}
-
-func (s *Service) approvedManifest(r store.Stack) (Manifest, bool, error) {
-	if r.ApprovedRev == "" {
-		return Manifest{}, false, nil
-	}
-	m, err := s.decode(r.ApprovedManifest)
-	return m, true, err
 }
 
 // view is one stack as the API shows it.
@@ -693,7 +664,10 @@ func (s *Service) view(ctx context.Context, r store.Stack) (Stack, error) {
 // stacks, l the container states the views share, and units the service
 // units already read (nil asks Units when needed).
 func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stack, l *live, units []Unit) (Stack, error) {
-	fetched, err := s.decode(r.FetchedManifest)
+	if err := s.invalid(ctx, r); err != nil {
+		return s.invalidStackView(ctx, r, l, units, err)
+	}
+	fetched, err := s.fetchedManifest(r)
 	if err != nil {
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
@@ -870,7 +844,7 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		if g.ID != r.Generation {
 			continue
 		}
-		m, err := s.decode(g.Manifest)
+		m, err := s.genManifest(&g)
 		if err != nil {
 			return false
 		}
@@ -886,6 +860,49 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		return !sameBoot(booted, want)
 	}
 	return false
+}
+
+// invalidStackView is the view of an invalid stack: what the row says
+// without a manifest, and why the host cannot read it.
+func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, units []Unit, cause error) (Stack, error) {
+	isRunning, isFrozen := l.state(ctx, r.Name)
+	v := Stack{
+		Name: r.Name, Label: r.Label, Source: r.Source, CreatedAt: time.UnixMilli(r.CreatedAt),
+		Invalid:          invalidView(cause),
+		DisabledServices: []string{}, DeclinedGrants: []string{},
+		Fetched:   revision(r.FetchedRev, r.FetchedUrl, Manifest{}, r.FetchedAt),
+		NewGrants: []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
+		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
+		Generation: int(r.Generation), Generations: []StackGeneration{},
+		Address:       stackAddr(r.Subnet),
+		Operation:     s.operationView(r.Name),
+		UpdateReasons: []StackUpdateReason{},
+		UpdateState:   UpToDate, Commits: []StackCommit{},
+		AppUpdates: []StackAppUpdate{}, AppVersions: []StackAppVersion{},
+		Folders: []StackFolder{}, AddedEgress: []StackEgress{}, Links: []StackLink{}, Variables: []StackVariable{},
+		Network:      StackNetwork{Address: stackAddr(r.Subnet), Nodes: []StackNetworkNode{}, ReachableFrom: []StackLinkPeer{}},
+		QuietUpdates: quietView(r.QuietUpdates),
+		Usage:        s.usageOf(r.Name),
+	}
+	if r.ApprovedRev != "" {
+		a := revision(r.ApprovedRev, r.ApprovedUrl, Manifest{}, r.ApprovedAt)
+		v.Approved = &a
+	}
+	if units == nil {
+		units = s.unitsWith(ctx, l)
+	}
+	v.Health = healthOf(v, units)
+	gens, err := s.st.Queries().ListStackGenerations(ctx, r.Name)
+	if err != nil {
+		return Stack{}, err
+	}
+	for _, g := range gens {
+		v.Generations = append(v.Generations, StackGeneration{
+			Id: int(g.ID), Rev: g.Rev, BuiltAt: time.UnixMilli(g.BuiltAt), Failed: g.Failed != 0, NixpkgsRev: g.NixpkgsRev,
+			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs), AppVersions: appVersionsView(g),
+		})
+	}
+	return v, nil
 }
 
 func revision(rev, url string, m Manifest, at int64) StackRevision {

@@ -269,6 +269,15 @@
         {/if}
       </section>
 
+      {#if s.invalid}
+        <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">
+          {#if s.invalid.code === "manifest_too_new"}
+            Needs manifest {s.invalid.declared_version || "a newer version"}; this host reads {s.invalid.readable_version}. Update the host or remove the stack.
+          {:else}
+            Its manifest can't be read. Remove the stack and add it again.
+          {/if}
+        </p>
+      {/if}
       {#if s.frozen}
         <p role="status" class="rounded-md bg-accent-soft px-3 py-2 text-accent">Frozen. Its addresses don't answer, and a reboot loses its memory.</p>
       {/if}

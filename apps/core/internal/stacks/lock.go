@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"filippo.io/age"
 
@@ -53,8 +52,11 @@ type LockedStack struct {
 	Rev            string          `json:"rev"`
 	URL            string          `json:"url"`
 	Manifest       json.RawMessage `json:"manifest"`
-	Subnet         string          `json:"subnet"`
-	WantRunning    bool            `json:"want_running"`
+	// MinVersion is the approved manifest's minimum version; a lock written
+	// before the host kept it has none, which counts as 1.0.
+	MinVersion  string `json:"min_version,omitempty"`
+	Subnet      string `json:"subnet"`
+	WantRunning bool   `json:"want_running"`
 }
 
 func (s *Service) lockPath() string { return filepath.Join(s.host.StateDir, LockFile) }
@@ -73,7 +75,7 @@ func (s *Service) CurrentLock(ctx context.Context) (Lock, error) {
 		disabled, declined := storedEnabled(r)
 		l.Stacks = append(l.Stacks, LockedStack{
 			Name: r.Name, Label: r.Label, NixpkgsRev: r.NixpkgsRev, Nixpkgs: r.Nixpkgs, Source: r.Source, SSHKey: r.SshKey, Rev: r.ApprovedRev, URL: r.ApprovedUrl,
-			Manifest: json.RawMessage(r.ApprovedManifest), Subnet: r.Subnet, WantRunning: r.WantRunning != 0,
+			Manifest: json.RawMessage(r.ApprovedManifest), MinVersion: r.ApprovedMinVersion, Subnet: r.Subnet, WantRunning: r.WantRunning != 0,
 			Autostart: new(r.Autostart != 0), MaskedUnits: disabled, DeclinedGrants: declined, QuietUpdates: r.QuietUpdates,
 		})
 	}
@@ -215,12 +217,11 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if e.Rev == "" || e.URL == "" || e.Source == "" {
 		return false, errors.New("source, rev and url are required")
 	}
-	m, err := s.parseManifest(e.Manifest)
+	// A lock entry is read like a stored manifest: as it was accepted, up to
+	// this host's version.
+	m, err := s.readStored(string(e.Manifest), e.MinVersion)
 	if err != nil {
 		return false, fmt.Errorf("manifest: %w", err)
-	}
-	if unknown := UnknownManifestFields(e.Manifest); len(unknown) > 0 {
-		s.log.Warn("manifest has unknown fields; ignoring them", "stack", e.Name, "rev", e.Rev, "version", m.Version, "fields", strings.Join(unknown, ", "))
 	}
 	if err := hostUnitsClash(e.Name, m); err != nil {
 		return false, err
@@ -276,7 +277,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		}
 		return q.RestoreStack(ctx, store.RestoreStackParams{
 			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
-			Rev: e.Rev, Url: e.URL, Manifest: encode(m), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
+			Rev: e.Rev, Url: e.URL, Manifest: encode(m), MinVersion: lockMinVersion(e.MinVersion), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
 			MaskedUnits: encodeMasks(disabled), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
 			QuietUpdates: quietLocked(e.QuietUpdates),
 		})
@@ -294,4 +295,12 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 
 func badLock(f string, a ...any) *httpx.Problem {
 	return httpx.Unprocessable("invalid_lock", "stack lock: "+f, a...)
+}
+
+// lockMinVersion is a lock entry's minimum version as the host stores it.
+func lockMinVersion(v string) string {
+	if v == "" {
+		return minorVersion(0)
+	}
+	return v
 }

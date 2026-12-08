@@ -129,11 +129,8 @@ func (s *Service) declaredPath(ctx context.Context, name, varName string) (Varia
 	if err != nil {
 		return Variable{}, err
 	}
-	for _, raw := range []string{r.FetchedManifest, r.ApprovedManifest} {
-		if raw == "" {
-			continue
-		}
-		m, err := s.parseManifest([]byte(raw))
+	for _, read := range []func(store.Stack) (Manifest, error){s.fetchedManifest, s.approvedRead} {
+		m, err := read(r)
 		if err != nil {
 			continue
 		}

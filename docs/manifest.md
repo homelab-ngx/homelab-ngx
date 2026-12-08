@@ -12,6 +12,18 @@ The daemon checks the major version and reads every field it knows. You do not n
 
 Within `1.x`, an older daemon reads every field it knows and ignores fields added in a later minor at any depth, including a manifest whose minor is newer than its own. What it ignores has no effect on that host, and the daemon logs the ignored fields once per stack and check. Hosts on `v0.6.16` or older predate this change and still refuse unknown fields. `homelab stacks fmt`, `homelab stacks build`, draft checks and the JSON Schema warn on or flag unknown fields so typos are still caught while authoring.
 
+## A newer manifest
+
+The newest `1.x` minor a host reads is the `x-minor` of the schema it ships. A manifest that declares a newer minor is still read, as above, when it passes this host's rules. When it fails them, or uses a value this host cannot decode, the host refuses it with the code `manifest_too_new`, naming the version the manifest declares and the version the host reads. Update the host to a release that reads that version.
+
+## Stored manifests
+
+A host checks a manifest once, when it comes in: when a stack is added or fetched, a draft is checked or built, or `homelab stacks fmt` or `homelab stacks build` runs. When a stack is added or fetched, the host stores the manifest with its minimum version, the lowest `1.x` minor that defines every field and rule it uses. The stacks lock keeps that version too, as `min_version`.
+
+The host reads a stored manifest as it was accepted, without checking it again, while its minimum version is at most the version the host reads. A manifest stored before `min_version` existed counts as `1.0`. One with a newer minimum version, after the host went back to an older release, is checked in full against that release's rules. A lock entry is read the same way when the lock is restored.
+
+A stack whose stored manifest fails that check, or cannot be decoded, is an invalid stack. It is listed with the code `manifest_too_new` or `manifest_unreadable`, is not started when the host boots, and start, update and approve answer that code. You can still remove it, and its backup folders stay backed up while its manifest decodes. Every other stack works as before. Updating the host to a release that reads the manifest makes the stack valid again.
+
 ## What stays compatible within 1.x
 
 Every `1.x` release reads every earlier `1.x` manifest with the same meaning. Upgrading the host never asks the operator to re-approve an existing stack or drops a declined grant or disabled service.
@@ -29,7 +41,7 @@ Changes refused within `1.x`:
 - Change the meaning or default value of an existing field.
 - Change how grant keys, variable names, backup folder keys or unit names are derived.
 
-There is one exception: a security fix may reject a value that threatens the host even within `1.x`. When that happens, the release notes state what stopped working and why.
+There is one exception: a security fix may reject a value that threatens the host even within `1.x`. The new rule applies when a manifest comes in, so an installed stack keeps running on the manifest it was approved with, and its next update with that value is refused. The release notes state what stopped working and why.
 
 ## How this is checked
 

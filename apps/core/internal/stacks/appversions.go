@@ -277,7 +277,7 @@ func (s *Service) refreshAppVersions(ctx context.Context, name string) {
 		a := readAppVersions(g.AppVersions)
 		changed := false
 		if !a.covers(g.Rev, g.NixpkgsRev, pkgs) || !a.ImagesRead {
-			if gm, err := s.decode(g.Manifest); err == nil {
+			if gm, err := s.genManifest(g); err == nil {
 				a, changed = s.readStackVersions(ctx, r, a, g.Rev, g.Url, g.NixpkgsRev, gm, pkgs, true), true
 			}
 		}
@@ -344,7 +344,7 @@ func appChanges(r store.Stack, g store.StackGeneration) ([]StackAppUpdate, appCo
 	if r.ApprovedRev == "" {
 		return nil, appUnknown
 	}
-	m, err := ParseManifest([]byte(r.ApprovedManifest), "")
+	m, err := readStored(r.ApprovedManifest, r.ApprovedMinVersion, "", "")
 	if err != nil {
 		return nil, appUnknown
 	}

@@ -3,7 +3,6 @@ package stacks
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,13 +28,14 @@ const formatMaxWidth = 140
 // Invalid or non-1.x manifests are refused. Formatting does not depend on the
 // host's private domain, so route labels stay labels.
 func FormatManifest(data []byte) ([]byte, error) {
-	m, err := ParseManifest(data, "")
+	vm, err := ValidateManifest(data, ManifestHost{})
 	if err != nil {
 		return nil, err
 	}
-	if unknown := UnknownManifestFields(data); len(unknown) > 0 {
-		return nil, &UnknownFieldsError{Fields: unknown}
+	if len(vm.Unknown) > 0 {
+		return nil, &UnknownFieldsError{Fields: vm.Unknown}
 	}
+	m := vm.Manifest
 	var head struct {
 		Schema string `json:"$schema"`
 	}
@@ -45,16 +45,7 @@ func FormatManifest(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	root := v1ManifestNode(v, m.GrantEntries())
-	minor := minManifestMinor(root, embeddedManifestSchema())
-	for _, spec := range grantKindsInOrder() {
-		if spec.MinMinor == nil {
-			continue
-		}
-		if gm := spec.MinMinor(entriesOfKind(m.GrantEntries(), spec.Kind)); gm > minor {
-			minor = gm
-		}
-	}
-	setVersionField(&root, fmt.Sprintf("%d.%d", ManifestMajor, minor))
+	setVersionField(&root, vm.MinVersion)
 	var buf bytes.Buffer
 	writeNode(&buf, root, 0, 0, false, true)
 	buf.WriteByte('\n')

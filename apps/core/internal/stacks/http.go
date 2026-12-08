@@ -196,7 +196,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}
 
 	httpx.Register(a, httpx.ScopeRead, op("listStacks", http.MethodGet, "/stacks",
-		"Installed stacks with their fetched and approved commits.", 0),
+		"Installed stacks with their fetched and approved commits. A stack whose stored manifest this host cannot read is listed with invalid.", 0),
 		func(ctx context.Context, _ *struct{}) (*stacksBody, error) {
 			l, err := h.svc.List(ctx)
 			if err != nil {
@@ -205,7 +205,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &stacksBody{Body: l}, nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("addStack", http.MethodPost, "/stacks",
-		"Install a stack from its repo.", http.StatusCreated),
+		"Install a stack from its repo. A manifest of a newer version than this host reads that fails its rules is refused with manifest_too_new (declared_version, readable_version); another that fails is refused with invalid_manifest.", http.StatusCreated),
 		func(ctx context.Context, in *addIn) (*stackBody, error) {
 			s, err := h.svc.Add(ctx, in.Body.Source, in.Body.Name)
 			if err != nil {
@@ -293,15 +293,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &schemaBody{Body: json.RawMessage(ManifestSchema)}, nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("removeStack", http.MethodDelete, "/stacks/{name}",
-		"Forget a stack, its approvals and its built generations.", http.StatusNoContent),
+		"Forget a stack, its approvals and its built generations. Works for an invalid stack.", http.StatusNoContent),
 		func(ctx context.Context, in *nameIn) (*struct{}, error) {
 			return nil, h.svc.Remove(ctx, in.Name)
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("fetchStack", http.MethodPost, "/stacks/{name}/fetch",
-		"Read the newest commit and its manifest from the stack's source.", 0),
+		"Read the newest commit and its manifest from the stack's source. Refused with manifest_too_new or invalid_manifest as addStack is.", 0),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Fetch(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("approveStack", http.MethodPost, "/stacks/{name}/approve",
-		"Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction.", 0),
+		"Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", 0),
 		func(ctx context.Context, in *approveIn) (*stackBody, error) {
 			s, err := h.svc.ApproveStack(ctx, in.Name, in.Body)
 			if err != nil {
@@ -328,7 +328,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return &stackBody{Body: s}, nil
 		})
 	httpx.Register(a, httpx.ScopeControl, op("startStack", http.MethodPost, "/stacks/{name}/start",
-		"Start a stack, building its approved commit first when nothing is built.", http.StatusAccepted),
+		"Start a stack, building its approved commit first when nothing is built. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", http.StatusAccepted),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Start(ctx, n) }))
 	httpx.Register(a, httpx.ScopeControl, op("restartStack", http.MethodPost, "/stacks/{name}/restart",
 		"Stop a running stack container and start it again to apply updated variables or mounts.", http.StatusAccepted),
@@ -349,7 +349,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Thaw a frozen stack: its processes carry on where they stopped. A stack that is not frozen is left as it is.", 0),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Thaw(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("updateStack", http.MethodPost, "/stacks/{name}/update",
-		"Build the approved commit and switch the stack to it.", http.StatusAccepted),
+		"Build the approved commit and switch the stack to it. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", http.StatusAccepted),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Update(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("rollbackStack", http.MethodPost, "/stacks/{name}/rollback",
 		"Switch a stack back to an earlier generation.", http.StatusAccepted),

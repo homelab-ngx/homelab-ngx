@@ -107,7 +107,7 @@ func (s *Service) targetManifest(r store.Stack) (Manifest, error) {
 	if approved, ok, err := s.approvedManifest(r); err != nil || ok {
 		return approved, err
 	}
-	return s.decode(r.FetchedManifest)
+	return s.fetchedManifest(r)
 }
 
 // applyLiveMasks updates a running stack's masks from oldMasks to newMasks,

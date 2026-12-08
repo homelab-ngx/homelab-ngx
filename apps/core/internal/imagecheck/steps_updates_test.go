@@ -179,6 +179,9 @@ func updateSteps(s *S) {
 			if !s.st.EnabledLive {
 				s.stackEnabledLive()
 			}
+			if !s.st.InvalidStack {
+				s.invalidStack()
+			}
 		})
 	} else {
 		s.Step(9, "core and image updates skipped: image/out has one version", func() {})

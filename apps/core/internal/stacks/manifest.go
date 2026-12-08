@@ -17,12 +17,10 @@ import (
 // ManifestFile is the manifest's path in a stack repo.
 const ManifestFile = "homelab-stack.json"
 
-// ManifestVersion is the current stable manifest version ("major.minor").
-// Every 1.x daemon reads every earlier 1.x manifest with the meaning it had;
-// a breaking change raises the major version.
-const ManifestVersion = "1.0"
-
-// ManifestMajor is the major version of the stable manifest format.
+// ManifestMajor is the major version of the stable manifest format. Every
+// 1.x host reads every earlier 1.x manifest with the meaning it had; a
+// breaking change raises the major version. The newest minor a host reads is
+// HostManifestMinor, from the embedded schema.
 const ManifestMajor = 1
 
 // ManifestSchemaURL is the public JSON Schema URL for version 1.x manifests.
@@ -487,7 +485,7 @@ type manifestVersion struct {
 }
 
 // peekManifestVersion reads the version field from a JSON manifest without
-// rejecting format-specific fields, so ParseManifest can pick the reader for
+// rejecting format-specific fields, so a reader can check the version for
 // that version.
 func peekManifestVersion(data []byte) (manifestVersion, error) {
 	var head struct {
@@ -502,7 +500,7 @@ func peekManifestVersion(data []byte) (manifestVersion, error) {
 	}
 	raw := bytes.TrimSpace(head.Version)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		return manifestVersion{}, fmt.Errorf("version: is required (use %q)", ManifestVersion)
+		return manifestVersion{}, fmt.Errorf("version: is required (use %q)", "1.0")
 	}
 	if raw[0] == '"' {
 		var s string
@@ -511,45 +509,18 @@ func peekManifestVersion(data []byte) (manifestVersion, error) {
 		}
 		maj, min, ok := parseMajorMinor(s)
 		if !ok {
-			return manifestVersion{}, fmt.Errorf("version: %q must be \"major.minor\" (such as %q)", s, ManifestVersion)
+			return manifestVersion{}, fmt.Errorf("version: %q must be \"major.minor\" (such as %q)", s, "1.0")
 		}
 		return manifestVersion{isStr: true, major: maj, minor: min, raw: s}, nil
 	}
 	if raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9') {
 		var n int
 		if err := json.Unmarshal(raw, &n); err != nil {
-			return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q), not a decimal number", ManifestVersion)
+			return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q), not a decimal number", "1.0")
 		}
 		return manifestVersion{legacy: n}, nil
 	}
-	return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q)", ManifestVersion)
-}
-
-// ParseManifest validates data's version, decodes and validates the version 1.x
-// manifest, and returns the daemon's Manifest model. Route labels are resolved
-// under domain when non-empty, or left as labels otherwise. Within major 1,
-// unknown fields at any depth are ignored so a manifest from a newer 1.x minor
-// reads on an older daemon; callers that want to log or warn on them use
-// UnknownManifestFields.
-func ParseManifest(data []byte, domain string) (Manifest, error) {
-	return parseManifest(data, domain, "")
-}
-
-func parseManifest(data []byte, domain, stateDir string) (Manifest, error) {
-	v, err := peekManifestVersion(data)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if !v.isStr {
-		return Manifest{}, fmt.Errorf("version: %d is not supported (this daemon reads version %d.x; use \"homelab stacks migrate\" from v0.6.13 to move an older manifest to %q)", v.legacy, ManifestMajor, ManifestVersion)
-	}
-	if v.major < ManifestMajor {
-		return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x; use \"homelab stacks migrate\" from v0.6.13 to move an older manifest to %q)", v.raw, ManifestMajor, ManifestVersion)
-	}
-	if v.major != ManifestMajor {
-		return Manifest{}, fmt.Errorf("version: %q is not supported (this daemon reads version %d.x)", v.raw, ManifestMajor)
-	}
-	return parseV1Manifest(data, normalizeDomain(domain), stateDir)
+	return manifestVersion{}, fmt.Errorf("version: must be a string (such as %q)", "1.0")
 }
 
 // encodeManifest serializes m in the version 1.x wire shape for SQLite and

@@ -2225,3 +2225,62 @@ func (s *S) stackShell() bool {
 	}
 	return true
 }
+
+// invalidStack checks that a stack whose stored manifest the host cannot
+// read fails alone. A stack is added and approved; its stored manifest is
+// then given a loopback port grant (a rule this host refuses) and a minimum
+// version newer than the host reads, as after a rollback. After a restart
+// of the daemon the stack list answers, the stack shows manifest_too_new,
+// is not started, refuses a start with the code, and can be removed, while
+// stack site keeps running.
+func (s *S) invalidStack() {
+	s.t.Helper()
+	const db = "/var/lib/homelab-daemon/homelab.db"
+	if !s.has("invalid stacks", s.probe("sqlite3 "+db+" 'SELECT approved_min_version FROM stacks LIMIT 0'")) {
+		return
+	}
+	const name = "invalidcheck"
+	const dir = "/var/lib/stack-src/" + name
+	s.must("rm -rf " + dir + " && mkdir -p " + dir)
+	s.putData(dir+"/flake.nix", "{ outputs = _: { nixosModules.default = _: {}; }; }\n")
+	s.putData(dir+"/homelab-stack.json", `{"version":"1.0","name":"invalidcheck","nixpkgs":"nixos-unstable","health":{"units":["app.service"]}}`+"\n")
+	s.must("cd " + dir + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm v1")
+	defer s.must("rm -rf " + dir)
+	st := s.post("stacks", map[string]string{"name": name, "source": "git+file://" + dir}, "invalidcheck install refused")
+	s.ask("POST", "stacks/"+name+"/approve", map[string]string{"rev": sAt(st, "fetched.rev")}, "invalidcheck approve refused")
+
+	s.putData("/tmp/invalidcheck.sql", `UPDATE stacks SET
+  approved_manifest = json_set(approved_manifest, '$.grants', json('{"ports":[{"port":5353,"proto":"udp","from":["127.0.0.1/32"]}]}')),
+  fetched_manifest = json_set(fetched_manifest, '$.grants', json('{"ports":[{"port":5353,"proto":"udp","from":["127.0.0.1/32"]}]}')),
+  approved_min_version = '1.99', fetched_min_version = '1.99', want_running = 1, autostart = 1
+WHERE name = 'invalidcheck';
+`)
+	s.must("systemctl stop homelab-daemon && sqlite3 " + db + " < /tmp/invalidcheck.sql && rm /tmp/invalidcheck.sql && systemctl start homelab-daemon")
+	if !s.daemon(120 * time.Second) {
+		s.die("the daemon does not answer after the invalid stack's row was changed")
+	}
+	var bad, site any
+	for _, v := range list(s.getJ("stacks"), "") {
+		switch sAt(v, "name") {
+		case name:
+			bad = v
+		case "site":
+			site = v
+		}
+	}
+	if bad == nil || sAt(bad, "invalid.code") != "manifest_too_new" || sAt(bad, "invalid.declared_version") != "1.99" {
+		s.die("the stack list does not show %s as manifest_too_new: %s", name, compact(bad))
+	}
+	if site == nil || at(site, "invalid") != nil || !bAt(site, "running") {
+		s.die("stack site is not listed as running beside the invalid stack: %s", compact(site))
+	}
+	if s.test("machinectl show " + name + " >/dev/null 2>&1") {
+		s.die("the invalid stack %s was started", name)
+	}
+	if r := s.call(http.MethodPost, "stacks/"+name+"/start", nil); r.Status != http.StatusConflict || r.Problem() != "manifest_too_new" {
+		s.die("starting the invalid stack = %s, want 409 manifest_too_new", r)
+	}
+	s.ask("DELETE", "stacks/"+name, nil, "removing the invalid stack refused")
+	s.st.InvalidStack = true
+	s.ok("a stack whose stored manifest needs a newer host is listed as manifest_too_new, not started and removable; site keeps running")
+}

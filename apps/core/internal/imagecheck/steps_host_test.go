@@ -339,6 +339,7 @@ func hostSteps(s *S) {
 		s.stackLongName(pool)
 		s.stackManifestV1()
 		s.stackEnabledLive()
+		s.invalidStack()
 		s.poolLifecycle()
 		s.subvolumeProfiles()
 		s.backupLifecycle()

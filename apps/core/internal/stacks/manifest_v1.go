@@ -133,7 +133,7 @@ func defaultServiceHealthUnits(services []ServiceMeta) []string {
 }
 
 // UnknownFieldsError reports fields in a version 1.x manifest that this
-// version of homelab-ngx does not know. ParseManifest ignores them; authoring
+// version of homelab-ngx does not know. A host ignores them; authoring
 // tools report them so typos are caught without silently dropping fields.
 type UnknownFieldsError struct {
 	Fields []string
@@ -146,10 +146,10 @@ func (e *UnknownFieldsError) Error() string {
 	return fmt.Sprintf("unknown fields: %s", strings.Join(e.Fields, ", "))
 }
 
-// UnknownManifestFields returns the sorted dotted paths of fields in data that
+// unknownManifestFields returns the sorted dotted paths of fields in data that
 // are not defined by the embedded version 1.x manifest schema (at any depth).
 // Returns nil when data is not a JSON object or every field is known.
-func UnknownManifestFields(data []byte) []string {
+func unknownManifestFields(data []byte) []string {
 	var doc any
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil
@@ -215,16 +215,7 @@ func UnknownManifestFields(data []byte) []string {
 // and fills the daemon's Manifest model. Unknown fields at any depth are
 // ignored so newer 1.x manifests read on older daemons.
 func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
-	var v v1Manifest
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(&v); err != nil {
-		return Manifest{}, fmt.Errorf("decode: %w", err)
-	}
-	if dec.More() {
-		return Manifest{}, errors.New("decode: trailing data after the manifest")
-	}
-	v.normalize()
-	m, err := v.toManifest(domain)
+	v, m, err := decodeV1Manifest(data, domain)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -232,6 +223,26 @@ func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	return m, nil
+}
+
+// decodeV1Manifest decodes and normalizes a version 1.x manifest and fills
+// the daemon's model, without the rules: the stored read (storedread.go)
+// uses it alone, manifest validation follows it with validate.
+func decodeV1Manifest(data []byte, domain string) (v1Manifest, Manifest, error) {
+	var v v1Manifest
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&v); err != nil {
+		return v1Manifest{}, Manifest{}, fmt.Errorf("decode: %w", err)
+	}
+	if dec.More() {
+		return v1Manifest{}, Manifest{}, errors.New("decode: trailing data after the manifest")
+	}
+	v.normalize()
+	m, err := v.toManifest(domain)
+	if err != nil {
+		return v1Manifest{}, Manifest{}, err
+	}
+	return v, m, nil
 }
 
 func decodeV1Grants(raw json.RawMessage, m Manifest, domain string) ([]GrantEntry, error) {
@@ -564,7 +575,7 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		health = &v1Health{Units: healthUnits, HTTP: httpProbe}
 	}
 
-	ver := ManifestVersion
+	ver := "1.0"
 	if maj, _, ok := parseMajorMinor(m.Version); ok && maj == ManifestMajor {
 		ver = m.Version
 	}

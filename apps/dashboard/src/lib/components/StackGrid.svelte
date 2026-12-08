@@ -73,6 +73,8 @@
         <div class="mt-auto flex min-h-6 flex-wrap items-center justify-between gap-2">
           {#if s.operation && !s.operation.finished_at}
             <Pill tone="info">{s.operation.kind}…</Pill>
+          {:else if s.invalid}
+            <Pill tone="bad">Invalid</Pill>
           {:else}
             <Pill tone={stateTone[h.state]}>
               {stateLabel[h.state]}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}

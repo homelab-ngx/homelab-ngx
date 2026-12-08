@@ -12,23 +12,6 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
 
-// CheckManifest reads a manifest the way an install would under the name
-// installName: it parses and validates it, and refuses health units the host
-// would show under one name. Route labels are resolved under domain when
-// non-empty.
-func CheckManifest(raw []byte, installName, domain string) (Manifest, error) {
-	m, err := ParseManifest(raw, domain)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if installName != "" {
-		if err := hostUnitsClash(installName, m); err != nil {
-			return Manifest{}, err
-		}
-	}
-	return m, nil
-}
-
 // placeholderID is the uid or gid a stack's user or group takes in a build
 // outside an install, when its folder is not on this machine or root owns
 // it: the build only has to work, an install uses the real ids.
@@ -120,15 +103,13 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%s: %w", FlakeFile, err)
 	}
 	name := b.Name
-	m, err := CheckManifest(raw, name, b.Domain)
+	vm, err := ValidateManifest(raw, ManifestHost{Domain: b.Domain, NeedDomain: true, StorePath: f.StorePath, Name: name})
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}
-	if unknown := UnknownManifestFields(raw); len(unknown) > 0 && b.OnLine != nil {
-		b.OnLine(fmt.Sprintf("Warning: %s: %s (ignored)", ManifestFile, (&UnknownFieldsError{Fields: unknown}).Error()))
-	}
-	if err := CheckIconFiles(f.StorePath, m); err != nil {
-		return "", fmt.Errorf("%s: %w", ManifestFile, err)
+	m := vm.Manifest
+	if len(vm.Unknown) > 0 && b.OnLine != nil {
+		b.OnLine(fmt.Sprintf("Warning: %s: %s (ignored)", ManifestFile, (&UnknownFieldsError{Fields: vm.Unknown}).Error()))
 	}
 	if name == "" {
 		name = m.Name

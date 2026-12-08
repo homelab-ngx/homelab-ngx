@@ -245,6 +245,9 @@ func notApproved(name string) *httpx.Problem {
 
 func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack) error {
 	return func(r store.Stack) error {
+		if err := s.invalid(ctx, r); err != nil {
+			return err
+		}
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
 		}
@@ -348,6 +351,9 @@ func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
 // updateWith is Update; quiet marks an update applied without asking.
 func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
 	return s.launch(ctx, name, opUpdate, func(r store.Stack) error {
+		if err := s.invalid(ctx, r); err != nil {
+			return err
+		}
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
 		}
@@ -378,6 +384,9 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 // the current one when to is 0.
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
 	return s.launch(ctx, name, opRollback, func(r store.Stack) error {
+		if err := s.invalid(ctx, r); err != nil {
+			return err
+		}
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
 		}
@@ -463,7 +472,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 		if err != nil || g == nil || !pending(r, *g) {
 			continue
 		}
-		if s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) {
+		if s.invalid(ctx, r) != nil || s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) {
 			continue
 		}
 		queued = append(queued, r.Name)
@@ -542,11 +551,23 @@ func (s *Service) StartWanted(ctx context.Context) {
 	for _, r := range rows {
 		if r.OpKind != "" {
 			if o, err := s.begin(r.Name, r.OpKind); err == nil {
+				if err := s.invalid(ctx, r); err != nil {
+					// Its manifest is one this host cannot read: the
+					// operation ends here, and the stack stays as it is.
+					s.finish(r.Name, o, err)
+					continue
+				}
 				s.finish(r.Name, o, s.resume(ctx, o, r))
 			}
 			continue
 		}
 		if r.WantRunning == 0 {
+			continue
+		}
+		if err := s.invalid(ctx, r); err != nil {
+			// Its manifest is one this host cannot read: it stays stopped,
+			// and the list shows why.
+			s.event(r.Name, journal.Warning, "not started with the host: %v", err)
 			continue
 		}
 		o, err := s.begin(r.Name, opStart)
@@ -636,7 +657,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if r.ApprovedRev == "" {
 		return store.StackGeneration{}, notApproved(r.Name)
 	}
-	m, err := s.decode(r.ApprovedManifest)
+	m, err := s.approvedRead(r)
 	if err != nil {
 		return store.StackGeneration{}, err
 	}
@@ -661,12 +682,12 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	}
 	g := store.StackGeneration{
 		Stack: r.Name, ID: id, Rev: r.ApprovedRev, Url: r.ApprovedUrl,
-		Manifest: r.ApprovedManifest, System: system, BuiltAt: s.now().UnixMilli(), NixpkgsRev: nixpkgsRev,
+		Manifest: r.ApprovedManifest, MinVersion: r.ApprovedMinVersion, System: system, BuiltAt: s.now().UnixMilli(), NixpkgsRev: nixpkgsRev,
 		HostIds: hostIDs,
 	}
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
 		if err := q.UpsertStackGeneration(ctx, store.UpsertStackGenerationParams{
-			Stack: g.Stack, ID: g.ID, Rev: g.Rev, Url: g.Url, Manifest: g.Manifest, System: g.System, Now: g.BuiltAt,
+			Stack: g.Stack, ID: g.ID, Rev: g.Rev, Url: g.Url, Manifest: g.Manifest, MinVersion: g.MinVersion, System: g.System, Now: g.BuiltAt,
 			NixpkgsRev: g.NixpkgsRev, HostIds: g.HostIds,
 		}); err != nil {
 			return err
@@ -765,7 +786,7 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		s.attemptBuilt(ctx, o, built.ID, "", built.System)
 		g = &built
 	}
-	m, err := s.decode(g.Manifest)
+	m, err := s.genManifest(g)
 	if err != nil {
 		return err
 	}
@@ -857,7 +878,7 @@ func (s *Service) stop(ctx context.Context, o *operation, name string) error {
 // changed since is applied too; a container booted before they were recorded
 // is compared with what from gives.
 func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, from Manifest, g store.StackGeneration) error {
-	m, err := s.decode(g.Manifest)
+	m, err := s.genManifest(&g)
 	if err != nil {
 		return err
 	}
@@ -976,7 +997,7 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 	}
 	s.attemptBuilt(ctx, o, g.ID, fromSystem, g.System)
 	if prev == nil || !s.isRunning(ctx, name) {
-		if m, merr := s.decode(g.Manifest); merr == nil {
+		if m, merr := s.genManifest(&g); merr == nil {
 			if cur, rerr := s.row(ctx, name); rerr == nil {
 				if cur, err = s.reconcileForStart(ctx, cur, &g, m, o); err != nil {
 					s.clearOp(ctx, name)
@@ -991,7 +1012,7 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 		s.phase(o, "built generation %d (%s); the stack is not running", g.ID, short(g.Rev))
 		return nil
 	}
-	from, err := s.decode(prev.Manifest)
+	from, err := s.genManifest(prev)
 	if err != nil {
 		return err
 	}
@@ -1032,7 +1053,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 	o.undoing = true
 	s.mu.Unlock()
 	back := func() error {
-		failed, err := s.decode(g.Manifest)
+		failed, err := s.genManifest(&g)
 		if err != nil {
 			return err
 		}
@@ -1041,7 +1062,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 		// the row gets the commit and manifest that ran before.
 		if g.ID == prev.ID {
 			if err := s.st.Queries().UpsertStackGeneration(ctx, store.UpsertStackGenerationParams{
-				Stack: name, ID: prev.ID, Rev: prev.Rev, Url: prev.Url, Manifest: prev.Manifest, System: prev.System, Now: prev.BuiltAt,
+				Stack: name, ID: prev.ID, Rev: prev.Rev, Url: prev.Url, Manifest: prev.Manifest, MinVersion: prev.MinVersion, System: prev.System, Now: prev.BuiltAt,
 				NixpkgsRev: prev.NixpkgsRev, HostIds: prev.HostIds,
 			}); err != nil {
 				return err
@@ -1158,7 +1179,7 @@ func (s *Service) resume(ctx context.Context, o *operation, r store.Stack) error
 	}
 	var cause error
 	if running && prev != nil {
-		from, err := s.decode(prev.Manifest)
+		from, err := s.genManifest(prev)
 		if err != nil {
 			return err
 		}
@@ -1207,7 +1228,7 @@ func (s *Service) rollback(ctx context.Context, o *operation, name string, to in
 		s.phase(o, "back on generation %d (%s); the stack is not running", prev.ID, short(prev.Rev))
 		return nil
 	}
-	from, err := s.decode(cur.Manifest)
+	from, err := s.genManifest(cur)
 	if err != nil {
 		return err
 	}
@@ -1272,6 +1293,11 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 	for _, r := range rows {
 		name, key := r.Name, "stack:"+r.Name
 		if r.WantRunning == 0 {
+			delete(fails, name)
+			continue
+		}
+		// An invalid stack is not started; the list shows why.
+		if s.invalid(ctx, r) != nil {
 			delete(fails, name)
 			continue
 		}
@@ -1360,7 +1386,7 @@ func (s *Service) probeStack(ctx context.Context, r store.Stack) error {
 	if err != nil || g == nil {
 		return err
 	}
-	m, err := s.decode(g.Manifest)
+	m, err := s.genManifest(g)
 	if err != nil {
 		return err
 	}

@@ -1734,10 +1734,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Installed stacks with their fetched and approved commits. */
+        /** Installed stacks with their fetched and approved commits. A stack whose stored manifest this host cannot read is listed with invalid. */
         get: operations["listStacks"];
         put?: never;
-        /** Install a stack from its repo. */
+        /** Install a stack from its repo. A manifest of a newer version than this host reads that fails its rules is refused with manifest_too_new (declared_version, readable_version); another that fails is refused with invalid_manifest. */
         post: operations["addStack"];
         delete?: never;
         options?: never;
@@ -1944,7 +1944,7 @@ export interface paths {
         get: operations["getStack"];
         put?: never;
         post?: never;
-        /** Forget a stack, its approvals and its built generations. */
+        /** Forget a stack, its approvals and its built generations. Works for an invalid stack. */
         delete: operations["removeStack"];
         options?: never;
         head?: never;
@@ -1961,7 +1961,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction. */
+        /** Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable). */
         post: operations["approveStack"];
         delete?: never;
         options?: never;
@@ -2029,7 +2029,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read the newest commit and its manifest from the stack's source. */
+        /** Read the newest commit and its manifest from the stack's source. Refused with manifest_too_new or invalid_manifest as addStack is. */
         post: operations["fetchStack"];
         delete?: never;
         options?: never;
@@ -2199,7 +2199,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a stack, building its approved commit first when nothing is built. */
+        /** Start a stack, building its approved commit first when nothing is built. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable). */
         post: operations["startStack"];
         delete?: never;
         options?: never;
@@ -2250,7 +2250,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Build the approved commit and switch the stack to it. */
+        /** Build the approved commit and switch the stack to it. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable). */
         post: operations["updateStack"];
         delete?: never;
         options?: never;
@@ -5340,6 +5340,8 @@ export interface components {
             health: components["schemas"]["StackHealth"];
             /** @description Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given. */
             idle_grants: components["schemas"]["StackIdleGrant"][];
+            /** @description The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads. */
+            invalid?: components["schemas"]["StackInvalid"];
             /** @description The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name. */
             label: string;
             /** @description The added links involving this stack (outbound, inbound, or two-way). They need no approval. */
@@ -5803,6 +5805,17 @@ export interface components {
             /** @description Address variable name when the grant waits on a variable. */
             variable?: string;
         };
+        StackInvalid: {
+            /**
+             * @description manifest_too_new: the manifest needs a newer manifest version than this host reads, and fails this host's rules. manifest_unreadable: the stored manifest cannot be decoded.
+             * @enum {string}
+             */
+            code: "manifest_too_new" | "manifest_unreadable";
+            /** @description The manifest version the manifest needs, such as 1.3. Absent for manifest_unreadable. */
+            declared_version?: string;
+            /** @description The newest manifest version this host reads, such as 1.2. */
+            readable_version: string;
+        };
         StackLink: {
             /** @description Linked stack's address on its private network; empty until allocated. */
             address?: string;
@@ -5859,6 +5872,8 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
+            /** @description The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0. */
+            min_version?: string;
             name: string;
             /** @description The nixpkgs the operator chose. Absent: the one the manifest recommends. */
             nixpkgs?: string;

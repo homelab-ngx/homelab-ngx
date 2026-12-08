@@ -48,6 +48,9 @@ type Stack struct {
 	// Generations Built generations, newest first.
 	Generations []StackGeneration `json:"generations" doc:"Built generations, newest first."`
 
+	// Invalid The stack's stored manifest is one this host cannot read.
+	Invalid *StackInvalid `json:"invalid,omitempty" doc:"The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads."`
+
 	// IdleGrants Port and egress grants that open nothing on this host now.
 	IdleGrants []StackIdleGrant `json:"idle_grants" doc:"Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given."`
 
@@ -586,6 +589,9 @@ type StackLockEntry struct {
 	// its 1.x wire format so a restore reinstates every grant.
 	Manifest json.RawMessage `json:"manifest"`
 
+	// MinVersion The manifest's minimum version. Absent counts as 1.0.
+	MinVersion string `json:"min_version,omitempty" doc:"The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0."`
+
 	// Label The name the dashboard shows for the stack. Absent: its name.
 	Label string `json:"label,omitempty" doc:"The name the dashboard shows for the stack. Absent: its name."`
 
@@ -841,6 +847,21 @@ type StackOperation struct {
 	// Steps The steps this operation goes through, in order.
 	Steps []StackStep `json:"steps,omitempty" enum:"fetch,build,switch,start,health" doc:"The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop."`
 }
+
+// StackInvalid is why the host cannot read a stack's stored manifest.
+type StackInvalid struct {
+	// Code manifest_too_new: the manifest needs a newer host and fails this host's rules. manifest_unreadable: it cannot be decoded.
+	Code StackInvalidCode `json:"code" enum:"manifest_too_new,manifest_unreadable" doc:"manifest_too_new: the manifest needs a newer manifest version than this host reads, and fails this host's rules. manifest_unreadable: the stored manifest cannot be decoded."`
+
+	// DeclaredVersion The manifest version it needs. Empty for manifest_unreadable.
+	DeclaredVersion string `json:"declared_version,omitempty" doc:"The manifest version the manifest needs, such as 1.3. Absent for manifest_unreadable."`
+
+	// ReadableVersion The newest manifest version this host reads.
+	ReadableVersion string `json:"readable_version" doc:"The newest manifest version this host reads, such as 1.2."`
+}
+
+// StackInvalidCode is the code of a StackInvalid.
+type StackInvalidCode string
 
 // StackHealth is a stack's state and its services' in one answer, so a
 // reader does not have to join the stacks and the services itself.

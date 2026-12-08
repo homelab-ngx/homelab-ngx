@@ -87,7 +87,7 @@ func (s *Service) unitsWith(ctx context.Context, l *live) []Unit {
 		if err != nil || g == nil {
 			continue
 		}
-		m, err := s.decode(g.Manifest)
+		m, err := s.genManifest(g)
 		if err != nil || len(m.Health.Units) == 0 {
 			continue
 		}

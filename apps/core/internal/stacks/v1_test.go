@@ -354,8 +354,8 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 
 func TestV1_1DescriptionsAndUpstream(t *testing.T) {
 	t.Parallel()
-	if ManifestVersion != "1.0" {
-		t.Fatalf("ManifestVersion = %q, want 1.0", ManifestVersion)
+	if HostManifestVersion() != "1.2" {
+		t.Fatalf("HostManifestVersion() = %q, want 1.2", HostManifestVersion())
 	}
 
 	raw := `{
@@ -565,7 +565,7 @@ func TestV1UnknownFieldsIgnoredAndLogged(t *testing.T) {
 	t.Parallel()
 
 	// Within major 1, unknown fields at any depth (including a newer minor)
-	// parse cleanly and have no effect on the model, while UnknownManifestFields
+	// parse cleanly and have no effect on the model, while unknownManifestFields
 	// reports every one of them and FormatManifest refuses to drop them.
 	clean := `{
 	  "version": "1.9",
@@ -619,7 +619,7 @@ func TestV1UnknownFieldsIgnoredAndLogged(t *testing.T) {
 		t.Errorf("Version = %q, want 1.9", got.Version)
 	}
 
-	gotUnknown := UnknownManifestFields([]byte(withUnknown))
+	gotUnknown := unknownManifestFields([]byte(withUnknown))
 	wantUnknown := []string{
 		"added_folders.future_af",
 		"backup.folders[0].exclude[0].future_ex",
@@ -639,9 +639,9 @@ func TestV1UnknownFieldsIgnoredAndLogged(t *testing.T) {
 		"variables[0].value",
 	}
 	if !slices.Equal(gotUnknown, wantUnknown) {
-		t.Fatalf("UnknownManifestFields =\n%v\nwant:\n%v", gotUnknown, wantUnknown)
+		t.Fatalf("unknownManifestFields =\n%v\nwant:\n%v", gotUnknown, wantUnknown)
 	}
-	if cleanUnknown := UnknownManifestFields([]byte(clean)); len(cleanUnknown) != 0 {
+	if cleanUnknown := unknownManifestFields([]byte(clean)); len(cleanUnknown) != 0 {
 		t.Errorf("clean manifest reported unknown fields: %v", cleanUnknown)
 	}
 

@@ -45,7 +45,7 @@ func (s *Service) Check(ctx context.Context, name string, changes *[]DraftChange
 		}
 		parse = append(saved.changed(files), stacks.FlakeFile)
 	}
-	c.Problems = checkFiles(name, files.text(stacks.ManifestFile), files.text(stacks.FlakeFile), s.stacksDomain())
+	c.Problems = checkFiles(files.text(stacks.ManifestFile), files.text(stacks.FlakeFile), s.manifestHost(name))
 	slices.Sort(parse)
 	for _, p := range slices.Compact(parse) {
 		f, ok := files[p]
@@ -109,21 +109,22 @@ func parseError(path, stderr string) string {
 // name: the manifest's errors as an install would report them, and a
 // flake.nix that cannot be the stack's.
 func CheckFiles(name, manifest, flake string) []DraftProblem {
-	return checkFiles(name, manifest, flake, "")
+	return checkFiles(manifest, flake, stacks.ManifestHost{Name: name})
 }
 
-func checkFiles(name, manifest, flake, domain string) []DraftProblem {
+func checkFiles(manifest, flake string, host stacks.ManifestHost) []DraftProblem {
 	out := []DraftProblem{}
 	if strings.TrimSpace(manifest) == "" {
 		out = append(out, DraftProblem{File: stacks.ManifestFile, Message: "homelab-stack.json is empty."})
 	} else {
-		if _, err := stacks.CheckManifest([]byte(manifest), name, domain); err != nil {
+		vm, err := stacks.ValidateManifest([]byte(manifest), host)
+		if err != nil {
 			out = append(out, DraftProblem{File: stacks.ManifestFile, Message: err.Error()})
 		}
-		if unknown := stacks.UnknownManifestFields([]byte(manifest)); len(unknown) > 0 {
+		if len(vm.Unknown) > 0 {
 			out = append(out, DraftProblem{
 				File:    stacks.ManifestFile,
-				Message: (&stacks.UnknownFieldsError{Fields: unknown}).Error(),
+				Message: (&stacks.UnknownFieldsError{Fields: vm.Unknown}).Error(),
 			})
 		}
 	}
@@ -135,6 +136,12 @@ func checkFiles(name, manifest, flake, domain string) []DraftProblem {
 			Message: "flake.nix has to export the stack's module as nixosModules.default."})
 	}
 	return out
+}
+
+// manifestHost is this host, for manifest validation of a draft installed
+// as name.
+func (s *Service) manifestHost(name string) stacks.ManifestHost {
+	return stacks.ManifestHost{Domain: s.stacksDomain(), NeedDomain: s.stacks != nil, Name: name}
 }
 
 func (s *Service) stacksDomain() string {

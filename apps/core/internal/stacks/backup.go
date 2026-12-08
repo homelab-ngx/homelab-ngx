@@ -60,7 +60,7 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 	}
 	out := []BackupFolder{}
 	for _, r := range rows {
-		m, err := s.runningManifest(ctx, r)
+		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			s.log.Warn("stack manifest not readable for its backup folders", "stack", r.Name, "error", err)
 			continue
@@ -249,13 +249,13 @@ func (s *Service) backupFoldersAdded(ctx context.Context, name string, prev *sto
 	if fn == nil {
 		return
 	}
-	next, err := s.decode(g.Manifest)
+	next, err := s.genManifest(&g)
 	if err != nil {
 		return
 	}
 	var before Manifest
 	if prev != nil {
-		if before, err = s.decode(prev.Manifest); err != nil {
+		if before, err = s.genManifest(prev); err != nil {
 			return
 		}
 	}
@@ -273,7 +273,7 @@ func (s *Service) FolderUsers(ctx context.Context) (map[string][]string, error) 
 	}
 	out := map[string][]string{}
 	for _, r := range rows {
-		m, err := s.runningManifest(ctx, r)
+		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			continue
 		}
@@ -299,7 +299,7 @@ func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, r := range rows {
-		m, err := s.runningManifest(ctx, r)
+		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			continue
 		}

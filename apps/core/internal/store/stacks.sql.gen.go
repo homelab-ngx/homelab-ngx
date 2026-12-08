@@ -21,7 +21,7 @@ func (q *Queries) ApplyStackAutostart(ctx context.Context) error {
 
 const approveStackFetched = `-- name: ApproveStackFetched :execrows
 UPDATE stacks SET approved_rev = fetched_rev, approved_url = fetched_url,
-    approved_manifest = fetched_manifest, approved_at = ?1
+    approved_manifest = fetched_manifest, approved_min_version = fetched_min_version, approved_at = ?1
 WHERE name = ?2 AND fetched_rev = ?3
 `
 
@@ -120,7 +120,7 @@ func (q *Queries) FinishStackUpdate(ctx context.Context, arg FinishStackUpdatePa
 }
 
 const getStack = `-- name: GetStack :one
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants FROM stacks WHERE name = ?
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants, fetched_min_version, approved_min_version FROM stacks WHERE name = ?
 `
 
 func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
@@ -162,12 +162,14 @@ func (q *Queries) GetStack(ctx context.Context, name string) (Stack, error) {
 		&i.QuietAppliedAt,
 		&i.DependenciesSince,
 		&i.DeclinedGrants,
+		&i.FetchedMinVersion,
+		&i.ApprovedMinVersion,
 	)
 	return i, err
 }
 
 const getStackGeneration = `-- name: GetStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations WHERE stack = ? AND id = ?
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions, min_version FROM stack_generations WHERE stack = ? AND id = ?
 `
 
 type GetStackGenerationParams struct {
@@ -191,6 +193,7 @@ func (q *Queries) GetStackGeneration(ctx context.Context, arg GetStackGeneration
 		&i.HostIds,
 		&i.OwnNixpkgs,
 		&i.AppVersions,
+		&i.MinVersion,
 	)
 	return i, err
 }
@@ -220,18 +223,19 @@ func (q *Queries) GetStackUpdate(ctx context.Context, id int64) (StackUpdate, er
 }
 
 const insertStack = `-- name: InsertStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, ssh_key)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?3, ?7)
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3, ?8)
 `
 
 type InsertStackParams struct {
-	Name     string
-	Source   string
-	Now      int64
-	Rev      string
-	Url      string
-	Manifest string
-	SshKey   string
+	Name       string
+	Source     string
+	Now        int64
+	Rev        string
+	Url        string
+	Manifest   string
+	MinVersion string
+	SshKey     string
 }
 
 func (q *Queries) InsertStack(ctx context.Context, arg InsertStackParams) error {
@@ -242,6 +246,7 @@ func (q *Queries) InsertStack(ctx context.Context, arg InsertStackParams) error 
 		arg.Rev,
 		arg.Url,
 		arg.Manifest,
+		arg.MinVersion,
 		arg.SshKey,
 	)
 	return err
@@ -287,7 +292,7 @@ func (q *Queries) InterruptStackUpdates(ctx context.Context, now int64) error {
 }
 
 const listStackGenerations = `-- name: ListStackGenerations :many
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations WHERE stack = ? ORDER BY id DESC
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions, min_version FROM stack_generations WHERE stack = ? ORDER BY id DESC
 `
 
 func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]StackGeneration, error) {
@@ -312,6 +317,7 @@ func (q *Queries) ListStackGenerations(ctx context.Context, stack string) ([]Sta
 			&i.HostIds,
 			&i.OwnNixpkgs,
 			&i.AppVersions,
+			&i.MinVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -388,7 +394,7 @@ func (q *Queries) ListStackUpdates(ctx context.Context, arg ListStackUpdatesPara
 }
 
 const listStacks = `-- name: ListStacks :many
-SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants FROM stacks ORDER BY name
+SELECT name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at, approved_rev, approved_url, approved_manifest, approved_at, generation, want_running, subnet, op_kind, op_step, op_prev, op_started_at, fetched_info, api_token_hash, booted_args, label, nixpkgs_rev, nixpkgs, booted_vars, host_ids, autostart, masked_units, ssh_key, notified_update, app_versions, quiet_updates, quiet_applied_at, dependencies_since, declined_grants, fetched_min_version, approved_min_version FROM stacks ORDER BY name
 `
 
 func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
@@ -436,6 +442,8 @@ func (q *Queries) ListStacks(ctx context.Context) ([]Stack, error) {
 			&i.QuietAppliedAt,
 			&i.DependenciesSince,
 			&i.DeclinedGrants,
+			&i.FetchedMinVersion,
+			&i.ApprovedMinVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -465,7 +473,7 @@ func (q *Queries) MarkStackGenerationFailed(ctx context.Context, arg MarkStackGe
 }
 
 const previousStackGeneration = `-- name: PreviousStackGeneration :one
-SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions FROM stack_generations
+SELECT stack, id, rev, url, manifest, system, built_at, failed, nixpkgs_rev, host_ids, own_nixpkgs, app_versions, min_version FROM stack_generations
 WHERE stack = ?1 AND id < ?2 AND failed = 0
 ORDER BY id DESC LIMIT 1
 `
@@ -492,15 +500,16 @@ func (q *Queries) PreviousStackGeneration(ctx context.Context, arg PreviousStack
 		&i.HostIds,
 		&i.OwnNixpkgs,
 		&i.AppVersions,
+		&i.MinVersion,
 	)
 	return i, err
 }
 
 const restoreStack = `-- name: RestoreStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_at,
-    approved_rev, approved_url, approved_manifest, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?3,
-    ?4, ?5, ?6, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at,
+    approved_rev, approved_url, approved_manifest, approved_min_version, approved_at, want_running, autostart, subnet, label, nixpkgs_rev, nixpkgs, masked_units, declined_grants, ssh_key, quiet_updates)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3,
+    ?4, ?5, ?6, ?7, ?3, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
 `
 
 type RestoreStackParams struct {
@@ -510,6 +519,7 @@ type RestoreStackParams struct {
 	Rev            string
 	Url            string
 	Manifest       string
+	MinVersion     string
 	WantRunning    int64
 	Autostart      int64
 	Subnet         string
@@ -532,6 +542,7 @@ func (q *Queries) RestoreStack(ctx context.Context, arg RestoreStackParams) erro
 		arg.Rev,
 		arg.Url,
 		arg.Manifest,
+		arg.MinVersion,
 		arg.WantRunning,
 		arg.Autostart,
 		arg.Subnet,
@@ -646,16 +657,17 @@ func (q *Queries) SetStackDependenciesSince(ctx context.Context, arg SetStackDep
 
 const setStackFetched = `-- name: SetStackFetched :exec
 UPDATE stacks SET fetched_rev = ?1, fetched_url = ?2,
-    fetched_manifest = ?3, fetched_at = ?4
-WHERE name = ?5
+    fetched_manifest = ?3, fetched_min_version = ?4, fetched_at = ?5
+WHERE name = ?6
 `
 
 type SetStackFetchedParams struct {
-	Rev      string
-	Url      string
-	Manifest string
-	Now      int64
-	Name     string
+	Rev        string
+	Url        string
+	Manifest   string
+	MinVersion string
+	Now        int64
+	Name       string
 }
 
 func (q *Queries) SetStackFetched(ctx context.Context, arg SetStackFetchedParams) error {
@@ -663,6 +675,7 @@ func (q *Queries) SetStackFetched(ctx context.Context, arg SetStackFetchedParams
 		arg.Rev,
 		arg.Url,
 		arg.Manifest,
+		arg.MinVersion,
 		arg.Now,
 		arg.Name,
 	)
@@ -951,10 +964,10 @@ func (q *Queries) SetStackWantRunning(ctx context.Context, arg SetStackWantRunni
 }
 
 const upsertStackGeneration = `-- name: UpsertStackGeneration :exec
-INSERT INTO stack_generations (stack, id, rev, url, manifest, system, built_at, nixpkgs_rev, host_ids)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+INSERT INTO stack_generations (stack, id, rev, url, manifest, min_version, system, built_at, nixpkgs_rev, host_ids)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 ON CONFLICT (stack, id) DO UPDATE SET rev = excluded.rev, url = excluded.url,
-    manifest = excluded.manifest, system = excluded.system, built_at = excluded.built_at,
+    manifest = excluded.manifest, min_version = excluded.min_version, system = excluded.system, built_at = excluded.built_at,
     nixpkgs_rev = excluded.nixpkgs_rev, host_ids = excluded.host_ids, failed = 0
 `
 
@@ -964,6 +977,7 @@ type UpsertStackGenerationParams struct {
 	Rev        string
 	Url        string
 	Manifest   string
+	MinVersion string
 	System     string
 	Now        int64
 	NixpkgsRev string
@@ -979,6 +993,7 @@ func (q *Queries) UpsertStackGeneration(ctx context.Context, arg UpsertStackGene
 		arg.Rev,
 		arg.Url,
 		arg.Manifest,
+		arg.MinVersion,
 		arg.System,
 		arg.Now,
 		arg.NixpkgsRev,

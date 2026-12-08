@@ -259,7 +259,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 	if r.FetchedRev != r.ApprovedRev {
 		reasons := pendingReasons(r, g, true)
 		detail := fmt.Sprintf("Commit %s asks for more than was approved.", short(r.FetchedRev))
-		if fetched, err := s.decode(r.FetchedManifest); err == nil {
+		if fetched, err := s.fetchedManifest(r); err == nil {
 			approved, hasApproved, _ := s.approvedManifest(r)
 			var asks []string
 			for _, n := range NewGrants(approved, fetched) {
@@ -378,7 +378,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 func appUpdateTitle(r store.Stack, changes []StackAppUpdate) string {
 	var m Manifest
 	if r.ApprovedRev != "" {
-		m, _ = ParseManifest([]byte(r.ApprovedManifest), "")
+		m, _ = readStored(r.ApprovedManifest, r.ApprovedMinVersion, "", "")
 	}
 	if len(m.appPackages()) == 1 && len(changes) == 1 {
 		return fmt.Sprintf("%s %s → %s", capitalize(title(r)), changes[0].From, changes[0].To)
