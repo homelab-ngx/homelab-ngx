@@ -501,64 +501,64 @@
   <section class="mt-5" aria-labelledby="who">
     <h2 id="who" class="font-semibold">Now, by stack</h2>
     <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
-      <table class="w-full text-left">
+      <table class="w-full table-fixed border-collapse text-left tabular-nums">
         <thead class="bg-sunken">
           <tr>
-            <th class="label px-3 py-2">Stack</th>
-            <th class="label px-3 py-2 text-right">CPU</th>
-            <th class="label px-3 py-2 text-right">Memory</th>
-            <th class="label px-3 py-2 text-right max-md:hidden">Received</th>
-            <th class="label px-3 py-2 text-right max-md:hidden">Sent</th>
+            <th scope="col" class="label px-3 py-2">Stack</th>
+            <th scope="col" class="label w-20 px-3 py-2 text-right whitespace-nowrap sm:w-24 lg:w-28">CPU</th>
+            <th scope="col" class="label w-24 px-3 py-2 text-right whitespace-nowrap sm:w-28 lg:w-32">Memory</th>
+            <th scope="col" class="label px-3 py-2 text-right whitespace-nowrap max-md:hidden md:w-32 lg:w-36">Received</th>
+            <th scope="col" class="label px-3 py-2 text-right whitespace-nowrap max-md:hidden md:w-32 lg:w-36">Sent</th>
           </tr>
         </thead>
         <tbody>
           <tr class="border-t border-line">
             <td class="px-3 py-2">
-              <span class="inline-flex items-center gap-2">
-                <span aria-hidden="true" class="swatch size-2.5 rounded-full" style:--light={CORE_HUE.light} style:--dark={CORE_HUE.dark}></span>
+              <span class="flex min-w-0 items-center gap-2">
+                <span aria-hidden="true" class="swatch size-2.5 shrink-0 rounded-full" style:--light={CORE_HUE.light} style:--dark={CORE_HUE.dark}></span>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1.5 rounded-sm hover:text-core focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core"
+                  class="inline-flex min-w-0 items-center gap-1.5 rounded-sm hover:text-core focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core"
                   aria-expanded={coreOpen}
                   aria-controls={PARTS.map((p) => `part-${p.key}`).join(" ")}
                   onclick={() => (coreOpen = !coreOpen)}
                 >
-                  Core
-                  <ChevronRight class="size-3.5 text-muted transition-transform {coreOpen ? 'rotate-90' : ''}" aria-hidden="true" />
+                  <span class="truncate">Core</span>
+                  <ChevronRight class="size-3.5 shrink-0 text-muted transition-transform {coreOpen ? 'rotate-90' : ''}" aria-hidden="true" />
                 </button>
               </span>
             </td>
-            <td class="px-3 py-2 text-right tabular-nums">{core.cpu === undefined ? "–" : pct(core.cpu)}</td>
-            <td class="px-3 py-2 text-right tabular-nums">{core.memory === undefined ? "–" : bytes(core.memory)}</td>
-            <td class="px-3 py-2 text-right tabular-nums max-md:hidden">–</td>
-            <td class="px-3 py-2 text-right tabular-nums max-md:hidden">–</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">{core.cpu === undefined ? "–" : pct(core.cpu)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">{core.memory === undefined ? "–" : bytes(core.memory)}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">–</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">–</td>
           </tr>
           {#each parts as r (r.key)}
             <tr id="part-{r.key}" class="border-t border-line bg-sunken" hidden={!coreOpen}>
               <td class="py-1.5 pr-3 pl-8">
-                <span class="inline-flex items-center gap-2">
-                  <span aria-hidden="true" class="swatch size-2 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
-                  {r.label}
+                <span class="flex min-w-0 items-center gap-2">
+                  <span aria-hidden="true" class="swatch size-2 shrink-0 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
+                  <span class="truncate">{r.label}</span>
                 </span>
               </td>
-              <td class="px-3 py-1.5 text-right tabular-nums">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
-              <td class="px-3 py-1.5 text-right tabular-nums">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
-              <td class="px-3 py-1.5 text-right tabular-nums max-md:hidden">–</td>
-              <td class="px-3 py-1.5 text-right tabular-nums max-md:hidden">–</td>
+              <td class="px-3 py-1.5 text-right whitespace-nowrap">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
+              <td class="px-3 py-1.5 text-right whitespace-nowrap">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
+              <td class="px-3 py-1.5 text-right whitespace-nowrap max-md:hidden">–</td>
+              <td class="px-3 py-1.5 text-right whitespace-nowrap max-md:hidden">–</td>
             </tr>
           {/each}
           {#each stackRows as r (r.name)}
             <tr class="border-t border-line">
               <td class="px-3 py-2">
-                <span class="inline-flex items-center gap-2">
-                  <span aria-hidden="true" class="swatch size-2.5 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
-                  <a class="link" href={r.href}>{r.label}</a>
+                <span class="flex min-w-0 items-center gap-2">
+                  <span aria-hidden="true" class="swatch size-2.5 shrink-0 rounded-full" style:--light={r.hue.light} style:--dark={r.hue.dark}></span>
+                  <a class="link min-w-0 truncate" href={r.href} title={r.label}>{r.label}</a>
                 </span>
               </td>
-              <td class="px-3 py-2 text-right tabular-nums">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
-              <td class="px-3 py-2 text-right tabular-nums">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
-              <td class="px-3 py-2 text-right tabular-nums max-md:hidden">{r.rx === undefined ? "–" : rate(r.rx)}</td>
-              <td class="px-3 py-2 text-right tabular-nums max-md:hidden">{r.tx === undefined ? "–" : rate(r.tx)}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">{r.cpu === undefined ? "–" : pct(r.cpu)}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">{r.memory === undefined ? "–" : bytes(r.memory)}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">{r.rx === undefined ? "–" : rate(r.rx)}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">{r.tx === undefined ? "–" : rate(r.tx)}</td>
             </tr>
           {/each}
         </tbody>
