@@ -63,7 +63,10 @@
       </select>
     </div>
     <div class="grid gap-1">
-      <label for="{id}-email" class="text-muted">Contact Email (optional)</label>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{id}-email" class="text-muted">Contact Email</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <input id="{id}-email" class="input" type="email" autocomplete="off" bind:value={draft.acme_email} />
     </div>
     {#each fields as f (f.key)}

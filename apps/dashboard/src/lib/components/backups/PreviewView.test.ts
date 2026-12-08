@@ -47,7 +47,7 @@ describe("PreviewView", () => {
     expect(row.textContent).toContain("40");
     await fireEvent.click(screen.getByText("Files"));
     expect(screen.getByText("2026/a.jpg")).toBeTruthy();
-    expect(screen.getByText("Deleted · 1 of 3")).toBeTruthy();
+    expect(screen.getByText("Deleted · 1 of 3 files")).toBeTruthy();
     // A restic destination is named with why it has no table.
     expect(screen.getByText("restic destinations are not previewed")).toBeTruthy();
     expect(screen.getAllByRole("table").length).toBe(1);

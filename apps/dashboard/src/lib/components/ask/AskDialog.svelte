@@ -30,7 +30,7 @@
   }
 </script>
 
-<Modal open onOpenChange={(o) => !o && onClose()} title="Ask · {title}" wide>
+<Modal open onOpenChange={(o) => !o && onClose()} title="Ask About {title}" wide>
   <div class="flex flex-col gap-3" aria-live="polite">
     {#if run.running}
       <div class="flex items-center gap-2 text-muted" role="status">

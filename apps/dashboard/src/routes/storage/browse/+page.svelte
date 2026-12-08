@@ -100,7 +100,7 @@
           {#if !above}
             {@render th("size", "Size", "text-right")}
             {#if measured}
-              {@render th("exclusive", "Freed if Deleted", "text-right max-sm:hidden")}
+              {@render th("exclusive", "Freed If Deleted", "text-right max-sm:hidden")}
               {@render th("shared", "Shared", "text-right max-md:hidden")}
             {/if}
             {@render th("modified", "Modified", "max-md:hidden")}
@@ -139,7 +139,7 @@
                 <!-- On a phone the hidden columns sit under the name as labelled lines. -->
                 <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 pl-6 text-xs md:hidden">
                   {#if r.usage}
-                    <dt class="text-muted sm:hidden">Freed if Deleted</dt>
+                    <dt class="text-muted sm:hidden">Freed If Deleted</dt>
                     <dd class="sm:hidden">{bytes(r.usage.exclusive)}</dd>
                   {/if}
                   <dt class="text-muted">Modified</dt>

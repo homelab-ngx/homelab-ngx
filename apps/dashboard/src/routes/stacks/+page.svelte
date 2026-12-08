@@ -75,7 +75,7 @@
       },
     },
     {
-      label: "Restore Stacks…",
+      label: "Restore Stacks",
       disabled: anyBusy,
       onSelect: (): void => {
         restoring = true;
@@ -165,7 +165,7 @@
       <p>No stacks are installed.</p>
       <div class="mt-3 flex justify-center gap-2">
         <a class="btn btn-primary" href="/stacks/add">Add Stack</a>
-        <button type="button" class="btn" onclick={() => (restoring = true)}>Restore Stacks…</button>
+        <button type="button" class="btn" onclick={() => (restoring = true)}>Restore Stacks</button>
       </div>
     </div>
   {:else if stacks.data && shown.length === 0}

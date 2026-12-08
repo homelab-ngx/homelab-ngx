@@ -98,7 +98,7 @@ describe("StackGrid", () => {
     render(StackGrid, { props: { stacks, services: [], view: "minimal" } });
     expect(within(card("email")).getByText("definition update")).toBeTruthy();
     expect(within(card("photos")).getByText("package update")).toBeTruthy();
-    expect(within(card("arr")).getByText("definition + packages")).toBeTruthy();
+    expect(within(card("arr")).getByText("definition and packages")).toBeTruthy();
     expect(within(card("vault")).getByText("rebuild needed")).toBeTruthy();
     expect(within(card("media")).getByText("needs approval")).toBeTruthy();
   });

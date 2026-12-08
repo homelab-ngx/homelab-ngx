@@ -51,7 +51,7 @@ describe("StackEgress", () => {
     expect(screen.getByText("25/tcp")).toBeTruthy();
     expect(screen.getByText("8000-8100/udp")).toBeTruthy();
     expect(screen.getByText("192.0.2.0/24")).toBeTruthy();
-    expect(screen.getByText("no tailnet")).toBeTruthy();
+    expect(screen.getByText("Tailscale not set up")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Host 25/tcp" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove LAN 8000-8100/udp" })).toBeTruthy();
   });

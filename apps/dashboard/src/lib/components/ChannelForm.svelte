@@ -86,7 +86,10 @@
         <input id="{id}-topic" class="input" autocomplete="off" spellcheck="false" bind:value={draft.topic} />
       </div>
       <div class="grid gap-1">
-        <label for="{id}-server" class="text-muted">Server (optional)</label>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="{id}-server" class="text-muted">Server</label>
+          <span class="text-xs text-muted">optional</span>
+        </div>
         <input id="{id}-server" class="input" autocomplete="off" placeholder={DEFAULT_NTFY} bind:value={draft.server} />
       </div>
     {:else}
@@ -95,19 +98,25 @@
         <input id="{id}-url" class="input" autocomplete="off" spellcheck="false" placeholder="https://example.com/hook" bind:value={draft.url} />
       </div>
       <div class="grid gap-1">
-        <label for="{id}-pin" class="text-muted">
-          <Help label="Certificate Pin (optional)">
-            For a receiver with a self-signed certificate: the SHA-256 of the certificate, in hex. Only that certificate is then accepted.
-          </Help>
-        </label>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="{id}-pin" class="text-muted">
+            <Help label="Certificate Pin">
+              For a receiver with a self-signed certificate: the SHA-256 of the certificate, in hex. Only that certificate is then accepted.
+            </Help>
+          </label>
+          <span class="text-xs text-muted">optional</span>
+        </div>
         <input id="{id}-pin" class="input" autocomplete="off" spellcheck="false" bind:value={draft.pin} />
       </div>
     {/if}
 
     <div class="grid gap-1">
-      <label for="{id}-token" class="text-muted">
-        <Help label="Token (optional)">Sent as a bearer token. For ntfy, an access token for a protected topic.</Help>
-      </label>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{id}-token" class="text-muted">
+          <Help label="Token">Sent as a bearer token. For ntfy, an access token for a protected topic.</Help>
+        </label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <input
         id="{id}-token"
         class="input"

@@ -209,12 +209,12 @@
                     name={m.name}
                     items={[
                       {
-                        label: "Refresh",
+                        label: "Refresh Marketplace",
                         disabled: busy,
                         onSelect: () => void refreshOne(m.id),
                       },
                       {
-                        label: "Remove…",
+                        label: "Remove Marketplace…",
                         danger: true,
                         disabled: busy,
                         onSelect: () => {
@@ -286,17 +286,6 @@
         {adding ? "Adding…" : "Add Marketplace"}
       </button>
     {:else if view === "remove"}
-      <button
-        type="button"
-        class="btn"
-        disabled={removing}
-        onclick={() => {
-          pendingRemove = null;
-          removeError = "";
-        }}
-      >
-        Back
-      </button>
       <button type="button" class="btn btn-danger" disabled={removing} onclick={() => void confirmRemove()}>
         {removing ? "Removing…" : "Remove"}
       </button>

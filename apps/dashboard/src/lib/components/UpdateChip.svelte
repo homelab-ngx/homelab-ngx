@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CircleArrowUp, ShieldAlert } from "@lucide/svelte";
   import type { Stack } from "#lib/api/client.ts";
-  import { updateChipLabel } from "#lib/stacks.ts";
+  import { updateChipKind, type UpdateChipKind } from "#lib/stacks.ts";
 
   interface Props {
     stack: Pick<Stack, "update_state" | "generation"> &
@@ -9,7 +9,19 @@
   }
   let { stack }: Props = $props();
 
-  const label = $derived(updateChipLabel(stack));
+  const CHIP_WORD: Record<Exclude<UpdateChipKind, "needs_approval">, string> = {
+    definition_app: "definition and app",
+    definition_packages: "definition and packages",
+    definition: "definition update",
+    app: "app update",
+    dependencies: "dependency update",
+    packages: "package update",
+    owners: "rebuild needed",
+    ready: "update ready",
+  };
+
+  const kind = $derived(updateChipKind(stack));
+  const label = $derived(kind && kind !== "needs_approval" ? CHIP_WORD[kind] : "");
 </script>
 
 <!-- What a stack has waiting, on its card and its page. The one status that

@@ -37,7 +37,7 @@ describe("StackNixpkgs", () => {
         "Unstable",
         "26.11",
         "26.05",
-        "Commit…",
+        "Other Commit",
       ]);
       expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
       await fireEvent.change(pick, { target: { value: "nixos-26.11" } });

@@ -111,13 +111,13 @@ describe("keep", () => {
 
 describe("backupState", () => {
   it("puts running first, then off, then the last result", () => {
-    expect(backupState(backup({ running: true, enabled: false })).label).toBe("Running");
-    expect(backupState(backup({ enabled: false, last_run: run("failure") })).label).toBe("Off");
-    expect(backupState(backup({ last_run: run("failure"), overdue: true }))).toEqual({ tone: "bad", label: "Failed" });
-    expect(backupState(backup({ last_run: run("partial") })).label).toBe("Partial");
-    expect(backupState(backup({ last_run: run("success"), overdue: true })).label).toBe("Overdue");
-    expect(backupState(backup({ last_run: run("success") }))).toEqual({ tone: "ok", label: "OK" });
-    expect(backupState(backup()).label).toBe("Never run");
+    expect(backupState(backup({ running: true, enabled: false })).label).toBe("running");
+    expect(backupState(backup({ enabled: false, last_run: run("failure") })).label).toBe("off");
+    expect(backupState(backup({ last_run: run("failure"), overdue: true }))).toEqual({ tone: "bad", label: "failed" });
+    expect(backupState(backup({ last_run: run("partial") })).label).toBe("partial");
+    expect(backupState(backup({ last_run: run("success"), overdue: true })).label).toBe("overdue");
+    expect(backupState(backup({ last_run: run("success") }))).toEqual({ tone: "ok", label: "ok" });
+    expect(backupState(backup()).label).toBe("never run");
   });
 });
 

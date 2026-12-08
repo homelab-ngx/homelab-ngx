@@ -292,9 +292,9 @@
       <button type="button" class="btn btn-sm {dirty ? 'btn-primary' : ''}" disabled={!dirty || !!working} onclick={save} title="Ctrl+S">
         {working === "save" ? "Saving…" : dirty ? "Save" : "Saved"}
       </button>
-      <button type="button" class="btn btn-sm" disabled={!!working} onclick={check}>{working === "check" ? "Checking…" : "Check"}</button>
+      <button type="button" class="btn btn-sm" disabled={!!working} onclick={check}>{working === "check" ? "Checking…" : "Check Draft"}</button>
       <button type="button" class="btn btn-sm" disabled={dirty || !!working || buildRunning} onclick={build} title={dirty ? "Save first." : undefined}>
-        {buildRunning ? "Building…" : "Build"}
+        {buildRunning ? "Building…" : "Build Draft"}
       </button>
       {#if installedAs}
         {#if !embedded}<a class="btn btn-sm {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open Stack</a>{/if}

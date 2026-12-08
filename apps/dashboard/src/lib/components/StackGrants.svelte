@@ -3,8 +3,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import type { Stack } from "#lib/api/client.ts";
   import { CheckSession, stackCalls } from "#lib/check-session.svelte.ts";
-  import { idleReasonLabel } from "#lib/stacks.ts";
-  import GrantsTable, { GRANT_KIND_LABEL, type GrantRow } from "./GrantsTable.svelte";
+  import GrantsTable, { GRANT_KIND_LABEL, idleReasonText, type GrantRow } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
   interface Props {
@@ -27,7 +26,7 @@
     new Map(
       (stack.idle_grants ?? [])
         .filter((g): g is typeof g & { key: string } => Boolean(g.key))
-        .map((g) => [g.key, idleReasonLabel(g.reason_code, g.variable) || g.reason || ""]),
+        .map((g) => [g.key, idleReasonText(g.reason_code, g.variable) || g.reason || ""]),
     ),
   );
   const rows = $derived<GrantRow[]>(

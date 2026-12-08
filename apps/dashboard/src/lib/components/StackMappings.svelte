@@ -110,7 +110,7 @@
     });
   }
 
-  // Changing a folder's owner to the stack ids cannot be undone: its path is typed.
+  // Changing a folder's owner to the stack IDs cannot be undone: its path is typed.
   let owning = $state<StackVariable | null>(null);
   let typed = $state("");
   const ids = (uid?: number, gid?: number) => `${uid ?? "?"}:${gid ?? "?"}`;
@@ -121,7 +121,7 @@
     void act(async () => {
       const done = await send(v.name, v, () => call<Stack>(api.POST("/stacks/{name}/variables/{var}/own", { ...path(v.name), body: { confirm: typed } })));
       if (done) owning = null;
-      return done ? `${v.value} has the stack ids.` : "";
+      return done ? `${v.value} has the stack IDs.` : "";
     });
   }
 
@@ -368,7 +368,7 @@
         <dd class="min-w-0">
           {ids(v.folder_uid, v.folder_gid)} ·
           {#if v.owner_state === "ok"}
-            host ids
+            host IDs
           {:else if v.owner_state === "own"}
             folder's own
           {:else if v.owner_state === "root"}
@@ -381,7 +381,7 @@
     </dl>
     {#if v.owner_state === "root"}<span class="mt-1 block">Change Owner, in the row's menu, gives the folder the stack's IDs.</span>{/if}
     {#if v.owner || v.group}
-      <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this folder's ids.</span>
+      <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this folder's IDs.</span>
     {/if}
   {/if}
   {#if v.builtin}<span class="block">This host fills it in{v.secret ? ", and issues a new one when the stack's API access changes" : ""}.</span>{/if}
@@ -529,7 +529,7 @@
             <FolderOpen class="size-4" aria-hidden="true" />
           </a>
         {:else if v.kind === "path" && v.declared}
-          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create Folder…</button>
+          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create Folder</button>
         {/if}
         <RowMenu name={v.name} items={menuOf(v)} />
       </span>
@@ -719,7 +719,7 @@
   onOpenChange={(o) => {
     if (!o) removing = null;
   }}
-  title={removing?.declared ? `Clear Variable "${removing.name}"` : `Remove Variable "${removing?.name ?? ""}"`}
+  title={removing?.declared ? `Clear Value of "${removing.name}"` : `Remove Variable "${removing?.name ?? ""}"`}
   description={removeText(removing)}
 >
   {#if removing?.secret}<p class="text-muted">A secret's value cannot be recovered.</p>{/if}
@@ -764,7 +764,7 @@
     if (!o) owning = null;
   }}
   title={`Change Owner of "${owning?.value ?? ""}"`}
-  description="Everything in it gets this host's ids for the stack. This cannot be undone here."
+  description="Everything in it gets this host's IDs for the stack. This cannot be undone here."
 >
   <form id="{id}-own" class="grid gap-1" onsubmit={own}>
     <p class="text-muted">Owner now: {ids(owning?.folder_uid, owning?.folder_gid)}</p>

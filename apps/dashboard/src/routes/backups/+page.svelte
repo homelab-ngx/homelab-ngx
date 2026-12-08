@@ -132,10 +132,10 @@
 
   /** A destination's row state: the last test's answer, else whether it is ready for runs. */
   function destinationState(d: Destination, t: Schema<"DestinationTest"> | "running" | undefined): { tone: Tone; label: string } {
-    if (t === "running") return { tone: "info", label: "Testing" };
-    if (t) return t.ok ? { tone: "ok", label: "Tested" } : { tone: "bad", label: "Failed" };
-    if (d.kind === "restic" && !d.password_confirmed) return { tone: "warn", label: "Skipped" };
-    return d.used_by.length > 0 ? { tone: "ok", label: "Ready" } : { tone: "idle", label: "Unused" };
+    if (t === "running") return { tone: "info", label: "testing" };
+    if (t) return t.ok ? { tone: "ok", label: "tested" } : { tone: "bad", label: "failed" };
+    if (d.kind === "restic" && !d.password_confirmed) return { tone: "warn", label: "skipped" };
+    return d.used_by.length > 0 ? { tone: "ok", label: "ready" } : { tone: "idle", label: "unused" };
   }
 
   function destinationSaved(created: Schema<"DestinationCreated">) {
@@ -188,7 +188,7 @@
     <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Pill tone="warn">Not backed up</Pill>
+          <Pill tone="warn">not backed up</Pill>
           <p>
             <Help label="{missing.length} recommended folder{missing.length === 1 ? '' : 's'}">
               Each stack lists the folders worth keeping, such as database copies or photos. None is copied until it is added to a backup, so a large folder
@@ -314,7 +314,6 @@
           <tr class="border-b border-line align-top last:border-0">
             <td class="px-3 py-2.5">
               <a class="link" href="/backups/{b.id}">{b.name}</a>
-              {#if b.destinations.length > 0}<div class="text-xs text-muted">{goesTo(b)}</div>{/if}
               {#each problems as p (p)}<div class="text-xs text-warn">{p}</div>{/each}
               <!-- On a phone the strip and the state sit under the name. -->
               <div class="mt-2 flex flex-col items-start gap-1.5 sm:hidden">
@@ -327,11 +326,15 @@
                   {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}<div class="text-xs break-words text-bad">{last.error}</div>{/if}
                 {/if}
               </div>
-              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs md:hidden">
-                <dt class="text-muted">Next Run</dt>
-                <dd title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
-                <dt class="text-muted">Schedule</dt>
-                <dd><Schedule cron={b.schedule} /></dd>
+              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
+                {#if b.destinations.length > 0}
+                  <dt class="text-muted">Destinations</dt>
+                  <dd class="min-w-0 break-words">{goesTo(b)}</dd>
+                {/if}
+                <dt class="text-muted md:hidden">Next Run</dt>
+                <dd class="md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
+                <dt class="text-muted md:hidden">Schedule</dt>
+                <dd class="md:hidden"><Schedule cron={b.schedule} /></dd>
               </dl>
             </td>
             <td class="px-3 py-2.5 max-sm:hidden"><RunStrip {days} href={runHref(b)} name={b.name} /></td>

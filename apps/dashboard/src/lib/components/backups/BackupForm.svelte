@@ -207,8 +207,8 @@
             {#each orphans as s (s.stack + s.folder)}
               <li class="flex flex-wrap items-center gap-3">
                 <span class="min-w-0 truncate" title="{s.stack}: {s.folder}">{s.stack}: {s.folder}</span>
-                <Pill tone="warn">Missing</Pill>
-                <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove</button>
+                <Pill tone="warn">missing</Pill>
+                <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove Folder</button>
               </li>
             {/each}
           </ul>
@@ -223,7 +223,7 @@
           {#each custom as s, i (i)}
             <div class="flex items-center gap-1.5">
               <PathInput class="flex-1" aria-label="Folder path" placeholder="/var/mnt/pool/documents" bind:value={s.path} />
-              <button type="button" class="btn btn-sm" aria-label="Remove {s.path || 'this folder'}" onclick={() => remove(s)}>Remove</button>
+              <button type="button" class="btn btn-sm" aria-label="Remove {s.path || 'this folder'}" onclick={() => remove(s)}>Remove Folder</button>
             </div>
           {/each}
           <div><button type="button" class="btn btn-sm" onclick={() => draft.sources.push(newSource("path"))}>Add Folder</button></div>
@@ -244,7 +244,7 @@
             <span class="text-muted">{KIND_LABEL[d.kind]}</span>
           </label>
           {#if !ready}
-            <Pill tone="warn">Skipped</Pill>
+            <Pill tone="warn">skipped</Pill>
             <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Password…</button>
           {/if}
         </div>
@@ -327,11 +327,14 @@
                 <div class="grid gap-2 rounded-md border border-line px-3 py-2">
                   <h4 class="truncate font-semibold" title={sourceLabel(s)}>{sourceLabel(s)}</h4>
                   <div class="grid gap-1">
-                    <label for="{id}-remote-{i}" class="text-muted">
-                      <Help label="Folder at the Destination (optional)">
-                        Where this folder goes at an S3 or rclone destination. Empty keeps the path it has on the host; / is the top of the destination.
-                      </Help>
-                    </label>
+                    <div class="flex items-baseline justify-between gap-2">
+                      <label for="{id}-remote-{i}" class="text-muted">
+                        <Help label="Folder at the Destination">
+                          Where this folder goes at an S3 or rclone destination. Empty keeps the path it has on the host; / is the top of the destination.
+                        </Help>
+                      </label>
+                      <span class="text-xs text-muted">optional</span>
+                    </div>
                     <input id="{id}-remote-{i}" class="input" autocomplete="off" placeholder={defaultRemote(s) || "Same as on the host"} bind:value={s.remote} />
                   </div>
                   <div class="flex flex-wrap items-center gap-x-2">
@@ -368,10 +371,10 @@
                         </table>
                       {/if}
                       {#each s.excludes as e, j (j)}
-                        <div class="flex items-center gap-1.5">
-                          <input class="input min-w-0 flex-1" aria-label="Skip pattern" autocomplete="off" placeholder="/cache/**" bind:value={e.pattern} />
-                          <input class="input min-w-0 flex-1" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason (optional)" bind:value={e.reason} />
-                          <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove</button>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <input class="input min-w-0 flex-1 basis-28" aria-label="Skip pattern" autocomplete="off" placeholder="/cache/**" bind:value={e.pattern} />
+                          <input class="input min-w-0 flex-1 basis-28" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason (optional)" bind:value={e.reason} />
+                          <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove Pattern</button>
                         </div>
                       {/each}
                       <div><button type="button" class="btn btn-sm" onclick={() => s.excludes.push({ pattern: "", reason: "" })}>Add Skip Pattern</button></div>
@@ -385,9 +388,12 @@
 
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="grid content-start gap-1">
-            <label for="{id}-bwlimit" class="text-muted">
-              <Help label="Upload Speed Limit (optional)">An amount per second with K, M or G: 4M is four megabytes a second.</Help>
-            </label>
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="{id}-bwlimit" class="text-muted">
+                <Help label="Upload Speed Limit">An amount per second with K, M or G: 4M is four megabytes a second.</Help>
+              </label>
+              <span class="text-xs text-muted">optional</span>
+            </div>
             <input id="{id}-bwlimit" class="input" autocomplete="off" placeholder="No limit" bind:value={draft.bwlimit} />
           </div>
           <div class="grid content-start gap-1">
@@ -399,12 +405,15 @@
         </div>
 
         <div class="grid gap-1">
-          <label for="{id}-hc" class="text-muted">
-            <Help label="Healthcheck Ping (optional)">
-              A ping address from a service such as Healthchecks.io, or its check id. Called when a run starts and ends, so that service can warn when the
-              host goes quiet.
-            </Help>
-          </label>
+          <div class="flex items-baseline justify-between gap-2">
+            <label for="{id}-hc" class="text-muted">
+              <Help label="Healthcheck Ping">
+                A ping address from a service such as Healthchecks.io, or its check id. Called when a run starts and ends, so that service can warn when the
+                host goes quiet.
+              </Help>
+            </label>
+            <span class="text-xs text-muted">optional</span>
+          </div>
           <input id="{id}-hc" class="input" autocomplete="off" placeholder="https://hc-ping.com/…" bind:value={draft.healthcheck} />
         </div>
       </div>

@@ -479,7 +479,7 @@
     </section>
     <section class="card min-w-0">
       <h2 class="font-semibold">Temperature</h2>
-      <Chart at={shown.at} lines={two("CPU", shown.temp_cpu, "System disk", shown.temp_disk)} format={degrees} floor={60} sync="overview" label="Temperatures" />
+      <Chart at={shown.at} lines={two("CPU", shown.temp_cpu, "System Disk", shown.temp_disk)} format={degrees} floor={60} sync="overview" label="Temperatures" />
     </section>
     {#if powerLines(shown).length}
       <section class="card min-w-0">

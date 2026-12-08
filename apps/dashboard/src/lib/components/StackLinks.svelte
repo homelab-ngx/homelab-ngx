@@ -2,7 +2,8 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
-  import { idleReasonLabel, stackTitle, stackTitles } from "#lib/stacks.ts";
+  import { stackTitle, stackTitles } from "#lib/stacks.ts";
+  import { idleReasonText } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
 
@@ -127,7 +128,7 @@
               <span class="label sm:hidden">State</span>
               <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
                 <Pill tone={l.idle ? "idle" : "ok"}>{l.idle ? "idle" : "allowed"}</Pill>
-                {#if l.idle && idleReasonLabel(l.idle_reason_code)}<span class="text-xs text-muted">{idleReasonLabel(l.idle_reason_code)}</span>{/if}
+                {#if l.idle && idleReasonText(l.idle_reason_code)}<span class="text-xs text-muted">{idleReasonText(l.idle_reason_code)}</span>{/if}
               </span>
             </td>
             <td class="px-3 py-2 text-right align-middle whitespace-nowrap max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
@@ -143,7 +144,7 @@
                 </button>
               {/if}
               <button type="button" class="btn btn-sm" disabled={pending} aria-label="Remove {label}" onclick={() => void removeLink(l.target)}>
-                Remove
+                Remove Link
               </button>
             </td>
           </tr>
@@ -163,7 +164,7 @@
     >
       <option value="" disabled>{available.length === 0 ? "No other stacks available" : "Choose a stack…"}</option>
       {#each available as s (s.name)}
-        <option value={s.name}>{stackTitle(s)}{s.label && s.label !== s.name ? ` (${s.name})` : ""}</option>
+        <option value={s.name} title={s.name}>{stackTitle(s)}</option>
       {/each}
     </select>
     <span class="flex" role="group" aria-label="Direction">

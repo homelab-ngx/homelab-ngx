@@ -91,14 +91,14 @@
   {#if build && planned}
     <div class="mt-4 grid gap-3 tabular-nums sm:grid-cols-2" aria-live="off">
       <div class="rounded-lg border border-line p-3">
-        <p class="label">Built</p>
+        <p class="label">Packages Built</p>
         <p class="mt-1"><span class="text-lg font-semibold">{build.built}</span> <span class="text-muted">of {build.to_build}</span></p>
         <div class="mt-2">
           <ProgressBar value={build.to_build ? build.built / build.to_build : 1} label="Packages built" tone="ok" moving={build.building.length > 0} />
         </div>
       </div>
       <div class="rounded-lg border border-line p-3">
-        <p class="label">Fetched</p>
+        <p class="label">Packages Fetched</p>
         <p class="mt-1">
           <span class="text-lg font-semibold">{build.fetched}</span>
           <span class="text-muted">of {build.to_fetch}{#if build.to_fetch_bytes}{" · "}{bytes(build.fetched_bytes)} of {bytes(build.to_fetch_bytes)}{/if}</span>

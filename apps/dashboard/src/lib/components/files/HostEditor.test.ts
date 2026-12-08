@@ -82,7 +82,7 @@ describe("HostEditor", () => {
     const put = vi.spyOn(api, "PUT").mockResolvedValue(answer({ ...file, path: "/srv/app/copy.conf", content: undefined }));
     show();
     await screen.findByLabelText("app.conf");
-    await fireEvent.click(screen.getByRole("button", { name: "Save As…" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save As" }));
     await fireEvent.input(screen.getByLabelText("Save As"), { target: { value: "copy.conf" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(goto).toHaveBeenCalled());
@@ -118,15 +118,18 @@ describe("HostEditor", () => {
     expect(((await screen.findByLabelText("app.conf")) as HTMLTextAreaElement).value).toBe("a = 2\n");
 
     const guard = vi.mocked(beforeNavigate).mock.calls.at(-1)![0];
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     const nav = (url: string) => ({ to: { url: new URL(url, "http://host") }, cancel: vi.fn() }) as never as Parameters<typeof guard>[0];
     const inside = nav("/storage/edit?path=%2Fsrv%2Fapp%2Fdata%2Fdb.json&root=%2Fsrv%2Fapp");
     guard(inside);
-    expect(ask).not.toHaveBeenCalled();
+    expect(inside.cancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
     const away = nav("/storage");
     guard(away);
-    expect(ask).toHaveBeenCalled();
     expect(away.cancel).toHaveBeenCalled();
+    expect(await screen.findByRole("dialog", { name: "Leave Without Saving" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(goto).not.toHaveBeenCalledWith("/storage");
 
     await fireEvent.click(screen.getByRole("button", { name: "Discard Changes" }));
     expect(screen.queryByRole("status")).toBeNull();

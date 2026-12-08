@@ -77,12 +77,12 @@ export const stateTone: Record<StackState, Tone> = {
 
 /** A stack's state in one word. */
 export const stateLabel: Record<StackState, string> = {
-  running: "Running",
-  frozen: "Frozen",
-  degraded: "Degraded",
-  stopped: "Stopped",
-  starting: "Starting",
-  "not-installed": "Not installed",
+  running: "running",
+  frozen: "frozen",
+  degraded: "degraded",
+  stopped: "stopped",
+  starting: "starting",
+  "not-installed": "not installed",
 };
 
 /** The tone of a service's state mark; a disabled or skipped service is idle. */
@@ -211,24 +211,26 @@ export function updateReasons(s: UpdateReasonInput): StackUpdateReason[] {
   return reasons;
 }
 
-/** Short chip label for a stack's pending update on cards and headers; null when none waits. */
-export function updateChipLabel(s: UpdateReasonInput): string | null {
+export type UpdateChipKind = UpdateBannerKind | "needs_approval";
+
+/** The kind of update a stack has waiting, for its chip on cards and headers; null when none waits. */
+export function updateChipKind(s: UpdateReasonInput): UpdateChipKind | null {
   if (s.generation <= 0 || s.update_state === "up_to_date") return null;
-  if (s.update_state === "needs_approval") return "needs approval";
+  if (s.update_state === "needs_approval") return "needs_approval";
   const reasons = updateReasons(s);
   const hasDef = reasons.includes("definition");
   const hasPkg = reasons.includes("packages");
   const hasApp = reasons.includes("app");
   const hasDeps = reasons.includes("dependencies");
   const hasOwn = reasons.includes("owners");
-  if (hasDef && hasApp) return "definition + app";
-  if (hasDef && hasPkg) return "definition + packages";
-  if (hasDef) return "definition update";
-  if (hasApp) return "app update";
-  if (hasPkg) return "package update";
-  if (hasOwn) return "rebuild needed";
+  if (hasDef && hasApp) return "definition_app";
+  if (hasDef && hasPkg) return "definition_packages";
+  if (hasDef) return "definition";
+  if (hasApp) return "app";
+  if (hasPkg) return "packages";
+  if (hasOwn) return "owners";
   if (hasDeps) return "dependencies";
-  return "update ready";
+  return "ready";
 }
 
 /** The NixOS release or channel a stack follows for packages ("NixOS 26.11", "NixOS Unstable", or "NixOS"). */
@@ -239,28 +241,6 @@ export function packageChannelLabel(s: Pick<Stack, "nixpkgs" | "approved" | "fet
 }
 
 export type StackIdleReasonCode = Schema<"StackIdleGrant">["reason_code"];
-
-/** Terse label for a daemon idle reason code (1-3 words, no sentence). */
-export function idleReasonLabel(code?: StackIdleReasonCode, variable?: string): string {
-  switch (code) {
-    case "no_lan":
-      return "no LAN subnet";
-    case "vpn_off":
-      return "VPN off";
-    case "no_tailnet":
-      return "no tailnet";
-    case "variable_unset":
-      return variable ? `${variable} unset` : "variable unset";
-    case "variable_invalid":
-      return variable ? `${variable} invalid` : "variable invalid";
-    case "stack_stopped":
-      return "stopped";
-    case "stack_frozen":
-      return "frozen";
-    default:
-      return "";
-  }
-}
 
 /** True when an idle grant is caused by a missing host setting or invalid/unset stack variable. */
 export function isActionableIdleReason(code?: StackIdleReasonCode): boolean {

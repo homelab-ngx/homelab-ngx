@@ -152,7 +152,10 @@
     </div>
 
     <Disclosure label="Advanced" open={Boolean(path)}>
-      <label class="mb-1 block text-muted" for="tunnel-route-path">Path (optional)</label>
+      <div class="mb-1 flex items-baseline justify-between gap-2">
+        <label class="text-muted" for="tunnel-route-path">Path</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <input
         id="tunnel-route-path"
         class="input w-full"

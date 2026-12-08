@@ -62,7 +62,10 @@
   </fieldset>
   {#if current.governors.length}
     <div class="grid gap-1">
-      <label for="{id}-gov" class="text-muted">CPU Governor (optional)</label>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{id}-gov" class="text-muted">CPU Governor</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <select id="{id}-gov" class="input sm:max-w-xs" bind:value={governor}>
         <option value="">The profile's</option>
         {#each current.governors as g (g)}<option value={g}>{g}</option>{/each}

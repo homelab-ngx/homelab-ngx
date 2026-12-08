@@ -138,7 +138,7 @@
             </button>
             {#if !readonly && onDelete}
               <span class="shrink-0 pr-1 max-md:opacity-100 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                <RowMenu name={row.path} items={[{ label: "Delete…", danger: true, onSelect: () => onDelete(row.path) }]} />
+                <RowMenu name={row.path} items={[{ label: "Delete Folder…", danger: true, onSelect: () => onDelete(row.path) }]} />
               </span>
             {/if}
           </div>
@@ -163,9 +163,9 @@
                 <RowMenu
                   name={row.path}
                   items={[
-                    ...(onRename && buffer[row.path] !== null ? [{ label: "Rename…", onSelect: () => (naming = { from: row.path, path: row.path }) }] : []),
+                    ...(onRename && buffer[row.path] !== null ? [{ label: "Rename File", onSelect: () => (naming = { from: row.path, path: row.path }) }] : []),
                     // Without a buffer the file goes from disk, so a dialog asks first.
-                    { label: given ? "Delete…" : "Delete", danger: true, onSelect: () => onDelete?.(row.path) },
+                    { label: given ? "Delete File…" : "Delete File", danger: true, onSelect: () => onDelete?.(row.path) },
                   ]}
                 />
               </span>

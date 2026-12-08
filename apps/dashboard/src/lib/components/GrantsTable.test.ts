@@ -152,7 +152,7 @@ describe("GrantsTable", () => {
         subject: "REMOTE",
         fields: [{ name: "port", value: "8443/tcp" }],
         idle: true,
-        idleReason: "no tailnet",
+        idleReason: "Tailscale not set up",
       },
       {
         key: "egress:$HUB:80/tcp",
@@ -161,17 +161,17 @@ describe("GrantsTable", () => {
         fields: [{ name: "port", value: "80/tcp" }],
         declined: true,
         idle: true,
-        idleReason: "no tailnet",
+        idleReason: "Tailscale not set up",
       },
     ];
     render(Harness, { props: { rows, mode: "manage" } });
 
     const bodyRows = screen.getByRole("table").querySelectorAll<HTMLElement>("tbody tr");
     expect(within(bodyRows[0]!).getByText("idle")).toBeTruthy();
-    expect(within(bodyRows[0]!).getByText("no tailnet")).toBeTruthy();
+    expect(within(bodyRows[0]!).getByText("Tailscale not set up")).toBeTruthy();
     expect(within(bodyRows[0]!).queryByText("approved")).toBeNull();
     // Declined takes precedence over idle.
     expect(within(bodyRows[1]!).getByText("declined")).toBeTruthy();
-    expect(within(bodyRows[1]!).queryByText("no tailnet")).toBeNull();
+    expect(within(bodyRows[1]!).queryByText("Tailscale not set up")).toBeNull();
   });
 });

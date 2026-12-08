@@ -110,7 +110,7 @@
     </p>
     <div class="ml-auto flex items-center gap-2" role="toolbar" aria-label="Source code">
       <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork Stack…</button>
-      <RowMenu name="Source code" items={[{ label: "Copy to New Draft…", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
+      <RowMenu name="Source code" items={[{ label: "Copy to New Draft", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
     </div>
   </div>
 

@@ -185,16 +185,19 @@
   </fieldset>
 
   <div class="flex flex-col gap-1">
-    <span class="label">
-      <Help label={provider === "anthropic" ? "Address (optional)" : "Address"}>
-        {#if provider === "anthropic"}
-          Empty for Anthropic's own API. Set it for a proxy or gateway in front of it.
-        {:else}
-          Where the server answers, ending in /v1 for most.
-          {#each OPENAI_EXAMPLES as ex (ex.name)}<br />{ex.name}: {ex.url}{/each}
-        {/if}
-      </Help>
-    </span>
+    <div class="flex items-baseline justify-between gap-2">
+      <span class="label">
+        <Help label="Address">
+          {#if provider === "anthropic"}
+            Empty for Anthropic's own API. Set it for a proxy or gateway in front of it.
+          {:else}
+            Where the server answers, ending in /v1 for most.
+            {#each OPENAI_EXAMPLES as ex (ex.name)}<br />{ex.name}: {ex.url}{/each}
+          {/if}
+        </Help>
+      </span>
+      {#if provider === "anthropic"}<span class="text-xs text-muted">optional</span>{/if}
+    </div>
     <input
       class="input"
       aria-label="Address"
@@ -230,11 +233,14 @@
   </div>
 
   <div class="flex max-w-md flex-col gap-1">
-    <span class="label">
-      <Help label="Audit Model (optional)">
-        A stronger model that reasons, for the security audit. Same provider and key. Empty uses the model above.
-      </Help>
-    </span>
+    <div class="flex items-baseline justify-between gap-2">
+      <span class="label">
+        <Help label="Audit Model">
+          A stronger model that reasons, for the security audit. Same provider and key. Empty uses the model above.
+        </Help>
+      </span>
+      <span class="text-xs text-muted">optional</span>
+    </div>
     <input
       class="input"
       aria-label="Audit Model"
@@ -247,11 +253,14 @@
   </div>
 
   <div class="flex max-w-md flex-col gap-1">
-    <span class="label">
-      <Help label={provider === "openai" ? "API Key (optional)" : "API Key"}>
-        Stored encrypted on the server and never shown again. Typing a new one replaces it.
-      </Help>
-    </span>
+    <div class="flex items-baseline justify-between gap-2">
+      <span class="label">
+        <Help label="API Key">
+          Stored encrypted on the server and never shown again. Typing a new one replaces it.
+        </Help>
+      </span>
+      {#if provider === "openai"}<span class="text-xs text-muted">optional</span>{/if}
+    </div>
     <input class="input" type="password" aria-label="API Key" bind:value={apiKey} placeholder={keyKept ? "Stored" : ""} autocomplete="off" />
   </div>
 

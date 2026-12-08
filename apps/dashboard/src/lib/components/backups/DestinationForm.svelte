@@ -116,11 +116,17 @@
           <input id="{id}-bucket" class="input" autocomplete="off" bind:value={draft.bucket} />
         </div>
         <div class="grid gap-1">
-          <label for="{id}-prefix" class="text-muted">Folder in the Bucket (optional)</label>
+          <div class="flex items-baseline justify-between gap-2">
+            <label for="{id}-prefix" class="text-muted">Folder in the Bucket</label>
+            <span class="text-xs text-muted">optional</span>
+          </div>
           <input id="{id}-prefix" class="input" autocomplete="off" bind:value={draft.prefix} />
         </div>
         <div class="grid gap-1">
-          <label for="{id}-region" class="text-muted">Region (optional)</label>
+          <div class="flex items-baseline justify-between gap-2">
+            <label for="{id}-region" class="text-muted">Region</label>
+            <span class="text-xs text-muted">optional</span>
+          </div>
           <input id="{id}-region" class="input" autocomplete="off" bind:value={draft.region} />
         </div>
         <div class="grid gap-1">

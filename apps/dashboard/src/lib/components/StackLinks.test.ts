@@ -62,7 +62,7 @@ describe("StackLinks", () => {
     expect(screen.getByRole("link", { name: "Media" }).getAttribute("href")).toBe("/stacks/media/access");
     expect(screen.getByText(/Outbound →/)).toBeTruthy();
     expect(screen.getByText("idle")).toBeTruthy();
-    expect(screen.getByText("stopped")).toBeTruthy();
+    expect(screen.getByText("Stack stopped")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Media two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Media" })).toBeTruthy();
 

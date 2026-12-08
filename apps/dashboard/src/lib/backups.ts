@@ -171,40 +171,40 @@ export interface State {
 
 /** What a backup's row says first. */
 export function backupState(b: Backup): State {
-  if (b.running) return { tone: "info", label: "Running" };
-  if (b.previewing) return { tone: "info", label: "Previewing" };
-  if (!b.enabled) return { tone: "idle", label: "Off" };
+  if (b.running) return { tone: "info", label: "running" };
+  if (b.previewing) return { tone: "info", label: "previewing" };
+  if (!b.enabled) return { tone: "idle", label: "off" };
   switch (b.last_run?.result) {
     case "failure":
-      return { tone: "bad", label: "Failed" };
+      return { tone: "bad", label: "failed" };
     case "partial":
-      return { tone: "warn", label: "Partial" };
+      return { tone: "warn", label: "partial" };
     case "cancelled":
-      return { tone: "warn", label: "Stopped" };
+      return { tone: "warn", label: "stopped" };
   }
-  if (b.overdue) return { tone: "warn", label: "Overdue" };
-  if (b.last_run?.result === "success") return { tone: "ok", label: "OK" };
-  if (!b.last_run) return { tone: "idle", label: "Never run" };
-  return { tone: "idle", label: "Unknown" };
+  if (b.overdue) return { tone: "warn", label: "overdue" };
+  if (b.last_run?.result === "success") return { tone: "ok", label: "ok" };
+  if (!b.last_run) return { tone: "idle", label: "never run" };
+  return { tone: "idle", label: "unknown" };
 }
 
 export const RUN_STATE: Record<Run["result"], State> = {
-  running: { tone: "info", label: "Running" },
-  success: { tone: "ok", label: "OK" },
-  partial: { tone: "warn", label: "Partial" },
-  failure: { tone: "bad", label: "Failed" },
-  cancelled: { tone: "warn", label: "Stopped" },
-  unknown: { tone: "idle", label: "Unknown" },
+  running: { tone: "info", label: "running" },
+  success: { tone: "ok", label: "ok" },
+  partial: { tone: "warn", label: "partial" },
+  failure: { tone: "bad", label: "failed" },
+  cancelled: { tone: "warn", label: "stopped" },
+  unknown: { tone: "idle", label: "unknown" },
 };
 
 export const ITEM_STATE: Record<RunItem["result"], State> = {
-  pending: { tone: "idle", label: "Waiting" },
-  running: { tone: "info", label: "Copying" },
-  success: { tone: "ok", label: "OK" },
-  partial: { tone: "warn", label: "Partial" },
-  failure: { tone: "bad", label: "Failed" },
-  skipped: { tone: "idle", label: "Skipped" },
-  cancelled: { tone: "warn", label: "Stopped" },
+  pending: { tone: "idle", label: "waiting" },
+  running: { tone: "info", label: "copying" },
+  success: { tone: "ok", label: "ok" },
+  partial: { tone: "warn", label: "partial" },
+  failure: { tone: "bad", label: "failed" },
+  skipped: { tone: "idle", label: "skipped" },
+  cancelled: { tone: "warn", label: "stopped" },
 };
 
 /** A run or a preview is in flight: the backup can be stopped, and nothing else started. */

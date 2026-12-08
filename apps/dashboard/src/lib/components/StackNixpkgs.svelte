@@ -84,7 +84,7 @@
         {#each offered as c (c)}
           <option value={c}>{nixpkgsLabel(c)}</option>
         {/each}
-        <option value={COMMIT}>Commit…</option>
+        <option value={COMMIT}>Other Commit</option>
       </select>
       {#if selected === COMMIT}
         <input

@@ -92,7 +92,7 @@
     {#if !password}
       <button type="submit" form="{id}-reveal" class="btn btn-primary" disabled={pending || typed.trim() !== destination.name}>Show Password</button>
     {:else if mustConfirm}
-      <button type="button" class="btn btn-primary" disabled={pending} onclick={confirm}>I have saved it</button>
+      <button type="button" class="btn btn-primary" disabled={pending} onclick={confirm}>Done</button>
     {/if}
   {/snippet}
 </Modal>

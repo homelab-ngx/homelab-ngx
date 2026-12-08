@@ -8,6 +8,7 @@
   import { api, call, describe, ProblemError, type Schema } from "#lib/api/client.ts";
   import CodeEditor from "#lib/components/CodeEditor.svelte";
   import FileList from "#lib/components/drafts/FileList.svelte";
+  import Modal from "#lib/components/Modal.svelte";
   import DeleteEntryDialog from "#lib/components/storage/DeleteEntryDialog.svelte";
   import { ago, bytes } from "#lib/format.ts";
   import { ancestors, browseHref, editHref, editTarget, hostPathProblem, hostTree, joinPath, parentOf, relativeTo } from "#lib/storage.ts";
@@ -167,11 +168,26 @@
   }
 
   // Opening another file of this list keeps every edit; leaving the editor asks first.
+  let pendingNav = $state<string | null>(null);
+  let allowLeave = false;
+
   beforeNavigate((nav) => {
     const to = nav.to?.url;
-    if (to?.pathname === "/storage/edit" && editTarget(to).root === root) return;
-    if (unsaved.length && !confirm("You have unsaved changes. Leave anyway?")) nav.cancel();
+    if (allowLeave || !unsaved.length || nav.type === "leave" || !to) return;
+    if (to.pathname === "/storage/edit" && editTarget(to).root === root) return;
+    nav.cancel();
+    pendingNav = `${to.pathname}${to.search}${to.hash}`;
   });
+
+  function confirmLeave() {
+    const dest = pendingNav;
+    pendingNav = null;
+    if (!dest) return;
+    allowLeave = true;
+    void goto(dest).finally(() => {
+      allowLeave = false;
+    });
+  }
 
   function keydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
@@ -219,7 +235,7 @@
           <Save class="size-4" aria-hidden="true" />{saving ? "Saving…" : dirty ? "Save" : "Saved"}
         </button>
         <button type="button" class="btn" disabled={!file.data || file.data.binary} onclick={() => (saveAs = open)}>
-          <FileOutput class="size-4" aria-hidden="true" />Save As…
+          <FileOutput class="size-4" aria-hidden="true" />Save As
         </button>
       {/if}
     </div>
@@ -315,6 +331,19 @@
     {/if}
   </div>
 </div>
+
+<Modal
+  open={pendingNav !== null}
+  onOpenChange={(o) => {
+    if (!o) pendingNav = null;
+  }}
+  title="Leave Without Saving"
+>
+  <p class="text-muted">You are about to leave the editor. The unsaved edits are lost.</p>
+  {#snippet actions()}
+    <button type="button" class="btn btn-danger" onclick={confirmLeave}>Leave</button>
+  {/snippet}
+</Modal>
 
 {#if deleting}
   <DeleteEntryDialog path={deleting.path} type={deleting.type} onClose={() => (deleting = null)} onDeleted={deleted} />

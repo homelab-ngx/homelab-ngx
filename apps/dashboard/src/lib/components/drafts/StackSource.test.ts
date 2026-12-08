@@ -123,6 +123,6 @@ describe("StackSource", () => {
     expect(screen.getByRole("status").textContent).not.toMatch(/Fork the stack/);
     expect((screen.getByRole("button", { name: "Fork and Save" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Source code" }), { key: "Enter" });
-    expect((await screen.findByRole("menuitem", { name: "Copy to New Draft…" })).getAttribute("aria-disabled")).toBe("true");
+    expect((await screen.findByRole("menuitem", { name: "Copy to New Draft" })).getAttribute("aria-disabled")).toBe("true");
   });
 });

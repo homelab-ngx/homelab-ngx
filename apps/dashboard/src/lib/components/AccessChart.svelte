@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Stack } from "#lib/api/client.ts";
   import { buildAccessChart, type ChartEdge, type ChartNode, type ChartPath } from "#lib/access-chart.ts";
-  import { idleReasonLabel } from "#lib/stacks.ts";
+  import { idleReasonText } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
 
   interface Props {
@@ -15,7 +15,7 @@
   /** A direction's value on a node card: a count, Idle or Blocked. */
   function edgeValue(edge: ChartEdge): { main: string; extra: string } {
     if (edge.state === "blocked") return { main: "Blocked", extra: "" };
-    if (edge.state === "idle") return { main: "Idle", extra: idleReasonLabel(edge.idleReasonCode, edge.idleVariable) };
+    if (edge.state === "idle") return { main: "Idle", extra: idleReasonText(edge.idleReasonCode, edge.idleVariable) };
     const open = edge.count - edge.idle;
     return { main: `${open} ${open === 1 ? "grant" : "grants"}`, extra: edge.idle ? `${edge.idle} idle` : "" };
   }
@@ -32,10 +32,9 @@
     else if (p.protocol === "all") fields.push(["Ports", node.kind === "internet" && p.direction === "out" ? "all, IPv4" : "all"]);
     if (p.targetPort) fields.push(["Stack Port", String(p.targetPort)]);
     if (p.target) fields.push(["Target", p.target]);
-    if (p.addresses.length && node.kind !== "host") fields.push([p.direction === "in" ? "From" : "To", p.addresses.join(", ")]);
     if (p.scopes.length) fields.push(["API Scopes", p.scopes.join(", ")]);
     fields.push(["Source", p.source === "added" ? "added here" : p.source === "builtin" ? "default" : "grant"]);
-    if (p.idle) fields.push(["Idle", idleReasonLabel(p.idleReasonCode, p.idleVariable) || "yes"]);
+    if (p.idle) fields.push(["Idle", idleReasonText(p.idleReasonCode, p.idleVariable) || "yes"]);
     return fields.map(([k, v]) => `${k} ${v}`).join(", ");
   }
 

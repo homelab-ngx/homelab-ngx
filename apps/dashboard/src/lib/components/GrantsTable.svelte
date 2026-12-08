@@ -16,6 +16,28 @@
     api: "API",
   };
 
+  /** Why an idle grant or link opens nothing now, as a short value under an "Idle" state. */
+  export function idleReasonText(code?: Schema<"StackIdleGrant">["reason_code"], variable?: string): string {
+    switch (code) {
+      case "no_lan":
+        return "LAN subnet not set";
+      case "vpn_off":
+        return "VPN off";
+      case "no_tailnet":
+        return "Tailscale not set up";
+      case "variable_unset":
+        return variable ? `Variable ${variable} not set` : "Variable not set";
+      case "variable_invalid":
+        return variable ? `Variable ${variable} not valid` : "Variable not valid";
+      case "stack_stopped":
+        return "Stack stopped";
+      case "stack_frozen":
+        return "Stack frozen";
+      default:
+        return "";
+    }
+  }
+
   export interface GrantFieldRow {
     name: GrantFieldName;
     value: string;

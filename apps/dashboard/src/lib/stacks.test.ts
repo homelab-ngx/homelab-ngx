@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipLabel, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -85,7 +85,7 @@ describe("nixpkgsOnly", () => {
   });
 });
 
-describe("updateReasons, updateChipLabel, and updateBanner", () => {
+describe("updateReasons, updateChipKind, and updateBanner", () => {
   const manifest = { version: "1.0", name: "media", nixpkgs: "nixos-unstable", health: { units: [] } };
   const gen = { id: 2, rev: "aaaaaaa111", built_at: "", failed: false, nixpkgs_rev: "1111111aaa" };
   const revOf = (rev: string): Stack["fetched"] => ({ rev, url: "", at: "", manifest });
@@ -102,16 +102,16 @@ describe("updateReasons, updateChipLabel, and updateBanner", () => {
   });
 
   it("formats chip labels per reason", () => {
-    expect(updateChipLabel(stack({ generation: 2, update_state: "up_to_date" }))).toBeNull();
-    expect(updateChipLabel(stack({ generation: 2, update_state: "needs_approval", update_reasons: ["definition", "packages"] }))).toBe("needs approval");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition"] }))).toBe("definition update");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["packages"] }))).toBe("package update");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "packages"] }))).toBe("definition + packages");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["owners"] }))).toBe("rebuild needed");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available" }))).toBe("update ready");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["app"] }))).toBe("app update");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "app"] }))).toBe("definition + app");
-    expect(updateChipLabel(stack({ generation: 2, update_state: "commits_available", update_reasons: ["dependencies"] }))).toBe("dependencies");
+    expect(updateChipKind(stack({ generation: 2, update_state: "up_to_date" }))).toBeNull();
+    expect(updateChipKind(stack({ generation: 2, update_state: "needs_approval", update_reasons: ["definition", "packages"] }))).toBe("needs_approval");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition"] }))).toBe("definition");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["packages"] }))).toBe("packages");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "packages"] }))).toBe("definition_packages");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["owners"] }))).toBe("owners");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available" }))).toBe("ready");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["app"] }))).toBe("app");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["definition", "app"] }))).toBe("definition_app");
+    expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["dependencies"] }))).toBe("dependencies");
   });
 
   it("names the app versions an update brings, and a dependency-only one", () => {

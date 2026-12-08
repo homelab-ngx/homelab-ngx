@@ -50,7 +50,7 @@
   <section class="mt-5" aria-labelledby="preview-heading">
     <h2 id="preview-heading" class="font-semibold">Preview</h2>
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Pill tone={st.tone}>{p.result === "success" ? "Done" : st.label}</Pill>
+      <Pill tone={st.tone}>{p.result === "success" ? "done" : st.label}</Pill>
       <p class="text-muted">Nothing was copied.</p>
     </div>
     <dl class="mt-2 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-5">
@@ -122,12 +122,22 @@
                       {/if}
                       {#if it.result !== "success"}<div class="mt-0.5"><Pill tone={is.tone}>{is.label}</Pill></div>{/if}
                       {#if it.error}<div class="mt-0.5 text-xs break-words text-bad">{it.error}</div>{/if}
-                      {#if it.note}<div class="mt-0.5 text-xs text-muted">{it.note}</div>{/if}
-                      {#if it.errors > 0}<div class="mt-0.5 text-xs text-warn">{it.errors} {it.errors === 1 ? "file" : "files"} not compared</div>{/if}
+                      {#if it.note || it.errors > 0}
+                        <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
+                          {#if it.note}
+                            <dt class="text-muted">Note</dt>
+                            <dd class="min-w-0 break-words text-muted">{it.note}</dd>
+                          {/if}
+                          {#if it.errors > 0}
+                            <dt class="text-muted">Not Compared</dt>
+                            <dd class="text-warn">{it.errors} {it.errors === 1 ? "file" : "files"}</dd>
+                          {/if}
+                        </dl>
+                      {/if}
                       {#if samples(it).length > 0}
                         <Disclosure label="Files" class="mt-1">
                           {#each samples(it) as s (s.label)}
-                            <p class="label mt-2">{s.label} · {s.paths.length} of {s.total}</p>
+                            <p class="label mt-2">{s.label} · {s.paths.length} of {s.total} {s.total === 1 ? "file" : "files"}</p>
                             <ul class="mt-1 max-w-[16rem] text-xs text-muted sm:max-w-md">
                               {#each s.paths as path (path)}<li class="truncate" title={path}>{path}</li>{/each}
                             </ul>

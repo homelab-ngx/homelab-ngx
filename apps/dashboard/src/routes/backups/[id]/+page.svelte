@@ -220,7 +220,7 @@
                   {#if !d.ready}<div class="text-xs text-warn">Runs skip it until its password is saved.</div>{/if}
                 </td>
                 <td class="py-1.5 pr-3 text-muted">{KIND_LABEL[d.kind]}</td>
-                <td class="py-1.5">{#if d.ready}<Pill tone="ok">Ready</Pill>{:else}<Pill tone="warn">Skipped</Pill>{/if}</td>
+                <td class="py-1.5">{#if d.ready}<Pill tone="ok">ready</Pill>{:else}<Pill tone="warn">skipped</Pill>{/if}</td>
               </tr>
             {/each}
           </tbody>

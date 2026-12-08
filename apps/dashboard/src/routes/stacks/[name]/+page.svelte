@@ -229,7 +229,7 @@
                 <div class="flex flex-wrap items-center gap-2.5">
                   <UpdateChip stack={s} />
                   <Pill tone={stateTone[h.state]}>
-                    {stateLabel[h.state]}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
+                    {stateLabel[h.state]}
                   </Pill>
                 </div>
               </div>
@@ -270,7 +270,7 @@
                   {#if s.update_state === "needs_approval" && s.new_grants.length > 0}
                     <dt class="label self-baseline">New Grants</dt>
                     <dd class="min-w-0 break-words text-fg">
-                      {s.new_grants.map((g) => `${g.kind === "link" ? "stack" : GRANT_KIND_LABEL[g.kind]} ${g.subject}`).join(", ")}
+                      {s.new_grants.map((g) => `${GRANT_KIND_LABEL[g.kind]} ${g.subject}`).join(", ")}
                     </dd>
                   {/if}
                   {#if s.update_state === "needs_approval" && (s.new_services?.length ?? 0) > 0}
@@ -286,7 +286,9 @@
                   {#if banner.packages}
                     {@const pkg = banner.packages}
                     <dt class="label self-baseline">Packages</dt>
-                    <dd class="min-w-0 text-muted">{shortRev(pkg.from)} → {shortRev(pkg.to)}{" · "}{pkg.channel}</dd>
+                    <dd class="min-w-0 text-muted">{shortRev(pkg.from)} → {shortRev(pkg.to)}</dd>
+                    <dt class="label self-baseline">Channel</dt>
+                    <dd class="min-w-0 text-muted">{pkg.channel}</dd>
                   {/if}
                   {#if banner.ownersChanged}
                     <dt class="label self-baseline">Owners</dt>
@@ -462,7 +464,7 @@
         <dt class="text-muted">Branch</dt>
         <dd class="break-words">{src.branch ?? (src.local ? "checked-out branch" : "default branch")}</dd>
         {#if s.approved && s.approved.rev !== gen?.rev}
-          <dt class="text-muted">Approved</dt>
+          <dt class="text-muted">Approved Version</dt>
           <dd>{shortRev(s.approved.rev)}</dd>
         {/if}
         {#if s.app_versions?.length}

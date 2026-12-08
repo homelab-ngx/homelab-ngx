@@ -181,7 +181,7 @@
         Follow
       </label>
       <button type="button" class="btn" disabled={logs.isFetching} onclick={() => logs.refetch()}>
-        {logs.isFetching ? "Reading…" : "Refresh"}
+        {logs.isFetching ? "Reading…" : "Refresh Logs"}
       </button>
       {#if lines.length}
         <button type="button" class="btn" onclick={copyLogs}>{copied ? "Copied" : "Copy"}</button>

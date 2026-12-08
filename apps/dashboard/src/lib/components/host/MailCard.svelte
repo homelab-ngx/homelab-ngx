@@ -99,11 +99,17 @@
       </select>
     </div>
     <div class="grid gap-1">
-      <label for="{id}-user" class="text-muted">Username (optional)</label>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{id}-user" class="text-muted">Username</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <input id="{id}-user" class="input" autocomplete="off" bind:value={draft.username} />
     </div>
     <div class="grid gap-1">
-      <label for="{id}-pass" class="text-muted">Password (optional)</label>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{id}-pass" class="text-muted">Password</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
       <input
         id="{id}-pass"
         class="input"

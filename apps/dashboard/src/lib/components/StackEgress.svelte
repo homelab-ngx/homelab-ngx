@@ -2,7 +2,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
-  import { idleReasonLabel } from "#lib/stacks.ts";
+  import { idleReasonText } from "./GrantsTable.svelte";
   import Help from "./Help.svelte";
   import Pill from "./Pill.svelte";
 
@@ -156,7 +156,7 @@
             e.addresses?.length && !(e.addresses.length === 1 && (e.addresses[0] === e.to || e.addresses[0] === `${e.to}/32`))
               ? e.addresses.join(", ")
               : ""}
-          {@const idleText = e.idle ? idleReasonLabel(e.idle_reason_code) : ""}
+          {@const idleText = e.idle ? idleReasonText(e.idle_reason_code) : ""}
           <tr class="border-b border-line last:border-0 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:border-0 max-sm:py-2">
             <td class="min-w-0 px-3 py-2 align-middle font-medium max-sm:p-0">{label}</td>
             <td class="px-3 py-2 align-middle whitespace-nowrap max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0">
@@ -182,7 +182,7 @@
                 aria-label="Remove {label} {portSpec}"
                 onclick={() => removeEntry(e)}
               >
-                Remove
+                Remove Grant
               </button>
             </td>
           </tr>
