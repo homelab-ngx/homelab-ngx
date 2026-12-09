@@ -3497,6 +3497,7 @@ export interface components {
             result: "running" | "success" | "partial" | "failure" | "cancelled" | "unknown";
             /** Format: date-time */
             started_at: string;
+            steps: components["schemas"]["BackupRunStep"][];
             /** @enum {string} */
             trigger: "cron" | "manual" | "imported";
         };
@@ -3522,6 +3523,27 @@ export interface components {
         BackupRunStarted: {
             /** Format: int64 */
             run_id: number;
+        };
+        BackupRunStep: {
+            /**
+             * Format: int64
+             * @description Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy.
+             */
+            count: number;
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @enum {string} */
+            kind: "dumps" | "snapshots" | "copy" | "cleanup";
+            /**
+             * Format: int64
+             * @description For copy: how many folders were read live instead of from a snapshot.
+             */
+            live_count: number;
+            /** @enum {string} */
+            result: "pending" | "running" | "success" | "partial" | "failure" | "skipped" | "cancelled";
+            /** Format: date-time */
+            started_at: string | null;
         };
         BackupSettings: {
             /**
@@ -4832,7 +4854,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -4880,7 +4902,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -4908,7 +4930,7 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */

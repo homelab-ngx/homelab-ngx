@@ -216,7 +216,7 @@ func (q *Queries) GetBackupPreview(ctx context.Context, backupID int64) (BackupP
 }
 
 const getBackupRun = `-- name: GetBackupRun :one
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs WHERE id = ?
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs WHERE id = ?
 `
 
 func (q *Queries) GetBackupRun(ctx context.Context, id int64) (BackupRun, error) {
@@ -233,6 +233,7 @@ func (q *Queries) GetBackupRun(ctx context.Context, id int64) (BackupRun, error)
 		&i.Error,
 		&i.Files,
 		&i.Bytes,
+		&i.Steps,
 	)
 	return i, err
 }
@@ -444,7 +445,7 @@ func (q *Queries) InsertIgnoredBackupFolder(ctx context.Context, arg InsertIgnor
 }
 
 const lastBackupRuns = `-- name: LastBackupRuns :many
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs
 WHERE id IN (
     SELECT (
         SELECT r.id FROM backup_runs r WHERE r.backup_id = b.id
@@ -475,6 +476,7 @@ func (q *Queries) LastBackupRuns(ctx context.Context) ([]BackupRun, error) {
 			&i.Error,
 			&i.Files,
 			&i.Bytes,
+			&i.Steps,
 		); err != nil {
 			return nil, err
 		}
@@ -490,7 +492,7 @@ func (q *Queries) LastBackupRuns(ctx context.Context) ([]BackupRun, error) {
 }
 
 const lastSuccessfulBackupRuns = `-- name: LastSuccessfulBackupRuns :many
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs
 WHERE id IN (
     SELECT (
         SELECT r.id FROM backup_runs r WHERE r.backup_id = b.id AND r.result = 'success'
@@ -520,6 +522,7 @@ func (q *Queries) LastSuccessfulBackupRuns(ctx context.Context) ([]BackupRun, er
 			&i.Error,
 			&i.Files,
 			&i.Bytes,
+			&i.Steps,
 		); err != nil {
 			return nil, err
 		}
@@ -648,7 +651,7 @@ func (q *Queries) ListBackupRunItems(ctx context.Context, runID int64) ([]Backup
 }
 
 const listBackupRuns = `-- name: ListBackupRuns :many
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs WHERE backup_id = ? ORDER BY started_at DESC, id DESC LIMIT ?
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs WHERE backup_id = ? ORDER BY started_at DESC, id DESC LIMIT ?
 `
 
 type ListBackupRunsParams struct {
@@ -676,6 +679,7 @@ func (q *Queries) ListBackupRuns(ctx context.Context, arg ListBackupRunsParams) 
 			&i.Error,
 			&i.Files,
 			&i.Bytes,
+			&i.Steps,
 		); err != nil {
 			return nil, err
 		}
@@ -901,7 +905,7 @@ func (q *Queries) PruneBackupRuns(ctx context.Context, startedAt int64) (int64, 
 }
 
 const recentBackupRuns = `-- name: RecentBackupRuns :many
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs WHERE backup_id IS NOT NULL AND started_at >= ? ORDER BY started_at, id
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs WHERE backup_id IS NOT NULL AND started_at >= ? ORDER BY started_at, id
 `
 
 // RecentBackupRuns returns every backup's runs started since a time, oldest
@@ -926,6 +930,7 @@ func (q *Queries) RecentBackupRuns(ctx context.Context, startedAt int64) ([]Back
 			&i.Error,
 			&i.Files,
 			&i.Bytes,
+			&i.Steps,
 		); err != nil {
 			return nil, err
 		}
@@ -975,7 +980,7 @@ func (q *Queries) RunningBackupPreviews(ctx context.Context) ([]BackupPreview, e
 }
 
 const runningBackupRuns = `-- name: RunningBackupRuns :many
-SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes FROM backup_runs WHERE result = 'running' ORDER BY backup_id, started_at DESC, id DESC
+SELECT id, backup_id, backup_name, "trigger", started_at, finished_at, result, error, files, bytes, steps FROM backup_runs WHERE result = 'running' ORDER BY backup_id, started_at DESC, id DESC
 `
 
 // RunningBackupRuns returns the rows still in flight, newest first per backup.
@@ -999,6 +1004,7 @@ func (q *Queries) RunningBackupRuns(ctx context.Context) ([]BackupRun, error) {
 			&i.Error,
 			&i.Files,
 			&i.Bytes,
+			&i.Steps,
 		); err != nil {
 			return nil, err
 		}
@@ -1095,6 +1101,20 @@ func (q *Queries) UpdateBackupDestination(ctx context.Context, arg UpdateBackupD
 		arg.UpdatedAt,
 		arg.ID,
 	)
+	return err
+}
+
+const updateBackupRunSteps = `-- name: UpdateBackupRunSteps :exec
+UPDATE backup_runs SET steps = ? WHERE id = ?
+`
+
+type UpdateBackupRunStepsParams struct {
+	Steps string
+	ID    int64
+}
+
+func (q *Queries) UpdateBackupRunSteps(ctx context.Context, arg UpdateBackupRunStepsParams) error {
+	_, err := q.db.ExecContext(ctx, updateBackupRunSteps, arg.Steps, arg.ID)
 	return err
 }
 

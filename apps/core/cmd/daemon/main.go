@@ -243,6 +243,7 @@ func run(configPath string) error {
 	stor.UseRewriters(stacksSvc, bk)
 	stor.UseAppDataUsers(stacksSvc)
 	stor.UseMountListener(stacksSvc)
+	bk.SetSnapshots(storageSnapshots{stor})
 	stacksSvc.UsePlaces(stor)
 	stacksSvc.UseAppData(stor)
 	// metrics.db sits next to homelab.db but outside its snapshots: it is
@@ -523,6 +524,32 @@ func (u poolUsers) PoolUsers(ctx context.Context, mountpoint string) ([]string, 
 		}
 	}
 	slices.Sort(out)
+	return out, nil
+}
+
+// storageSnapshots adapts the storage service to the backups' snapshot backend.
+type storageSnapshots struct{ *storage.Service }
+
+func (a storageSnapshots) MountedArrays(ctx context.Context) []backups.MountedArray {
+	in := a.Service.MountedArrays(ctx)
+	out := make([]backups.MountedArray, len(in))
+	for i, m := range in {
+		out[i] = backups.MountedArray{
+			Mountpoint: m.Mountpoint, Role: m.Role, Label: m.Label, UsedPercent: m.UsedPercent,
+		}
+	}
+	return out
+}
+
+func (a storageSnapshots) ListSubvolumesRecursive(ctx context.Context, mountpoint string) ([]backups.Subvolume, error) {
+	in, err := a.Service.ListSubvolumesRecursive(ctx, mountpoint)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]backups.Subvolume, len(in))
+	for i, sv := range in {
+		out[i] = backups.Subvolume{ID: sv.ID, Path: sv.Path}
+	}
 	return out, nil
 }
 

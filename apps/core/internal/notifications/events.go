@@ -133,6 +133,7 @@ var keyCategoryPrefixes = []struct {
 	{"backup-stale:", CategoryBackups},
 	{"backup-coverage:", CategoryBackups},
 	{"backup-stopped:", CategoryBackups},
+	{"snapshot-left:", CategoryBackups},
 	{"unit:", CategoryServices},
 	{"churn:", CategoryServices},
 	{"daemon-crash", CategoryServices},

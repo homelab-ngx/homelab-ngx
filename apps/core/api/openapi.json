@@ -1127,6 +1127,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/BackupRunStep"
+            },
+            "type": "array"
+          },
           "trigger": {
             "enum": [
               "cron",
@@ -1137,6 +1143,7 @@
           }
         },
         "required": [
+          "steps",
           "items",
           "progress",
           "id",
@@ -1237,6 +1244,69 @@
         },
         "required": [
           "run_id"
+        ],
+        "type": "object"
+      },
+      "BackupRunStep": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "dumps",
+              "snapshots",
+              "copy",
+              "cleanup"
+            ],
+            "type": "string"
+          },
+          "live_count": {
+            "description": "For copy: how many folders were read live instead of from a snapshot.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "pending",
+              "running",
+              "success",
+              "partial",
+              "failure",
+              "skipped",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "result",
+          "count",
+          "live_count",
+          "started_at",
+          "finished_at",
+          "error"
         ],
         "type": "object"
       },
@@ -5001,6 +5071,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "snapshot_left",
               "stack_path_on_partition",
               "stack_state_missing",
               "appdata_on_system",
@@ -5189,6 +5260,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "snapshot_left",
               "stack_path_on_partition",
               "stack_state_missing",
               "appdata_on_system",
@@ -5317,6 +5389,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "snapshot_left",
               "stack_path_on_partition",
               "stack_state_missing",
               "appdata_on_system",

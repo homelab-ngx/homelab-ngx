@@ -146,6 +146,30 @@ type StackVarsLocation struct {
 	UnavailablePath  string
 }
 
+// Subvolume is one bcachefs subvolume on a mounted array.
+type Subvolume struct {
+	ID   string
+	Path string
+}
+
+// MountedArray describes one mounted bcachefs array.
+type MountedArray struct {
+	Mountpoint  string
+	Role        string
+	Label       string
+	UsedPercent float64
+}
+
+// Snapshots is what backups needs from bcachefs storage to snapshot sources
+// before a run and clean up run snapshots afterwards.
+type Snapshots interface {
+	BcachefsMount(path string) string
+	MountedArrays(ctx context.Context) []MountedArray
+	ListSubvolumesRecursive(ctx context.Context, mountpoint string) ([]Subvolume, error)
+	SnapshotSubvolume(ctx context.Context, src, dst string, readOnly bool) error
+	DeleteSnapshot(ctx context.Context, path string) error
+}
+
 // Config is where a Service finds its files and helpers.
 type Config struct {
 	// Runner is the homelab-backup-runner binary.
@@ -174,6 +198,9 @@ type Config struct {
 	Snapshot func(ctx context.Context) error
 	// PoolMounts returns the pools' mountpoints.
 	PoolMounts func() []string
+	// Snapshots takes and deletes bcachefs run snapshots. Nil disables
+	// snapshotting (every folder is read live).
+	Snapshots Snapshots
 }
 
 // DefaultConfig is the layout on the host; the caller fills Runner, KeyFile,
@@ -244,15 +271,30 @@ const staleCheckEvery = time.Hour
 // run before the backup is reported stale.
 const staleIntervals = 2
 
-// Run adopts the runs a previous daemon left running, schedules the backups
-// and checks them for staleness every hour. It blocks until ctx is done, then
-// stops the scheduler and waits for the watchers; the runs themselves go on
-// in their own units.
+// SetSnapshots sets the bcachefs snapshot backend. Call during construction,
+// before Run starts.
+func (s *Service) SetSnapshots(sn Snapshots) {
+	s.mu.Lock()
+	s.cfg.Snapshots = sn
+	s.mu.Unlock()
+}
+
+func (s *Service) snapshots() Snapshots {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Snapshots
+}
+
+// Run adopts the runs a previous daemon left running, sweeps leftover run
+// snapshots, schedules the backups and checks them for staleness every hour.
+// It blocks until ctx is done, then stops the scheduler and waits for the
+// watchers; the runs themselves go on in their own units.
 func (s *Service) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.base = ctx
 	s.mu.Unlock()
 	s.adoptRunning(ctx)
+	s.sweepSnapshots(ctx, 0)
 	s.resolveOrphans(ctx)
 	s.reschedule(ctx)
 	tick := time.NewTicker(staleCheckEvery)

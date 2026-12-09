@@ -81,6 +81,9 @@ RETURNING id;
 -- name: FinishBackupRun :exec
 UPDATE backup_runs SET finished_at = ?, result = ?, error = ?, files = ?, bytes = ? WHERE id = ?;
 
+-- name: UpdateBackupRunSteps :exec
+UPDATE backup_runs SET steps = ? WHERE id = ?;
+
 -- name: GetBackupRun :one
 SELECT * FROM backup_runs WHERE id = ?;
 

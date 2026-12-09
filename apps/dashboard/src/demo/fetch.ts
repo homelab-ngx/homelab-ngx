@@ -145,8 +145,21 @@ function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
   for (const b of h.backups) {
     const r = b.recent_runs.find((x) => x.id === id);
     if (!r) continue;
+    const snaps = b.sources.filter((s) => s.host_path.startsWith("/pool") || s.host_path.startsWith("/cache")).length;
+    const live = b.sources.length - snaps;
+    const stepResult =
+      r.result === "failure" ? ("failure" as const) : r.result === "cancelled" ? ("cancelled" as const) : ("success" as const);
+    const steps: Schema<"BackupRunStep">[] = [];
+    if (snaps > 0) {
+      steps.push({ kind: "snapshots", result: "success", count: snaps, live_count: 0, started_at: r.started_at, finished_at: r.started_at, error: "" });
+    }
+    steps.push({ kind: "copy", result: stepResult, count: b.sources.length, live_count: live, started_at: r.started_at, finished_at: r.finished_at, error: r.error });
+    if (snaps > 0) {
+      steps.push({ kind: "cleanup", result: "success", count: snaps, live_count: 0, started_at: r.finished_at, finished_at: r.finished_at, error: "" });
+    }
     return {
       ...r,
+      steps,
       progress: null,
       items: b.sources.map((s) => ({
         kind: "folder" as const,

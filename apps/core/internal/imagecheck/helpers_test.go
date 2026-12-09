@@ -887,6 +887,286 @@ func (s *S) backupLifecycle() {
 	s.ok("a backup previewed against a filled folder with nothing changed there, stopped mid-file with no partial file left, then run to the counts the preview gave")
 }
 
+func (s *S) hasBackupSnapshots() (bool, error) {
+	r, err := s.try(http.MethodGet, "openapi.json", nil)
+	if err != nil {
+		return false, err
+	}
+	if r.Status == http.StatusNotFound {
+		return false, nil
+	}
+	if r.Status/100 != 2 {
+		return false, fmt.Errorf("GET /api/openapi.json: %s", r)
+	}
+	return at(parse(r.Body), "components.schemas.BackupRunDetail.properties.steps") != nil, nil
+}
+
+// backupSnapshotLifecycle checks snapshot-then-backup end to end on bcachefs:
+// a PostgreSQL stack with a prepare unit whose PGDATA is a bcachefs subvolume,
+// a parent subvolume with a nested subvolume (proving --one-file-system crosses
+// bound bcachefs snapshot boundaries), and an ext4 folder read live. It checks
+// the run's steps, snapshot cleanup after both a finished run and a stopped
+// run, live paths in restic, and a manual restore of PostgreSQL from restic.
+func (s *S) backupSnapshotLifecycle() {
+	s.t.Helper()
+	if s.st.BackupSnapshots {
+		return
+	}
+	if !s.has("snapshot-then-backup", s.hasBackupSnapshots) {
+		return
+	}
+	pool := s.st.Pool
+	if pool == "" {
+		s.die("backupSnapshotLifecycle called with no mounted pool")
+	}
+
+	const (
+		stackName  = "pgcheck"
+		srcRepo    = "/var/lib/stack-src/pgcheck"
+		resticRepo = "/var/bk-snap-repo"
+		resticPass = "snap-check-pass"
+		liveDir    = "/var/bk-snap-live"
+		restoreDir = "/var/bk-snap-restore"
+	)
+	pgSubvol := pool + "/pgcheck"
+	parentSubvol := pool + "/snap-parent"
+	nestedSubvol := parentSubvol + "/sub/nested"
+
+	s.must("rm -rf " + srcRepo + " " + resticRepo + " " + liveDir + " " + restoreDir +
+		" && mkdir -p " + srcRepo + " " + resticRepo + " " + liveDir +
+		" && echo live-ext4 > " + liveDir + "/live.txt")
+	s.putData(srcRepo+"/homelab-stack.json", `{
+  "version": "1.1",
+  "name": "pgcheck",
+  "description": "PostgreSQL snapshot backup check.",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "postgresql.service", "label": "PostgreSQL" }],
+  "variables": [
+    {
+      "name": "PGDATA",
+      "kind": "path",
+      "required": true,
+      "mount": "/var/lib/pgdata",
+      "owner": "postgres",
+      "group": "postgres",
+      "description": "PostgreSQL data directory."
+    }
+  ],
+  "backup": {
+    "prepare": "pg-dump.service",
+    "folders": [{ "label": "PostgreSQL", "variable": "PGDATA" }]
+  },
+  "health": { "units": ["postgresql.service"] }
+}
+`)
+	s.putData(srcRepo+"/flake.nix", `{
+  description = "pgcheck, a homelab stack";
+  outputs = _: {
+    nixosModules.default =
+      { lib, pkgs, ... }:
+      {
+        users.users.postgres.isSystemUser = true;
+        services.postgresql = {
+          enable = true;
+          package = pkgs.postgresql_16;
+          dataDir = "/var/lib/pgdata";
+          initialScript = pkgs.writeText "init.sql" ''
+            CREATE TABLE IF NOT EXISTS items (id int primary key, val text);
+            INSERT INTO items VALUES (1, 'before-snapshot') ON CONFLICT DO NOTHING;
+          '';
+        };
+        systemd.services.postgresql.preStart = lib.mkBefore ''
+          chmod 0700 /var/lib/pgdata
+        '';
+        systemd.services.pg-dump = {
+          description = "Dump PostgreSQL";
+          serviceConfig = {
+            Type = "oneshot";
+            User = "postgres";
+          };
+          script = ''
+            ${pkgs.postgresql_16}/bin/pg_dumpall > /tmp/pg-dump.sql
+          '';
+        };
+      };
+  };
+}
+`)
+	s.must("cd " + srcRepo + " && git init -q && git add -A && git -c user.name=check -c user.email=check@example.com commit -qm pgcheck")
+	rev := s.must("git -C " + srcRepo + " rev-parse HEAD")
+
+	var destID, bkID int
+	clean := func() {
+		if bkID != 0 {
+			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backups/%d", bkID), nil)
+		}
+		if destID != 0 {
+			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", destID), nil)
+		}
+		_, _ = s.try(http.MethodPost, "stacks/"+stackName+"/stop", nil)
+		_, _ = s.try(http.MethodDelete, "stacks/"+stackName, nil)
+		_ = s.test("test ! -e " + nestedSubvol + " || bcachefs subvolume delete " + nestedSubvol)
+		_ = s.test("test ! -e " + parentSubvol + " || bcachefs subvolume delete " + parentSubvol)
+		_ = s.test("test ! -e " + pgSubvol + " || bcachefs subvolume delete " + pgSubvol)
+		_ = s.test("test ! -e " + pgSubvol + ".old || bcachefs subvolume delete " + pgSubvol + ".old")
+		_ = s.test("rm -rf " + srcRepo + " " + resticRepo + " " + liveDir + " " + restoreDir)
+	}
+	defer clean()
+
+	s.ask(http.MethodPost, "stacks", `{"name":"pgcheck","source":"git+file://`+srcRepo+`"}`, "pgcheck install refused")
+	s.ask(http.MethodPost, "stacks/pgcheck/variables/PGDATA/folder", map[string]string{"place": pool, "folder": "pgcheck"}, "pgcheck subvolume refused")
+	s.ask(http.MethodPost, "stacks/pgcheck/approve", map[string]string{"rev": rev}, "pgcheck approve refused")
+	s.ask(http.MethodPost, "stacks/pgcheck/start", nil, "pgcheck start refused")
+
+	waitStackRunning := func(label string) {
+		running := false
+		for i := 0; i < 120 && !running; i++ {
+			time.Sleep(5 * time.Second)
+			r, err := s.try(http.MethodGet, "stacks/"+stackName, nil)
+			if err != nil || r.Status != 200 {
+				continue
+			}
+			v := parse(r.Body)
+			if e := sAt(v, "operation.error"); e != "" {
+				s.die("pgcheck failed (%s): %s", label, e)
+			}
+			running = bAt(v, "running") && at(v, "operation.finished_at") != nil || (bAt(v, "running") && at(v, "operation") == nil)
+		}
+		if !running {
+			s.die("pgcheck did not become healthy (%s)", label)
+		}
+	}
+	waitStackRunning("initial start")
+
+	// Insert a row into live Postgres before the backup.
+	s.must(`systemd-run -M pgcheck --pipe --wait -q --uid=postgres /run/current-system/sw/bin/psql -d postgres -c "INSERT INTO items VALUES (2, 'live-row');"`)
+
+	// Create a parent bcachefs subvolume with a nested subvolume inside it.
+	s.must("bcachefs subvolume create " + parentSubvol +
+		" && echo parent-orig > " + parentSubvol + "/p.txt" +
+		" && mkdir -p " + parentSubvol + "/sub" +
+		" && bcachefs subvolume create " + nestedSubvol +
+		" && echo nested-orig > " + nestedSubvol + "/n.txt")
+
+	// Pre-initialize local restic repository and register it.
+	s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " init >/dev/null")
+	d := s.post("backup-destinations", map[string]any{
+		"name": "snap-repo", "kind": "restic",
+		"restic": map[string]any{"repository": resticRepo, "password": resticPass},
+	}, "snap-repo destination refused")
+	destID = int(nAt(d, "destination.id"))
+
+	pgFolderKey := sAt(find(s.getJ("backup-coverage"), "stacks", "stack", stackName), "folders.0.key")
+	if pgFolderKey == "" {
+		s.die("pgcheck has no backup folder in backup-coverage")
+	}
+	b := s.post("backups", map[string]any{
+		"name": "snap-check", "destination_ids": []int{destID},
+		"sources": []any{
+			map[string]any{"kind": "stack", "stack": stackName, "folder": pgFolderKey},
+			map[string]any{"kind": "path", "path": parentSubvol},
+			map[string]any{"kind": "path", "path": liveDir},
+		},
+	}, "snap-check backup refused")
+	bkID = int(nAt(b, "id"))
+	bk := fmt.Sprintf("backups/%d", bkID)
+
+	// Run the backup to completion.
+	runID := int(nAt(s.post(bk+"/run", nil, "snap-check run refused"), "run_id"))
+	runPath := fmt.Sprintf("backup-runs/%d", runID)
+	if !s.until(180*time.Second, func() bool { return sAt(s.getJ(runPath), "result") != "running" }) {
+		s.die("snap-check run did not finish: %s", compact(s.getJ(runPath)))
+	}
+	runDetail := s.getJ(runPath)
+	if sAt(runDetail, "result") != "success" {
+		s.die("snap-check run failed: %s", compact(runDetail))
+	}
+
+	// Verify run steps: dumps (1), snapshots (3: pgcheck + parent + nested), copy (3 folders, 1 live), cleanup (3).
+	dumpsStep := find(runDetail, "steps", "kind", "dumps")
+	snapsStep := find(runDetail, "steps", "kind", "snapshots")
+	copyStep := find(runDetail, "steps", "kind", "copy")
+	cleanStep := find(runDetail, "steps", "kind", "cleanup")
+	if dumpsStep == nil || sAt(dumpsStep, "result") != "success" || nAt(dumpsStep, "count") != 1 {
+		s.die("unexpected dumps step: %s", compact(runDetail))
+	}
+	if snapsStep == nil || sAt(snapsStep, "result") != "success" || nAt(snapsStep, "count") != 3 {
+		s.die("unexpected snapshots step: %s", compact(runDetail))
+	}
+	if copyStep == nil || sAt(copyStep, "result") != "success" || nAt(copyStep, "count") != 3 || nAt(copyStep, "live_count") != 1 {
+		s.die("unexpected copy step: %s", compact(runDetail))
+	}
+	if cleanStep == nil || sAt(cleanStep, "result") != "success" || nAt(cleanStep, "count") != 3 {
+		s.die("unexpected cleanup step: %s", compact(runDetail))
+	}
+
+	// Verify zero leftover *@run-* snapshots remain in /<pool>/.snapshots.
+	if left := s.out("ls -A " + pool + "/.snapshots 2>/dev/null | grep '@run-' || true"); left != "" {
+		s.die("leftover run snapshots after finished run: %s", left)
+	}
+
+	// Verify restic recorded the live paths (never .snapshots) and traversed the
+	// nested bcachefs subvolume under --one-file-system.
+	snapJSON := s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " snapshots --json")
+	if strings.Contains(snapJSON, ".snapshots") {
+		s.die("restic snapshots recorded a .snapshots path: %s", snapJSON)
+	}
+	for _, want := range []string{pgSubvol, parentSubvol, liveDir} {
+		if !strings.Contains(snapJSON, `"`+want+`"`) {
+			s.die("restic snapshots missing live path %s: %s", want, snapJSON)
+		}
+	}
+	parentLS := s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " ls latest --path " + parentSubvol)
+	if !strings.Contains(parentLS, parentSubvol+"/p.txt") || !strings.Contains(parentLS, nestedSubvol+"/n.txt") {
+		s.die("restic did not back up both parent and nested bcachefs subvolumes under --one-file-system:\n%s", parentLS)
+	}
+
+	// Verify snapshots are also cleaned up after a stopped/killed run.
+	s.must("dd if=/dev/urandom of=" + parentSubvol + "/big.bin bs=1M count=80 status=none")
+	s.ask(http.MethodPatch, bk, map[string]any{"bwlimit": "1M"}, "snap-check bwlimit refused")
+	cancelRun := int(nAt(s.post(bk+"/run", nil, "cancel test run refused"), "run_id"))
+	cancelPath := fmt.Sprintf("backup-runs/%d", cancelRun)
+	if !s.until(60*time.Second, func() bool {
+		st := s.getJ(cancelPath)
+		return sAt(st, "result") != "running" || at(st, "progress") != nil
+	}) {
+		s.die("cancel test run never started copying")
+	}
+	_ = s.code(http.MethodPost, bk+"/cancel", nil)
+	if !s.until(60*time.Second, func() bool { return sAt(s.getJ(cancelPath), "result") != "running" }) {
+		s.die("cancelled run did not settle")
+	}
+	if left := s.out("ls -A " + pool + "/.snapshots 2>/dev/null | grep '@run-' || true"); left != "" {
+		s.die("leftover run snapshots after cancelled run: %s", left)
+	}
+
+	// Manual restore of the PostgreSQL stack from the restic snapshot (decision 19):
+	// insert a post-backup row, stop stack, restore into a fresh subvolume, start stack,
+	// and verify Postgres starts cleanly with the pre-backup rows and without the post-backup row.
+	s.must(`systemd-run -M pgcheck --pipe --wait -q --uid=postgres /run/current-system/sw/bin/psql -d postgres -c "INSERT INTO items VALUES (3, 'after-backup');"`)
+	s.ask(http.MethodPost, "stacks/"+stackName+"/stop", nil, "pgcheck stop refused")
+	if !s.until(60*time.Second, func() bool { return !bAt(s.getJ("stacks/"+stackName), "running") }) {
+		s.die("pgcheck did not stop before restore")
+	}
+	s.must("mkdir -p " + restoreDir +
+		" && RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " restore latest --path " + pgSubvol + " --target " + restoreDir + " >/dev/null")
+	s.must("mv " + pgSubvol + " " + pgSubvol + ".old" +
+		" && bcachefs subvolume create " + pgSubvol +
+		" && cp -a " + restoreDir + pgSubvol + "/. " + pgSubvol + "/" +
+		" && chown --reference=" + pgSubvol + ".old " + pgSubvol +
+		" && chmod 0700 " + pgSubvol)
+	s.ask(http.MethodPost, "stacks/"+stackName+"/start", nil, "pgcheck start after restore refused")
+	waitStackRunning("after manual restore")
+
+	rows := s.must(`systemd-run -M pgcheck --pipe --wait -q --uid=postgres /run/current-system/sw/bin/psql -d postgres -tAc "SELECT id || ':' || val FROM items ORDER BY id;"`)
+	if rows != "1:before-snapshot\n2:live-row" {
+		s.die("restored PostgreSQL rows = %q, want 1:before-snapshot\\n2:live-row", rows)
+	}
+
+	s.st.BackupSnapshots = true
+	s.ok("snapshot-then-backup ran dumps, snapshotted Postgres + nested bcachefs subvolumes, recorded live paths in restic, cleaned snapshots after both finished and stopped runs, and manual restore started Postgres with its pre-backup rows")
+}
+
 func (s *S) op(path string, body any, wait time.Duration) deploy {
 	s.t.Helper()
 	d, err := s.tryOp(path, body, wait)

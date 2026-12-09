@@ -631,7 +631,7 @@ func (s *Service) TestDestination(ctx context.Context, id int64) (DestinationTes
 	tctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
 	unit := fmt.Sprintf("homelab-backup-test-%d", id)
-	_, runErr := s.launch(tctx, unit, "Homelab backup destination test: "+row.Name, specPath, statePath, write, true)
+	_, runErr := s.launch(tctx, unit, "Homelab backup destination test: "+row.Name, specPath, statePath, write, nil, true)
 	st, err := runfile.ReadState(statePath)
 	if err != nil {
 		if runErr != nil {

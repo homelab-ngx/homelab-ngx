@@ -666,7 +666,22 @@ func (c *Client) ListSubvolumes(ctx context.Context, mountpoint string) ([]Subvo
 		log.Error("failed to list subvolumes", "error", err)
 		return nil, err
 	}
+	return parseSubvolumeList(mountpoint, out), nil
+}
 
+// ListSubvolumesRecursive lists all subvolumes under mountpoint, including
+// nested subvolumes (`bcachefs subvolume list -R`).
+func (c *Client) ListSubvolumesRecursive(ctx context.Context, mountpoint string) ([]Subvolume, error) {
+	log.Debug("Listing bcachefs subvolumes recursively", "mountpoint", mountpoint)
+	out, err := c.run(ctx, "bcachefs", "subvolume", "list", "-R", mountpoint)
+	if err != nil {
+		log.Error("failed to list subvolumes recursively", "error", err)
+		return nil, err
+	}
+	return parseSubvolumeList(mountpoint, out), nil
+}
+
+func parseSubvolumeList(mountpoint, out string) []Subvolume {
 	var subvolumes []Subvolume
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -685,7 +700,34 @@ func (c *Client) ListSubvolumes(ctx context.Context, mountpoint string) ([]Subvo
 			UsedBytes: -1,
 		})
 	}
-	return subvolumes, nil
+	return subvolumes
+}
+
+// SnapshotSubvolume creates a bcachefs snapshot of src at dst.
+// When readOnly is true, passes -r so the snapshot cannot be modified.
+func (c *Client) SnapshotSubvolume(ctx context.Context, src, dst string, readOnly bool) error {
+	args := []string{"subvolume", "snapshot"}
+	if readOnly {
+		args = append(args, "-r")
+	}
+	args = append(args, src, dst)
+	log.Debug("Creating bcachefs snapshot", "src", src, "dst", dst, "read_only", readOnly)
+	_, err := c.run(ctx, "bcachefs", args...)
+	if err != nil {
+		log.Error("failed to snapshot subvolume", "src", src, "dst", dst, "error", err)
+	}
+	return err
+}
+
+// DeleteSnapshot deletes a bcachefs snapshot subvolume at path without checking
+// whether it is empty. Only call this for run snapshots, not user subvolumes.
+func (c *Client) DeleteSnapshot(ctx context.Context, path string) error {
+	log.Debug("Deleting bcachefs snapshot", "path", path)
+	_, err := c.run(ctx, "bcachefs", "subvolume", "delete", path)
+	if err != nil {
+		log.Error("failed to delete snapshot", "path", path, "error", err)
+	}
+	return err
 }
 
 // CreateSubvolume creates a subvolume at the given path.
@@ -835,6 +877,33 @@ func (c *Client) FolderTree(ctx context.Context, root string) (map[string]Folder
 
 // OnBcachefs reports whether path is on a mounted bcachefs filesystem.
 func (c *Client) OnBcachefs(path string) bool { return c.bcachefsMountOf(path) != "" }
+
+// BcachefsMount returns the bcachefs mountpoint path sits under, or "" if it is
+// not on a mounted bcachefs filesystem.
+func (c *Client) BcachefsMount(path string) string { return c.bcachefsMountOf(filepath.Clean(path)) }
+
+// MountedBcachefs returns every currently mounted bcachefs mountpoint, sorted.
+func (c *Client) MountedBcachefs() []string {
+	data, err := os.ReadFile(c.procMounts)
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[2] != "bcachefs" {
+			continue
+		}
+		mp := filepath.Clean(f[1])
+		if !seen[mp] {
+			seen[mp] = true
+			out = append(out, mp)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // FolderSizes measures folders with bcdu (github.com/ogglord/bcdu), which
 // reads the pool's extents and reflink btrees: data files share through

@@ -286,13 +286,61 @@ type BackupRun struct {
 	Bytes      int64            `json:"bytes"`
 }
 
-// BackupRunDetail is a run with its results per destination and folder, and
-// the copy in flight while it runs.
+// BackupRunDetail is a run with its steps, its results per destination and
+// folder, and the copy in flight while it runs.
 type BackupRunDetail struct {
 	BackupRun
+	Steps []BackupRunStep `json:"steps"`
 	Items []BackupRunItem `json:"items"`
 	// Progress The copy in flight; null when the run is not copying.
 	Progress *BackupProgress `json:"progress" doc:"The copy in flight; null when the run is not copying."`
+}
+
+// BackupStepKind is one stage of a backup run.
+type BackupStepKind string
+
+const (
+	BackupStepDumps     BackupStepKind = "dumps"
+	BackupStepSnapshots BackupStepKind = "snapshots"
+	BackupStepCopy      BackupStepKind = "copy"
+	BackupStepCleanup   BackupStepKind = "cleanup"
+)
+
+// Schema documents BackupStepKind as its enum.
+func (BackupStepKind) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(BackupStepDumps, BackupStepSnapshots, BackupStepCopy, BackupStepCleanup)
+}
+
+// BackupStepResult is how one stage of a backup run ended.
+type BackupStepResult string
+
+const (
+	BackupStepPending   BackupStepResult = "pending"
+	BackupStepRunning   BackupStepResult = "running"
+	BackupStepSuccess   BackupStepResult = "success"
+	BackupStepPartial   BackupStepResult = "partial"
+	BackupStepFailure   BackupStepResult = "failure"
+	BackupStepSkipped   BackupStepResult = "skipped"
+	BackupStepCancelled BackupStepResult = "cancelled"
+)
+
+// Schema documents BackupStepResult as its enum.
+func (BackupStepResult) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(BackupStepPending, BackupStepRunning, BackupStepSuccess,
+		BackupStepPartial, BackupStepFailure, BackupStepSkipped, BackupStepCancelled)
+}
+
+// BackupRunStep is one stage of a backup run: dumps, snapshots, copy or cleanup.
+type BackupRunStep struct {
+	Kind   BackupStepKind   `json:"kind"`
+	Result BackupStepResult `json:"result"`
+	// Count Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy.
+	Count int `json:"count" doc:"Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy."`
+	// LiveCount For copy: how many folders were read live instead of from a snapshot.
+	LiveCount  int        `json:"live_count" doc:"For copy: how many folders were read live instead of from a snapshot."`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	Error      string     `json:"error"`
 }
 
 // BackupRunItem is the outcome of one destination (its check, and for restic

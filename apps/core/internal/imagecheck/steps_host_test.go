@@ -363,6 +363,7 @@ func hostSteps(s *S) {
 		s.poolLifecycle()
 		s.subvolumeProfiles()
 		s.backupLifecycle()
+		s.backupSnapshotLifecycle()
 	})
 
 	s.Step(7, "host settings: VPN, tunnel, firewall, name and time zone", func() {

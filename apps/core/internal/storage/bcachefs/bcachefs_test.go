@@ -301,6 +301,69 @@ func TestCreateAndDeleteSubvolume(t *testing.T) {
 	}
 }
 
+func TestSnapshotsAndRecursiveSubvolumes(t *testing.T) {
+	f := cmdrunnertest.NewFake()
+	f.On("bcachefs", "subvolume", "list", "-R", "/pool").Reply(
+		"Path                     ID       Created          Flags        Size\n" +
+			"media                    2        2026-05-27 23:47 -\n" +
+			"media/photos             3        2026-05-27 23:47 -\n",
+	)
+	f.On("bcachefs", "subvolume", "snapshot").Reply("")
+	f.On("bcachefs", "subvolume", "delete").Reply("")
+
+	c := New(f)
+	c.procMounts = filepath.Join(t.TempDir(), "mounts")
+	mounts := "/dev/sda /pool bcachefs rw 0 0\n/dev/sdb /cache bcachefs rw 0 0\n/dev/nvme0n1p8 /var ext4 rw 0 0\n"
+	if err := os.WriteFile(c.procMounts, []byte(mounts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := c.BcachefsMount("/pool/media/photos"); got != "/pool" {
+		t.Fatalf("BcachefsMount = %q, want /pool", got)
+	}
+	if got := c.BcachefsMount("/var/lib/homelab"); got != "" {
+		t.Fatalf("BcachefsMount(/var/...) = %q, want empty", got)
+	}
+	if got := strings.Join(c.MountedBcachefs(), ","); got != "/cache,/pool" {
+		t.Fatalf("MountedBcachefs = %q, want /cache,/pool", got)
+	}
+
+	ctx := context.Background()
+	subs, err := c.ListSubvolumesRecursive(ctx, "/pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subs) != 2 || subs[0].Path != "/pool/media" || subs[1].Path != "/pool/media/photos" || subs[1].ID != "3" {
+		t.Fatalf("subs = %+v", subs)
+	}
+
+	if err := c.SnapshotSubvolume(ctx, "/pool/media", "/pool/.snapshots/2@run-1", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.CallsMatching("bcachefs", "subvolume", "snapshot", "-r", "/pool/media", "/pool/.snapshots/2@run-1")) != 1 {
+		t.Fatal("read-only snapshot command not run")
+	}
+
+	if err := c.SnapshotSubvolume(ctx, "/pool/media", "/pool/.snapshots/2-stage@run-1", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.CallsMatching("bcachefs", "subvolume", "snapshot", "/pool/media", "/pool/.snapshots/2-stage@run-1")) != 1 {
+		t.Fatal("writable snapshot command not run")
+	}
+
+	// DeleteSnapshot works on a non-empty snapshot directory.
+	nonEmpty := t.TempDir()
+	if err := os.WriteFile(filepath.Join(nonEmpty, "data"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteSnapshot(ctx, nonEmpty); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.CallsMatching("bcachefs", "subvolume", "delete", nonEmpty)) != 1 {
+		t.Fatal("delete snapshot not run")
+	}
+}
+
 func TestFolderSizes(t *testing.T) {
 	f := cmdrunnertest.NewFake()
 	c := New(f)

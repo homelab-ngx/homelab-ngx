@@ -226,9 +226,11 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 }
 
 // launch starts the runner in a transient unit that sees the whole
-// filesystem read-only and may write only its own files and write. It
-// returns when the unit has started, or with wait when it has ended.
-func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath string, write []string, wait bool, runnerArgs ...string) (cmdrunner.Result, error) {
+// filesystem read-only and may write only its own files and write. binds maps
+// read-only bcachefs snapshots onto the live source paths so restic and rclone
+// record the live paths. It returns when the unit has started, or with wait
+// when it has ended.
+func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath string, write []string, binds []bindMount, wait bool, runnerArgs ...string) (cmdrunner.Result, error) {
 	workDir := filepath.Dir(specPath)
 	for _, d := range []string{filepath.Dir(statePath), s.cfg.CacheDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -275,6 +277,9 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 		// "-": a local destination that is not there fails in the tool, with
 		// its own message, instead of failing the unit's start.
 		args = append(args, "-p", "ReadWritePaths=-"+w)
+	}
+	for _, bm := range binds {
+		args = append(args, "-p", "BindReadOnlyPaths="+formatBindReadOnly(bm.src, bm.dst))
 	}
 	if s.cfg.PoolMounts != nil {
 		// At a shutdown systemd stops units in the reverse of their start order:
@@ -408,37 +413,85 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		return false
 	}
 	p.spec.RunID = run.ID
-	for _, pr := range p.prepares {
-		var fail, note string
+	var steps []BackupRunStep
+	if len(p.prepares) > 0 {
+		dumpsStart := s.now()
+		upsertStep(&steps, BackupRunStep{
+			Kind:      BackupStepDumps,
+			Result:    BackupStepRunning,
+			Count:     len(p.prepares),
+			StartedAt: &dumpsStart,
+		})
+		s.saveSteps(ctx, run.ID, steps)
+		ran, skipped, failed := 0, 0, 0
+		var firstErr string
+		for _, pr := range p.prepares {
+			var fail, note string
+			switch {
+			case !pr.running:
+				skipped++
+				note = "the stack was stopped, so its prepare step did not run"
+			case s.stacks == nil:
+				skipped++
+			default:
+				ran++
+				log.Info("running the stack's prepare unit", "stack", pr.stack, "unit", pr.unit)
+				if err := s.stacks.RunPrepare(startCtx, pr.stack, pr.unit); err != nil {
+					if ctx.Err() != nil {
+						return false // the next daemon closes the run
+					}
+					if startCtx.Err() != nil {
+						dumpsEnd := s.now()
+						upsertStep(&steps, BackupRunStep{
+							Kind:       BackupStepDumps,
+							Result:     BackupStepCancelled,
+							Count:      len(p.prepares),
+							StartedAt:  &dumpsStart,
+							FinishedAt: &dumpsEnd,
+						})
+						s.saveSteps(ctx, run.ID, steps)
+						s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
+						return false
+					}
+					failed++
+					log.Warn("prepare unit failed", "stack", pr.stack, "unit", pr.unit, "error", err)
+					fail = fmt.Sprintf("the prepare step %s failed: %s", pr.unit, err)
+					if firstErr == "" {
+						firstErr = fail
+					}
+				}
+			}
+			for i := range p.spec.Folders {
+				if p.folderStack[i] != pr.stack {
+					continue
+				}
+				if fail != "" && p.spec.Folders[i].Fail == "" {
+					p.spec.Folders[i].Fail = fail
+				}
+				if note != "" {
+					p.spec.Folders[i].Note = note
+				}
+			}
+		}
+		dumpsEnd := s.now()
+		dumpsRes := BackupStepSuccess
 		switch {
-		case !pr.running:
-			note = "the stack was stopped, so its prepare step did not run"
-		case s.stacks == nil:
-		default:
-			log.Info("running the stack's prepare unit", "stack", pr.stack, "unit", pr.unit)
-			if err := s.stacks.RunPrepare(startCtx, pr.stack, pr.unit); err != nil {
-				if ctx.Err() != nil {
-					return false // the next daemon closes the run
-				}
-				if startCtx.Err() != nil {
-					s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-					return false
-				}
-				log.Warn("prepare unit failed", "stack", pr.stack, "unit", pr.unit, "error", err)
-				fail = fmt.Sprintf("the prepare step %s failed: %s", pr.unit, err)
-			}
+		case failed > 0 && failed == ran:
+			dumpsRes = BackupStepFailure
+		case failed > 0:
+			dumpsRes = BackupStepPartial
+		case ran == 0 && skipped > 0:
+			dumpsRes = BackupStepSkipped
 		}
-		for i := range p.spec.Folders {
-			if p.folderStack[i] != pr.stack {
-				continue
-			}
-			if fail != "" && p.spec.Folders[i].Fail == "" {
-				p.spec.Folders[i].Fail = fail
-			}
-			if note != "" {
-				p.spec.Folders[i].Note = note
-			}
-		}
+		upsertStep(&steps, BackupRunStep{
+			Kind:       BackupStepDumps,
+			Result:     dumpsRes,
+			Count:      len(p.prepares),
+			StartedAt:  &dumpsStart,
+			FinishedAt: &dumpsEnd,
+			Error:      firstErr,
+		})
+		s.saveSteps(ctx, run.ID, steps)
 	}
 	if p.core && s.cfg.Snapshot != nil {
 		if err := s.cfg.Snapshot(startCtx); err != nil {
@@ -460,6 +513,40 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
 		return false
 	}
+
+	binds, liveCount, takenCount, snapCancelled := s.prepareSnapshots(startCtx, run.ID, p, &steps, log)
+	if ctx.Err() != nil {
+		return false
+	}
+	if snapCancelled {
+		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
+		return false
+	}
+	s.mu.Lock()
+	stopped = s.goingDown || startCtx.Err() != nil
+	s.mu.Unlock()
+	if stopped {
+		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
+		return false
+	}
+
+	copyStart := s.now()
+	upsertStep(&steps, BackupRunStep{
+		Kind:      BackupStepCopy,
+		Result:    BackupStepRunning,
+		Count:     len(p.spec.Folders),
+		LiveCount: liveCount,
+		StartedAt: &copyStart,
+	})
+	if takenCount > 0 {
+		upsertStep(&steps, BackupRunStep{
+			Kind:   BackupStepCleanup,
+			Result: BackupStepPending,
+			Count:  takenCount,
+		})
+	}
+	s.saveSteps(ctx, run.ID, steps)
+
 	dir := s.runDir(run.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.finish(ctx, run, ResultFailure, "the run could not be prepared: "+err.Error(), nil)
@@ -474,7 +561,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	_ = os.Remove(s.statePath(run.ID))
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
 	defer cancel()
-	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup: "+b.Name, specPath, s.statePath(run.ID), p.write, false); err != nil {
+	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup: "+b.Name, specPath, s.statePath(run.ID), p.write, binds, false); err != nil {
 		_ = os.RemoveAll(dir)
 		s.finish(ctx, run, ResultFailure, "the run could not be started: "+err.Error(), nil)
 		return false
@@ -637,11 +724,26 @@ func summarize(items []runfile.Item) string {
 	return fmt.Sprintf("%s and %d more failed", strings.Join(failed[:2], ", "), len(failed)-2)
 }
 
-// finish writes the run's result and items, opens or resolves the backup's
-// problem, sends the healthcheck ping and removes the run's files. The poll
-// is over, so a daemon stopping now must not cancel any of it.
+// finish deletes the run's snapshots, writes the run's steps, result and items,
+// sweeps leftover snapshots, opens or resolves the backup's problem, sends the
+// healthcheck ping and removes the run's files. The poll is over, so a daemon
+// stopping now must not cancel any of it.
 func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg string, items []runfile.Item) {
 	ctx = context.WithoutCancel(ctx)
+	steps := s.loadSteps(ctx, run.ID)
+	if cp := findStep(steps, BackupStepCopy); cp != nil && (cp.Result == BackupStepRunning || cp.Result == BackupStepPending) {
+		end := s.now()
+		cp.FinishedAt = &end
+		cp.Result = stepResultFromRun(result)
+		if result != ResultSuccess && result != ResultCancelled {
+			cp.Error = msg
+		}
+	}
+	snStep := findStep(steps, BackupStepSnapshots)
+	hadSnapshots := snStep != nil && snStep.Count > 0
+	if cleanup := s.cleanupRunSnapshots(ctx, run.ID, hadSnapshots); cleanup != nil {
+		upsertStep(&steps, *cleanup)
+	}
 	var files, bytes int64
 	for _, it := range items {
 		if it.Kind == runfile.ItemFolder {
@@ -664,6 +766,11 @@ func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg s
 				return err
 			}
 		}
+		if err := q.UpdateBackupRunSteps(ctx, store.UpdateBackupRunStepsParams{
+			Steps: encodeSteps(steps), ID: run.ID,
+		}); err != nil {
+			return err
+		}
 		return q.FinishBackupRun(ctx, store.FinishBackupRunParams{
 			FinishedAt: &fin, Result: result, Error: msg, Files: files, Bytes: bytes, ID: run.ID,
 		})
@@ -674,6 +781,7 @@ func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg s
 		_ = os.Remove(s.statePath(run.ID))
 	}
 	_ = os.RemoveAll(s.runDir(run.ID))
+	s.sweepSnapshots(ctx, run.ID)
 	s.log.Info("backup run finished", "backup", run.BackupName, "run_id", run.ID, "result", result, "error", msg)
 	if run.BackupID == nil || result == ResultUnknown {
 		return // an unknown outcome leaves the problem as it is
@@ -822,7 +930,7 @@ func (s *Service) RunDetail(ctx context.Context, runID int64) (BackupRunDetail, 
 	if err != nil {
 		return BackupRunDetail{}, err
 	}
-	out := BackupRunDetail{BackupRun: runView(row), Items: []BackupRunItem{}}
+	out := BackupRunDetail{BackupRun: runView(row), Steps: decodeSteps(row.Steps), Items: []BackupRunItem{}}
 	if row.Result == ResultRunning {
 		st, err := runfile.ReadState(s.statePath(runID))
 		if err != nil {

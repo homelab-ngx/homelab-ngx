@@ -217,7 +217,7 @@ export function notificationHref(key: string | null | undefined): string | null 
     if (k.startsWith("backup:") || k.startsWith("backup-stopped:")) return `/backups/${encodeURIComponent(k.slice(k.indexOf(":") + 1))}`;
     if (k.startsWith("backup-stale:")) return `/backups/${encodeURIComponent(k.slice("backup-stale:".length))}`;
     if (k.startsWith("backup-coverage:")) return "/backups";
-    if (k === "appdata-on-system" || k.startsWith("storage-missing:") || k.startsWith("storage-readonly:")) return "/storage";
+    if (k === "appdata-on-system" || k.startsWith("storage-missing:") || k.startsWith("storage-readonly:") || k.startsWith("snapshot-left:")) return "/storage";
     if (k.startsWith("disk:") || k.startsWith("disk-remove:")) return "/storage";
     if (k.startsWith("image-release:") || k.startsWith("image-boot:") || k.startsWith("core-deploy:") || k.startsWith("host-rebuild:")) return "/settings/updates";
     if (k === "host:power") return "/settings/system";

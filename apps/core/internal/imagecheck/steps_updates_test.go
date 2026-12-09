@@ -172,6 +172,7 @@ func updateSteps(s *S) {
 			s.poolLifecycle()
 			s.subvolumeProfiles()
 			s.backupLifecycle()
+			s.backupSnapshotLifecycle()
 			if !s.st.SMTPRelay {
 				s.testSMTPRelay()
 				if s.st.SMTPRelay {

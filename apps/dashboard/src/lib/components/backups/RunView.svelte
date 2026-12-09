@@ -5,7 +5,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { bytes, duration, stamp } from "#lib/format.ts";
-  import { backupKeys, byDestination, ITEM_STATE, RUN_STATE, TRIGGER, type RunDetail, type RunItem } from "#lib/backups.ts";
+  import { backupKeys, byDestination, ITEM_STATE, RUN_STATE, STEP_STATE, TRIGGER, type RunDetail, type RunItem, type RunStep } from "#lib/backups.ts";
   import AskButton from "#lib/components/ask/AskButton.svelte";
   import RunProgress from "./RunProgress.svelte";
   import { followEnd } from "#lib/follow.ts";
@@ -31,6 +31,7 @@
   }));
 
   const took = (it: RunItem) => (it.started_at ? duration(it.started_at, it.finished_at) : "–");
+  const stepTook = (step: RunStep) => (step.started_at ? duration(step.started_at, step.finished_at) : "–");
 </script>
 
 {#if run.error}
@@ -75,6 +76,43 @@
     <div class="mt-3 rounded-md border border-line px-3 py-2">
       <RunProgress run={r} />
     </div>
+  {/if}
+
+  {#if r.steps.length > 0}
+    <section class="mt-4" aria-label="Run steps">
+      <div class="overflow-x-auto rounded-lg border border-line">
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="border-b border-line bg-sunken">
+              <th scope="col" class="label px-3 py-1.5">Step</th>
+              <th scope="col" class="label px-3 py-1.5 text-right">Duration</th>
+              <th scope="col" class="label px-3 py-1.5">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each r.steps as step (step.kind)}
+              {@const ss = STEP_STATE[step.result]}
+              <tr class="border-b border-line align-baseline last:border-0">
+                <td class="px-3 py-1.5">
+                  {#if step.kind === "dumps"}
+                    Dumps{#if step.count > 0}<span class="text-muted"> · {step.count === 1 ? "1 stack" : `${step.count} stacks`}</span>{/if}
+                  {:else if step.kind === "snapshots"}
+                    Snapshots{#if step.count > 0}<span class="text-muted"> · {step.count}</span>{/if}
+                  {:else if step.kind === "copy"}
+                    Copy{#if step.count > 0}<span class="text-muted"> · {step.count === 1 ? "1 folder" : `${step.count} folders`}{#if step.live_count > 0}, {step.live_count} live{/if}</span>{/if}
+                  {:else}
+                    Snapshots Deleted
+                  {/if}
+                  {#if step.error}<div class="mt-0.5 text-xs break-words text-bad">{step.error}</div>{/if}
+                </td>
+                <td class="px-3 py-1.5 text-right whitespace-nowrap tabular-nums">{stepTook(step)}</td>
+                <td class="px-3 py-1.5"><Pill tone={ss.tone}>{ss.label}</Pill></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
   {/if}
 
   {#each groups as g (g.name)}

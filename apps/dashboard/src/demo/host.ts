@@ -2928,8 +2928,19 @@ export function runBackup(h: Host, id: number): { run_id: number } {
     result: "running",
     trigger: "manual",
   };
+  const snaps = b.sources.filter((s) => s.host_path.startsWith("/pool") || s.host_path.startsWith("/cache")).length;
+  const live = b.sources.length - snaps;
   const detail: Schema<"BackupRunDetail"> = {
     ...r,
+    steps: [
+      ...(snaps > 0
+        ? [{ kind: "snapshots" as const, result: "success" as const, count: snaps, live_count: 0, started_at: r.started_at, finished_at: r.started_at, error: "" }]
+        : []),
+      { kind: "copy" as const, result: "running" as const, count: b.sources.length, live_count: live, started_at: r.started_at, finished_at: null, error: "" },
+      ...(snaps > 0
+        ? [{ kind: "cleanup" as const, result: "pending" as const, count: snaps, live_count: 0, started_at: null, finished_at: null, error: "" }]
+        : []),
+    ],
     progress: {
       bytes_done: 0,
       bytes_total: size,
@@ -2978,6 +2989,12 @@ export function runBackup(h: Host, id: number): { run_id: number } {
       result: "success",
     });
     Object.assign(detail, r, { progress: null });
+    detail.steps = detail.steps.map((s) => ({
+      ...s,
+      result: "success" as const,
+      started_at: s.started_at ?? end,
+      finished_at: s.finished_at ?? end,
+    }));
     detail.items = detail.items.map((i) => ({
       ...i,
       result: "success" as const,

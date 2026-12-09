@@ -8,6 +8,7 @@ export type Backup = Schema<"Backup">;
 export type Run = Schema<"BackupRun">;
 export type RunDetail = Schema<"BackupRunDetail">;
 export type RunItem = Schema<"BackupRunItem">;
+export type RunStep = Schema<"BackupRunStep">;
 export type Preview = Schema<"BackupPreview">;
 export type PreviewItem = Schema<"BackupPreviewItem">;
 export type Destination = Schema<"Destination">;
@@ -201,6 +202,16 @@ export const ITEM_STATE: Record<RunItem["result"], State> = {
   pending: { tone: "idle", label: "waiting" },
   running: { tone: "info", label: "copying" },
   success: { tone: "ok", label: "ok" },
+  partial: { tone: "warn", label: "partial" },
+  failure: { tone: "bad", label: "failed" },
+  skipped: { tone: "idle", label: "skipped" },
+  cancelled: { tone: "warn", label: "stopped" },
+};
+
+export const STEP_STATE: Record<RunStep["result"], State> = {
+  pending: { tone: "idle", label: "waiting" },
+  running: { tone: "info", label: "running" },
+  success: { tone: "ok", label: "done" },
   partial: { tone: "warn", label: "partial" },
   failure: { tone: "bad", label: "failed" },
   skipped: { tone: "idle", label: "skipped" },

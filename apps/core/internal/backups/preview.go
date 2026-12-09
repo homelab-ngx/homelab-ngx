@@ -176,7 +176,7 @@ func (s *Service) startPreview(ctx context.Context, b store.Backup) bool {
 	defer cancel()
 	// --preview is what makes it a preview: a runner that does not know the
 	// argument exits instead of copying.
-	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup preview: "+b.Name, specPath, s.previewStatePath(b.ID), p.write, false, "--preview"); err != nil {
+	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup preview: "+b.Name, specPath, s.previewStatePath(b.ID), p.write, nil, false, "--preview"); err != nil {
 		_ = os.RemoveAll(dir)
 		s.finishPreview(ctx, b.ID, ResultFailure, "the preview could not be started: "+err.Error(), nil)
 		return false

@@ -71,6 +71,7 @@ type BackupRun struct {
 	Error      string
 	Files      int64
 	Bytes      int64
+	Steps      string
 }
 
 type BackupRunItem struct {
