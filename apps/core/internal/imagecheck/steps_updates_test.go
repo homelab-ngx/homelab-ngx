@@ -110,10 +110,10 @@ func updateSteps(s *S) {
 				s.die("the core extension is not merged on %s", next)
 			}
 			s.fixedIDs()
-			// next has no /pool: a pool the first version mounted there is
-			// mounted again by hand, under its name, and the stack is given
-			// its new path.
-			if s.st.Pool == "/pool" && s.has("pools mounted under /var/mnt", s.probe("test -L /mnt")) {
+			// next has no /pool (a pre-arrays release that mounts under /var/mnt):
+			// a pool the first version mounted at /pool is mounted again by hand,
+			// under its name, and the stack is given its new path.
+			if s.st.Pool == "/pool" && !s.arrays() && s.has("pools mounted under /var/mnt", s.probe("test -L /mnt")) {
 				s.st.Pool = "/var/mnt/pool"
 				s.ask("POST", "storage/mount", `{"devices":["/dev/vdb","/dev/vdc"]}`, "mount refused on "+next)
 				s.put("stacks/site/variables/SITE_DIR", map[string]string{"value": s.st.Pool + "/site"}, "variable refused on "+next)
