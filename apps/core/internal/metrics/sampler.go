@@ -62,6 +62,8 @@ const (
 	figMemoryMax
 	figPowerCPU
 	figPowerWall
+	figSwap // swap in use (host only)
+	figZram // RAM the zram devices take (host only)
 	nFig
 )
 
@@ -277,6 +279,9 @@ func (m *Metrics) tick(ctx context.Context) {
 			}
 		}
 	}
+	if hostOK {
+		s.host[figSwap], s.host[figZram] = hostSwap(m.paths.Proc, m.paths.Block)
+	}
 	s.parts = m.readParts(next, now)
 	m.prev = next
 
@@ -469,6 +474,7 @@ func framesOf(ss []sample, step int, withMax bool) MetricFrames {
 	}
 	f.TempCPU, f.TempDisk = column(hosts, figTempCPU), column(hosts, figTempDisk)
 	f.PowerCPU, f.PowerWall = column(hosts, figPowerCPU), column(hosts, figPowerWall)
+	f.Swap, f.Zram = column(hosts, figSwap), column(hosts, figZram)
 	return f
 }
 

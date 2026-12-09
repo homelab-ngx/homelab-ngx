@@ -4488,6 +4488,234 @@
         ],
         "type": "object"
       },
+      "MemoryProfileSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "enum": [
+              "off",
+              "balanced",
+              "generous"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      },
+      "MemoryProfileStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "MemAvailable, bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pressure": {
+            "enum": [
+              "none",
+              "backed_off"
+            ],
+            "type": "string"
+          },
+          "profile": {
+            "enum": [
+              "off",
+              "balanced",
+              "generous"
+            ],
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "spare": {
+            "$ref": "#/components/schemas/MemorySpare"
+          },
+          "swap": {
+            "$ref": "#/components/schemas/MemorySwap"
+          },
+          "tunables": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryTunable"
+            },
+            "type": "array"
+          },
+          "zram": {
+            "$ref": "#/components/schemas/MemoryZram"
+          }
+        },
+        "required": [
+          "read_only",
+          "spare",
+          "available",
+          "zram",
+          "swap",
+          "pressure",
+          "tunables",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "MemorySpare": {
+        "additionalProperties": false,
+        "properties": {
+          "floor": {
+            "description": "Kept free for spikes and the kernel, bytes: 2 GiB or a quarter of RAM, whichever is more.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "history",
+              "estimate"
+            ],
+            "type": "string"
+          },
+          "spare": {
+            "description": "Total less the working set and the floor, bytes; never below 0.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "MemTotal, bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "working_set": {
+            "description": "Memory the host needs at a busy moment, bytes: the 95th percentile of the last 7 days.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "working_set",
+          "source",
+          "floor",
+          "spare"
+        ],
+        "type": "object"
+      },
+      "MemorySwap": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "description": "Bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used": {
+            "description": "Bytes.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "used"
+        ],
+        "type": "object"
+      },
+      "MemoryTunable": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "Why the value was refused or skipped.",
+            "type": "string"
+          },
+          "name": {
+            "enum": [
+              "zram",
+              "zswap",
+              "swappiness",
+              "page_cluster",
+              "vfs_cache_pressure",
+              "dirty_bytes",
+              "stacks_low",
+              "backup_limit",
+              "nix_limit",
+              "core_min",
+              "oomd",
+              "journal_sync",
+              "btree_seeks",
+              "preload"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "set",
+              "boot",
+              "skipped",
+              "backed_off",
+              "refused",
+              "unsupported"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The value in force, or empty when the profile leaves the boot value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "state",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "MemoryZram": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Whether /dev/zram0 is in use as swap.",
+            "type": "boolean"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "compressed": {
+            "description": "Bytes they take compressed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "disk_size": {
+            "description": "Uncompressed capacity, bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mem_limit": {
+            "description": "Most RAM the compressed pages may take, bytes; 0 is no limit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mem_used": {
+            "description": "RAM the device takes, bytes, with its overhead.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stored": {
+            "description": "Uncompressed bytes stored.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "algorithm",
+          "disk_size",
+          "mem_limit",
+          "stored",
+          "compressed",
+          "mem_used"
+        ],
+        "type": "object"
+      },
       "MetricFrames": {
         "additionalProperties": false,
         "properties": {
@@ -4504,7 +4732,7 @@
           },
           "kernel": {
             "$ref": "#/components/schemas/MetricSeries",
-            "description": "The rest of the host: the kernel's own work and caches, such as the file system's. CPU, memory and disk only."
+            "description": "The rest of the host: the kernel's own work and caches, such as the file system's, and the RAM the compressed swap (zram) takes. CPU, memory and disk only."
           },
           "power_cpu": {
             "description": "CPU package power in W, from RAPL; null where the host has none.",
@@ -4545,6 +4773,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "swap": {
+            "description": "Swap in use in bytes, all devices together.",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
           "temp_cpu": {
             "description": "CPU package temperature in °C.",
             "items": {
@@ -4557,6 +4795,16 @@
           },
           "temp_disk": {
             "description": "System disk temperature in °C.",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "zram": {
+            "description": "RAM the compressed swap (zram) takes in bytes, part of the host's memory and of the kernel's; 0 without zram.",
             "items": {
               "type": [
                 "number",
@@ -4577,7 +4825,9 @@
           "temp_cpu",
           "temp_disk",
           "power_cpu",
-          "power_wall"
+          "power_wall",
+          "swap",
+          "zram"
         ],
         "type": "object"
       },
@@ -33484,6 +33734,248 @@
         "summary": "Install what is staged, the image and the core extension, in one operation.",
         "tags": [
           "sysupdates"
+        ]
+      }
+    },
+    "/system/memory-profile": {
+      "get": {
+        "description": "spare is RAM less the working set (the 95th percentile of the last 7 days of memory in use, estimated from now before a day of history) and a floor of 2 GiB or a quarter of RAM. pressure is backed_off while memory is short: preloading stops and backups get less room until memory has been fine for 5 minutes. tunables say what the profile set on this host and what was refused or skipped.",
+        "operationId": "getMemoryProfile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProfileStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The memory profile, the spare RAM, compressed swap, and what the profile set.",
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "description": "Applied at once and again at every start; nothing needs a reboot. off puts back what the host booted with. balanced adds compressed swap in RAM (zram), protects the stacks' memory, limits backups and Nix builds and lets systemd-oomd stop them under pressure, and syncs the journal every 15 minutes. generous leans harder on zram and the caches, syncs the journal every 30 minutes, and warms the page cache after a start. A stack takes the journal interval at its next update and start. `409 managed_by_nixos` on a NixOS host.",
+        "operationId": "setMemoryProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProfileSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProfileStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Choose the memory profile.",
+        "tags": [
+          "system"
         ]
       }
     },

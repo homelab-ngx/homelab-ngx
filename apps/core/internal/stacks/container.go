@@ -610,6 +610,12 @@ func (s *Service) boot(ctx context.Context, name, subnet string, ev enabledView)
 	if err := s.writeHosts(ctx, name, subnet); err != nil {
 		return fmt.Errorf("writing the stack's hosts file: %w", err)
 	}
+	// The journald drop-in beside it follows the host's memory profile.
+	if dir, err := s.stateDirWrite(ctx, name); err == nil {
+		if _, err := s.writeJournald(dir); err != nil {
+			return fmt.Errorf("writing the stack's journald settings: %w", err)
+		}
+	}
 	// The disabled services are written again on every boot too, for the
 	// same reason, and so is a manifest that dropped one of them.
 	if err := s.writeMasks(name, ev.masks); err != nil {

@@ -2976,6 +2976,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/memory-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The memory profile, the spare RAM, compressed swap, and what the profile set.
+         * @description spare is RAM less the working set (the 95th percentile of the last 7 days of memory in use, estimated from now before a day of history) and a floor of 2 GiB or a quarter of RAM. pressure is backed_off while memory is short: preloading stops and backups get less room until memory has been fine for 5 minutes. tunables say what the profile set on this host and what was refused or skipped.
+         */
+        get: operations["getMemoryProfile"];
+        /**
+         * Choose the memory profile.
+         * @description Applied at once and again at every start; nothing needs a reboot. off puts back what the host booted with. balanced adds compressed swap in RAM (zram), protects the stacks' memory, limits backups and Nix builds and lets systemd-oomd stop them under pressure, and syncs the journal every 15 minutes. generous leans harder on zram and the caches, syncs the journal every 30 minutes, and warms the page cache after a start. A stack takes the journal interval at its next update and start. `409 managed_by_nixos` on a NixOS host.
+         */
+        put: operations["setMemoryProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/power": {
         parameters: {
             query?: never;
@@ -4703,11 +4727,107 @@ export interface components {
             /** @description The manifest format version the stack's manifest declares. Empty when it could not be read. */
             version: string;
         };
+        MemoryProfileSettings: {
+            /** @enum {string} */
+            profile: "off" | "balanced" | "generous";
+        };
+        MemoryProfileStatus: {
+            /**
+             * Format: int64
+             * @description MemAvailable, bytes.
+             */
+            available: number;
+            /** @enum {string} */
+            pressure: "none" | "backed_off";
+            /** @enum {string} */
+            profile: "off" | "balanced" | "generous";
+            read_only: boolean;
+            spare: components["schemas"]["MemorySpare"];
+            swap: components["schemas"]["MemorySwap"];
+            tunables: components["schemas"]["MemoryTunable"][];
+            zram: components["schemas"]["MemoryZram"];
+        };
+        MemorySpare: {
+            /**
+             * Format: int64
+             * @description Kept free for spikes and the kernel, bytes: 2 GiB or a quarter of RAM, whichever is more.
+             */
+            floor: number;
+            /** @enum {string} */
+            source: "history" | "estimate";
+            /**
+             * Format: int64
+             * @description Total less the working set and the floor, bytes; never below 0.
+             */
+            spare: number;
+            /**
+             * Format: int64
+             * @description MemTotal, bytes.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Memory the host needs at a busy moment, bytes: the 95th percentile of the last 7 days.
+             */
+            working_set: number;
+        };
+        MemorySwap: {
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            used: number;
+        };
+        MemoryTunable: {
+            /** @description Why the value was refused or skipped. */
+            detail: string;
+            /** @enum {string} */
+            name: "zram" | "zswap" | "swappiness" | "page_cluster" | "vfs_cache_pressure" | "dirty_bytes" | "stacks_low" | "backup_limit" | "nix_limit" | "core_min" | "oomd" | "journal_sync" | "btree_seeks" | "preload";
+            /** @enum {string} */
+            state: "set" | "boot" | "skipped" | "backed_off" | "refused" | "unsupported";
+            /** @description The value in force, or empty when the profile leaves the boot value. */
+            value: string;
+        };
+        MemoryZram: {
+            /** @description Whether /dev/zram0 is in use as swap. */
+            active: boolean;
+            algorithm: string;
+            /**
+             * Format: int64
+             * @description Bytes they take compressed.
+             */
+            compressed: number;
+            /**
+             * Format: int64
+             * @description Uncompressed capacity, bytes.
+             */
+            disk_size: number;
+            /**
+             * Format: int64
+             * @description Most RAM the compressed pages may take, bytes; 0 is no limit.
+             */
+            mem_limit: number;
+            /**
+             * Format: int64
+             * @description RAM the device takes, bytes, with its overhead.
+             */
+            mem_used: number;
+            /**
+             * Format: int64
+             * @description Uncompressed bytes stored.
+             */
+            stored: number;
+        };
         MetricFrames: {
             /** @description Each point's time in unix seconds, oldest first. */
             at: number[];
             host: components["schemas"]["MetricSeries"];
-            /** @description The rest of the host: the kernel's own work and caches, such as the file system's. CPU, memory and disk only. */
+            /** @description The rest of the host: the kernel's own work and caches, such as the file system's, and the RAM the compressed swap (zram) takes. CPU, memory and disk only. */
             kernel: components["schemas"]["MetricSeries"];
             /** @description CPU package power in W, from RAPL; null where the host has none. */
             power_cpu: (number | null)[];
@@ -4725,10 +4845,14 @@ export interface components {
              * @description The usual distance between points in seconds.
              */
             step: number;
+            /** @description Swap in use in bytes, all devices together. */
+            swap: (number | null)[];
             /** @description CPU package temperature in °C. */
             temp_cpu: (number | null)[];
             /** @description System disk temperature in °C. */
             temp_disk: (number | null)[];
+            /** @description RAM the compressed swap (zram) takes in bytes, part of the host's memory and of the kernel's; 0 without zram. */
+            zram: (number | null)[];
         };
         MetricSeries: {
             /** @description Share of the whole machine in percent; the stacks and the core parts (services, sessions, kernel) add up to the host. */
@@ -19425,6 +19549,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CoreDeploy"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getMemoryProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProfileStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setMemoryProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryProfileSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProfileStatus"];
                 };
             };
             /** @description Bad Request */

@@ -83,6 +83,8 @@ export function appendFrames(a: Frames, b: Frames, keep = LIVE_SPAN): Frames {
     temp_disk: [...a.temp_disk, ...b.temp_disk].slice(from),
     power_cpu: [...a.power_cpu, ...b.power_cpu].slice(from),
     power_wall: [...a.power_wall, ...b.power_wall].slice(from),
+    swap: [...a.swap, ...b.swap].slice(from),
+    zram: [...a.zram, ...b.zram].slice(from),
   };
 }
 
@@ -99,6 +101,8 @@ export function emptyFrames(): Frames {
     temp_disk: [],
     power_cpu: [],
     power_wall: [],
+    swap: [],
+    zram: [],
   };
 }
 

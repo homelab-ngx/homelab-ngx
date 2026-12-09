@@ -10,17 +10,19 @@ import (
 
 	"github.com/urfave/cli/v2"
 
+	"homelab-ngx.com/core/internal/memprofile"
 	"homelab-ngx.com/core/internal/metrics"
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/powermeter"
 	"homelab-ngx.com/core/internal/powerprofile"
 )
 
-// systemCmd reboots and powers off the host, and sets its power profile.
+// systemCmd reboots and powers off the host, and sets its power and memory
+// profiles.
 func systemCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "system",
-		Usage: "Reboot or power off the host, or set its power profile",
+		Usage: "Reboot or power off the host, or set its power or memory profile",
 		Subcommands: []*cli.Command{
 			powerCmd(power.Reboot, "Stop the stacks, unmount the pools, then reboot", nil),
 			powerCmd(power.PowerOff, "Stop the stacks, unmount the pools, then power off", []string{"shutdown"}),
@@ -40,6 +42,7 @@ func systemCmd() *cli.Command {
 				},
 			},
 			profileCmd(),
+			memoryCmd(),
 			{
 				Name:  "cancel",
 				Usage: "Call off the scheduled reboot or poweroff",
@@ -392,5 +395,80 @@ func printProfile(st powerprofile.PowerProfileStatus) {
 			l1 = "no ASPM"
 		}
 		fmt.Printf("wired: %s %s %s %s, %s, L1 %s, %d rx missed\n", w.Device, w.ID, w.Driver, w.Iface, sleep, l1, w.RxMissed)
+	}
+}
+
+// memoryCmd shows and sets the memory profile.
+func memoryCmd() *cli.Command {
+	return &cli.Command{
+		Name:  "memory",
+		Usage: "Show the memory profile, the spare RAM and compressed swap",
+		Action: func(c *cli.Context) error {
+			st, err := call[memprofile.MemoryProfileStatus](c.Context, http.MethodGet, "/system/memory-profile", nil)
+			if err != nil {
+				return err
+			}
+			if jsonFlag(c) {
+				return printJSON(st)
+			}
+			printMemory(*st)
+			return nil
+		},
+		Subcommands: []*cli.Command{{
+			Name:      "set",
+			Usage:     "Choose off (minimal), balanced or generous",
+			ArgsUsage: "<off|balanced|generous>",
+			Action: func(c *cli.Context) error {
+				if c.NArg() != 1 {
+					return fmt.Errorf("usage: homelab system memory set <off|balanced|generous>")
+				}
+				in := memprofile.MemoryProfileSettings{Profile: memprofile.MemoryProfile(c.Args().First())}
+				st, err := call[memprofile.MemoryProfileStatus](c.Context, http.MethodPut, "/system/memory-profile", in)
+				if err != nil {
+					return err
+				}
+				if jsonFlag(c) {
+					return printJSON(st)
+				}
+				printMemory(*st)
+				return nil
+			},
+		}},
+	}
+}
+
+// gib is a byte count in GiB to one decimal.
+func gib(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
+
+func printMemory(st memprofile.MemoryProfileStatus) {
+	fmt.Printf("profile:   %s\n", st.Profile)
+	if st.ReadOnly {
+		fmt.Println("read only: the host is not on the image")
+	}
+	sp := st.Spare
+	fmt.Printf("spare:     %s of %s (working set %s from %s, floor %s)\n",
+		gib(sp.Spare), gib(sp.Total), gib(sp.WorkingSet), sp.Source, gib(sp.Floor))
+	fmt.Printf("available: %s\n", gib(st.Available))
+	if z := st.Zram; z.Active {
+		line := fmt.Sprintf("zram:      %s stored in %s (%s, %s max)", gib(z.Stored), gib(z.MemUsed), z.Algorithm, gib(z.DiskSize))
+		if z.Compressed > 0 {
+			line += fmt.Sprintf(", %.1fx", float64(z.Stored)/float64(z.Compressed))
+		}
+		fmt.Println(line)
+	}
+	fmt.Printf("swap:      %s of %s in use\n", gib(st.Swap.Used), gib(st.Swap.Total))
+	if st.Pressure == memprofile.PressureBackedOff {
+		fmt.Println("pressure:  backed off; preloading stops and backups get less room")
+	}
+	for _, t := range st.Tunables {
+		v := t.Value
+		if v == "" {
+			v = "boot value"
+		}
+		line := fmt.Sprintf("  %-18s %-11s %s", t.Name, t.State, v)
+		if t.Detail != "" {
+			line += ": " + t.Detail
+		}
+		fmt.Println(line)
 	}
 }

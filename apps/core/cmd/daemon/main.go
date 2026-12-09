@@ -38,6 +38,7 @@ import (
 	"homelab-ngx.com/core/internal/llm"
 	logging "homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/marketplace"
+	"homelab-ngx.com/core/internal/memprofile"
 	"homelab-ngx.com/core/internal/metrics"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
@@ -234,7 +235,8 @@ func run(configPath string) error {
 	}
 	bk := backups.New(bkCfg, sd, r, st, stackBackups{stacksSvc}, notify, backups.NewHealthchecks(), logging.Logger("backups"))
 	stacksSvc.OnBackupFoldersAdded(bk.FoldersAdded)
-	stor := storage.New(bcachefs.New(r), cfg, nil)
+	bc := bcachefs.New(r)
+	stor := storage.New(bc, cfg, nil)
 	stor.UseStore(st)
 	stor.UsePartitions(st)
 	stor.UseStackFolders(stacksSvc)
@@ -272,6 +274,15 @@ func run(configPath string) error {
 	pm := powermeter.New(st, stackHost.AgeKeyFile, logging.Logger("powermeter"))
 	met.SetWall(pm.Wall)
 	met.SetProfile(pp.Profile)
+	// The memory profile is applied at every start too: zram, the sysctls
+	// and the runtime unit properties are gone after a reboot. It reads the
+	// working set from metrics.db, and hands the stacks their journald
+	// drop-in.
+	mp := memprofile.New(memprofile.DefaultPaths(), st,
+		hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage, memprofile.Options{
+			Runner: r, History: met, ShrinkBtree: bc.ShrinkBtreeCache, OnJournald: stacksSvc.RefreshJournald,
+		}, logging.Logger("memprofile"))
+	stacksSvc.UseJournald(mp.StackJournald)
 
 	// Ask reads the same log viewer list the Logs page does.
 	logs := system.New(cfg, r, logSources{stackUnits{stacksSvc}, bk, hostSvc})
@@ -299,7 +310,7 @@ func run(configPath string) error {
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, marketplace: marketplaceSvc,
 		sysupdates: sysMod, notifications: notify, channels: channels, hostcfg: hostSvc, config: cfg, runner: r, metrics: met,
 		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc,
-		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, powerMeter: pm,
+		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, memoryProfile: mp, powerMeter: pm,
 	})
 
 	// ── Run ─────────────────────────────────────────────────────────────
@@ -354,6 +365,7 @@ func run(configPath string) error {
 	// still mounting stops what started.
 	g.Go(func() error { pw.Run(gctx); return nil })
 	g.Go(func() error { pp.Run(gctx); return nil })
+	g.Go(func() error { mp.Run(gctx); return nil })
 	g.Go(func() error { pm.Run(gctx); return nil })
 	// Said only once the daemon has stayed up a while: a daemon that dies at
 	// every start would otherwise send one at each of systemd's restarts.

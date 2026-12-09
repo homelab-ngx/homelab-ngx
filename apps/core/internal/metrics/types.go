@@ -74,8 +74,8 @@ type MetricFrames struct {
 	// Sessions is user.slice: login sessions and the user services they run.
 	Sessions MetricSeries `json:"sessions" doc:"Login sessions and the user services they run (user.slice), such as coding agents. CPU, memory and disk only."`
 	// Kernel is what is left of the host: the kernel's own work and caches,
-	// such as the file system's btree cache.
-	Kernel MetricSeries            `json:"kernel" doc:"The rest of the host: the kernel's own work and caches, such as the file system's. CPU, memory and disk only."`
+	// such as the file system's btree cache, and the compressed swap.
+	Kernel MetricSeries            `json:"kernel" doc:"The rest of the host: the kernel's own work and caches, such as the file system's, and the RAM the compressed swap (zram) takes. CPU, memory and disk only."`
 	Stacks map[string]MetricSeries `json:"stacks"`
 	// TempCPU and TempDisk are the CPU package and NVMe temperatures in °C.
 	TempCPU  []Num `json:"temp_cpu" doc:"CPU package temperature in °C."`
@@ -84,6 +84,10 @@ type MetricFrames struct {
 	PowerCPU []Num `json:"power_cpu" doc:"CPU package power in W, from RAPL; null where the host has none."`
 	// PowerWall is the whole machine's draw from the power meter.
 	PowerWall []Num `json:"power_wall" doc:"The whole machine's power in W, from the power meter; null without one or while it is not connected."`
+	// Swap is the host's swap in use; Zram the RAM its compressed swap
+	// takes, which the host's memory includes.
+	Swap []Num `json:"swap" doc:"Swap in use in bytes, all devices together."`
+	Zram []Num `json:"zram" doc:"RAM the compressed swap (zram) takes in bytes, part of the host's memory and of the kernel's; 0 without zram."`
 }
 
 // Info are facts about the host that do not change while it runs.

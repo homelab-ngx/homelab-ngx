@@ -25,6 +25,7 @@ type Paths struct {
 	DevBlock string // /sys/dev/block
 	DMI      string // /sys/class/dmi/id
 	Powercap string // /sys/class/powercap
+	Block    string // /sys/block: the zram devices
 }
 
 // DefaultPaths is the layout on the homelab host.
@@ -34,7 +35,7 @@ func DefaultPaths() Paths {
 		Services: "/sys/fs/cgroup/system.slice", Init: "/sys/fs/cgroup/init.scope",
 		Backups: "/sys/fs/cgroup/backup.slice", Sessions: "/sys/fs/cgroup/user.slice",
 		Net: "/sys/class/net", Hwmon: "/sys/class/hwmon", DevBlock: "/sys/dev/block",
-		DMI: "/sys/class/dmi/id", Powercap: "/sys/class/powercap",
+		DMI: "/sys/class/dmi/id", Powercap: "/sys/class/powercap", Block: "/sys/block",
 	}
 }
 
@@ -166,6 +167,55 @@ func hostMemory(proc string) (used, total float64, ok bool) {
 		return 0, 0, false
 	}
 	return float64(tot - avail), float64(tot), true
+}
+
+// hostSwap is the swap in use (SwapTotal − SwapFree) and the RAM the zram
+// devices take for their compressed pages (mm_stat's mem_used_total), in
+// bytes. The zram pages count in the host's memory in use; no cgroup is
+// charged for them, so they fall to the kernel's part. A stack's memory is
+// what it keeps uncompressed, so nothing is counted twice. NaN when
+// unreadable; zram is 0 without a device.
+func hostSwap(proc, block string) (swap, zram float64) {
+	swap, zram = nan, nan
+	if b, ok := readFile(filepath.Join(proc, "meminfo")); ok {
+		var tot, free uint64
+		var haveT, haveF bool
+		for line := range bytes.Lines(b) {
+			f := bytes.Fields(line)
+			if len(f) < 2 {
+				continue
+			}
+			n, err := strconv.ParseUint(string(f[1]), 10, 64)
+			if err != nil {
+				continue
+			}
+			switch string(f[0]) {
+			case "SwapTotal:":
+				tot, haveT = n*1024, true
+			case "SwapFree:":
+				free, haveF = n*1024, true
+			}
+		}
+		if haveT && haveF && free <= tot {
+			swap = float64(tot - free)
+		}
+	}
+	if block == "" {
+		return swap, zram
+	}
+	zram = 0
+	devs, _ := filepath.Glob(filepath.Join(block, "zram*", "mm_stat"))
+	for _, d := range devs {
+		b, ok := readFile(d)
+		if !ok {
+			continue
+		}
+		if f := bytes.Fields(b); len(f) > 2 {
+			n, _ := strconv.ParseUint(string(f[2]), 10, 64)
+			zram += float64(n)
+		}
+	}
+	return swap, zram
 }
 
 // cpuCount counts the cpuN lines of /proc/stat.

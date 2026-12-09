@@ -8,6 +8,7 @@
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
   import CompareCard from "#lib/components/power-profile/CompareCard.svelte";
   import IdleCard from "#lib/components/power-profile/IdleCard.svelte";
+  import MemoryCard from "#lib/components/memory-profile/MemoryCard.svelte";
   import MeterCard from "#lib/components/power-profile/MeterCard.svelte";
   import ProfileCard from "#lib/components/power-profile/ProfileCard.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
@@ -16,6 +17,7 @@
   import { fetchPower, powerKey, type PowerAction } from "#lib/power.ts";
   import { fetchPowerMeter, powerMeterKey, type PowerMeter } from "#lib/power-meter.ts";
   import { fetchPowerProfile, powerProfileKey, type PowerProfileStatus } from "#lib/power-profile.ts";
+  import { fetchMemoryProfile, memoryProfileKey, type MemoryProfileStatus } from "#lib/memory-profile.ts";
   import { settingsStatusKey } from "#lib/settings.ts";
 
   const client = useQueryClient();
@@ -36,6 +38,11 @@
     // A new profile starts new minutes in the comparison.
     void markStale(client, "powerProfile");
   };
+
+  // Spare memory and zram move slowly; the slow poll keeps the figures current.
+  const memoryStatus = createQuery(() => ({ queryKey: memoryProfileKey, queryFn: fetchMemoryProfile, refetchInterval: poll.slow }));
+  const ms = $derived(memoryStatus.data);
+  const memorySaved = (next: MemoryProfileStatus) => client.setQueryData(memoryProfileKey, next);
 
   // The plug reports every few seconds; its reading is live enough at 5 s.
   const meter = createQuery(() => ({ queryKey: powerMeterKey, queryFn: fetchPowerMeter, refetchInterval: poll.live }));
@@ -59,7 +66,7 @@
 </script>
 
 <SettingsHead title="System Settings">
-  {#snippet help()}Host identity, time zone, power profile, power meter, and reboot or shutdown.{/snippet}
+  {#snippet help()}Host identity, time zone, power profile, power meter, memory profile, and reboot or shutdown.{/snippet}
 </SettingsHead>
 
 {#if host.error}
@@ -86,6 +93,13 @@
       {#key `${m.url} ${m.entity} ${m.has_token}`}<MeterCard current={m} onSaved={meterSaved} />{/key}
       <CompareCard idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
     {/if}
+  {/if}
+
+  {#if memoryStatus.error}
+    <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(memoryStatus.error)}</p>
+  {:else if ms}
+    <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new value. -->
+    {#key ms.profile}<MemoryCard current={ms} onSaved={memorySaved} />{/key}
   {/if}
 
   <section id="power" class="card scroll-mt-16" aria-labelledby="power-h">

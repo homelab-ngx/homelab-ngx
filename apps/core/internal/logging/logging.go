@@ -30,7 +30,7 @@ var canonicalModules = map[string]struct{}{
 	"notifier": {}, "store": {}, "config": {}, "httpx": {},
 	"services": {}, "backups": {}, "systemd": {}, "sysupdates": {},
 	"system": {}, "notifications": {}, "doctor": {}, "stacks": {}, "marketplace": {}, "drafts": {}, "llm": {}, "metrics": {},
-	"hostcfg": {}, "installer": {}, "auth": {}, "power": {}, "powerprofile": {}, "powermeter": {}, "tilestatus": {},
+	"hostcfg": {}, "installer": {}, "auth": {}, "power": {}, "powerprofile": {}, "memprofile": {}, "powermeter": {}, "tilestatus": {},
 	// dash
 	"dash_server": {}, "dash_daemon": {}, "dash_storage": {}, "dash_bug": {},
 }

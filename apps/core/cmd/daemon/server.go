@@ -19,6 +19,7 @@ import (
 	"homelab-ngx.com/core/internal/llm"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/marketplace"
+	"homelab-ngx.com/core/internal/memprofile"
 	"homelab-ngx.com/core/internal/metrics"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
@@ -59,6 +60,7 @@ type deps struct {
 	auth          *auth.Service
 	power         *power.Service
 	powerProfile  *powerprofile.Service
+	memoryProfile *memprofile.Service
 	powerMeter    *powermeter.Service
 }
 
@@ -82,6 +84,7 @@ func features(d deps) []feature {
 		auth.NewHTTP(d.auth),
 		power.NewHTTP(d.power),
 		powerprofile.NewHTTP(d.powerProfile),
+		memprofile.NewHTTP(d.memoryProfile),
 		powermeter.NewHTTP(d.powerMeter),
 		tilestatus.NewHTTP(tiles(d)),
 	}

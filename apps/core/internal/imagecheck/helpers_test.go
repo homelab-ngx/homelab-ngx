@@ -2937,3 +2937,84 @@ WHERE name = 'invalidcheck';
 	s.st.InvalidStack = true
 	s.ok("a stack whose stored manifest needs a newer host is listed as manifest_too_new, not started and removable; site keeps running")
 }
+
+// hasMemoryProfile: whether the daemon has the memory profile's API.
+func (s *S) hasMemoryProfile() (bool, error) {
+	r, err := s.try(http.MethodGet, "system/memory-profile", nil)
+	if err != nil {
+		return false, err
+	}
+	return r.Status == http.StatusOK, nil
+}
+
+// memoryProfile checks the memory profile on the installed host: Balanced,
+// the default, swaps on zram, protects machine.slice, lets systemd-oomd
+// stop only backups and Nix builds, keeps the core reachable and syncs the
+// journal every 15 minutes; Minimal puts all of it back, live.
+func (s *S) memoryProfile() {
+	s.t.Helper()
+	prop := func(unit, p string) string { return s.out("systemctl show -p " + p + " --value " + unit) }
+	if !s.until(60*time.Second, func() bool { return s.test("grep -q '^/dev/zram0 ' /proc/swaps") }) {
+		s.die("balanced: zram0 is not swap: %s", s.out("cat /proc/swaps; journalctl -b -u homelab-daemon --no-pager -o cat | grep -i -m5 memory"))
+	}
+	st := s.getJ("system/memory-profile")
+	if p := sAt(st, "profile"); p != "balanced" {
+		s.die("the default memory profile is %s", p)
+	}
+	if !bAt(st, "zram.active") || sAt(st, "zram.algorithm") != "zstd" {
+		s.die("the status does not show zram: %v", at(st, "zram"))
+	}
+	if v := strings.Join(strings.Fields(s.out("cat /proc/sys/vm/swappiness /proc/sys/vm/page-cluster")), " "); v != "100 0" {
+		s.die("balanced sysctls: swappiness and page-cluster %s", v)
+	}
+	if s.test("test -e /sys/module/zswap/parameters/enabled") && s.out("cat /sys/module/zswap/parameters/enabled") != "N" {
+		s.die("balanced: zswap stays on in front of zram")
+	}
+	if v := prop("machine.slice", "MemoryLow"); v == "0" || v == "" {
+		s.die("machine.slice has no MemoryLow")
+	}
+	for _, u := range []string{"backup.slice", "nix-daemon.service"} {
+		if v := prop(u, "ManagedOOMMemoryPressure"); v != "kill" {
+			s.die("%s: ManagedOOMMemoryPressure=%s", u, v)
+		}
+		if v := prop(u, "MemoryMax"); v == "infinity" {
+			s.die("%s has no MemoryMax", u)
+		}
+	}
+	for _, u := range []string{"machine.slice", "homelab-daemon.service", "sshd.service"} {
+		if v := prop(u, "ManagedOOMMemoryPressure"); v == "kill" {
+			s.die("systemd-oomd may kill %s", u)
+		}
+	}
+	if v := prop("homelab-daemon.service", "MemoryMin"); v != "67108864" {
+		s.die("homelab-daemon.service: MemoryMin=%s", v)
+	}
+	if !s.test("systemctl is-active -q systemd-oomd.service") {
+		s.die("systemd-oomd does not run")
+	}
+	if !s.test("grep -qx SyncIntervalSec=15m /run/systemd/journald.conf.d/50-homelab-memory.conf") {
+		s.die("the journal's sync interval is not set")
+	}
+
+	s.put("system/memory-profile", map[string]string{"profile": "off"}, "minimal refused")
+	if s.test("grep -q '^/dev/zram0 ' /proc/swaps") {
+		s.die("minimal: zram0 is still swap")
+	}
+	if v := s.out("cat /proc/sys/vm/swappiness"); v == "100" {
+		s.die("minimal: swappiness stays 100")
+	}
+	if v := prop("machine.slice", "MemoryLow"); v != "0" {
+		s.die("minimal: machine.slice MemoryLow=%s", v)
+	}
+	if v := prop("backup.slice", "ManagedOOMMemoryPressure"); v == "kill" {
+		s.die("minimal: systemd-oomd may still kill backups")
+	}
+	if s.test("systemctl is-active -q systemd-oomd.service") || s.test("test -e /run/systemd/journald.conf.d/50-homelab-memory.conf") {
+		s.die("minimal: systemd-oomd runs or the journal drop-in is left")
+	}
+	s.put("system/memory-profile", map[string]string{"profile": "balanced"}, "balanced refused")
+	if !s.test("grep -q '^/dev/zram0 ' /proc/swaps") {
+		s.die("balanced again: zram0 is not swap")
+	}
+	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back")
+}

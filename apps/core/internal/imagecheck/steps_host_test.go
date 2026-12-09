@@ -134,6 +134,9 @@ func hostSteps(s *S) {
 		if s.fixedIDs() {
 			s.ok("caddy, homelab-daemon and homelab-nixd have their fixed ids")
 		}
+		if s.has("the memory profile", s.hasMemoryProfile) {
+			s.memoryProfile()
+		}
 	})
 
 	s.Step(5, "bcachefs on loop devices, and a bcachefs pool through the daemon", func() {

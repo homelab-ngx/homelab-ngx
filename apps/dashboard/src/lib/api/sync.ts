@@ -54,6 +54,7 @@ export const keys = {
   powerFollow: ["daemon", "system", "power", "follow"] as const,
   powerMeter: ["daemon", "system", "power-meter"] as const,
   powerProfile: ["daemon", "system", "power-profile"] as const,
+  memoryProfile: ["daemon", "system", "memory-profile"] as const,
 
   systemUpdates: ["daemon", "system-updates"] as const,
   image: ["daemon", "system-updates", "image"] as const,

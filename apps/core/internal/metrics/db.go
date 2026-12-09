@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,7 @@ type DB struct{ db *sql.DB }
 var columns = []string{
 	"cpu", "memory", "pressure_cpu", "pressure_memory", "pressure_io",
 	"disk_read", "disk_write", "net_rx", "net_tx", "temp_cpu", "temp_disk",
-	"cpu_max", "memory_max", "power_cpu", "power_wall",
+	"cpu_max", "memory_max", "power_cpu", "power_wall", "swap", "zram",
 }
 
 // idleCPU is the host CPU share in percent under which a minute counts as
@@ -38,7 +39,7 @@ const schema = `CREATE TABLE IF NOT EXISTS metrics_minute (
   ts INTEGER NOT NULL,
   cpu REAL, memory REAL, pressure_cpu REAL, pressure_memory REAL, pressure_io REAL,
   disk_read REAL, disk_write REAL, net_rx REAL, net_tx REAL, temp_cpu REAL, temp_disk REAL,
-  cpu_max REAL, memory_max REAL, power_cpu REAL, power_wall REAL,
+  cpu_max REAL, memory_max REAL, power_cpu REAL, power_wall REAL, swap REAL, zram REAL,
   profile TEXT,
   PRIMARY KEY (ts, scope)
 ) WITHOUT ROWID`
@@ -226,6 +227,34 @@ func (m *Metrics) History(ctx context.Context, r MetricsRange) (MetricFrames, er
 		return MetricFrames{}, err
 	}
 	return framesOf(ss, bucket, true), nil
+}
+
+// HostMemoryQuantile is the q quantile (nearest rank) of the host's stored
+// minutes of memory in use over the last span, and how many minutes it
+// read; 0 and 0 without metrics.db.
+func (m *Metrics) HostMemoryQuantile(ctx context.Context, span time.Duration, q float64) (float64, int, error) {
+	if m.db == nil {
+		return 0, 0, nil
+	}
+	rows, err := m.db.db.QueryContext(ctx, `SELECT memory FROM metrics_minute
+		WHERE scope = ? AND ts >= ? AND memory IS NOT NULL ORDER BY memory`, hostScope, m.now().Add(-span).Unix())
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	var vs []float64
+	for rows.Next() {
+		var v float64
+		if err := rows.Scan(&v); err != nil {
+			return 0, 0, err
+		}
+		vs = append(vs, v)
+	}
+	if err := rows.Err(); err != nil || len(vs) == 0 {
+		return 0, 0, err
+	}
+	rank := int(math.Ceil(q * float64(len(vs))))
+	return vs[min(max(rank, 1), len(vs))-1], len(vs), nil
 }
 
 // ProfileChanges are the minutes of a range whose power profile differs

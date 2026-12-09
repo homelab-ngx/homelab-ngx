@@ -69,6 +69,7 @@ type Service struct {
 	unitsRefreshMu sync.Mutex                       // serializes cold Units refreshes
 	bus            stateBus                         // reads systemd state over D-Bus; nil in tests
 	usageFn        func(key string) *services.Usage // the metrics sampler's latest figures
+	journaldFn     func() string                    // the stacks' journald drop-in (the memory profile)
 	ctx            context.Context                  // lifetime of background operations
 	// goingDown: the host is shutting down. No operation begins and no
 	// container boots (power.go).

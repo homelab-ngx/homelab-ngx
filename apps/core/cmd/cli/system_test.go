@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"homelab-ngx.com/core/internal/memprofile"
 	"homelab-ngx.com/core/internal/metrics"
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/powermeter"
@@ -160,6 +161,31 @@ func TestProfileSetSendsTheProfileAndGovernor(t *testing.T) {
 		t.Fatalf("wired_sleep %+v", asked)
 	}
 	if err := runApp(t, "system", "profile", "set"); err == nil {
+		t.Fatal("set without a profile went ahead")
+	}
+}
+
+func TestMemorySetSendsTheProfile(t *testing.T) {
+	var asked []memprofile.MemoryProfileSettings
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/system/memory-profile", func(w http.ResponseWriter, r *http.Request) {
+		var in memprofile.MemoryProfileSettings
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		asked = append(asked, in)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"profile":%q,"read_only":false,"spare":{"total":17179869184,"working_set":7516192768,"source":"history","floor":4294967296,"spare":5368709120},"available":10737418240,"zram":{"active":true,"algorithm":"zstd","disk_size":8589934592,"mem_limit":4294967296,"stored":2147483648,"compressed":715827882,"mem_used":750000000},"swap":{"total":8589934592,"used":2147483648},"pressure":"none","tunables":[{"name":"zram","value":"8G","state":"set","detail":""}]}`, in.Profile)
+	})
+	serve(t, mux)
+	if err := runApp(t, "system", "memory", "set", "generous"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runApp(t, "system", "memory", "set", "off"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0].Profile != memprofile.Generous || asked[1].Profile != memprofile.Minimal {
+		t.Fatalf("asked %+v", asked)
+	}
+	if err := runApp(t, "system", "memory", "set"); err == nil {
 		t.Fatal("set without a profile went ahead")
 	}
 }

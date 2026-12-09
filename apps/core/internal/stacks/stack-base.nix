@@ -38,6 +38,10 @@
     networking.useNetworkd = true;
     services.resolved.enable = true;
 
+    # The host's memory profile sets how often the journal syncs to disk
+    # (SyncIntervalSec); the host writes the drop-in into /run/homelab/net.
+    environment.etc."systemd/journald.conf.d/50-homelab.conf".source = "/run/homelab/net/journald.conf";
+
     # The host writes the stack's hosts file (localhost, its own name, host,
     # and each linked stack) into a directory bound at /run/homelab/net.
     environment.etc.hosts.source = lib.mkForce "/run/homelab/net/hosts";

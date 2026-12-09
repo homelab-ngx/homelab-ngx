@@ -89,6 +89,7 @@ export interface Host {
   storage: Schema<"StorageStatus">;
   power: Schema<"PowerStatus">;
   profile: Schema<"PowerProfileSettings">;
+  memory: Schema<"MemoryProfileSettings">;
   meter: {
     url: string;
     entity: string;
@@ -1272,6 +1273,7 @@ export function newHost(now: () => number = Date.now): Host {
     },
     power: idlePower("demo-boot-1"),
     profile: { profile: "balanced", governor: "", wired_sleep: [] },
+    memory: { profile: "balanced" },
     meter: {
       url: "http://homeassistant.local:8123",
       entity: "sensor.server_plug_power",
@@ -3642,6 +3644,47 @@ export function updateSubvolumeProfile(h: Host, body: Record<string, unknown>) {
     if (copies === 0 || copies === poolCopies) delete sv.data_replicas;
     else sv.data_replicas = copies;
   }
+}
+
+/** The memory profile on the demo's 32 GiB host: zram holds 2 GiB of cold stack memory. */
+export function memoryProfile(h: Host): Schema<"MemoryProfileStatus"> {
+  const p = h.memory.profile;
+  const on = p !== "off";
+  const gen = p === "generous";
+  const G = 1 << 30;
+  const t = (
+    name: Schema<"MemoryTunable">["name"],
+    value: string,
+    state: Schema<"MemoryTunable">["state"] = value ? "set" : "boot",
+    detail = "",
+  ): Schema<"MemoryTunable"> => ({ name, value, state, detail });
+  return {
+    profile: p,
+    read_only: false,
+    spare: { total: 32 * G, working_set: 9.4 * G, source: "history", floor: 8 * G, spare: 14.6 * G },
+    available: 21.3 * G,
+    zram: on
+      ? { active: true, algorithm: "zstd", disk_size: 8 * G, mem_limit: 8 * G, stored: 2.1 * G, compressed: 0.72 * G, mem_used: 0.75 * G }
+      : { active: false, algorithm: "lzo-rle", disk_size: 0, mem_limit: 0, stored: 0, compressed: 0, mem_used: 0 },
+    swap: on ? { total: 8 * G, used: 2.1 * G } : { total: 0, used: 0 },
+    pressure: "none",
+    tunables: [
+      t("zram", on ? "8G" : ""),
+      t("swappiness", on ? (gen ? "150" : "100") : ""),
+      t("page_cluster", on ? "0" : ""),
+      t("vfs_cache_pressure", on ? "50" : ""),
+      t("dirty_bytes", on ? "128M/512M" : ""),
+      t("zswap", on ? "N" : ""),
+      t("btree_seeks", gen ? "8" : ""),
+      t("stacks_low", on ? "10.4G" : ""),
+      t("backup_limit", on ? "2.0G/4.0G" : ""),
+      t("nix_limit", on ? "13.3G/16.6G" : ""),
+      t("core_min", on ? "64M" : ""),
+      t("oomd", on ? "active" : ""),
+      t("journal_sync", on ? (gen ? "30m" : "15m") : ""),
+      t("preload", gen ? "1.4G" : ""),
+    ],
+  };
 }
 
 /** The power profile on the demo's Ryzen: amd-pstate-epp, no package states, a Realtek NIC and a UPS on USB. */

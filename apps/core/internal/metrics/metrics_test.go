@@ -429,3 +429,48 @@ func TestPowerPerProfile(t *testing.T) {
 		t.Errorf("changes = %v, want %v", ch, want)
 	}
 }
+
+func TestSwapAndZram(t *testing.T) {
+	h := newFakeHost(t)
+	h.write("proc/meminfo", "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 8388604 kB\nSwapFree: 7340028 kB\n")
+	h.write("sysblock/zram0/mm_stat", "2147483648 715827882 750000000 4294967296 760000000 0 0 0 0\n")
+	h.write("sysblock/loop0/stat", "0\n")
+	swap, zram := hostSwap(h.paths.Proc, h.path("sysblock"))
+	near(t, "swap", swap, (8388604-7340028)*1024)
+	near(t, "zram", zram, 750000000)
+	// Without a device zram is 0; without SwapTotal swap is no reading.
+	h.write("proc/meminfo", "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\n")
+	swap, zram = hostSwap(h.paths.Proc, h.path("nothing"))
+	if !math.IsNaN(swap) || zram != 0 {
+		t.Errorf("no swap: %v %v", swap, zram)
+	}
+}
+
+func TestHostMemoryQuantile(t *testing.T) {
+	ctx := context.Background()
+	m := New(DefaultPaths(), nil, nil, nil)
+	if v, n, err := m.HostMemoryQuantile(ctx, time.Hour, 0.95); v != 0 || n != 0 || err != nil {
+		t.Errorf("without metrics.db: %v %d %v", v, n, err)
+	}
+	db, err := OpenDB(ctx, filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	now := time.Now().Truncate(time.Minute)
+	m = New(DefaultPaths(), nil, db, nil)
+	m.now = func() time.Time { return now }
+	// 100 minutes of 1..100 GB, and one older minute out of the span.
+	for i := 1; i <= 101; i++ {
+		p := emptyPoint()
+		p[figMemory] = float64(i) * 1e9
+		if err := db.write(ctx, now.Add(-time.Duration(i)*time.Minute), map[string]point{hostScope: p}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, n, err := m.HostMemoryQuantile(ctx, 100*time.Minute, 0.95)
+	if err != nil || n != 100 {
+		t.Fatalf("%v %d %v", v, n, err)
+	}
+	near(t, "p95", v, 95e9)
+}

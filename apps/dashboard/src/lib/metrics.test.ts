@@ -43,6 +43,8 @@ const frames = (at: number[], stacks: Record<string, (number | null)[]> = {}): F
   temp_disk: at.map(() => 30),
   power_cpu: at.map(() => 5),
   power_wall: at.map(() => 15),
+  swap: at.map(() => 0),
+  zram: at.map(() => 0),
 });
 
 describe("appendFrames", () => {

@@ -29,6 +29,7 @@ import {
   newHost,
   power,
   powerMeter,
+  memoryProfile,
   powerProfile,
   powerProfiles,
   powerStatus,
@@ -775,6 +776,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/system-updates/image": (h) => h.image,
   "/system/power": (h) => powerStatus(h),
   "/system/power-profile": (h) => powerProfile(h),
+  "/system/memory-profile": (h) => memoryProfile(h),
   "/system/power-meter": (h) => powerMeter(h),
   "/metrics/power-profiles": (h, c) =>
     powerProfiles(
@@ -998,6 +1000,13 @@ const puts: Acts<"put"> = {
       throw new DemoProblem(400, "invalid_error_hold", "error_hold_hours must be 1 to 720");
     h.storageSettings = { check_every_hours: every, error_hold_hours: hold };
     return { status: 200, body: h.storageSettings };
+  },
+  "/system/memory-profile": (h, c) => {
+    const p = String(c.body.profile);
+    if (p !== "off" && p !== "balanced" && p !== "generous")
+      throw new DemoProblem(400, "invalid_setting", "profile: off, balanced or generous");
+    h.memory = { profile: p };
+    return { status: 200, body: memoryProfile(h) };
   },
   "/system/power-profile": (h, c) => {
     const p = String(c.body.profile);
