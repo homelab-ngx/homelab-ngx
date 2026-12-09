@@ -607,7 +607,7 @@ func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
 	if err != nil {
 		return Coverage{}, err
 	}
-	out := Coverage{Stacks: []StackCoverage{}}
+	out := Coverage{Stacks: []StackCoverage{}, Warn: s.settingsOrDefault(ctx).WarnUncovered}
 	for _, sf := range s.stackFolders(ctx) {
 		sc := StackCoverage{Stack: sf.Stack, Running: sf.Running, Prepare: sf.Prepare, Folders: []FolderCoverage{}}
 		for _, f := range sf.Folders {
@@ -714,7 +714,7 @@ func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string)
 	s.mu.Lock()
 	s.folders = nil
 	s.mu.Unlock()
-	if len(keys) == 0 || s.notify == nil {
+	if len(keys) == 0 || s.notify == nil || !s.settingsOrDefault(ctx).WarnUncovered {
 		return
 	}
 	if s.stacks != nil {

@@ -470,8 +470,9 @@ export function draftProblem(d: BackupDraft): string {
   return "";
 }
 
-/** The recommended folders of running stacks that no backup includes and that are not ignored. */
+/** The recommended folders of running stacks that no backup includes and that are not ignored; none when the warning is off. */
 export function uncovered(c: Coverage | undefined): { stack: string; key: string; label: string }[] {
+  if (c && !c.warn) return [];
   return (c?.stacks ?? [])
     .filter((s) => s.running)
     .flatMap((s) =>
@@ -574,4 +575,16 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
     if (creating && d.existing && !d.password) return "Repository password is required.";
   }
   return "";
+}
+
+// ---- the backup settings ----
+
+/** The time limits the settings offer, in hours; 0 is no limit. */
+export const TIME_LIMITS = [24, 72, 168, 720, 0];
+
+/** A time limit in words: "3 days", "No limit". */
+export function timeLimitLabel(hours: number): string {
+  if (hours === 0) return "No limit";
+  if (hours % 24 === 0) return hours === 24 ? "1 day" : `${hours / 24} days`;
+  return hours === 1 ? "1 hour" : `${hours} hours`;
 }

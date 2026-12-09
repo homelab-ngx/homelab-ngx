@@ -77,6 +77,7 @@ export interface Host {
   updates: Schema<"StackUpdate">[];
   backups: Backup[];
   ignoredFolders: Set<string>;
+  backupSettings: Schema<"BackupSettings">;
   destinations: Schema<"Destination">[];
   runs: Schema<"BackupRunDetail">[];
   /** Each backup's newest preview, by backup id. */
@@ -1451,6 +1452,7 @@ export function newHost(now: () => number = Date.now): Host {
       },
     ],
     ignoredFolders: new Set<string>(),
+    backupSettings: { priority: "low", warn_uncovered: true, time_limit_hours: 72 },
     downUntil: 0,
     pending: [],
     linkRecords: [],

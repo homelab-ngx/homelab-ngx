@@ -164,6 +164,7 @@
     <p class="mt-0.5 text-muted">{summary}</p>
   </div>
   <div class="flex flex-wrap gap-2">
+    <a class="btn" href="/settings/backups">Backup Settings</a>
     <button
       type="button"
       class="btn btn-primary"

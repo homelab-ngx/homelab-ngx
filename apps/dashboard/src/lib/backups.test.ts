@@ -19,6 +19,7 @@ import {
   presetOf,
   scheduleInfo,
   toCron,
+  timeLimitLabel,
   uncovered,
   type Backup,
   type Coverage,
@@ -204,6 +205,7 @@ describe("uncovered and ignored", () => {
   it("excludes stopped stacks and ignored folders from uncovered and lists ignored folders", () => {
     const c: Coverage = {
       uncovered: 1,
+      warn: true,
       stacks: [
         {
           stack: "immich",
@@ -227,6 +229,8 @@ describe("uncovered and ignored", () => {
     expect(ignoredFolders(c)).toEqual([{ stack: "immich", key: "C", label: "Cache" }]);
     expect(uncovered(undefined)).toEqual([]);
     expect(ignoredFolders(undefined)).toEqual([]);
+    // With the warning off in the backup settings, nothing is reported missing.
+    expect(uncovered({ ...c, warn: false })).toEqual([]);
   });
 });
 
@@ -402,5 +406,11 @@ describe("ticking recommended folders", () => {
     const on = tickFolders(off, media, true, parked);
     expect(on.find((s) => s.folder === "/a")).toBe(a);
     expect(keys(on)).toEqual(["core", "peer:/p", "media:/a", "media:/b"]);
+  });
+});
+
+describe("timeLimitLabel", () => {
+  it("writes hours as days where it can", () => {
+    expect([24, 72, 168, 720, 0, 1, 30].map(timeLimitLabel)).toEqual(["1 day", "3 days", "7 days", "30 days", "No limit", "1 hour", "30 hours"]);
   });
 });

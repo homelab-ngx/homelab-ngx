@@ -372,6 +372,8 @@ type Coverage struct {
 	Stacks []StackCoverage `json:"stacks"`
 	// Uncovered How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.
 	Uncovered int `json:"uncovered" doc:"How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination."`
+	// Warn The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders.
+	Warn bool `json:"warn" doc:"The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders."`
 }
 
 // StackCoverage is one stack's recommended folders.

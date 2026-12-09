@@ -68,6 +68,8 @@ type destCreatedOut struct{ Body DestinationCreated }
 type previewOut struct{ Body BackupPreview }
 type destTestOut struct{ Body DestinationTest }
 type passwordOut struct{ Body DestinationPassword }
+type settingsIn struct{ Body BackupSettings }
+type settingsOut struct{ Body BackupSettings }
 
 // Register adds the backups operations. Reading backups, runs and coverage
 // is read; destinations and every change are operator.
@@ -153,6 +155,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Summary: "Restore backup coverage warnings for an ignored recommended stack folder.", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusBadRequest},
 	}, h.unignoreBackupFolder)
+
+	httpx.Register(a, httpx.ScopeRead, read("getBackupSettings", http.MethodGet, "/backup-settings",
+		"The settings every backup shares."), h.getSettings)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "setBackupSettings", Method: http.MethodPut, Path: "/backup-settings", Tags: tags,
+		Summary:     "Change the settings every backup shares.",
+		Description: "The priority and the time limit apply from the next run or preview; a run in flight keeps the ones it started with.",
+		Errors:      []int{http.StatusBadRequest},
+	}, h.setSettings)
 
 	httpx.Register(a, httpx.ScopeOperator, read("listBackupDestinations", http.MethodGet, "/backup-destinations",
 		"Backup destinations, without their secrets."), h.listDestinations)
@@ -392,4 +403,20 @@ func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*passwordOut, 
 		return nil, problem(err)
 	}
 	return &passwordOut{Body: DestinationPassword{Password: pw}}, nil
+}
+
+func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {
+	v, err := h.svc.Settings(ctx)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &settingsOut{Body: v}, nil
+}
+
+func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*settingsOut, error) {
+	v, err := h.svc.SetSettings(ctx, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &settingsOut{Body: v}, nil
 }

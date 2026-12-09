@@ -192,6 +192,7 @@ function coverage(h: Host): Schema<"Coverage"> {
     }));
   return {
     stacks,
+    warn: h.backupSettings.warn_uncovered,
     uncovered: stacks
       .filter((s) => s.running)
       .flatMap((s) => s.folders)
@@ -381,6 +382,7 @@ function installer(): Schema<"InstallerState"> {
 const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/auth": () => ({ password_set: true, signed_in: true }),
   "/backup-coverage": (h) => coverage(h),
+  "/backup-settings": (h) => h.backupSettings,
   "/backup-destinations": (h) => h.destinations,
   "/backup-runs/{run}": (h, c) => runDetail(h, Number(c.path.run)),
   "/backups": (h) => h.backups,
@@ -925,6 +927,16 @@ const puts: Acts<"put"> = {
     const ch = updateNotificationChannel(h, Number(c.path.id), c.body);
     if (!ch) throw missing("channel");
     return { status: 200, body: ch };
+  },
+  "/backup-settings": (h, c) => {
+    const priority = String(c.body.priority);
+    const hours = Number(c.body.time_limit_hours);
+    if (priority !== "low" && priority !== "normal")
+      throw new DemoProblem(400, "invalid_priority", "priority must be low or normal");
+    if (!Number.isInteger(hours) || hours < 0 || hours > 720)
+      throw new DemoProblem(400, "invalid_time_limit", "time_limit_hours must be 0 to 720");
+    h.backupSettings = { priority, warn_uncovered: c.body.warn_uncovered === true, time_limit_hours: hours };
+    return { status: 200, body: h.backupSettings };
   },
   "/system/power-profile": (h, c) => {
     const p = String(c.body.profile);

@@ -330,6 +330,16 @@ describe("the demo's API", () => {
     expect(afterClear.unread).toBe(0);
   });
 
+  it("saves the backup settings, and the folder warning reaches coverage", async () => {
+    const d = demo();
+    expect(await d.get<Schema<"BackupSettings">>("/backup-settings")).toEqual({ priority: "low", warn_uncovered: true, time_limit_hours: 72 });
+    expect((await d.send("PUT", "/backup-settings", { priority: "high", warn_uncovered: true, time_limit_hours: 72 })).status).toBe(400);
+    const next = { priority: "normal", warn_uncovered: false, time_limit_hours: 0 };
+    expect((await d.send("PUT", "/backup-settings", next)).status).toBe(200);
+    expect(await d.get<Schema<"BackupSettings">>("/backup-settings")).toEqual(next);
+    expect((await d.get<Schema<"Coverage">>("/backup-coverage")).warn).toBe(false);
+  });
+
   it("ignores and restores recommended backup folders and exposes booted_at on /version", async () => {
     const d = demo();
     const before = await d.get<Schema<"Coverage">>("/backup-coverage");

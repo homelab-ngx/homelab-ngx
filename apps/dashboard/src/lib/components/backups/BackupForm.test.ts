@@ -6,6 +6,7 @@ import BackupForm from "./BackupForm.svelte";
 
 const coverage: Coverage = {
   uncovered: 1,
+  warn: true,
   stacks: [
     {
       stack: "immich",
@@ -80,6 +81,7 @@ describe("BackupForm", () => {
   it("selects every folder that can be found, per stack and for all, and posts what is left ticked", async () => {
     const wide: Coverage = {
       uncovered: 4,
+      warn: true,
       stacks: [
         ...coverage.stacks,
         {

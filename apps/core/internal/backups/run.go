@@ -185,9 +185,6 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 		"-p", "CapabilityBoundingSet=CAP_DAC_READ_SEARCH",
 		"-p", "NoNewPrivileges=yes",
 		"-p", "PrivateTmp=yes",
-		"-p", "Nice=10",
-		"-p", "IOSchedulingClass=idle",
-		"-p", "RuntimeMaxSec=72h",
 		"-p", "TimeoutStopSec=2min",
 		// A stop sends SIGTERM to the runner alone, which passes it to the
 		// tool's process group once. The default (control-group) signals the
@@ -199,6 +196,10 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 		"-p", "ReadWritePaths="+filepath.Dir(statePath),
 		"-p", "ReadWritePaths="+s.cfg.CacheDir,
 	)
+	// The priority and the time limit come from the settings.
+	for _, p := range s.settingsOrDefault(ctx).unitProperties() {
+		args = append(args, "-p", p)
+	}
 	for _, w := range write {
 		// "-": a local destination that is not there fails in the tool, with
 		// its own message, instead of failing the unit's start.

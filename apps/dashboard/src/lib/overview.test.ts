@@ -47,6 +47,7 @@ describe("attentionItems", () => {
             },
           ],
           uncovered: 0,
+          warn: true,
         },
       }),
     ).toEqual([]);
@@ -70,7 +71,7 @@ describe("attentionItems", () => {
         pools: [{ name: "tank", disks: [disk("sdb", "rw", { passed: true, bad_sectors: 4 })] } as Schema<"Pool">],
         unassigned: [disk("sdc", "", { passed: false, bad_sectors: 0 })],
       } as unknown as Schema<"StorageStatus">,
-      coverage: { stacks: [{ stack: "home", running: true, prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "", ignored: false }] }], uncovered: 1 },
+      coverage: { stacks: [{ stack: "home", running: true, prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "", ignored: false }] }], uncovered: 1, warn: true },
     });
 
     expect(items).toEqual([
