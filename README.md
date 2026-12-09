@@ -48,8 +48,11 @@
   it.
 - Secrets are set on the host and encrypted with age, never kept in a
   stack's repo.
-- bcachefs pools made in the dashboard from one to three copies, with SSDs as
-  cache for HDDs. A disk is added or removed while the pool is mounted.
+- bcachefs Pools for bulk storage, from one to three copies, with SSDs in
+  front of HDDs. A disk is added or removed while mounted.
+- bcachefs Caches, on SSDs, for the state of stacks.
+- With the app-data folder set, a new stack keeps its state in a bcachefs
+  subvolume, which a backup snapshots before it reads.
 - Reproducible builds: the same tag gives the same image, bit for bit.
 - Signed releases, verified by the host before it stages an update.
 - Remote access from the dashboard: wildcard certificate, WireGuard,
@@ -69,7 +72,7 @@ commit you chose, so you can read what runs, pin it and roll it back.
 
 It is for the job you would give Unraid or TrueNAS SCALE. Both manage
 arrays in the web UI, share folders over SMB and NFS, and have an app
-catalogue. homelab-ngx manages its pools in the dashboard and does not do
+catalogue. homelab-ngx manages its arrays in the dashboard and does not do
 the other two yet (see [Roadmap](#roadmap)).
 
 ## Screenshots
@@ -171,9 +174,12 @@ Not built yet:
 - A stack catalogue in the dashboard.
 - Secure Boot.
 - A documentation site.
-- Replacing a failed disk, changing a pool's copies, and encrypted pools in
-  the dashboard. Today these are done with `bcachefs` in a shell.
-- bcachefs snapshots.
+- Replacing a failed disk and changing a Pool's copies in the dashboard.
+  Today these are done with `bcachefs` in a shell.
+- Encrypted Caches and Pools. Import refuses an encrypted bcachefs.
+- Restoring a backup from the dashboard. Today it is done with restic in a
+  shell.
+- Snapshots kept on the host as restore points.
 - Network shares over SMB and NFS.
 - ZFS pools.
 - A CI job that builds each release twice and compares the two.
@@ -192,6 +198,8 @@ make image-check   # boot the built image in a VM
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): build, test, change and release it.
 - [docs/manifest.md](docs/manifest.md): stack manifest version 1.0 and its compatibility promise.
+- [docs/storage.md](docs/storage.md): Caches, Pools, the app-data folder, and moving a stack by hand.
+- [docs/backups.md](docs/backups.md): what a backup run reads, and restoring a stack by hand.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 
