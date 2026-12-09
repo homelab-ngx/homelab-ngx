@@ -13,35 +13,10 @@ import (
 	"time"
 )
 
-// A container's version is read from its image, never guessed. The image
-// a stack pins by digest is looked up in its registry (anonymously, the
-// way a pull is), and its config's labels say the version:
-//
-//  1. org.opencontainers.image.version, when it is a version (1.7.0,
-//     v1.10.12-amd64; not main or a base image's e8a527a2-ls87);
-//  2. else linuxserver.io's build_version ("Version:- v4.0.8 ...");
-//  3. else the reference's tag, when it is a version (app:1.2.3@sha256:...).
-//
-// Anything else has no version: Homarr labels its images "main", and
-// Frigate's carry no labels.
-
-// versionRE is what a version looks like: digits and dots, optionally
-// after a v and before a suffix.
-var versionRE = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.]+)?$`)
-
-// archSuffixRE is a build's architecture at the end of a version.
-var archSuffixRE = regexp.MustCompile(`-(amd64|arm64|x86_64|aarch64)$`)
-
-// lsioVersionRE is linuxserver.io's build_version label.
-var lsioVersionRE = regexp.MustCompile(`^Version:-\s*(\S+)`)
-
-func cleanVersion(v string) string {
-	v = strings.TrimSpace(v)
-	if !versionRE.MatchString(v) {
-		return ""
-	}
-	return archSuffixRE.ReplaceAllString(v, "")
-}
+// A container's version is its image's OCI version label
+// (org.opencontainers.image.version), else the tag in its pin, else blank,
+// shown as written. The image a stack pins by digest is looked up in its
+// registry anonymously, the way a pull is.
 
 // imageRef is a parsed image reference.
 type imageRef struct {
@@ -80,17 +55,13 @@ func parseImageRef(ref string) (imageRef, error) {
 // imageLabels are the labels in an image config.
 type imageLabels map[string]string
 
-// versionOf is what ref's labels say of its version, else its tag's.
+// versionOf is ref's org.opencontainers.image.version label, else its tag,
+// else blank, shown as written.
 func versionOf(ref imageRef, labels imageLabels) string {
-	if v := cleanVersion(labels["org.opencontainers.image.version"]); v != "" {
+	if v := strings.TrimSpace(labels["org.opencontainers.image.version"]); v != "" {
 		return v
 	}
-	if m := lsioVersionRE.FindStringSubmatch(labels["build_version"]); m != nil {
-		if v := cleanVersion(m[1]); v != "" {
-			return v
-		}
-	}
-	return cleanVersion(ref.tag)
+	return strings.TrimSpace(ref.tag)
 }
 
 // imageVersionTimeout bounds asking a registry about one image.
@@ -98,14 +69,14 @@ const imageVersionTimeout = 30 * time.Second
 
 // registryImageVersion reads the version of the image ref. A reference
 // with no digest is not looked up: what its tag names can change, so only
-// a tag that is itself a version is taken.
+// its tag is returned.
 func registryImageVersion(ctx context.Context, client *http.Client, ref string) (string, error) {
 	r, err := parseImageRef(ref)
 	if err != nil {
 		return "", err
 	}
 	if r.digest == "" {
-		return cleanVersion(r.tag), nil
+		return strings.TrimSpace(r.tag), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, imageVersionTimeout)
 	defer cancel()

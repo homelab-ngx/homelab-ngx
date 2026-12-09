@@ -14,7 +14,7 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-func TestImageVersionTakesOnlyWhatLooksLikeAVersion(t *testing.T) {
+func TestImageVersionReadsOCILabelElseTag(t *testing.T) {
 	t.Parallel()
 	ref := func(s string) imageRef {
 		r, err := parseImageRef(s)
@@ -28,15 +28,16 @@ func TestImageVersionTakesOnlyWhatLooksLikeAVersion(t *testing.T) {
 		labels    imageLabels
 		want      string
 	}{
-		// Labels as the stacks' images carry them (December 2026).
-		{"shelfmark", "ghcr.io/calibrain/calibre-web-automated-book-downloader@sha256:6544", imageLabels{"org.opencontainers.image.version": "1.7.0"}, "1.7.0"},
-		{"watchstate", "ghcr.io/arabcoders/watchstate@sha256:4f3f", imageLabels{"org.opencontainers.image.version": "v1.10.12-amd64"}, "v1.10.12"},
-		{"homarr says main", "ghcr.io/homarr-labs/homarr@sha256:8f69", imageLabels{"org.opencontainers.image.version": "main"}, ""},
-		{"frigate has no labels", "ghcr.io/blakeblackshear/frigate@sha256:fd60", nil, ""},
-		{"a base image's version is not the app's", "docker.io/crocodilestick/calibre-web-automated@sha256:5e00",
-			imageLabels{"org.opencontainers.image.version": "e8a527a2-ls87", "build_version": "Version:- v4.0.8 Build-date:- 2026-09-28"}, "v4.0.8"},
-		{"a version tag", "ghcr.io/o/app:2.4.1@sha256:aaaa", nil, "2.4.1"},
-		{"latest is no version", "ghcr.io/o/app:latest@sha256:aaaa", nil, ""},
+		// OCI label wins and is shown as written, else the pin's tag, else blank.
+		{"shelfmark", "ghcr.io/calibrain/calibre-web-automated-book-downloader:1.7.0@sha256:6544", imageLabels{"org.opencontainers.image.version": "1.7.0"}, "1.7.0"},
+		{"watchstate kept as written", "ghcr.io/arabcoders/watchstate:v1.10.12@sha256:4f3f", imageLabels{"org.opencontainers.image.version": "v1.10.12-amd64"}, "v1.10.12-amd64"},
+		{"homarr says main", "ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f69", imageLabels{"org.opencontainers.image.version": "main"}, "main"},
+		{"frigate falls back to tag", "ghcr.io/blakeblackshear/frigate:0.18.2@sha256:fd60", nil, "0.18.2"},
+		{"frigate has no labels or tag", "ghcr.io/blakeblackshear/frigate@sha256:fd60", nil, ""},
+		{"no special case for lsio build_version", "docker.io/crocodilestick/calibre-web-automated:v4.0.8@sha256:5e00",
+			imageLabels{"org.opencontainers.image.version": "e8a527a2-ls87", "build_version": "Version:- v4.0.8 Build-date:- 2026-09-28"}, "e8a527a2-ls87"},
+		{"non-semver tag shown as written", "ghcr.io/o/app:main@sha256:aaaa", nil, "main"},
+		{"blank label falls back to tag", "ghcr.io/o/app:2.4.1@sha256:aaaa", imageLabels{"org.opencontainers.image.version": "  "}, "2.4.1"},
 	} {
 		if got := versionOf(ref(c.ref), c.labels); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)

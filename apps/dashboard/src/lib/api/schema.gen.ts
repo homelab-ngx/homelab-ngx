@@ -5716,7 +5716,7 @@ export interface components {
             app_data?: components["schemas"]["StackAppData"];
             /** @description The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does. */
             app_updates: components["schemas"]["StackAppUpdate"][];
-            /** @description The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then. */
+            /** @description The versions the running generation runs: each app the manifest names (services[].package), then each container image's org.opencontainers.image.version label or pinned tag, shown as written. An app or image with none is left out. Read once per generation by the scheduled update check, so empty until then. */
             app_versions: components["schemas"]["StackAppVersion"][];
             /** @description The commit the runtime may build. Absent until the first approval. */
             approved?: components["schemas"]["StackRevision"];

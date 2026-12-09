@@ -45,6 +45,6 @@ The host's base module already makes the system a container with networking (`bo
 - A secret is read from the file `/run/secrets/<NAME>` (no trailing newline). A root service reads it directly; a service with its own user takes it with `systemd.services.<unit>.serviceConfig.LoadCredential = [ "name:/run/secrets/NAME" ];` and reads `$CREDENTIALS_DIRECTORY/name`. Never put a secret value in the files.
 - Every env and address value is also in `/run/secrets/env` as `NAME=value`, which the base module adds as the last `EnvironmentFile=` of every service, so a value the person sets overrides the module's `Environment=`.
 - Software not in nixpkgs is built inside the module with `pkgs.callPackage` or a derivation written inline.
-- Podman containers (with `"containers": true`) run from units via `virtualisation.oci-containers`, with images pinned by digest (`image@sha256:…`); a container reaches the host as the stack's address.
+- Podman containers (with `"containers": true`) run from units via `virtualisation.oci-containers`, with images pinned as tag+digest (`image:v1.2.3@sha256:…`), never `:latest` and never a bare tag; a container reaches the host as the stack's address.
 - Pin a database's major version (`services.postgresql.package = pkgs.postgresql_17;`).
 - `system.stateVersion` is set by the base module; set it only to keep an older one.

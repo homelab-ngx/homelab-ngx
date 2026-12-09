@@ -121,7 +121,7 @@ type Stack struct {
 	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,app,dependencies,owners" doc:"Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build."`
 
 	// AppVersions What the running generation runs, by app.
-	AppVersions []StackAppVersion `json:"app_versions" doc:"The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then."`
+	AppVersions []StackAppVersion `json:"app_versions" doc:"The versions the running generation runs: each app the manifest names (services[].package), then each container image's org.opencontainers.image.version label or pinned tag, shown as written. An app or image with none is left out. Read once per generation by the scheduled update check, so empty until then."`
 
 	// AppUpdates The named apps whose version an update changes.
 	AppUpdates []StackAppUpdate `json:"app_updates" doc:"The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does."`
