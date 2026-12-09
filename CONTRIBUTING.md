@@ -244,10 +244,11 @@ release.yml --ref main -f version=X.Y.Z -f full_check=true`). **Re-run failed
 jobs** reuses the original `full_check` input; changing it needs a new
 workflow dispatch.
 
-The **image check** workflow (`.github/workflows/image-check.yml`) still runs
-all 19 steps on main twice a week and by hand as a dry run without
-publishing or tagging. Runs on main fill the Nix store and Arch build root
-caches that releases read.
+The **image check** workflow (`.github/workflows/image-check.yml`) runs all 19 steps
+on main twice a week and by hand as a dry run without publishing or tagging,
+and runs the routine scope (`release-check-scope`) on pushes to main that
+change storage, stacks, backups, the API or the check. Runs on main fill the
+Nix store and Arch build root caches that releases read.
 
 The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if

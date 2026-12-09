@@ -84,6 +84,7 @@ daemon-test:
 	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	go vet $(PKG)
 	go vet -tags imagecheck ./internal/imagecheck/...
+	go test -c -tags imagecheck -o /dev/null ./internal/imagecheck
 	go test -race $(if $(RUN),-run '$(RUN)') $(PKG)
 	go build ./cmd/daemon/ ./cmd/cli/
 
@@ -164,6 +165,7 @@ verify-changed:
 			apps/core/internal/stacks/testdata/manifests/1/*|apps/core/internal/stacks/testdata/schemas/*) add corpus-check daemon-test ;;
 			apps/core/*.go) add gen-check daemon-test ;;
 			apps/core/internal/config/*) add daemon-test ;;
+			apps/core/internal/imagecheck/*) add daemon-test ;;
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
