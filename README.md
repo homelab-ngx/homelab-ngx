@@ -181,7 +181,6 @@ Not built yet:
   shell.
 - Snapshots kept on the host as restore points.
 - Network shares over SMB and NFS.
-- ZFS pools.
 - A CI job that builds each release twice and compares the two.
 
 ## Build your own

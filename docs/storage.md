@@ -103,9 +103,18 @@ folder is where new stacks keep it, one bcachefs subvolume per stack:
 /cache/appdata/<stack>/    a subvolume: root/, variables.age, net/
 ```
 
-Set it on the Storage page with **Set Up**, or with `homelab storage appdata
-set <array> [folder]`. The folder defaults to `appdata`. Set Up suggests a
-Cache, then a Pool when there is no Cache.
+The installer sets it by default. When at least 64 GiB of the system disk
+is left after a 128 GiB `/var`, its plan step offers **Split the System
+Disk**, which is picked first. The rest of the disk becomes a partition
+that the daemon formats as a Cache labelled "Cache" at its first start. It
+mounts it at `/cache` and sets the folder to `/cache/appdata` before any
+stack starts. **Keep Everything on the System** gives `/var` the whole disk,
+as before. If the first-start step fails, app data stays on `/var` and
+`appdata-on-system` names the error.
+
+On a host without the split, set it on the Storage page with **Set Up**, or
+with `homelab storage appdata set <array> [folder]`. The folder defaults to
+`appdata`. Set Up suggests a Cache, then a Pool when there is no Cache.
 
 The folder applies to stacks added after it is set. A stack added before
 keeps its state in `/var/lib/homelab/appdata/stacks/<stack>` until you
@@ -141,6 +150,14 @@ remount. Fix the filesystem, then start the stacks.
 
 While a stack's state can't be read, a call that needs `variables.age` or
 `root/` answers `storage_unavailable`.
+
+The daemon also checks every array's health, every 6 hours by default and
+at once when a mount changes. It raises `storage-missing`,
+`storage-readonly`, `storage-degraded`, `storage-errors`, `storage-io` and
+`storage-full` (a warning at 90 %, bad at 97 %), each also a notification. Settings › Storage sets how often it checks, from
+1 to 24 hours, and how long an error or I/O warning stays after its counter
+last rose, 1 day by default. A check reads every array's superblock, which
+can wake a sleeping disk.
 
 ### Where app data can live
 
