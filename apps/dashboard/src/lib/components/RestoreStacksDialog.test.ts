@@ -6,9 +6,11 @@ import Harness from "./RestoreStacksDialogHarness.test.svelte";
 
 afterEach(cleanup);
 
-function pickFile(input: HTMLInputElement, name: string, content: string, type = "text/plain") {
-  const file = new File([content], name, { type });
-  Object.defineProperty(file, "text", { value: async () => content });
+function pickFile(input: HTMLInputElement, name: string, content: string | Uint8Array, type = "text/plain") {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : new Uint8Array(content);
+  const file = new File([bytes], name, { type });
+  Object.defineProperty(file, "text", { value: async () => (typeof content === "string" ? content : new TextDecoder().decode(bytes)) });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
   return fireEvent.change(input, { target: { files: [file] } });
 }
 
@@ -23,7 +25,7 @@ describe("RestoreStacksDialog", () => {
       render(Harness, { props: { client: new QueryClient(), onClose } });
       await fireEvent.input(screen.getByLabelText("Age Key"), { target: { value: "  AGE-SECRET-KEY-1OLD  " } });
       await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-      expect(await screen.findByText("Restored")).toBeTruthy();
+      expect(await screen.findByText("Restored Stacks")).toBeTruthy();
       expect(post).toHaveBeenCalledWith("/stacks-lock/restore", {
         body: { use_host_lock: true, age_key: "AGE-SECRET-KEY-1OLD" },
       });
@@ -62,7 +64,7 @@ describe("RestoreStacksDialog", () => {
     } as never);
     try {
       render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
-      const lockInput = screen.getByLabelText("Lock File") as HTMLInputElement;
+      const lockInput = screen.getByLabelText("Backup or Lock File") as HTMLInputElement;
       const entry = { name: "immich", source: "github:o/r", url: "https://example.com/r", rev: "aaaaaaa1", want_running: true, subnet: "10.99.0.0/29", api: false, gpu: false, ports: [], egress: [], storage: [], folders: [], manifest: "{}" };
       await pickFile(lockInput, "stacks.lock.json", JSON.stringify({ version: 1, stacks: [entry] }), "application/json");
       expect(screen.getByText("stacks.lock.json · 1 stack")).toBeTruthy();
@@ -76,11 +78,42 @@ describe("RestoreStacksDialog", () => {
     }
   });
 
+  it("restores from a passphrase-encrypted .age stacks backup archive", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        restored: ["immich"],
+        restored_variables: ["immich"],
+        restored_drafts: ["custom"],
+        restored_links: 2,
+        skipped: {},
+        skips: [],
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
+      const fileInput = screen.getByLabelText("Backup or Lock File") as HTMLInputElement;
+      await pickFile(fileInput, "homelab-stacks-2026-12-09.age", new Uint8Array([65, 66, 67]), "application/octet-stream");
+      expect(await screen.findByLabelText("Backup Passphrase")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Restore" }) as HTMLButtonElement).disabled).toBe(true);
+      await fireEvent.input(screen.getByLabelText("Backup Passphrase"), { target: { value: "my-secret-pass" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+      expect(await screen.findByText("Restored Drafts")).toBeTruthy();
+      expect(post).toHaveBeenCalledWith("/stacks-backup/restore", {
+        body: { bundle: "QUJD", passphrase: "my-secret-pass" },
+      });
+      expect(screen.getByText("custom")).toBeTruthy();
+      expect(screen.getByText("2 links")).toBeTruthy();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
   it("rejects invalid lock JSON locally without calling the daemon", async () => {
     const post = vi.spyOn(api, "POST");
     try {
       render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
-      const lockInput = screen.getByLabelText("Lock File") as HTMLInputElement;
+      const lockInput = screen.getByLabelText("Backup or Lock File") as HTMLInputElement;
       await pickFile(lockInput, "bad.json", "{not json", "application/json");
       expect(screen.getByRole("alert").textContent).toContain("Could not read lock file JSON.");
       expect((screen.getByRole("button", { name: "Restore" }) as HTMLButtonElement).disabled).toBe(true);

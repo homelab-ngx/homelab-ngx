@@ -90,6 +90,9 @@ type Stack struct {
 	// Running The stack's container is up.
 	Running bool `json:"running" doc:"The stack's container is up."`
 
+	// StartedAt When the stack's container entered active state. Absent when stopped or unknown.
+	StartedAt *time.Time `json:"started_at,omitempty" doc:"When the stack's container started. Absent when it is not running."`
+
 	// RestartNeeded The running container was booted with other binds than
 	// its generation and the stored values give now, such as after a path
 	// changed. Restarting the stack applies them; nothing restarts on its own.
@@ -202,6 +205,8 @@ type StackAppVersion struct {
 	Version string `json:"version" doc:"Its version, as the package or the image says it."`
 	// Image The container image, for an app that runs in one.
 	Image string `json:"image,omitempty" doc:"The container image, for an app that runs in one."`
+	// Unit The manifest service's main unit this app belongs to, when known.
+	Unit string `json:"unit,omitempty" doc:"The manifest service's main unit this app belongs to, such as mealie.service, when known."`
 }
 
 // StackAppUpdate is one named app whose version an update changes.
@@ -948,6 +953,17 @@ type StackVariablesReseal struct {
 	AgeKey string `json:"age_key" minLength:"1" doc:"Old host's age secret key (contents of keys.txt) used to decrypt variables.age and re-seal it to this host's key."`
 }
 
+// StackBackupRequest is the body of exportStacksBackup.
+type StackBackupRequest struct {
+	Passphrase string `json:"passphrase" minLength:"8" doc:"Passphrase used to encrypt the downloaded stacks backup archive (at least 8 characters)."`
+}
+
+// StackBackupRestore is the body of restoreStacksBackup.
+type StackBackupRestore struct {
+	Bundle     []byte `json:"bundle" doc:"Base64-encoded passphrase-encrypted stacks backup archive."`
+	Passphrase string `json:"passphrase" minLength:"1" doc:"Passphrase used when creating the backup archive."`
+}
+
 // StackRestoreResult says what a restore did with each locked stack.
 type StackRestoreResult struct {
 	// DroppedLinks Links dropped during restore because their target stack is not installed, by client stack.
@@ -956,6 +972,15 @@ type StackRestoreResult struct {
 	// Resealed Stacks whose variables.age were re-sealed to this host's key.
 	Resealed []string `json:"resealed,omitempty" doc:"Stacks whose variables.age were re-sealed to this host's key."`
 	Restored []string `json:"restored"`
+
+	// RestoredDrafts Drafts restored from a stacks backup archive.
+	RestoredDrafts []string `json:"restored_drafts,omitempty" doc:"Drafts restored from a stacks backup archive."`
+
+	// RestoredLinks Number of stack links restored from a stacks backup archive.
+	RestoredLinks int `json:"restored_links,omitempty" doc:"Number of stack links added from a stacks backup archive."`
+
+	// RestoredVariables Stacks whose variables were restored from a stacks backup archive and sealed to this host's key.
+	RestoredVariables []string `json:"restored_variables,omitempty" doc:"Stacks whose variables were restored from a stacks backup archive and sealed to this host's key."`
 
 	// Skipped Stack name to why it was not restored or not started, in
 	// words. It is kept for a dashboard older than Skips.

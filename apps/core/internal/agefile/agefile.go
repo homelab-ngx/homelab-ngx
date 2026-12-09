@@ -112,6 +112,45 @@ func Open(keyFile string, cipher []byte) ([]byte, error) {
 	return OpenWith(ids, cipher)
 }
 
+// SealWithPassphrase encrypts plain using age's scrypt passphrase recipient.
+func SealWithPassphrase(passphrase string, plain []byte) ([]byte, error) {
+	if passphrase == "" {
+		return nil, errors.New("passphrase is required")
+	}
+	r, err := age.NewScryptRecipient(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	w, err := age.Encrypt(&buf, r)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(plain); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// OpenWithPassphrase decrypts what SealWithPassphrase wrote.
+func OpenWithPassphrase(passphrase string, cipher []byte) ([]byte, error) {
+	if passphrase == "" {
+		return nil, errors.New("passphrase is required")
+	}
+	id, err := age.NewScryptIdentity(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	r, err := age.Decrypt(bytes.NewReader(cipher), id)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r)
+}
+
 // Reseal re-encrypts cipher from oldIDs to the identities in newKeyFile when
 // newKeyFile alone cannot decrypt it. Already readable cipher returns
 // (cipher, false, nil).

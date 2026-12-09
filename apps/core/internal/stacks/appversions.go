@@ -411,21 +411,44 @@ func appFailReason(r store.Stack, g store.StackGeneration) string {
 }
 
 // runningAppVersions is what g runs, for the API: its named packages in
-// name order, then its containers', each with a version.
-func runningAppVersions(g store.StackGeneration) []StackAppVersion {
+// name order, then its containers', each with a version and its manifest unit
+// when known.
+func runningAppVersions(g store.StackGeneration, m Manifest) []StackAppVersion {
 	a := readAppVersions(g.AppVersions)
 	out := []StackAppVersion{}
 	if a.Rev != g.Rev || a.NixpkgsRev != g.NixpkgsRev {
 		return out
 	}
+	pkgUnit := make(map[string]string, len(m.Services))
+	svcUnits := make(map[string]string, len(m.Services))
+	for _, svc := range m.Services {
+		if svc.Package != "" {
+			if _, exists := pkgUnit[svc.Package]; !exists {
+				pkgUnit[svc.Package] = svc.Unit
+			}
+		}
+		if svc.Unit != "" {
+			svcUnits[svc.Unit] = svc.Unit
+			for _, u := range svc.Units {
+				svcUnits[u] = svc.Unit
+			}
+		}
+	}
 	for _, p := range slices.Sorted(maps.Keys(a.Versions)) {
 		if v := a.Versions[p]; v != "" {
-			out = append(out, StackAppVersion{Name: appName(p), Version: v})
+			out = append(out, StackAppVersion{Name: appName(p), Version: v, Unit: pkgUnit[p]})
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(a.Images)) {
 		if iv := a.Images[n]; iv.Version != "" {
-			out = append(out, StackAppVersion{Name: n, Version: iv.Version, Image: iv.Image})
+			var unit string
+			for _, cand := range []string{"podman-" + n + ".service", "docker-" + n + ".service", n + ".service"} {
+				if u, ok := svcUnits[cand]; ok {
+					unit = u
+					break
+				}
+			}
+			out = append(out, StackAppVersion{Name: n, Version: iv.Version, Image: iv.Image, Unit: unit})
 		}
 	}
 	return out

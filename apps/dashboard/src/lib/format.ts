@@ -104,3 +104,20 @@ export function duration(from: string, to?: string | null, now = Date.now()): st
   if (s < 60) return `${s} s`;
   return s % 60 === 0 ? `${s / 60} min` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
+
+/** How long something has been running since an ISO timestamp: 4 d 3 h, 2 h 15 min, 12 min, 42 s. */
+export function uptimeDuration(since: string | undefined | null, now = Date.now()): string {
+  if (!since) return "";
+  const at = Date.parse(since);
+  if (Number.isNaN(at)) return "";
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  if (h < 24) return remM > 0 ? `${h} h ${remM} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  const remH = h % 24;
+  return remH > 0 ? `${d} d ${remH} h` : `${d} d`;
+}

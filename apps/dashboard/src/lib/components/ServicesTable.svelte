@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { Tooltip as BitsTooltip } from "bits-ui";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { goto } from "$app/navigation";
   import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
@@ -13,12 +14,13 @@
     stripServiceSuffix,
     type StackServiceVerdict,
   } from "#lib/stack-wizard.ts";
-  import { hostUnitName, logId, serviceIcon, shortName, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
+  import { hostUnitName, logId, serviceIcon, serviceVersion, shortName, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import AskDialog from "./ask/AskDialog.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
   import RowMenu from "./RowMenu.svelte";
   import StackIcon from "./StackIcon.svelte";
+  import Tooltip from "./Tooltip.svelte";
 
   interface Props {
     stack: Stack;
@@ -189,6 +191,7 @@
 
 <!-- One stack's services. Rows stay one per unit; Disable on any unit of a group
      acts on the whole group. Disk is what the service's user owns in the stack. -->
+<BitsTooltip.Provider delayDuration={250}>
 <div class="relative overflow-x-auto">
   <table class="w-full border-collapse text-left tabular-nums">
     <thead>
@@ -204,19 +207,29 @@
     <tbody>
       {#each services as u (u.name)}
         {@const tone = unitTone(u)}
+        {@const label = shortName(stack.name, u.name)}
+        {@const ver = serviceVersion(stack, u)}
         <tr class="border-b border-line last:border-0 {tone === 'bad' ? 'bg-bad-soft' : ''}">
           <td class="py-1.5 pr-3 pl-4">
             <div class="flex min-w-0 items-center gap-2.5">
-              <StackIcon src={unitIcon(stack, u)} name={shortName(stack.name, u.name)} size="sm" dim={tone === "idle"} />
-              <div class="min-w-0">
-                <div class="truncate">{shortName(stack.name, u.name)}</div>
-                {#if u.usage?.cpu_percent !== undefined || u.usage?.memory_bytes !== undefined}
-                  <div class="flex gap-x-3 text-xs tabular-nums sm:hidden">
-                    {#if u.usage?.cpu_percent !== undefined}<span><span class="text-muted">CPU</span> {cpu(u.usage.cpu_percent)}</span>{/if}
-                    {#if u.usage?.memory_bytes !== undefined}<span><span class="text-muted">Memory</span> {bytes(u.usage.memory_bytes)}</span>{/if}
-                  </div>
-                {/if}
-              </div>
+              <Tooltip disabled={!ver} class="inline-flex min-w-0 items-center gap-2.5">
+                <StackIcon src={unitIcon(stack, u)} name={label} size="sm" dim={tone === "idle"} />
+                <div class="min-w-0">
+                  <div class="truncate">{label}</div>
+                  {#if u.usage?.cpu_percent !== undefined || u.usage?.memory_bytes !== undefined}
+                    <div class="flex gap-x-3 text-xs tabular-nums sm:hidden">
+                      {#if u.usage?.cpu_percent !== undefined}<span><span class="text-muted">CPU</span> {cpu(u.usage.cpu_percent)}</span>{/if}
+                      {#if u.usage?.memory_bytes !== undefined}<span><span class="text-muted">Memory</span> {bytes(u.usage.memory_bytes)}</span>{/if}
+                    </div>
+                  {/if}
+                </div>
+                {#snippet content()}
+                  <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+                    <dt class="text-muted">Version</dt>
+                    <dd>{ver}</dd>
+                  </dl>
+                {/snippet}
+              </Tooltip>
             </div>
           </td>
           <td class="px-3 py-1.5"><Pill {tone}>{unitWord(u)}</Pill></td>
@@ -224,7 +237,7 @@
           <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.usage?.memory_bytes)}</td>
           <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.disk_bytes)}</td>
           <td class="px-3 py-1.5 text-right">
-            <RowMenu name={shortName(stack.name, u.name)} items={unitItems(u)} />
+            <RowMenu name={label} items={unitItems(u)} />
           </td>
         </tr>
       {:else}
@@ -233,6 +246,7 @@
     </tbody>
   </table>
 </div>
+</BitsTooltip.Provider>
 
 <Modal
   open={disabling !== null}

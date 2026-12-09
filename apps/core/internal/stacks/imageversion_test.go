@@ -132,7 +132,7 @@ func TestTheRunningGenerationShowsItsAppsAndImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := svc.Get(ctx, "immich")
-	if want := []StackAppVersion{{Name: "immich", Version: "1.0"}}; !slices.Equal(s.AppVersions, want) {
+	if want := []StackAppVersion{{Name: "immich", Version: "1.0", Unit: "immich-server.service"}}; !slices.Equal(s.AppVersions, want) {
 		t.Fatalf("with the registry down: %+v", s.AppVersions)
 	}
 	down = false
@@ -142,7 +142,7 @@ func TestTheRunningGenerationShowsItsAppsAndImages(t *testing.T) {
 		}
 	}
 	s, _ = svc.Get(ctx, "immich")
-	want := []StackAppVersion{{Name: "immich", Version: "1.0"}, {Name: "watchstate", Version: "v1.10.12", Image: "ghcr.io/arabcoders/watchstate@sha256:4f3f"}}
+	want := []StackAppVersion{{Name: "immich", Version: "1.0", Unit: "immich-server.service"}, {Name: "watchstate", Version: "v1.10.12", Image: "ghcr.io/arabcoders/watchstate@sha256:4f3f"}}
 	if !slices.Equal(s.AppVersions, want) {
 		t.Fatalf("app versions = %+v", s.AppVersions)
 	}

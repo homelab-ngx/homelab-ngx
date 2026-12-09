@@ -1,25 +1,49 @@
 /**
- * How the Stacks overview draws its cards: minimal (a strip of service icons)
- * or detailed (a row per service). Remembered on this device.
+ * How the Stacks overview draws its stacks: minimal (card with service icon
+ * strip), detailed (card with a row per service), or grid (hierarchical table),
+ * plus whether stopped stacks are hidden. Remembered on this device.
  */
-export type StacksView = "minimal" | "detailed";
+export type StacksView = "minimal" | "detailed" | "grid";
 
-const KEY = "homelab-stacks-view";
+const VIEW_KEY = "homelab-stacks-view";
+const HIDE_STOPPED_KEY = "homelab-stacks-hide-stopped";
 
-function stored(): StacksView {
+function storedView(): StacksView {
   try {
-    return localStorage.getItem(KEY) === "detailed" ? "detailed" : "minimal";
+    const v = localStorage.getItem(VIEW_KEY);
+    if (v === "detailed" || v === "grid") return v;
+    return "minimal";
   } catch {
     return "minimal";
   }
 }
 
-export const stacksView = $state({ view: stored() });
+function storedHideStopped(): boolean {
+  try {
+    return localStorage.getItem(HIDE_STOPPED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export const stacksView = $state({
+  view: storedView(),
+  hideStopped: storedHideStopped(),
+});
 
 export function setStacksView(v: StacksView) {
   stacksView.view = v;
   try {
-    localStorage.setItem(KEY, v);
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // Private mode: the choice still holds for this visit.
+  }
+}
+
+export function setHideStopped(hide: boolean) {
+  stacksView.hideStopped = hide;
+  try {
+    localStorage.setItem(HIDE_STOPPED_KEY, hide ? "1" : "0");
   } catch {
     // Private mode: the choice still holds for this visit.
   }

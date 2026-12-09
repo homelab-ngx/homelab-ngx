@@ -39,7 +39,7 @@ func TestListReadsEachContainerStateOnce(t *testing.T) {
 	svc.Units(ctx) // the units' own reads are cached; keep them out of the count
 
 	beforeActive := len(h.CallsMatching("systemctl", "is-active"))
-	beforeShow := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState"))
+	beforeShow := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp"))
 	list, err := svc.List(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestListReadsEachContainerStateOnce(t *testing.T) {
 	if got := len(h.CallsMatching("systemctl", "is-active")) - beforeActive; got != 1 {
 		t.Errorf("systemctl is-active ran %d times for 3 stacks, want 1", got)
 	}
-	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState")) - beforeShow; got != 1 {
+	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp")) - beforeShow; got != 1 {
 		t.Errorf("systemctl show FreezerState ran %d times for 3 stacks, want 1", got)
 	}
 	// The harness's one answer serves every unit, so all three run; each
@@ -113,7 +113,7 @@ func TestListAndFrozenBatchStatesForManyStacks(t *testing.T) {
 		}
 		return fail(3, out)
 	})
-	h.On("systemctl", "show", "--property=Id,FreezerState", "--", scopeName("app00")).Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp", "--timestamp=unix", "--", scopeName("app00")).Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		var blocks []string
 		for _, a := range c.Args {
 			if name, ok := strings.CutSuffix(a, ".scope"); ok {
@@ -122,13 +122,15 @@ func TestListAndFrozenBatchStatesForManyStacks(t *testing.T) {
 					fs = "frozen"
 				}
 				blocks = append(blocks, "Id="+a+"\nFreezerState="+fs)
+			} else if strings.HasPrefix(a, "homelab-stack-") && strings.HasSuffix(a, ".service") {
+				blocks = append(blocks, "Id="+a+"\nActiveEnterTimestamp=@1730000000")
 			}
 		}
 		return cmdrunner.Result{Stdout: strings.Join(blocks, "\n\n") + "\n"}, nil
 	})
 
 	beforeActive := len(h.CallsMatching("systemctl", "is-active"))
-	beforeShow := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState"))
+	beforeShow := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp"))
 	list, err := svc.List(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +141,7 @@ func TestListAndFrozenBatchStatesForManyStacks(t *testing.T) {
 	if got := len(h.CallsMatching("systemctl", "is-active")) - beforeActive; got != 1 {
 		t.Errorf("List ran systemctl is-active %d times for 25 stacks, want 1", got)
 	}
-	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState")) - beforeShow; got != 1 {
+	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp")) - beforeShow; got != 1 {
 		t.Errorf("List ran systemctl show FreezerState %d times for 25 stacks, want 1", got)
 	}
 	for _, s := range list {
@@ -147,15 +149,21 @@ func TestListAndFrozenBatchStatesForManyStacks(t *testing.T) {
 			t.Errorf("%s: got running=%v frozen=%v, want running=%v frozen=%v",
 				s.Name, s.Running, s.Frozen, running[s.Name], frozen[s.Name])
 		}
+		if s.Running && (s.StartedAt == nil || s.StartedAt.Unix() != 1730000000) {
+			t.Errorf("%s: started_at = %v, want @1730000000", s.Name, s.StartedAt)
+		}
+		if !s.Running && s.StartedAt != nil {
+			t.Errorf("%s: stopped stack has started_at = %v", s.Name, s.StartedAt)
+		}
 	}
 
 	beforeActive = len(h.CallsMatching("systemctl", "is-active"))
-	beforeShow = len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState"))
+	beforeShow = len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp"))
 	gotFrozen := svc.Frozen(ctx)
 	if got := len(h.CallsMatching("systemctl", "is-active")) - beforeActive; got != 1 {
 		t.Errorf("Frozen ran systemctl is-active %d times for 25 stacks, want 1", got)
 	}
-	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState")) - beforeShow; got != 1 {
+	if got := len(h.CallsMatching("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp")) - beforeShow; got != 1 {
 		t.Errorf("Frozen ran systemctl show FreezerState %d times for 25 stacks, want 1", got)
 	}
 	wantFrozen := []string{"app00", "app06", "app12", "app18", "app24"}

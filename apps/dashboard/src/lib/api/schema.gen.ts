@@ -1786,6 +1786,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download a passphrase-encrypted backup archive of the stacks lock, variables, links and drafts. */
+        post: operations["exportStacksBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks-backup/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decrypt a passphrase-encrypted stacks backup archive and restore its drafts, variables, links and stacks. */
+        post: operations["restoreStacksBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks-check": {
         parameters: {
             query?: never;
@@ -5533,6 +5567,11 @@ export interface components {
             source_dirty: boolean;
             /** @description The source as parts, so that no client reads the string. */
             source_parts: components["schemas"]["Parts"];
+            /**
+             * Format: date-time
+             * @description When the stack's container started. Absent when it is not running.
+             */
+            started_at?: string;
             /** @description Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled. */
             update_blocker?: components["schemas"]["StackDisabledBlocker"];
             /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */
@@ -5582,6 +5621,8 @@ export interface components {
             image?: string;
             /** @description The app: the package's name (mealie for config.services.mealie.package), or the container's. */
             name: string;
+            /** @description The manifest service's main unit this app belongs to, such as mealie.service, when known. */
+            unit?: string;
             /** @description Its version, as the package or the image says it. */
             version: string;
         };
@@ -5592,6 +5633,16 @@ export interface components {
             disabled?: string[];
             /** @description The fetched commit being approved. */
             rev: string;
+        };
+        StackBackupRequest: {
+            /** @description Passphrase used to encrypt the downloaded stacks backup archive (at least 8 characters). */
+            passphrase: string;
+        };
+        StackBackupRestore: {
+            /** @description Base64-encoded passphrase-encrypted stacks backup archive. */
+            bundle: string;
+            /** @description Passphrase used when creating the backup archive. */
+            passphrase: string;
         };
         StackBase: {
             /**
@@ -6344,6 +6395,15 @@ export interface components {
             /** @description Stacks whose variables.age were re-sealed to this host's key. */
             resealed?: string[];
             restored: string[];
+            /** @description Drafts restored from a stacks backup archive. */
+            restored_drafts?: string[];
+            /**
+             * Format: int64
+             * @description Number of stack links added from a stacks backup archive.
+             */
+            restored_links?: number;
+            /** @description Stacks whose variables were restored from a stacks backup archive and sealed to this host's key. */
+            restored_variables?: string[];
             /** @description Deprecated: read skips. Stack name to why it was not restored or not started, in words. */
             skipped: {
                 [key: string]: string;
@@ -15548,6 +15608,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    exportStacksBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackBackupRequest"];
+            };
+        };
+        responses: {
+            /** @description Passphrase-encrypted stacks backup archive. */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    restoreStacksBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackBackupRestore"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRestoreResult"];
                 };
             };
             /** @description Error */

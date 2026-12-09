@@ -119,6 +119,30 @@ func TestEnsureKey(t *testing.T) {
 	}
 }
 
+func TestPassphraseRoundTrip(t *testing.T) {
+	t.Parallel()
+	sealed, err := SealWithPassphrase("correct horse battery staple", []byte("secret-payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("secret-payload")) {
+		t.Fatal("sealed bytes contain plain text")
+	}
+	plain, err := OpenWithPassphrase("correct horse battery staple", sealed)
+	if err != nil || string(plain) != "secret-payload" {
+		t.Fatalf("OpenWithPassphrase = %q, %v", plain, err)
+	}
+	if _, err := OpenWithPassphrase("wrong passphrase", sealed); err == nil || !IsWrongKey(err) {
+		t.Fatalf("wrong passphrase err = %v, want IsWrongKey", err)
+	}
+	if _, err := SealWithPassphrase("", []byte("x")); err == nil {
+		t.Fatal("empty passphrase accepted for SealWithPassphrase")
+	}
+	if _, err := OpenWithPassphrase("", sealed); err == nil {
+		t.Fatal("empty passphrase accepted for OpenWithPassphrase")
+	}
+}
+
 func TestParseIdentitiesAndIsWrongKeyAndReseal(t *testing.T) {
 	t.Parallel()
 	oldID := newID(t)

@@ -138,6 +138,19 @@ type restoreIn struct{ Body StackRestore }
 
 type restoreBody struct{ Body StackRestoreResult }
 
+type backupIn struct{ Body StackBackupRequest }
+
+type backupRestoreIn struct{ Body StackBackupRestore }
+
+type backupOut struct {
+	Status             int
+	ContentType        string `header:"Content-Type"`
+	ContentDisposition string `header:"Content-Disposition"`
+	NoSniff            string `header:"X-Content-Type-Options"`
+	CacheControl       string `header:"Cache-Control"`
+	Body               []byte
+}
+
 type resealVariablesIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 	Body StackVariablesReseal
@@ -520,6 +533,43 @@ func (h *HTTP) Register(a httpx.APIs) {
 				return nil, badLock("%v", err)
 			}
 			res, err := h.svc.Restore(ctx, l, in.Body.AgeKey)
+			if err != nil {
+				return nil, err
+			}
+			return &restoreBody{Body: res}, nil
+		})
+	backupOp := op("exportStacksBackup", http.MethodPost, "/stacks-backup",
+		"Download a passphrase-encrypted backup archive of the stacks lock, variables, links and drafts.", http.StatusOK)
+	backupOp.Responses = map[string]*huma.Response{
+		"200": {
+			Description: "Passphrase-encrypted stacks backup archive.",
+			Content: map[string]*huma.MediaType{
+				"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}},
+			},
+		},
+	}
+	httpx.Register(a, httpx.ScopeOperator, backupOp,
+		func(ctx context.Context, in *backupIn) (*backupOut, error) {
+			data, err := h.svc.ExportBackup(ctx, in.Body.Passphrase)
+			if err != nil {
+				return nil, err
+			}
+			filename := "homelab-stacks-" + h.svc.now().UTC().Format("2006-01-02") + ".age"
+			return &backupOut{
+				Status:             http.StatusOK,
+				ContentType:        "application/octet-stream",
+				ContentDisposition: `attachment; filename="` + filename + `"`,
+				NoSniff:            "nosniff",
+				CacheControl:       "no-store",
+				Body:               data,
+			}, nil
+		})
+	backupRestoreOp := op("restoreStacksBackup", http.MethodPost, "/stacks-backup/restore",
+		"Decrypt a passphrase-encrypted stacks backup archive and restore its drafts, variables, links and stacks.", http.StatusOK)
+	backupRestoreOp.MaxBodyBytes = 64 << 20
+	httpx.Register(a, httpx.ScopeOperator, backupRestoreOp,
+		func(ctx context.Context, in *backupRestoreIn) (*restoreBody, error) {
+			res, err := h.svc.RestoreBackup(ctx, in.Body.Bundle, in.Body.Passphrase)
 			if err != nil {
 				return nil, err
 			}

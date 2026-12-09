@@ -329,3 +329,63 @@ describe("setupUnfinished and stackMark", () => {
     expect(stackMark(s)).toEqual({ tone: "ok", label: "running" });
   });
 });
+
+describe("serviceVersion, stackNixpkgsFollowing, stackDiskBytes, isStoppedStack", () => {
+  it("resolves a service version from app_versions unit, generation packages, or name fallback", async () => {
+    const { serviceVersion } = await import("./stacks.ts");
+    const s = stack({
+      name: "arr",
+      generation: 3,
+      generations: [
+        { id: 3, rev: "r3", built_at: "", failed: false, app_versions: { "config.services.radarr.package": "5.14.0" } },
+      ],
+      approved: {
+        rev: "r3",
+        url: "",
+        at: "",
+        manifest: {
+          version: "1.0",
+          name: "arr",
+          health: { units: [] },
+          services: [
+            { unit: "sonarr.service", package: "config.services.sonarr.package" },
+            { unit: "radarr.service", package: "config.services.radarr.package" },
+          ],
+        },
+      },
+      app_versions: [
+        { name: "sonarr", version: "4.0.14", unit: "sonarr.service" },
+        { name: "prowlarr", version: "1.28.0" },
+      ],
+    } as unknown as Partial<Stack>);
+
+    expect(serviceVersion(s, { ...unit("arr-sonarr", "active"), unit_name: "arr-sonarr.service" } as ServiceInfo)).toBe("4.0.14");
+    expect(serviceVersion(s, { ...unit("arr-radarr", "active"), unit_name: "arr-radarr.service" } as ServiceInfo)).toBe("5.14.0");
+    expect(serviceVersion(s, { ...unit("arr-podman-prowlarr", "active"), unit_name: "arr-podman-prowlarr.service" } as ServiceInfo)).toBe("1.28.0");
+    expect(serviceVersion(s, { ...unit("arr-bazarr", "active"), unit_name: "arr-bazarr.service" } as ServiceInfo)).toBe("");
+  });
+
+  it("formats stack nixpkgs following channel or commit", async () => {
+    const { stackNixpkgsFollowing } = await import("./stacks.ts");
+    expect(stackNixpkgsFollowing(stack({ nixpkgs: "nixos-26.11" }))).toBe("NixOS 26.11");
+    expect(stackNixpkgsFollowing(stack({ nixpkgs: "nixos-unstable" }))).toBe("NixOS Unstable");
+    expect(stackNixpkgsFollowing(stack({ nixpkgs: "0123456789abcdef0123456789abcdef01234567" }))).toBe("Commit 0123456");
+    expect(stackNixpkgsFollowing(stack({ nixpkgs: "", approved: undefined, fetched: { rev: "r", url: "", at: "", manifest: { name: "x" }, grants: [] } as unknown as Stack["fetched"] }))).toBe("");
+  });
+
+  it("sums disk bytes across services and detects stopped stacks", async () => {
+    const { stackDiskBytes, isStoppedStack } = await import("./stacks.ts");
+    expect(stackDiskBytes([unit("a", "active")])).toBeUndefined();
+    expect(
+      stackDiskBytes([
+        { ...unit("a", "active"), disk_bytes: 1000 },
+        { ...unit("b", "active"), disk_bytes: 2500 },
+      ] as ServiceInfo[]),
+    ).toBe(3500);
+
+    const rev = { rev: "r1", url: "u", at: "", manifest: { name: "x" }, grants: [] } as unknown as NonNullable<Stack["approved"]>;
+    expect(isStoppedStack(stack({ approved: rev, generation: 1, health: { state: "stopped", active: 0, total: 1, failed: [] } }))).toBe(true);
+    expect(isStoppedStack(stack({ approved: rev, generation: 1, health: { state: "running", active: 1, total: 1, failed: [] } }))).toBe(false);
+    expect(isStoppedStack(stack({ approved: undefined, generation: 0, health: { state: "stopped", active: 0, total: 0, failed: [] } }))).toBe(false);
+  });
+});

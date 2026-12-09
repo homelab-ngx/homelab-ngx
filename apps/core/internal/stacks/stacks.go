@@ -717,7 +717,13 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
 	runningMan, manErr := s.runningManifest(ctx, r)
-	isRunning, isFrozen := l.state(ctx, r.Name)
+	cst := l.container(ctx, r.Name)
+	isRunning, isFrozen := cst.running, cst.frozen
+	var startedAt *time.Time
+	if isRunning && !cst.startedAt.IsZero() {
+		t := cst.startedAt.UTC()
+		startedAt = &t
+	}
 	evRunning := viewEnabledRow(r, runningMan)
 	evApproved := viewEnabledRow(r, approved)
 	evActive := viewEnabledRow(r, fetched)
@@ -732,7 +738,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		DeclinedGrants:   declined,
 		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
 		NewGrants:        []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
-		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
+		Running: isRunning, Frozen: isFrozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
 		Operation:     s.operationView(r.Name),
@@ -859,7 +865,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		}
 	}
 	if runningGen != nil {
-		v.AppVersions = runningAppVersions(*runningGen)
+		v.AppVersions = runningAppVersions(*runningGen, runningMan)
 		if slices.Contains(v.UpdateReasons, UpdateReasonDependencies) && r.DependenciesSince != 0 {
 			t := time.UnixMilli(r.DependenciesSince)
 			v.DependenciesSince = &t
@@ -907,7 +913,13 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 // invalidStackView is the view of an invalid stack: what the row says
 // without a manifest, and why the host cannot read it.
 func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, units []Unit, cause error) (Stack, error) {
-	isRunning, isFrozen := l.state(ctx, r.Name)
+	cst := l.container(ctx, r.Name)
+	isRunning, isFrozen := cst.running, cst.frozen
+	var startedAt *time.Time
+	if isRunning && !cst.startedAt.IsZero() {
+		t := cst.startedAt.UTC()
+		startedAt = &t
+	}
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
@@ -915,7 +927,7 @@ func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, 
 		DisabledServices: []string{}, DeclinedGrants: []string{},
 		Fetched:   revision(r.FetchedRev, r.FetchedUrl, Manifest{}, r.FetchedAt),
 		NewGrants: []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
-		Running: isRunning, Frozen: isFrozen, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
+		Running: isRunning, Frozen: isFrozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
 		Operation:     s.operationView(r.Name),

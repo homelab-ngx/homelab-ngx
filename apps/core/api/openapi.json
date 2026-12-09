@@ -7358,6 +7358,11 @@
             "$ref": "#/components/schemas/Parts",
             "description": "The source as parts, so that no client reads the string."
           },
+          "started_at": {
+            "description": "When the stack's container started. Absent when it is not running.",
+            "format": "date-time",
+            "type": "string"
+          },
           "update_blocker": {
             "$ref": "#/components/schemas/StackDisabledBlocker",
             "description": "Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."
@@ -7534,6 +7539,10 @@
             "description": "The app: the package's name (mealie for config.services.mealie.package), or the container's.",
             "type": "string"
           },
+          "unit": {
+            "description": "The manifest service's main unit this app belongs to, such as mealie.service, when known.",
+            "type": "string"
+          },
           "version": {
             "description": "Its version, as the package or the image says it.",
             "type": "string"
@@ -7569,6 +7578,40 @@
         },
         "required": [
           "rev"
+        ],
+        "type": "object"
+      },
+      "StackBackupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "passphrase": {
+            "description": "Passphrase used to encrypt the downloaded stacks backup archive (at least 8 characters).",
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "passphrase"
+        ],
+        "type": "object"
+      },
+      "StackBackupRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "contentEncoding": "base64",
+            "description": "Base64-encoded passphrase-encrypted stacks backup archive.",
+            "type": "string"
+          },
+          "passphrase": {
+            "description": "Passphrase used when creating the backup archive.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bundle",
+          "passphrase"
         ],
         "type": "object"
       },
@@ -9549,6 +9592,25 @@
             "type": "array"
           },
           "restored": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restored_drafts": {
+            "description": "Drafts restored from a stacks backup archive.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restored_links": {
+            "description": "Number of stack links added from a stacks backup archive.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "restored_variables": {
+            "description": "Stacks whose variables were restored from a stacks backup archive and sealed to this host's key.",
             "items": {
               "type": "string"
             },
@@ -26734,6 +26796,168 @@
           }
         },
         "summary": "Install a stack from its repo. A manifest of a newer version than this host reads that fails its rules is refused with manifest_too_new (declared_version, readable_version); another that fails is refused with invalid_manifest.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks-backup": {
+      "post": {
+        "operationId": "exportStacksBackup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBackupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Passphrase-encrypted stacks backup archive.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a passphrase-encrypted backup archive of the stacks lock, variables, links and drafts.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks-backup/restore": {
+      "post": {
+        "operationId": "restoreStacksBackup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBackupRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRestoreResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Decrypt a passphrase-encrypted stacks backup archive and restore its drafts, variables, links and stacks.",
         "tags": [
           "stacks"
         ]

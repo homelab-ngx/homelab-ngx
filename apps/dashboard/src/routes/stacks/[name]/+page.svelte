@@ -18,7 +18,7 @@
   import ReviewDialog from "#lib/components/ReviewDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import ServicesTable from "#lib/components/ServicesTable.svelte";
-  import StackIcon from "#lib/components/StackIcon.svelte";
+  import StackIconTip from "#lib/components/StackIconTip.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import UpdateChip from "#lib/components/UpdateChip.svelte";
@@ -29,7 +29,6 @@
     routeLinks,
     servicesOf,
     setupUnfinished,
-    stackIcon,
     stackMark,
     stackSlug,
     stackTitle,
@@ -222,7 +221,7 @@
       <section aria-labelledby="stack-h" class="overflow-hidden rounded-lg border border-line bg-surface">
         <div class="p-4">
           <div class="flex items-start gap-3.5 sm:gap-4">
-            <StackIcon src={stackIcon(s)} name={title} size="lg" />
+            <StackIconTip stack={s} size="lg" />
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                 <h1 id="stack-h" class="text-xl leading-tight font-semibold">{title}</h1>

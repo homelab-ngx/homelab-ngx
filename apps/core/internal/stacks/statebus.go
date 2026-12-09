@@ -114,16 +114,25 @@ func (b *systemdBus) containerStates(ctx context.Context, names []string) (map[s
 		byName[r.Name] = r
 	}
 	for _, name := range names {
-		running := byName[unitName(name)].ActiveState == "active"
+		u := byName[unitName(name)]
+		running := u.ActiveState == "active"
 		var isFrozen bool
+		var startedAt time.Time
 		if running {
+			if validUnitPath(u.Path) {
+				if usec, ok := dbusPropUint64(ctx, conn, systemdBusName, u.Path, systemdUnitIface, "ActiveEnterTimestamp"); ok {
+					if sec := int64(usec / 1_000_000); sec > 0 {
+						startedAt = time.Unix(sec, 0).UTC()
+					}
+				}
+			}
 			if sc, ok := byName[scopeName(name)]; ok && sc.LoadState == "loaded" && validUnitPath(sc.Path) {
 				if fs, err := dbusPropString(ctx, conn, systemdBusName, sc.Path, systemdUnitIface, "FreezerState"); err == nil {
 					isFrozen = fs == "frozen" || fs == "freezing"
 				}
 			}
 		}
-		out[name] = containerState{running: running, frozen: isFrozen}
+		out[name] = containerState{running: running, frozen: isFrozen, startedAt: startedAt}
 	}
 	return out, nil
 }

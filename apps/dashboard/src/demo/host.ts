@@ -501,6 +501,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     restart_needed: false,
     idle_grants: [],
     running: true,
+    started_at: iso(at - (i + 1) * 19 * HOUR),
     want_running: true,
     autostart: true,
     frozen: false,

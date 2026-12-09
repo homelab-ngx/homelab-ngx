@@ -1,16 +1,19 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { LayoutGrid, Rows3, Search } from "@lucide/svelte";
+  import { LayoutGrid, ListTree, Rows3, Search } from "@lucide/svelte";
   import { api, call, describe } from "#lib/api/client.ts";
   import { busy, fetchDrafts, keys, markStale, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import BackupStacksDialog from "#lib/components/BackupStacksDialog.svelte";
   import Help from "#lib/components/Help.svelte";
   import RestoreStacksDialog from "#lib/components/RestoreStacksDialog.svelte";
-  import RowMenu from "#lib/components/RowMenu.svelte";
+  import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import StackGrid from "#lib/components/StackGrid.svelte";
+  import StacksTable from "#lib/components/StacksTable.svelte";
   import { ago } from "#lib/format.ts";
-  import { servicesOf, shortName } from "#lib/stacks.ts";
-  import { setStacksView, stacksView } from "#lib/stacksView.svelte.ts";
+  import { isStoppedStack, servicesOf, shortName } from "#lib/stacks.ts";
+  import { setHideStopped, setStacksView, stacksView } from "#lib/stacksView.svelte.ts";
 
+  let backingUp = $state(false);
   let restoring = $state(false);
 
   const client = useQueryClient();
@@ -41,13 +44,16 @@
   const ready = $derived(list.filter((s) => s.generation > 0 && s.update_state === "commits_available" && s.variables_ready && !busy(s)).length);
 
   let query = $state("");
-  /** A stack matches by its name, its label or one of its services. */
+  /** A stack matches by its name, its label or one of its services, honoring Hide Stopped Stacks. */
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((s) =>
-      [s.name, s.label ?? "", ...servicesOf(services.data, s.name).map((u) => shortName(s.name, u.name))].some((t) => t.toLowerCase().includes(q)),
-    );
+    return list.filter((s) => {
+      if (stacksView.hideStopped && isStoppedStack(s)) return false;
+      if (!q) return true;
+      return [s.name, s.label ?? "", ...servicesOf(services.data, s.name).map((u) => shortName(s.name, u.name))].some((t) =>
+        t.toLowerCase().includes(q),
+      );
+    });
   });
 
   let error = $state("");
@@ -65,7 +71,14 @@
     onSettled: refresh,
   }));
 
-  const menu = $derived([
+  const menu = $derived<MenuItem[]>([
+    {
+      label: check.isPending ? "Checking…" : "Check for Updates",
+      disabled: check.isPending,
+      onSelect: (): void => {
+        check.mutate();
+      },
+    },
     {
       label: ready > 0 ? `Update ${ready} Stack${ready === 1 ? "" : "s"}` : "Update Stacks",
       disabled: ready === 0 || updateAll.isPending || anyBusy,
@@ -75,10 +88,25 @@
       },
     },
     {
-      label: "Restore Stacks",
+      label: "Backup Stacks…",
+      separatorBefore: true,
+      onSelect: (): void => {
+        backingUp = true;
+      },
+    },
+    {
+      label: "Restore Stacks…",
       disabled: anyBusy,
       onSelect: (): void => {
         restoring = true;
+      },
+    },
+    {
+      label: "Hide Stopped Stacks",
+      checked: stacksView.hideStopped,
+      separatorBefore: true,
+      onSelect: (): void => {
+        setHideStopped(!stacksView.hideStopped);
       },
     },
   ]);
@@ -111,7 +139,7 @@
       />
     </label>
     <div class="flex items-center gap-2 sm:contents">
-      <div role="group" aria-label="Card Detail" class="inline-flex h-9 shrink-0 overflow-hidden rounded-md border border-line">
+      <div role="group" aria-label="Stacks View" class="inline-flex h-9 shrink-0 overflow-hidden rounded-md border border-line">
         <button
           type="button"
           aria-pressed={stacksView.view === "minimal"}
@@ -128,11 +156,16 @@
         >
           <Rows3 class="size-3.5 shrink-0" aria-hidden="true" /><span>Detailed</span>
         </button>
+        <button
+          type="button"
+          aria-pressed={stacksView.view === "grid"}
+          onclick={() => setStacksView("grid")}
+          class="btn h-full gap-1 rounded-none border-y-0 border-r-0 px-2 py-0 sm:gap-1.5 sm:px-3 focus-visible:-outline-offset-2 {stacksView.view === 'grid' ? 'bg-accent-soft text-accent hover:bg-accent-soft' : ''}"
+        >
+          <ListTree class="size-3.5 shrink-0" aria-hidden="true" /><span>Grid</span>
+        </button>
       </div>
       <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <button type="button" class="btn h-9 px-2.5 sm:px-3" disabled={check.isPending} onclick={() => check.mutate()}>
-          {check.isPending ? "Checking…" : "Check for Updates"}
-        </button>
         <RowMenu name="Stacks" items={menu} vertical />
       </div>
     </div>
@@ -169,11 +202,23 @@
       </div>
     </div>
   {:else if stacks.data && shown.length === 0}
-    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No stack matches the search.</p>
+    {#if !query.trim() && stacksView.hideStopped}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+        <p>All stacks are stopped.</p>
+        <button type="button" class="btn btn-sm" onclick={() => setHideStopped(false)}>Show Stopped Stacks</button>
+      </div>
+    {:else}
+      <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No stack matches the search.</p>
+    {/if}
   {:else if stacks.data}
-    <StackGrid stacks={shown} services={services.data ?? []} view={stacksView.view} />
+    {#if stacksView.view === "grid"}
+      <StacksTable stacks={shown} services={services.data ?? []} />
+    {:else}
+      <StackGrid stacks={shown} services={services.data ?? []} view={stacksView.view} />
+    {/if}
   {:else}
     <p class="text-muted">Loading…</p>
   {/if}
+  {#if backingUp}<BackupStacksDialog onClose={() => (backingUp = false)} />{/if}
   {#if restoring}<RestoreStacksDialog onClose={() => (restoring = false)} />{/if}
 </div>

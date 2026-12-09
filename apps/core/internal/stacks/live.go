@@ -2,8 +2,10 @@ package stacks
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
@@ -15,6 +17,7 @@ const stateReads = 8
 // containerState is systemd's runtime state of one stack container.
 type containerState struct {
 	running, frozen bool
+	startedAt       time.Time
 }
 
 // live is what one answer reads from systemd about the containers: each
@@ -33,17 +36,23 @@ func (s *Service) newLive() *live { return &live{s: s, of: map[string]containerS
 // state reports whether the stack's unit is active and whether its
 // container is frozen (false when it is not running).
 func (l *live) state(ctx context.Context, name string) (running, frozen bool) {
+	st := l.container(ctx, name)
+	return st.running, st.frozen
+}
+
+// container returns systemd's cached runtime state for name.
+func (l *live) container(ctx context.Context, name string) containerState {
 	l.mu.Lock()
 	st, ok := l.of[name]
 	l.mu.Unlock()
 	if ok {
-		return st.running, st.frozen
+		return st
 	}
 	l.read(ctx, []string{name})
 	l.mu.Lock()
 	st = l.of[name]
 	l.mu.Unlock()
-	return st.running, st.frozen
+	return st
 }
 
 // read loads the state of every named stack not already in l in one batch.
@@ -125,10 +134,10 @@ func (s *Service) containerStatesExec(ctx context.Context, names []string) map[s
 	if len(runningNames) == 0 {
 		return out
 	}
-	showArgs := make([]string, 0, len(runningNames)+3)
-	showArgs = append(showArgs, "show", "--property=Id,FreezerState", "--")
+	showArgs := make([]string, 0, len(runningNames)*2+4)
+	showArgs = append(showArgs, "show", "--property=Id,FreezerState,ActiveEnterTimestamp", "--timestamp=unix", "--")
 	for _, name := range runningNames {
-		showArgs = append(showArgs, scopeName(name))
+		showArgs = append(showArgs, scopeName(name), unitName(name))
 	}
 	showRes, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "systemctl", Args: showArgs,
@@ -137,7 +146,7 @@ func (s *Service) containerStatesExec(ctx context.Context, names []string) map[s
 		return out
 	}
 	for _, block := range strings.Split(strings.TrimSpace(showRes.Stdout), "\n\n") {
-		var id, fs string
+		var id, fs, ts string
 		for _, line := range strings.Split(block, "\n") {
 			k, v, ok := strings.Cut(line, "=")
 			if !ok {
@@ -148,12 +157,30 @@ func (s *Service) containerStatesExec(ctx context.Context, names []string) map[s
 				id = v
 			case "FreezerState":
 				fs = v
+			case "ActiveEnterTimestamp":
+				ts = v
 			}
 		}
 		if name, ok := strings.CutSuffix(id, ".scope"); ok {
-			if st, exists := out[name]; exists && (fs == "frozen" || fs == "freezing") {
-				st.frozen = true
+			if st, exists := out[name]; exists {
+				if fs == "frozen" || fs == "freezing" {
+					st.frozen = true
+				}
+				if st.startedAt.IsZero() {
+					if sec, err := strconv.ParseInt(strings.TrimPrefix(ts, "@"), 10, 64); err == nil && sec > 0 {
+						st.startedAt = time.Unix(sec, 0).UTC()
+					}
+				}
 				out[name] = st
+			}
+		} else if rest, ok := strings.CutPrefix(id, "homelab-stack-"); ok {
+			if name, ok := strings.CutSuffix(rest, ".service"); ok {
+				if st, exists := out[name]; exists {
+					if sec, err := strconv.ParseInt(strings.TrimPrefix(ts, "@"), 10, 64); err == nil && sec > 0 {
+						st.startedAt = time.Unix(sec, 0).UTC()
+					}
+					out[name] = st
+				}
 			}
 		}
 	}

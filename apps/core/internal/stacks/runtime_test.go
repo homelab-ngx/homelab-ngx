@@ -222,7 +222,7 @@ func newFakeHost() *fakeHost {
 		}
 		return ok("running\n")
 	}))
-	h.On("systemctl", "show", "--property=Id,FreezerState").Do(locked(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("systemctl", "show", "--property=Id,FreezerState,ActiveEnterTimestamp").Do(locked(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		state := "running"
 		if h.frozen {
 			state = "frozen"
@@ -231,6 +231,8 @@ func newFakeHost() *fakeHost {
 		for _, a := range c.Args {
 			if strings.HasSuffix(a, ".scope") {
 				blocks = append(blocks, "Id="+a+"\nFreezerState="+state)
+			} else if strings.HasPrefix(a, "homelab-stack-") && strings.HasSuffix(a, ".service") {
+				blocks = append(blocks, "Id="+a+"\nActiveEnterTimestamp=@1730000000")
 			}
 		}
 		return ok(strings.Join(blocks, "\n\n") + "\n")

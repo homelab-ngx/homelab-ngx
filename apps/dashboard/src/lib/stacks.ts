@@ -252,6 +252,59 @@ export function packageChannelLabel(s: Pick<Stack, "nixpkgs" | "approved" | "fet
   return `NixOS ${nixpkgsLabel(spec)}`;
 }
 
+/** The nixpkgs channel or commit a stack follows (empty when it declares none). */
+export function stackNixpkgsFollowing(s: Pick<Stack, "nixpkgs" | "approved" | "fetched">): string {
+  const spec = s.nixpkgs || s.approved?.manifest?.nixpkgs || s.fetched?.manifest?.nixpkgs || "";
+  if (!spec) return "";
+  return isNixpkgsCommit(spec) ? nixpkgsLabel(spec) : packageChannelLabel(s);
+}
+
+/** The running app version for a service unit when known, else "". */
+export function serviceVersion(s: Stack, u: ServiceInfo): string {
+  const manifest = shownManifest(s);
+  const svc = manifest?.services?.find(
+    (m) => hostUnitName(s.name, m.unit) === u.unit_name || (m.units ?? []).some((x) => hostUnitName(s.name, x) === u.unit_name),
+  );
+  const apps = s.app_versions ?? [];
+  if (svc) {
+    const byUnit = apps.find((a) => a.unit === svc.unit);
+    if (byUnit?.version) return byUnit.version;
+    if (svc.package) {
+      const gen = s.generations?.find((g) => g.id === s.generation);
+      const fromGen = gen?.app_versions?.[svc.package];
+      if (fromGen) return fromGen;
+    }
+  }
+  const byHostUnit = apps.find((a) => (a.unit ? hostUnitName(s.name, a.unit) === u.unit_name : false));
+  if (byHostUnit?.version) return byHostUnit.version;
+
+  const base = shortName(s.name, u.name).toLowerCase();
+  const stripped = base.replace(/^(podman|docker)-/, "");
+  const byName = apps.find((a) => {
+    const n = a.name.toLowerCase();
+    return n === base || n === stripped;
+  });
+  return byName?.version ?? "";
+}
+
+/** Total disk bytes measured across a stack's services, or undefined when none is measured. */
+export function stackDiskBytes(units: readonly ServiceInfo[]): number | undefined {
+  let total = 0;
+  let any = false;
+  for (const u of units) {
+    if (u.disk_bytes !== undefined) {
+      total += u.disk_bytes;
+      any = true;
+    }
+  }
+  return any ? total : undefined;
+}
+
+/** True when a stack is stopped (and not busy or waiting for initial setup). */
+export function isStoppedStack(s: Pick<Stack, "health" | "approved" | "generation" | "operation">): boolean {
+  return s.health.state === "stopped" && !setupUnfinished(s) && !(s.operation && !s.operation.finished_at);
+}
+
 export type StackIdleReasonCode = Schema<"StackIdleGrant">["reason_code"];
 
 /** True when an idle grant is caused by a missing host setting or invalid/unset stack variable. */

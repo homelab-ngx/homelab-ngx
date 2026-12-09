@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { clock } from "./clock.svelte.ts";
-import { clockTime, dateTime, dayDate, dayKey, fullStamp, stamp, wallTime } from "./format.ts";
+import { clockTime, dateTime, dayDate, dayKey, fullStamp, stamp, uptimeDuration, wallTime } from "./format.ts";
 
 // 15:30 local time, whatever the zone the tests run in.
 const at = new Date(2026, 10, 23, 15, 30);
@@ -66,5 +66,19 @@ describe("the host's time zone", () => {
     expect(wallTime("03:15")).toMatch(/^03.15$/);
     clock.format = "12h";
     expect(wallTime("15:45")).toMatch(/3.45/);
+  });
+});
+
+describe("uptimeDuration", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+
+  it("formats seconds, minutes, hours, and days cleanly", () => {
+    expect(uptimeDuration("2026-12-09T11:59:18Z", now)).toBe("42 s");
+    expect(uptimeDuration("2026-12-09T11:48:00Z", now)).toBe("12 min");
+    expect(uptimeDuration("2026-12-09T09:45:00Z", now)).toBe("2 h 15 min");
+    expect(uptimeDuration("2026-12-09T09:00:00Z", now)).toBe("3 h");
+    expect(uptimeDuration("2026-12-05T09:00:00Z", now)).toBe("4 d 3 h");
+    expect(uptimeDuration("2026-12-05T12:00:00Z", now)).toBe("4 d");
+    expect(uptimeDuration(undefined, now)).toBe("");
   });
 });

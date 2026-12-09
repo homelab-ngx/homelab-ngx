@@ -1,6 +1,7 @@
 <script lang="ts">
   import "../app.css";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
+  import { Tooltip } from "bits-ui";
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { NAV, SETTINGS, current, wide } from "#lib/nav.ts";
@@ -47,7 +48,8 @@
 </script>
 
 <QueryClientProvider {client}>
-  {#if session.gate === "setup" || session.gate === "login"}
+  <Tooltip.Provider delayDuration={250}>
+    {#if session.gate === "setup" || session.gate === "login"}
     <SignIn setup={session.gate === "setup"} />
   {:else if session.gate === "checking"}
     <!-- Not known yet. -->
@@ -71,4 +73,5 @@
       {@render children()}
     </Shell>
   {/if}
+  </Tooltip.Provider>
 </QueryClientProvider>
