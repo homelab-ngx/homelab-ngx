@@ -283,6 +283,14 @@ func TestWrapperFiles(t *testing.T) {
 	}
 }
 
+func TestBaseModuleSetsGettyHelpLine(t *testing.T) {
+	t.Parallel()
+	want := `services.getty.helpLine = lib.mkBefore "<<< homelab-ngx stack: ${config.networking.hostName} >>>";`
+	if !strings.Contains(BaseModule, want) {
+		t.Errorf("stack-base.nix missing getty helpLine %q:\n%s", want, BaseModule)
+	}
+}
+
 // waitIdle waits for the stack's running operation, if any, to finish.
 func waitIdle(t *testing.T, svc *Service, name string) Stack {
 	t.Helper()

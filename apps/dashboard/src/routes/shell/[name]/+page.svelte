@@ -63,6 +63,7 @@
       session = new ShellSession(stack, {
         output: (bytes) => term.write(bytes),
         opened: () => {
+          term.write(`\x1b[2m<<< homelab-ngx stack: ${stack} >>>\x1b[0m\r\n`);
           session?.resize(term.cols, term.rows);
           term.focus();
         },

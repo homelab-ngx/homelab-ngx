@@ -28,6 +28,9 @@
     # fails and the host restarts the stack instead.
     system.activationScripts.specialfs = lib.mkForce "";
 
+    # Printed by console-getty below NixOS's greeting line in /etc/issue.
+    services.getty.helpLine = lib.mkBefore "<<< homelab-ngx stack: ${config.networking.hostName} >>>";
+
     # The host hands in the address, gateway and DNS for host0 as a networkd
     # file bound at /run/systemd/network.
     networking.useHostResolvConf = false;
