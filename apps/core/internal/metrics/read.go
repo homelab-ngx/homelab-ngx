@@ -18,6 +18,7 @@ type Paths struct {
 	Machines string // machine.slice, holding <stack>.scope
 	Services string // system.slice: the host's services, the daemon among them
 	Init     string // init.scope: systemd itself
+	Backups  string // backup.slice: backup runs and previews; absent while none runs
 	Sessions string // user.slice: login sessions and their user services
 	Net      string // /sys/class/net
 	Hwmon    string // /sys/class/hwmon
@@ -30,7 +31,8 @@ type Paths struct {
 func DefaultPaths() Paths {
 	return Paths{
 		Proc: "/proc", Cgroup: "/sys/fs/cgroup", Machines: "/sys/fs/cgroup/machine.slice",
-		Services: "/sys/fs/cgroup/system.slice", Init: "/sys/fs/cgroup/init.scope", Sessions: "/sys/fs/cgroup/user.slice",
+		Services: "/sys/fs/cgroup/system.slice", Init: "/sys/fs/cgroup/init.scope",
+		Backups: "/sys/fs/cgroup/backup.slice", Sessions: "/sys/fs/cgroup/user.slice",
 		Net: "/sys/class/net", Hwmon: "/sys/class/hwmon", DevBlock: "/sys/dev/block",
 		DMI: "/sys/class/dmi/id", Powercap: "/sys/class/powercap",
 	}

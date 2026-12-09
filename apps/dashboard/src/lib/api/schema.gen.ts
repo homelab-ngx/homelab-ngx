@@ -3442,7 +3442,7 @@ export interface components {
         };
         BackupSettings: {
             /**
-             * @description How hard a run or preview competes with the stacks for CPU and disk. Applies from the next run.
+             * @description How hard a run or preview competes with the stacks for CPU and disk. Runs and previews share backup.slice beside the stacks' machine.slice. low: the slice weighs a fifth of the stacks, and a run has Nice 10 and idle I/O. normal: the slice weighs the same as the stacks. Applies from the next run or preview.
              * @enum {string}
              */
             priority: "low" | "normal";
@@ -4523,7 +4523,7 @@ export interface components {
             power_cpu: (number | null)[];
             /** @description The whole machine's power in W, from the power meter; null without one or while it is not connected. */
             power_wall: (number | null)[];
-            /** @description The host's services, the homelab daemon among them, and systemd itself. CPU, memory and disk only. */
+            /** @description The host's services, the homelab daemon among them, systemd itself, and backup runs. CPU, memory and disk only. */
             services: components["schemas"]["MetricSeries"];
             /** @description Login sessions and the user services they run (user.slice), such as coding agents. CPU, memory and disk only. */
             sessions: components["schemas"]["MetricSeries"];

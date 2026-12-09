@@ -29,12 +29,34 @@ func (Priority) Schema(huma.Registry) *huma.Schema {
 	return enumSchema(PriorityLow, PriorityNormal)
 }
 
-// properties are the unit properties a priority sets.
+// Slice is the slice every run and preview unit starts in. It sits at the
+// root beside machine.slice, which holds the stacks, so its weights set how
+// the backups share the CPU and the disk with the stacks. A slice in
+// system.slice would only be weighed against the host's other services.
+// (A dash in the name would nest it: homelab-backup.slice is in
+// homelab.slice.)
+const Slice = "backup.slice"
+
+// properties are the unit properties a priority sets. They order the unit's
+// processes inside the slice; sliceProperties set the slice against the
+// stacks.
 func (p Priority) properties() []string {
 	if p == PriorityNormal {
-		return []string{"Nice=0", "IOSchedulingClass=best-effort", "IOSchedulingPriority=4", "CPUWeight=100", "IOWeight=100"}
+		return []string{"Nice=0", "IOSchedulingClass=best-effort", "IOSchedulingPriority=4"}
 	}
-	return []string{"Nice=10", "IOSchedulingClass=idle", "CPUWeight=20", "IOWeight=20"}
+	return []string{"Nice=10", "IOSchedulingClass=idle"}
+}
+
+// sliceProperties are the weights a priority gives the backup slice.
+// machine.slice keeps systemd's default of 100: Low gets a fifth of the
+// stacks' share when both want the CPU or the disk, Normal the same share.
+// IOWeight takes effect only where the disk's scheduler weighs cgroups
+// (BFQ, or io.cost).
+func (p Priority) sliceProperties() []string {
+	if p == PriorityNormal {
+		return []string{"CPUWeight=100", "IOWeight=100"}
+	}
+	return []string{"CPUWeight=20", "IOWeight=20"}
 }
 
 // maxTimeLimitHours caps the time limit at 30 days.
@@ -42,8 +64,8 @@ const maxTimeLimitHours = 720
 
 // BackupSettings are the settings every backup shares.
 type BackupSettings struct {
-	// Priority How hard a run or preview competes with the stacks for CPU and disk. Applies from the next run.
-	Priority Priority `json:"priority" doc:"How hard a run or preview competes with the stacks for CPU and disk. Applies from the next run."`
+	// Priority How hard a run or preview competes with the stacks for CPU and disk. Runs and previews share backup.slice beside the stacks' machine.slice. low: the slice weighs a fifth of the stacks, and a run has Nice 10 and idle I/O. normal: the slice weighs the same as the stacks. Applies from the next run or preview.
+	Priority Priority `json:"priority" doc:"How hard a run or preview competes with the stacks for CPU and disk. Runs and previews share backup.slice beside the stacks' machine.slice. low: the slice weighs a fifth of the stacks, and a run has Nice 10 and idle I/O. normal: the slice weighs the same as the stacks. Applies from the next run or preview."`
 	// WarnUncovered Warn about recommended stack folders that no backup includes: the notification when a stack recommends a new one, and the warning on the dashboard.
 	WarnUncovered bool `json:"warn_uncovered" doc:"Warn about recommended stack folders that no backup includes: the notification when a stack recommends a new one, and the warning on the dashboard."`
 	// TimeLimitHours A run still going after this many hours is stopped; 0 for no limit. Applies from the next run.

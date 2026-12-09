@@ -448,7 +448,7 @@
       <h2 class="font-semibold">
         <Help label="CPU Usage">
           Share of total CPU ({cores || "all"} cores) each stack used. Core is the host itself: Core services are the
-          host's services and this dashboard, Core sessions are sign-ins and what they start, Core kernel is the kernel's own work.
+          host's services, backups and this dashboard, Core sessions are sign-ins and what they start, Core kernel is the kernel's own work.
         </Help>
       </h2>
       <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />

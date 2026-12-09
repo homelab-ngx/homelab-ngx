@@ -1169,7 +1169,7 @@
         "additionalProperties": false,
         "properties": {
           "priority": {
-            "description": "How hard a run or preview competes with the stacks for CPU and disk. Applies from the next run.",
+            "description": "How hard a run or preview competes with the stacks for CPU and disk. Runs and previews share backup.slice beside the stacks' machine.slice. low: the slice weighs a fifth of the stacks, and a run has Nice 10 and idle I/O. normal: the slice weighs the same as the stacks. Applies from the next run or preview.",
             "enum": [
               "low",
               "normal"
@@ -4224,7 +4224,7 @@
           },
           "services": {
             "$ref": "#/components/schemas/MetricSeries",
-            "description": "The host's services, the homelab daemon among them, and systemd itself. CPU, memory and disk only."
+            "description": "The host's services, the homelab daemon among them, systemd itself, and backup runs. CPU, memory and disk only."
           },
           "sessions": {
             "$ref": "#/components/schemas/MetricSeries",

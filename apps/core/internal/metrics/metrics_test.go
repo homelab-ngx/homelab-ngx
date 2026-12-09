@@ -27,7 +27,8 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Machines: filepath.Join(root, "cg", "machine.slice"), Net: filepath.Join(root, "net"),
 		Services: filepath.Join(root, "cg", "system.slice"),
 		Init:     filepath.Join(root, "cg", "init.scope"), Sessions: filepath.Join(root, "cg", "user.slice"),
-		Hwmon: filepath.Join(root, "hwmon"), DevBlock: filepath.Join(root, "block"),
+		Backups: filepath.Join(root, "cg", "backup.slice"),
+		Hwmon:   filepath.Join(root, "hwmon"), DevBlock: filepath.Join(root, "block"),
 		Powercap: filepath.Join(root, "powercap"),
 	}}
 	h.write("proc/stat", "cpu  1 2 3\ncpu0 1 2 3\ncpu1 1 2 3\ncpu2 1 2 3\ncpu3 1 2 3\nbtime 1700000000\n")
@@ -80,6 +81,8 @@ type state struct {
 	// inside system.slice, was charged for.
 	svcCPU, svcDisk, svcMem, svcVmalloc uint64
 	sessCPU, sessMem                    uint64
+	// backup.slice: backup runs, counted with the services.
+	bakCPU, bakDisk uint64
 }
 
 func (h *fakeHost) set(s state) {
@@ -118,6 +121,7 @@ func (h *fakeHost) set(s state) {
 	cgroup("cg/system.slice/", s.svcCPU, s.svcMem, s.svcVmalloc, s.svcDisk)
 	cgroup("cg/init.scope/", 0, 0, 0, 0)
 	cgroup("cg/user.slice/", s.sessCPU, s.sessMem, 0, 0)
+	cgroup("cg/backup.slice/", s.bakCPU, 0, 0, s.bakDisk)
 }
 
 type oneStack struct{}
@@ -157,6 +161,7 @@ func TestTickTurnsCountersIntoRates(t *testing.T) {
 		vethRx: 600, vethTx: 200, unitCPU: 500_000, unitMem: 600,
 		svcCPU: 1_200_000, svcDisk: 400, svcMem: 3e9, svcVmalloc: 1.5e9,
 		sessCPU: 800_000, sessMem: 1e9,
+		bakCPU: 400_000, bakDisk: 100,
 	})
 	h.write("powercap/intel-rapl:0/energy_uj", "5000000\n")
 	m.tick(ctx)
@@ -193,18 +198,19 @@ func TestTickTurnsCountersIntoRates(t *testing.T) {
 		t.Error("a stack has a temperature")
 	}
 
-	// system.slice 15% (the daemon among it); sessions 10%; the kernel is
-	// the 12.5% left of the host's 50% after the stack's 12.5%.
+	// system.slice 15% (the daemon among it) and backup.slice 5% are the
+	// services' 20%; sessions 10%; the kernel is the 7.5% left of the host's
+	// 50% after the stack's 12.5%.
 	svc, sess, kernel := s.parts[partServices], s.parts[partSessions], s.parts[partKernel]
-	near(t, "services cpu", svc[figCPU], 15)
+	near(t, "services cpu (backups included)", svc[figCPU], 20)
 	near(t, "sessions cpu", sess[figCPU], 10)
-	near(t, "kernel cpu", kernel[figCPU], 12.5)
+	near(t, "kernel cpu", kernel[figCPU], 7.5)
 	// The 1.5 GB of vmalloc (btree cache the daemon was charged for) is the kernel's.
 	near(t, "services memory less vmalloc", svc[figMemory], 1.5e9)
 	near(t, "sessions memory", sess[figMemory], 1e9)
 	near(t, "kernel memory", kernel[figMemory], 4000000*1024-2000-2.5e9)
-	near(t, "services disk", svc[figDiskRead], 200)
-	near(t, "kernel disk", kernel[figDiskRead], 550)
+	near(t, "services disk (backups included)", svc[figDiskRead], 250)
+	near(t, "kernel disk", kernel[figDiskRead], 500)
 	for i, p := range s.parts {
 		if !math.IsNaN(p[figPressureCPU]) || !math.IsNaN(p[figNetRx]) {
 			t.Errorf("part %s has pressure or network", partScopes[i])

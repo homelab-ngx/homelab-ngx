@@ -70,7 +70,7 @@ type MetricFrames struct {
 	// Services, Sessions and Kernel are the host less every stack; they
 	// carry CPU, memory and disk only. Services is system.slice (the daemon,
 	// Caddy, sshd, journald and the rest) and systemd itself.
-	Services MetricSeries `json:"services" doc:"The host's services, the homelab daemon among them, and systemd itself. CPU, memory and disk only."`
+	Services MetricSeries `json:"services" doc:"The host's services, the homelab daemon among them, systemd itself, and backup runs. CPU, memory and disk only."`
 	// Sessions is user.slice: login sessions and the user services they run.
 	Sessions MetricSeries `json:"sessions" doc:"Login sessions and the user services they run (user.slice), such as coding agents. CPU, memory and disk only."`
 	// Kernel is what is left of the host: the kernel's own work and caches,

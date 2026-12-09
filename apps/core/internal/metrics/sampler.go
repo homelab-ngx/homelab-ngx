@@ -30,7 +30,7 @@ const (
 // The parts of the host that are not stacks. With the stacks they add up to
 // the host.
 const (
-	partServices = iota // system.slice (the daemon among them) and init.scope
+	partServices = iota // system.slice (the daemon among them), init.scope and backup.slice
 	partSessions        // user.slice: login sessions and their user services
 	partKernel          // the rest: work and memory no cgroup is charged for
 	nPart
@@ -389,12 +389,13 @@ func (m *Metrics) readParts(next map[string]reading, now time.Time) [nPart]point
 	}
 	services := read("@cgroup/services", m.paths.Services)
 	init := read("@cgroup/init", m.paths.Init)
+	backups := read("@cgroup/backups", m.paths.Backups)
 	sessions := read("@cgroup/sessions", m.paths.Sessions)
 
 	ps := emptyParts()
 	for _, f := range partFigs {
 		if !math.IsNaN(services[f]) {
-			ps[partServices][f] = services[f] + zeroNaN(init[f])
+			ps[partServices][f] = services[f] + zeroNaN(init[f]) + zeroNaN(backups[f])
 		}
 		ps[partSessions][f] = sessions[f]
 	}

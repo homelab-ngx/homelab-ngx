@@ -179,6 +179,7 @@ func newHarness(t *testing.T) *harness {
 		}
 		return cmdrunner.Result{}, nil
 	})
+	h.fake.On("systemctl", "set-property").Reply("")
 	h.fake.On("systemctl", "show").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		unit := ""
 		for _, a := range c.Args {

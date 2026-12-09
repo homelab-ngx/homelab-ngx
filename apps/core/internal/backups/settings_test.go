@@ -35,7 +35,8 @@ func TestSettings(t *testing.T) {
 	}
 }
 
-// The priority and the time limit reach the unit; KillMode=mixed stays.
+// The priority sets the unit's Nice and I/O class and the backup slice's
+// weights; the unit starts in that slice. KillMode=mixed stays.
 func TestSettingsUnitProperties(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -53,6 +54,21 @@ func TestSettingsUnitProperties(t *testing.T) {
 	}
 	h.run(b.Id)
 
+	sets := h.fake.CallsMatching("systemctl", "set-property")
+	wantSets := [][]string{
+		{"set-property", "--runtime", "backup.slice", "CPUWeight=20", "IOWeight=20"},
+		{"set-property", "--runtime", "backup.slice", "CPUWeight=100", "IOWeight=100"},
+		{"set-property", "--runtime", "backup.slice", "CPUWeight=20", "IOWeight=20"},
+	}
+	if len(sets) != len(wantSets) {
+		t.Fatalf("set-property calls = %d, want %d", len(sets), len(wantSets))
+	}
+	for i, c := range sets {
+		if !slices.Equal(c.Args, wantSets[i]) {
+			t.Errorf("set-property %d = %v, want %v", i, c.Args, wantSets[i])
+		}
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.launches) != 3 {
@@ -60,15 +76,15 @@ func TestSettingsUnitProperties(t *testing.T) {
 	}
 	for i, tc := range []struct{ want, not []string }{
 		{
-			want: []string{"Nice=10", "IOSchedulingClass=idle", "CPUWeight=20", "IOWeight=20", "RuntimeMaxSec=72h", "KillMode=mixed"},
-			not:  []string{"Nice=0", "RuntimeMaxSec=infinity"},
+			want: []string{"--slice=backup.slice", "Nice=10", "IOSchedulingClass=idle", "RuntimeMaxSec=72h", "KillMode=mixed"},
+			not:  []string{"Nice=0", "RuntimeMaxSec=infinity", "CPUWeight=20", "IOWeight=20"},
 		},
 		{
-			want: []string{"Nice=0", "IOSchedulingClass=best-effort", "CPUWeight=100", "IOWeight=100", "RuntimeMaxSec=infinity", "KillMode=mixed"},
+			want: []string{"--slice=backup.slice", "Nice=0", "IOSchedulingClass=best-effort", "RuntimeMaxSec=infinity", "KillMode=mixed"},
 			not:  []string{"Nice=10", "IOSchedulingClass=idle", "RuntimeMaxSec=72h"},
 		},
 		{
-			want: []string{"Nice=10", "IOSchedulingClass=idle", "RuntimeMaxSec=240h", "KillMode=mixed"},
+			want: []string{"--slice=backup.slice", "Nice=10", "IOSchedulingClass=idle", "RuntimeMaxSec=240h", "KillMode=mixed"},
 			not:  []string{"RuntimeMaxSec=72h"},
 		},
 	} {
@@ -83,6 +99,18 @@ func TestSettingsUnitProperties(t *testing.T) {
 				t.Errorf("launch %d has %s: %v", i, n, args)
 			}
 		}
+	}
+}
+
+// A slice that cannot be set does not stop the run.
+func TestSettingsSliceFailure(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.setState(succeed)
+	h.fake.On("systemctl", "set-property", "--runtime").Fail("Failed to set unit properties")
+	b := h.backup("Nightly")
+	if run := h.run(b.Id); run.Result != ResultSuccess {
+		t.Fatalf("run = %+v", run)
 	}
 }
 

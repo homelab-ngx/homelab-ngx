@@ -196,8 +196,17 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 		"-p", "ReadWritePaths="+filepath.Dir(statePath),
 		"-p", "ReadWritePaths="+s.cfg.CacheDir,
 	)
-	// The priority and the time limit come from the settings.
-	for _, p := range s.settingsOrDefault(ctx).unitProperties() {
+	// The priority and the time limit come from the settings. The slice's
+	// weights are set before every launch: a runtime property is gone after a
+	// reboot, and the priority may have changed since the last run. Without
+	// them the run still starts, at the slice's default weights.
+	settings := s.settingsOrDefault(ctx)
+	setSlice := append([]string{"set-property", "--runtime", Slice}, settings.Priority.sliceProperties()...)
+	if _, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "backups", Name: "systemctl", Args: setSlice}); err != nil {
+		s.log.Warn("set the backup slice's weights", "slice", Slice, "error", err)
+	}
+	args = append(args, "--slice="+Slice)
+	for _, p := range settings.unitProperties() {
 		args = append(args, "-p", p)
 	}
 	for _, w := range write {
