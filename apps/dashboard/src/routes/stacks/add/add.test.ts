@@ -96,6 +96,10 @@ function fakeCalls(d: FakeDaemon) {
     setEnabled: vi.fn<StackCalls["setEnabled"]>(async () => {
       throw new TypeError("setEnabled not expected in Add");
     }),
+    remove: vi.fn<StackCalls["remove"]>(async (name) => {
+      known(name);
+      stacks.delete(name);
+    }),
   } satisfies StackCalls;
   return { calls, stacks, known };
 }

@@ -6,7 +6,7 @@ import { CheckSession, type StackCalls, type StackEnabledCheck, type StackEnable
 
 type Service = Schema<"StackServiceVerdict">;
 type Grant = Schema<"StackGrantVerdict">;
-type Op = "check" | "approve" | "start" | "update" | "setEnabled";
+type Op = "check" | "approve" | "start" | "update" | "setEnabled" | "remove";
 interface Req {
   op: Op;
   name: string;
@@ -160,6 +160,11 @@ class FakeCalls implements StackCalls {
   async setEnabled(name: string, body: Schema<"StackEnabledSet">): Promise<Stack> {
     await this.#enter({ op: "setEnabled", name, body });
     return stackFixture(name, { disabled_services: body.disabled ?? [], declined_grants: body.declined ?? [] });
+  }
+
+  async remove(name: string): Promise<unknown> {
+    await this.#enter({ op: "remove", name });
+    return {};
   }
 
   ops(): string[] {

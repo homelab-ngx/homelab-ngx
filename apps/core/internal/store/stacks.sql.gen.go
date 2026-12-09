@@ -10,10 +10,11 @@ import (
 )
 
 const applyStackAutostart = `-- name: ApplyStackAutostart :exec
-UPDATE stacks SET want_running = autostart
+UPDATE stacks SET want_running = (autostart != 0 AND approved_rev != '')
 `
 
-// At a new boot each stack wants to run when it starts at boot.
+// At a new boot each stack wants to run when it starts at boot. A stack
+// with no approved commit cannot start, so it never does.
 func (q *Queries) ApplyStackAutostart(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, applyStackAutostart)
 	return err
@@ -223,8 +224,8 @@ func (q *Queries) GetStackUpdate(ctx context.Context, id int64) (StackUpdate, er
 }
 
 const insertStack = `-- name: InsertStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3, ?8)
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key, autostart)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3, ?8, 0)
 `
 
 type InsertStackParams struct {
@@ -238,6 +239,7 @@ type InsertStackParams struct {
 	SshKey     string
 }
 
+// A new stack does not start at boot until the operator sets it to.
 func (q *Queries) InsertStack(ctx context.Context, arg InsertStackParams) error {
 	_, err := q.db.ExecContext(ctx, insertStack,
 		arg.Name,

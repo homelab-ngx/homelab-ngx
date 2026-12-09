@@ -28,11 +28,11 @@
     isActionableIdleReason,
     routeLinks,
     servicesOf,
+    setupUnfinished,
     stackIcon,
+    stackMark,
     stackSlug,
     stackTitle,
-    stateLabel,
-    stateTone,
     updateBanner,
     type StackIdleReasonCode,
     type UpdateAccessChange,
@@ -212,7 +212,7 @@
   {@const src = s.source_parts}
   {@const title = stackTitle(s)}
   {@const slug = stackSlug(s)}
-  {@const h = s.health}
+  {@const mark = stackMark(s)}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
   {@const links = routeLinks(s.approved, s.declined_grants)}
   {@const routesDim = !s.running || s.frozen}
@@ -228,8 +228,8 @@
                 <h1 id="stack-h" class="text-xl leading-tight font-semibold">{title}</h1>
                 <div class="flex flex-wrap items-center gap-2.5">
                   <UpdateChip stack={s} />
-                  <Pill tone={stateTone[h.state]}>
-                    {stateLabel[h.state]}
+                  <Pill tone={mark.tone}>
+                    {mark.label}
                   </Pill>
                 </div>
               </div>
@@ -327,6 +327,9 @@
           {/if}
         </p>
       {/if}
+      {#if setupUnfinished(s)}
+        <p role="status" class="rounded-md bg-warn-soft px-3 py-2 text-warn">Setup was not finished. Continue it to approve and install the stack, or remove it.</p>
+      {/if}
       {#if s.frozen}
         <p role="status" class="rounded-md bg-accent-soft px-3 py-2 text-accent">The stack is frozen. Its addresses do not answer, and a reboot loses its memory.</p>
       {/if}
@@ -412,6 +415,9 @@
           <button type="button" class="btn" disabled={working} onclick={() => stop.mutate()}><Square class="size-3.5" aria-hidden="true" />Stop</button>
           <button type="button" class="btn" disabled={working} onclick={() => freeze.mutate()}><Snowflake class="size-3.5" aria-hidden="true" />Freeze</button>
           <button type="button" class="btn" onclick={() => openShellWindow(name)}><SquareTerminal class="size-3.5" aria-hidden="true" />Open Shell</button>
+        {:else if setupUnfinished(s)}
+          <a class="btn btn-primary" href="/stacks/add?stack={encodeURIComponent(s.name)}">Continue Setup</a>
+          <button type="button" class="btn" disabled={working} onclick={() => (removing = true)}>Remove</button>
         {:else}
           <button type="button" class="btn btn-primary" disabled={working || !s.approved} onclick={() => start.mutate()}><Play class="size-3.5" aria-hidden="true" />Start</button>
         {/if}

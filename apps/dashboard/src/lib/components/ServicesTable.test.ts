@@ -54,6 +54,7 @@ function fakeCalls(check: (body: StackEnabledCheckIn) => StackEnabledCheck = () 
     start: vi.fn<StackCalls["start"]>(() => Promise.reject(new Error("not used"))),
     update: vi.fn<StackCalls["update"]>(() => Promise.reject(new Error("not used"))),
     setEnabled: vi.fn<StackCalls["setEnabled"]>(async (name) => stack(name)),
+    remove: vi.fn<StackCalls["remove"]>(async () => undefined),
   } satisfies StackCalls;
 }
 

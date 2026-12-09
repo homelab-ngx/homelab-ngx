@@ -131,6 +131,11 @@ class FakeCalls implements StackCalls {
     return stackFixture(name);
   }
 
+  async remove(name: string): Promise<unknown> {
+    await this.#enter({ op: "remove", name });
+    return {};
+  }
+
   ops(): string[] {
     return this.log.map((r) => r.op);
   }
@@ -300,6 +305,41 @@ describe("AddWizard: reading a source", () => {
     expect(wizard.step).toBe(0);
     expect(wizard.working).toBe(false);
     expect(session.target).toBeNull();
+  });
+});
+
+describe("AddWizard: cancel", () => {
+  it("removes the stack it added and drops it from the cache", async () => {
+    const { fake, client, wizard } = setup();
+    await wizard.read("github:example/media", "", null);
+    await wizard.cancel();
+    expect(fake.log.at(-1)).toEqual({ op: "remove", name: "media" });
+    expect(client.getQueryData(keys.stack("media"))).toBeUndefined();
+    expect(wizard.working).toBe(false);
+  });
+
+  it("leaves a stack it continued and did not add", async () => {
+    const { fake, wizard } = setup();
+    wizard.seen(stackFixture("media"));
+    await flush();
+    await wizard.cancel();
+    expect(fake.ops()).not.toContain("remove");
+  });
+
+  it("leaves a stack it installed", async () => {
+    const { fake, wizard } = setup();
+    await wizard.read("github:example/solo", "", null);
+    await wizard.install();
+    await wizard.cancel();
+    expect(fake.ops()).not.toContain("remove");
+  });
+
+  it("throws a failed removal for the page", async () => {
+    const { fake, wizard } = setup();
+    await wizard.read("github:example/solo", "", null);
+    fake.failing = "remove";
+    await expect(wizard.cancel()).rejects.toThrow("remove failed");
+    expect(wizard.working).toBe(false);
   });
 });
 

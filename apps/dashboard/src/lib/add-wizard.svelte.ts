@@ -35,6 +35,8 @@ export class AddWizard {
   working = $state(false);
 
   #read: Read | null = null;
+  /** The stack this wizard added itself, which Cancel removes. */
+  #added: string | null = null;
   #varsSig = "";
   #session: CheckSession;
   #calls: StackCalls;
@@ -114,6 +116,7 @@ export class AddWizard {
       this.#client.setQueryData(keys.stack(s.name), s);
       void markStale(this.#client, "stacks");
       this.#read = { source, name };
+      this.#added = s.name;
       this.#varsSig = varsSignature(s);
       if (await this.#session.open({ name: s.name, rev: s.fetched.rev, app })) this.step = this.#firstStep();
     } finally {
@@ -151,6 +154,25 @@ export class AddWizard {
     const t = this.#session.target;
     if (!this.#read || this.#read.source !== source || !t || (t.app ?? null) !== app) return "";
     return this.#read.name;
+  }
+
+  /**
+   * Leaves the wizard. A stack this wizard added, and did not install, is
+   * removed; one it continued (a resume, a draft, the marketplace) stays.
+   * A failed removal is thrown for the page.
+   */
+  async cancel(): Promise<void> {
+    const name = this.#added;
+    if (!name || name !== this.name || this.installing) return;
+    this.working = true;
+    try {
+      await this.#calls.remove(name);
+      this.#added = null;
+      this.#client.removeQueries({ queryKey: keys.stack(name) });
+      void markStale(this.#client, "stacks");
+    } finally {
+      this.working = false;
+    }
   }
 
   /** Approves the proposal and starts the stack. */

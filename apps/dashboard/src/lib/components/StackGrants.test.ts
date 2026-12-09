@@ -117,6 +117,7 @@ function fakeCalls(stored: string[] = []) {
     start: vi.fn<StackCalls["start"]>(() => Promise.reject(new Error("not used"))),
     update: vi.fn<StackCalls["update"]>(() => Promise.reject(new Error("not used"))),
     setEnabled: vi.fn<StackCalls["setEnabled"]>(async (_name, body) => grantsStack(body.declined ?? stored)),
+    remove: vi.fn<StackCalls["remove"]>(async () => undefined),
   } satisfies StackCalls;
 }
 

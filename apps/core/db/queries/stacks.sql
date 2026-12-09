@@ -4,9 +4,10 @@ SELECT * FROM stacks ORDER BY name;
 -- name: GetStack :one
 SELECT * FROM stacks WHERE name = ?;
 
+-- A new stack does not start at boot until the operator sets it to.
 -- name: InsertStack :exec
-INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key)
-VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now), sqlc.arg(ssh_key));
+INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key, autostart)
+VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now), sqlc.arg(ssh_key), 0);
 
 -- name: SetStackFetched :exec
 UPDATE stacks SET fetched_rev = sqlc.arg(rev), fetched_url = sqlc.arg(url),
@@ -59,9 +60,10 @@ UPDATE stacks SET masked_units = sqlc.arg(masked_units) WHERE name = sqlc.arg(na
 -- name: SetStackDeclinedGrants :exec
 UPDATE stacks SET declined_grants = sqlc.arg(declined_grants) WHERE name = sqlc.arg(name);
 
--- At a new boot each stack wants to run when it starts at boot.
+-- At a new boot each stack wants to run when it starts at boot. A stack
+-- with no approved commit cannot start, so it never does.
 -- name: ApplyStackAutostart :exec
-UPDATE stacks SET want_running = autostart;
+UPDATE stacks SET want_running = (autostart != 0 AND approved_rev != '');
 
 -- name: SetStackLabel :exec
 UPDATE stacks SET label = sqlc.arg(label) WHERE name = sqlc.arg(name);

@@ -3,7 +3,7 @@
   import { DropdownMenu } from "bits-ui";
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
   import { bytes, cpu } from "#lib/format.ts";
-  import { routeLinks, servicesOf, shortName, stackIcon, stackSlug, stackTitle, stateLabel, stateTone, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
+  import { routeLinks, servicesOf, shortName, stackIcon, stackSlug, stackMark, stackTitle, unitIcon, unitTone, unitWord } from "#lib/stacks.ts";
   import type { StacksView } from "#lib/stacksView.svelte.ts";
   import Pill from "./Pill.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -93,8 +93,9 @@
           {:else if s.invalid}
             <Pill tone="bad">Invalid</Pill>
           {:else}
-            <Pill tone={stateTone[h.state]}>
-              {stateLabel[h.state]}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
+            {@const mark = stackMark(s)}
+            <Pill tone={mark.tone}>
+              {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
             </Pill>
           {/if}
           <UpdateChip stack={s} />

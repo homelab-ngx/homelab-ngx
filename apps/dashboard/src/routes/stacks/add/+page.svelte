@@ -211,6 +211,17 @@
     pageError = "";
     wizard.next();
   }
+
+  /** Leaves the wizard; a stack it added and did not install is removed. */
+  async function cancel() {
+    pageError = "";
+    try {
+      await wizard.cancel();
+      await goto("/stacks");
+    } catch (e) {
+      pageError = `Cancel: ${describe(e)}`;
+    }
+  }
 </script>
 
 {#snippet stackFacts(s: Stack)}
@@ -440,6 +451,7 @@
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
+      <button type="button" class="btn" disabled={working} onclick={() => void cancel()}>Cancel</button>
       <button type="button" class="btn btn-primary" onclick={next}>Next</button>
     </div>
   {:else if wizard.step === 2}
@@ -462,6 +474,7 @@
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
+      <button type="button" class="btn" disabled={working} onclick={() => void cancel()}>Cancel</button>
       <button type="button" class="btn btn-primary" onclick={next}>Next</button>
     </div>
   {:else if wizard.step === 3}
@@ -487,6 +500,7 @@
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
       <a class="btn" href="/stacks/{s.name}">Install Later</a>
+      <button type="button" class="btn" disabled={working} onclick={() => void cancel()}>Cancel</button>
       <button type="button" class="btn btn-primary" disabled={working || session.busy || !ready} onclick={() => void wizard.install()}>Approve and Install</button>
     </div>
   {/if}

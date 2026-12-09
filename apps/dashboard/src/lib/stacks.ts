@@ -85,6 +85,18 @@ export const stateLabel: Record<StackState, string> = {
   "not-installed": "not installed",
 };
 
+/**
+ * Added and never approved: the Add a Stack wizard was left before Approve
+ * and Install. It cannot start until its setup is continued.
+ */
+export const setupUnfinished = (s: Pick<Stack, "approved" | "generation">) => !s.approved && s.generation === 0;
+
+/** The words and tone of a stack's state mark. */
+export function stackMark(s: Pick<Stack, "approved" | "generation" | "health">): { tone: Tone; label: string } {
+  if (setupUnfinished(s)) return { tone: "warn", label: "setup not finished" };
+  return { tone: stateTone[s.health.state], label: stateLabel[s.health.state] };
+}
+
 /** The tone of a service's state mark; a disabled or skipped service is idle. */
 export function unitTone(u: ServiceInfo): Tone {
   if (u.masked || u.skipped) return "idle";

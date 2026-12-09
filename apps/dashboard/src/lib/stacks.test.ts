@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, stackIcon, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, setupUnfinished, stackIcon, stackMark, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -305,5 +305,27 @@ describe("isActionableIdleReason", () => {
     expect(isActionableIdleReason("stack_stopped")).toBe(false);
     expect(isActionableIdleReason("stack_frozen")).toBe(false);
     expect(isActionableIdleReason(undefined)).toBe(false);
+  });
+});
+
+describe("setupUnfinished and stackMark", () => {
+  const health = { state: "not-installed" as const, active: 0, total: 0, failed: [] };
+  const rev = { rev: "r1", url: "u", at: "2026-12-08T21:44:45Z", manifest: { name: "x" } } as unknown as NonNullable<Stack["approved"]>;
+
+  it("marks a stack added and never approved", () => {
+    const s = stack({ approved: undefined, generation: 0, health });
+    expect(setupUnfinished(s)).toBe(true);
+    expect(stackMark(s)).toEqual({ tone: "warn", label: "setup not finished" });
+  });
+
+  it("an approved stack not built yet is not installed", () => {
+    const s = stack({ approved: rev, generation: 0, health });
+    expect(setupUnfinished(s)).toBe(false);
+    expect(stackMark(s)).toEqual({ tone: "idle", label: "not installed" });
+  });
+
+  it("a built stack shows its health", () => {
+    const s = stack({ approved: rev, generation: 2, health: { ...health, state: "running" } });
+    expect(stackMark(s)).toEqual({ tone: "ok", label: "running" });
   });
 });

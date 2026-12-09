@@ -32,6 +32,8 @@ export interface StackCalls {
   start(name: string): Promise<unknown>;
   update(name: string): Promise<unknown>;
   setEnabled(name: string, body: Schema<"StackEnabledSet">): Promise<Stack>;
+  /** Forgets a stopped stack (DELETE /stacks/{name}). */
+  remove(name: string): Promise<unknown>;
 }
 
 const path = (name: string) => ({ params: { path: { name } } });
@@ -44,6 +46,7 @@ export const apiCalls: StackCalls = {
   start: (name) => call(api.POST("/stacks/{name}/start", path(name))),
   update: (name) => call(api.POST("/stacks/{name}/update", path(name))),
   setEnabled: (name, body) => call<Stack>(api.PUT("/stacks/{name}/enabled", { ...path(name), body })),
+  remove: (name) => call(api.DELETE("/stacks/{name}", path(name))),
 };
 
 const CALLS = Symbol("stack-calls");

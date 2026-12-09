@@ -5375,7 +5375,7 @@ export interface components {
             app_versions: components["schemas"]["StackAppVersion"][];
             /** @description The commit the runtime may build. Absent until the first approval. */
             approved?: components["schemas"]["StackRevision"];
-            /** @description The stack starts after the host boots. Off, it stays stopped until it is started. A restart of the daemon alone changes nothing. */
+            /** @description The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing. */
             autostart: boolean;
             /** @description Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read. */
             commits: components["schemas"]["StackCommit"][];

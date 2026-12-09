@@ -1297,6 +1297,12 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 			delete(fails, name)
 			continue
 		}
+		// A stack with no approved commit cannot start: trying again
+		// every pass only fails again until the operator approves it.
+		if r.ApprovedRev == "" {
+			delete(fails, name)
+			continue
+		}
 		// An invalid stack is not started; the list shows why.
 		if s.invalid(ctx, r) != nil {
 			delete(fails, name)

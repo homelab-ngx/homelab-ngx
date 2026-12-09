@@ -19,6 +19,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/store"
 )
 
 // fakeHost is a machine made of the commands the runtime runs: nix builds a
@@ -275,6 +276,10 @@ func newRuntime(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 		t.Fatal(err)
 	}
 	if _, err := svc.Approve(context.Background(), "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	// Set to start at boot, as the operator sets a stack they keep.
+	if _, err := svc.SetAutostart(context.Background(), "immich", true); err != nil {
 		t.Fatal(err)
 	}
 	return svc, fs, h
@@ -1106,6 +1111,31 @@ func TestMonitorStartsAWantedStackThatDied(t *testing.T) {
 	svc.monitorOnce(ctx, fails)
 	if h.running {
 		t.Error("the monitor started a stack the operator stopped")
+	}
+}
+
+// A stack wanted running but never approved (a host that booted before the
+// boot gate) is left alone: a start can only fail with not_approved, and each
+// failure would be an install attempt and a notice.
+func TestMonitorLeavesAnUnapprovedStack(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newServiceOn(t)
+	ctx, fails := context.Background(), map[string]int{}
+	fs.set("aaaaaaa1", immichManifest)
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.st.Queries().SetStackWantRunning(ctx, store.SetStackWantRunningParams{Want: 1, Name: "immich"}); err != nil {
+		t.Fatal(err)
+	}
+	for range unhealthyAfter + 1 {
+		svc.monitorOnce(ctx, fails)
+	}
+	if h.running || len(h.problems) != 0 || len(h.sent) != 0 {
+		t.Errorf("running=%v problems=%v sent=%v", h.running, h.problems, h.sent)
+	}
+	if n, _ := svc.st.Queries().ListStackUpdates(ctx, store.ListStackUpdatesParams{Stack: "immich", Lim: 10}); len(n) != 0 {
+		t.Errorf("install attempts: %d", len(n))
 	}
 }
 

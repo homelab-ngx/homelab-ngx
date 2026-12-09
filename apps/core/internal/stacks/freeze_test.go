@@ -178,10 +178,7 @@ func TestAutostartAppliesOncePerBoot(t *testing.T) {
 	boot := "boot-1"
 	svc.bootID = func() string { return boot }
 
-	// Installed stacks start at boot unless they are set not to.
-	if s, _ := svc.Get(ctx, "immich"); !s.Autostart {
-		t.Fatal("a new stack does not autostart")
-	}
+	// A stack set to autostart starts at boot.
 	svc.StartWanted(ctx)
 	if !h.running {
 		t.Fatal("a stack set to autostart did not start at boot")
@@ -309,5 +306,52 @@ func TestOperationsAreWrittenAsStackEvents(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Equal(got, want) {
 		t.Errorf("events = %q\nwant     %q", got, want)
+	}
+}
+
+// A stack added and never approved cannot start. Set to autostart, a boot
+// must not make it wanted, or the monitor tries to install it every pass.
+func TestAnUnapprovedStackDoesNotStartAtBoot(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newServiceOn(t)
+	ctx := context.Background()
+	fs.set("aaaaaaa1", immichManifest)
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetAutostart(ctx, "immich", true); err != nil {
+		t.Fatal(err)
+	}
+	svc.bootID = func() string { return "boot-1" }
+	svc.StartWanted(ctx)
+	s, _ := svc.Get(ctx, "immich")
+	if s.WantRunning || h.running {
+		t.Fatalf("want_running=%v running=%v", s.WantRunning, h.running)
+	}
+	if !s.Autostart {
+		t.Error("the boot changed the operator's autostart")
+	}
+}
+
+// A new stack starts at boot only once the operator sets it to, approved or
+// not: adding it is not choosing to keep it running.
+func TestANewStackDoesNotAutostart(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newServiceOn(t)
+	ctx := context.Background()
+	fs.set("aaaaaaa1", immichManifest)
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := svc.Get(ctx, "immich"); s.Autostart {
+		t.Fatal("a new stack autostarts")
+	}
+	svc.bootID = func() string { return "boot-1" }
+	svc.StartWanted(ctx)
+	if h.running {
+		t.Fatal("a stack not set to autostart started at boot")
 	}
 }
