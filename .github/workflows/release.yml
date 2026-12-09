@@ -240,6 +240,7 @@ jobs:
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         env:
           ONLY: ${{ steps.scope.outputs.only }}
+          GOPROXY: https://proxy.golang.org|direct
         run: make image-check CPUS="$(nproc)" ONLY="$ONLY"
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per

@@ -132,6 +132,8 @@ jobs:
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
+        env:
+          GOPROXY: https://proxy.golang.org|direct
         run: make image-check CPUS="$(nproc)"
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per
