@@ -5077,6 +5077,10 @@
               "appdata_on_system",
               "storage_missing",
               "storage_readonly",
+              "storage_degraded",
+              "storage_errors",
+              "storage_io",
+              "storage_full",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5266,6 +5270,10 @@
               "appdata_on_system",
               "storage_missing",
               "storage_readonly",
+              "storage_degraded",
+              "storage_errors",
+              "storage_io",
+              "storage_full",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5395,6 +5403,10 @@
               "appdata_on_system",
               "storage_missing",
               "storage_readonly",
+              "storage_degraded",
+              "storage_errors",
+              "storage_io",
+              "storage_full",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5731,6 +5743,13 @@
           "metadata_target": {
             "description": "Disk group metadata is kept on; empty = none.",
             "type": "string"
+          },
+          "missing": {
+            "description": "Members the superblock names that are not here, by the device name each last had. Mounted with one missing, the array is degraded.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "mount_path": {
             "description": "Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder.",

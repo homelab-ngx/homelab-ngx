@@ -198,13 +198,13 @@ func (a Auditor) Apply(ctx context.Context, r Report) Outcome {
 }
 
 var checkPaths = map[string]string{
-	"disk": "/storage", "smart": "/storage", "systemd-units": "/services", "daemon": "/services",
+	"disk": "/storage", "smart": "/storage", "bcachefs": "/storage", "arrays": "/storage", "systemd-units": "/services", "daemon": "/services",
 }
 
 // checkLabels are the short, emoji-led names shown in notifications.
 var checkLabels = map[string]string{
 	"daemon": "🧠 Daemon", "caddy": "🌐 Caddy", "disk": "💽 Disk", "systemd-units": "⚙️ Units",
-	"smart": "🩺 SMART", "cloudflare-tunnel": "☁️ Tunnel", "db-snapshot": "🗄️ DB snapshot",
+	"bcachefs": "🧱 bcachefs", "arrays": "💾 Arrays", "smart": "🩺 SMART", "cloudflare-tunnel": "☁️ Tunnel", "db-snapshot": "🗄️ DB snapshot",
 }
 
 func pathFor(check string) string {

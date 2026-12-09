@@ -168,6 +168,14 @@ type Service struct {
 	lastMounts      map[string]mountState
 	mountWatchEvery time.Duration
 
+	// Storage problems (health.go).
+	problems      ProblemSink
+	problemMu     sync.Mutex // one reconcile at a time
+	counters      map[string]errorCounter
+	countersReady bool
+	countersSaved string // the counters as last stored
+	problemsEvery time.Duration
+
 	// Pool changes (pools.go, operation.go).
 	poolMu     sync.Mutex // one create, add, remove or delete at a time
 	users      Users      // who uses a pool's folders; may be nil
@@ -207,6 +215,7 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		bg: context.Background(), ops: map[string]*poolOp{}, rmdir: os.Remove,
 		usageEvery: 5 * time.Second, stallAfter: 15 * time.Minute,
 		mountWatchEvery: mountWatchInterval, lastMounts: map[string]mountState{},
+		problemsEvery: problemsInterval,
 	}
 }
 
@@ -472,6 +481,7 @@ func (s *Service) Run(ctx context.Context) {
 	wg.Go(func() { s.every(ctx, healthInterval, s.checkHealth) })
 	wg.Go(func() { s.every(ctx, time.Hour, func(ctx context.Context) { s.measureStale(ctx, sizeInterval) }) })
 	wg.Go(func() { s.every(ctx, s.mountWatchEvery, s.CheckMountsOnce) })
+	wg.Go(func() { s.every(ctx, s.problemsEvery, s.CheckProblems) })
 	wg.Wait()
 }
 
@@ -629,7 +639,7 @@ func toPool(p bcachefs.Pool, sp config.Pool) Pool {
 		DataReplicas: p.DataReplicas, MetadataReplicas: p.MetadataReplicas,
 		ForegroundTarget: p.ForegroundTarget, BackgroundTarget: p.BackgroundTarget,
 		PromoteTarget: p.PromoteTarget, MetadataTarget: p.MetadataTarget,
-		AutoMount: sp.AutoMount, Disks: make([]Disk, 0, len(p.Disks)),
+		AutoMount: sp.AutoMount, Disks: make([]Disk, 0, len(p.Disks)), Missing: p.Missing,
 	}
 	if out.Role == "" {
 		out.Role = RolePool

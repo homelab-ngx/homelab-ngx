@@ -65,6 +65,11 @@ type recordedMountEvents struct {
 	readOnly  []string
 	readWrite []string
 	changed   int
+	stacks    map[string][]string // by mount path
+}
+
+func (r *recordedMountEvents) StacksOn(_ context.Context, mp string) []string {
+	return slices.Clone(r.stacks[mp])
 }
 
 func (r *recordedMountEvents) OnArrayMounted(_ context.Context, mp, label string) {

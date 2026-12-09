@@ -142,6 +142,10 @@ var keyCategoryPrefixes = []struct {
 	{"appdata-on-system", CategoryServices},
 	{"storage-missing:", CategoryServices},
 	{"storage-readonly:", CategoryServices},
+	{"storage-degraded:", CategoryServices},
+	{"storage-errors:", CategoryServices},
+	{"storage-io:", CategoryServices},
+	{"storage-full:", CategoryServices},
 	{"audit:", CategoryServices},
 	{"security:", CategorySecurity},
 }

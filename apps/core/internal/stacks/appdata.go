@@ -294,27 +294,34 @@ func (s *Service) appDataView(loc stateLocation) *StackAppData {
 
 // ---- mount transitions (decisions 11 and 12) ----
 
-func arrayProblemSuffix(mountPath string) string {
-	return strings.TrimPrefix(mountPath, "/")
-}
-
 func stateMissingProblemKey(stack string) string { return "stack-state-missing:" + stack }
-func storageMissingProblemKey(mp string) string  { return "storage-missing:" + arrayProblemSuffix(mp) }
-func storageReadOnlyProblemKey(mp string) string { return "storage-readonly:" + arrayProblemSuffix(mp) }
 
 const appDataOnSystemProblemKey = "appdata-on-system"
 
+// StacksOn names the added stacks whose state is on the array mounted at
+// mountPath. The storage's problems name them: the stacks that wait while it
+// is missing, or that it stopped when it went read-only.
+func (s *Service) StacksOn(ctx context.Context, mountPath string) []string {
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		s.log.Warn("cannot list stacks on an array", "mountpoint", mountPath, "error", err)
+		return nil
+	}
+	var out []string
+	for _, r := range rows {
+		if loc := s.resolveState(ctx, r.Name); !loc.OnSystem && loc.MountPath == mountPath {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
 // OnArrayMounted starts waiting stacks whose autostart is on once the app-data
-// array mounts, and clears the missing-storage problem.
+// array mounts. The storage clears its missing problem.
 func (s *Service) OnArrayMounted(ctx context.Context, mountPath, label string) {
 	ad := s.appDataInfo(ctx)
 	if ad.Path == "" || ad.MountPath != mountPath {
 		return
-	}
-	if s.notifier != nil {
-		if _, err := s.notifier.Resolve(ctx, storageMissingProblemKey(mountPath)); err != nil {
-			s.log.Warn("storage missing problem not resolved", "array", label, "error", err)
-		}
 	}
 	s.CheckStateProblems(ctx)
 	rows, err := s.st.Queries().ListStacks(ctx)
@@ -349,23 +356,20 @@ func (s *Service) OnArrayMounted(ctx context.Context, mountPath, label string) {
 	}
 }
 
-// OnArrayReadOnly stops every stack whose state lives on the read-only array,
-// marks them stopped for that reason, and opens a bad problem naming the array
-// and the stopped stacks.
+// OnArrayReadOnly stops every stack whose state lives on the read-only array
+// and marks them stopped for that reason. The storage's read-only problem
+// names them.
 func (s *Service) OnArrayReadOnly(ctx context.Context, mountPath, label string) {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		s.log.Error("cannot list stacks for read-only array", "array", label, "error", err)
 		return
 	}
-	var affected []string
-	var stopped []string
 	for _, r := range rows {
 		loc := s.resolveState(ctx, r.Name)
 		if loc.OnSystem || loc.MountPath != mountPath {
 			continue
 		}
-		affected = append(affected, r.Name)
 		if !s.isRunning(ctx, r.Name) {
 			// Ensure want_running is cleared so the monitor does not try to start it.
 			if r.WantRunning != 0 {
@@ -377,46 +381,14 @@ func (s *Service) OnArrayReadOnly(ctx context.Context, mountPath, label string) 
 		s.event(r.Name, journal.Warning, "stopping: %s (%s) went read-only", label, mountPath)
 		if err := s.stopSync(ctx, r.Name); err != nil {
 			s.log.Error("failed to stop stack on read-only array", "stack", r.Name, "array", label, "error", err)
-			continue
-		}
-		stopped = append(stopped, r.Name)
-	}
-	if len(affected) == 0 && s.appDataInfo(ctx).MountPath != mountPath {
-		return
-	}
-	slices.Sort(stopped)
-	if s.notifier != nil {
-		detail := fmt.Sprintf("%s (%s) went read-only.", label, mountPath)
-		if len(stopped) > 0 {
-			detail = fmt.Sprintf("%s (%s) went read-only. Stopped stacks: %s.", label, mountPath, strings.Join(stopped, ", "))
-		}
-		if _, err := s.notifier.Report(ctx, notifications.Problem{
-			Key:    storageReadOnlyProblemKey(mountPath),
-			Title:  label + " is read-only",
-			Detail: detail,
-			Path:   "/storage",
-			Event:  "storage.readonly",
-			Code:   notifications.CodeStorageReadOnly,
-			Fields: notifications.Fields{
-				"array":      label,
-				"mount_path": mountPath,
-				"stacks":     strings.Join(stopped, ","),
-			},
-		}); err != nil {
-			s.log.Warn("storage read-only problem not reported", "array", label, "error", err)
 		}
 	}
 }
 
-// OnArrayReadWrite resolves the read-only problem once the operator fixes and
+// OnArrayReadWrite rechecks the state problems once the operator fixes and
 // remounts the array read-write. Stopped stacks wait for the operator to start
-// them (decision 12).
+// them (decision 12); the storage clears its read-only problem.
 func (s *Service) OnArrayReadWrite(ctx context.Context, mountPath, label string) {
-	if s.notifier != nil {
-		if _, err := s.notifier.Resolve(ctx, storageReadOnlyProblemKey(mountPath)); err != nil {
-			s.log.Warn("storage read-only problem not resolved", "array", label, "error", err)
-		}
-	}
 	s.CheckStateProblems(ctx)
 }
 
@@ -445,9 +417,9 @@ func (s *Service) stopSync(ctx context.Context, name string) error {
 
 // CheckStateProblems reconciles the state-related problems:
 //   - stack-state-missing:<stack> (bad): added stack whose state is nowhere;
-//   - appdata-on-system (info): while any added stack's state is on /var;
-//   - storage-missing:<array> (bad): app-data array unmounted with waiting stacks;
-//   - storage-readonly:<array> (bad): app-data array mounted read-only.
+//   - appdata-on-system (info): while any added stack's state is on /var.
+//
+// The storage raises the storage-* problems of the arrays themselves.
 func (s *Service) CheckStateProblems(ctx context.Context) {
 	if s.notifier == nil {
 		return
@@ -459,7 +431,6 @@ func (s *Service) CheckStateProblems(ctx context.Context) {
 	}
 	ad := s.appDataInfo(ctx)
 	missingKeys := map[string]bool{}
-	var waiting []string
 	var onSystem int
 	for _, r := range rows {
 		loc := s.resolveState(ctx, r.Name)
@@ -478,8 +449,6 @@ func (s *Service) CheckStateProblems(ctx context.Context) {
 			}); err != nil {
 				s.log.Warn("stack state missing problem not reported", "stack", r.Name, "error", err)
 			}
-		case stateUnavailable:
-			waiting = append(waiting, r.Name)
 		case stateOK:
 			if loc.OnSystem {
 				onSystem++
@@ -523,72 +492,6 @@ func (s *Service) CheckStateProblems(ctx context.Context) {
 			if _, err := s.notifier.Resolve(ctx, appDataOnSystemProblemKey); err != nil {
 				s.log.Warn("appdata-on-system problem not resolved", "error", err)
 			}
-		}
-	}
-
-	// storage-missing:<array> for the app-data array while stacks wait on it.
-	var activeMissingKey string
-	if ad.Path != "" && !ad.Mounted && len(waiting) > 0 {
-		slices.Sort(waiting)
-		activeMissingKey = storageMissingProblemKey(ad.MountPath)
-		if _, err := s.notifier.Report(ctx, notifications.Problem{
-			Key:    activeMissingKey,
-			Title:  ad.PoolLabel + " did not mount",
-			Detail: fmt.Sprintf("%s (%s) is not mounted. Waiting stacks: %s.", ad.PoolLabel, ad.MountPath, strings.Join(waiting, ", ")),
-			Path:   "/storage",
-			Event:  "storage.missing",
-			Code:   notifications.CodeStorageMissing,
-			Fields: notifications.Fields{
-				"array":      ad.PoolLabel,
-				"mount_path": ad.MountPath,
-				"stacks":     strings.Join(waiting, ","),
-			},
-		}); err != nil {
-			s.log.Warn("storage missing problem not reported", "array", ad.PoolLabel, "error", err)
-		}
-	}
-	if open != nil {
-		for _, p := range open {
-			if strings.HasPrefix(p.Key, storageMissingProblemKey("")) && p.Key != activeMissingKey {
-				if _, err := s.notifier.Resolve(ctx, p.Key); err != nil {
-					s.log.Warn("storage missing problem not resolved", "key", p.Key, "error", err)
-				}
-			}
-		}
-	}
-
-	// storage-readonly:<array> if the app-data array is read-only at startup or
-	// still read-only on a periodic check; do not clobber an open problem that
-	// already lists the stopped stacks.
-	if ad.Path != "" && ad.Mounted && ad.ReadOnly {
-		roKey := storageReadOnlyProblemKey(ad.MountPath)
-		alreadyOpen := false
-		for _, p := range open {
-			if p.Key == roKey {
-				alreadyOpen = true
-				break
-			}
-		}
-		if !alreadyOpen {
-			if _, err := s.notifier.Report(ctx, notifications.Problem{
-				Key:    roKey,
-				Title:  ad.PoolLabel + " is read-only",
-				Detail: fmt.Sprintf("%s (%s) is mounted read-only.", ad.PoolLabel, ad.MountPath),
-				Path:   "/storage",
-				Event:  "storage.readonly",
-				Code:   notifications.CodeStorageReadOnly,
-				Fields: notifications.Fields{
-					"array":      ad.PoolLabel,
-					"mount_path": ad.MountPath,
-					"stacks":     "",
-				},
-			}); err != nil {
-				s.log.Warn("storage read-only problem not reported", "array", ad.PoolLabel, "error", err)
-			}
-		}
-	} else if ad.Path != "" && ad.Mounted && !ad.ReadOnly {
-		if _, err := s.notifier.Resolve(ctx, storageReadOnlyProblemKey(ad.MountPath)); err != nil {
-			s.log.Warn("storage read-only problem not resolved", "array", ad.PoolLabel, "error", err)
 		}
 	}
 }

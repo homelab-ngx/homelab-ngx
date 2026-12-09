@@ -21,7 +21,7 @@ homelab stacks show <stack>      # generations, the last operation and its error
 homelab stacks services <stack>  # services, grouped units, dependencies, enabled/disabled/skipped state
 homelab stacks grants <stack>    # grants by key, approved/declined status, live vs restart effect
 homelab services status          # every service unit of every stack, as <stack>-<unit>, with its state
-homelab doctor                   # host checks: daemon, caddy, disk, failed units, SMART, tunnel
+homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, arrays, failed units, SMART, tunnel
 homelab backup status            # each backup's last and next run
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay

@@ -23,6 +23,8 @@
     daemon: "Daemon",
     caddy: "Caddy",
     disk: "Disk",
+    bcachefs: "bcachefs",
+    arrays: "Arrays",
     "systemd-units": "Units",
     smart: "SMART",
     "cloudflare-tunnel": "Tunnel",
@@ -112,6 +114,14 @@
         return plain(`${f.array || "Storage"} did not mount`, f.stacks ? `Waiting stacks: ${f.stacks.split(",").join(", ")}` : "");
       case "storage_readonly":
         return plain(`${f.array || "Storage"} is read-only`, f.stacks ? `Stopped stacks: ${f.stacks.split(",").join(", ")}` : "");
+      case "storage_degraded":
+        return plain(`${f.array || "Storage"} is degraded`, f.disks ? `Missing disks: ${f.disks.split(",").join(", ")}` : "");
+      case "storage_errors":
+        return plain(`${f.array || "Storage"} found filesystem errors`, `New errors: ${f.count ?? 0}`);
+      case "storage_io":
+        return plain(`Disk ${f.disk ?? ""} has read or write errors`, `New errors: ${f.count ?? 0}`);
+      case "storage_full":
+        return plain(`${f.array || "Storage"} is ${f.percent ?? ""}% full`, f.level === "bad" ? "Writes fail when it is full." : "");
       case "image_building":
         return plain("Host image build started");
       case "image_built":

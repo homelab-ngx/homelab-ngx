@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -249,7 +248,7 @@ func TestMissingArrayAtBootAndRemountAutoStarts(t *testing.T) {
 		Mounted:   false,
 	})
 
-	// StartWanted leaves immich waiting and raises storage-missing problem.
+	// StartWanted leaves immich waiting; the storage's missing problem names it.
 	svc.StartWanted(ctx)
 	sk, err := svc.Get(ctx, "immich")
 	if err != nil {
@@ -258,11 +257,8 @@ func TestMissingArrayAtBootAndRemountAutoStarts(t *testing.T) {
 	if sk.Running || sk.AppData == nil || sk.AppData.State != AppDataWaiting || sk.Health.State != StackWaiting {
 		t.Fatalf("waiting stack = running:%v appData:%+v health:%+v", sk.Running, sk.AppData, sk.Health)
 	}
-	host.mu.Lock()
-	_, hasStorageMissing := host.problems[storageMissingProblemKey(mountPath)]
-	host.mu.Unlock()
-	if !hasStorageMissing {
-		t.Errorf("expected %s problem to be open", storageMissingProblemKey(mountPath))
+	if got := svc.StacksOn(ctx, mountPath); !slices.Equal(got, []string{"immich"}) {
+		t.Errorf("StacksOn(%s) while unmounted = %v, want [immich]", mountPath, got)
 	}
 
 	// API operations touching variables.age or root/ answer 409 storage_unavailable.
@@ -290,7 +286,7 @@ func TestMissingArrayAtBootAndRemountAutoStarts(t *testing.T) {
 		assertProblemCode(t, err, http.StatusConflict, "storage_unavailable")
 	}
 
-	// Mount Cache -> OnArrayMounted starts autostart stack and resolves problem.
+	// Mount Cache -> OnArrayMounted starts the autostart stack.
 	ad.set(storage.AppDataInfo{
 		Path:      appRoot,
 		PoolUUID:  "cache-uuid",
@@ -309,18 +305,12 @@ func TestMissingArrayAtBootAndRemountAutoStarts(t *testing.T) {
 	if !sk.Running || sk.AppData == nil || sk.AppData.State != AppDataReady {
 		t.Fatalf("after mount: running=%v appData=%+v", sk.Running, sk.AppData)
 	}
-	host.mu.Lock()
-	_, hasStorageMissing = host.problems[storageMissingProblemKey(mountPath)]
-	host.mu.Unlock()
-	if hasStorageMissing {
-		t.Errorf("expected %s problem to resolve after mount", storageMissingProblemKey(mountPath))
-	}
 }
 
 func TestReadOnlyArrayStopsRunningStackAndDoesNotAutoRestart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc, src, host := newServiceOn(t)
+	svc, src, _ := newServiceOn(t)
 	svc.probe = func(context.Context, string) error { return nil }
 	src.set("aaaaaaa1", immichManifest)
 
@@ -369,11 +359,11 @@ func TestReadOnlyArrayStopsRunningStackAndDoesNotAutoRestart(t *testing.T) {
 	if sk.AppData == nil || sk.AppData.State != AppDataReadOnly || sk.Health.State != StackStopped {
 		t.Fatalf("read-only stack = appData:%+v health:%+v", sk.AppData, sk.Health)
 	}
-	host.mu.Lock()
-	prob, hasRO := host.problems[storageReadOnlyProblemKey(mountPath)]
-	host.mu.Unlock()
-	if !hasRO || !strings.Contains(prob, "immich") {
-		t.Errorf("read-only problem = (%v, %q), want open naming immich", hasRO, prob)
+	if got := svc.StacksOn(ctx, mountPath); !slices.Equal(got, []string{"immich"}) {
+		t.Errorf("StacksOn(%s) while read-only = %v, want [immich]", mountPath, got)
+	}
+	if got := svc.StacksOn(ctx, "/pool"); len(got) != 0 {
+		t.Errorf("StacksOn(/pool) = %v, want none", got)
 	}
 	// Start refused while read-only.
 	if _, err := svc.Start(ctx, "immich"); err == nil {
@@ -382,7 +372,7 @@ func TestReadOnlyArrayStopsRunningStackAndDoesNotAutoRestart(t *testing.T) {
 		assertProblemCode(t, err, http.StatusConflict, "storage_unavailable")
 	}
 
-	// Operator fixes and remounts read-write: problem resolves, stack does NOT auto-start.
+	// Operator fixes and remounts read-write: the stack does NOT auto-start.
 	ad.set(storage.AppDataInfo{
 		Path:      appRoot,
 		PoolUUID:  "cache-uuid",
@@ -400,12 +390,6 @@ func TestReadOnlyArrayStopsRunningStackAndDoesNotAutoRestart(t *testing.T) {
 	}
 	if sk.Running || sk.AppData == nil || sk.AppData.State != AppDataReady {
 		t.Fatalf("after rw remount: running=%v appData=%+v (must stay stopped until operator starts it)", sk.Running, sk.AppData)
-	}
-	host.mu.Lock()
-	_, hasRO = host.problems[storageReadOnlyProblemKey(mountPath)]
-	host.mu.Unlock()
-	if hasRO {
-		t.Errorf("expected %s problem to resolve after rw remount", storageReadOnlyProblemKey(mountPath))
 	}
 }
 

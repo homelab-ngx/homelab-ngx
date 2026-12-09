@@ -136,7 +136,8 @@ func hostSteps(s *S) {
 		}
 	})
 
-	s.Step(5, "a bcachefs pool through the daemon", func() {
+	s.Step(5, "bcachefs on loop devices, and a bcachefs pool through the daemon", func() {
+		s.bcachefsLoop()
 		s.must("bcachefs format -q --replicas=2 /dev/vdb /dev/vdc >/dev/null")
 		// Pools mount under /var/mnt, by name. A release from before that
 		// (0.2.5, the first version of a check that updates from it) has
@@ -175,6 +176,17 @@ func hostSteps(s *S) {
 		}
 		s.st.Pool = pool
 		s.ok("pool mounted at %s (%s)%s", pool, s.out("bcachefs version"), guarded)
+		// The doctor sees the module and the mounted pool. (A release from
+		// before these checks has neither.)
+		if s.has("the doctor's bcachefs and arrays checks", s.probe("homelab doctor --check bcachefs,arrays --json >/dev/null 2>&1")) {
+			doc := parse([]byte(s.must("homelab doctor --check bcachefs,arrays --json")))
+			for _, c := range []string{"bcachefs", "arrays"} {
+				if res := find(doc, "results", "name", c); sAt(res, "status") != "ok" {
+					s.die("doctor %s on the image: %s", c, compact(res))
+				}
+			}
+			s.ok("doctor: %s; %s", sAt(find(doc, "results", "name", "bcachefs"), "detail"), sAt(find(doc, "results", "name", "arrays"), "detail"))
+		}
 
 		// A partition: a file system that is not a pool (vdd, formatted
 		// here). Only it is offered, not the ESP, the root slots, /var or

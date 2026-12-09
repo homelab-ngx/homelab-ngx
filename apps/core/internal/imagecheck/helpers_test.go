@@ -529,6 +529,43 @@ func (s *S) poolLifecycle() {
 	}
 }
 
+// bcachefsLoop proves the image's bcachefs module and tools on loop devices,
+// before any array: a format, a subvolume, a read-only snapshot that holds
+// its data, the snapshot's delete, and a mount by UUID= as the daemon mounts.
+// A release whose module does not load or work fails here.
+func (s *S) bcachefsLoop() {
+	s.t.Helper()
+	const dir = "/var/tmp/bcachefs-loop"
+	s.must("rm -rf " + dir + " && mkdir -p " + dir + "/mnt && truncate -s 1G " + dir + "/a.img")
+	dev := s.must("losetup -f --show " + dir + "/a.img")
+	defer func() { _, _ = s.g.Run(bg(), "umount "+dir+"/mnt 2>/dev/null; losetup -d "+dev+"; rm -rf "+dir, nil) }()
+	s.must("bcachefs format -q " + dev + " >/dev/null")
+	s.must("udevadm settle")
+	uuid := s.must("blkid -s UUID -o value " + dev)
+	if uuid == "" {
+		s.die("blkid has no UUID for the bcachefs on %s", dev)
+	}
+	s.must("mount -t bcachefs UUID=" + uuid + " " + dir + "/mnt")
+	if t := s.out("findmnt -no FSTYPE " + dir + "/mnt"); t != "bcachefs" {
+		s.die("UUID=%s mounted as %q, not bcachefs", uuid, t)
+	}
+	m := dir + "/mnt"
+	s.must("bcachefs subvolume create " + m + "/vol && echo kept > " + m + "/vol/file")
+	s.must("bcachefs subvolume snapshot -r " + m + "/vol " + m + "/snap")
+	s.must("echo changed > " + m + "/vol/file")
+	if got := s.out("cat " + m + "/snap/file"); got != "kept" {
+		s.die("the snapshot holds %q, not the data at the snapshot", got)
+	}
+	if s.test("touch " + m + "/snap/x 2>/dev/null") {
+		s.die("the read-only snapshot takes writes")
+	}
+	s.must("bcachefs subvolume delete " + m + "/snap")
+	if s.test("test -e " + m + "/snap") {
+		s.die("the deleted snapshot is still there")
+	}
+	s.ok("bcachefs %s on a loop device: formatted, mounted by UUID=, a read-only snapshot taken and deleted", s.out("cat /sys/module/bcachefs/version"))
+}
+
 // importPool imports the bcachefs step 5 formatted on vdb and vdc by hand,
 // which no array records, as a Pool. It mounts at /pool by its UUID, keeps
 // its own settings, and its folder takes no writes while it is unmounted.

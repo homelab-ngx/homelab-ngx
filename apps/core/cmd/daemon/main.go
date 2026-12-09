@@ -240,6 +240,7 @@ func run(configPath string) error {
 	stor.UseStackFolders(stacksSvc)
 	stor.UseUsers(poolUsers{stacksSvc, bk})
 	stor.UseNotifier(notify)
+	stor.UseProblems(notify)
 	stor.UseRewriters(stacksSvc, bk)
 	stor.UseAppDataUsers(stacksSvc)
 	stor.UseMountListener(stacksSvc)

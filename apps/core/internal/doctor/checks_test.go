@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cloudflare"
+	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/notifications"
@@ -59,10 +61,10 @@ func byName(t *testing.T, d Deps, name string) Check {
 	return nil
 }
 
-func TestCheckSetIsTheSlimSeven(t *testing.T) {
+func TestCheckSet(t *testing.T) {
 	t.Parallel()
 	got := strings.Join(Names(Checks(Deps{})), ",")
-	want := "daemon,caddy,disk,systemd-units,smart,cloudflare-tunnel,db-snapshot"
+	want := "daemon,caddy,disk,bcachefs,arrays,systemd-units,smart,cloudflare-tunnel,db-snapshot"
 	if got != want {
 		t.Fatalf("checks = %s, want %s", got, want)
 	}
@@ -492,4 +494,91 @@ func TestDBSnapshotMissingDirectoryFails(t *testing.T) {
 		return &config.Nix{Paths: config.Paths{DBBackupDir: filepath.Join(t.TempDir(), "nope")}}, nil
 	}}
 	status(t, byName(t, d, "db-snapshot"), Fail)
+}
+
+// ── bcachefs ──
+
+func TestBcachefsCheck(t *testing.T) {
+	t.Parallel()
+	loaded := func(v string) func() (string, error) { return func() (string, error) { return v, nil } }
+	tools := func(v string) *cmdrunnertest.Fake {
+		f := cmdrunnertest.NewFake()
+		f.On("bcachefs", "version").Reply(v + "\n")
+		return f
+	}
+	root := func() bool { return true }
+
+	res := status(t, byName(t, Deps{ModuleVersion: loaded("v1.39.7"), Runner: tools("v1.39.7"), Root: root}, "bcachefs"), OK)
+	if !strings.Contains(res.Detail, "v1.39.7") {
+		t.Errorf("detail = %q", res.Detail)
+	}
+	res = status(t, byName(t, Deps{ModuleVersion: loaded("v1.39.6"), Runner: tools("v1.39.7"), Root: root}, "bcachefs"), Fail)
+	if !strings.Contains(res.Detail, "v1.39.6") || !strings.Contains(res.Detail, "v1.39.7") {
+		t.Errorf("mismatch detail = %q", res.Detail)
+	}
+
+	// Not loaded: modprobe loads it, then the versions compare.
+	var isLoaded bool
+	mod := func() (string, error) {
+		if !isLoaded {
+			return "", fmt.Errorf("read: %w", os.ErrNotExist)
+		}
+		return "v1.39.7", nil
+	}
+	f := tools("v1.39.7")
+	f.On("modprobe", "bcachefs").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		isLoaded = true
+		return cmdrunner.Result{}, nil
+	})
+	status(t, byName(t, Deps{ModuleVersion: mod, Runner: f, Root: root}, "bcachefs"), OK)
+	if len(f.CallsMatching("modprobe")) != 1 {
+		t.Errorf("modprobe calls = %d", len(f.CallsMatching("modprobe")))
+	}
+
+	// A module that does not load fails; without root it is unknown.
+	isLoaded = false
+	broken := tools("v1.39.7")
+	broken.On("modprobe").Fail("modprobe: FATAL: Module bcachefs not found in directory /lib/modules/7.3.4\n")
+	res = status(t, byName(t, Deps{ModuleVersion: mod, Runner: broken, Root: root}, "bcachefs"), Fail)
+	if !strings.Contains(res.Detail, "not found") {
+		t.Errorf("load failure detail = %q", res.Detail)
+	}
+	status(t, byName(t, Deps{ModuleVersion: mod, Runner: broken, Root: func() bool { return false }}, "bcachefs"), Unknown)
+}
+
+// ── arrays ──
+
+func TestArraysCheck(t *testing.T) {
+	t.Parallel()
+	pools := `{"pools":[
+		{"uuid":"a","label":"Cache","mount_path":"/cache","auto_mount":true},
+		{"uuid":"b","label":"Pool","mount_path":"/pool","auto_mount":true},
+		{"uuid":"c","label":"Old","mount_path":"/pool2","auto_mount":false}]}`
+	d := apiFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(pools))
+	}))
+	d.StorageURL = strings.Replace(d.DaemonURL, "/api/version", "/api/storage", 1)
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	d.Mountinfo = mi
+	write := func(s string) {
+		if err := os.WriteFile(mi, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := "55 29 0:44 / /cache rw,relatime - bcachefs /dev/nvme0n1 rw\n"
+	pool := "56 29 0:45 / /pool rw,relatime - bcachefs /dev/sda:/dev/sdb rw\n"
+
+	write(cache + pool)
+	if res := status(t, byName(t, d, "arrays"), OK); res.Detail != "mounted: /cache, /pool" {
+		t.Errorf("detail = %q", res.Detail)
+	}
+	write(cache)
+	if res := status(t, byName(t, d, "arrays"), Fail); !strings.Contains(res.Detail, "Pool (/pool) is not mounted") {
+		t.Errorf("detail = %q", res.Detail)
+	}
+	write(cache + "57 29 0:46 / /pool rw - tmpfs tmpfs rw\n")
+	if res := status(t, byName(t, d, "arrays"), Fail); !strings.Contains(res.Detail, "tmpfs") {
+		t.Errorf("detail = %q", res.Detail)
+	}
+	status(t, byName(t, deadAPI(t), "arrays"), Unknown)
 }

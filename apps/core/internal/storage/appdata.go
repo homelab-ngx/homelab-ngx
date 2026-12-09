@@ -66,6 +66,10 @@ type MountListener interface {
 	OnArrayReadOnly(ctx context.Context, mountPath, label string)
 	OnArrayReadWrite(ctx context.Context, mountPath, label string)
 	OnAppDataChanged(ctx context.Context)
+	// StacksOn names the added stacks whose state is on the array mounted
+	// at mountPath: the ones that wait while it is missing, or that it
+	// stopped when it went read-only.
+	StacksOn(ctx context.Context, mountPath string) []string
 }
 
 // UseAppDataUsers lets storage count stacks on the app-data folder vs /var
@@ -440,9 +444,15 @@ func (s *Service) CheckMountsOnce(ctx context.Context) {
 	if changed {
 		s.invalidate()
 	}
-	if s.mountListener == nil {
-		return
+	if s.mountListener != nil {
+		s.notifyMounts(ctx, becameRO, becameRW, mounted)
 	}
+	if changed {
+		s.CheckProblems(ctx)
+	}
+}
+
+func (s *Service) notifyMounts(ctx context.Context, becameRO, becameRW, mounted []config.Pool) {
 	for _, p := range becameRO {
 		s.log.Warn("array went read-only", "uuid", p.UUID, "mountpoint", p.MountedAt(), "label", arrayLabel(p))
 		s.mountListener.OnArrayReadOnly(ctx, p.MountedAt(), arrayLabel(p))

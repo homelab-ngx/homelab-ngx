@@ -90,6 +90,7 @@ type Pool struct {
 	Label            string         `json:"label" doc:"The array's display label, free to change."`
 	MetadataReplicas int            `json:"metadata_replicas"`
 	MetadataTarget   string         `json:"metadata_target" doc:"Disk group metadata is kept on; empty = none."`
+	Missing          []string       `json:"missing,omitempty" doc:"Members the superblock names that are not here, by the device name each last had. Mounted with one missing, the array is degraded."`
 	Mountdir         string         `json:"mountdir" doc:"Where it is mounted; empty when it is not."`
 	MountPath        string         `json:"mount_path" doc:"Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder."`
 	Operation        *PoolOperation `json:"operation,omitempty" doc:"The removal of a disk that runs or last ran."`

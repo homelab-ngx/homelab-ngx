@@ -47,8 +47,12 @@ const (
 	CodeStackPathOnPartition  Code = "stack_path_on_partition"  // stack, path: a folder the stack binds is on a plain partition
 	CodeStackStateMissing     Code = "stack_state_missing"      // stack: an added stack's state folder is found nowhere
 	CodeAppDataOnSystem       Code = "appdata_on_system"        // count, set: stacks keep their state on the system disk (/var)
-	CodeStorageMissing        Code = "storage_missing"          // array, mount_path, stacks: an array did not mount
+	CodeStorageMissing        Code = "storage_missing"          // array, mount_path, stacks, level (warn, or bad when stacks wait): an array did not mount
 	CodeStorageReadOnly       Code = "storage_readonly"         // array, mount_path, stacks: an array went read-only
+	CodeStorageDegraded       Code = "storage_degraded"         // array, mount_path, disks: an array is mounted with members missing
+	CodeStorageErrors         Code = "storage_errors"           // array, mount_path, count, total: a filesystem's error counters rose
+	CodeStorageIO             Code = "storage_io"               // disk, array, mount_path, count, total: a member's I/O error counters rose
+	CodeStorageFull           Code = "storage_full"             // array, mount_path, percent, level (warn or bad): an array is nearly full
 	CodeImageBuilding         Code = "image_building"           //
 	CodeImageBuilt            Code = "image_built"              // version
 	CodeImageBuildFailed      Code = "image_build_failed"       // error
@@ -80,6 +84,7 @@ var AllCodes = []Code{
 	CodeSecurityAuditReady, CodeSecurityAuditFailed,
 	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered, CodeSnapshotLeft, CodeStackPathOnPartition,
 	CodeStackStateMissing, CodeAppDataOnSystem, CodeStorageMissing, CodeStorageReadOnly,
+	CodeStorageDegraded, CodeStorageErrors, CodeStorageIO, CodeStorageFull,
 	CodeImageBuilding, CodeImageBuilt, CodeImageBuildFailed,
 	CodeCoreUpdated, CodeCoreUpdateRolledBack, CodeCoreUpdateFailed,
 	CodeHostUpdateInstalled, CodeHostUpdateRolledBack, CodeHostUpdateFailed, CodeHostUpdateNotStarted,

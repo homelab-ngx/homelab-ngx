@@ -72,6 +72,14 @@ type Deps struct {
 	// Statfs returns total and free bytes of the filesystem at path.
 	Statfs func(path string) (total, free uint64, err error)
 	Now    func() time.Time
+	// Mountinfo is the mount table the disk and arrays checks read; empty
+	// takes /proc/self/mountinfo.
+	Mountinfo string
+	// ModuleVersion is the loaded bcachefs module's version; an error
+	// wrapping os.ErrNotExist when it is not loaded.
+	ModuleVersion func() (string, error)
+	// Root says whether the check runs as root, which loading a module needs.
+	Root func() bool
 }
 
 func (d *Deps) defaults() {
@@ -93,6 +101,18 @@ func (d *Deps) defaults() {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if d.Mountinfo == "" {
+		d.Mountinfo = "/proc/self/mountinfo"
+	}
+	if d.ModuleVersion == nil {
+		d.ModuleVersion = func() (string, error) {
+			b, err := os.ReadFile("/sys/module/bcachefs/version")
+			return strings.TrimSpace(string(b)), err
+		}
+	}
+	if d.Root == nil {
+		d.Root = func() bool { return os.Geteuid() == 0 }
+	}
 	if d.Nix == nil {
 		d.Nix = func() (*config.Nix, error) { return config.LoadNix("/etc/homelab-daemon/config.json") }
 	}
@@ -112,6 +132,8 @@ func Checks(d Deps) []Check {
 		fn{"daemon", d.daemon},
 		fn{"caddy", d.caddy},
 		fn{"disk", d.disk},
+		fn{"bcachefs", d.bcachefs},
+		fn{"arrays", d.arrays},
 		fn{"systemd-units", d.systemdUnits},
 		fn{"smart", d.smart},
 		fn{"cloudflare-tunnel", d.cloudflareTunnel},
@@ -250,16 +272,18 @@ func (d Deps) mounts() []string {
 			out = append(out, dir)
 		}
 	}
+	// A folder whose filesystem is not mounted is /var's: its numbers are
+	// /var's, so it is left out.
+	mounted := mountTypes(d.Mountinfo)
 	pools, _ := os.ReadDir(storage.MountRoot)
 	for _, e := range pools {
-		if e.IsDir() {
-			out = append(out, filepath.Join(storage.MountRoot, e.Name()))
+		if p := filepath.Join(storage.MountRoot, e.Name()); e.IsDir() && mounted[p] != "" {
+			out = append(out, p)
 		}
 	}
-	mounted := mountpoints("/proc/self/mountinfo")
 	for _, role := range []string{storage.RoleCache, storage.RolePool} {
 		for n := 1; n <= storage.MaxArrays; n++ {
-			if p := storage.ArrayPath(role, n); mounted[p] {
+			if p := storage.ArrayPath(role, n); mounted[p] != "" {
 				out = append(out, p)
 			}
 		}
@@ -267,17 +291,24 @@ func (d Deps) mounts() []string {
 	return out
 }
 
-// mountpoints are the mount points mountinfo lists.
-func mountpoints(mountinfo string) map[string]bool {
-	out := map[string]bool{}
+// mountTypes are the mount points mountinfo lists, each with its
+// filesystem type (the last mount on a point wins, as it is the one seen).
+func mountTypes(mountinfo string) map[string]string {
+	out := map[string]string{}
 	b, err := os.ReadFile(mountinfo)
 	if err != nil {
 		return out
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) >= 5 {
-			out[f[4]] = true
+		f := strings.Fields(line)
+		if len(f) < 5 {
+			continue
 		}
+		fstype := "unknown"
+		if i := slices.Index(f[6:], "-"); i >= 0 && 6+i+1 < len(f) {
+			fstype = f[6+i+1]
+		}
+		out[strings.ReplaceAll(f[4], "\\040", " ")] = fstype
 	}
 	return out
 }
@@ -310,6 +341,104 @@ func (d Deps) disk(ctx context.Context) Result {
 		return fail(fix, "%s", strings.Join(details, "; "))
 	}
 	return ok("%s", strings.Join(details, "; "))
+}
+
+// ── bcachefs ─────────────────────────────────────────────────────────────────
+
+// bcachefs: the module loads, and it is the release of the tools beside it.
+// The image builds both from one bcachefs-tools release; a module that does
+// not load or does not match leaves every array unmounted.
+func (d Deps) bcachefs(ctx context.Context) Result {
+	const fix = "install the image again, or the next release: its module and tools come from one bcachefs-tools release"
+	mod, err := d.ModuleVersion()
+	if errors.Is(err, os.ErrNotExist) {
+		if !d.Root() {
+			return unknown("the bcachefs module is not loaded; run as root to load it")
+		}
+		res, lerr := d.Runner.Run(ctx, cmdrunner.Cmd{Module: "doctor", Name: "modprobe", Args: []string{"bcachefs"}})
+		if lerr != nil {
+			return fail(fix, "the bcachefs module does not load: %s", firstLine(res.Output, lerr))
+		}
+		mod, err = d.ModuleVersion()
+	}
+	if err != nil {
+		return fail(fix, "the bcachefs module has no version: %v", err)
+	}
+	res, err := d.Runner.Run(ctx, cmdrunner.Cmd{Module: "doctor", Name: "bcachefs", Args: []string{"version"}})
+	if err != nil {
+		return unknown("bcachefs version: %s", firstLine(res.Output, err))
+	}
+	tools := strings.TrimSpace(res.Stdout)
+	if strings.TrimPrefix(mod, "v") != strings.TrimPrefix(tools, "v") {
+		return fail(fix, "the bcachefs module is %s, the tools %s", mod, tools)
+	}
+	return ok("module and tools %s", tools)
+}
+
+// firstLine is a command's first line of output, else its error.
+func firstLine(out string, err error) string {
+	if l, _, _ := strings.Cut(strings.TrimSpace(out), "\n"); l != "" {
+		return l
+	}
+	return err.Error()
+}
+
+// ── arrays ───────────────────────────────────────────────────────────────────
+
+// arrays: every array the daemon mounts at boot is mounted where it mounts,
+// as bcachefs. An unmounted mount path is a folder on the root or /var, and
+// what is written there is not on the array.
+func (d Deps) arrays(ctx context.Context) Result {
+	st, why := d.storageStatus(ctx)
+	if why != "" {
+		return unknown("%s; arrays unknown", why)
+	}
+	mounted := mountTypes(d.Mountinfo)
+	var bad, good []string
+	for _, p := range st.Pools {
+		if !p.AutoMount {
+			continue // the operator unmounted it
+		}
+		at := p.MountPath
+		switch t := mounted[at]; t {
+		case "bcachefs":
+			good = append(good, at)
+		case "":
+			bad = append(bad, fmt.Sprintf("%s (%s) is not mounted", p.Label, at))
+		default:
+			bad = append(bad, fmt.Sprintf("%s (%s) has %s mounted, not the array", p.Label, at, t))
+		}
+	}
+	if len(bad) > 0 {
+		return fail("open Storage in the dashboard: check the array's disks, then mount it", "%s", strings.Join(bad, "; "))
+	}
+	if len(good) == 0 {
+		return ok("no arrays to mount")
+	}
+	return ok("mounted: %s", strings.Join(good, ", "))
+}
+
+// storageStatus is the daemon's storage status; why says what went wrong.
+func (d Deps) storageStatus(ctx context.Context) (st storage.StorageStatus, why string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.StorageURL, nil)
+	if err != nil {
+		return st, fmt.Sprintf("bad storage URL: %v", err)
+	}
+	resp, err := d.Daemon.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return st, "daemon did not answer in time"
+		}
+		return st, "daemon unreachable"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return st, fmt.Sprintf("daemon storage endpoint returned HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&st); err != nil {
+		return st, "daemon storage response unreadable"
+	}
+	return st, ""
 }
 
 func statfs(path string) (total, free uint64, err error) {
@@ -398,24 +527,9 @@ func (d Deps) smart(ctx context.Context) Result {
 }
 
 func (d Deps) smartFromDaemon(ctx context.Context) Result {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.StorageURL, nil)
-	if err != nil {
-		return unknown("bad storage URL: %v", err)
-	}
-	resp, err := d.Daemon.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return unknown("daemon did not answer in time; SMART status unknown")
-		}
-		return unknown("daemon unreachable; SMART status unknown")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return unknown("daemon storage endpoint returned HTTP %d; SMART status unknown", resp.StatusCode)
-	}
-	var st storage.StorageStatus
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&st); err != nil {
-		return unknown("daemon storage response unreadable; SMART status unknown")
+	st, why := d.storageStatus(ctx)
+	if why != "" {
+		return unknown("%s; SMART status unknown", why)
 	}
 
 	seen := map[string]bool{}
