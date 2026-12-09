@@ -414,6 +414,9 @@ func TestRunEndToEnd(t *testing.T) {
 	for _, want := range []string{
 		"--unit=homelab-backup-1", "--collect", "ProtectSystem=strict", "CapabilityBoundingSet=CAP_DAC_READ_SEARCH",
 		"NoNewPrivileges=yes", "PrivateTmp=yes", "Nice=10", "IOSchedulingClass=idle", "RuntimeMaxSec=72h",
+		// A stop signals the runner alone; it passes one SIGTERM to the tool.
+		// rclone dies on a second SIGTERM before it removes its .partial file.
+		"KillMode=mixed",
 		"ReadWritePaths=" + spec.WorkDir, "ReadWritePaths=" + filepath.Join(h.dir, "state"), "ReadWritePaths=" + filepath.Join(h.dir, "cache"),
 		"--setenv=HOME=" + spec.WorkDir,
 		"--\x00/nix/store/x-runner/bin/homelab-backup-runner\x00--spec\x00" + filepath.Join(spec.WorkDir, "spec.json") +

@@ -189,6 +189,12 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 		"-p", "IOSchedulingClass=idle",
 		"-p", "RuntimeMaxSec=72h",
 		"-p", "TimeoutStopSec=2min",
+		// A stop sends SIGTERM to the runner alone, which passes it to the
+		// tool's process group once. The default (control-group) signals the
+		// tool as well, so it gets two: rclone stops listening after the
+		// first, dies on the second, and leaves its .partial file behind.
+		// What is left at TimeoutStopSec still gets SIGKILL.
+		"-p", "KillMode=mixed",
 		"-p", "ReadWritePaths="+workDir,
 		"-p", "ReadWritePaths="+filepath.Dir(statePath),
 		"-p", "ReadWritePaths="+s.cfg.CacheDir,
