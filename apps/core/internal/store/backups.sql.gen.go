@@ -1099,16 +1099,15 @@ func (q *Queries) UpdateBackupDestination(ctx context.Context, arg UpdateBackupD
 }
 
 const updateBackupSourcePath = `-- name: UpdateBackupSourcePath :exec
-UPDATE backup_sources SET path = ?, remote_path = ? WHERE id = ?
+UPDATE backup_sources SET path = ? WHERE id = ?
 `
 
 type UpdateBackupSourcePathParams struct {
-	Path       string
-	RemotePath *string
-	ID         int64
+	Path string
+	ID   int64
 }
 
 func (q *Queries) UpdateBackupSourcePath(ctx context.Context, arg UpdateBackupSourcePathParams) error {
-	_, err := q.db.ExecContext(ctx, updateBackupSourcePath, arg.Path, arg.RemotePath, arg.ID)
+	_, err := q.db.ExecContext(ctx, updateBackupSourcePath, arg.Path, arg.ID)
 	return err
 }

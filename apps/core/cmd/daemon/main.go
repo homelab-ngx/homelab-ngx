@@ -222,9 +222,7 @@ func run(configPath string) error {
 	stor.UseStackFolders(stacksSvc)
 	stor.UseUsers(poolUsers{stacksSvc, bk})
 	stor.UseNotifier(notify)
-	// The backups read the stacks' paths to keep their folders at a
-	// destination, so they rewrite theirs first.
-	stor.UseRewriters(bk, stacksSvc)
+	stor.UseRewriters(stacksSvc, bk)
 	stacksSvc.UsePlaces(stor)
 	// metrics.db sits next to homelab.db but outside its snapshots: it is
 	// throwaway telemetry. Without it the live charts still work.
