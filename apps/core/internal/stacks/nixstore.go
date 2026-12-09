@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,23 @@ const (
 	defaultCollectDelay = 2 * time.Minute
 )
 
+// DiskPartKind identifies one measured category of files on the system disk.
+type DiskPartKind string
+
+const (
+	DiskPartStackData DiskPartKind = "stack_data"
+	DiskPartLogs      DiskPartKind = "logs"
+	DiskPartCaches    DiskPartKind = "caches"
+	DiskPartMachines  DiskPartKind = "machines"
+	DiskPartUpdates   DiskPartKind = "updates"
+)
+
+// DiskPart is one measured category of files on the system disk.
+type DiskPart struct {
+	Kind  DiskPartKind `json:"kind" enum:"stack_data,logs,caches,machines,updates" doc:"Category of files on the system disk."`
+	Bytes int64        `json:"bytes" doc:"Measured size in bytes."`
+}
+
 // NixStore is the Nix store's use of its disk.
 type NixStore struct {
 	UsedBytes    int64       `json:"used_bytes" doc:"Size of the store; -1 until it is measured."`
@@ -47,6 +65,7 @@ type NixStore struct {
 	FreeBytes    int64       `json:"free_bytes" doc:"Free on the file system the store is on."`
 	TotalBytes   int64       `json:"total_bytes" doc:"Size of the file system the store is on."`
 	OwnPartition bool        `json:"own_partition" doc:"The store has a partition of its own (a host installed before the store moved to /var); otherwise it shares the host's data partition."`
+	Parts        []DiskPart  `json:"parts,omitempty" doc:"Measured categories on the system disk besides the Nix store, when the store shares the host's data partition."`
 	CollectedAt  *time.Time  `json:"collected_at,omitempty" doc:"When garbage was last collected."`
 	FreedBytes   int64       `json:"freed_bytes" doc:"What that collection freed."`
 	Collecting   bool        `json:"collecting" doc:"A collection is running or about to."`
@@ -57,6 +76,7 @@ type NixStore struct {
 type storeRecord struct {
 	UsedBytes   int64       `json:"used_bytes"`
 	MeasuredAt  *time.Time  `json:"measured_at,omitempty"`
+	Parts       []DiskPart  `json:"parts,omitempty"`
 	CollectedAt *time.Time  `json:"collected_at,omitempty"`
 	FreedBytes  int64       `json:"freed_bytes"`
 	Bases       []StackBase `json:"bases,omitempty"`
@@ -250,28 +270,126 @@ func (s *Service) collect() {
 	s.measureStore(ctx)
 }
 
+func (s *Service) dataDir() string {
+	if s.host.StoreDataDir != "" {
+		return s.host.StoreDataDir
+	}
+	return storeDataDir
+}
+
+type diskPartSpec struct {
+	kind  DiskPartKind
+	paths []string
+}
+
+func (s *Service) diskPartSpecs() []diskPartSpec {
+	data := s.dataDir()
+	stateDir := s.host.StateDir
+	if stateDir == "" {
+		stateDir = filepath.Join(data, "lib/homelab/appdata/stacks")
+	}
+	return []diskPartSpec{
+		{kind: DiskPartStackData, paths: []string{stateDir}},
+		{kind: DiskPartLogs, paths: []string{filepath.Join(data, "log")}},
+		{kind: DiskPartCaches, paths: []string{filepath.Join(data, "cache")}},
+		{kind: DiskPartMachines, paths: []string{filepath.Join(data, "lib/machines")}},
+		{kind: DiskPartUpdates, paths: []string{
+			filepath.Join(data, "lib/extensions.d"),
+			filepath.Join(data, "lib/homelab/updates"),
+		}},
+	}
+}
+
+func pathsOverlap(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	return strings.HasPrefix(ca, cb+string(filepath.Separator)) || strings.HasPrefix(cb, ca+string(filepath.Separator))
+}
+
+func (s *Service) measureDirBytes(ctx context.Context, path string, matchPath bool) (int64, bool) {
+	if _, err := os.Stat(path); err != nil {
+		return 0, false
+	}
+	res, err := s.run(ctx, measureTime, "du", "-sxB1", path)
+	if err != nil {
+		return 0, false
+	}
+	clean := filepath.Clean(path)
+	for line := range strings.SplitSeq(strings.TrimSpace(res.Stdout), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if matchPath {
+			_, gotPath, ok := strings.Cut(line, "\t")
+			if !ok || filepath.Clean(strings.TrimSpace(gotPath)) != clean {
+				continue
+			}
+		}
+		n, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			continue
+		}
+		return n, true
+	}
+	return 0, false
+}
+
+func (s *Service) measureDiskParts(ctx context.Context) []DiskPart {
+	mount := s.storeMount()
+	var parts []DiskPart
+	for _, spec := range s.diskPartSpecs() {
+		var sum int64
+		for _, p := range spec.paths {
+			if p == "" || pathsOverlap(p, s.host.StoreDir) {
+				continue
+			}
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if !sameFilesystem(p, mount) {
+				continue
+			}
+			if n, ok := s.measureDirBytes(ctx, p, true); ok && n > 0 {
+				sum += n
+			}
+		}
+		if sum > 0 {
+			parts = append(parts, DiskPart{Kind: spec.kind, Bytes: sum})
+		}
+	}
+	slices.SortFunc(parts, func(a, b DiskPart) int {
+		if a.Bytes != b.Bytes {
+			if a.Bytes > b.Bytes {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(string(a.Kind), string(b.Kind))
+	})
+	return parts
+}
+
 // measureStore reads the store's size, which takes a while on a large one.
 func (s *Service) measureStore(ctx context.Context) {
 	if _, err := os.Stat(s.host.StoreDir); err != nil {
 		return // nothing was built yet
 	}
-	res, err := s.run(ctx, measureTime, "du", "-sxB1", s.host.StoreDir)
-	if err != nil {
-		s.log.Warn("the Nix store was not measured", "error", err)
+	used, ok := s.measureDirBytes(ctx, s.host.StoreDir, false)
+	if !ok {
+		s.log.Warn("the Nix store was not measured")
 		return
 	}
-	f := strings.Fields(res.Stdout)
-	if len(f) == 0 {
-		return
-	}
-	used, err := strconv.ParseInt(f[0], 10, 64)
-	if err != nil {
-		return
+	var parts []DiskPart
+	if sameFilesystem(s.storeMount(), s.dataDir()) {
+		parts = s.measureDiskParts(ctx)
 	}
 	now := s.now()
 	s.storeMu.Lock()
 	rec := s.storeRecordLocked()
-	rec.UsedBytes, rec.MeasuredAt = used, &now
+	rec.UsedBytes, rec.MeasuredAt, rec.Parts = used, &now, parts
 	s.saveStoreLocked(rec)
 	s.storeMu.Unlock()
 }
@@ -318,7 +436,10 @@ func (s *Service) NixStore(context.Context) NixStore {
 	if total, free, err := s.statfs(s.storeMount()); err == nil {
 		out.TotalBytes, out.FreeBytes = int64(total), int64(free)
 	}
-	out.OwnPartition = !sameFilesystem(s.storeMount(), storeDataDir)
+	out.OwnPartition = !sameFilesystem(s.storeMount(), s.dataDir())
+	if !out.OwnPartition && len(rec.Parts) > 0 {
+		out.Parts = slices.Clone(rec.Parts)
+	}
 	return out
 }
 

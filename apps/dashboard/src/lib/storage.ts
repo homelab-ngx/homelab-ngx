@@ -342,7 +342,16 @@ export function browseRows(entries: Entry[], figures?: FolderFigures | null, sor
   });
 }
 
-/** The host's own disk on the Storage page: how full it is, and the Nix store's share of what is used. */
+export type SystemDiskPartKind = "nix_store" | "stack_data" | "logs" | "caches" | "machines" | "updates" | "used" | "other";
+
+export interface SystemDiskPart {
+  kind: SystemDiskPartKind;
+  bytes: number;
+  percent: number;
+  color: string;
+}
+
+/** The host's own disk on the Storage page: how full it is, and its measured categories. */
 export interface SystemDisk {
   /** The store has a partition of its own; the figures are that partition's. */
   own: boolean;
@@ -350,7 +359,7 @@ export interface SystemDisk {
   used: number;
   free: number;
   percent: number;
-  parts: { label: string; bytes: number; percent: number; color: string }[];
+  parts: SystemDiskPart[];
 }
 
 export function systemDisk(s: Schema<"NixStore">): SystemDisk | null {
@@ -359,13 +368,40 @@ export function systemDisk(s: Schema<"NixStore">): SystemDisk | null {
   const used = Math.max(0, total - s.free_bytes);
   const of = (n: number) => (n / total) * 100;
   const store = s.used_bytes < 0 ? null : Math.min(s.used_bytes, used);
-  const parts =
-    s.own_partition || store === null
-      ? [{ label: s.own_partition ? "Nix store" : "Used", bytes: used, percent: of(used), color: "var(--series-1)" }]
-      : [
-          { label: "Nix store", bytes: store, percent: of(store), color: "var(--series-1)" },
-          { label: "Other", bytes: used - store, percent: of(used - store), color: "var(--muted)" },
-        ];
+  if (s.own_partition || store === null) {
+    return {
+      own: s.own_partition,
+      total,
+      used,
+      free: s.free_bytes,
+      percent: of(used),
+      parts: [{ kind: s.own_partition ? "nix_store" : "used", bytes: used, percent: of(used), color: segmentColor(0) }],
+    };
+  }
+  const candidates: { kind: SystemDiskPartKind; bytes: number }[] = [
+    ...(store > 0 ? [{ kind: "nix_store" as const, bytes: store }] : []),
+    ...(s.parts ?? [])
+      .filter((p) => p.bytes > 0)
+      .map((p) => ({ kind: p.kind as SystemDiskPartKind, bytes: p.bytes })),
+  ].sort((a, b) => b.bytes - a.bytes || a.kind.localeCompare(b.kind));
+
+  const top = candidates.slice(0, 3);
+  const topSum = top.reduce((n, p) => n + p.bytes, 0);
+  const parts: SystemDiskPart[] = top.map((p, i) => ({
+    kind: p.kind,
+    bytes: p.bytes,
+    percent: of(p.bytes),
+    color: segmentColor(i),
+  }));
+  const other = Math.max(0, used - topSum);
+  if (other > 0) {
+    parts.push({ kind: "other", bytes: other, percent: of(other), color: segmentColor(0, true) });
+  }
+  const cap = Math.min(100, of(used));
+  const sum = parts.reduce((n, p) => n + p.percent, 0);
+  if (sum > cap && sum > 0) {
+    for (const p of parts) p.percent = (p.percent / sum) * cap;
+  }
   return { own: s.own_partition, total, used, free: s.free_bytes, percent: of(used), parts };
 }
 

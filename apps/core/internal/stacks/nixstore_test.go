@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -118,5 +119,70 @@ func TestACollectionWaitsForBuildsAndBuildsForIt(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := runs.Load(); n != 1 || g.busy() {
 		t.Errorf("runs = %d, busy = %v; two requests before the run are one run", n, g.busy())
+	}
+}
+
+func TestMeasureStoreRecordsSystemDiskParts(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	root := t.TempDir()
+	storeDir := filepath.Join(root, "nix-store")
+	dataDir := filepath.Join(root, "var")
+	stateDir := filepath.Join(dataDir, "lib/homelab/appdata/stacks")
+	logsDir := filepath.Join(dataDir, "log")
+	cacheDir := filepath.Join(dataDir, "cache")
+	machinesDir := filepath.Join(dataDir, "lib/machines")
+	extDir := filepath.Join(dataDir, "lib/extensions.d")
+	updDir := filepath.Join(dataDir, "lib/homelab/updates")
+	for _, d := range []string{storeDir, stateDir, logsDir, cacheDir, machinesDir, extDir, updDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc.host.StoreDir = storeDir
+	svc.host.StoreDataDir = dataDir
+	svc.host.StateDir = stateDir
+	svc.host.StoreFile = filepath.Join(root, "nix-store.json")
+	svc.statfs = func(string) (uint64, uint64, error) { return 200 << 30, 60 << 30, nil }
+
+	sizes := map[string]int64{
+		storeDir:    28 << 30,
+		stateDir:    50 << 30,
+		logsDir:     3 << 30,
+		cacheDir:    12 << 30,
+		machinesDir: 35 << 30,
+		extDir:      1 << 30,
+		updDir:      2 << 30,
+	}
+	h.On("du").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		p := c.Args[len(c.Args)-1]
+		return ok(fmt.Sprintf("%d\t%s\n", sizes[p], p))
+	})
+
+	svc.measureStore(context.Background())
+	st := svc.NixStore(context.Background())
+	if st.OwnPartition {
+		t.Fatalf("OwnPartition = true, want false")
+	}
+	if st.UsedBytes != 28<<30 {
+		t.Fatalf("UsedBytes = %d, want %d", st.UsedBytes, 28<<30)
+	}
+	want := []DiskPart{
+		{Kind: DiskPartStackData, Bytes: 50 << 30},
+		{Kind: DiskPartMachines, Bytes: 35 << 30},
+		{Kind: DiskPartCaches, Bytes: 12 << 30},
+		{Kind: DiskPartLogs, Bytes: 3 << 30},
+		{Kind: DiskPartUpdates, Bytes: 3 << 30},
+	}
+	if fmt.Sprint(st.Parts) != fmt.Sprint(want) {
+		t.Fatalf("Parts = %+v, want %+v", st.Parts, want)
+	}
+
+	// Reload from disk.
+	svc.storeMu.Lock()
+	svc.storeRec = nil
+	svc.storeMu.Unlock()
+	if again := svc.NixStore(context.Background()); fmt.Sprint(again.Parts) != fmt.Sprint(want) {
+		t.Fatalf("after restart Parts = %+v, want %+v", again.Parts, want)
 	}
 }

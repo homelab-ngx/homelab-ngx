@@ -76,8 +76,9 @@ type Host struct {
 	BuildsDir string
 	// StoreDir is the Nix store, and StoreFile where the daemon keeps what
 	// it knows of the store's size and last collection. Without StoreDir
-	// the store is neither collected nor measured.
-	StoreDir, StoreFile string
+	// the store is neither collected nor measured. StoreDataDir is the host's
+	// /var data directory when the store shares that partition (empty uses /var).
+	StoreDir, StoreFile, StoreDataDir string
 	// NixpkgsRootsDir holds the garbage collector roots that keep the
 	// nixpkgs source of each commit the stacks run (nixroots.go). Empty: the
 	// sources are not rooted.

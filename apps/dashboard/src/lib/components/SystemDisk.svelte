@@ -3,15 +3,25 @@
   import { fetchNixStore, keys, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import { ago, bytes } from "#lib/format.ts";
-  import { fullness, preparedBases, systemDisk } from "#lib/storage.ts";
+  import { fullness, preparedBases, systemDisk, type SystemDiskPartKind } from "#lib/storage.ts";
 
   const store = createQuery(() => ({ queryKey: keys.nixStore, queryFn: fetchNixStore, refetchInterval: poll.slow }));
   const disk = $derived(store.data ? systemDisk(store.data) : null);
   const bases = $derived(store.data ? preparedBases(store.data) : []);
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
+  const partLabel: Record<SystemDiskPartKind, string> = {
+    nix_store: "Nix Store",
+    stack_data: "Stack Data",
+    logs: "Logs",
+    caches: "Caches",
+    machines: "Machines",
+    updates: "Updates",
+    used: "Used",
+    other: "Other",
+  };
 </script>
 
-<!-- The disk the host is on, with the Nix store's share of it. A host
+<!-- The disk the host is on, with its measured categories. A host
      installed before the store moved to /var has the store on a partition
      of its own, and the figures are that partition's. -->
 {#if disk && store.data}
@@ -20,11 +30,11 @@
       <h2 id="system-disk-h" class="min-w-0 font-semibold">
         <Help label={disk.own ? "Nix Store" : "System Disk"}>
           {#if disk.own}
-            The partition the stacks are built into.
+            Partition holding the Nix store for stack builds.
           {:else}
-            The disk the host is on. It holds the host's settings, stack data kept outside a pool, and the Nix store the stacks are built into.
+            Holds host settings, logs, stack data not on an array, and the Nix store.
           {/if}
-          A stack keeps the version it runs and two before it; older ones are deleted after an update, and when the disk runs low.
+          Each stack keeps its running version and two earlier ones; older builds are cleaned up automatically.
         </Help>
       </h2>
       {#if store.data.collecting || store.data.collected_at}
@@ -40,12 +50,12 @@
           {#if disk.parts.length === 1}
             <span class="h-full bg-accent" style:width="{disk.percent}%" title="{bytes(disk.used)} used"></span>
           {:else}
-            {#each disk.parts as p (p.label)}
+            {#each disk.parts as p (p.kind)}
               <span
                 class="h-full not-first:border-l not-first:border-surface"
                 style:width="{p.percent}%"
                 style:background={p.color}
-                title="{p.label} · {bytes(p.bytes)}"
+                title="{partLabel[p.kind]} · {bytes(p.bytes)}"
               ></span>
             {/each}
           {/if}
@@ -57,10 +67,10 @@
       </div>
       {#if disk.parts.length > 1}
         <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          {#each disk.parts as p (p.label)}
+          {#each disk.parts as p (p.kind)}
             <span class="inline-flex items-center gap-1.5">
               <span aria-hidden="true" class="size-2 rounded-sm" style:background={p.color}></span>
-              <span>{p.label}</span>
+              <span>{partLabel[p.kind]}</span>
               <span class="tabular-nums">{bytes(p.bytes)}</span>
             </span>
           {/each}
@@ -69,8 +79,8 @@
       {#if bases.length}
         <dl class="mt-3 border-t border-line pt-2 text-xs">
           <dt class="text-muted">
-            <Help label="Prepared">
-              When a channel the stacks follow moves, the system every stack on it shares is built ahead, so their next updates download only their own packages. It is kept until every stack on the channel runs that commit.
+            <Help label="Pre-built Stack Base Images">
+              Shared NixOS base built ahead for each channel so stack updates only fetch app packages. Removed once every stack on that channel updates.
             </Help>
           </dt>
           {#each bases as b (b.id)}

@@ -3898,6 +3898,18 @@ export interface components {
             /** Format: int64 */
             write_sectors: number;
         };
+        DiskPart: {
+            /**
+             * Format: int64
+             * @description Measured size in bytes.
+             */
+            bytes: number;
+            /**
+             * @description Category of files on the system disk.
+             * @enum {string}
+             */
+            kind: "stack_data" | "logs" | "caches" | "machines" | "updates";
+        };
         DiskUsage: {
             /** Format: int64 */
             size_bytes: number;
@@ -4855,6 +4867,8 @@ export interface components {
             measured_at?: string;
             /** @description The store has a partition of its own (a host installed before the store moved to /var); otherwise it shares the host's data partition. */
             own_partition: boolean;
+            /** @description Measured categories on the system disk besides the Nix store, when the store shares the host's data partition. */
+            parts?: components["schemas"]["DiskPart"][];
             /**
              * Format: int64
              * @description Size of the file system the store is on.

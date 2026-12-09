@@ -2292,6 +2292,32 @@
         ],
         "type": "object"
       },
+      "DiskPart": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Measured size in bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Category of files on the system disk.",
+            "enum": [
+              "stack_data",
+              "logs",
+              "caches",
+              "machines",
+              "updates"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "bytes"
+        ],
+        "type": "object"
+      },
       "DiskUsage": {
         "additionalProperties": false,
         "properties": {
@@ -4977,6 +5003,13 @@
           "own_partition": {
             "description": "The store has a partition of its own (a host installed before the store moved to /var); otherwise it shares the host's data partition.",
             "type": "boolean"
+          },
+          "parts": {
+            "description": "Measured categories on the system disk besides the Nix store, when the store shares the host's data partition.",
+            "items": {
+              "$ref": "#/components/schemas/DiskPart"
+            },
+            "type": "array"
           },
           "total_bytes": {
             "description": "Size of the file system the store is on.",

@@ -205,7 +205,27 @@ describe("the system disk", () => {
   it("shows the Nix store's share of what is used", () => {
     const d = systemDisk(store())!;
     expect([d.used, d.free, d.percent]).toEqual([40 * GB, 60 * GB, 40]);
-    expect(d.parts.map((p) => [p.label, p.bytes])).toEqual([["Nix store", 12 * GB], ["Other", 28 * GB]]);
+    expect(d.parts.map((p) => [p.kind, p.bytes])).toEqual([["nix_store", 12 * GB], ["other", 28 * GB]]);
+  });
+
+  it("picks the top three measured categories and folds the rest into other", () => {
+    const d = systemDisk(store({
+      used_bytes: 28 * GB,
+      free_bytes: 66 * GB,
+      total_bytes: 200 * GB,
+      parts: [
+        { kind: "stack_data", bytes: 50 * GB },
+        { kind: "machines", bytes: 35 * GB },
+        { kind: "caches", bytes: 10 * GB },
+        { kind: "logs", bytes: 3 * GB },
+      ],
+    }))!;
+    expect(d.parts.map((p) => [p.kind, p.bytes, p.color])).toEqual([
+      ["stack_data", 50 * GB, "var(--series-1)"],
+      ["machines", 35 * GB, "var(--series-2)"],
+      ["nix_store", 28 * GB, "var(--series-3)"],
+      ["other", 21 * GB, "var(--muted)"],
+    ]);
   });
 
   it("lists the prepared bases by channel, with their state", () => {
@@ -220,8 +240,8 @@ describe("the system disk", () => {
   });
 
   it("is one part until the store is measured, and on a partition of the store's own", () => {
-    expect(systemDisk(store({ used_bytes: -1 }))!.parts.map((p) => p.label)).toEqual(["Used"]);
-    expect(systemDisk(store({ own_partition: true }))!.parts.map((p) => p.label)).toEqual(["Nix store"]);
+    expect(systemDisk(store({ used_bytes: -1 }))!.parts.map((p) => p.kind)).toEqual(["used"]);
+    expect(systemDisk(store({ own_partition: true }))!.parts.map((p) => p.kind)).toEqual(["nix_store"]);
   });
 
   it("is nothing when the disk could not be read", () => {
