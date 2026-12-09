@@ -76,7 +76,19 @@ jobs:
         run: |
           # Only a 404 means there is no release: a server that does not
           # answer must not turn the check into one without the update.
-          code=$(curl -sS --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/latest" -w '%{http_code}' "$RELEASE_URL/latest?t=$(date +%s)")
+          code=
+          for wait in 5 10 20 40 60 last; do
+            rc=0
+            code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$RUNNER_TEMP/latest" -w '%{http_code}' "$RELEASE_URL/latest?t=$(date +%s)") || rc=$?
+            if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
+              break
+            fi
+            [ "$rc" -eq 0 ] || code=${code:-000}
+            [ "$wait" != last ] || break
+            echo "retrying $RELEASE_URL/latest (HTTP $code, rc $rc) in ${wait}s" >&2
+            sleep "$wait"
+          done
+          [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/latest failed (curl exit $rc, HTTP $code)"; exit 1; }
           case $code in
             200) prev=$(tr -d '[:space:]' < "$RUNNER_TEMP/latest") ;;
             404) prev= ;;
