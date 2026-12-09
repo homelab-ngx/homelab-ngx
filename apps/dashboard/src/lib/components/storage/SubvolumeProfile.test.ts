@@ -146,4 +146,36 @@ describe("PoolBox advanced cache, disk usage, and reconcile stats", () => {
     expect(screen.getByText("4.9 GB")).toBeTruthy();
     expect(screen.getByText("Waits for another SSD.")).toBeTruthy();
   });
+
+  it("places Rename inside the array card's overflow menu", async () => {
+    const onRename = vi.fn();
+    render(Harness, {
+      props: {
+        client: new QueryClient(),
+        pool: tieredPool({ label: "Tank" }),
+        onRename,
+      },
+    });
+
+    expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "More actions for Tank" });
+    await fireEvent.keyDown(trigger, { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Rename Pool" });
+    await fireEvent.click(item);
+    expect(onRename).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    const onCacheRename = vi.fn();
+    render(Harness, {
+      props: {
+        client: new QueryClient(),
+        pool: tieredPool({ label: "App data", role: "cache", mountdir: "/cache", mount_path: "/cache" }),
+        busy: true,
+        onRename: onCacheRename,
+      },
+    });
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for App data" }), { key: "Enter" });
+    const cacheItem = await screen.findByRole("menuitem", { name: "Rename Cache" });
+    expect(cacheItem.getAttribute("aria-disabled")).toBe("true");
+  });
 });

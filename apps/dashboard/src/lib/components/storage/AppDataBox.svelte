@@ -1,8 +1,11 @@
 <script lang="ts">
   import { ExternalLink } from "@lucide/svelte";
+  import { Tooltip as BitsTooltip } from "bits-ui";
   import type { Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import StatusMark from "#lib/components/StatusMark.svelte";
+  import Tooltip from "#lib/components/Tooltip.svelte";
   import { MANUAL_MOVE_DOCS_URL, appDataCandidates, suggestedAppDataPool } from "#lib/storage.ts";
 
   interface Props {
@@ -16,13 +19,14 @@
   const candidates = $derived(appDataCandidates(pools));
   const suggested = $derived(suggestedAppDataPool(pools, appData.suggested_pool_uuid));
   const statePill = $derived.by(() => {
-    if (!isSet) return { tone: "warn" as const, label: "system disk" };
+    if (!isSet) return { tone: "warn" as const, label: "no snapshot support" };
     if (!appData.mounted) return { tone: "bad" as const, label: "not mounted" };
     if (appData.read_only) return { tone: "bad" as const, label: "read-only" };
-    return { tone: "ok" as const, label: "snapshotted before backups" };
+    return null;
   });
 </script>
 
+<BitsTooltip.Provider delayDuration={250}>
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-label="App Data">
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-2">
     <h2 class="font-semibold">
@@ -33,7 +37,18 @@
     {#if isSet}
       <span class="text-muted">{appData.path}</span>
     {/if}
-    <Pill tone={statePill.tone}>{statePill.label}</Pill>
+    {#if statePill}
+      <Pill tone={statePill.tone}>{statePill.label}</Pill>
+    {:else}
+      <Tooltip class="inline-flex items-center rounded-sm p-1 -m-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <span class="inline-flex items-center" role="img" aria-label="Snapshotted before backups">
+          <StatusMark tone="ok" />
+        </span>
+        {#snippet content()}
+          Snapshotted before backups
+        {/snippet}
+      </Tooltip>
+    {/if}
     {#if isSet}
       <button type="button" class="btn btn-sm ml-auto" onclick={onSetup}>Change</button>
     {:else if suggested}
@@ -82,3 +97,4 @@
     {/if}
   </div>
 </section>
+</BitsTooltip.Provider>

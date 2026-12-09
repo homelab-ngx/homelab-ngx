@@ -93,7 +93,6 @@
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-label={p.label}>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-2">
     <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
-    <button type="button" class="btn btn-sm" disabled={busy} onclick={onRename}>Rename</button>
     <span class="text-muted">{p.mountdir || p.mount_path}</span>
     {#if p.read_only}
       <Pill tone="bad">read-only</Pill>
@@ -103,14 +102,17 @@
     {#if isAppData}
       <Pill tone="info">app data</Pill>
     {/if}
-    <span class="ml-auto text-xs text-muted">
-      <Help label={p.data_replicas > 1 ? `${p.data_replicas} copies of each file` : "1 copy of each file"}>
-        {#if p.data_replicas > 1}
-          Each copy is on a different disk, so one disk can fail without losing files. Sizes on this page count one copy.
-        {:else}
-          If a disk fails, the files on it are gone and only backups still have them.
-        {/if}
-      </Help>
+    <span class="ml-auto flex flex-wrap items-center gap-2">
+      <span class="text-xs text-muted">
+        <Help label={p.data_replicas > 1 ? `${p.data_replicas} copies of each file` : "1 copy of each file"}>
+          {#if p.data_replicas > 1}
+            Each copy is on a different disk, so one disk can fail without losing files. Sizes on this page count one copy.
+          {:else}
+            If a disk fails, the files on it are gone and only backups still have them.
+          {/if}
+        </Help>
+      </span>
+      <RowMenu name={p.label} items={[{ label: `Rename ${noun}`, disabled: busy, onSelect: onRename }]} />
     </span>
   </div>
 

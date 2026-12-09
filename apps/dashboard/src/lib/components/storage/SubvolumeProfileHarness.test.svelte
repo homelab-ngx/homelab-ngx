@@ -9,9 +9,11 @@
     pool: Schema<"Pool">;
     subvolume?: Schema<"Subvolume">;
     advanced?: boolean;
+    busy?: boolean;
+    onRename?: () => void;
     onClose?: () => void;
   }
-  let { client, pool, subvolume, advanced = false, onClose = () => {} }: Props = $props();
+  let { client, pool, subvolume, advanced = false, busy = false, onRename = () => {}, onClose = () => {} }: Props = $props();
 </script>
 
 <QueryClientProvider {client}>
@@ -22,10 +24,10 @@
       {pool}
       folders={[]}
       {advanced}
-      busy={false}
+      {busy}
       mounting={false}
       onMount={() => {}}
-      onRename={() => {}}
+      {onRename}
       onAutoMount={() => {}}
       onAddDisk={() => {}}
       onRemoveDisk={() => {}}
