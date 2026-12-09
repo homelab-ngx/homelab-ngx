@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Stack } from "#lib/api/client.ts";
-  import { uptimeDuration } from "#lib/format.ts";
+  import { dateTime, uptimeDuration } from "#lib/format.ts";
   import { stackIcon, stackNixpkgsFollowing, stackTitle } from "#lib/stacks.ts";
   import StackIcon from "./StackIcon.svelte";
   import Tooltip from "./Tooltip.svelte";
@@ -21,6 +21,8 @@
     if (!stack.running) return "Stopped";
     return stack.started_at ? uptimeDuration(stack.started_at, now) : "";
   });
+  /** When the container started, in the host's zone and clock format. */
+  const startedText = $derived(stack.running && !stack.frozen && stack.started_at ? dateTime(stack.started_at) : "");
   const nixpkgsText = $derived(stackNixpkgsFollowing(stack));
   const hasContent = $derived(Boolean(uptimeText || nixpkgsText));
 </script>
@@ -32,6 +34,10 @@
       {#if uptimeText}
         <dt class="text-muted">Uptime</dt>
         <dd>{uptimeText}</dd>
+      {/if}
+      {#if startedText}
+        <dt class="text-muted">Started</dt>
+        <dd>{startedText}</dd>
       {/if}
       {#if nixpkgsText}
         <dt class="text-muted">Nixpkgs</dt>

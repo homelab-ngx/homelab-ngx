@@ -6,6 +6,7 @@
   import { goto } from "$app/navigation";
   import { api, call, describe, type ServiceInfo, type Stack } from "#lib/api/client.ts";
   import { busy, markStale } from "#lib/api/queries.ts";
+  import { poll } from "#lib/api/sync.ts";
   import { bytes, cpu } from "#lib/format.ts";
   import {
     logId,
@@ -17,7 +18,9 @@
     stackMark,
     stackSlug,
     stackTitle,
+    stackUptime,
     unitIcon,
+    unitUptime,
     unitTone,
     unitWord,
   } from "#lib/stacks.ts";
@@ -39,6 +42,13 @@
   /** Stacks are expanded by default; this set holds collapsed stack names. */
   const collapsed = new SvelteSet<string>();
   let actionError = $state("");
+
+  // Uptime is counted here between reads of the stacks; a minute is its finest step.
+  let now = $state(Date.now());
+  $effect(() => {
+    const id = setInterval(() => (now = Date.now()), poll.slow);
+    return () => clearInterval(id);
+  });
 
   const rows = $derived(
     stacks.map((s) => {
@@ -169,6 +179,7 @@
               </div>
             </th>
             <th scope="col" class="label px-3 py-2">State</th>
+            <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">Uptime</th>
             <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">CPU</th>
             <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">Memory</th>
             <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">Disk</th>
@@ -180,6 +191,7 @@
             {@const title = stackTitle(s)}
             {@const slug = stackSlug(s)}
             {@const expanded = units.length > 0 && !collapsed.has(s.name)}
+            {@const up = stackUptime(s, now)}
             <tr class="border-b border-line last:border-0">
               <td class="py-2 pr-3 pl-3">
                 <div class="flex min-w-0 items-center gap-2">
@@ -200,7 +212,7 @@
                   {:else}
                     <span class="inline-block size-6 shrink-0" aria-hidden="true"></span>
                   {/if}
-                  <StackIconTip stack={s} size="sm" />
+                  <StackIconTip stack={s} size="sm" {now} />
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <a
@@ -265,7 +277,9 @@
                   {/if}
                   <UpdateChip stack={s} />
                 </div>
+                {#if up}<div class="mt-0.5 text-xs whitespace-nowrap text-muted tabular-nums sm:hidden">Up {up}</div>{/if}
               </td>
+              <td class="px-3 py-2 text-right whitespace-nowrap max-sm:hidden">{up || "–"}</td>
               <td class="px-3 py-2 text-right max-sm:hidden">{s.running ? cpu(s.usage?.cpu_percent) : "–"}</td>
               <td class="px-3 py-2 text-right max-sm:hidden">{s.running ? bytes(s.usage?.memory_bytes) : "–"}</td>
               <td class="px-3 py-2 text-right max-sm:hidden">{bytes(disk)}</td>
@@ -348,6 +362,7 @@
                     </div>
                   </td>
                   <td class="px-3 py-1.5"><Pill {tone}>{unitWord(u)}</Pill></td>
+                  <td class="px-3 py-1.5 text-right whitespace-nowrap max-sm:hidden">{unitUptime(u, now) || "–"}</td>
                   <td class="px-3 py-1.5 text-right max-sm:hidden">{cpu(u.usage?.cpu_percent)}</td>
                   <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.usage?.memory_bytes)}</td>
                   <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.disk_bytes)}</td>

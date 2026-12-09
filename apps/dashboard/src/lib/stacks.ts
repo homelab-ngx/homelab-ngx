@@ -4,6 +4,7 @@
  */
 import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
+import { uptimeDuration } from "./format.ts";
 
 export type Health = Stack["health"];
 export type StackState = Health["state"];
@@ -257,6 +258,26 @@ export function stackNixpkgsFollowing(s: Pick<Stack, "nixpkgs" | "approved" | "f
   const spec = s.nixpkgs || s.approved?.manifest?.nixpkgs || s.fetched?.manifest?.nixpkgs || "";
   if (!spec) return "";
   return isNixpkgsCommit(spec) ? nixpkgsLabel(spec) : packageChannelLabel(s);
+}
+
+/** Time up since a start stamp, in whole minutes at the finest ("4 d 3 h", "12 min", "under 1 min"); "" without one. */
+export function upSince(startedAt: string | null | undefined, now = Date.now()): string {
+  const at = startedAt ? Date.parse(startedAt) : NaN;
+  if (Number.isNaN(at)) return "";
+  return now - at < 60_000 ? "under 1 min" : uptimeDuration(startedAt, now);
+}
+
+/**
+ * How long a running stack's container has been up, from its started_at;
+ * "" when it is stopped, frozen or the time is unknown.
+ */
+export function stackUptime(s: Pick<Stack, "running" | "frozen" | "started_at">, now = Date.now()): string {
+  return s.running && !s.frozen ? upSince(s.started_at, now) : "";
+}
+
+/** How long a service has been active; "" when it is not. */
+export function unitUptime(u: Pick<ServiceInfo, "active_state" | "started_at">, now = Date.now()): string {
+  return u.active_state === "active" ? upSince(u.started_at, now) : "";
 }
 
 /** The running app version for a service unit when known, else "". */

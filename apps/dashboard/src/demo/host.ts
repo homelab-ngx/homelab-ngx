@@ -442,6 +442,13 @@ function demoGrants(m: Manifest): Schema<"StackGrant">[] {
   return out;
 }
 
+/**
+ * When a seeded stack's container started: a minute apart after the host's
+ * boot six days ago (/version's booted_at), Media again after its update 19 h ago.
+ */
+const stackStart = (i: number, now: number): number =>
+  i === 1 ? now - 19 * HOUR : now - 6 * DAY + (i + 1) * MIN;
+
 function seedStack(s: StackSeed, i: number, now: number): Stack {
   const m = manifest(s.name, s.manifest);
   const at = now - (i + 2) * 3 * DAY;
@@ -501,7 +508,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     restart_needed: false,
     idle_grants: [],
     running: true,
-    started_at: iso(at - (i + 1) * 19 * HOUR),
+    started_at: iso(stackStart(i, now)),
     want_running: true,
     autostart: true,
     frozen: false,
@@ -849,7 +856,7 @@ export function newHost(now: () => number = Date.now): Host {
       sub_state: disabled(s.name, u) ? "dead" : "running",
       started_at: disabled(s.name, u)
         ? null
-        : iso(t - (i + 2) * 3 * DAY + k * 4000),
+        : iso(stackStart(i, t) + 20_000 + k * 4000),
       // The first unit is the service itself; the rest are its helpers.
       ...(disabled(s.name, u)
         ? {}
@@ -2458,6 +2465,7 @@ function finish(h: Host, s: Stack, phase: string) {
 
 function setRunning(h: Host, s: Stack, running: boolean) {
   s.running = running;
+  s.started_at = running ? iso(h.now()) : undefined;
   for (const u of h.services.filter((x) => x.stack === s.name && !x.masked)) {
     u.active_state = running ? "active" : "inactive";
     u.sub_state = running ? "running" : "dead";

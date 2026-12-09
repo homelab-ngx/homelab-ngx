@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, setupUnfinished, stackIcon, stackMark, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, setupUnfinished, stackIcon, stackMark, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -387,5 +387,23 @@ describe("serviceVersion, stackNixpkgsFollowing, stackDiskBytes, isStoppedStack"
     expect(isStoppedStack(stack({ approved: rev, generation: 1, health: { state: "stopped", active: 0, total: 1, failed: [] } }))).toBe(true);
     expect(isStoppedStack(stack({ approved: rev, generation: 1, health: { state: "running", active: 1, total: 1, failed: [] } }))).toBe(false);
     expect(isStoppedStack(stack({ approved: undefined, generation: 0, health: { state: "stopped", active: 0, total: 0, failed: [] } }))).toBe(false);
+  });
+});
+
+describe("stackUptime", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  it("counts from the container's start while it runs", () => {
+    expect(stackUptime({ running: true, frozen: false, started_at: "2026-12-05T09:00:00Z" }, now)).toBe("4 d 3 h");
+    expect(stackUptime({ running: true, frozen: false, started_at: "2026-12-09T11:48:00Z" }, now)).toBe("12 min");
+    expect(stackUptime({ running: true, frozen: false, started_at: "2026-12-09T11:59:30Z" }, now)).toBe("under 1 min");
+  });
+  it("is empty when stopped, frozen or without a start", () => {
+    expect(stackUptime({ running: false, frozen: false, started_at: "2026-12-05T09:00:00Z" }, now)).toBe("");
+    expect(stackUptime({ running: true, frozen: true, started_at: "2026-12-05T09:00:00Z" }, now)).toBe("");
+    expect(stackUptime({ running: true, frozen: false }, now)).toBe("");
+  });
+  it("counts a service only while it is active", () => {
+    expect(unitUptime({ active_state: "active", started_at: "2026-12-09T09:45:00Z" }, now)).toBe("2 h 15 min");
+    expect(unitUptime({ active_state: "failed", started_at: "2026-12-09T09:45:00Z" }, now)).toBe("");
   });
 });

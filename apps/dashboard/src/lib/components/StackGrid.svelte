@@ -2,6 +2,7 @@
   import { ChevronDown, ExternalLink } from "@lucide/svelte";
   import { DropdownMenu, Tooltip as BitsTooltip } from "bits-ui";
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
+  import { poll } from "#lib/api/sync.ts";
   import { bytes, cpu } from "#lib/format.ts";
   import {
     routeLinks,
@@ -11,6 +12,7 @@
     stackMark,
     stackSlug,
     stackTitle,
+    stackUptime,
     unitIcon,
     unitTone,
     unitWord,
@@ -29,6 +31,13 @@
     view: Exclude<StacksView, "grid">;
   }
   let { stacks, services, view }: Props = $props();
+
+  // Uptime is counted here between reads of the stacks; a minute is its finest step.
+  let now = $state(Date.now());
+  $effect(() => {
+    const id = setInterval(() => (now = Date.now()), poll.slow);
+    return () => clearInterval(id);
+  });
 
   const cards = $derived(
     stacks.map((s) => {
@@ -49,6 +58,7 @@
       {@const usage = view === "detailed" && s.running && s.usage ? s.usage : null}
       {@const sole = view === "minimal" && !slug && units.length === 1 ? shortName(s.name, units[0]!.name) : ""}
       {@const sub = view === "detailed" ? slug : slug || (sole.toLowerCase() !== title.toLowerCase() ? sole : "")}
+      {@const up = stackUptime(s, now)}
       {@const hasSecondLine = Boolean(sub) || Boolean(usage) || (view === "minimal" && units.length > 1)}
       <li class="relative flex">
         <a
@@ -62,7 +72,7 @@
                 ? 'pr-14'
                 : ''}"
           >
-            <StackIconTip stack={s} size="md" inLink />
+            <StackIconTip stack={s} size="md" inLink {now} />
             <div class="flex min-w-0 flex-col gap-1.5 {hasSecondLine ? 'pt-px' : ''}">
               <span class="leading-tight font-semibold">{title}</span>
               {#if sub}<span class="-mt-1 truncate leading-tight text-muted">{sub}</span>{/if}
@@ -127,16 +137,19 @@
                 : 'mt-auto border-t border-line py-3'
               : 'mt-auto pb-4'}"
           >
-            {#if s.operation && !s.operation.finished_at}
-              <Pill tone="info">{s.operation.kind}…</Pill>
-            {:else if s.invalid}
-              <Pill tone="bad">Invalid</Pill>
-            {:else}
-              {@const mark = stackMark(s)}
-              <Pill tone={mark.tone}>
-                {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
-              </Pill>
-            {/if}
+            <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              {#if s.operation && !s.operation.finished_at}
+                <Pill tone="info">{s.operation.kind}…</Pill>
+              {:else if s.invalid}
+                <Pill tone="bad">Invalid</Pill>
+              {:else}
+                {@const mark = stackMark(s)}
+                <Pill tone={mark.tone}>
+                  {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
+                </Pill>
+              {/if}
+              {#if up}<span class="text-muted tabular-nums">Up {up}</span>{/if}
+            </div>
             <UpdateChip stack={s} />
           </div>
         </a>

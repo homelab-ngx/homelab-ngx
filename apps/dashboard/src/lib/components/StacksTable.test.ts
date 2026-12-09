@@ -113,4 +113,22 @@ describe("StacksTable (Grid view)", () => {
     expect(screen.getByText("plex")).toBeTruthy();
     expect(screen.getByText("immich")).toBeTruthy();
   });
+
+  it("shows uptime for running stacks and active services, a dash otherwise", () => {
+    const ago = (sec: number) => new Date(Date.now() - sec * 1000 - 5_000).toISOString();
+    render(Harness, {
+      props: {
+        client: new QueryClient(),
+        stacks: [stack("media", { label: "Media", started_at: ago(3 * 86_400 + 4 * 3_600) }), stack("photos", { label: "Photos", running: false, usage: undefined })],
+        services: [unit("media-plex", "active", "media", { started_at: ago(2 * 3_600) }), unit("media-sonarr", "failed")],
+      },
+    });
+    expect(screen.getByRole("columnheader", { name: "Uptime" })).toBeTruthy();
+    // The column, and the narrow-screen line under the state.
+    expect(screen.getByText("3 d 4 h")).toBeTruthy();
+    expect(screen.getByText("Up 3 d 4 h")).toBeTruthy();
+    expect(screen.getByText("2 h")).toBeTruthy();
+    const photos = screen.getByRole("link", { name: "Photos" }).closest("tr")!;
+    expect(within(photos).queryByText(/^Up /)).toBeNull();
+  });
 });

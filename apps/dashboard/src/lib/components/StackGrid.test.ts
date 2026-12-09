@@ -158,4 +158,20 @@ describe("StackGrid", () => {
     // Appears once in the service row, not duplicated in the header.
     expect(within(card("Media")).getAllByText("jellyfin")).toHaveLength(1);
   });
+
+  it("shows a running stack's uptime in both card views and none for a stopped one", () => {
+    const started = new Date(Date.now() - (2 * 86_400 + 3 * 3_600) * 1000 - 5_000).toISOString();
+    for (const view of ["minimal", "detailed"] as const) {
+      render(StackGrid, {
+        props: {
+          stacks: [stack("media", { started_at: started }), stack("photos", { running: false, health: { state: "stopped", active: 0, total: 0, failed: [] } })],
+          services: [],
+          view,
+        },
+      });
+      expect(within(card("media")).getByText("Up 2 d 3 h")).toBeTruthy();
+      expect(within(card("photos")).queryByText(/^Up /)).toBeNull();
+      cleanup();
+    }
+  });
 });
