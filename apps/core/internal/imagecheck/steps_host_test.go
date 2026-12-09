@@ -264,6 +264,9 @@ func hostSteps(s *S) {
 			added = true
 		}
 		s.ask("POST", "stacks/site/approve", map[string]string{"rev": rev}, "approve refused")
+		// A new stack does not start at boot until the operator turns it
+		// on; the reboots and updates below expect it to.
+		s.ask("PATCH", "stacks/site", map[string]bool{"autostart": true}, "start at boot refused")
 		s.ask("POST", "stacks/site/start", nil, "start refused")
 		// Nix builds the stack: the machine is busy, and one poll that fails
 		// is not the stack's failure.

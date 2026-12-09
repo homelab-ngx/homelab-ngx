@@ -1620,6 +1620,9 @@ func (s *S) stackFolders() {
 			s.die("%s source_parts = %s, want folder %s", n, compact(at(st, "source_parts")), folder[n])
 		}
 		s.ask("POST", "stacks/"+n+"/approve", map[string]any{"rev": rev1}, n+" approve refused")
+		// A restore starts the stacks that start at boot, and a new stack
+		// does not until the operator turns it on.
+		s.ask("PATCH", "stacks/"+n, map[string]bool{"autostart": true}, n+" start at boot refused")
 		s.ask("POST", "stacks/"+n+"/start", nil, n+" start refused")
 	}
 	for _, n := range names {
@@ -1685,7 +1688,7 @@ func (s *S) stackFolders() {
 		}
 	}
 	for _, n := range names {
-		// The lock's entries were taken while both ran, so the restore starts them.
+		// Both start at boot, so the restore starts them.
 		runsRev(n, rev2, "restore")
 		if st := s.getJ("stacks/" + n); sAt(st, "source_parts.folder") != folder[n] || sAt(st, "approved.rev") != rev2 {
 			s.die("%s after the restore: %s", n, pick(st, "source", "source_parts", "approved"))
