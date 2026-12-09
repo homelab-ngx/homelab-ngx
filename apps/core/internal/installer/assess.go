@@ -60,7 +60,7 @@ func holds(typ, fs, label string) string {
 // it matches existing partitions to its definitions by type.
 func sameTypes(typ string) bool {
 	switch strings.ToUpper(typ) {
-	case typeRootX64, typeVerX64, typeVar, typeNix:
+	case typeRootX64, typeVerX64, typeVar, typeNix, TypeCache:
 		return true
 	}
 	return false

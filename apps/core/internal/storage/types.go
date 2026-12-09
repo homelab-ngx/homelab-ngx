@@ -184,6 +184,8 @@ type AppDataStatus struct {
 	SuggestedPoolUUID string `json:"suggested_pool_uuid,omitempty" doc:"When unset, the array Set up suggests: a Cache, else a Pool, else absent."`
 	StacksOnAppData   int    `json:"stacks_on_app_data" doc:"Added stacks whose state lives in the app-data folder."`
 	StacksOnSystem    int    `json:"stacks_on_system" doc:"Added stacks whose state lives on the system disk (/var)."`
+	Setup             string `json:"setup,omitempty" enum:"running,failed" doc:"After an install that split the system disk: the first start is making the Cache and setting the folder, or that failed and app data stays on /var."`
+	SetupError        string `json:"setup_error,omitempty" doc:"With setup failed: why."`
 }
 
 // AppDataSetRequest sets or changes the host's app-data folder.

@@ -51,7 +51,8 @@ describe("the installer's disk view", () => {
         part(4, "empty", "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "_empty", 6 * GB, 4 * GB),
         part(5, "empty", "2C7357ED-EBD2-46D9-AEC1-23D437EC2BF5", "_empty", 10 * GB, 64 * MB),
         part(6, "homelab", "073D2B22-9F7E-4817-8D45-890277F7DD55", "nix", 11 * GB, 32 * GB, "ext4"),
-        part(7, "linux", "4D21B016-B534-45C2-A9FB-5C16E091FD2D", "var", 43 * GB, 900 * GB, "ext4"),
+        part(7, "linux", "4D21B016-B534-45C2-A9FB-5C16E091FD2D", "var", 43 * GB, 128 * GB, "ext4"),
+        part(8, "empty", "1287C2BC-3629-490A-8CD8-BB444224481B", "homelab-cache", 171 * GB, 700 * GB),
       ],
       free: [],
     };
@@ -62,6 +63,7 @@ describe("the installer's disk view", () => {
       "System, spare nvme0n1p4–p5",
       "Nix store nvme0n1p6",
       "Data nvme0n1p7",
+      "Cache nvme0n1p8",
     ]);
     expect(segs[1]?.size).toBe(4 * GB + 64 * MB);
     expect(segs[1]?.part).toBeUndefined();

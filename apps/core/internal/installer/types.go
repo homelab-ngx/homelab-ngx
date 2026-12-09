@@ -165,4 +165,9 @@ type InstallPlan struct {
 	// Reason is systemd-repart's own last line, for the repart code.
 	Reason string           `json:"reason,omitempty" doc:"repart: systemd-repart's last line, as it printed it."`
 	Rows   []InstallPlanRow `json:"rows"`
+	// SplitOK: the space has room for a 128 GiB /var and a Cache of at
+	// least 64 GiB.
+	SplitOK   bool   `json:"split_ok" doc:"The split is offered: after a fixed 128 GiB /var, at least 64 GiB is left for a Cache."`
+	Split     bool   `json:"split" doc:"This plan splits the disk: /var 128 GiB, the rest a Cache for app data."`
+	CacheSize uint64 `json:"cache_size,omitempty" doc:"With split_ok: about how large the Cache is."`
 }

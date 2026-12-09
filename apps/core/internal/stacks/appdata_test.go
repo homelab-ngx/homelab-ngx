@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -486,4 +487,28 @@ func TestAppDataPathRulesAndVarsLocations(t *testing.T) {
 	// Verify notifications.Info severity on appdata-on-system.
 	var gotSeverity notifications.Severity
 	_ = gotSeverity
+}
+
+// A first start whose install's Cache was not made leaves app data on /var
+// with appdata-on-system and its error, though no stack is there yet.
+func TestAppDataOnSystemAfterAFailedInstallCache(t *testing.T) {
+	ctx := context.Background()
+	svc, _, host := newServiceOn(t)
+	ad := &fakeAppData{}
+	svc.UseAppData(ad)
+	svc.CheckStateProblems(ctx)
+	host.mu.Lock()
+	_, open := host.problems[appDataOnSystemProblemKey]
+	host.mu.Unlock()
+	if open {
+		t.Fatal("appdata-on-system with no stacks and no failure")
+	}
+	ad.set(storage.AppDataInfo{SetupError: "no partition homelab-cache on the system disk"})
+	svc.CheckStateProblems(ctx)
+	host.mu.Lock()
+	p, open := host.problems[appDataOnSystemProblemKey]
+	host.mu.Unlock()
+	if !open || !strings.Contains(p, "The install's Cache was not made: no partition homelab-cache") {
+		t.Errorf("problem = %q, open %v", p, open)
+	}
 }

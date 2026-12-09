@@ -109,6 +109,18 @@
             "description": "True when the app-data array is mounted read-only.",
             "type": "boolean"
           },
+          "setup": {
+            "description": "After an install that split the system disk: the first start is making the Cache and setting the folder, or that failed and app data stays on /var.",
+            "enum": [
+              "running",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "setup_error": {
+            "description": "With setup failed: why.",
+            "type": "string"
+          },
           "stacks_on_app_data": {
             "description": "Added stacks whose state lives in the app-data folder.",
             "format": "int64",
@@ -3654,6 +3666,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "split": {
+            "description": "Split the disk: /var a fixed 128 GiB, the rest a Cache for app data, made at the first boot. Refused when there is no room.",
+            "type": "boolean"
+          },
           "ssh_keys": {
             "description": "Root's authorized SSH public keys on the installed system.",
             "items": {
@@ -3739,6 +3755,12 @@
       "InstallPlan": {
         "additionalProperties": false,
         "properties": {
+          "cache_size": {
+            "description": "With split_ok: about how large the Cache is.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "code": {
             "description": "Why there is no plan.",
             "enum": [
@@ -3776,11 +3798,21 @@
               "$ref": "#/components/schemas/InstallPlanRow"
             },
             "type": "array"
+          },
+          "split": {
+            "description": "This plan splits the disk: /var 128 GiB, the rest a Cache for app data.",
+            "type": "boolean"
+          },
+          "split_ok": {
+            "description": "The split is offered: after a fixed 128 GiB /var, at least 64 GiB is left for a Cache.",
+            "type": "boolean"
           }
         },
         "required": [
           "ok",
-          "rows"
+          "rows",
+          "split_ok",
+          "split"
         ],
         "type": "object"
       },
@@ -5692,6 +5724,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "split": {
+            "description": "Split the disk: /var a fixed 128 GiB, the rest a Cache for app data. Planned without it when there is no room.",
+            "type": "boolean"
           }
         },
         "required": [

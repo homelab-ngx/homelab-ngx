@@ -162,6 +162,8 @@ type Service struct {
 	// App-data folder & mount watcher (appdata.go).
 	appData         appDataRecord
 	appDataLoaded   bool
+	installCache    installCacheRecord // the install's Cache step (installcache.go)
+	findSystemPart  func(ctx context.Context, typ, label string) (bcachefs.SystemPartition, bool, error)
 	appDataUsers    AppDataUsers
 	mountListener   MountListener
 	mountWatchMu    sync.Mutex
@@ -218,6 +220,7 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		usageEvery: 5 * time.Second, stallAfter: 15 * time.Minute,
 		mountWatchEvery: mountWatchInterval, lastMounts: map[string]mountState{},
 		settingsChanged: make(chan struct{}, 1),
+		findSystemPart:  bc.FindSystemPartition,
 	}
 }
 

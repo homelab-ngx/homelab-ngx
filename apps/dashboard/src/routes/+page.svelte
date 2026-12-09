@@ -40,6 +40,8 @@
         return plural("degraded disk");
       case "appdata-on-system":
         return "App data is on the system disk · Set up";
+      case "appdata-setup":
+        return "Making the Cache for app data…";
       case "stack-updates":
         return plural("stack update");
       case "core-update":

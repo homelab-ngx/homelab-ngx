@@ -469,22 +469,28 @@ func (s *Service) CheckStateProblems(ctx context.Context) {
 	}
 
 	// appdata-on-system (info): open while storage is wired and any stack's
-	// state is on /var.
+	// state is on /var, or the install's Cache was not made (its error).
 	if s.appData != nil {
-		if onSystem > 0 {
+		if onSystem > 0 || ad.SetupError != "" {
 			setFlag := "false"
 			if ad.Path != "" {
 				setFlag = "true"
 			}
+			detail := fmt.Sprintf("%d stack(s) keep their state on /var, where backups cannot snapshot them.", onSystem)
+			fields := notifications.Fields{"count": strconv.Itoa(onSystem), "set": setFlag}
+			if ad.SetupError != "" {
+				detail = "The install's Cache was not made: " + ad.SetupError
+				fields["error"] = ad.SetupError
+			}
 			if _, err := s.notifier.Report(ctx, notifications.Problem{
 				Key:      appDataOnSystemProblemKey,
 				Title:    "App data is on the system disk",
-				Detail:   fmt.Sprintf("%d stack(s) keep their state on /var, where backups cannot snapshot them.", onSystem),
+				Detail:   detail,
 				Path:     "/storage",
 				Event:    "storage.appdata_on_system",
 				Severity: notifications.Info,
 				Code:     notifications.CodeAppDataOnSystem,
-				Fields:   notifications.Fields{"count": strconv.Itoa(onSystem), "set": setFlag},
+				Fields:   fields,
 			}); err != nil {
 				s.log.Warn("appdata-on-system problem not reported", "error", err)
 			}

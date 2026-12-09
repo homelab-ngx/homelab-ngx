@@ -46,7 +46,7 @@ const (
 	CodeSnapshotLeft          Code = "snapshot_left"            // array, path, error: a backup run snapshot could not be deleted
 	CodeStackPathOnPartition  Code = "stack_path_on_partition"  // stack, path: a folder the stack binds is on a plain partition
 	CodeStackStateMissing     Code = "stack_state_missing"      // stack: an added stack's state folder is found nowhere
-	CodeAppDataOnSystem       Code = "appdata_on_system"        // count, set: stacks keep their state on the system disk (/var)
+	CodeAppDataOnSystem       Code = "appdata_on_system"        // count, set, error: stacks keep their state on the system disk (/var), or the install's Cache was not made (error)
 	CodeStorageMissing        Code = "storage_missing"          // array, mount_path, stacks, level (warn, or bad when stacks wait): an array did not mount
 	CodeStorageReadOnly       Code = "storage_readonly"         // array, mount_path, stacks: an array went read-only
 	CodeStorageDegraded       Code = "storage_degraded"         // array, mount_path, disks: an array is mounted with members missing

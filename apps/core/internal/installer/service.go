@@ -330,7 +330,10 @@ func (s *Service) DeletePartition(ctx context.Context, token, disk, part, confir
 // InstallPlan asks systemd-repart what an install would do to a disk.
 // Into free space, region is the start of the free run to fill (0: the
 // first that fits).
-func (s *Service) Plan(ctx context.Context, disk string, erase bool, esp string, region uint64) (InstallPlan, error) {
+//
+// split asks for the split (split.go); a plan says whether the disk has room
+// for it, and is made without it when it has not.
+func (s *Service) Plan(ctx context.Context, disk string, erase bool, esp string, region uint64, split bool) (InstallPlan, error) {
 	d, err := s.find(ctx, disk)
 	if err != nil {
 		return InstallPlan{}, err
@@ -348,25 +351,37 @@ func (s *Service) Plan(ctx context.Context, disk string, erase bool, esp string,
 	} else if full != nil {
 		return *full, nil
 	}
-	defs, done, err := definitionsFor(existing != "")
+	if !erase && region != 0 && !regionOK(d, region) {
+		return InstallPlan{}, fmt.Errorf("%w: no free region at byte %d of %s", ErrInvalid, region, disk)
+	}
+	room, splitOK := splitRoom(d, erase, existing == "", region)
+	split = split && splitOK
+	defs, done, err := definitionsFor(existing != "", split)
 	if err != nil {
 		return InstallPlan{}, err
 	}
 	defer done()
+	var p InstallPlan
 	empty := "allow"
 	if erase {
 		empty = "force"
-	} else if region != 0 {
-		if !regionOK(d, region) {
-			return InstallPlan{}, fmt.Errorf("%w: no free region at byte %d of %s", ErrInvalid, region, disk)
-		}
-		return s.planOnCopy(ctx, d, defs, region)
 	}
-	res, _ := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "installer", Name: "systemd-repart",
-		Args: []string{"--definitions=" + defs, seedRandom, "--dry-run=yes", "--empty=" + empty, "--json=short", d.Path},
-	})
-	return parsePlan(res.Stdout, res.Output), nil
+	if !erase && region != 0 {
+		if p, err = s.planOnCopy(ctx, d, defs, region); err != nil {
+			return InstallPlan{}, err
+		}
+	} else {
+		res, _ := s.r.Run(ctx, cmdrunner.Cmd{
+			Module: "installer", Name: "systemd-repart",
+			Args: []string{"--definitions=" + defs, seedRandom, "--dry-run=yes", "--empty=" + empty, "--json=short", d.Path},
+		})
+		p = parsePlan(res.Stdout, res.Output)
+	}
+	p.Split, p.SplitOK = split, splitOK
+	if splitOK {
+		p.CacheSize = room
+	}
+	return p, nil
 }
 
 // sharedESP is the ESP on another disk an install puts its boot loader on,
@@ -467,11 +482,12 @@ func (s *Service) espHasRoom(ctx context.Context, dev string) (*InstallPlan, err
 // definitionsFor is the image's partition definitions, without the ESP's
 // when the install uses an ESP that is already there (existingESP): repart
 // matches partitions to definitions by type, and would try to grow that ESP
-// to the definition's size. That copy is the caller's own folder, removed
-// by done: a plan asked for while another plan or an install runs must not
-// take its definitions away.
-func definitionsFor(withoutESP bool) (dir string, done func(), err error) {
-	if !withoutESP {
+// to the definition's size. With split, /var is fixed and the Cache
+// partition takes the rest (writeSplit). A changed copy is the caller's own
+// folder, removed by done: a plan asked for while another plan or an
+// install runs must not take its definitions away.
+func definitionsFor(withoutESP, split bool) (dir string, done func(), err error) {
+	if !withoutESP && !split {
 		return definitions, func() {}, nil
 	}
 	dir, err = workDir("definitions-")
@@ -485,7 +501,7 @@ func definitionsFor(withoutESP bool) (dir string, done func(), err error) {
 		return "", nil, err
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "00-esp") {
+		if withoutESP && strings.HasPrefix(e.Name(), "00-esp") {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(definitions, e.Name()))
@@ -493,6 +509,12 @@ func definitionsFor(withoutESP bool) (dir string, done func(), err error) {
 			err = os.WriteFile(filepath.Join(dir, e.Name()), b, 0o644)
 		}
 		if err != nil {
+			done()
+			return "", nil, err
+		}
+	}
+	if split {
+		if err := writeSplit(dir); err != nil {
 			done()
 			return "", nil, err
 		}
@@ -599,6 +621,9 @@ func (s *Service) Install(ctx context.Context, token, disk string, erase bool, s
 	if !erase && setup.Region != 0 && !regionOK(d, setup.Region) {
 		return fmt.Errorf("%w: no free region at byte %d of %s", ErrInvalid, setup.Region, disk)
 	}
+	if _, ok := splitRoom(d, erase, existingESP(d, erase, shared) == "", setup.Region); setup.Storage.Split && !ok {
+		return fmt.Errorf("%w: the split needs 64 GB for app data after a 128 GB system", ErrInvalid)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.holds(token); err != nil {
@@ -663,7 +688,7 @@ func (s *Service) run(ctx context.Context, d InstallDisk, erase bool, setup Setu
 		return
 	}
 	s.step = StepInstalled
-	s.log.Info("installed", "disk", d.Path, "hostname", setup.Hostname, "timezone", setup.Timezone)
+	s.log.Info("installed", "disk", d.Path, "hostname", setup.Hostname, "timezone", setup.Timezone, "split", setup.Storage.Split)
 }
 
 // install puts the system on d: the image's partition definitions through
@@ -690,7 +715,7 @@ func (s *Service) install(ctx context.Context, d InstallDisk, erase bool, setup 
 			return nil
 		})
 	}
-	defs, done, err := definitionsFor(existing != "")
+	defs, done, err := definitionsFor(existing != "", setup.Storage.Split)
 	if err != nil {
 		return err
 	}
@@ -1034,6 +1059,9 @@ type Setup struct {
 	Timezone string       `json:"timezone,omitempty"`
 	SSHKeys  []string     `json:"ssh_keys,omitempty"`
 	IPv4     hostcfg.IPv4 `json:"ipv4"`
+	// Storage says whether the install split the disk; the daemon makes
+	// the Cache at its first start.
+	Storage Storage `json:"storage,omitzero"`
 }
 
 // SetupFile is where the installer leaves the Setup in the new /var; the

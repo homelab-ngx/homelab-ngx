@@ -3182,6 +3182,13 @@ export interface components {
             /** @description True when the app-data array is mounted read-only. */
             read_only?: boolean;
             /**
+             * @description After an install that split the system disk: the first start is making the Cache and setting the folder, or that failed and app data stays on /var.
+             * @enum {string}
+             */
+            setup?: "running" | "failed";
+            /** @description With setup failed: why. */
+            setup_error?: string;
+            /**
              * Format: int64
              * @description Added stacks whose state lives in the app-data folder.
              */
@@ -4369,6 +4376,8 @@ export interface components {
              * @description Into free space: the byte offset where the free region to fill starts; left out, the first that fits.
              */
             region?: number;
+            /** @description Split the disk: /var a fixed 128 GiB, the rest a Cache for app data, made at the first boot. Refused when there is no room. */
+            split?: boolean;
             /** @description Root's authorized SSH public keys on the installed system. */
             ssh_keys?: string[];
             /** @description An IANA zone such as Europe/Stockholm; empty keeps UTC. */
@@ -4401,6 +4410,11 @@ export interface components {
         };
         InstallPlan: {
             /**
+             * Format: int64
+             * @description With split_ok: about how large the Cache is.
+             */
+            cache_size?: number;
+            /**
              * @description Why there is no plan.
              * @enum {string}
              */
@@ -4416,6 +4430,10 @@ export interface components {
             /** @description repart: systemd-repart's last line, as it printed it. */
             reason?: string;
             rows: components["schemas"]["InstallPlanRow"][];
+            /** @description This plan splits the disk: /var 128 GiB, the rest a Cache for app data. */
+            split: boolean;
+            /** @description The split is offered: after a fixed 128 GiB /var, at least 64 GiB is left for a Cache. */
+            split_ok: boolean;
         };
         InstallPlanRow: {
             /** @description create, resize or unchanged, as repart reports it. */
@@ -5044,6 +5062,8 @@ export interface components {
              * @description Into free space: the byte offset where the free region to fill starts; left out, the first that fits.
              */
             region?: number;
+            /** @description Split the disk: /var a fixed 128 GiB, the rest a Cache for app data. Planned without it when there is no room. */
+            split?: boolean;
         };
         Pool: {
             auto_mount: boolean;

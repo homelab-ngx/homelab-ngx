@@ -109,7 +109,7 @@
       case "stack_state_missing":
         return plain(`Stack ${stack} state is missing`, "Restore its state folder before starting.");
       case "appdata_on_system":
-        return plain("App data is on the system disk", `${count(f.count, "stack keeps", "stacks keep")} state on /var.`);
+        return plain("App data is on the system disk", f.error ? `The Cache was not made: ${f.error}` : `${count(f.count, "stack keeps", "stacks keep")} state on /var.`);
       case "storage_missing":
         return plain(`${f.array || "Storage"} did not mount`, f.stacks ? `Waiting stacks: ${f.stacks.split(",").join(", ")}` : "");
       case "storage_readonly":

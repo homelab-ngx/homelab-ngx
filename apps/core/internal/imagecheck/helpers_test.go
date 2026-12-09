@@ -2659,6 +2659,7 @@ type installArgs struct {
 	ipv4     string // JSON, or ""
 	esp      string
 	region   uint64
+	split    bool // /var 128 GiB, the rest a Cache made at the first start
 }
 
 // installTo installs from the medium through the installer's API. The
@@ -2673,9 +2674,15 @@ func (s *S) installTo(a installArgs) {
 	if a.region != 0 {
 		plan["region"] = a.region
 	}
+	if a.split {
+		plan["split"] = true
+	}
 	p := s.post("installer/plan", plan, "no plan for "+a.disk)
 	if !bAt(p, "ok") {
 		s.die("no plan for %s: %s", a.disk, sAt(p, "reason"))
+	}
+	if a.split && !bAt(p, "split") {
+		s.die("the plan for %s does not split it (split_ok %v)", a.disk, bAt(p, "split_ok"))
 	}
 	body := map[string]any{"disk": a.disk, "erase": a.erase, "hostname": a.hostname, "timezone": "Europe/Stockholm",
 		"ssh_keys": []string{strings.TrimSpace(string(s.r.Key2Pub))}}
@@ -2687,6 +2694,9 @@ func (s *S) installTo(a installArgs) {
 	}
 	if a.region != 0 {
 		body["region"] = a.region
+	}
+	if a.split {
+		body["split"] = true
 	}
 	s.ask("POST", "installer/install", body, "install refused", "X-Installer-Token", s.token)
 	// One poll that fails is not the install's end: the machine is busy

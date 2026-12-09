@@ -358,10 +358,10 @@ func TestRepartSeedIsRandom(t *testing.T) {
 	f.On("sfdisk").Reply("")
 	s := New(f, fakeDisks{list: []InstallDisk{d}}, quiet())
 	ctx := context.Background()
-	if _, err := s.Plan(ctx, "nvme0n1", true, "", 0); err != nil {
+	if _, err := s.Plan(ctx, "nvme0n1", true, "", 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Plan(ctx, "nvme0n1", false, "", d.Free[1].Start); err != nil {
+	if _, err := s.Plan(ctx, "nvme0n1", false, "", d.Free[1].Start, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.partition(ctx, d, definitions, "force", true, 0); err != nil {
@@ -473,10 +473,10 @@ func TestDefinitionsWithoutTheESP(t *testing.T) {
 	old, oldMount := definitions, mountDir
 	definitions, mountDir = src, filepath.Join(t.TempDir(), "esp")
 	defer func() { definitions, mountDir = old, oldMount }()
-	if d, _, _ := definitionsFor(false); d != src {
+	if d, _, _ := definitionsFor(false, false); d != src {
 		t.Errorf("own ESP: %s", d)
 	}
-	d, done, err := definitionsFor(true)
+	d, done, err := definitionsFor(true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +514,7 @@ func TestAnExistingESPNeedsRoomAndKeepsItsSize(t *testing.T) {
 	})
 	s := New(f, fakeDisks{list: []InstallDisk{d}}, quiet())
 	ctx := context.Background()
-	p, err := s.Plan(ctx, "nvme0n1", false, "", 0)
+	p, err := s.Plan(ctx, "nvme0n1", false, "", 0, false)
 	if err != nil || !p.OK {
 		t.Fatalf("plan with room: %+v %v", p, err)
 	}
@@ -523,7 +523,7 @@ func TestAnExistingESPNeedsRoomAndKeepsItsSize(t *testing.T) {
 	}
 
 	free = 260 * mib // a 512 MB ESP another system filled half of
-	p, err = s.Plan(ctx, "nvme0n1", false, "", 0)
+	p, err = s.Plan(ctx, "nvme0n1", false, "", 0, false)
 	if err != nil || p.OK || p.Code != RefuseESPFull || p.Partition != "nvme0n1p1" || p.FreeMB != 260 {
 		t.Errorf("plan without room: %+v %v", p, err)
 	}
@@ -534,7 +534,7 @@ func TestAnExistingESPNeedsRoomAndKeepsItsSize(t *testing.T) {
 	}
 	// Erasing the disk makes a new ESP: nothing to measure.
 	n := len(f.CallsMatching("mount"))
-	if p, err = s.Plan(ctx, "nvme0n1", true, "", 0); err != nil || !p.OK || len(f.CallsMatching("mount")) != n {
+	if p, err = s.Plan(ctx, "nvme0n1", true, "", 0, false); err != nil || !p.OK || len(f.CallsMatching("mount")) != n {
 		t.Errorf("erase plan: %+v %v", p, err)
 	}
 }
@@ -548,7 +548,7 @@ func TestAWindowsSizedESPIsRefusedWithAReason(t *testing.T) {
 	}
 	other := assess(InstallDisk{Name: "sda", Path: "/dev/sda", Size: 500 * gib, Table: "none"})
 	s := New(cmdrunnertest.NewFake(), fakeDisks{list: []InstallDisk{d, other}}, quiet())
-	if _, err := s.Plan(context.Background(), "sda", true, "nvme0n1p1", 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "400 MB") {
+	if _, err := s.Plan(context.Background(), "sda", true, "nvme0n1p1", 0, false); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "400 MB") {
 		t.Errorf("another disk's small ESP: %v", err)
 	}
 }

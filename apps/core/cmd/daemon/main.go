@@ -314,6 +314,10 @@ func run(configPath string) error {
 	// On an installed host's first start the installer's host name becomes
 	// its setting (and is applied); every start after, the settings apply.
 	// A host whose network was never set takes its LAN from its address.
+	// An install that split the system disk is remembered before the host
+	// settings take install.json and remove it; the Cache is made below,
+	// before any stack starts.
+	stor.NoteInstallSplit(ctx, installer.ReadStorage(installer.SetupFile).Split)
 	g.Go(func() error {
 		if !hostSvc.AdoptInstall(gctx, installer.SetupFile) {
 			hostSvc.Apply(gctx)
@@ -383,6 +387,7 @@ func run(configPath string) error {
 
 	g.Go(func() error {
 		stor.AutoMount(gctx)
+		stor.MakeInstallCache(gctx, installer.TypeCache, installer.CacheLabel)
 		stor.ResumeRemovals(gctx)
 		// Stacks bind paths on the pools, so they start after the mount; on
 		// their own goroutine, because a stack can take minutes to be healthy.

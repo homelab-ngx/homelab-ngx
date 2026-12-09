@@ -163,4 +163,13 @@ describe("setupChecklist", () => {
     });
     expect(set.some((i) => i.id === "appdata-on-system")).toBe(false);
   });
+
+  it("shows the first start making the install's Cache, then the failure as app data on the system disk", () => {
+    const base = { pools: [], found: [], subvolumes: [], unassigned: [], partitions: [] };
+    const running = attentionItems({ storage: { ...base, app_data: { stacks_on_app_data: 0, stacks_on_system: 0, setup: "running" } } });
+    expect(running.map((i) => i.id)).toContain("appdata-setup");
+    expect(running.map((i) => i.id)).not.toContain("appdata-on-system");
+    const failed = attentionItems({ storage: { ...base, app_data: { stacks_on_app_data: 0, stacks_on_system: 0, setup: "failed", setup_error: "no partition" } } });
+    expect(failed.map((i) => i.id)).toEqual(["appdata-on-system"]);
+  });
 });

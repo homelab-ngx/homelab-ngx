@@ -15,6 +15,7 @@ export type AttentionId =
   | "open-problems"
   | "degraded-disks"
   | "appdata-on-system"
+  | "appdata-setup"
   | "stack-updates"
   | "core-update"
   | "uncovered-backups";
@@ -97,7 +98,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     });
   }
 
-  if (input.storage?.app_data && !input.storage.app_data.path) {
+  // The first start after an install that split the disk makes the Cache.
+  if (input.storage?.app_data?.setup === "running") {
+    items.push({ id: "appdata-setup", tone: "info", href: "/storage" });
+  } else if (input.storage?.app_data && !input.storage.app_data.path) {
     items.push({
       id: "appdata-on-system",
       tone: "warn",

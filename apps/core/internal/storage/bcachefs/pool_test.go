@@ -382,3 +382,37 @@ func TestPartitionCandidates(t *testing.T) {
 		t.Fatalf("candidates:\n got %v\nwant %v\n(the system disk whole, its ESP, root A and B, verity and /var, a mounted partition and the disk it is on are left out)", got, want)
 	}
 }
+
+func TestFindSystemPartition(t *testing.T) {
+	const typ = "1287c2bc-3629-490a-8cd8-bb444224481b"
+	lsblk := func(parts string) string {
+		return `{"blockdevices":[
+ {"name":"nvme0n1","type":"disk","children":[` + parts + `]},
+ {"name":"sdz","type":"disk","children":[
+   {"path":"/dev/sdz1","type":"part","parttype":"` + typ + `","partlabel":"homelab-cache","mountpoints":[null]}]}]}`
+	}
+	find := func(out string) (SystemPartition, bool, error) {
+		f := cmdrunnertest.NewFake()
+		f.On("lsblk").Reply(out)
+		c := New(f)
+		c.StubHost(t.TempDir())
+		c.sysDevBlock, c.mountinfo = sysTree(t)
+		return c.FindSystemPartition(context.Background(), strings.ToUpper(typ), "homelab-cache")
+	}
+	// Only on the system disk: sdz's is another disk's.
+	if _, ok, err := find(lsblk(`{"path":"/dev/nvme0n1p4","type":"part","fstype":"ext4","parttype":"4d21b016-b534-45c2-a9fb-5c16e091fd2d","partlabel":"var","mountpoints":["/var"]}`)); ok || err != nil {
+		t.Errorf("found one on another disk: %v %v", ok, err)
+	}
+	// The name alone, or the type alone, is not it.
+	if _, ok, _ := find(lsblk(`{"path":"/dev/nvme0n1p9","type":"part","parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","partlabel":"homelab-cache","mountpoints":[null]}`)); ok {
+		t.Error("a Linux partition named homelab-cache was taken")
+	}
+	p, ok, err := find(lsblk(`{"path":"/dev/nvme0n1p9","type":"part","parttype":"` + typ + `","partlabel":"homelab-cache","fstype":null,"mountpoints":[null]}`))
+	if !ok || err != nil || p.Path != "/dev/nvme0n1p9" || p.FSType != "" || p.Mounted {
+		t.Errorf("found %+v %v %v", p, ok, err)
+	}
+	two := `{"path":"/dev/nvme0n1p9","type":"part","parttype":"` + typ + `","partlabel":"homelab-cache"},{"path":"/dev/nvme0n1p10","type":"part","parttype":"` + typ + `","partlabel":"homelab-cache"}`
+	if _, ok, err := find(lsblk(two)); ok || err == nil {
+		t.Errorf("two: %v %v", ok, err)
+	}
+}

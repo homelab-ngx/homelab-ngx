@@ -67,7 +67,8 @@ func underSteps(s *S) {
 	u := r.Under
 	stick := s.overlay(filepath.Join(r.Out, "homelab_"+u+".raw"), "stick")
 	s.st.Medium = s.diskID(filepath.Join(r.Out, "homelab_"+u+".raw"))
-	sys := s.newDisk("sys", 80<<30)
+	// Large enough for the split (step 16); sparse.
+	sys := s.newDisk("sys", 256<<30)
 	win2 := s.path("win2.raw")
 	var crossdisk, id string
 	var drivers bool
@@ -139,7 +140,7 @@ func underSteps(s *S) {
 		s.ok("runs from its own disk and the other disk's ESP, the stick (%s) unused", s.stickName())
 	})
 
-	s.Step(16, "the stick boots next to that install, installs over it and restarts into the new system", func() {
+	s.Step(16, "the stick boots next to that install, installs over it split into the system and a Cache, and restarts into the new system", func() {
 		// A machine set to start from USB first, and without a firmware
 		// UUID. The other disk and its ESP are away: the new install brings
 		// its own.
@@ -162,7 +163,7 @@ func underSteps(s *S) {
 			s.die("not the installer, or unexpected disks: active %v [%s]", st.Active, strings.Join(ds, ","))
 		}
 		s.autologin()
-		s.installTo(installArgs{disk: "vda", erase: true, hostname: "again"})
+		s.installTo(installArgs{disk: "vda", erase: true, hostname: "again", split: true})
 		if !bAt(s.getJ("installer"), "can_restart") {
 			s.die("the installer cannot restart into the new system: %s", oneLine(s.out("efibootmgr")))
 		}
@@ -195,8 +196,26 @@ func underSteps(s *S) {
 			s.die("the host name is %s", h)
 		}
 		s.installedLogin(" with the stick in")
+		// The split: /var a fixed 128 GiB, and the first start made the
+		// rest a Cache at /cache that holds the app-data folder.
+		var ad any
+		if !s.until(180*time.Second, func() bool {
+			ad = at(s.getJ("storage"), "app_data")
+			return sAt(ad, "path") != "" || sAt(ad, "setup") == "failed"
+		}) || sAt(ad, "path") != "/cache/appdata" || sAt(ad, "pool_role") != "cache" || sAt(ad, "pool_label") != "Cache" {
+			s.die("the first start did not make the Cache: %s; %s", pick(ad, "path", "setup", "setup_error"), oneLine(s.out("journalctl -b -u homelab-daemon --no-pager | grep -i cache | tail -5")))
+		}
+		if fs := s.out("findmnt -no FSTYPE /cache"); fs != "bcachefs" {
+			s.die("/cache is %q, not bcachefs", fs)
+		}
+		if size := s.out("lsblk -bno SIZE $(findmnt -no SOURCE /var)"); size != "137438953472" {
+			s.die("/var's partition is %s bytes, not 128 GiB", size)
+		}
+		if !s.test("test -d /cache/appdata") {
+			s.die("there is no /cache/appdata")
+		}
 		s.nofailed("")
-		s.ok("the stick (%s) ran from itself and offered the installed disk; after the install the page's restart brought up the new system from vda, the stick still in", name)
+		s.ok("the stick (%s) ran from itself and offered the installed disk; after the install the page's restart brought up the new system from vda, the stick still in; /var is 128 GiB and the first start made the rest a Cache at /cache with the app-data folder", name)
 	})
 
 	esp := s.path("esp.raw")

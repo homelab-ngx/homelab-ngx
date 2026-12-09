@@ -585,3 +585,62 @@ func zeroHead(path string, n int) error {
 	}
 	return f.Close()
 }
+
+// SystemPartition is a partition of a system disk found by its GPT type and
+// name.
+type SystemPartition struct {
+	Path    string
+	FSType  string
+	Mounted bool
+}
+
+// FindSystemPartition looks for the partition of GPT type typ (any case)
+// and name label on a disk the system runs from. ok is false when there is
+// none, and an error when there are several.
+func (c *Client) FindSystemPartition(ctx context.Context, typ, label string) (SystemPartition, bool, error) {
+	out, err := c.run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,FSTYPE,PARTTYPE,PARTLABEL,MOUNTPOINTS")
+	if err != nil {
+		return SystemPartition{}, false, err
+	}
+	var parsed struct {
+		Blockdevices []struct {
+			Name     string `json:"name"`
+			Type     string `json:"type"`
+			Children []struct {
+				Path        string   `json:"path"`
+				Type        string   `json:"type"`
+				FSType      string   `json:"fstype"`
+				PartType    string   `json:"parttype"`
+				PartLabel   string   `json:"partlabel"`
+				Mountpoints []string `json:"mountpoints"`
+			} `json:"children"`
+		} `json:"blockdevices"`
+	}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		return SystemPartition{}, false, fmt.Errorf("failed to parse lsblk output: %w", err)
+	}
+	system := c.SystemDisks()
+	var found []SystemPartition
+	for _, d := range parsed.Blockdevices {
+		if d.Type != "disk" || !system[d.Name] {
+			continue
+		}
+		for _, p := range d.Children {
+			if p.Type != "part" || !strings.EqualFold(p.PartType, typ) || p.PartLabel != label {
+				continue
+			}
+			sp := SystemPartition{Path: p.Path, FSType: p.FSType}
+			for _, m := range p.Mountpoints {
+				sp.Mounted = sp.Mounted || m != ""
+			}
+			found = append(found, sp)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return SystemPartition{}, false, nil
+	case 1:
+		return found[0], true, nil
+	}
+	return SystemPartition{}, false, fmt.Errorf("%d partitions named %s on the system disk", len(found), label)
+}

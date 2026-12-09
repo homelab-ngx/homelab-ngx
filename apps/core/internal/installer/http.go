@@ -42,6 +42,7 @@ type planIn struct {
 		Erase  bool   `json:"erase" doc:"Erase the disk; else install into its free space."`
 		ESP    string `json:"esp,omitempty" required:"false" doc:"Another disk's EFI partition (nvme1n1p3) for the boot loader; empty for one on this disk."`
 		Region uint64 `json:"region,omitempty" required:"false" doc:"Into free space: the byte offset where the free region to fill starts; left out, the first that fits."`
+		Split  bool   `json:"split,omitempty" required:"false" doc:"Split the disk: /var a fixed 128 GiB, the rest a Cache for app data. Planned without it when there is no room."`
 	}
 }
 type planOut struct{ Body InstallPlan }
@@ -64,6 +65,7 @@ type installIn struct {
 		Timezone string       `json:"timezone,omitempty" doc:"An IANA zone such as Europe/Stockholm; empty keeps UTC."`
 		SSHKeys  []string     `json:"ssh_keys,omitempty" required:"false" doc:"Root's authorized SSH public keys on the installed system."`
 		IPv4     hostcfg.IPv4 `json:"ipv4,omitempty" required:"false" doc:"DHCP (when left out), or a static address for the installed system."`
+		Split    bool         `json:"split,omitempty" required:"false" doc:"Split the disk: /var a fixed 128 GiB, the rest a Cache for app data, made at the first boot. Refused when there is no room."`
 	}
 }
 
@@ -167,7 +169,7 @@ func (h *HTTP) plan(ctx context.Context, in *planIn) (*planOut, error) {
 	if err := h.active(); err != nil {
 		return nil, err
 	}
-	p, err := h.s.Plan(ctx, in.Body.Disk, in.Body.Erase, in.Body.ESP, in.Body.Region)
+	p, err := h.s.Plan(ctx, in.Body.Disk, in.Body.Erase, in.Body.ESP, in.Body.Region, in.Body.Split)
 	if err != nil {
 		return nil, problem(err)
 	}
@@ -188,7 +190,7 @@ func (h *HTTP) install(ctx context.Context, in *installIn) (*stateOut, error) {
 	if err := h.active(); err != nil {
 		return nil, err
 	}
-	if err := h.s.Install(ctx, in.Token, in.Body.Disk, in.Body.Erase, Setup{ESP: in.Body.ESP, Region: in.Body.Region, Hostname: in.Body.Hostname, Timezone: in.Body.Timezone, SSHKeys: in.Body.SSHKeys, IPv4: in.Body.IPv4}); err != nil {
+	if err := h.s.Install(ctx, in.Token, in.Body.Disk, in.Body.Erase, Setup{ESP: in.Body.ESP, Region: in.Body.Region, Hostname: in.Body.Hostname, Timezone: in.Body.Timezone, SSHKeys: in.Body.SSHKeys, IPv4: in.Body.IPv4, Storage: Storage{Split: in.Body.Split}}); err != nil {
 		return nil, problem(err)
 	}
 	return h.state(ctx, &stateIn{Token: in.Token})

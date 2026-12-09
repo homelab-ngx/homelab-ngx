@@ -133,6 +133,8 @@
   // The plan for the disk and mode picked; the host's name and time zone.
   let pick = $state<{ disk: string; erase: boolean; region?: number } | null>(null);
   let plan = $state<Plan | null>(null);
+  // App data: split the disk into the system and a Cache, when it has room.
+  let split = $state(true);
   let hostname = $state("homelab");
   let timezone = $state(browserZone());
   let sshKeys = $state("");
@@ -187,6 +189,7 @@
     pick = { disk: disk.name, erase, region: !erase && selected?.holds === "free" ? selected.start : undefined };
     const ownESP = !erase && disk.partitions.some((p) => p.holds === "esp");
     esp = ownESP ? "" : (espChoices[0]?.name ?? "");
+    split = true;
     page = "plan";
     await replan();
   }
@@ -196,7 +199,7 @@
     plan = null;
     error = "";
     try {
-      plan = await call(api.POST("/installer/plan", { body: { disk: pick.disk, erase: pick.erase, esp: esp || undefined, region: pick.region } }));
+      plan = await call(api.POST("/installer/plan", { body: { disk: pick.disk, erase: pick.erase, esp: esp || undefined, region: pick.region, split } }));
     } catch (e) {
       error = describe(e);
     }
@@ -221,7 +224,7 @@
   }
 
   const install = () =>
-    act(() => call(api.POST("/installer/install", { headers, body: { disk: pick!.disk, erase: pick!.erase, esp: esp || undefined, region: pick!.region, hostname, timezone, ipv4, ssh_keys: sshKeys
+    act(() => call(api.POST("/installer/install", { headers, body: { disk: pick!.disk, erase: pick!.erase, esp: esp || undefined, region: pick!.region, split: !!plan?.split, hostname, timezone, ipv4, ssh_keys: sshKeys
             .split("\n")
             .map((k) => k.trim())
             .filter(Boolean) } })));
@@ -440,6 +443,22 @@
               <label class="flex items-center gap-2"><input type="radio" name="{id}-esp" value={c.name} bind:group={esp} onchange={replan} /> {c.name} · {c.model}</label>
             {/each}
           </div>
+        </fieldset>
+      {/if}
+      {#if plan?.ok && plan.split_ok}
+        <fieldset class="grid gap-2 border-b border-line p-3">
+          <legend class="sr-only">App Data</legend>
+          <span class="flex flex-wrap items-center gap-1 text-muted">
+            <Help label="App Data">Where stacks keep their state. On a Cache, each backup reads a snapshot of it.</Help>
+          </span>
+          <label class="flex items-start gap-2">
+            <input type="radio" name="{id}-split" value={true} bind:group={split} onchange={replan} class="mt-1" />
+            <span><span class="font-medium">Split the System Disk</span><br /><span class="text-xs text-muted">System 128 GiB · Cache {bytes(plan.cache_size ?? 0)} for app data, snapshotted before each backup</span></span>
+          </label>
+          <label class="flex items-start gap-2">
+            <input type="radio" name="{id}-split" value={false} bind:group={split} onchange={replan} class="mt-1" />
+            <span><span class="font-medium">Keep Everything on the System</span><br /><span class="text-xs text-muted">No snapshots. A Cache or Pool can be added later.</span></span>
+          </label>
         </fieldset>
       {/if}
       {#if plan?.ok}

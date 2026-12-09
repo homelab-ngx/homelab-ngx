@@ -50,6 +50,9 @@ type AppDataInfo struct {
 	Folder    string
 	Mounted   bool
 	ReadOnly  bool
+	// SetupError is why the install's Cache was not made, while the folder
+	// is unset (installcache.go).
+	SetupError string
 }
 
 // AppDataUsers tells the storage how stacks stand relative to the app-data
@@ -157,7 +160,8 @@ func (s *Service) loadAppData(ctx context.Context) appDataRecord {
 func (s *Service) AppDataInfo(ctx context.Context) AppDataInfo {
 	rec := s.loadAppData(ctx)
 	if rec.PoolUUID == "" || rec.Folder == "" {
-		return AppDataInfo{}
+		_, setupErr := s.installCacheState()
+		return AppDataInfo{SetupError: setupErr}
 	}
 	sp, ok := s.cfg.Current().Pool(rec.PoolUUID)
 	if !ok {
@@ -253,6 +257,7 @@ func (s *Service) appDataStatus(ctx context.Context, pools []Pool) AppDataStatus
 	if out.Path == "" {
 		out.SuggestedPoolUUID = SuggestedAppDataPool(pools)
 	}
+	out.Setup, out.SetupError = s.installCacheState()
 	if s.appDataUsers != nil {
 		if onAD, onSys, _, err := s.appDataUsers.AppDataSummary(ctx); err == nil {
 			out.StacksOnAppData = onAD

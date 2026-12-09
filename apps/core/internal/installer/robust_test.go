@@ -164,11 +164,11 @@ func TestDefinitionsArePerCall(t *testing.T) {
 	old, oldMount := definitions, mountDir
 	definitions, mountDir = src, filepath.Join(t.TempDir(), "esp")
 	defer func() { definitions, mountDir = old, oldMount }()
-	a, doneA, err := definitionsFor(true)
+	a, doneA, err := definitionsFor(true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, doneB, err := definitionsFor(true)
+	b, doneB, err := definitionsFor(true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

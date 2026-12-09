@@ -34,6 +34,8 @@ const ROOT = new Set(["4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "root-x86-64"]);
 const VERITY = new Set(["2c7357ed-ebd2-46d9-aec1-23d437ec2bf5", "root-x86-64-verity"]);
 const VAR = new Set(["4d21b016-b534-45c2-a9fb-5c16e091fd2d", "var"]);
 const NIX = "073d2b22-9f7e-4817-8d45-890277f7dd55";
+/** The split's Cache partition: its own type, so repart never takes another system's partition for it. */
+const CACHE = "1287c2bc-3629-490a-8cd8-bb444224481b";
 
 export const HOLDS_WORD: Record<Holds, string> = {
   esp: "EFI",
@@ -55,6 +57,7 @@ export function systemGroup(type: string, label: string): { id: string; title: s
   }
   if (t === NIX) return { id: "nix", title: "Nix store" };
   if (VAR.has(t) && label === "var") return { id: "data", title: "Data" };
+  if (t === CACHE && label === "homelab-cache") return { id: "cache", title: "Cache" };
   return null;
 }
 
