@@ -38,7 +38,7 @@ describe("ForkStack", () => {
       response: new Response(null, { status: 409 }),
     } as never);
     render(Harness, { props: { client: new QueryClient(), stack, onClose: vi.fn() } });
-    await fireEvent.input(screen.getByLabelText("Draft name"), { target: { value: "mine" } });
+    await fireEvent.input(screen.getByLabelText("Draft Name"), { target: { value: "mine" } });
     await fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect((await screen.findByRole("alert")).textContent).toBe(detail);
     expect(goto).not.toHaveBeenCalled();
