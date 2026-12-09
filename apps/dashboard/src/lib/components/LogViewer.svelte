@@ -3,11 +3,11 @@
   import { createInfiniteQuery } from "@tanstack/svelte-query";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { segments } from "#lib/ansi.ts";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
-  import { stamp } from "#lib/format.ts";
-  import { formatLogLines, LOG_LEVELS, levelWord } from "#lib/logs.ts";
+  import { clockTime, dayDate, fullStamp } from "#lib/format.ts";
+  import { byDay, formatLogLines, LOG_LEVELS, levelWord } from "#lib/logs.ts";
   import { copyText } from "#lib/shell.ts";
   import AskButton from "./ask/AskButton.svelte";
 
@@ -91,9 +91,12 @@
     getNextPageParam: (last: LogPage) => (last.more ? last.entries.at(-1)?.cursor : undefined),
     refetchInterval: follow ? FOLLOW_MS : false,
   }));
-  const lines = $derived(logs.data?.pages.flatMap((p) => p.entries) ?? []);
+  // The daemon answers newest first; the pane reads down the page like a
+  // terminal, oldest at the top and the newest line at the bottom.
+  const lines = $derived((logs.data?.pages.flatMap((p) => p.entries) ?? []).reverse());
+  const days = $derived(byDay(lines));
   const queryId = $derived(`${unit}\0${search}\0${level}`);
-  const latestCursor = $derived(logs.data?.pages[0]?.entries.at(-1)?.cursor);
+  const latestCursor = $derived(logs.data?.pages[0]?.entries[0]?.cursor);
 
   let scrolledQuery = "";
   let scrolledCursor: string | undefined;
@@ -117,10 +120,26 @@
     scrolledCursor = cursor;
   });
 
-  const levelOf = (p: number) => ({
-    word: levelWord(p),
-    cls: p <= 3 ? "text-bad" : p === 4 ? "text-warn" : "text-muted",
-  });
+  // Older lines go in above: keep the line the reader was on where it was.
+  async function loadOlder() {
+    const el = pane;
+    const below = el ? el.scrollHeight - el.scrollTop : 0;
+    await logs.fetchNextPage();
+    await tick();
+    if (el) el.scrollTop = el.scrollHeight - below;
+  }
+
+  // Info is the ordinary line and carries no mark; the others get an edge
+  // in their colour and their word.
+  const levelOf = (p: number) => {
+    const word = levelWord(p);
+    return {
+      word,
+      plain: word === "INFO",
+      cls: p <= 3 ? "text-bad" : p === 4 ? "text-warn" : "text-muted",
+      edge: p <= 3 ? "border-bad" : p === 4 ? "border-warn" : "border-transparent",
+    };
+  };
 
   async function copyLogs() {
     if (!lines.length) return;
@@ -194,32 +213,36 @@
   <section
     bind:this={pane}
     aria-label="Log lines of {label}"
-    class="h-[60vh] overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-5"
+    class="h-[60vh] overflow-auto rounded-md border border-line bg-sunken px-2 pb-3 font-mono text-xs leading-5 sm:px-3"
   >
     {#if logs.error}
-      <p role="alert" class="text-bad">{describe(logs.error)}</p>
+      <p role="alert" class="mt-3 text-bad">{describe(logs.error)}</p>
     {:else if logs.isPending}
-      <p class="text-muted">Reading lines…</p>
+      <p class="mt-3 text-muted">Reading lines…</p>
     {:else if lines.length === 0}
-      <p class="text-muted">No lines{search ? ` matching "${search}"` : ""} from {label}.</p>
+      <p class="mt-3 text-muted">No lines{search ? ` matching "${search}"` : ""} from {label}.</p>
     {:else}
-      <ol>
-        {#each lines as l (l.cursor)}
-          {@const lv = levelOf(l.priority)}
-          <li class="flex items-baseline gap-3 py-px">
-            <time datetime={l.time} class="shrink-0 whitespace-nowrap text-muted">{stamp(l.time)}</time>
-            <span class="w-11 shrink-0 {lv.cls}">{lv.word}</span>
-            <span class="min-w-0 flex-1 break-words whitespace-pre-wrap"
-              >{#each segments(l.message) as seg, i (i)}{#if seg.cls}<span class={seg.cls}>{seg.text}</span>{:else}{seg.text}{/if}{/each}</span
-            >
-          </li>
-        {/each}
-      </ol>
       {#if logs.hasNextPage}
-        <button type="button" class="btn btn-sm mt-3" disabled={logs.isFetchingNextPage} onclick={() => logs.fetchNextPage()}>
+        <button type="button" class="btn btn-sm mt-3" disabled={logs.isFetchingNextPage} onclick={loadOlder}>
           {logs.isFetchingNextPage ? "Loading…" : "Load Older Lines"}
         </button>
       {/if}
+      {#each days as d (d.day)}
+        <h3 class="sticky top-0 z-10 -mx-2 border-b border-line bg-sunken px-4 py-1 text-muted sm:-mx-3 sm:px-5">{dayDate(d.lines[0]!.time)}</h3>
+        <ol class="py-1">
+          {#each d.lines as l (l.cursor)}
+            {@const lv = levelOf(l.priority)}
+            <li class="border-l-2 py-px pl-1.5 sm:flex sm:items-baseline sm:gap-3 {lv.edge}">
+              <time datetime={l.time} title={fullStamp(l.time)} class="mr-2 whitespace-nowrap text-muted sm:mr-0 sm:shrink-0">{clockTime(l.time, true)}</time
+              ><span class="sm:w-11 sm:shrink-0 {lv.cls} {lv.plain ? 'max-sm:sr-only' : 'max-sm:mr-2'}"
+                ><span class={lv.plain ? "sr-only" : ""}>{lv.word}</span></span
+              ><span class="break-words whitespace-pre-wrap sm:min-w-0 sm:flex-1"
+                >{#each segments(l.message) as seg, i (i)}{#if seg.cls}<span class={seg.cls}>{seg.text}</span>{:else}{seg.text}{/if}{/each}</span
+              >
+            </li>
+          {/each}
+        </ol>
+      {/each}
     {/if}
   </section>
 </div>

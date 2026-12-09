@@ -13,14 +13,15 @@
   }
   let { settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
-  let format = $state<Clock>(untrack(() => settings.time.clock ?? ""));
+  // A host that never chose shows 24-hour times.
+  const saved = $derived<Clock>(settings.time.clock || "24h");
+  let format = $state<Clock>(untrack(() => saved));
   let ntp = $state(untrack(() => joinList(settings.time.ntp)));
   const sync = $derived(settings.time_sync);
 
   // Each choice shows a quarter to four in its own form.
-  const sample = (hourCycle?: "h12" | "h23") => new Date(2000, 0, 1, 15, 45).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hourCycle });
+  const sample = (hourCycle: "h12" | "h23") => new Date(2000, 0, 1, 15, 45).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hourCycle });
   const FORMATS: { value: Clock; label: string; example: string }[] = [
-    { value: "", label: "Automatic", example: `${sample()} here` },
     { value: "12h", label: "12-Hour", example: sample("h12") },
     { value: "24h", label: "24-Hour", example: sample("h23") },
   ];
@@ -29,10 +30,10 @@
 <HostCard
   subtitle="How times read, and where the host gets the time."
   {readOnly}
-  dirty={format !== (settings.time.clock ?? "") || changed(splitList(ntp), settings.time.ntp ?? [])}
+  dirty={format !== saved || changed(splitList(ntp), settings.time.ntp ?? [])}
   apply={async () => onSaved(await call(api.PUT("/host-settings/time", { body: { clock: format, ntp: splitList(ntp) } })))}
   reset={() => {
-    format = settings.time.clock ?? "";
+    format = saved;
     ntp = joinList(settings.time.ntp);
   }}
 >

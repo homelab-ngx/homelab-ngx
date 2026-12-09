@@ -76,7 +76,7 @@ type Host struct {
 type Clock string
 
 const (
-	// ClockAuto follows each browser's language.
+	// ClockAuto is a host that never chose; the dashboard shows it as 24-hour.
 	ClockAuto Clock = ""
 	Clock12h  Clock = "12h"
 	Clock24h  Clock = "24h"

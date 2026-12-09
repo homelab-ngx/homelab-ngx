@@ -273,16 +273,27 @@ function logs(h: Host, unit: string, lines: number): Schema<"LogPage"> {
     "connection from 10.88.0.1 closed",
   ];
   const n = Math.min(lines || 200, 200);
-  const now = Math.floor(h.now() / 15_000) * 15_000;
+  const STEP = 15_000;
+  const RECENT = 40;
+  const now = Math.floor(h.now() / STEP) * STEP;
+  // The last ten minutes line by line, then a line every twelve minutes, so
+  // the pane reaches back past midnight. Newest first, as the daemon answers.
   return {
     more: false,
     entries: Array.from({ length: n }, (_, i) => {
-      const t = now - (n - 1 - i) * 15_000;
+      const t = i < RECENT ? now - i * STEP : now - RECENT * STEP - (i - RECENT + 1) * 48 * STEP;
+      const k = t / STEP + unit.length;
+      const odd = k % 23 === 0 ? 3 : k % 11 === 0 ? 4 : 6;
       return {
         cursor: `${unit}-${t}`,
         time: iso(t),
-        priority: 6,
-        message: texts[(t / 15_000 + unit.length) % texts.length]!,
+        priority: odd,
+        message:
+          odd === 3
+            ? "request failed: upstream 10.88.0.1:8080 did not answer within 30s, giving up after 3 attempts"
+            : odd === 4
+              ? "slow request: GET /api/library 200 2140ms"
+              : texts[k % texts.length]!,
       };
     }),
   };

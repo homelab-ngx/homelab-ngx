@@ -35,11 +35,9 @@ export function ago(iso: string | undefined | null, now = Date.now()): string {
   return rtf.format(Math.round(s / 86400), "day");
 }
 
-/** The host's clock format as Intl options; none follows the browser. */
+/** The host's clock format as Intl options: 24-hour unless the host asks for 12-hour, whatever the browser's language. */
 function cycle(): Intl.DateTimeFormatOptions {
-  if (clock.format === "12h") return { hourCycle: "h12" };
-  if (clock.format === "24h") return { hourCycle: "h23" };
-  return {};
+  return { hourCycle: clock.format === "12h" ? "h12" : "h23" };
 }
 
 /** A date and time in the host's clock format: 3 Mar, 14:05. */
@@ -50,6 +48,25 @@ export function dateTime(at: Date | string | number, opts: Intl.DateTimeFormatOp
 /** A time of day in the host's clock format: 14:05. */
 export function clockTime(at: Date | string | number, seconds = false): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, ...cycle() });
+}
+
+/** A whole day, as a group's heading: Wed, 9 Dec 2026. */
+export function dayDate(at: Date | string | number): string {
+  return new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** The local day as a sortable key: 2026-12-09. */
+export function dayKey(at: Date | string | number): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/** A full local timestamp for a file or the clipboard, the same on every host: 2026-12-09 14:05:09. */
+export function fullStamp(at: Date | string | number): string {
+  const d = new Date(at);
+  return `${dayKey(d)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
 /** A wall-clock "HH:MM" (a schedule's, in the host's time) in the host's clock format. */

@@ -16,6 +16,12 @@ describe("the clock format", () => {
     expect(stamp(at.toISOString())).toContain("15");
   });
 
+  it("shows 24-hour times when the host has no format set", () => {
+    clock.format = "";
+    expect(clockTime(at)).toMatch(/^15.30$/);
+    expect(stamp(at.toISOString())).toContain("15");
+  });
+
   it("shows 12-hour times", () => {
     clock.format = "12h";
     expect(clockTime(at)).not.toContain("15");

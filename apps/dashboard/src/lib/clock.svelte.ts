@@ -1,7 +1,7 @@
 /**
  * The host's clock format (System Settings › General), for every time the
- * dashboard shows. The shell sets it from the host's settings; "" follows
- * the browser's language.
+ * dashboard shows. The shell sets it from the host's settings; "" (never
+ * set) reads as 24-hour.
  */
 import type { Schema } from "./api/client.ts";
 
