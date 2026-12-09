@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -127,6 +128,27 @@ type stackUpdateNotice struct {
 	reasons       []StackUpdateReason
 	title         string
 	detail        string
+	appCheckFails bool
+	label         string
+}
+
+// fields is the notice's notification fields.
+func (n stackUpdateNotice) fields() notifications.Fields {
+	reasons := make([]string, len(n.reasons))
+	for i, r := range n.reasons {
+		reasons[i] = string(r)
+	}
+	f := notifications.Fields{"stack": n.stack, "reasons": strings.Join(reasons, ",")}
+	if n.label != "" {
+		f["label"] = n.label
+	}
+	if n.needsApproval {
+		f["approval"] = "true"
+	}
+	if n.appCheckFails {
+		f["app_check"] = "fails"
+	}
+	return f
 }
 
 // updateNotifySignature returns a stable signature for the current pending update
@@ -215,6 +237,8 @@ func (s *Service) notifyUpdates(ctx context.Context) {
 			Path:     "/stacks/" + n.stack,
 			Event:    "stack.updates_available",
 			Key:      updateScope + n.stack,
+			Code:     notifications.CodeStackUpdateAvailable,
+			Fields:   n.fields(),
 		}
 	} else {
 		ordered := make([]stackUpdateNotice, 0, len(notices))
@@ -238,6 +262,8 @@ func (s *Service) notifyUpdates(ctx context.Context) {
 			Body:     strings.Join(lines, "\n"),
 			Path:     "/stacks",
 			Event:    "stack.updates_available",
+			Code:     notifications.CodeStackUpdatesAvailable,
+			Fields:   notifications.Fields{"count": strconv.Itoa(len(ordered)), "approvals": strconv.Itoa(approvalCount(ordered))},
 		}
 	}
 
@@ -293,6 +319,7 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 			sig:           sig,
 			needsApproval: true,
 			reasons:       reasons,
+			label:         r.Label,
 			title:         fmt.Sprintf("Stack %s has a stack definition update that needs approval", title(r)),
 			detail:        detail,
 		}, true
@@ -367,11 +394,13 @@ func (s *Service) stackUpdateNoticeFor(r store.Stack, g store.StackGeneration, s
 		parts = append(parts, fmt.Sprintf("Update it with `homelab stacks update %s`.", r.Name))
 	}
 	return stackUpdateNotice{
-		stack:   r.Name,
-		sig:     sig,
-		reasons: reasons,
-		title:   titleText,
-		detail:  strings.Join(parts, " "),
+		stack:         r.Name,
+		sig:           sig,
+		reasons:       reasons,
+		title:         titleText,
+		detail:        strings.Join(parts, " "),
+		appCheckFails: fails,
+		label:         r.Label,
 	}, true
 }
 
@@ -398,13 +427,19 @@ func capitalize(s string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
-func groupedUpdateTitle(notices []stackUpdateNotice) string {
+// approvalCount is how many of notices need approval.
+func approvalCount(notices []stackUpdateNotice) int {
 	approvals := 0
 	for _, n := range notices {
 		if n.needsApproval {
 			approvals++
 		}
 	}
+	return approvals
+}
+
+func groupedUpdateTitle(notices []stackUpdateNotice) string {
+	approvals := approvalCount(notices)
 	switch {
 	case approvals == 1:
 		return fmt.Sprintf("%d stacks have updates (1 needs approval)", len(notices))

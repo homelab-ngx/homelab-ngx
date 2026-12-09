@@ -6,7 +6,11 @@
 // turns the machine off.
 package installer
 
-import "homelab-ngx.com/core/internal/hostcfg"
+import (
+	"github.com/danielgtaylor/huma/v2"
+
+	"homelab-ngx.com/core/internal/hostcfg"
+)
 
 // InstallPartition is one partition on a disk.
 type InstallPartition struct {
@@ -29,8 +33,56 @@ type FreeRun struct {
 
 // InstallChoice says whether an install mode is possible on a disk.
 type InstallChoice struct {
-	OK     bool   `json:"ok"`
-	Reason string `json:"reason,omitempty" doc:"Why not, when it is not possible."`
+	OK bool `json:"ok"`
+	// Code says why not, when it is not possible; the dashboard words it.
+	Code RefusalCode `json:"code,omitempty" doc:"Why not, when it is not possible."`
+	// Partition is the partition the code is about (same_types).
+	Partition string `json:"partition,omitempty" doc:"The partition the code is about (same_types, esp_full)."`
+}
+
+// RefusalCode is why an install, or its plan, is not possible.
+type RefusalCode string
+
+const (
+	RefuseInstallerDisk RefusalCode = "installer_disk" // the installer runs from this disk
+	RefuseTooSmall      RefusalCode = "too_small"      // the disk is smaller than MinBytes
+	RefuseEmptyDisk     RefusalCode = "empty_disk"     // no partitions: erase it instead
+	RefuseNotGPT        RefusalCode = "not_gpt"        // the partition table is not GPT
+	RefuseSameTypes     RefusalCode = "same_types"     // Partition holds a system with this one's partition types
+	RefuseSmallESP      RefusalCode = "small_esp"      // the EFI partition is smaller than espRoom
+	RefuseLittleFree    RefusalCode = "little_free"    // less than MinBytes of free space
+	RefuseESPFull       RefusalCode = "esp_full"       // the EFI partition Partition has FreeMB free, less than espRoom
+	RefuseRepart        RefusalCode = "repart"         // systemd-repart made no plan; Reason is its last line
+)
+
+// Schema documents RefusalCode as its enum.
+func (RefusalCode) Schema(huma.Registry) *huma.Schema {
+	s := &huma.Schema{Type: huma.TypeString}
+	for _, c := range []RefusalCode{RefuseInstallerDisk, RefuseTooSmall, RefuseEmptyDisk, RefuseNotGPT, RefuseSameTypes, RefuseSmallESP, RefuseLittleFree, RefuseESPFull, RefuseRepart} {
+		s.Enum = append(s.Enum, string(c))
+	}
+	return s
+}
+
+// refusalText is a refusal in words, for the install request's error.
+func refusalText(c InstallChoice) string {
+	switch c.Code {
+	case RefuseInstallerDisk:
+		return "the installer runs from this disk"
+	case RefuseTooSmall:
+		return "the disk is smaller than 64 GB"
+	case RefuseEmptyDisk:
+		return "the disk is empty: erase it instead"
+	case RefuseNotGPT:
+		return "its partition table is not GPT"
+	case RefuseSameTypes:
+		return "it holds another system with the same partition types (" + c.Partition + ")"
+	case RefuseSmallESP:
+		return "its EFI partition is smaller than 400 MB"
+	case RefuseLittleFree:
+		return "less than 64 GB of free space"
+	}
+	return string(c.Code)
 }
 
 // InstallDisk is one disk the installer can install onto, or not.
@@ -105,7 +157,12 @@ type InstallPlanRow struct {
 
 // InstallPlan is what an install would do to a disk.
 type InstallPlan struct {
-	OK     bool             `json:"ok"`
-	Reason string           `json:"reason,omitempty" doc:"repart's reason when the install would not fit."`
+	OK bool `json:"ok"`
+	// Code says why there is no plan; the dashboard words it.
+	Code      RefusalCode `json:"code,omitempty" doc:"Why there is no plan."`
+	Partition string      `json:"partition,omitempty" doc:"The partition the code is about (same_types, esp_full)."`
+	FreeMB    uint64      `json:"free_mb,omitempty" doc:"esp_full: the EFI partition's free space in MiB."`
+	// Reason is systemd-repart's own last line, for the repart code.
+	Reason string           `json:"reason,omitempty" doc:"repart: systemd-repart's last line, as it printed it."`
 	Rows   []InstallPlanRow `json:"rows"`
 }

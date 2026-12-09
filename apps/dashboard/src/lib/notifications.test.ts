@@ -175,7 +175,7 @@ describe("the tray", () => {
     expect(detail(entry({ title: "Disk", body: "Disk" }))).toBe("");
   });
 
-  it("maps notification keys, stored paths, and titles to target pages", () => {
+  it("maps notification keys and stored paths to target pages, never titles", () => {
     expect(notificationHref("stack:media")).toBe("/stacks/media");
     expect(notificationHref("stack-install:home")).toBe("/stacks/home");
     expect(notificationHref("stack-update:home")).toBe("/stacks/home");
@@ -198,15 +198,12 @@ describe("the tray", () => {
     expect(notificationHref("audit:cloudflare-tunnel")).toBe("/settings/tunnel");
     expect(notificationHref("audit:db-snapshot")).toBe("/backups");
     expect(notificationHref("security:audit:9")).toBe("/settings/security");
-    expect(notificationHref(null, "Security audit ready")).toBe("/settings/security");
-    expect(notificationHref(null, "Updated to 0.2.5")).toBe("/settings/updates");
-    expect(notificationHref(null, "Not backed up: home")).toBe("/backups");
-    expect(notificationHref(null, "Stack media did not start")).toBe("/stacks/media");
-    expect(notificationHref(null, "Unrelated message")).toBeNull();
+    expect(notificationHref(null)).toBeNull();
 
-    expect(entryHref({ path: "/settings/system", key: null, title: "Host rebooting" })).toBe("/settings/system");
-    expect(entryHref({ path: "/", key: "stack:media", title: "Stack media" })).toBe("/stacks/media");
-    expect(entryHref({ path: "", key: null, title: "Unrelated message" })).toBeNull();
+    expect(entryHref({ path: "/settings/system", key: null })).toBe("/settings/system");
+    expect(entryHref({ path: "/", key: "stack:media" })).toBe("/stacks/media");
+    expect(entryHref({ path: "/backups/4?run=9", key: "backup:4" })).toBe("/backups/4?run=9");
+    expect(entryHref({ path: "", key: null })).toBeNull();
 
     expect(isCoreHref("/settings/updates")).toBe(true);
     expect(isCoreHref("/settings/system")).toBe(true);

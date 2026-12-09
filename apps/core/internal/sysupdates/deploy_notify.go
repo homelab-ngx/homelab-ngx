@@ -43,11 +43,13 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			return notifications.Message{
 				Severity: notifications.Info, Title: title, Body: d.Phase,
 				Path: deployUpdatesPath, Event: "host.rebuild", Key: key,
+				Code: notifications.CodeImageBuilt, Fields: versionFields(d.Version),
 			}, true
 		case DeployBuildFailed, DeployFailed, DeployInterrupted:
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Host image build failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "host.rebuild", Key: key,
+				Code: notifications.CodeImageBuildFailed, Fields: errorFields(d.Reason),
 			}, true
 		}
 
@@ -63,22 +65,30 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 				title = "Updated core to " + d.Version
 			}
 			body := ""
+			fields := versionFields(d.Version)
 			if len(d.FailedUnits) > 0 {
 				body = "Failed units: " + strings.Join(d.FailedUnits, ", ")
+				if fields == nil {
+					fields = notifications.Fields{}
+				}
+				fields["failed_units"] = strings.Join(d.FailedUnits, ",")
 			}
 			return notifications.Message{
 				Severity: notifications.Info, Title: title, Body: body,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeCoreUpdated, Fields: fields,
 			}, true
 		case DeployRolledBack:
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Core update rolled back", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeCoreUpdateRolledBack, Fields: errorFields(d.Reason),
 			}, true
 		case DeployFailed, DeployInterrupted:
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Core update failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeCoreUpdateFailed, Fields: errorFields(d.Reason),
 			}, true
 		}
 
@@ -94,9 +104,15 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 				if d.Version != "" {
 					title = "Installed " + d.Version + "; reboot needed"
 				}
+				fields := versionFields(d.Version)
+				if fields == nil {
+					fields = notifications.Fields{}
+				}
+				fields["reboot"] = "true"
 				return notifications.Message{
 					Severity: notifications.Info, Title: title, Body: d.Phase,
 					Path: deployUpdatesPath, Event: "core.reboot_needed", Key: key,
+					Code: notifications.CodeHostUpdateInstalled, Fields: fields,
 				}, true
 			}
 			title := "Update installed"
@@ -106,16 +122,19 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			return notifications.Message{
 				Severity: notifications.Info, Title: title, Body: d.Phase,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeHostUpdateInstalled, Fields: versionFields(d.Version),
 			}, true
 		case DeployRolledBack:
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Host update rolled back", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeHostUpdateRolledBack, Fields: errorFields(d.Reason),
 			}, true
 		case DeployFailed, DeployInterrupted:
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Host update failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeHostUpdateFailed, Fields: errorFields(d.Reason),
 			}, true
 		}
 
@@ -126,10 +145,27 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			return notifications.Message{
 				Severity: notifications.Alert, Title: "Release download failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
+				Code: notifications.CodeReleaseDownloadFailed, Fields: errorFields(d.Reason),
 			}, true
 		}
 	}
 	return notifications.Message{}, false
+}
+
+// versionFields is a notification's fields for version, nil when it is unknown.
+func versionFields(version string) notifications.Fields {
+	if version == "" {
+		return nil
+	}
+	return notifications.Fields{"version": version}
+}
+
+// errorFields is a notification's fields for a failure's reason, nil when there is none.
+func errorFields(reason string) notifications.Fields {
+	if reason == "" {
+		return nil
+	}
+	return notifications.Fields{"error": reason}
 }
 
 func deployNotifiedPath(dir string) string {
@@ -202,6 +238,8 @@ func postDeployNotification(socket, dir string) func(context.Context, CoreDeploy
 			Path:     msg.Path,
 			Event:    msg.Event,
 			Key:      msg.Key,
+			Code:     msg.Code,
+			Fields:   msg.Fields,
 		})
 		if err != nil {
 			return

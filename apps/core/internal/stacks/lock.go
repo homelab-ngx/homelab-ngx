@@ -139,14 +139,14 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 			return StackRestoreResult{}, httpx.Unprocessable("invalid_age_key", "invalid age key: %v", err)
 		}
 	}
-	res := StackRestoreResult{Restored: []string{}, Resealed: []string{}, Skipped: map[string]string{}}
+	res := StackRestoreResult{Restored: []string{}, Resealed: []string{}, Skipped: map[string]string{}, Skips: []StackRestoreSkip{}}
 	var toStart []string
 	for _, e := range l.Stacks {
 		if existing, gerr := s.st.Queries().GetStack(ctx, e.Name); gerr == nil {
 			if len(oldIDs) > 0 {
 				resealed, err := s.resealVarsFile(e.Name, oldIDs)
 				if err != nil {
-					res.Skipped[e.Name] = err.Error()
+					res.skip(e.Name, SkipFailed, err)
 					continue
 				}
 				if resealed {
@@ -161,15 +161,15 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 					continue
 				}
 			}
-			res.Skipped[e.Name] = "already installed"
+			res.skip(e.Name, SkipInstalled, nil)
 			continue
 		} else if !errors.Is(gerr, sql.ErrNoRows) {
-			res.Skipped[e.Name] = gerr.Error()
+			res.skip(e.Name, SkipFailed, gerr)
 			continue
 		}
 		resealed, err := s.restoreOne(ctx, e, oldIDs)
 		if err != nil {
-			res.Skipped[e.Name] = err.Error()
+			res.skip(e.Name, SkipFailed, err)
 			continue
 		}
 		if resealed {
@@ -200,11 +200,11 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 			continue
 		}
 		if _, err := s.Start(ctx, name); err != nil {
-			prefix := "restored but not started: "
+			code := SkipNotStarted
 			if !slices.Contains(res.Restored, name) {
-				prefix = "re-sealed but not started: "
+				code = SkipResealedNotStarted
 			}
-			res.Skipped[name] = prefix + err.Error()
+			res.skip(name, code, err)
 		}
 	}
 	return res, nil

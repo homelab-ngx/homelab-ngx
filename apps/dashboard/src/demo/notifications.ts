@@ -44,7 +44,14 @@ export function seedNotifications(t: number): DemoNotificationsState {
     ],
     open: {
       "disk:sdb:smart": { title: "Disk sdb reports 8 bad sectors", count: 3, opened_at: iso(t - 2 * DAY) },
-      "backup:4": { title: "Backup Media, weekly failed", count: 1, opened_at: iso(t - 3 * DAY) },
+      "backup:4": {
+        title: "Backup failed: Media, weekly",
+        count: 1,
+        opened_at: iso(t - 3 * DAY),
+        code: "backup_failed",
+        fields: { backup: "Media, weekly", error: "the destination did not answer: dial tcp: i/o timeout" },
+        path: "/backups/4",
+      },
     },
     entries: [
       {
@@ -55,8 +62,10 @@ export function seedNotifications(t: number): DemoNotificationsState {
         event: "core.available",
         path: "/settings/updates",
         severity: "info",
-        title: "Version 0.2.6 available",
-        body: "0.2.5 → 0.2.6 · download in Updates",
+        title: "Version 0.2.6 is ready to install",
+        body: "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
+        code: "release_ready",
+        fields: { version: "0.2.6" },
         deliveries: [
           { at: iso(t - 20 * MIN), channel: "Phone", ok: true, error: "" },
           { at: iso(t - 20 * MIN), channel: "Home Assistant", ok: false, filtered: true, error: "" },
@@ -82,8 +91,10 @@ export function seedNotifications(t: number): DemoNotificationsState {
         event: "backup.failed",
         path: "/backups/4",
         severity: "alert",
-        title: "Backup Media, weekly failed",
+        title: "Backup failed: Media, weekly",
         body: "the destination did not answer: dial tcp: i/o timeout",
+        code: "backup_failed",
+        fields: { backup: "Media, weekly", error: "the destination did not answer: dial tcp: i/o timeout" },
         deliveries: [{ at: iso(t - 3 * DAY), channel: "Phone", ok: true, error: "" }],
       },
       {
@@ -94,8 +105,10 @@ export function seedNotifications(t: number): DemoNotificationsState {
         event: "core.update",
         path: "/settings/updates",
         severity: "info",
-        title: "Updated to 0.2.5",
+        title: "Installed 0.2.5",
         body: "",
+        code: "host_update_installed",
+        fields: { version: "0.2.5" },
         deliveries: [{ at: iso(t - 6 * DAY), channel: "Phone", ok: true, error: "" }],
       },
     ],

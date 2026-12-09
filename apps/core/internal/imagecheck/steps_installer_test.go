@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"homelab-ngx.com/core/internal/imagecheck/fixture"
+	"homelab-ngx.com/core/internal/installer"
 )
 
 // The installer medium: it boots into installer mode, installs into the
@@ -119,12 +120,14 @@ func installerSteps(s *S) {
 			s.die("a disk with a 100 MB ESP: %s", pick(find(raw, "disks", "name", "vde"), "erase", "beside"))
 		}
 		if s.has("the reason a 100 MB ESP is refused", s.storeOnVar()) {
-			if !strings.Contains(tiny.Beside.Reason, "Windows makes one of 100 MB") {
-				s.die("the refusal does not say why: %s", tiny.Beside.Reason)
+			// A version before refusal codes says it in words.
+			beside := find(raw, "disks", "name", "vde")
+			if sAt(beside, "beside.code") != string(installer.RefuseSmallESP) && !strings.Contains(sAt(beside, "beside.reason"), "Windows makes one of 100 MB") {
+				s.die("the refusal does not say why: %s", pick(beside, "beside"))
 			}
 			p := s.call("POST", "installer/plan", `{"disk":"vde","erase":false}`)
 			pv := parse(p.Body)
-			if bAt(pv, "ok") || !strings.Contains(sAt(pv, "reason"), "400 MB") {
+			if bAt(pv, "ok") || sAt(pv, "code") != string(installer.RefuseSmallESP) && !strings.Contains(sAt(pv, "reason"), "400 MB") {
 				s.die("a plan next to a 100 MB ESP: %s", p.Body)
 			}
 			notes += "; free space next to a 100 MB ESP refused with the reason"

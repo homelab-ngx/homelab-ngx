@@ -150,6 +150,8 @@ type Notification struct {
 	Body     string
 	Event    string
 	Path     string
+	Code     string
+	Fields   string
 }
 
 type NotificationChannel struct {
@@ -178,6 +180,9 @@ type NotificationProblem struct {
 	OpenedAt   int64
 	LastSentAt int64
 	Count      int64
+	Code       string
+	Fields     string
+	Path       string
 }
 
 type Partition struct {

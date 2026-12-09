@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -956,8 +957,55 @@ type StackRestoreResult struct {
 	Resealed []string `json:"resealed,omitempty" doc:"Stacks whose variables.age were re-sealed to this host's key."`
 	Restored []string `json:"restored"`
 
-	// Skipped Stack name to why it was not restored or not started.
-	Skipped map[string]string `json:"skipped" doc:"Stack name to why it was not restored or not started."`
+	// Skipped Stack name to why it was not restored or not started, in
+	// words. It is kept for a dashboard older than Skips.
+	Skipped map[string]string `json:"skipped" doc:"Deprecated: read skips. Stack name to why it was not restored or not started, in words."`
+
+	// Skips Every stack that was not restored or not started, with why.
+	Skips []StackRestoreSkip `json:"skips" doc:"Every stack that was not restored or not started, with why."`
+}
+
+// StackRestoreSkip is a stack a restore did not restore, or did not start.
+type StackRestoreSkip struct {
+	Stack string          `json:"stack"`
+	Code  RestoreSkipCode `json:"code"`
+	// Error is the error that stopped it, for failed, not_started and resealed_not_started.
+	Error string `json:"error,omitempty" doc:"The error that stopped it (failed, not_started, resealed_not_started)."`
+}
+
+// RestoreSkipCode is why a restore skipped a stack.
+type RestoreSkipCode string
+
+const (
+	SkipInstalled          RestoreSkipCode = "installed"            // already installed: left as it is
+	SkipFailed             RestoreSkipCode = "failed"               // not restored: Error says why
+	SkipNotStarted         RestoreSkipCode = "not_started"          // restored, but its start failed
+	SkipResealedNotStarted RestoreSkipCode = "resealed_not_started" // its variables were re-sealed, but its start failed
+)
+
+// Schema documents RestoreSkipCode as its enum.
+func (RestoreSkipCode) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeString, Enum: []any{string(SkipInstalled), string(SkipFailed), string(SkipNotStarted), string(SkipResealedNotStarted)}}
+}
+
+// skip records that a restore skipped stack, in Skips and in the older Skipped.
+func (r *StackRestoreResult) skip(stack string, code RestoreSkipCode, err error) {
+	sk := StackRestoreSkip{Stack: stack, Code: code}
+	if err != nil {
+		sk.Error = err.Error()
+	}
+	r.Skips = slices.DeleteFunc(r.Skips, func(o StackRestoreSkip) bool { return o.Stack == stack })
+	r.Skips = append(r.Skips, sk)
+	switch code {
+	case SkipInstalled:
+		r.Skipped[stack] = "already installed"
+	case SkipNotStarted:
+		r.Skipped[stack] = "restored but not started: " + sk.Error
+	case SkipResealedNotStarted:
+		r.Skipped[stack] = "re-sealed but not started: " + sk.Error
+	default:
+		r.Skipped[stack] = sk.Error
+	}
 }
 
 // StackRevision is a commit of a stack's source with its manifest.

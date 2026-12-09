@@ -51,6 +51,10 @@ type Message struct {
 	// key; a channel may replace an earlier message with the same key. ""
 	// for none.
 	Key string
+	// Code and Fields are what the dashboard words; Title and Body are
+	// what a channel sends. "" for none: the dashboard shows the text.
+	Code   Code
+	Fields Fields
 }
 
 // Notifier sends notifications and tracks open problems.
@@ -121,7 +125,7 @@ func (n *Notifier) Emit(ctx context.Context, m Message) {
 func (n *Notifier) entry(kind, key string, m Message, attempts []Delivery) Entry {
 	return Entry{
 		At: n.now(), Key: key, Kind: kind, Event: m.Event, Path: m.Path,
-		Severity: m.Severity, Title: m.Title, Body: m.Body, Deliveries: attempts,
+		Severity: m.Severity, Title: m.Title, Body: m.Body, Code: m.Code, Fields: m.Fields, Deliveries: attempts,
 	}
 }
 

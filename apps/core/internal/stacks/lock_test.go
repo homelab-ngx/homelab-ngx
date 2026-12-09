@@ -83,7 +83,8 @@ func TestRestoreOntoAnEmptyStackTableBringsTheStackBack(t *testing.T) {
 	}
 
 	again, err := svc.Restore(ctx, l, "")
-	if err != nil || len(again.Restored) != 0 || !strings.Contains(again.Skipped["immich"], "already installed") {
+	if err != nil || len(again.Restored) != 0 || !strings.Contains(again.Skipped["immich"], "already installed") ||
+		len(again.Skips) != 1 || again.Skips[0] != (StackRestoreSkip{Stack: "immich", Code: SkipInstalled}) {
 		t.Errorf("second restore = %+v, %v", again, err)
 	}
 }
@@ -98,7 +99,8 @@ func TestRestoreRefusesABadLock(t *testing.T) {
 	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{
 		{Name: "Media", Source: "github:o/media", Rev: "r", URL: "github:o/media/r", Manifest: json.RawMessage(immichManifest)},
 	}}, "")
-	if err != nil || !strings.Contains(res.Skipped["Media"], "is not a stack name") {
+	if err != nil || !strings.Contains(res.Skipped["Media"], "is not a stack name") ||
+		len(res.Skips) != 1 || res.Skips[0].Code != SkipFailed {
 		t.Errorf("restore = %+v, %v", res, err)
 	}
 }
@@ -434,7 +436,8 @@ func TestRestoreWithoutOldKeyReportsUnreadableVariablesAndSecondRestoreHealsIt(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(res.Restored, []string{"immich"}) || len(res.Resealed) != 0 || !strings.Contains(res.Skipped["immich"], "another host's age key") {
+	if !slices.Equal(res.Restored, []string{"immich"}) || len(res.Resealed) != 0 || !strings.Contains(res.Skipped["immich"], "another host's age key") ||
+		len(res.Skips) != 1 || res.Skips[0].Code != SkipNotStarted || !strings.Contains(res.Skips[0].Error, "another host's age key") {
 		t.Fatalf("first restore = %+v", res)
 	}
 

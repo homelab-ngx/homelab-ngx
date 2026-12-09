@@ -640,6 +640,7 @@ func (s *Service) notifyResult(ctx context.Context, id, runID int64, name, detai
 	if detail != "" {
 		_, err = s.notify.Report(ctx, notifications.Problem{
 			Key: problemKey(id), Title: "Backup failed: " + name, Detail: detail, Path: backupPath(id, runID), Event: "backup.failed",
+			Code: notifications.CodeBackupFailed, Fields: notifications.Fields{"backup": name, "error": detail},
 		})
 	} else {
 		_, err = s.notify.Resolve(ctx, problemKey(id))
@@ -658,6 +659,7 @@ func (s *Service) notifyStopped(ctx context.Context, id, runID int64, name strin
 		Severity: notifications.Info, Title: "Backup stopped: " + name,
 		Body: "The run was stopped before it finished. Files already copied stay at the destination.",
 		Path: backupPath(id, runID), Event: "backup.stopped", Key: fmt.Sprintf("backup-stopped:%d", id),
+		Code: notifications.CodeBackupStopped, Fields: notifications.Fields{"backup": name},
 	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("failed to send backup notification", "backup", name, "error", err)
 	}
@@ -671,10 +673,11 @@ func backupPath(id, runID int64) string {
 	return fmt.Sprintf("/backups/%d?run=%d", id, runID)
 }
 
-func notificationFor(stack, body string) notifications.Message {
+func notificationFor(stack, body string, folders int) notifications.Message {
 	return notifications.Message{
 		Severity: notifications.Info, Title: "Not backed up: " + stack, Body: body,
 		Path: "/backups", Event: "backup.coverage", Key: "backup-coverage:" + stack,
+		Code: notifications.CodeBackupUncovered, Fields: notifications.Fields{"stack": stack, "folders": fmt.Sprint(folders)},
 	}
 }
 

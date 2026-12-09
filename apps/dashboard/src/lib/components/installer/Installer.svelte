@@ -24,6 +24,32 @@
 
   type InstallerState = Schema<"InstallerState">;
   type Plan = Schema<"InstallPlan">;
+  type Refusal = { code?: Plan["code"]; partition?: string; free_mb?: number; reason?: string };
+
+  /** Why an install mode or a plan is refused, in words; an older daemon's reason as it is. */
+  function refusal(r: Refusal): string {
+    switch (r.code) {
+      case "installer_disk":
+        return "The installer runs from this disk.";
+      case "too_small":
+        return "The disk is smaller than 64 GB.";
+      case "empty_disk":
+        return "The disk is empty. Erase it instead.";
+      case "not_gpt":
+        return "Its partition table is not GPT.";
+      case "same_types":
+        return `Partition ${r.partition ?? ""} holds a system of this kind. Erase the disk or delete it.`;
+      case "small_esp":
+        return "Its EFI partition is smaller than 400 MB. Erase the disk, or use another disk.";
+      case "little_free":
+        return "It has less than 64 GB of free space. Shrink or delete a partition.";
+      case "esp_full":
+        return `EFI partition ${r.partition ?? ""} has ${r.free_mb ?? 0} MB free. The system needs 400 MB.`;
+      case "repart":
+        return r.reason ?? "";
+    }
+    return r.reason ?? "";
+  }
 
   interface Props {
     initial: InstallerState;
@@ -449,7 +475,7 @@
           <button type="button" class="btn btn-primary" onclick={() => (page = "system")}>Next</button>
         </div>
       {:else if plan}
-        <p class="p-3 text-bad">{plan.reason}</p>
+        <p class="p-3 text-bad">{refusal(plan)}</p>
       {:else if !error}
         <p class="p-3 text-muted">Planning…</p>
       {/if}
@@ -470,7 +496,7 @@
         </select>
         <span class="flex-1"></span>
         <button type="button" class="btn" disabled={!canDelete || pending} onclick={() => ((confirm = { kind: "delete", name: selected!.members[0]!, parts: selected!.members }), (typed = ""))}>Delete Partition…</button>
-        <button type="button" class="btn" disabled={!disk.erase.ok || pending} title={disk.erase.reason} onclick={() => choose(true)}>Erase Disk</button>
+        <button type="button" class="btn" disabled={!disk.erase.ok || pending} title={disk.erase.ok ? undefined : refusal(disk.erase)} onclick={() => choose(true)}>Erase Disk</button>
         <button type="button" class="btn btn-primary" disabled={!canHere || pending} onclick={() => choose(false)}>Install Here</button>
       </div>
       <div class="grid gap-1.5 p-3">
@@ -510,7 +536,7 @@
       </div>
       <!-- The selected row is highlighted in the table; this line only says what keeps it from use. -->
       {#if selected?.holds === "free" && !disk.beside.ok}
-        <p class="border-t border-line p-3 text-muted">{disk.beside.reason}</p>
+        <p class="border-t border-line p-3 text-muted">{refusal(disk.beside)}</p>
       {:else if selected?.holds === "windows"}
         <p class="border-t border-line p-3 text-muted">To make room, shrink this volume in Windows Disk Management.</p>
       {/if}

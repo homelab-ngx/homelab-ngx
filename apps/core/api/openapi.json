@@ -3228,11 +3228,26 @@
       "InstallChoice": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "Why not, when it is not possible.",
+            "enum": [
+              "installer_disk",
+              "too_small",
+              "empty_disk",
+              "not_gpt",
+              "same_types",
+              "small_esp",
+              "little_free",
+              "esp_full",
+              "repart"
+            ],
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
-          "reason": {
-            "description": "Why not, when it is not possible.",
+          "partition": {
+            "description": "The partition the code is about (same_types, esp_full).",
             "type": "string"
           }
         },
@@ -3443,11 +3458,36 @@
       "InstallPlan": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "Why there is no plan.",
+            "enum": [
+              "installer_disk",
+              "too_small",
+              "empty_disk",
+              "not_gpt",
+              "same_types",
+              "small_esp",
+              "little_free",
+              "esp_full",
+              "repart"
+            ],
+            "type": "string"
+          },
+          "free_mb": {
+            "description": "esp_full: the EFI partition's free space in MiB.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "ok": {
             "type": "boolean"
           },
+          "partition": {
+            "description": "The partition the code is about (same_types, esp_full).",
+            "type": "string"
+          },
           "reason": {
-            "description": "repart's reason when the install would not fit.",
+            "description": "repart: systemd-repart's last line, as it printed it.",
             "type": "string"
           },
           "rows": {
@@ -4640,6 +4680,55 @@
           "body": {
             "type": "string"
           },
+          "code": {
+            "description": "What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.",
+            "enum": [
+              "daemon_recovered",
+              "stack_not_started",
+              "stack_unhealthy",
+              "stack_installed",
+              "stack_install_failed",
+              "stack_updated",
+              "stack_update_failed",
+              "stack_build_failed",
+              "stack_update_rolled_back",
+              "stack_rollback_failed",
+              "stack_rolled_back",
+              "stack_update_available",
+              "stack_updates_available",
+              "disk_removed",
+              "disk_removal_failed",
+              "host_rebooting",
+              "host_shutting_down",
+              "host_reboot_failed",
+              "host_poweroff_failed",
+              "security_audit_ready",
+              "security_audit_failed",
+              "backup_failed",
+              "backup_stale",
+              "backup_stopped",
+              "backup_uncovered",
+              "image_building",
+              "image_built",
+              "image_build_failed",
+              "core_updated",
+              "core_update_rolled_back",
+              "core_update_failed",
+              "host_update_installed",
+              "host_update_rolled_back",
+              "host_update_failed",
+              "host_update_not_started",
+              "release_download_failed",
+              "release_ready",
+              "boot_check_failed",
+              "core_fell_back",
+              "unit_restarting",
+              "check_failed",
+              "problems",
+              "resolved"
+            ],
+            "type": "string"
+          },
           "deliveries": {
             "items": {
               "$ref": "#/components/schemas/NotificationDelivery"
@@ -4648,6 +4737,13 @@
           },
           "event": {
             "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the code's words need.",
+            "type": "object"
           },
           "id": {
             "format": "int64",
@@ -4767,9 +4863,65 @@
           "body": {
             "type": "string"
           },
+          "code": {
+            "description": "What the notification is about, for the dashboard to word.",
+            "enum": [
+              "daemon_recovered",
+              "stack_not_started",
+              "stack_unhealthy",
+              "stack_installed",
+              "stack_install_failed",
+              "stack_updated",
+              "stack_update_failed",
+              "stack_build_failed",
+              "stack_update_rolled_back",
+              "stack_rollback_failed",
+              "stack_rolled_back",
+              "stack_update_available",
+              "stack_updates_available",
+              "disk_removed",
+              "disk_removal_failed",
+              "host_rebooting",
+              "host_shutting_down",
+              "host_reboot_failed",
+              "host_poweroff_failed",
+              "security_audit_ready",
+              "security_audit_failed",
+              "backup_failed",
+              "backup_stale",
+              "backup_stopped",
+              "backup_uncovered",
+              "image_building",
+              "image_built",
+              "image_build_failed",
+              "core_updated",
+              "core_update_rolled_back",
+              "core_update_failed",
+              "host_update_installed",
+              "host_update_rolled_back",
+              "host_update_failed",
+              "host_update_not_started",
+              "release_download_failed",
+              "release_ready",
+              "boot_check_failed",
+              "core_fell_back",
+              "unit_restarting",
+              "check_failed",
+              "problems",
+              "resolved"
+            ],
+            "type": "string"
+          },
           "event": {
             "description": "Stable dotted event identifier, e.g. core.update.",
             "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the code's words need.",
+            "type": "object"
           },
           "key": {
             "description": "Stable problem key, e.g. audit:disk.",
@@ -4834,12 +4986,72 @@
       "OpenProblem": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "description": "What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.",
+            "enum": [
+              "daemon_recovered",
+              "stack_not_started",
+              "stack_unhealthy",
+              "stack_installed",
+              "stack_install_failed",
+              "stack_updated",
+              "stack_update_failed",
+              "stack_build_failed",
+              "stack_update_rolled_back",
+              "stack_rollback_failed",
+              "stack_rolled_back",
+              "stack_update_available",
+              "stack_updates_available",
+              "disk_removed",
+              "disk_removal_failed",
+              "host_rebooting",
+              "host_shutting_down",
+              "host_reboot_failed",
+              "host_poweroff_failed",
+              "security_audit_ready",
+              "security_audit_failed",
+              "backup_failed",
+              "backup_stale",
+              "backup_stopped",
+              "backup_uncovered",
+              "image_building",
+              "image_built",
+              "image_build_failed",
+              "core_updated",
+              "core_update_rolled_back",
+              "core_update_failed",
+              "host_update_installed",
+              "host_update_rolled_back",
+              "host_update_failed",
+              "host_update_not_started",
+              "release_download_failed",
+              "release_ready",
+              "boot_check_failed",
+              "core_fell_back",
+              "unit_restarting",
+              "check_failed",
+              "problems",
+              "resolved"
+            ],
+            "type": "string"
+          },
           "count": {
             "format": "int64",
             "type": "integer"
           },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the code's words need.",
+            "type": "object"
+          },
           "opened_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "path": {
+            "description": "Dashboard path to open from the problem.",
             "type": "string"
           },
           "title": {
@@ -9222,13 +9434,47 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Stack name to why it was not restored or not started.",
+            "description": "Deprecated: read skips. Stack name to why it was not restored or not started, in words.",
             "type": "object"
+          },
+          "skips": {
+            "description": "Every stack that was not restored or not started, with why.",
+            "items": {
+              "$ref": "#/components/schemas/StackRestoreSkip"
+            },
+            "type": "array"
           }
         },
         "required": [
           "restored",
-          "skipped"
+          "skipped",
+          "skips"
+        ],
+        "type": "object"
+      },
+      "StackRestoreSkip": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "installed",
+              "failed",
+              "not_started",
+              "resealed_not_started"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "description": "The error that stopped it (failed, not_started, resealed_not_started).",
+            "type": "string"
+          },
+          "stack": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stack",
+          "code"
         ],
         "type": "object"
       },

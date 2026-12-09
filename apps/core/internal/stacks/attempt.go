@@ -177,9 +177,34 @@ func (s *Service) notifyAttempt(ctx context.Context, stack, kind, result, reason
 	default:
 		return
 	}
+	msg.Fields = notifications.Fields{"stack": stack}
+	if msg.Severity == notifications.Alert {
+		msg.Fields["error"] = reason
+	}
+	msg.Code = attemptCode(kind, result)
 	if _, err := s.notifier.Send(ctx, msg); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("stack attempt notification not delivered", "stack", stack, "kind", kind, "error", err)
 	}
+}
+
+// attemptCode is the notification code of an attempt of kind that ended with result.
+func attemptCode(kind, result string) notifications.Code {
+	ok := result == resultHealthy
+	switch {
+	case kind == attemptInstall && ok:
+		return notifications.CodeStackInstalled
+	case kind == attemptInstall:
+		return notifications.CodeStackInstallFailed
+	case kind == attemptUpdate && ok:
+		return notifications.CodeStackUpdated
+	case kind == attemptUpdate && result == resultBuildFailed:
+		return notifications.CodeStackBuildFailed
+	case kind == attemptUpdate:
+		return notifications.CodeStackUpdateFailed
+	case kind == attemptRollback && ok:
+		return notifications.CodeStackRolledBack
+	}
+	return notifications.CodeStackRollbackFailed
 }
 
 // setResult records an outcome that is not plain success or failure.

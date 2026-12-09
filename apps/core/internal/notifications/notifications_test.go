@@ -118,9 +118,10 @@ func testReconcileDedupReminderResolve(t *testing.T, st Store) {
 	if len(res.Resolved) != 1 || len(*got) != 3 {
 		t.Fatalf("resolve: res=%+v pushes=%d", res, len(*got))
 	}
-	// The resolved note carries the alert's key, so a channel can replace it.
+	// The resolved note carries the alert's key, so a channel can replace it,
+	// and links where the alert did.
 	if last := (*got)[2]; last != (push{title: "Resolved: Disk almost full", key: "audit:disk",
-		url: "https://homelab.example.com/", severity: "info"}) {
+		url: "https://homelab.example.com/storage", severity: "info"}) {
 		t.Fatalf("resolved push = %+v", last)
 	}
 	if _, _ = n.Reconcile(ctx, "audit:", nil); len(*got) != 3 {

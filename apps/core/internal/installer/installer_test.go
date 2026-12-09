@@ -58,7 +58,7 @@ func TestAssess(t *testing.T) {
 		if d.Erase.OK != c.erase || d.Beside.OK != c.beside {
 			t.Errorf("%s: erase %+v beside %+v", c.name, d.Erase, d.Beside)
 		}
-		if !d.Erase.OK && d.Erase.Reason == "" || !d.Beside.OK && d.Beside.Reason == "" {
+		if !d.Erase.OK && d.Erase.Code == "" || !d.Beside.OK && d.Beside.Code == "" {
 			t.Errorf("%s: a refusal without a reason", c.name)
 		}
 	}
@@ -134,7 +134,7 @@ func TestParsePlan(t *testing.T) {
 		t.Fatalf("plan = %+v", p)
 	}
 	bad := "Automatically determined minimal disk image size as 45.1G.\nCan't fit requested partitions into available free space (20.0G), refusing.\n"
-	if p := parsePlan("", bad); p.OK || p.Reason != "Can't fit requested partitions into available free space (20.0G), refusing." {
+	if p := parsePlan("", bad); p.OK || p.Code != RefuseRepart || p.Reason != "Can't fit requested partitions into available free space (20.0G), refusing." {
 		t.Fatalf("plan = %+v", p)
 	}
 }
@@ -524,7 +524,7 @@ func TestAnExistingESPNeedsRoomAndKeepsItsSize(t *testing.T) {
 
 	free = 260 * mib // a 512 MB ESP another system filled half of
 	p, err = s.Plan(ctx, "nvme0n1", false, "", 0)
-	if err != nil || p.OK || !strings.Contains(p.Reason, "260 MB free") {
+	if err != nil || p.OK || p.Code != RefuseESPFull || p.Partition != "nvme0n1p1" || p.FreeMB != 260 {
 		t.Errorf("plan without room: %+v %v", p, err)
 	}
 	token, _ := s.Claim()
@@ -543,7 +543,7 @@ func TestAnExistingESPNeedsRoomAndKeepsItsSize(t *testing.T) {
 // disk and as the place for another disk's boot loader.
 func TestAWindowsSizedESPIsRefusedWithAReason(t *testing.T) {
 	d := assess(windows(100 * mib))
-	if d.Beside.OK || !strings.Contains(d.Beside.Reason, "Windows makes one of 100 MB") {
+	if d.Beside.OK || d.Beside.Code != RefuseSmallESP {
 		t.Errorf("beside: %+v", d.Beside)
 	}
 	other := assess(InstallDisk{Name: "sda", Path: "/dev/sda", Size: 500 * gib, Table: "none"})

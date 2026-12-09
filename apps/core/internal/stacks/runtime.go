@@ -589,7 +589,7 @@ func (s *Service) startWanted(ctx context.Context, o *operation, name string) {
 	err := s.start(ctx, o, name)
 	s.finish(name, o, err)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) {
-		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err.Error())
+		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err, notifications.CodeStackNotStarted)
 	}
 }
 
@@ -617,12 +617,13 @@ func (s *Service) startOnceIdle(ctx context.Context, name string) {
 	s.startWanted(ctx, o, name)
 }
 
-func (s *Service) notify(ctx context.Context, name, event, title, body string) {
+func (s *Service) notify(ctx context.Context, name, event, title string, cause error, code notifications.Code) {
 	if s.notifier == nil {
 		return
 	}
 	if _, err := s.notifier.Send(ctx, notifications.Message{
-		Severity: notifications.Alert, Title: title, Body: body, Path: "/stacks/" + name, Event: event, Key: "stack:" + name,
+		Severity: notifications.Alert, Title: title, Body: cause.Error(), Path: "/stacks/" + name, Event: event, Key: "stack:" + name,
+		Code: code, Fields: notifications.Fields{"stack": name, "error": cause.Error()},
 	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("stack notification not delivered", "stack", name, "error", err)
 	}
@@ -1088,7 +1089,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 			o.notified = true
 			s.mu.Unlock()
 		}
-		s.notify(ctx, name, "stack.update", "Stack "+name+": update failed and so did the rollback", err.Error())
+		s.notify(ctx, name, "stack.update", "Stack "+name+": update failed and so did the rollback", err, notifications.CodeStackRollbackFailed)
 		return err
 	}
 	s.setResult(o, resultRolledBack)
@@ -1102,7 +1103,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 		o.notified = true
 		s.mu.Unlock()
 	}
-	s.notify(ctx, name, "stack.update", "Stack "+name+": update rolled back", err.Error())
+	s.notify(ctx, name, "stack.update", "Stack "+name+": update rolled back", err, notifications.CodeStackUpdateRolledBack)
 	return err
 }
 
@@ -1189,7 +1190,7 @@ func (s *Service) resume(ctx context.Context, o *operation, r store.Stack) error
 	}
 	err = s.settle(ctx, o, r, *cur, prev, cause)
 	if err != nil && prev == nil && ctx.Err() == nil {
-		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err.Error())
+		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err, notifications.CodeStackNotStarted)
 	}
 	return err
 }
@@ -1374,6 +1375,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		s.log.Warn("stack is unhealthy", "stack", name, "error", err)
 		if _, rerr := s.notifier.Report(ctx, notifications.Problem{
 			Key: key, Title: "Stack " + title(r) + " is unhealthy", Detail: err.Error(), Path: "/stacks/" + name, Event: "stack.unhealthy",
+			Code: notifications.CodeStackUnhealthy, Fields: notifications.Fields{"stack": name, "label": r.Label, "error": err.Error()},
 		}); rerr != nil {
 			s.log.Warn("stack problem not reported", "stack", name, "error", rerr)
 		}

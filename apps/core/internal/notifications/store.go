@@ -20,6 +20,9 @@ type ProblemState struct {
 	OpenedAt   time.Time
 	LastSentAt time.Time
 	Count      int
+	Code       Code
+	Fields     Fields
+	Path       string
 }
 
 // Delivery is one attempt to deliver an Entry on a channel (or a filter skip).
@@ -42,6 +45,8 @@ type Entry struct {
 	Severity   Severity
 	Title      string
 	Body       string
+	Code       Code
+	Fields     Fields
 	Deliveries []Delivery
 }
 

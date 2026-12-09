@@ -2,17 +2,19 @@
 SELECT * FROM notification_problems ORDER BY opened_at, key;
 
 -- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count) VALUES (?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
-    last_sent_at = excluded.last_sent_at, count = excluded.count;
+    last_sent_at = excluded.last_sent_at, count = excluded.count,
+    code = excluded.code, fields = excluded.fields, path = excluded.path;
 
 -- name: DeleteNotificationProblem :exec
 DELETE FROM notification_problems WHERE key = ?;
 
 -- name: InsertNotification :one
-INSERT INTO notifications (at, key, kind, event, path, severity, title, body)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: ListNotifications :many

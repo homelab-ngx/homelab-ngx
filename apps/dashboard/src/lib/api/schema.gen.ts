@@ -4068,9 +4068,14 @@ export interface components {
             version: string;
         };
         InstallChoice: {
+            /**
+             * @description Why not, when it is not possible.
+             * @enum {string}
+             */
+            code?: "installer_disk" | "too_small" | "empty_disk" | "not_gpt" | "same_types" | "small_esp" | "little_free" | "esp_full" | "repart";
             ok: boolean;
-            /** @description Why not, when it is not possible. */
-            reason?: string;
+            /** @description The partition the code is about (same_types, esp_full). */
+            partition?: string;
         };
         InstallDisk: {
             /** @description Install into the free space, keeping the other partitions. */
@@ -4144,8 +4149,20 @@ export interface components {
             type: string;
         };
         InstallPlan: {
+            /**
+             * @description Why there is no plan.
+             * @enum {string}
+             */
+            code?: "installer_disk" | "too_small" | "empty_disk" | "not_gpt" | "same_types" | "small_esp" | "little_free" | "esp_full" | "repart";
+            /**
+             * Format: int64
+             * @description esp_full: the EFI partition's free space in MiB.
+             */
+            free_mb?: number;
             ok: boolean;
-            /** @description repart's reason when the install would not fit. */
+            /** @description The partition the code is about (same_types, esp_full). */
+            partition?: string;
+            /** @description repart: systemd-repart's last line, as it printed it. */
             reason?: string;
             rows: components["schemas"]["InstallPlanRow"][];
         };
@@ -4572,8 +4589,17 @@ export interface components {
             /** Format: date-time */
             at: string;
             body: string;
+            /**
+             * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
+             * @enum {string}
+             */
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
+            /** @description The values the code's words need. */
+            fields?: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             id: number;
             /** @description Problem key; null for plain sends. */
@@ -4611,8 +4637,17 @@ export interface components {
              */
             action: "send" | "report" | "resolve";
             body?: string;
+            /**
+             * @description What the notification is about, for the dashboard to word.
+             * @enum {string}
+             */
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
+            /** @description The values the code's words need. */
+            fields?: {
+                [key: string]: string;
+            };
             /** @description Stable problem key, e.g. audit:disk. */
             key?: string;
             /** @description Dashboard path to open from the notification. */
@@ -4630,10 +4665,21 @@ export interface components {
             resolved: string[];
         };
         OpenProblem: {
+            /**
+             * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
+             * @enum {string}
+             */
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
+            /** @description The values the code's words need. */
+            fields?: {
+                [key: string]: string;
+            };
             /** Format: date-time */
             opened_at: string;
+            /** @description Dashboard path to open from the problem. */
+            path?: string;
             title: string;
         };
         Opening: {
@@ -6209,10 +6255,19 @@ export interface components {
             /** @description Stacks whose variables.age were re-sealed to this host's key. */
             resealed?: string[];
             restored: string[];
-            /** @description Stack name to why it was not restored or not started. */
+            /** @description Deprecated: read skips. Stack name to why it was not restored or not started, in words. */
             skipped: {
                 [key: string]: string;
             };
+            /** @description Every stack that was not restored or not started, with why. */
+            skips: components["schemas"]["StackRestoreSkip"][];
+        };
+        StackRestoreSkip: {
+            /** @enum {string} */
+            code: "installed" | "failed" | "not_started" | "resealed_not_started";
+            /** @description The error that stopped it (failed, not_started, resealed_not_started). */
+            error?: string;
+            stack: string;
         };
         StackRevision: {
             /**

@@ -187,7 +187,7 @@ export function deliveryStatus(e: Entry): DeliveryStatus {
 }
 
 /** The body's first line, without a title it repeats. */
-export function detail(e: Entry): string {
+export function detail(e: Pick<Entry, "title" | "body">): string {
   const first = e.body.split("\n", 1)[0]?.trim() ?? "";
   if (first === e.title) return "";
   const prefix = `${e.title} · `;
@@ -204,8 +204,8 @@ const AUDIT_HREF: Record<string, string> = {
   "db-snapshot": "/backups",
 };
 
-/** Where a notification row points in the dashboard, or null when no page fits. */
-export function notificationHref(key: string | null | undefined, title = ""): string | null {
+/** Where a notification row points in the dashboard by its problem key, or null when no page fits. */
+export function notificationHref(key: string | null | undefined): string | null {
   const k = key?.trim() ?? "";
   if (k) {
     if (k.startsWith("stack:")) return `/stacks/${encodeURIComponent(k.slice("stack:".length))}`;
@@ -226,20 +226,14 @@ export function notificationHref(key: string | null | undefined, title = ""): st
     if (k.startsWith("audit:")) return AUDIT_HREF[k.slice("audit:".length)] ?? null;
     if (k.startsWith("security:")) return "/settings/security";
   }
-  if (/^Security audit\b/.test(title)) return "/settings/security";
-  if (/^Updated to\b/.test(title)) return "/settings/updates";
-  if (/^Not backed up:/.test(title)) return "/backups";
-  if (/^Daemon recovered from crash\b/.test(title)) return "/settings/logs?unit=homelab-daemon";
-  const m = /^Stack ([a-z0-9-]+)(?:\b|:)/.exec(title);
-  if (m) return `/stacks/${encodeURIComponent(m[1]!)}`;
   return null;
 }
 
-/** Where a log entry points in the dashboard, preferring its stored path when specific. */
-export function entryHref(e: Pick<Entry, "path" | "key" | "title">): string | null {
+/** Where a log entry or an open problem points in the dashboard: the path the daemon sent when specific, else by its key. */
+export function entryHref(e: { path?: string | null; key?: string | null }): string | null {
   const p = e.path?.trim();
   if (p && p.startsWith("/") && p !== "/") return p;
-  return notificationHref(e.key, e.title);
+  return notificationHref(e.key);
 }
 
 /** Whether a notification link targets a core-host settings surface (styled in Core Violet). */

@@ -16,6 +16,9 @@ type Problem struct {
 	Detail string
 	Path   string // dashboard path to open
 	Event  string // stable dotted event id
+	// Code and Fields are what the dashboard words (see Message).
+	Code   Code
+	Fields Fields
 }
 
 // Result describes what a reconcile did.
@@ -95,6 +98,9 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		m.Event = commonEvent(all)
 		if len(all) == 1 {
 			m.Key = all[0].Key // a grouped message carries no tag
+			m.Code, m.Fields = all[0].Code, all[0].Fields
+		} else {
+			m.Code, m.Fields = CodeProblems, Fields{"count": fmt.Sprint(len(all)), "new": fmt.Sprint(len(fresh))}
 		}
 		via, dels, err := n.deliver(ctx, m, true)
 		if errors.Is(err, ErrNoChannels) {
@@ -114,12 +120,13 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		} else {
 			res.Via = via
 			for _, p := range fresh {
-				ch.Upsert = append(ch.Upsert, ProblemState{Key: p.Key, Title: p.Title, OpenedAt: now, LastSentAt: now, Count: 1})
+				ch.Upsert = append(ch.Upsert, ProblemState{Key: p.Key, Title: p.Title, OpenedAt: now, LastSentAt: now, Count: 1, Code: p.Code, Fields: p.Fields, Path: p.Path})
 				res.Opened = append(res.Opened, p.Key)
 			}
 			for _, p := range reminders {
 				st := open[p.Key]
 				st.LastSentAt, st.Count = now, st.Count+1
+				st.Title, st.Code, st.Fields, st.Path = p.Title, p.Code, p.Fields, p.Path
 				ch.Upsert = append(ch.Upsert, st)
 				res.Reminded = append(res.Reminded, p.Key)
 			}
@@ -130,9 +137,15 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		for _, k := range gone {
 			titles = append(titles, open[k].Title)
 		}
-		m := Message{Severity: Info, Title: fmt.Sprintf("Resolved: %s", strings.Join(titles, ", ")), Path: "/"}
+		m := Message{Severity: Info, Title: fmt.Sprintf("Resolved: %s", strings.Join(titles, ", ")), Path: "/",
+			Code: CodeResolved, Fields: Fields{"count": fmt.Sprint(len(gone))}}
 		if len(gone) == 1 {
 			m.Key = gone[0] // a channel may replace the alert with it
+			p := open[gone[0]]
+			m.Code, m.Fields = p.Code, p.Fields
+			if p.Path != "" {
+				m.Path = p.Path
+			}
 		}
 		_, dels, err := n.deliver(ctx, m, true)
 		if errors.Is(err, ErrNoChannels) {

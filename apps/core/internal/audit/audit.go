@@ -577,14 +577,18 @@ func (s *Service) finish(ctx context.Context, id int64) {
 	title := "Security audit ready"
 	body := fmt.Sprintf("%d critical, %d high, %d medium findings.", c.Critical, c.High, c.Medium)
 	sev := notifications.Info
+	code := notifications.CodeSecurityAuditReady
+	fields := notifications.Fields{"critical": fmt.Sprint(c.Critical), "high": fmt.Sprint(c.High), "medium": fmt.Sprint(c.Medium)}
 	switch {
 	case result == ResultFailed:
 		title, body = "Security audit failed", msg
+		code, fields = notifications.CodeSecurityAuditFailed, notifications.Fields{"error": msg}
 	case c.Critical > 0 || c.High > 0:
 		sev = notifications.Alert
 	}
 	if result == ResultPartial {
 		body += " Some areas could not be audited."
+		fields["partial"] = "true"
 	}
 	if _, err := s.notify.Send(ctx, notifications.Message{
 		Severity: sev,
@@ -593,6 +597,8 @@ func (s *Service) finish(ctx context.Context, id int64) {
 		Path:     "/settings/security",
 		Event:    "security.audit",
 		Key:      fmt.Sprintf("security:audit:%d", id),
+		Code:     code,
+		Fields:   fields,
 	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("security audit: notification not sent", "error", err)
 	}

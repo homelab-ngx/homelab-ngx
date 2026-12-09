@@ -23,7 +23,21 @@
   let pending = $state(false);
   let result = $state<StackRestoreResult | null>(null);
 
-  const skippedEntries = $derived(result ? Object.entries(result.skipped) : []);
+  type Skip = Schema<"StackRestoreSkip">;
+  const SKIP_LABEL: Record<Skip["code"], string> = {
+    installed: "Already installed",
+    failed: "Not restored",
+    not_started: "Restored, not started",
+    resealed_not_started: "Variables resealed, not started",
+  };
+  // A daemon older than skips sends only skipped, with the reason in words: shown as it is.
+  const skips = $derived<{ stack: string; label: string; error?: string }[]>(
+    !result
+      ? []
+      : result.skips
+        ? result.skips.map((s) => ({ stack: s.stack, label: SKIP_LABEL[s.code] ?? s.code, error: s.error }))
+        : Object.entries(result.skipped ?? {}).map(([stack, why]) => ({ stack, label: why })),
+  );
   const resealedList = $derived(result?.resealed ?? []);
   const shownError = $derived(lockError || submitError);
 
@@ -90,7 +104,7 @@
 <Modal open={true} onOpenChange={(o) => !o && onClose()} title="Restore Stacks">
   {#if result}
     <div class="grid gap-3">
-      {#if result.restored.length === 0 && resealedList.length === 0 && skippedEntries.length === 0}
+      {#if result.restored.length === 0 && resealedList.length === 0 && skips.length === 0}
         <p class="text-muted">The lock lists no stacks to restore.</p>
       {/if}
       {#if result.restored.length}
@@ -109,12 +123,23 @@
           </ul>
         </div>
       {/if}
-      {#if skippedEntries.length}
+      {#if skips.length}
         <div>
           <p class="label mb-1 text-warn">Skipped</p>
-          <ul class="space-y-1 text-warn">
-            {#each skippedEntries as [name, why] (name)}<li>{name}: {why}</li>{/each}
-          </ul>
+          <table class="w-full text-left">
+            <thead class="text-muted">
+              <tr><th class="py-1 pr-3 font-normal">Stack</th><th class="py-1 pr-3 font-normal">Reason</th><th class="py-1 font-normal">Error</th></tr>
+            </thead>
+            <tbody>
+              {#each skips as s (s.stack)}
+                <tr class="border-t border-line align-top">
+                  <td class="py-1 pr-3">{s.stack}</td>
+                  <td class="py-1 pr-3 text-warn">{s.label}</td>
+                  <td class="py-1 text-muted break-words">{s.error ?? ""}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
       {/if}
     </div>

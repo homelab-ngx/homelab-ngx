@@ -77,8 +77,8 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, id int64) (Notific
 }
 
 const insertNotification = `-- name: InsertNotification :one
-INSERT INTO notifications (at, key, kind, event, path, severity, title, body)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -91,6 +91,8 @@ type InsertNotificationParams struct {
 	Severity string
 	Title    string
 	Body     string
+	Code     string
+	Fields   string
 }
 
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
@@ -103,6 +105,8 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Severity,
 		arg.Title,
 		arg.Body,
+		arg.Code,
+		arg.Fields,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -264,7 +268,7 @@ func (q *Queries) ListNotificationDeliveries(ctx context.Context, ids []int64) (
 }
 
 const listNotificationProblems = `-- name: ListNotificationProblems :many
-SELECT "key", title, opened_at, last_sent_at, count FROM notification_problems ORDER BY opened_at, key
+SELECT "key", title, opened_at, last_sent_at, count, code, fields, path FROM notification_problems ORDER BY opened_at, key
 `
 
 func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationProblem, error) {
@@ -282,6 +286,9 @@ func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationP
 			&i.OpenedAt,
 			&i.LastSentAt,
 			&i.Count,
+			&i.Code,
+			&i.Fields,
+			&i.Path,
 		); err != nil {
 			return nil, err
 		}
@@ -297,7 +304,7 @@ func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationP
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT id, at, "key", kind, severity, title, body, event, path FROM notifications ORDER BY at DESC, id DESC LIMIT ?
+SELECT id, at, "key", kind, severity, title, body, event, path, code, fields FROM notifications ORDER BY at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notification, error) {
@@ -319,6 +326,8 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notific
 			&i.Body,
 			&i.Event,
 			&i.Path,
+			&i.Code,
+			&i.Fields,
 		); err != nil {
 			return nil, err
 		}
@@ -334,7 +343,7 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notific
 }
 
 const listNotificationsBefore = `-- name: ListNotificationsBefore :many
-SELECT id, at, "key", kind, severity, title, body, event, path FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?
+SELECT id, at, "key", kind, severity, title, body, event, path, code, fields FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?
 `
 
 type ListNotificationsBeforeParams struct {
@@ -361,6 +370,8 @@ func (q *Queries) ListNotificationsBefore(ctx context.Context, arg ListNotificat
 			&i.Body,
 			&i.Event,
 			&i.Path,
+			&i.Code,
+			&i.Fields,
 		); err != nil {
 			return nil, err
 		}
@@ -422,10 +433,12 @@ func (q *Queries) UpdateNotificationChannel(ctx context.Context, arg UpdateNotif
 }
 
 const upsertNotificationProblem = `-- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count) VALUES (?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
-    last_sent_at = excluded.last_sent_at, count = excluded.count
+    last_sent_at = excluded.last_sent_at, count = excluded.count,
+    code = excluded.code, fields = excluded.fields, path = excluded.path
 `
 
 type UpsertNotificationProblemParams struct {
@@ -434,6 +447,9 @@ type UpsertNotificationProblemParams struct {
 	OpenedAt   int64
 	LastSentAt int64
 	Count      int64
+	Code       string
+	Fields     string
+	Path       string
 }
 
 func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotificationProblemParams) error {
@@ -443,6 +459,9 @@ func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotif
 		arg.OpenedAt,
 		arg.LastSentAt,
 		arg.Count,
+		arg.Code,
+		arg.Fields,
+		arg.Path,
 	)
 	return err
 }

@@ -15,7 +15,7 @@ function pickFile(input: HTMLInputElement, name: string, content: string, type =
 describe("RestoreStacksDialog", () => {
   it("restores from the host lock with an age key and displays restored, re-sealed, and skipped results", async () => {
     const post = vi.spyOn(api, "POST").mockResolvedValue({
-      data: { restored: ["immich"], resealed: ["immich", "caddy"], skipped: { plex: "already installed" } },
+      data: { restored: ["immich"], resealed: ["immich", "caddy"], skipped: { plex: "already installed", jelly: "x" }, skips: [{ stack: "plex", code: "installed" }, { stack: "jelly", code: "not_started", error: "unit failed" }] },
       response: new Response(null, { status: 200 }),
     } as never);
     const onClose = vi.fn();
@@ -29,9 +29,27 @@ describe("RestoreStacksDialog", () => {
       });
       expect(screen.getAllByText("immich")).toHaveLength(2);
       expect(screen.getByText("caddy")).toBeTruthy();
-      expect(screen.getByText("plex: already installed")).toBeTruthy();
+      expect(screen.getByText("plex")).toBeTruthy();
+      expect(screen.getByText("Already installed")).toBeTruthy();
+      expect(screen.getByText("Restored, not started")).toBeTruthy();
+      expect(screen.getByText("unit failed")).toBeTruthy();
       await fireEvent.click(screen.getByRole("button", { name: "Done" }));
       expect(onClose).toHaveBeenCalled();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it("shows an older daemon's skip reasons as they are", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { restored: [], resealed: [], skipped: { plex: "already installed" } },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
+      await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+      expect(await screen.findByText("already installed")).toBeTruthy();
+      expect(screen.getByText("plex")).toBeTruthy();
     } finally {
       post.mockRestore();
     }

@@ -109,9 +109,9 @@ func assess(d InstallDisk) InstallDisk {
 	}
 	switch {
 	case d.InUse:
-		d.Erase = InstallChoice{Reason: "The installer runs from this disk."}
+		d.Erase = InstallChoice{Code: RefuseInstallerDisk}
 	case d.Size < MinBytes:
-		d.Erase = InstallChoice{Reason: "Smaller than 64 GB."}
+		d.Erase = InstallChoice{Code: RefuseTooSmall}
 	default:
 		d.Erase = InstallChoice{OK: true}
 	}
@@ -119,31 +119,26 @@ func assess(d InstallDisk) InstallDisk {
 	return d
 }
 
-// smallESP is why a disk with a small ESP takes no install next to its
-// system: the install shares the ESP that is there, and Windows makes one of
-// 100 MB.
-const smallESP = "Its EFI partition is smaller than 400 MB, too small for this system's kernels (Windows makes one of 100 MB). Erase the disk, or install on another disk."
-
 func beside(d InstallDisk) InstallChoice {
 	if d.InUse {
-		return InstallChoice{Reason: "The installer runs from this disk."}
+		return InstallChoice{Code: RefuseInstallerDisk}
 	}
 	if len(d.Partitions) == 0 {
-		return InstallChoice{Reason: "The disk is empty: erase it instead."}
+		return InstallChoice{Code: RefuseEmptyDisk}
 	}
 	if d.Table != "gpt" {
-		return InstallChoice{Reason: "Its partition table is not GPT."}
+		return InstallChoice{Code: RefuseNotGPT}
 	}
 	for _, p := range d.Partitions {
 		if sameTypes(p.Type) {
-			return InstallChoice{Reason: "It holds another system with the same partition types (" + p.Name + "): erase it or delete those partitions."}
+			return InstallChoice{Code: RefuseSameTypes, Partition: p.Name}
 		}
 		if p.Holds == "esp" && p.Size < espRoom {
-			return InstallChoice{Reason: smallESP}
+			return InstallChoice{Code: RefuseSmallESP}
 		}
 	}
 	if d.FreeTotal < MinBytes {
-		return InstallChoice{Reason: "Less than 64 GB of free space. Shrink a partition in its own system (Windows: Disk Management) or delete one."}
+		return InstallChoice{Code: RefuseLittleFree}
 	}
 	return InstallChoice{OK: true}
 }

@@ -26,7 +26,10 @@ type NotifyRequest struct {
 	Key string `json:"key,omitempty" doc:"Stable problem key, e.g. audit:disk."`
 
 	// Path Dashboard path to open from the notification.
-	Path     string   `json:"path,omitempty" doc:"Dashboard path to open from the notification."`
+	Path string `json:"path,omitempty" doc:"Dashboard path to open from the notification."`
+	// Code What the notification is about, for the dashboard to word.
+	Code     Code     `json:"code,omitempty" doc:"What the notification is about, for the dashboard to word."`
+	Fields   Fields   `json:"fields,omitempty" doc:"The values the code's words need."`
 	Severity Severity `json:"severity,omitempty"`
 	Tag      string   `json:"tag,omitempty"`
 	Title    string   `json:"title,omitempty"`
@@ -78,6 +81,11 @@ type OpenProblem struct {
 	Count    int       `json:"count"`
 	OpenedAt time.Time `json:"opened_at"`
 	Title    string    `json:"title"`
+	// Code What the problem is, for the dashboard to word; absent on a problem opened before codes.
+	Code   Code   `json:"code,omitempty" doc:"What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify."`
+	Fields Fields `json:"fields,omitempty" doc:"The values the code's words need."`
+	// Path Dashboard path to open from the problem.
+	Path string `json:"path,omitempty" doc:"Dashboard path to open from the problem."`
 }
 
 // ChannelFailure is a channel whose latest attempts failed.
@@ -126,11 +134,14 @@ type NotificationLogEntry struct {
 	Id         int64                  `json:"id"`
 
 	// Key Problem key; null for plain sends.
-	Key      *string                  `json:"key" doc:"Problem key; null for plain sends."`
-	Kind     NotificationLogEntryKind `json:"kind"`
-	Path     string                   `json:"path,omitempty"`
-	Severity Severity                 `json:"severity"`
-	Title    string                   `json:"title"`
+	Key  *string                  `json:"key" doc:"Problem key; null for plain sends."`
+	Kind NotificationLogEntryKind `json:"kind"`
+	Path string                   `json:"path,omitempty"`
+	// Code What the entry is about, for the dashboard to word; absent on an entry from before codes.
+	Code     Code     `json:"code,omitempty" doc:"What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent."`
+	Fields   Fields   `json:"fields,omitempty" doc:"The values the code's words need."`
+	Severity Severity `json:"severity"`
+	Title    string   `json:"title"`
 }
 
 // NotificationLogEntryKind is what a log entry records.

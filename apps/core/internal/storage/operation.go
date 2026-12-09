@@ -176,11 +176,14 @@ func (s *Service) notifyRemoval(ctx context.Context, rec removal, err error) {
 		Path:     "/storage",
 		Event:    "storage.disk",
 		Key:      "disk-remove:" + rec.Name,
+		Code:     notifications.CodeDiskRemoved,
+		Fields:   notifications.Fields{"disk": rec.Name, "device": rec.Disk},
 	}
 	if err != nil {
 		msg.Severity = notifications.Alert
 		msg.Title = "Disk " + rec.Name + " removal failed"
 		msg.Body = err.Error()
+		msg.Code, msg.Fields = notifications.CodeDiskRemovalFailed, notifications.Fields{"disk": rec.Name, "error": err.Error()}
 	}
 	if ctx == nil {
 		ctx = context.Background()

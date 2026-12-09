@@ -200,6 +200,8 @@ func (s *Service) watchChurn(ctx context.Context, open []notifications.ProblemSt
 				Detail: fmt.Sprintf("%d starts in the last hour", restarts),
 				Path:   "/settings/logs?unit=" + strings.TrimSuffix(u, ".service"),
 				Event:  "service.churn",
+				Code:   notifications.CodeUnitRestarting,
+				Fields: notifications.Fields{"unit": strings.TrimSuffix(u, ".service"), "starts": strconv.Itoa(restarts)},
 			}); err != nil {
 				s.log.Warn("failed to report unit churn", "unit", u, "error", err)
 			}

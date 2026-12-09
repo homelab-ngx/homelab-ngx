@@ -388,6 +388,7 @@ func (s *Service) checkStale(ctx context.Context) {
 		if _, err := s.notify.Report(ctx, notifications.Problem{
 			Key: staleKey(b.ID), Title: "Backup stale: " + b.Name,
 			Detail: "no successful run within two schedule intervals", Path: backupPath(b.ID, 0), Event: "backup.stale",
+			Code: notifications.CodeBackupStale, Fields: notifications.Fields{"backup": b.Name},
 		}); err != nil {
 			s.log.Warn("failed to send stale-backup notification", "backup", b.Name, "error", err)
 		}

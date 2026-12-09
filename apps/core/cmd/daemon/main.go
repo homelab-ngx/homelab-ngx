@@ -343,6 +343,7 @@ func run(configPath string) error {
 				Path:     "/settings/logs?unit=homelab-daemon",
 				Event:    "service.daemon",
 				Key:      "daemon-crash",
+				Code:     notifications.CodeDaemonRecovered,
 			})
 			return nil
 		})

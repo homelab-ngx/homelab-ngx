@@ -557,6 +557,8 @@ func (m *Module) notifyImageRelease(ctx context.Context) {
 			Body:     "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
 			Path:     "/settings/updates",
 			Event:    "core.available",
+			Code:     notifications.CodeReleaseReady,
+			Fields:   notifications.Fields{"version": st.Latest},
 		}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 			log.Warn("release notification not sent", "error", err)
 		}

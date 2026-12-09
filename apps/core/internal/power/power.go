@@ -544,16 +544,18 @@ func (s *Service) emitAction(ctx context.Context, a PowerAction, failMsg string)
 		return
 	}
 	sev := notifications.Info
-	title := "Host rebooting"
+	title, code := "Host rebooting", notifications.CodeHostRebooting
 	if a == PowerOff {
-		title = "Host shutting down"
+		title, code = "Host shutting down", notifications.CodeHostShuttingDown
 	}
+	var fields notifications.Fields
 	if failMsg != "" {
 		sev = notifications.Alert
-		title = "Host reboot failed"
+		title, code = "Host reboot failed", notifications.CodeHostRebootFailed
 		if a == PowerOff {
-			title = "Host poweroff failed"
+			title, code = "Host poweroff failed", notifications.CodeHostPoweroffFailed
 		}
+		fields = notifications.Fields{"error": failMsg}
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -563,6 +565,7 @@ func (s *Service) emitAction(ctx context.Context, a PowerAction, failMsg string)
 	if _, err := s.notify.Send(nctx, notifications.Message{
 		Severity: sev, Title: title, Body: failMsg,
 		Path: "/settings/system", Event: "host.power", Key: "host:power",
+		Code: code, Fields: fields,
 	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("power notification not sent", "error", err)
 	}

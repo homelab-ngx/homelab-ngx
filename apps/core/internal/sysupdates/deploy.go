@@ -257,6 +257,8 @@ func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreD
 				Path:     deployUpdatesPath,
 				Event:    ev,
 				Key:      fmt.Sprintf("core-deploy:%d", d.Id),
+				Code:     notifications.CodeHostUpdateNotStarted,
+				Fields:   notifications.Fields{"error": err.Error()},
 			}); nerr != nil && !errors.Is(nerr, notifications.ErrNoChannels) {
 				log.Warn("update start failure notification not sent", "id", d.Id, "error", nerr)
 			} else {
@@ -272,6 +274,7 @@ func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreD
 			Path:     deployUpdatesPath,
 			Event:    "host.rebuild",
 			Key:      fmt.Sprintf("host-rebuild:%d", d.Id),
+			Code:     notifications.CodeImageBuilding,
 		}); nerr != nil && !errors.Is(nerr, notifications.ErrNoChannels) {
 			log.Warn("build start notification not sent", "id", d.Id, "error", nerr)
 		}

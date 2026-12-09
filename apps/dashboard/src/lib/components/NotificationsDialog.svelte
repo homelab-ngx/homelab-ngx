@@ -7,6 +7,7 @@
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import AskButton from "#lib/components/ask/AskButton.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import { notificationWords } from "#lib/components/NotificationWords.svelte";
   import { ago, stamp } from "#lib/format.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
   import {
@@ -18,7 +19,6 @@
     isCoreHref,
     isEntryExpandable,
     LOG_PAGE,
-    notificationHref,
     notificationKeys,
     openOf,
     type DeliveryStatus,
@@ -164,10 +164,11 @@
           {:else}
             <ul class="divide-y divide-line border-t border-line">
               {#each open as p (p.key)}
-                {@const href = notificationHref(p.key, p.title)}
+                {@const href = entryHref(p)}
                 {@const isCore = isCoreHref(href)}
                 {@const entry = entryOf(p.key)}
-                {@const more = entry ? detail(entry) : ""}
+                {@const words = notificationWords({ ...p, body: entry?.body ?? "" })}
+                {@const more = detail(words)}
                 {@const expanded = !!expandedOpen[p.key]}
                 <li class="px-4 py-2">
                   <div class="flex items-start gap-2">
@@ -176,11 +177,11 @@
                         <a
                           class="block rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 {isCore ? 'text-core focus-visible:outline-core' : 'text-accent focus-visible:outline-accent'} {expanded ? 'font-medium break-words' : 'truncate'}"
                           {href}
-                          title={p.title}
+                          title={words.title}
                           onclick={onClose}
-                        >{p.title}</a>
+                        >{words.title}</a>
                       {:else}
-                        <span class="block {expanded ? 'font-medium break-words' : 'truncate'}" title={p.title}>{p.title}</span>
+                        <span class="block {expanded ? 'font-medium break-words' : 'truncate'}" title={words.title}>{words.title}</span>
                       {/if}
                       <p class="text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
                         <time datetime={p.opened_at} title={stamp(p.opened_at)}>{ago(p.opened_at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
@@ -197,14 +198,14 @@
                       <ChevronDown class="size-3.5 transition-transform {expanded ? 'rotate-180' : ''}" aria-hidden="true" />
                     </button>
                     {#if entry}
-                      <AskButton small title={p.title} subject={{ kind: "notification", ref: String(entry.id) }} />
+                      <AskButton small title={words.title} subject={{ kind: "notification", ref: String(entry.id) }} />
                     {/if}
                   </div>
                   {#if expanded}
                     <div class="mt-2 rounded-md bg-sunken px-2.5 py-2 text-xs whitespace-pre-wrap break-words text-muted">
-                      <p class="text-fg">{p.title}</p>
-                      {#if entry?.body && entry.body.trim() !== p.title.trim()}
-                        <p class="mt-1">{entry.body}</p>
+                      <p class="text-fg">{words.title}</p>
+                      {#if words.body && words.body.trim() !== words.title.trim()}
+                        <p class="mt-1">{words.body}</p>
                       {/if}
                     </div>
                   {/if}
@@ -237,14 +238,15 @@
                 {@const status = deliveryStatus(e)}
                 {@const statusText = formatDelivery(status)}
                 {@const hasError = status.kind === "issues" && status.hasError}
-                {@const more = detail(e)}
+                {@const words = notificationWords(e)}
+                {@const more = detail(words)}
                 {@const href = entryHref(e)}
                 {@const isCore = isCoreHref(href)}
                 {@const unread = e.id > seenUpTo}
                 {@const expanded = !!expandedLog[e.id]}
-                {@const hasBody = Boolean(e.body.trim() && e.body.trim() !== e.title.trim())}
+                {@const hasBody = Boolean(words.body.trim() && words.body.trim() !== words.title.trim())}
                 {@const errors = e.deliveries.filter((d) => !d.ok && !d.filtered && d.error)}
-                {@const expandable = isEntryExpandable(e)}
+                {@const expandable = isEntryExpandable({ ...e, ...words })}
                 <li class="px-4 py-2">
                   <div class="flex items-start gap-2">
                     {#if href}
@@ -255,7 +257,7 @@
                       >
                         <span class="flex items-start gap-1.5">
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full {isCore ? 'bg-core' : 'bg-accent'}" aria-label="Unread"></span>{/if}
-                          <span class="min-w-0 flex-1 group-hover:underline {isCore ? 'text-core' : 'text-accent'} {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
+                          <span class="min-w-0 flex-1 group-hover:underline {isCore ? 'text-core' : 'text-accent'} {expanded ? 'font-medium break-words' : 'truncate'}" title={words.title}>{words.title}</span>
                         </span>
                         {@render subtitle(e, more, expanded, statusText, hasError)}
                       </a>
@@ -263,7 +265,7 @@
                       <div class="min-w-0 flex-1">
                         <span class="flex items-start gap-1.5">
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-label="Unread"></span>{/if}
-                          <span class="min-w-0 flex-1 {expanded ? 'font-medium break-words' : 'truncate'}" title={e.title}>{e.title}</span>
+                          <span class="min-w-0 flex-1 {expanded ? 'font-medium break-words' : 'truncate'}" title={words.title}>{words.title}</span>
                         </span>
                         {@render subtitle(e, more, expanded, statusText, hasError)}
                       </div>
@@ -274,7 +276,7 @@
                         type="button"
                         class="btn btn-sm shrink-0 px-1.5"
                         aria-expanded={expanded}
-                        aria-label={expanded ? `Collapse ${e.title}` : `Expand ${e.title}`}
+                        aria-label={expanded ? `Collapse ${words.title}` : `Expand ${words.title}`}
                         onclick={() => (expandedLog[e.id] = !expanded)}
                       >
                         <ChevronDown class="size-3.5 transition-transform {expanded ? 'rotate-180' : ''}" aria-hidden="true" />
@@ -283,12 +285,12 @@
                       <span class="w-7 shrink-0" aria-hidden="true"></span>
                     {/if}
                     {#if urgency.tone === "bad" || urgency.tone === "warn"}
-                      <AskButton small title={e.title} subject={{ kind: "notification", ref: String(e.id) }} />
+                      <AskButton small title={words.title} subject={{ kind: "notification", ref: String(e.id) }} />
                     {/if}
                   </div>
                   {#if expanded && expandable}
                     <div class="mt-2 rounded-md bg-sunken px-2.5 py-2 text-xs whitespace-pre-wrap break-words text-muted">
-                      {#if hasBody}<p>{e.body}</p>{/if}
+                      {#if hasBody}<p>{words.body}</p>{/if}
                       {#each errors as d (d.channel)}
                         <p class="mt-1 text-bad">{d.channel}: {d.error}</p>
                       {/each}

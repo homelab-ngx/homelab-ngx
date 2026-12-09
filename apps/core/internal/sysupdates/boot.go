@@ -151,6 +151,8 @@ func (m *Module) notifyBoot(ctx context.Context) {
 			Detail: "The boot check found: " + why + ". The host stayed up, because this version ran before; restarting it would not help.",
 			Path:   "/settings/updates",
 			Event:  "core.update",
+			Code:   notifications.CodeBootCheckFailed,
+			Fields: notifications.Fields{"check": why},
 		})
 	}
 	if fb, ok := coreFellBack(); ok {
@@ -160,6 +162,8 @@ func (m *Module) notifyBoot(ctx context.Context) {
 			Detail: "The daemon did not answer on it at boot, so the host runs core " + fb.To + ", the version before.",
 			Path:   "/settings/updates",
 			Event:  "core.update",
+			Code:   notifications.CodeCoreFellBack,
+			Fields: notifications.Fields{"from": fb.From, "to": fb.To},
 		})
 	}
 	if _, err := m.notify.Reconcile(ctx, imageBootScope, current); err != nil {

@@ -28,6 +28,7 @@ func (d dbStore) Problems(ctx context.Context) ([]ProblemState, error) {
 		out = append(out, ProblemState{
 			Key: r.Key, Title: r.Title, Count: int(r.Count),
 			OpenedAt: time.UnixMilli(r.OpenedAt), LastSentAt: time.UnixMilli(r.LastSentAt),
+			Code: Code(r.Code), Fields: decodeFields(r.Fields), Path: r.Path,
 		})
 	}
 	return out, nil
@@ -41,6 +42,7 @@ func (d dbStore) Commit(ctx context.Context, c Change) ([]Entry, error) {
 			if err := q.UpsertNotificationProblem(ctx, store.UpsertNotificationProblemParams{
 				Key: p.Key, Title: p.Title, OpenedAt: p.OpenedAt.UnixMilli(),
 				LastSentAt: p.LastSentAt.UnixMilli(), Count: int64(p.Count),
+				Code: string(p.Code), Fields: encodeFields(p.Fields), Path: p.Path,
 			}); err != nil {
 				return err
 			}
@@ -59,6 +61,7 @@ func (d dbStore) Commit(ctx context.Context, c Change) ([]Entry, error) {
 			id, err := q.InsertNotification(ctx, store.InsertNotificationParams{
 				At: e.At.UnixMilli(), Key: key, Kind: e.Kind, Event: e.Event, Path: e.Path,
 				Severity: string(e.Severity), Title: e.Title, Body: e.Body,
+				Code: string(e.Code), Fields: encodeFields(e.Fields),
 			})
 			if err != nil {
 				return err
@@ -104,6 +107,7 @@ func (d dbStore) Log(ctx context.Context, before int64, limit int) ([]Entry, err
 		out[i] = Entry{
 			ID: r.ID, At: time.UnixMilli(r.At), Kind: r.Kind, Event: r.Event, Path: r.Path,
 			Severity: Severity(r.Severity), Title: r.Title, Body: r.Body, Deliveries: []Delivery{},
+			Code: Code(r.Code), Fields: decodeFields(r.Fields),
 		}
 		if r.Key != nil {
 			out[i].Key = *r.Key

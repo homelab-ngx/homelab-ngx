@@ -26,6 +26,7 @@ describe("NotificationsDialog", () => {
         key: null,
         kind: "sent",
         severity: "info",
+        path: "/settings/updates",
         title: "Updated to 0.2.5",
         body: "",
         deliveries: [],
@@ -156,6 +157,67 @@ describe("NotificationsDialog", () => {
     expect(screen.getByRole("link", { name: "Backup 4 failed" })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Expand notification" }));
     expect(screen.getAllByText("Backup 4 failed").length).toBeGreaterThanOrEqual(2);
+    vi.restoreAllMocks();
+  });
+
+  it("words coded entries and open problems from their fields, and shows uncoded ones as sent", async () => {
+    const logEntries: Entry[] = [
+      {
+        id: 21,
+        at: "2026-11-28T10:00:00Z",
+        key: "backup:4",
+        kind: "opened",
+        path: "/backups/4?run=9",
+        severity: "alert",
+        title: "Backup failed: Media",
+        body: "Backup failed: Media · disk full",
+        code: "backup_failed",
+        fields: { backup: "Media", error: "disk full" },
+        deliveries: [],
+      },
+      {
+        id: 20,
+        at: "2026-11-27T10:00:00Z",
+        key: null,
+        kind: "sent",
+        severity: "info",
+        title: "Old phrase from an older daemon",
+        body: "",
+        deliveries: [],
+      },
+    ];
+    vi.spyOn(api, "GET").mockImplementation(async (path: string) => {
+      if (path === "/notifications/log") return { data: logEntries, response: new Response(null, { status: 200 }) } as never;
+      return { data: { provider: "none" }, response: new Response(null, { status: 200 }) } as never;
+    });
+    const snapshot: Snapshot = {
+      history: [],
+      failing_channels: {},
+      open: {
+        "backup:4": {
+          count: 1,
+          opened_at: "2026-11-28T10:00:00Z",
+          title: "Backup failed: Media",
+          code: "backup_failed",
+          fields: { backup: "Media", error: "disk full" },
+          path: "/backups/4?run=9",
+        },
+      },
+      latest_id: 21,
+      read_up_to: 21,
+      unread: 0,
+    };
+
+    render(Harness, { props: { client: new QueryClient(), snapshot, onClose: vi.fn() } });
+
+    await screen.findByText("Old phrase from an older daemon");
+    const links = screen.getAllByRole("link", { name: /^Backup Media failed/ });
+    expect(links.length).toBe(2);
+    for (const l of links) expect(l.getAttribute("href")).toBe("/backups/4?run=9");
+    expect(screen.getAllByText(/disk full/).length).toBeGreaterThanOrEqual(1);
+    // No key and no path: shown as sent, and not linked by reading its title.
+    expect(await screen.findByText("Old phrase from an older daemon")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Old phrase/ })).toBeNull();
     vi.restoreAllMocks();
   });
 });

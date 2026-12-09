@@ -336,17 +336,17 @@ func (s *Service) Plan(ctx context.Context, disk string, erase bool, esp string,
 		return InstallPlan{}, err
 	}
 	if c := choice(d, erase); !c.OK {
-		return InstallPlan{Reason: c.Reason, Rows: []InstallPlanRow{}}, nil
+		return InstallPlan{Code: c.Code, Partition: c.Partition, Rows: []InstallPlanRow{}}, nil
 	}
 	shared, err := s.sharedESP(ctx, d, esp)
 	if err != nil {
 		return InstallPlan{}, err
 	}
 	existing := existingESP(d, erase, shared)
-	if why, err := s.espHasRoom(ctx, existing); err != nil {
+	if full, err := s.espHasRoom(ctx, existing); err != nil {
 		return InstallPlan{}, err
-	} else if why != "" {
-		return InstallPlan{Reason: why, Rows: []InstallPlanRow{}}, nil
+	} else if full != nil {
+		return *full, nil
 	}
 	defs, done, err := definitionsFor(existing != "")
 	if err != nil {
@@ -435,33 +435,33 @@ func ownKernels(dir string) (size uint64) {
 	return size
 }
 
-// espHasRoom says why the existing ESP dev cannot take the install's boot
-// loader and kernels, "" when it can (or dev is "": the install makes its
+// espHasRoom returns the refused plan when the existing ESP dev cannot take the install's boot
+// loader and kernels, nil when it can (or dev is "": the install makes its
 // own). It mounts the ESP read-only at a place of its own, since a plan may
 // be asked for while an install has the ESP mounted.
-func (s *Service) espHasRoom(ctx context.Context, dev string) (string, error) {
+func (s *Service) espHasRoom(ctx context.Context, dev string) (*InstallPlan, error) {
 	if dev == "" {
-		return "", nil
+		return nil, nil
 	}
 	dir, err := workDir("room-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer os.Remove(dir)
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "installer", Name: "mount", Args: []string{"-o", "ro", dev, dir}}); err != nil {
-		return "", fmt.Errorf("mount %s: %w", dev, err)
+		return nil, fmt.Errorf("mount %s: %w", dev, err)
 	}
 	free, ferr := espFree(dir)
 	if _, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "installer", Name: "umount", Args: []string{dir}}); err != nil && ferr == nil {
 		ferr = fmt.Errorf("umount %s: %w", dev, err)
 	}
 	if ferr != nil {
-		return "", ferr
+		return nil, ferr
 	}
 	if free < espRoom {
-		return fmt.Sprintf("The EFI partition %s has %d MB free; this system's kernels need 400 MB there.", filepath.Base(dev), free/mib), nil
+		return &InstallPlan{Code: RefuseESPFull, Partition: filepath.Base(dev), FreeMB: free / mib, Rows: []InstallPlanRow{}}, nil
 	}
-	return "", nil
+	return nil, nil
 }
 
 // definitionsFor is the image's partition definitions, without the ESP's
@@ -541,7 +541,7 @@ func parsePlan(stdout, output string) InstallPlan {
 			reason = l
 		}
 	}
-	return InstallPlan{Reason: reason, Rows: []InstallPlanRow{}}
+	return InstallPlan{Code: RefuseRepart, Reason: reason, Rows: []InstallPlanRow{}}
 }
 
 // seedRandom has systemd-repart make up partition UUIDs. Its default seed
@@ -578,7 +578,7 @@ func (s *Service) Install(ctx context.Context, token, disk string, erase bool, s
 		return err
 	}
 	if c := choice(d, erase); !c.OK {
-		return fmt.Errorf("%w: %s", ErrInvalid, c.Reason)
+		return fmt.Errorf("%w: %s", ErrInvalid, refusalText(c))
 	}
 	shared, err := s.sharedESP(ctx, d, setup.ESP)
 	if err != nil {
@@ -591,10 +591,10 @@ func (s *Service) Install(ctx context.Context, token, disk string, erase bool, s
 	if err != nil {
 		return err
 	}
-	if why, err := s.espHasRoom(ctx, existingESP(d, erase, shared)); err != nil {
+	if full, err := s.espHasRoom(ctx, existingESP(d, erase, shared)); err != nil {
 		return err
-	} else if why != "" {
-		return fmt.Errorf("%w: %s", ErrInvalid, why)
+	} else if full != nil {
+		return fmt.Errorf("%w: the EFI partition %s has %d MB free; this system's kernels need 400 MB there", ErrInvalid, full.Partition, full.FreeMB)
 	}
 	if !erase && setup.Region != 0 && !regionOK(d, setup.Region) {
 		return fmt.Errorf("%w: no free region at byte %d of %s", ErrInvalid, setup.Region, disk)
