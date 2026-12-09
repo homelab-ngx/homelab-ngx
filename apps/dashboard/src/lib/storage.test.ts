@@ -488,13 +488,17 @@ describe("arrays and roles", () => {
     expect([1, 2, 4].map((n) => defaultCopies("pool", n))).toEqual([1, 2, 2]);
   });
 
-  it("warns of a one-disk Pool and an HDD in a Cache", () => {
+  it("warns of a 1-copy Pool and an HDD in a Cache", () => {
     const ssd = { kind: "ssd" as const };
     const hdd = { kind: "hdd" as const };
-    expect(createWarnings("pool", [hdd])).toEqual(["one_disk"]);
+    expect(createWarnings("pool", [hdd])).toEqual(["one_copy"]);
     expect(createWarnings("pool", [hdd, hdd])).toEqual([]);
+    expect(createWarnings("pool", [hdd, hdd], 1)).toEqual(["one_copy"]);
+    expect(createWarnings("pool", [hdd, hdd], 2)).toEqual([]);
     expect(createWarnings("pool", [])).toEqual([]);
+    expect(createWarnings("pool", [], 1)).toEqual([]);
     expect(createWarnings("cache", [ssd])).toEqual([]);
+    expect(createWarnings("cache", [ssd], 1)).toEqual([]);
     expect(createWarnings("cache", [ssd, hdd])).toEqual(["hdd_in_cache"]);
   });
 

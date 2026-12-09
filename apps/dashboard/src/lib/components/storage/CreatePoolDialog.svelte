@@ -38,7 +38,7 @@
   const kept = $derived(Math.min(copies ?? defaultCopies(role, picked.length), most));
   const erased = $derived(withContents(picked));
   const tiers = $derived(role === "pool" ? tiering(picked) : null);
-  const warnings = $derived(createWarnings(role, picked));
+  const warnings = $derived(createWarnings(role, picked, kept));
   const blocked = $derived.by(() => {
     if (!path) return `All nine ${noun} mount points are taken.`;
     if (picked.length === 0) return "Pick at least one disk.";
@@ -138,8 +138,8 @@
 
     {#each warnings as w (w)}
       <p class="text-warn">
-        {#if w === "one_disk"}
-          1 disk, 1 copy: if the disk fails, the Pool is lost. Back it up.
+        {#if w === "one_copy"}
+          1 copy: if a disk fails, all data is lost. Use 2 copies or back up critical data.
         {:else}
           An HDD is slow for app data. A Cache is meant for SSDs.
         {/if}

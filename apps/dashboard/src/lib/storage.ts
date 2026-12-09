@@ -564,14 +564,18 @@ export const defaultCopies = (r: ArrayRole, n: number): number => (r === "cache"
 /**
  * What the Create dialog warns of, as codes for the component to word. Neither
  * is refused:
- * - one_disk: a Pool on one disk keeps one copy, so a disk failure loses it;
+ * - one_copy: a Pool with one copy loses all data if a disk fails;
  * - hdd_in_cache: a Cache meant for fast disks holds an HDD.
  */
-export type CreateWarning = "one_disk" | "hdd_in_cache";
+export type CreateWarning = "one_copy" | "hdd_in_cache";
 
-export function createWarnings(r: ArrayRole, disks: Pick<Disk, "kind">[]): CreateWarning[] {
+export function createWarnings(
+  r: ArrayRole,
+  disks: Pick<Disk, "kind">[],
+  copies: number = defaultCopies(r, disks.length),
+): CreateWarning[] {
   const out: CreateWarning[] = [];
-  if (r === "pool" && disks.length === 1) out.push("one_disk");
+  if (r === "pool" && disks.length > 0 && copies === 1) out.push("one_copy");
   if (r === "cache" && disks.some((d) => d.kind === "hdd")) out.push("hdd_in_cache");
   return out;
 }
