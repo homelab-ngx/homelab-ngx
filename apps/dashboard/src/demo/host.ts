@@ -2600,6 +2600,8 @@ export function approve(
     );
   if (disabled !== undefined) s.disabled_services = [...disabled];
   if (declined !== undefined) s.declined_grants = [...declined];
+  // The first approval installs the stack, and it starts at boot from then on.
+  if (!s.approved) s.autostart = true;
   s.approved = s.fetched;
   s.new_grants = [];
   s.grant_changes = [];

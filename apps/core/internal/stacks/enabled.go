@@ -1288,6 +1288,13 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 			return httpx.Conflict("stale_rev",
 				"stack %q is now at commit %s, not %s; look at it again before approving", name, r.FetchedRev, req.Rev)
 		}
+		// The first approval installs the stack: from then on it starts
+		// at boot. A later approval leaves the operator's choice alone.
+		if r.ApprovedRev == "" {
+			if err := q.SetStackAutostart(ctx, store.SetStackAutostartParams{Name: name, Autostart: 1}); err != nil {
+				return err
+			}
+		}
 		if req.Disabled != nil {
 			if err := q.SetStackMaskedUnits(ctx, store.SetStackMaskedUnitsParams{
 				Name: name, MaskedUnits: encodeMasks(nextDisabledToStore),

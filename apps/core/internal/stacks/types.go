@@ -25,7 +25,7 @@ type Stack struct {
 	Approved *StackRevision `json:"approved,omitempty" doc:"The commit the runtime may build. Absent until the first approval."`
 
 	// Autostart The stack starts after the host boots.
-	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing."`
+	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off until its first approval turns it on, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing."`
 
 	// Commits Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read.
 	Commits []StackCommit `json:"commits" doc:"Commits of the fetched source since the running generation, newest first. Empty when it is up to date or the history cannot be read."`

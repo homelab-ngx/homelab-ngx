@@ -333,9 +333,10 @@ func TestAnUnapprovedStackDoesNotStartAtBoot(t *testing.T) {
 	}
 }
 
-// A new stack starts at boot only once the operator sets it to, approved or
-// not: adding it is not choosing to keep it running.
-func TestANewStackDoesNotAutostart(t *testing.T) {
+// A new stack does not start at boot until it is approved: adding it is not
+// choosing to keep it. The first approval (Approve and Install) turns Start
+// at Boot on; a later approval leaves the operator's choice alone.
+func TestTheFirstApprovalTurnsOnAutostart(t *testing.T) {
 	t.Parallel()
 	svc, fs, h := newServiceOn(t)
 	ctx := context.Background()
@@ -343,15 +344,41 @@ func TestANewStackDoesNotAutostart(t *testing.T) {
 	if _, err := svc.Add(ctx, src, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
-		t.Fatal(err)
-	}
 	if s, _ := svc.Get(ctx, "immich"); s.Autostart {
-		t.Fatal("a new stack autostarts")
+		t.Fatal("a stack added and not approved autostarts")
 	}
 	svc.bootID = func() string { return "boot-1" }
 	svc.StartWanted(ctx)
 	if h.running {
-		t.Fatal("a stack not set to autostart started at boot")
+		t.Fatal("a stack never approved started at boot")
+	}
+
+	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := svc.Get(ctx, "immich"); !s.Autostart {
+		t.Fatal("the first approval did not turn on autostart")
+	}
+	svc.bootID = func() string { return "boot-2" }
+	svc.StartWanted(ctx)
+	if !h.running {
+		t.Fatal("an approved stack set to autostart did not start at boot")
+	}
+	finished(t, svc, svc.Stop)
+
+	// The operator turns it off; approving again keeps it off.
+	if _, err := svc.SetAutostart(ctx, "immich", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := svc.Get(ctx, "immich"); s.Autostart {
+		t.Fatal("a later approval turned autostart back on")
+	}
+	svc.bootID = func() string { return "boot-3" }
+	svc.StartWanted(ctx)
+	if h.running {
+		t.Fatal("a stack the operator turned off started at boot")
 	}
 }

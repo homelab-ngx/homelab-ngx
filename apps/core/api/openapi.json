@@ -7200,7 +7200,7 @@
             "description": "The commit the runtime may build. Absent until the first approval."
           },
           "autostart": {
-            "description": "The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing.",
+            "description": "The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off until its first approval turns it on, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing.",
             "type": "boolean"
           },
           "commits": {

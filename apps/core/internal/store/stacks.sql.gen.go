@@ -239,7 +239,7 @@ type InsertStackParams struct {
 	SshKey     string
 }
 
-// A new stack does not start at boot until the operator sets it to.
+// A new stack does not start at boot until its first approval.
 func (q *Queries) InsertStack(ctx context.Context, arg InsertStackParams) error {
 	_, err := q.db.ExecContext(ctx, insertStack,
 		arg.Name,

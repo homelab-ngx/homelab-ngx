@@ -40,10 +40,6 @@ func newV7Runtime(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 	if _, err := svc.Approve(context.Background(), "immich", "aaaaaaa1"); err != nil {
 		t.Fatal(err)
 	}
-	// Set to start at boot, as the operator sets a stack they keep.
-	if _, err := svc.SetAutostart(context.Background(), "immich", true); err != nil {
-		t.Fatal(err)
-	}
 	return svc, fs, h
 }
 

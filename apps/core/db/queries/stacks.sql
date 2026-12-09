@@ -4,7 +4,7 @@ SELECT * FROM stacks ORDER BY name;
 -- name: GetStack :one
 SELECT * FROM stacks WHERE name = ?;
 
--- A new stack does not start at boot until the operator sets it to.
+-- A new stack does not start at boot until its first approval.
 -- name: InsertStack :exec
 INSERT INTO stacks (name, source, created_at, fetched_rev, fetched_url, fetched_manifest, fetched_min_version, fetched_at, ssh_key, autostart)
 VALUES (sqlc.arg(name), sqlc.arg(source), sqlc.arg(now), sqlc.arg(rev), sqlc.arg(url), sqlc.arg(manifest), sqlc.arg(min_version), sqlc.arg(now), sqlc.arg(ssh_key), 0);
