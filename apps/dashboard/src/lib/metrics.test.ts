@@ -6,6 +6,8 @@ import {
   CORE_HUE,
   emptyFrames,
   mood,
+  powerStat,
+  summaryRange,
   OTHER_HUE,
   PARTS,
   STACK_HUES,
@@ -190,5 +192,29 @@ describe("uptime", () => {
     expect(uptime(0, 6.5 * 86400 * 1000)).toBe("6 d");
     expect(uptime(0, 3 * 3600 * 1000 + 5)).toBe("3 h");
     expect(uptime(0, 12 * 60 * 1000)).toBe("12 min");
+  });
+});
+
+describe("the span figures", () => {
+  const stat = (avg: number | null, minutes = 10) => ({ avg, p99: avg, minutes });
+  const summary = (wall: number | null, cpu: number | null) => ({
+    range: "24h" as const,
+    minutes: 10,
+    net_rx: 1,
+    net_tx: 1,
+    temp_cpu: stat(40),
+    temp_disk: stat(35),
+    power_cpu: stat(cpu, cpu === null ? 0 : 10),
+    power_wall: stat(wall, wall === null ? 0 : 10),
+  });
+  it("reads Live as the last 24 hours", () => {
+    expect(summaryRange("live")).toBe("24h");
+    expect(summaryRange("7d")).toBe("7d");
+  });
+  it("shows the meter's power, else the CPU package's", () => {
+    expect(powerStat(summary(30, 8))?.source).toBe("wall");
+    expect(powerStat(summary(null, 8))).toEqual({ source: "cpu", stat: stat(8) });
+    expect(powerStat(summary(null, null))).toBeUndefined();
+    expect(powerStat(undefined)).toBeUndefined();
   });
 });

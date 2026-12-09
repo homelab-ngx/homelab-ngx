@@ -4504,6 +4504,95 @@
         ],
         "type": "object"
       },
+      "MetricsStat": {
+        "additionalProperties": false,
+        "properties": {
+          "avg": {
+            "description": "Average of the stored minutes; null without readings.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "minutes": {
+            "description": "Stored minutes with a reading.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p99": {
+            "description": "The minute value only 1% of the stored minutes exceed (nearest rank); null without readings.",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "avg",
+          "p99",
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "MetricsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "description": "Stored minutes of the host in the range; a minute the daemon did not run is missing.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "net_rx": {
+            "description": "Bytes received by the host's physical interfaces over the stored minutes; null without readings.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "net_tx": {
+            "description": "Bytes sent by the host's physical interfaces over the stored minutes; null without readings.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "power_cpu": {
+            "$ref": "#/components/schemas/MetricsStat",
+            "description": "CPU package power in W."
+          },
+          "power_wall": {
+            "$ref": "#/components/schemas/MetricsStat",
+            "description": "The power meter's reading in W."
+          },
+          "range": {
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "type": "string"
+          },
+          "temp_cpu": {
+            "$ref": "#/components/schemas/MetricsStat",
+            "description": "CPU package temperature in °C."
+          },
+          "temp_disk": {
+            "$ref": "#/components/schemas/MetricsStat",
+            "description": "System disk temperature in °C."
+          }
+        },
+        "required": [
+          "range",
+          "minutes",
+          "net_rx",
+          "net_tx",
+          "temp_cpu",
+          "temp_disk",
+          "power_cpu",
+          "power_wall"
+        ],
+        "type": "object"
+      },
       "MountRequest": {
         "additionalProperties": false,
         "properties": {
@@ -23438,6 +23527,160 @@
           }
         },
         "summary": "Live metrics: a snapshot of the last 15 minutes, then a sample every 2 s.",
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
+    "/metrics/summary": {
+      "get": {
+        "description": "From the stored minutes. Traffic is each minute's average rate times 60 s, summed: a minute the daemon did not run is not counted. Temperature and power are the average and the 99th percentile of the minute averages.",
+        "operationId": "getMetricsSummary",
+        "parameters": [
+          {
+            "description": "How far back.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "required": true,
+            "schema": {
+              "description": "How far back.",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The host's network traffic, temperature and power over a range.",
         "tags": [
           "metrics"
         ]

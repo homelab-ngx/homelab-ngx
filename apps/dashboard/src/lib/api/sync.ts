@@ -44,6 +44,7 @@ export const keys = {
   logs: (unit: string, search: string, level: string) => ["daemon", "logs", unit, search, level] as const,
   logViewerConfig: ["daemon", "log-viewer-config"] as const,
   metricsHistory: (range: string) => ["daemon", "metrics-history", range] as const,
+  metricsSummary: (range: string) => ["daemon", "metrics", "summary", range] as const,
   powerProfiles: ["daemon", "metrics", "power-profiles"] as const,
   powerProfilesFor: (range: string, idleOnly: boolean) => ["daemon", "metrics", "power-profiles", range, idleOnly] as const,
 

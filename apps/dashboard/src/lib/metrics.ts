@@ -336,3 +336,20 @@ export function uptime(bootedAt: number, now = Date.now()): string {
   if (s >= 3600) return `${Math.floor(s / 3600)} h`;
   return `${Math.floor(s / 60)} min`;
 }
+
+export type Summary = Schema<"MetricsSummary">;
+export type Stat = Schema<"MetricsStat">;
+
+/** The span the Overview's figures cover: Live reads the last 24 hours. */
+export const summaryRange = (range: "live" | "24h" | "7d" | "30d"): "24h" | "7d" | "30d" => (range === "live" ? "24h" : range);
+
+/** A stat with readings, or undefined. */
+export const statOrNone = (s: Stat | undefined): Stat | undefined => (s && s.avg !== null && s.p99 !== null && s.minutes > 0 ? s : undefined);
+
+/** The power figure the Overview shows: the meter's where the span has its readings, else the CPU package's. */
+export function powerStat(s: Summary | undefined): { source: "wall" | "cpu"; stat: Stat } | undefined {
+  const wall = statOrNone(s?.power_wall);
+  if (wall) return { source: "wall", stat: wall };
+  const cpu = statOrNone(s?.power_cpu);
+  return cpu ? { source: "cpu", stat: cpu } : undefined;
+}

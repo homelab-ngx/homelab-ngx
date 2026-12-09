@@ -46,7 +46,7 @@ import {
   updateSubvolumeProfile,
   type Host,
 } from "./host.ts";
-import { history } from "./metrics.ts";
+import { history, summary } from "./metrics.ts";
 import {
   clearNotificationLog,
   createNotificationChannel,
@@ -598,6 +598,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/marketplaces-search": (h, c) =>
     searchMarketplace(h, c.query.get("q") ?? ""),
   "/metrics/history": (h, c) => history(h, c.query.get("range") ?? "24h"),
+  "/metrics/summary": (h, c) => summary(h, c.query.get("range") ?? "24h"),
   "/notification-channels": (h) => listNotificationChannels(h),
   "/notifications": (h) => snapshotOf(h),
   "/notifications/log": (h, c) =>

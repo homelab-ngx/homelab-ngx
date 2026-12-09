@@ -32,7 +32,7 @@ describe("the demo's API", () => {
     for (const [path, ops] of Object.entries(openapi.paths)) {
       if (!("get" in ops) || none.has(path)) continue;
       const url = path.replace(/{(\w+)}/g, (_, n: string) => fill[n] ?? "1").replace("/stack-updates/1", "/stack-updates/1000");
-      const r = await d.send("GET", url + (path === "/metrics/history" ? "?range=24h" : path === "/logs" ? "?unit=x" : ""));
+      const r = await d.send("GET", url + (path === "/metrics/history" || path === "/metrics/summary" ? "?range=24h" : path === "/logs" ? "?unit=x" : ""));
       expect(r.status, path).toBe(200);
     }
   });

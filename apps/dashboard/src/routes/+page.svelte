@@ -49,7 +49,7 @@
   import { profileMarks } from "#lib/power-meter.ts";
   import { watts } from "#lib/power-profile.ts";
   import { LiveMetrics } from "#lib/live-metrics.svelte.ts";
-  import { assignStackHues, byScope, CORE_HUE, latest, mood, PAIR_HUES, PARTS, stackTableRows, topStacks, type Frames, type Line, type Mood, type Resource } from "#lib/metrics.ts";
+  import { assignStackHues, byScope, CORE_HUE, latest, mood, PAIR_HUES, PARTS, powerStat, stackTableRows, statOrNone, summaryRange, topStacks, type Frames, type Line, type Mood, type Resource, type Summary } from "#lib/metrics.ts";
   import { fetchSettingsStatus, settingsStatusKey } from "#lib/settings.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import { fullness, poolsSummary } from "#lib/storage.ts";
@@ -86,6 +86,17 @@
     refetchInterval: poll.slow,
     placeholderData: keepPreviousData,
   }));
+  // Totals and averages over the selected span; Live reads the last 24 hours.
+  const summary = createQuery(() => ({
+    queryKey: keys.metricsSummary(summaryRange(range)),
+    queryFn: () => call<Summary>(api.GET("/metrics/summary", { params: { query: { range: summaryRange(range) } } })),
+    refetchInterval: poll.slow,
+    placeholderData: keepPreviousData,
+  }));
+  const netRx = $derived(summary.data?.net_rx ?? undefined);
+  const netTx = $derived(summary.data?.net_tx ?? undefined);
+  const tempStat = $derived(statOrNone(summary.data?.temp_cpu));
+  const power = $derived(powerStat(summary.data));
   const client = useQueryClient();
   const stacks = createQuery(() => stacksQuery());
   const services = createQuery(() => servicesQuery(client));
@@ -411,7 +422,10 @@
     </button>
   {/each}
   <dl class="flex flex-wrap gap-x-4 text-xs text-muted">
-    {#if range === "live"}<div class="flex gap-1.5"><dt>Span</dt><dd class="text-fg">15 minutes</dd></div>{/if}
+    {#if range === "live"}
+      <div class="flex gap-1.5"><dt>Span</dt><dd class="text-fg">15 minutes</dd></div>
+      <div class="flex gap-1.5"><dt>Totals and Averages</dt><dd class="text-fg">24 hours</dd></div>
+    {/if}
     <div class="flex gap-1.5">
       <dt>Interval</dt>
       <dd class="text-fg">{range === "live" ? "2 s" : range === "24h" ? "1 minute" : range === "7d" ? "5 minutes" : "30 minutes"}</dd>
@@ -474,18 +488,56 @@
       <Chart at={shown.at} lines={two("Read", shown.host.disk_read, "Written", shown.host.disk_write)} format={rate} floor={1e6} sync="overview" label="Disk reads and writes" />
     </section>
     <section class="card min-w-0">
-      <h2 class="font-semibold">Network</h2>
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 class="font-semibold">
+          <Help label="Network">
+            Received and Sent are the bytes the host's network ports moved over the span, 24 hours while Live is on. Time
+            the host was off or restarting is not counted.
+          </Help>
+        </h2>
+        {#if netRx !== undefined || netTx !== undefined}
+          <dl class="flex gap-x-3 text-xs text-muted" aria-label="Network totals">
+            <div class="flex gap-1"><dt>Received</dt><dd class="tabular-nums text-fg">{bytes(netRx ?? 0)}</dd></div>
+            <div class="flex gap-1"><dt>Sent</dt><dd class="tabular-nums text-fg">{bytes(netTx ?? 0)}</dd></div>
+          </dl>
+        {/if}
+      </div>
       <Chart at={shown.at} lines={two("Received", shown.host.net_rx, "Sent", shown.host.net_tx)} format={rate} floor={1e5} sync="overview" label="Network traffic" />
     </section>
     <section class="card min-w-0">
-      <h2 class="font-semibold">Temperature</h2>
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 class="font-semibold">
+          <Help label="Temperature">
+            Average and P99 are the CPU's over the span, 24 hours while Live is on. P99 is the temperature only 1% of the
+            minutes went above.
+          </Help>
+        </h2>
+        {#if tempStat}
+          <dl class="flex gap-x-3 text-xs text-muted" aria-label="CPU temperature over the span">
+            <div class="flex gap-1"><dt>Average</dt><dd class="tabular-nums text-fg">{degrees(tempStat.avg ?? 0)}</dd></div>
+            <div class="flex gap-1"><dt>P99</dt><dd class="tabular-nums">{degrees(tempStat.p99 ?? 0)}</dd></div>
+          </dl>
+        {/if}
+      </div>
       <Chart at={shown.at} lines={two("CPU", shown.temp_cpu, "System Disk", shown.temp_disk)} format={degrees} floor={60} sync="overview" label="Temperatures" />
     </section>
     {#if powerLines(shown).length}
       <section class="card min-w-0">
-        <h2 class="font-semibold">
-          <Help label="Power">Wall is the power meter's reading of the whole machine, CPU the processor alone. A dashed line marks a profile change.</Help>
-        </h2>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h2 class="font-semibold">
+            <Help label="Power">
+              Wall is the power meter's reading of the whole machine, CPU the processor alone. A dashed line marks a profile
+              change. Average and P99 are the wall's over the span (the CPU's without a meter), 24 hours while Live is on.
+              P99 is the power only 1% of the minutes went above.
+            </Help>
+          </h2>
+          {#if power}
+            <dl class="flex gap-x-3 text-xs text-muted" aria-label="{power.source === 'wall' ? 'Wall' : 'CPU'} power over the span">
+              <div class="flex gap-1"><dt>Average</dt><dd class="tabular-nums text-fg">{watts(power.stat.avg)}</dd></div>
+              <div class="flex gap-1"><dt>P99</dt><dd class="tabular-nums">{watts(power.stat.p99)}</dd></div>
+            </dl>
+          {/if}
+        </div>
         <Chart
           at={shown.at}
           lines={powerLines(shown)}

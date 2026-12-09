@@ -151,3 +151,26 @@ type MetricsProfilePower struct {
 	Wall        Num    `json:"wall" doc:"Average power meter reading in W; null without readings."`
 	CPU         Num    `json:"cpu" doc:"Average CPU package power in W; null without readings."`
 }
+
+// MetricsSummary is a range's totals and averages for the host, from the
+// stored minutes.
+type MetricsSummary struct {
+	Range MetricsRange `json:"range"`
+	// Minutes is how many minutes of the range are stored for the host.
+	Minutes int `json:"minutes" doc:"Stored minutes of the host in the range; a minute the daemon did not run is missing."`
+	// NetRx and NetTx are the bytes the host's network interfaces moved.
+	NetRx     Num         `json:"net_rx" doc:"Bytes received by the host's physical interfaces over the stored minutes; null without readings."`
+	NetTx     Num         `json:"net_tx" doc:"Bytes sent by the host's physical interfaces over the stored minutes; null without readings."`
+	TempCPU   MetricsStat `json:"temp_cpu" doc:"CPU package temperature in °C."`
+	TempDisk  MetricsStat `json:"temp_disk" doc:"System disk temperature in °C."`
+	PowerCPU  MetricsStat `json:"power_cpu" doc:"CPU package power in W."`
+	PowerWall MetricsStat `json:"power_wall" doc:"The power meter's reading in W."`
+}
+
+// MetricsStat is the average and the 99th percentile of a figure's stored
+// minutes.
+type MetricsStat struct {
+	Avg     Num `json:"avg" doc:"Average of the stored minutes; null without readings."`
+	P99     Num `json:"p99" doc:"The minute value only 1% of the stored minutes exceed (nearest rank); null without readings."`
+	Minutes int `json:"minutes" doc:"Stored minutes with a reading."`
+}

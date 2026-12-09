@@ -85,6 +85,32 @@ export function history(h: Host, range: string): Schema<"MetricsHistory"> {
   return { frames: frames(h, now - span, now, step), profile_changes: changes };
 }
 
+/** The range's totals and averages, read from 5-minute points of the same curves. */
+export function summary(h: Host, range: string): Schema<"MetricsSummary"> {
+  const r = range in RANGES ? range : "24h";
+  const span = RANGES[r]![0];
+  const step = 300;
+  const now = Math.floor(h.now() / 1000);
+  const f = frames(h, now - span, now, step);
+  const total = (vs: (number | null)[]) => vs.reduce<number>((t, v) => t + (v ?? 0) * step, 0);
+  const stat = (vs: (number | null)[]): Schema<"MetricsStat"> => {
+    const s = vs.filter((v): v is number => v !== null).sort((a, b) => a - b);
+    if (!s.length) return { avg: null, p99: null, minutes: 0 };
+    const minutes = (s.length * step) / 60;
+    return { avg: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(1), p99: s[Math.ceil(0.99 * s.length) - 1]!, minutes };
+  };
+  return {
+    range: r as Schema<"MetricsSummary">["range"],
+    minutes: (f.at.length * step) / 60,
+    net_rx: Math.round(total(f.host.net_rx)),
+    net_tx: Math.round(total(f.host.net_tx)),
+    temp_cpu: stat(f.temp_cpu),
+    temp_disk: stat(f.temp_disk),
+    power_cpu: stat(f.power_cpu),
+    power_wall: stat(f.power_wall),
+  };
+}
+
 /** What the live page listens to in place of the daemon's event stream. */
 export interface MetricsSource {
   addEventListener(type: string, fn: (e: Event) => void): void;

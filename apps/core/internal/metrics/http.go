@@ -29,6 +29,12 @@ type profilesIn struct {
 
 type profilesOut struct{ Body MetricsPowerProfiles }
 
+type summaryIn struct {
+	Range MetricsRange `query:"range" required:"true" doc:"How far back."`
+}
+
+type summaryOut struct{ Body MetricsSummary }
+
 // Register adds the metrics operations.
 func (h *HTTP) Register(a httpx.APIs) {
 	tags := []string{"metrics"}
@@ -61,6 +67,20 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return nil, httpx.Internal("metrics_power_profiles", "read the power per profile: %v", err)
 		}
 		return &profilesOut{Body: p}, nil
+	})
+	httpx.Register(a, httpx.ScopeRead, huma.Operation{
+		OperationID: "getMetricsSummary", Method: http.MethodGet, Path: "/metrics/summary", Tags: tags,
+		Summary: "The host's network traffic, temperature and power over a range.",
+		Description: "From the stored minutes. Traffic is each minute's average rate times 60 s, summed: a minute " +
+			"the daemon did not run is not counted. Temperature and power are the average and the 99th " +
+			"percentile of the minute averages.",
+		Errors: []int{http.StatusBadRequest},
+	}, func(ctx context.Context, in *summaryIn) (*summaryOut, error) {
+		s, err := h.m.Summary(ctx, in.Range)
+		if err != nil {
+			return nil, httpx.Internal("metrics_summary", "read the metrics summary: %v", err)
+		}
+		return &summaryOut{Body: s}, nil
 	})
 	httpx.RegisterSSE(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "streamMetrics", Method: http.MethodGet, Path: "/metrics/stream", Tags: tags,

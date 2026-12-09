@@ -1372,6 +1372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/metrics/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The host's network traffic, temperature and power over a range.
+         * @description From the stored minutes. Traffic is each minute's average rate times 60 s, summed: a minute the daemon did not run is not counted. Temperature and power are the average and the 99th percentile of the minute averages.
+         */
+        get: operations["getMetricsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notification-channels": {
         parameters: {
             query?: never;
@@ -4516,6 +4536,38 @@ export interface components {
         MetricsSnapshot: {
             frames: components["schemas"]["MetricFrames"];
             info: components["schemas"]["HostInfo"];
+        };
+        MetricsStat: {
+            /** @description Average of the stored minutes; null without readings. */
+            avg: number | null;
+            /**
+             * Format: int64
+             * @description Stored minutes with a reading.
+             */
+            minutes: number;
+            /** @description The minute value only 1% of the stored minutes exceed (nearest rank); null without readings. */
+            p99: number | null;
+        };
+        MetricsSummary: {
+            /**
+             * Format: int64
+             * @description Stored minutes of the host in the range; a minute the daemon did not run is missing.
+             */
+            minutes: number;
+            /** @description Bytes received by the host's physical interfaces over the stored minutes; null without readings. */
+            net_rx: number | null;
+            /** @description Bytes sent by the host's physical interfaces over the stored minutes; null without readings. */
+            net_tx: number | null;
+            /** @description CPU package power in W. */
+            power_cpu: components["schemas"]["MetricsStat"];
+            /** @description The power meter's reading in W. */
+            power_wall: components["schemas"]["MetricsStat"];
+            /** @enum {string} */
+            range: "24h" | "7d" | "30d";
+            /** @description CPU package temperature in °C. */
+            temp_cpu: components["schemas"]["MetricsStat"];
+            /** @description System disk temperature in °C. */
+            temp_disk: components["schemas"]["MetricsStat"];
         };
         MountRequest: {
             devices: string[];
@@ -13656,6 +13708,86 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getMetricsSummary: {
+        parameters: {
+            query: {
+                /** @description How far back. */
+                range: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
