@@ -438,9 +438,13 @@ func (s *Service) applyRulesLocked(ctx context.Context, r store.Stack, subnet st
 			}
 		}
 		host, addr, _ := addrs(subnet)
+		var cfgPath string
+		if loc := s.resolveState(ctx, name); loc.Path != "" {
+			cfgPath = filepath.Join(netDirAt(loc.Path), mcast.ConfigFile)
+		}
 		s.tunnel.Set(McastStack{
 			Name: name, Iface: HostIface(name), Host: host, Addr: addr, Protocols: disc.Protocols,
-			ConfigPath: filepath.Join(s.netDir(name), mcast.ConfigFile),
+			ConfigPath: cfgPath,
 		}, nets.LAN)
 	}
 	if s.announcer != nil {

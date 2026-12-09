@@ -145,4 +145,22 @@ describe("setupChecklist", () => {
       }),
     ).toEqual([]);
   });
+
+  it("surfaces appdata-on-system when app_data.path is unset and clears it once set", () => {
+    const unset = attentionItems({
+      storage: { pools: [], found: [], subvolumes: [], unassigned: [], partitions: [], app_data: { stacks_on_app_data: 0, stacks_on_system: 2 } },
+    });
+    expect(unset.some((i) => i.id === "appdata-on-system" && i.tone === "warn" && i.href === "/storage")).toBe(true);
+    const set = attentionItems({
+      storage: {
+        pools: [],
+        found: [],
+        subvolumes: [],
+        unassigned: [],
+        partitions: [],
+        app_data: { path: "/cache/appdata", stacks_on_app_data: 1, stacks_on_system: 0 },
+      },
+    });
+    expect(set.some((i) => i.id === "appdata-on-system")).toBe(false);
+  });
 });

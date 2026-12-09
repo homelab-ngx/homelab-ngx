@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, setupUnfinished, stackIcon, stackMark, stackSlug, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, isStoppedStack, setupUnfinished, stackIcon, stackMark, stackSlug, storageBlocked, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -327,6 +327,20 @@ describe("setupUnfinished and stackMark", () => {
   it("a built stack shows its health", () => {
     const s = stack({ approved: rev, generation: 2, health: { ...health, state: "running" } });
     expect(stackMark(s)).toEqual({ tone: "ok", label: "running" });
+  });
+
+  it("marks waiting, read-only, and missing app-data stacks and keeps them out of hidden stopped stacks", () => {
+    const waiting = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "waiting" }, app_data: { state: "waiting", array: "Cache" } });
+    const ro = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "stopped" }, app_data: { state: "read_only", array: "Cache" } });
+    const missing = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "stopped" }, app_data: { state: "missing" } });
+    expect(stackMark(waiting)).toEqual({ tone: "warn", label: "waiting" });
+    expect(stackMark(ro)).toEqual({ tone: "bad", label: "read-only" });
+    expect(stackMark(missing)).toEqual({ tone: "bad", label: "state missing" });
+    expect(storageBlocked(waiting)).toBe(true);
+    expect(storageBlocked(ro)).toBe(true);
+    expect(isStoppedStack(waiting)).toBe(false);
+    expect(isStoppedStack(ro)).toBe(false);
+    expect(isStoppedStack(missing)).toBe(false);
   });
 });
 

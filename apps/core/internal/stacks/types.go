@@ -24,6 +24,9 @@ type Stack struct {
 	// Approved The commit the runtime may build. Absent until the first approval.
 	Approved *StackRevision `json:"approved,omitempty" doc:"The commit the runtime may build. Absent until the first approval."`
 
+	// AppData Where this stack's state directory lives and its availability.
+	AppData *StackAppData `json:"app_data,omitempty" doc:"Where this stack's state directory lives and whether its array is available."`
+
 	// Autostart The stack starts after the host boots.
 	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off until its first approval turns it on, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing."`
 
@@ -886,7 +889,7 @@ type StackInvalidCode string
 // reader does not have to join the stacks and the services itself.
 type StackHealth struct {
 	// State degraded: the container is up and a service that is not disabled or skipped is not active.
-	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,not-installed" doc:"running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read."`
+	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,waiting,not-installed" doc:"running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read."`
 
 	// Active How many of its services are active.
 	Active int `json:"active" doc:"How many of its services are active. Disabled and condition-skipped services are not counted, here or in total."`
@@ -908,8 +911,30 @@ const (
 	StackDegraded     StackHealthState = "degraded"
 	StackStopped      StackHealthState = "stopped"
 	StackStarting     StackHealthState = "starting"
+	StackWaiting      StackHealthState = "waiting"
 	StackNotInstalled StackHealthState = "not-installed"
 )
+
+// StackAppDataState describes the availability of a stack's state directory.
+type StackAppDataState string
+
+// Values of StackAppDataState.
+const (
+	AppDataReady    StackAppDataState = "ready"
+	AppDataWaiting  StackAppDataState = "waiting"
+	AppDataReadOnly StackAppDataState = "read_only"
+	AppDataMissing  StackAppDataState = "missing"
+)
+
+// StackAppData reports where a stack's state directory is resolved and whether
+// its storage is available.
+type StackAppData struct {
+	State     StackAppDataState `json:"state" enum:"ready,waiting,read_only,missing" doc:"ready: state directory found and writable. waiting: app-data array is not mounted. read_only: array is mounted read-only. missing: state directory was not found anywhere."`
+	Path      string            `json:"path,omitempty" doc:"Resolved host path of the stack's state directory, when found."`
+	OnSystem  bool              `json:"on_system,omitempty" doc:"True when the stack's state is on /var on the system disk."`
+	Array     string            `json:"array,omitempty" doc:"Label of the array holding the stack's state, or waited on."`
+	MountPath string            `json:"mount_path,omitempty" doc:"Mount path of the array holding the stack's state, or waited on."`
+}
 
 // StackStep is a step of a StackOperation.
 type StackStep string

@@ -126,7 +126,10 @@ type Service struct {
 	chown func(ctx context.Context, path string, uid, gid int, recursive bool) error
 	// places is where a folder can be made for a path variable; nil: nowhere.
 	places Places
-	idMu   sync.Mutex // held while a stack id is looked up or given
+	// appData connects stacks to the host's configured app-data folder; nil
+	// means all stack state lives on host.StateDir (/var).
+	appData AppDataStorage
+	idMu    sync.Mutex // held while a stack id is looked up or given
 	// listChannels reads the nixpkgs channels offered; a seam for tests.
 	listChannels func(ctx context.Context) ([]string, error)
 	// channels is the last list read, at channelsAt; guarded by mu.
@@ -327,6 +330,9 @@ func (s *Service) Add(ctx context.Context, given, name string) (Stack, error) {
 	if err := s.ifaceFree(ctx, name); err != nil {
 		return Stack{}, err
 	}
+	if _, err := s.createStateDir(ctx, name); err != nil {
+		return Stack{}, err
+	}
 	if err := s.st.Queries().InsertStack(ctx, store.InsertStackParams{
 		Name: name, Source: stored, Now: s.now().UnixMilli(),
 		Rev: f.Rev, Url: f.URL, Manifest: encode(m), MinVersion: f.MinVersion, SshKey: sshKey,
@@ -336,6 +342,7 @@ func (s *Service) Add(ctx context.Context, given, name string) (Stack, error) {
 	s.storeInfo(ctx, name, s.learn(ctx, name, stored, sshKey, f, ""))
 	s.log.Info("stack installed", "stack", name, "source", stored, "rev", f.Rev)
 	s.writeLock(ctx)
+	s.CheckStateProblems(ctx)
 	return s.Get(ctx, name)
 }
 
@@ -549,9 +556,13 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 		if _, err := s.notifier.Resolve(ctx, problemKey(name)); err != nil {
 			s.log.Warn("stack problem not resolved", "stack", name, "error", err)
 		}
+		if _, err := s.notifier.Resolve(ctx, stateMissingProblemKey(name)); err != nil {
+			s.log.Warn("stack state missing problem not resolved", "stack", name, "error", err)
+		}
 	}
 	s.log.Info("stack removed", "stack", name)
 	s.writeLock(ctx)
+	s.CheckStateProblems(ctx)
 	return nil
 }
 
@@ -693,9 +704,9 @@ func encode(m Manifest) string {
 }
 
 // validHostPath checks a host path a stack is given now: on an array only,
-// never on a plain partition.
+// never on a plain partition or under the configured app-data folder.
 func (s *Service) validHostPath(p string) error {
-	return hostPath(p, s.host.StateDir, s.arrayPaths(), false)
+	return hostPath(p, s.host.StateDir, s.arrayPaths(), false, s.appDataPath())
 }
 
 // arrayPaths are where the host's arrays mount, when the storage says.
@@ -745,8 +756,10 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		evActive = evApproved
 	}
 	declined := declinedAcross(r, runningMan, approved, fetched)
+	loc := s.resolveState(ctx, r.Name)
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
+		AppData:          s.appDataView(loc),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		DisabledServices: evActive.disabled,
 		DeclinedGrants:   declined,
@@ -769,7 +782,11 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		units = s.unitsWith(ctx, l)
 	}
 	v.Health = healthOf(v, units)
-	stored, varsErr := s.loadStored(r.Name)
+	var stored varsFile
+	var varsErr error
+	if loc.Status == stateOK || loc.Status == stateReadOnly {
+		stored, varsErr = s.loadStored(r.Name)
+	}
 	vars, folders, addedEgress := stored.Variables, stored.Folders, stored.Egress
 	if varsErr != nil {
 		// A store that cannot be read shows no values rather than failing
@@ -783,7 +800,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		}
 	}
 	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets(), s.host.StateDir)
-	v.VariablesReady = v.VariablesReady && varsErr == nil
+	v.VariablesReady = v.VariablesReady && varsErr == nil && (loc.Status == stateOK || loc.Status == stateReadOnly)
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)
 	effRunning := evRunning.effective
@@ -834,8 +851,8 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	if err != nil {
 		return Stack{}, err
 	}
-	if v.Running && varsErr == nil {
-		v.RestartNeeded = s.restartNeeded(r, gens, vars, folders)
+	if v.Running && varsErr == nil && loc.Path != "" {
+		v.RestartNeeded = s.restartNeeded(r, loc.Path, gens, vars, folders)
 	}
 	for _, g := range gens {
 		v.Generations = append(v.Generations, StackGeneration{
@@ -894,7 +911,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 // restartNeeded reports whether the running container was booted with other
 // arguments than its generation gives under the stored values vars. Not
 // known (booted before the record, or no arguments to compare) is false.
-func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, vars []storedVar, folders []storedFolder) bool {
+func (s *Service) restartNeeded(r store.Stack, stateDir string, gens []store.StackGeneration, vars []storedVar, folders []storedFolder) bool {
 	if r.BootedVars != "" && r.BootedVars != s.deliveredDigest(r.Name) {
 		return true
 	}
@@ -915,7 +932,7 @@ func (s *Service) restartNeeded(r store.Stack, gens []store.StackGeneration, var
 		if err != nil {
 			return false
 		}
-		want := nspawnArgs(r.Name, s.stateDir(r.Name), s.profileDir(r.Name), s.varsDir(r.Name), "", eff, binds)
+		want := nspawnArgs(r.Name, stateDir, s.profileDir(r.Name), s.varsDir(r.Name), "", eff, binds)
 		if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
 			want = withStackRelay(want, s.host.StackRelay)
 		}
@@ -934,8 +951,10 @@ func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, 
 		t := cst.startedAt.UTC()
 		startedAt = &t
 	}
+	loc := s.resolveState(ctx, r.Name)
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
+		AppData:          s.appDataView(loc),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		Invalid:          invalidView(cause),
 		DisabledServices: []string{}, DeclinedGrants: []string{},

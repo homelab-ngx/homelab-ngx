@@ -136,6 +136,16 @@ type Stacks interface {
 	RunPrepare(ctx context.Context, stack, unit string) error
 }
 
+// StackVarsLocation is where one stack's variables.age lives for Core backups.
+type StackVarsLocation struct {
+	Stack            string
+	BaseDir          string
+	RelFile          string
+	Exists           bool
+	UnavailableArray string
+	UnavailablePath  string
+}
+
 // Config is where a Service finds its files and helpers.
 type Config struct {
 	// Runner is the homelab-backup-runner binary.
@@ -151,11 +161,15 @@ type Config struct {
 	// CacheDir is restic's cache.
 	CacheDir string
 	// DBBackupDir is where database snapshots are written; StacksDir holds
-	// every stack's state; DraftsDir holds the stacks written in the
-	// dashboard. Together they are the Core source.
+	// stacks.lock.json, links.json and any stack state still on /var; DraftsDir
+	// holds the stacks written in the dashboard. Together they are the Core source.
 	DBBackupDir string
 	StacksDir   string
 	DraftsDir   string
+	// StackVars resolves each installed stack's variables.age location through
+	// the single stack state resolver. Nil falls back to /*/variables.age in
+	// StacksDir.
+	StackVars func(ctx context.Context) ([]StackVarsLocation, error)
 	// Snapshot writes a fresh database snapshot into DBBackupDir.
 	Snapshot func(ctx context.Context) error
 	// PoolMounts returns the pools' mountpoints.

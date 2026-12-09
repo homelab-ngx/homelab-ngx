@@ -462,6 +462,12 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
   return {
     name: s.name,
     label: s.label,
+    app_data: {
+      state: "ready",
+      path: `/cache/appdata/${s.name}`,
+      array: "App data",
+      mount_path: "/cache",
+    },
     // Replaced in newHost by a value read from the stack and its services.
     health: { state: "stopped", active: 0, total: 0, failed: [] },
     address: `10.88.${i + 1}.2`,
@@ -1077,6 +1083,16 @@ export function newHost(now: () => number = Date.now): Host {
       },
     ],
     storage: {
+      app_data: {
+        path: "/cache/appdata",
+        pool_uuid: "a3e9b7d4-1c2f-4e6a-8b5d-7f0c9e1a2b34",
+        pool_label: "App data",
+        pool_role: "cache",
+        folder: "appdata",
+        mounted: true,
+        stacks_on_app_data: stacks.length,
+        stacks_on_system: 0,
+      },
       pools: [
         {
           role: "pool",

@@ -22,6 +22,9 @@ func (s *Service) RewritePaths(ctx context.Context, from, to string) error {
 	s.varsMu.Lock()
 	defer s.varsMu.Unlock()
 	for _, r := range rows {
+		if s.resolveState(ctx, r.Name).Status != stateOK {
+			continue
+		}
 		f, err := s.loadVarsFile(r.Name)
 		if err != nil {
 			return fmt.Errorf("stack %s: %w", r.Name, err)

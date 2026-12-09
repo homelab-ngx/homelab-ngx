@@ -602,3 +602,22 @@ export function arrayPlaces(pools: Pool[]): string[] {
   const { caches, pools: rest } = byRole(pools);
   return [...caches, ...rest].filter((p) => p.state === "mounted" && p.mountdir).map((p) => p.mountdir);
 }
+
+/** Guide for moving an existing stack's state directory by hand over SSH. */
+export const MANUAL_MOVE_DOCS_URL = "https://github.com/homelab-ngx/homelab-ngx/blob/main/docs/storage.md#moving-a-stack";
+
+/** Mounted, writable arrays eligible to hold the app-data folder: Caches first, then Pools. */
+export function appDataCandidates(pools: Pool[]): Pool[] {
+  const { caches, pools: rest } = byRole(pools);
+  return [...caches, ...rest].filter((p) => p.state === "mounted" && !p.read_only && !!p.mount_path);
+}
+
+/** The array Set up preselects for app data: the daemon's suggestion when eligible, else the first candidate. */
+export function suggestedAppDataPool(pools: Pool[], suggestedUUID?: string): Pool | null {
+  const candidates = appDataCandidates(pools);
+  if (suggestedUUID) {
+    const match = candidates.find((p) => p.uuid === suggestedUUID);
+    if (match) return match;
+  }
+  return candidates[0] ?? null;
+}

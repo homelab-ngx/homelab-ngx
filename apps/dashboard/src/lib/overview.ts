@@ -14,6 +14,7 @@ export type AttentionId =
   | "failing-channels"
   | "open-problems"
   | "degraded-disks"
+  | "appdata-on-system"
   | "stack-updates"
   | "core-update"
   | "uncovered-backups";
@@ -92,6 +93,14 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       id: "degraded-disks",
       tone: hasBad ? "bad" : "warn",
       count: totalDegraded,
+      href: "/storage",
+    });
+  }
+
+  if (input.storage?.app_data && !input.storage.app_data.path) {
+    items.push({
+      id: "appdata-on-system",
+      tone: "warn",
       href: "/storage",
     });
   }

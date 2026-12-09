@@ -67,10 +67,8 @@ const (
 	apiEnvName    = "env"
 )
 
-func (s *Service) apiEnvDir(name string) string {
-	return filepath.Join(s.stateDir(name), apiEnvDirName)
-}
-func (s *Service) apiEnvFile(name string) string { return filepath.Join(s.apiEnvDir(name), apiEnvName) }
+func apiEnvDirAt(stateDir string) string  { return filepath.Join(stateDir, apiEnvDirName) }
+func apiEnvFileAt(stateDir string) string { return filepath.Join(apiEnvDirAt(stateDir), apiEnvName) }
 
 // apiURL is the stack listener's address as the stack reaches it.
 func apiURL(subnet string) (string, error) {
@@ -122,8 +120,12 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	stateDir, err := s.stateDirWrite(ctx, name)
+	if err != nil {
+		return err
+	}
 	if r.ApiTokenHash != "" {
-		if b, err := os.ReadFile(s.apiEnvFile(name)); err == nil {
+		if b, err := os.ReadFile(apiEnvFileAt(stateDir)); err == nil {
 			if tok, ok := parseAPIEnv(string(b), url); ok && subtle.ConstantTimeCompare([]byte(hashToken(tok)), []byte(r.ApiTokenHash)) == 1 {
 				return nil
 			}
@@ -134,10 +136,10 @@ func (s *Service) syncAPIToken(ctx context.Context, name string) error {
 		return err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	if err := mkdirs(0o700, s.stateDir(name), s.apiEnvDir(name)); err != nil {
+	if err := mkdirs(0o700, apiEnvDirAt(stateDir)); err != nil {
 		return err
 	}
-	if err := writeFile(s.apiEnvFile(name), apiEnv(url, token), 0o400); err != nil {
+	if err := writeFile(apiEnvFileAt(stateDir), apiEnv(url, token), 0o400); err != nil {
 		return fmt.Errorf("writing the stack's API token: %w", err)
 	}
 	if err := s.st.Queries().SetStackAPITokenHash(ctx, store.SetStackAPITokenHashParams{Name: name, Hash: hashToken(token)}); err != nil {
@@ -165,7 +167,11 @@ func (s *Service) dropAPIToken(ctx context.Context, name string, hasHash bool) e
 		}
 		s.log.Info("stack API token revoked", "stack", name)
 	}
-	if err := os.Remove(s.apiEnvFile(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	loc := s.resolveState(ctx, name)
+	if loc.Status != stateOK {
+		return nil
+	}
+	if err := os.Remove(apiEnvFileAt(loc.Path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("removing the stack's API token: %w", err)
 	}
 	return nil

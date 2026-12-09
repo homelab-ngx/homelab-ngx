@@ -963,14 +963,15 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 	stored, varsErr := s.loadStored(name)
 	storedDis, storedDec := storedEnabled(r)
 
+	loc := s.resolveState(ctx, name)
 	var restartFn func([]string) bool
-	if running && g != nil && varsErr == nil {
+	if running && g != nil && varsErr == nil && loc.Path != "" {
 		gens := []store.StackGeneration{*g}
 		prevAPI := tokenEnforcer.selectFrom(filterManifest(m, storedDec).GrantEntries())
 		restartFn = func(declined []string) bool {
 			cand := r
 			cand.DeclinedGrants = encodeDeclined(declined)
-			if s.restartNeeded(cand, gens, stored.Variables, stored.Folders) {
+			if s.restartNeeded(cand, loc.Path, gens, stored.Variables, stored.Folders) {
 				return true
 			}
 			nextAPI := tokenEnforcer.selectFrom(filterManifest(m, declined).GrantEntries())

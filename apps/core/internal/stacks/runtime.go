@@ -252,6 +252,9 @@ func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack)
 		if err := s.invalid(ctx, r); err != nil {
 			return err
 		}
+		if _, err := s.stateDirWrite(ctx, name); err != nil {
+			return err
+		}
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
 		}
@@ -358,6 +361,9 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 		if err := s.invalid(ctx, r); err != nil {
 			return err
 		}
+		if _, err := s.stateDirWrite(ctx, name); err != nil {
+			return err
+		}
 		if s.frozen(ctx, name) {
 			return stackFrozen(name)
 		}
@@ -389,6 +395,9 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
 	return s.launch(ctx, name, opRollback, func(r store.Stack) error {
 		if err := s.invalid(ctx, r); err != nil {
+			return err
+		}
+		if _, err := s.stateDirWrite(ctx, name); err != nil {
 			return err
 		}
 		if s.frozen(ctx, name) {
@@ -476,7 +485,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 		if err != nil || g == nil || !pending(r, *g) {
 			continue
 		}
-		if s.invalid(ctx, r) != nil || s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) {
+		if s.invalid(ctx, r) != nil || s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) || s.resolveState(ctx, r.Name).Status != stateOK {
 			continue
 		}
 		queued = append(queued, r.Name)
@@ -541,6 +550,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 		s.log.Warn("cannot close interrupted stack attempts", "error", err)
 	}
 	s.applyAutostart(ctx)
+	s.CheckStateProblems(ctx)
 	go s.backfillOwnNixpkgs(ctx)
 	// Before any stack is started or connected; a stack that cannot have
 	// its link to itself fails at its own start (prepare).
@@ -553,7 +563,12 @@ func (s *Service) StartWanted(ctx context.Context) {
 		return
 	}
 	for _, r := range rows {
+		loc := s.resolveState(ctx, r.Name)
 		if r.OpKind != "" {
+			if loc.Status != stateOK {
+				s.event(r.Name, journal.Warning, "not resuming %s: storage is %s", r.OpKind, loc.Status)
+				continue
+			}
 			if o, err := s.begin(r.Name, r.OpKind); err == nil {
 				if err := s.invalid(ctx, r); err != nil {
 					// Its manifest is one this host cannot read: the
@@ -572,6 +587,20 @@ func (s *Service) StartWanted(ctx context.Context) {
 			// Its manifest is one this host cannot read: it stays stopped,
 			// and the list shows why.
 			s.event(r.Name, journal.Warning, "not started with the host: %v", err)
+			continue
+		}
+		switch loc.Status {
+		case stateUnavailable:
+			s.log.Warn("stack waiting for unmounted storage", "stack", r.Name, "array", loc.Array, "mountpoint", loc.MountPath)
+			s.event(r.Name, journal.Warning, "waiting for %s (%s)", loc.Array, loc.MountPath)
+			continue
+		case stateReadOnly:
+			s.log.Warn("stack not started because storage is read-only", "stack", r.Name, "array", loc.Array, "mountpoint", loc.MountPath)
+			s.event(r.Name, journal.Warning, "not started: %s (%s) is read-only", loc.Array, loc.MountPath)
+			continue
+		case stateMissing:
+			s.log.Warn("stack not started because its state folder is missing", "stack", r.Name)
+			s.event(r.Name, journal.Warning, "not started: state folder is missing")
 			continue
 		}
 		o, err := s.begin(r.Name, opStart)
@@ -762,6 +791,9 @@ func (s *Service) connect(ctx context.Context, r store.Stack, subnet string, ev 
 func (s *Service) start(ctx context.Context, o *operation, name string) error {
 	r, err := s.row(ctx, name)
 	if err != nil {
+		return err
+	}
+	if _, err := s.stateDirWrite(ctx, name); err != nil {
 		return err
 	}
 	g, err := s.generation(ctx, r)
@@ -1287,6 +1319,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 	// Starting and stopping change want_running; the lock follows here, and
 	// pending stack updates send info notices once per state.
 	s.writeLock(ctx)
+	s.CheckStateProblems(ctx)
 	if s.checkMu.TryLock() {
 		s.notifyUpdates(ctx)
 		s.checkMu.Unlock()
@@ -1312,6 +1345,12 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		}
 		// An invalid stack is not started; the list shows why.
 		if s.invalid(ctx, r) != nil {
+			delete(fails, name)
+			continue
+		}
+		// A stack whose state is waiting on an unmounted array, read-only,
+		// or missing is handled by storage/state problems, not restarted here.
+		if loc := s.resolveState(ctx, name); loc.Status != stateOK {
 			delete(fails, name)
 			continue
 		}

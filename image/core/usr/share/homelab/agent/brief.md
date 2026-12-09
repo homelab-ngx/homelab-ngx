@@ -27,7 +27,8 @@ Don't:
 
 - edit files under `/etc` or `/var/lib/confexts`; the daemon rewrites them
   from its settings;
-- edit a stack's files under `/var/lib/homelab/appdata/stacks/<name>/root`
+- edit a stack's files under `<app-data folder>/<name>/root` (for example
+  `/cache/appdata/<name>/root`) or `/var/lib/homelab/appdata/stacks/<name>/root`
   to change its config; that is the stack's own system, rebuilt by an
   update. A stack is changed in its repo, and a new one is written in a
   repo of its own;

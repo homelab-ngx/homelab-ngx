@@ -59,6 +59,9 @@ func (s *Service) ShellReady(ctx context.Context, name string) error {
 	if _, err := s.row(ctx, name); err != nil {
 		return err
 	}
+	if _, err := s.stateDirRead(ctx, name); err != nil {
+		return err
+	}
 	if !s.isRunning(ctx, name) {
 		return httpx.Conflict("stack_stopped", "stack %q is not running; start the stack first", name)
 	}

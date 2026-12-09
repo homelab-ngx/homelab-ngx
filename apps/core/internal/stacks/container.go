@@ -206,20 +206,11 @@ const (
 
 func unitName(name string) string { return "homelab-stack-" + name + ".service" }
 
-// JournalDir is a stack's persistent journal on the host, inside its root. It
-// is readable with `journalctl --directory` whether or not the stack runs.
-func (s *Service) JournalDir(name string) string {
-	return filepath.Join(s.stateDir(name), "root", "var", "log", "journal")
-}
-
-func (s *Service) stateDir(name string) string   { return filepath.Join(s.host.StateDir, name) }
 func (s *Service) profileDir(name string) string { return filepath.Join(s.host.ProfilesDir, name) }
 func (s *Service) profile(name string) string    { return filepath.Join(s.profileDir(name), "system") }
-func (s *Service) netFile(name string) string {
-	return filepath.Join(s.stateDir(name), netFileName)
-}
-func (s *Service) netDir(name string) string    { return filepath.Join(s.stateDir(name), netDirName) }
-func (s *Service) hostsFile(name string) string { return filepath.Join(s.netDir(name), hostsFileName) }
+func netFileAt(stateDir string) string           { return filepath.Join(stateDir, netFileName) }
+func netDirAt(stateDir string) string            { return filepath.Join(stateDir, netDirName) }
+func hostsFileAt(stateDir string) string         { return filepath.Join(netDirAt(stateDir), hostsFileName) }
 
 func (s *Service) run(ctx context.Context, timeout time.Duration, name string, args ...string) (cmdrunner.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -345,9 +336,13 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"-p", "Environment=NET_NAMING_SCHEME=" + namingScheme,
 	}
 	// At a shutdown systemd stops units in the reverse of their start
-	// order: a bound path's mount (an array at /pool or /cache) is unmounted
-	// only once the container is down. Wants, not Requires: unmounting a
-	// pool by hand must not stop the stack.
+	// order: the stack's state directory and any bound path's mount (an
+	// array at /pool or /cache) are unmounted only once the container is
+	// down. Wants, not Requires: unmounting a pool by hand must not stop
+	// the stack.
+	if stateDir != "" {
+		a = append(a, "-p", "WantsMountsFor="+stateDir)
+	}
 	for _, b := range binds {
 		a = append(a, "-p", "WantsMountsFor="+b.Host)
 	}
@@ -406,6 +401,10 @@ func nspawnPart(args []string) []string {
 // bootArgs is the command line the stack boots ev's manifest with under the
 // values stored now.
 func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
+	stateDir, err := s.stateDirWrite(context.Background(), name)
+	if err != nil {
+		return nil, err
+	}
 	vars, folders, err := s.loadBinds(name)
 	if err != nil {
 		return nil, err
@@ -419,7 +418,7 @@ func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
 	if s.host.UnitsDir != "" && len(ev.masks) > 0 {
 		unitsDir = s.unitsDir(name)
 	}
-	a := nspawnArgs(name, s.stateDir(name), s.profileDir(name), s.varsDir(name), unitsDir, eff, binds)
+	a := nspawnArgs(name, stateDir, s.profileDir(name), s.varsDir(name), unitsDir, eff, binds)
 	if s.host.StackRelay != "" && len(ev.manifest.discoveryProtocols()) > 0 {
 		a = withStackRelay(a, s.host.StackRelay)
 	}
@@ -445,15 +444,17 @@ func bootedArgs(r store.Stack) []string {
 }
 
 // prepare creates what nspawn needs before the first boot: the profile
-// directory, a root it accepts as an OS tree and the network file.
+// directory, a root it accepts as an OS tree and the network file. The stack's
+// state directory must already exist (created only at Add or Restore).
 func (s *Service) prepare(ctx context.Context, name, subnet string) error {
 	if err := s.ownLinks(ctx); err != nil {
 		return err
 	}
-	root := filepath.Join(s.stateDir(name), "root")
-	if err := mkdirs(0o700, s.stateDir(name)); err != nil {
+	stateDir, err := s.stateDirWrite(ctx, name)
+	if err != nil {
 		return err
 	}
+	root := filepath.Join(stateDir, "root")
 	// World-readable on purpose: inside the stack the profile belongs to
 	// nobody, and the root must be open to the stack's own users.
 	if err := mkdirs(0o755, s.host.ProfilesDir, s.profileDir(name)); err != nil {
@@ -475,7 +476,7 @@ func (s *Service) prepare(ctx context.Context, name, subnet string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(s.netFile(name), nf, 0o644); err != nil {
+	if err := writeFile(netFileAt(stateDir), nf, 0o644); err != nil {
 		return err
 	}
 	return s.writeHosts(ctx, name, subnet)
@@ -587,7 +588,11 @@ func (s *Service) boot(ctx context.Context, name, subnet string, ev enabledView)
 	}
 	eff := ev.effective
 	if len(grantsOf[APIGrant](containerEnforcer.selectFrom(eff.GrantEntries()))) > 0 {
-		if err := mkdirs(0o700, s.apiEnvDir(name)); err != nil {
+		stateDir, err := s.stateDirWrite(ctx, name)
+		if err != nil {
+			return err
+		}
+		if err := mkdirs(0o700, apiEnvDirAt(stateDir)); err != nil {
 			return err
 		}
 	}

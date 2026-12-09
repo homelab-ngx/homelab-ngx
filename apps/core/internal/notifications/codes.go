@@ -44,6 +44,10 @@ const (
 	CodeBackupStopped         Code = "backup_stopped"           // backup
 	CodeBackupUncovered       Code = "backup_uncovered"         // stack, folders: recommended folders no backup includes
 	CodeStackPathOnPartition  Code = "stack_path_on_partition"  // stack, path: a folder the stack binds is on a plain partition
+	CodeStackStateMissing     Code = "stack_state_missing"      // stack: an added stack's state folder is found nowhere
+	CodeAppDataOnSystem       Code = "appdata_on_system"        // count, set: stacks keep their state on the system disk (/var)
+	CodeStorageMissing        Code = "storage_missing"          // array, mount_path, stacks: an array did not mount
+	CodeStorageReadOnly       Code = "storage_readonly"         // array, mount_path, stacks: an array went read-only
 	CodeImageBuilding         Code = "image_building"           //
 	CodeImageBuilt            Code = "image_built"              // version
 	CodeImageBuildFailed      Code = "image_build_failed"       // error
@@ -74,6 +78,7 @@ var AllCodes = []Code{
 	CodeHostRebooting, CodeHostShuttingDown, CodeHostRebootFailed, CodeHostPoweroffFailed,
 	CodeSecurityAuditReady, CodeSecurityAuditFailed,
 	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered, CodeStackPathOnPartition,
+	CodeStackStateMissing, CodeAppDataOnSystem, CodeStorageMissing, CodeStorageReadOnly,
 	CodeImageBuilding, CodeImageBuilt, CodeImageBuildFailed,
 	CodeCoreUpdated, CodeCoreUpdateRolledBack, CodeCoreUpdateFailed,
 	CodeHostUpdateInstalled, CodeHostUpdateRolledBack, CodeHostUpdateFailed, CodeHostUpdateNotStarted,

@@ -73,6 +73,7 @@ export const stateTone: Record<StackState, Tone> = {
   degraded: "warn",
   stopped: "idle",
   starting: "info",
+  waiting: "warn",
   "not-installed": "idle",
 };
 
@@ -83,6 +84,7 @@ export const stateLabel: Record<StackState, string> = {
   degraded: "degraded",
   stopped: "stopped",
   starting: "starting",
+  waiting: "waiting",
   "not-installed": "not installed",
 };
 
@@ -92,8 +94,17 @@ export const stateLabel: Record<StackState, string> = {
  */
 export const setupUnfinished = (s: Pick<Stack, "approved" | "generation">) => !s.approved && s.generation === 0;
 
+/** True when a stack's app-data directory is unavailable, read-only, or missing. */
+export const storageBlocked = (s: Pick<Stack, "app_data">): boolean =>
+  Boolean(s.app_data && s.app_data.state !== "ready");
+
 /** The words and tone of a stack's state mark. */
-export function stackMark(s: Pick<Stack, "approved" | "generation" | "health">): { tone: Tone; label: string } {
+export function stackMark(s: Pick<Stack, "approved" | "generation" | "health"> & Partial<Pick<Stack, "running" | "app_data">>): { tone: Tone; label: string } {
+  if (!s.running && s.app_data) {
+    if (s.app_data.state === "waiting") return { tone: "warn", label: "waiting" };
+    if (s.app_data.state === "read_only") return { tone: "bad", label: "read-only" };
+    if (s.app_data.state === "missing") return { tone: "bad", label: "state missing" };
+  }
   if (setupUnfinished(s)) return { tone: "warn", label: "setup not finished" };
   return { tone: stateTone[s.health.state], label: stateLabel[s.health.state] };
 }
@@ -321,9 +332,9 @@ export function stackDiskBytes(units: readonly ServiceInfo[]): number | undefine
   return any ? total : undefined;
 }
 
-/** True when a stack is stopped (and not busy or waiting for initial setup). */
-export function isStoppedStack(s: Pick<Stack, "health" | "approved" | "generation" | "operation">): boolean {
-  return s.health.state === "stopped" && !setupUnfinished(s) && !(s.operation && !s.operation.finished_at);
+/** True when a stack is stopped (and not busy, storage-blocked, or waiting for initial setup). */
+export function isStoppedStack(s: Pick<Stack, "health" | "approved" | "generation" | "operation"> & Partial<Pick<Stack, "app_data">>): boolean {
+  return s.health.state === "stopped" && !setupUnfinished(s) && !storageBlocked(s) && !(s.operation && !s.operation.finished_at);
 }
 
 export type StackIdleReasonCode = Schema<"StackIdleGrant">["reason_code"];

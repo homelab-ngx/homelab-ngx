@@ -38,6 +38,9 @@ func (s *System) Logs(ctx context.Context, p GetLogsParams) (LogPage, error) {
 		return LogPage{}, httpx.BadRequest("invalid_query", "before and after cannot be combined")
 	}
 	u := units[idx]
+	if u.StorageUnavailable != "" {
+		return LogPage{}, httpx.Conflict("storage_unavailable", "storage %q is not mounted", u.StorageUnavailable)
+	}
 	if u.JournalDir != "" {
 		if _, err := os.Stat(u.JournalDir); errors.Is(err, os.ErrNotExist) {
 			return LogPage{Entries: []LogEntry{}}, nil

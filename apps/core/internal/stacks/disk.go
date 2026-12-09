@@ -102,8 +102,12 @@ func (s *Service) measureDisk(ctx context.Context, name string) {
 	if !s.isRunning(ctx, name) || s.frozen(ctx, name) {
 		return
 	}
+	loc := s.resolveState(ctx, name)
+	if loc.Status != stateOK && loc.Status != stateReadOnly {
+		return
+	}
 	users := s.unitUsers(ctx, name, m.Health.Units)
-	root := filepath.Join(s.stateDir(name), "root")
+	root := filepath.Join(loc.Path, "root")
 	byUID, base, err := ownedBytes(root)
 	if err != nil {
 		s.log.Warn("a stack's services were not measured", "stack", name, "error", err)

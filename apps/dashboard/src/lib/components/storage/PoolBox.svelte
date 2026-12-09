@@ -22,6 +22,8 @@
     busy: boolean;
     /** This array's Mount is the request running. */
     mounting: boolean;
+    /** This array holds the host's configured app-data folder. */
+    isAppData?: boolean;
     onMount: () => void;
     onRename: () => void;
     onAutoMount: (on: boolean) => void;
@@ -32,7 +34,7 @@
     /** Stops a removal, or clears one that ended. */
     onEndRemoval: () => void;
   }
-  let { pool: p, folders, advanced, busy, mounting, onMount, onRename, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
+  let { pool: p, folders, advanced, busy, mounting, isAppData = false, onMount, onRename, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
 
   const mounted = $derived(p.state === "mounted");
   const cap = $derived(capacity(p));
@@ -93,7 +95,14 @@
     <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
     <button type="button" class="btn btn-sm" disabled={busy} onclick={onRename}>Rename</button>
     <span class="text-muted">{p.mountdir || p.mount_path}</span>
-    <Pill tone={mounted ? "ok" : "idle"}>{mounted ? "mounted" : "unmounted"}</Pill>
+    {#if p.read_only}
+      <Pill tone="bad">read-only</Pill>
+    {:else}
+      <Pill tone={mounted ? "ok" : "idle"}>{mounted ? "mounted" : "unmounted"}</Pill>
+    {/if}
+    {#if isAppData}
+      <Pill tone="info">app data</Pill>
+    {/if}
     <span class="ml-auto text-xs text-muted">
       <Help label={p.data_replicas > 1 ? `${p.data_replicas} copies of each file` : "1 copy of each file"}>
         {#if p.data_replicas > 1}

@@ -54,7 +54,8 @@ Ask before you stop, remove or roll back a stack, approve a commit or
 change a variable. These change what the user's services do.
 
 `homelab stacks remove` forgets a stopped stack's generations and
-approvals. Its data in `/var/lib/homelab/appdata/stacks/<stack>` stays.
+approvals. Its state folder (in the configured app-data folder, such as
+`/cache/appdata/<stack>`, or `/var/lib/homelab/appdata/stacks/<stack>`) stays.
 
 A stack's NixOS config is in its repo, not on this host. To change it,
 change the repo (or its draft, for a stack written in the dashboard), then

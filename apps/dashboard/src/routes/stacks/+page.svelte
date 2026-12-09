@@ -25,6 +25,8 @@
 
   const list = $derived(stacks.data ?? []);
   const anyBusy = $derived(list.some(busy));
+  const waitingStacks = $derived(list.filter((s) => !s.running && s.app_data?.state === "waiting"));
+  const readOnlyStacks = $derived(list.filter((s) => !s.running && s.app_data?.state === "read_only"));
 
   const summary = $derived.by(() => {
     const svcs = (services.data ?? []).filter((s) => s.stack);
@@ -174,6 +176,20 @@
 
 {#if error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+{/if}
+{#if waitingStacks.length > 0}
+  {@const arrayName = waitingStacks[0]?.app_data?.array || "storage"}
+  <p role="alert" class="mt-4 rounded-md bg-warn-soft px-3 py-2 text-warn">
+    {waitingStacks.length} {waitingStacks.length === 1 ? "stack is" : "stacks are"} waiting for {arrayName}.
+    <a class="underline" href="/storage">Go to Storage</a>
+  </p>
+{/if}
+{#if readOnlyStacks.length > 0}
+  {@const arrayName = readOnlyStacks[0]?.app_data?.array || "storage"}
+  <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">
+    {readOnlyStacks.length} {readOnlyStacks.length === 1 ? "stack stopped" : "stacks stopped"}: {arrayName} is read-only.
+    <a class="underline" href="/storage">Go to Storage</a>
+  </p>
 {/if}
 
 {#if unfinished.length}

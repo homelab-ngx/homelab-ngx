@@ -1184,6 +1184,22 @@ func stackState(s stacks.Stack) string {
 	if s.Invalid != nil {
 		return "invalid"
 	}
+	if s.AppData != nil && !s.Running {
+		switch s.AppData.State {
+		case stacks.AppDataWaiting:
+			if s.AppData.Array != "" {
+				return "waiting for " + s.AppData.Array
+			}
+			return "waiting"
+		case stacks.AppDataReadOnly:
+			if s.AppData.Array != "" {
+				return "stopped (" + s.AppData.Array + " read-only)"
+			}
+			return "stopped (read-only)"
+		case stacks.AppDataMissing:
+			return "state missing"
+		}
+	}
 	if s.Frozen {
 		return "frozen"
 	}
@@ -1300,6 +1316,22 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 		fmt.Printf("Nixpkgs:  %s, %s\n", spec, s.NixpkgsRev)
 	}
 	fmt.Printf("State:    %s\n", stackState(s))
+	if s.AppData != nil {
+		switch s.AppData.State {
+		case stacks.AppDataWaiting:
+			fmt.Printf("App data: waiting for %s (%s)\n", s.AppData.Array, s.AppData.MountPath)
+		case stacks.AppDataReadOnly:
+			fmt.Printf("App data: %s (%s is read-only)\n", s.AppData.Path, s.AppData.Array)
+		case stacks.AppDataMissing:
+			fmt.Println("App data: missing")
+		default:
+			if s.AppData.OnSystem {
+				fmt.Printf("App data: %s (system disk)\n", s.AppData.Path)
+			} else if s.AppData.Path != "" {
+				fmt.Printf("App data: %s\n", s.AppData.Path)
+			}
+		}
+	}
 	if s.Invalid != nil {
 		fmt.Printf("Invalid:  %s\n", invalidText(*s.Invalid))
 	}

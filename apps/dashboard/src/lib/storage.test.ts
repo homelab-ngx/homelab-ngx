@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
+import { appDataCandidates, arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, suggestedAppDataPool, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -516,5 +516,18 @@ describe("arrays and roles", () => {
 
   it("offers only mounted arrays as places for a stack's folder", () => {
     expect(arrayPlaces([at("/pool"), at("/cache"), at("/pool2", { state: "unmounted", mountdir: "" })])).toEqual(["/cache", "/pool"]);
+  });
+
+  it("orders mounted writable Caches before Pools for app data and skips unmounted or read-only arrays", () => {
+    const pools = [
+      at("/pool", { uuid: "p1" }),
+      at("/cache", { uuid: "c-ro", read_only: true }),
+      at("/cache2", { uuid: "c-un", state: "unmounted", mountdir: "" }),
+      at("/cache3", { uuid: "c3" }),
+    ];
+    expect(appDataCandidates(pools).map((p) => p.uuid)).toEqual(["c3", "p1"]);
+    expect(suggestedAppDataPool(pools)?.uuid).toBe("c3");
+    expect(suggestedAppDataPool(pools, "p1")?.uuid).toBe("p1");
+    expect(suggestedAppDataPool(pools, "c-ro")?.uuid).toBe("c3");
   });
 });

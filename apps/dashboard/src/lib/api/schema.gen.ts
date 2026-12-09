@@ -2419,6 +2419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/appdata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or change the host's app-data folder.
+         * @description New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. `409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, `409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.
+         */
+        put: operations["setAppData"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/browse": {
         parameters: {
             query?: never;
@@ -3115,6 +3135,43 @@ export interface components {
              * @description The part of output_tokens spent on reasoning, when the server says.
              */
             reasoning_tokens?: number;
+        };
+        AppDataSetRequest: {
+            /** @description Folder name at the array's root. Empty defaults to appdata. */
+            folder?: string;
+            /** @description UUID of the Cache or Pool to hold new stacks' state. */
+            pool_uuid: string;
+        };
+        AppDataStatus: {
+            /** @description Folder name at the array's root, default appdata. */
+            folder?: string;
+            /** @description True when the app-data array is mounted now. */
+            mounted?: boolean;
+            /** @description Configured app-data folder, such as /cache/appdata. Absent until set. */
+            path?: string;
+            /** @description Display label of the array holding the app-data folder. */
+            pool_label?: string;
+            /**
+             * @description Role of the array holding the app-data folder.
+             * @enum {string}
+             */
+            pool_role?: "pool" | "cache";
+            /** @description UUID of the Cache or Pool holding the app-data folder. Absent until set. */
+            pool_uuid?: string;
+            /** @description True when the app-data array is mounted read-only. */
+            read_only?: boolean;
+            /**
+             * Format: int64
+             * @description Added stacks whose state lives in the app-data folder.
+             */
+            stacks_on_app_data: number;
+            /**
+             * Format: int64
+             * @description Added stacks whose state lives on the system disk (/var).
+             */
+            stacks_on_system: number;
+            /** @description When unset, the array Set up suggests: a Cache, else a Pool, else absent. */
+            suggested_pool_uuid?: string;
         };
         Applied: {
             /** Format: date-time */
@@ -4775,7 +4832,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -4823,7 +4880,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -4851,7 +4908,7 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */
@@ -4972,6 +5029,8 @@ export interface components {
             operation?: components["schemas"]["PoolOperation"];
             /** @description Disk group reads are cached on; empty = none. */
             promote_target: string;
+            /** @description True when the array is mounted read-only. */
+            read_only?: boolean;
             /** @enum {string} */
             role: "pool" | "cache";
             /** @enum {string} */
@@ -5574,6 +5633,8 @@ export interface components {
             added_egress: components["schemas"]["StackEgress"][];
             /** @description The stack's address on its private network. Empty until one is allocated. */
             address: string;
+            /** @description Where this stack's state directory lives and whether its array is available. */
+            app_data?: components["schemas"]["StackAppData"];
             /** @description The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does. */
             app_updates: components["schemas"]["StackAppUpdate"][];
             /** @description The versions the running generation runs: each app the manifest names (services[].package), then each container image whose version it says reliably (an OCI version label, linuxserver's build_version, or a version tag). An app or image with no reliable version is left out. Read once per generation by the scheduled update check, so empty until then. */
@@ -5689,6 +5750,21 @@ export interface components {
             tailnet: string[];
             /** @description The WireGuard VPN's subnet; empty while the VPN is off. */
             vpn: string[];
+        };
+        StackAppData: {
+            /** @description Label of the array holding the stack's state, or waited on. */
+            array?: string;
+            /** @description Mount path of the array holding the stack's state, or waited on. */
+            mount_path?: string;
+            /** @description True when the stack's state is on /var on the system disk. */
+            on_system?: boolean;
+            /** @description Resolved host path of the stack's state directory, when found. */
+            path?: string;
+            /**
+             * @description ready: state directory found and writable. waiting: app-data array is not mounted. read_only: array is mounted read-only. missing: state directory was not found anywhere.
+             * @enum {string}
+             */
+            state: "ready" | "waiting" | "read_only" | "missing";
         };
         StackAppUpdate: {
             /** @description The version the running generation has. */
@@ -6081,10 +6157,10 @@ export interface components {
             /** @description The services that failed, by the name the host calls them. */
             failed: string[];
             /**
-             * @description running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.
+             * @description running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.
              * @enum {string}
              */
-            state: "running" | "frozen" | "degraded" | "stopped" | "starting" | "not-installed";
+            state: "running" | "frozen" | "degraded" | "stopped" | "starting" | "waiting" | "not-installed";
             /**
              * Format: int64
              * @description How many services it has that are not disabled or skipped.
@@ -6718,6 +6794,8 @@ export interface components {
             signed_in: boolean;
         };
         StorageStatus: {
+            /** @description Where new stacks keep their state, and how many stacks are there versus on the system disk. */
+            app_data: components["schemas"]["AppDataStatus"];
             found: components["schemas"]["Found"][];
             /** @description File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack. */
             partitions: components["schemas"]["Partition"][];
@@ -17459,6 +17537,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StorageStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setAppData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppDataSetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppDataStatus"];
                 };
             };
             /** @description Error */

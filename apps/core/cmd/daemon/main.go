@@ -203,6 +203,24 @@ func run(configPath string) error {
 	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
 	bkCfg.DBBackupDir, bkCfg.StacksDir, bkCfg.DraftsDir = nix.Paths.DBBackupDir, stackHost.StateDir, draftsSvc.Dir()
+	bkCfg.StackVars = func(ctx context.Context) ([]backups.StackVarsLocation, error) {
+		in, err := stacksSvc.VarsLocations(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]backups.StackVarsLocation, len(in))
+		for i, loc := range in {
+			out[i] = backups.StackVarsLocation{
+				Stack:            loc.Stack,
+				BaseDir:          loc.BaseDir,
+				RelFile:          loc.RelFile,
+				Exists:           loc.Exists,
+				UnavailableArray: loc.UnavailableArray,
+				UnavailablePath:  loc.UnavailablePath,
+			}
+		}
+		return out, nil
+	}
 	bkCfg.Snapshot = func(ctx context.Context) error {
 		_, err := st.Snapshot(ctx, nix.Paths.DBBackupDir, nix.DB.SnapshotKeep)
 		return err
@@ -223,7 +241,10 @@ func run(configPath string) error {
 	stor.UseUsers(poolUsers{stacksSvc, bk})
 	stor.UseNotifier(notify)
 	stor.UseRewriters(stacksSvc, bk)
+	stor.UseAppDataUsers(stacksSvc)
+	stor.UseMountListener(stacksSvc)
 	stacksSvc.UsePlaces(stor)
+	stacksSvc.UseAppData(stor)
 	// metrics.db sits next to homelab.db but outside its snapshots: it is
 	// throwaway telemetry. Without it the live charts still work.
 	mdb, err := metrics.OpenDB(ctx, filepath.Join(filepath.Dir(nix.Paths.DB), "metrics.db"))
@@ -571,7 +592,12 @@ func (a stackUnits) LogUnits(ctx context.Context) []system.StackUnit {
 	in := a.Service.Units(ctx)
 	out := make([]system.StackUnit, 0, len(in))
 	for _, u := range in {
-		out = append(out, system.StackUnit{Name: u.Name, Unit: u.Unit, JournalDir: a.Service.JournalDir(u.Stack)})
+		out = append(out, system.StackUnit{
+			Name:               u.Name,
+			Unit:               u.Unit,
+			JournalDir:         a.Service.JournalDir(u.Stack),
+			StorageUnavailable: a.Service.JournalUnavailable(u.Stack),
+		})
 	}
 	// Each stack's own log: its container on the host and what the daemon
 	// did with it. It is there for a stack that is stopped too.

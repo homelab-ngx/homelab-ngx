@@ -19,6 +19,7 @@
     stackSlug,
     stackTitle,
     stackUptime,
+    storageBlocked,
     unitIcon,
     unitUptime,
     unitTone,
@@ -118,7 +119,7 @@
         { label: "Stop", disabled: working, onSelect: () => stackAction.mutate({ name: s.name, verb: "stop" }) },
       );
     } else if (s.approved && !s.invalid) {
-      items.push({ label: "Start", disabled: working, onSelect: () => stackAction.mutate({ name: s.name, verb: "start" }) });
+      items.push({ label: "Start", disabled: working || storageBlocked(s), onSelect: () => stackAction.mutate({ name: s.name, verb: "start" }) });
     }
     items.push({ label: "View Logs", onSelect: () => void goto(`/stacks/${s.name}/logs`) });
     return items;
@@ -269,6 +270,12 @@
                     <Pill tone="info">{s.operation.kind}…</Pill>
                   {:else if s.invalid}
                     <Pill tone="bad">Invalid</Pill>
+                  {:else if !s.running && s.app_data?.state === "waiting"}
+                    <Pill tone="warn">Waiting for {s.app_data.array || "storage"}</Pill>
+                  {:else if !s.running && s.app_data?.state === "read_only"}
+                    <Pill tone="bad">Stopped: {s.app_data.array || "storage"} is read-only</Pill>
+                  {:else if !s.running && s.app_data?.state === "missing"}
+                    <Pill tone="bad">state missing</Pill>
                   {:else}
                     {@const mark = stackMark(s)}
                     <Pill tone={mark.tone}>

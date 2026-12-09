@@ -98,6 +98,12 @@ func problem(err error) error {
 		return httpx.Conflict("member_missing", "%s", err)
 	case errors.Is(err, ErrRecorded):
 		return httpx.Conflict("recorded", "%s", err)
+	case errors.Is(err, ErrAppDataInUse):
+		return httpx.Conflict("appdata_in_use", "%s", err)
+	case errors.Is(err, ErrInvalidFolder):
+		return httpx.BadRequest("invalid_folder", "%s", err)
+	case errors.Is(err, ErrReadOnly):
+		return httpx.Conflict("storage_readonly", "%s", err)
 	}
 	return httpx.Internal("storage_failed", "%s", err)
 }
@@ -157,6 +163,8 @@ type (
 		Confirm string `query:"confirm" doc:"The folder's name. Needed for a folder that holds anything."`
 	}
 	browseUsageOut struct{ Body FolderFigures }
+	setAppDataIn   struct{ Body AppDataSetRequest }
+	appDataOut     struct{ Body AppDataStatus }
 )
 
 // Register adds the storage operations. Reading the status is read scope;
@@ -299,6 +307,21 @@ func (h *HTTP) Register(a httpx.APIs) {
 			"or stack folder, `409 mount_point` when something is mounted inside.",
 		DefaultStatus: http.StatusNoContent,
 	}, h.deleteEntry)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "setAppData", Method: http.MethodPut, Path: "/storage/appdata", Tags: tags,
+		Summary: "Set or change the host's app-data folder.",
+		Description: "New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. " +
+			"`409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, " +
+			"`409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.",
+	}, h.setAppData)
+}
+
+func (h *HTTP) setAppData(ctx context.Context, in *setAppDataIn) (*appDataOut, error) {
+	st, err := h.svc.SetAppData(ctx, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &appDataOut{Body: st}, nil
 }
 
 func (h *HTTP) readFile(ctx context.Context, in *fileIn) (*fileOut, error) {

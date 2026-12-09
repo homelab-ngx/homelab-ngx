@@ -919,6 +919,32 @@ const posts: Acts<"post"> = {
 
 /** The puts it acts out. */
 const puts: Acts<"put"> = {
+  "/storage/appdata": (h, c) => {
+    const uuid = String(c.body.pool_uuid ?? "").trim();
+    const folder = String(c.body.folder ?? "").trim() || "appdata";
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(folder))
+      throw new DemoProblem(400, "invalid_folder", "folder must be a plain name without slashes");
+    const pool = h.storage.pools.find((p) => p.uuid === uuid);
+    if (!pool) throw new DemoProblem(404, "unknown_pool", "no array with that UUID");
+    if (pool.state !== "mounted") throw new DemoProblem(409, "pool_state", `${pool.label} is not mounted`);
+    if (pool.read_only) throw new DemoProblem(409, "storage_readonly", `${pool.label} is read-only`);
+    const nextPath = `${pool.mount_path}/${folder}`;
+    const cur = h.storage.app_data;
+    if (cur.path && cur.path !== nextPath && cur.stacks_on_app_data > 0)
+      throw new DemoProblem(409, "appdata_in_use", `app-data folder is in use by ${cur.stacks_on_app_data} stack(s)`);
+    h.storage.app_data = {
+      path: nextPath,
+      pool_uuid: pool.uuid,
+      pool_label: pool.label,
+      pool_role: pool.role,
+      folder,
+      mounted: true,
+      read_only: false,
+      stacks_on_app_data: cur.stacks_on_app_data,
+      stacks_on_system: cur.stacks_on_system,
+    };
+    return { status: 200, body: h.storage.app_data };
+  },
   "/stacks/{name}/egress": (h, c) => ({
     status: 200,
     body: setStackEgress(

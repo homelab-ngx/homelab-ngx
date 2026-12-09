@@ -360,12 +360,16 @@ func (s *Service) writeHostsLocked(ctx context.Context, name, subnet string) err
 	if err != nil {
 		return err
 	}
-	// World-readable on purpose: inside the container the directory belongs to
-	// nobody, and resolved and services need to read /run/homelab/net/hosts.
-	if err := mkdirs(0o755, s.netDir(name)); err != nil {
+	stateDir, err := s.stateDirWrite(ctx, name)
+	if err != nil {
 		return err
 	}
-	return writeAtomic(s.hostsFile(name), []byte(content), 0o644)
+	// World-readable on purpose: inside the container the directory belongs to
+	// nobody, and resolved and services need to read /run/homelab/net/hosts.
+	if err := mkdirs(0o755, netDirAt(stateDir)); err != nil {
+		return err
+	}
+	return writeAtomic(hostsFileAt(stateDir), []byte(content), 0o644)
 }
 
 // linkPeersLocked returns the outgoing and incoming link peers for name that

@@ -165,8 +165,12 @@ func healthOf(v Stack, units []Unit) StackHealth {
 		}
 	}
 	switch {
+	case v.AppData != nil && v.AppData.State == AppDataWaiting && !v.Running:
+		h.State = StackWaiting
 	case v.Generation == 0:
 		h.State = StackNotInstalled
+	case v.AppData != nil && (v.AppData.State == AppDataReadOnly || v.AppData.State == AppDataMissing) && !v.Running:
+		h.State = StackStopped
 	case !v.Running && v.WantRunning:
 		h.State = StackStarting
 	case !v.Running:

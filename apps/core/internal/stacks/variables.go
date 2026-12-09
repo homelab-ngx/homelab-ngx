@@ -93,8 +93,8 @@ type varsFile struct {
 	Egress    []storedEgress `json:"egress,omitempty"`
 }
 
-func (s *Service) varsFile(name string) string { return filepath.Join(s.stateDir(name), varsFileName) }
-func (s *Service) varsDir(name string) string  { return filepath.Join(s.host.VarsDir, name) }
+func varsFileAt(stateDir string) string       { return filepath.Join(stateDir, varsFileName) }
+func (s *Service) varsDir(name string) string { return filepath.Join(s.host.VarsDir, name) }
 
 // loadVars reads the stack's stored variables. No file is no variables, and
 // needs no key. The caller holds s.varsMu.
@@ -139,7 +139,12 @@ func (s *Service) loadStored(name string) (varsFile, error) {
 }
 
 func (s *Service) loadVarsFile(name string) (varsFile, error) {
-	b, err := os.ReadFile(s.varsFile(name))
+	stateDir, err := s.stateDirRead(context.Background(), name)
+	if err != nil {
+		return varsFile{}, err
+	}
+	path := varsFileAt(stateDir)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return varsFile{}, nil
 	}
@@ -148,14 +153,14 @@ func (s *Service) loadVarsFile(name string) (varsFile, error) {
 	}
 	plain, err := agefile.Open(s.host.AgeKeyFile, b)
 	if err != nil {
-		return varsFile{}, fmt.Errorf("decrypting %s: %w", s.varsFile(name), err)
+		return varsFile{}, fmt.Errorf("decrypting %s: %w", path, err)
 	}
 	var f varsFile
 	if err := json.Unmarshal(plain, &f); err != nil {
-		return varsFile{}, fmt.Errorf("reading %s: %w", s.varsFile(name), err)
+		return varsFile{}, fmt.Errorf("reading %s: %w", path, err)
 	}
 	if f.Version != varsFormat {
-		return varsFile{}, fmt.Errorf("reading %s: format %d is not supported", s.varsFile(name), f.Version)
+		return varsFile{}, fmt.Errorf("reading %s: format %d is not supported", path, f.Version)
 	}
 	return f, nil
 }
@@ -165,7 +170,11 @@ func (s *Service) loadVarsFile(name string) (varsFile, error) {
 // file was re-sealed. Missing files or files already readable by the host key
 // return (false, nil).
 func (s *Service) resealVarsFile(name string, oldIDs []age.Identity) (bool, error) {
-	path := s.varsFile(name)
+	stateDir, err := s.stateDirWrite(context.Background(), name)
+	if err != nil {
+		return false, err
+	}
+	path := varsFileAt(stateDir)
 	s.varsMu.Lock()
 	defer s.varsMu.Unlock()
 	b, err := os.ReadFile(path)
@@ -230,6 +239,10 @@ func (s *Service) ResealVariables(ctx context.Context, name, ageKey string) (Sta
 }
 
 func varsUnreadable(name string, err error) error {
+	var p *httpx.Problem
+	if errors.As(err, &p) {
+		return p
+	}
 	if agefile.IsWrongKey(err) {
 		return httpx.Conflict("variables_unreadable",
 			"stack %q: variables are sealed to another host's age key; re-seal them with the old key", name)
@@ -282,8 +295,13 @@ func (s *Service) saveEgress(name string, egress []storedEgress) error {
 }
 
 // saveVarsFile encrypts f to the host's key and replaces the stack's file
-// atomically. The caller holds s.varsMu.
+// atomically. The caller holds s.varsMu. The stack's state directory must
+// already exist (created only at Add or Restore).
 func (s *Service) saveVarsFile(name string, f varsFile) error {
+	stateDir, err := s.stateDirWrite(context.Background(), name)
+	if err != nil {
+		return err
+	}
 	vars := slices.Clone(f.Variables)
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders, Links: f.Links, Egress: f.Egress})
@@ -294,10 +312,7 @@ func (s *Service) saveVarsFile(name string, f varsFile) error {
 	if err != nil {
 		return err
 	}
-	if err := mkdirs(0o700, s.stateDir(name)); err != nil {
-		return err
-	}
-	return writeAtomic(s.varsFile(name), sealed, 0o600)
+	return writeAtomic(varsFileAt(stateDir), sealed, 0o600)
 }
 
 // writeAtomic replaces path with data through a temporary file in the same
@@ -1009,7 +1024,10 @@ func (s *Service) deliveredDigest(name string) string {
 			h.Write(b)
 		}
 	}
-	b, _ := os.ReadFile(s.apiEnvFile(name))
+	var b []byte
+	if loc := s.resolveState(context.Background(), name); loc.Path != "" {
+		b, _ = os.ReadFile(apiEnvFileAt(loc.Path))
+	}
 	fmt.Fprintf(h, "%s\x00%d\x00", apiEnvName, len(b))
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))

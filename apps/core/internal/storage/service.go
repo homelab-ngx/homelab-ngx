@@ -159,6 +159,15 @@ type Service struct {
 	isLink    func(path string) bool        // a folder under MountRoot is an old pool's symlink
 	symlink   func(target, at string) error // os.Symlink
 
+	// App-data folder & mount watcher (appdata.go).
+	appData         appDataRecord
+	appDataLoaded   bool
+	appDataUsers    AppDataUsers
+	mountListener   MountListener
+	mountWatchMu    sync.Mutex
+	lastMounts      map[string]mountState
+	mountWatchEvery time.Duration
+
 	// Pool changes (pools.go, operation.go).
 	poolMu     sync.Mutex // one create, add, remove or delete at a time
 	users      Users      // who uses a pool's folders; may be nil
@@ -197,6 +206,7 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		discoverTimeout: 2 * time.Minute, retryInterval: 5 * time.Second,
 		bg: context.Background(), ops: map[string]*poolOp{}, rmdir: os.Remove,
 		usageEvery: 5 * time.Second, stallAfter: 15 * time.Minute,
+		mountWatchEvery: mountWatchInterval, lastMounts: map[string]mountState{},
 	}
 }
 
@@ -344,6 +354,7 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 		return StorageStatus{}, err
 	}
 
+	configuredAppData := s.AppDataPath()
 	subvolumes := []Subvolume{}
 	for _, p := range pools {
 		if _, ok := stored[p.UUID]; ok && p.State == "mounted" && p.Mountdir != "" {
@@ -362,8 +373,11 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 					}
 				}
 				for _, sv := range subs {
-					// A backup run's snapshots are not folders to show.
+					// A backup run's snapshots and stack app-data subvolumes are not user folders to show.
 					if _, ok := Rebase(sv.Path, p.Mountdir+"/"+SnapshotsDir, ""); ok {
+						continue
+					}
+					if s.isAppDataSubvolume(p.Mountdir, sv.Path, configuredAppData) {
 						continue
 					}
 					out := Subvolume{Id: sv.ID, Path: sv.Path, UsedBytes: sv.UsedBytes}
@@ -390,6 +404,7 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 	slices.SortFunc(pools, func(a, b bcachefs.Pool) int {
 		return strings.Compare(stored[a.UUID].Mountpoint+a.UUID, stored[b.UUID].Mountpoint+b.UUID)
 	})
+	mounts := parseMountInfo(s.mountinfo)
 	for _, p := range pools {
 		sp, ok := stored[p.UUID]
 		if !ok {
@@ -397,6 +412,9 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 			continue
 		}
 		pool := toPool(p, sp)
+		if pool.Mountdir != "" {
+			pool.ReadOnly = mounts[pool.Mountdir].readOnly
+		}
 		pool.Operation = s.operation(p.UUID)
 		out.Pools = append(out.Pools, pool)
 	}
@@ -410,6 +428,7 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 		out.Unassigned = append(out.Unassigned, d)
 	}
 	s.decorate(&out)
+	out.AppData = s.appDataStatus(ctx, out.Pools)
 	return out, nil
 }
 
@@ -445,13 +464,14 @@ func (s *Service) decorate(st *StorageStatus) {
 
 // ---- background readings ----
 
-// Run keeps disk health and folder sizes fresh until ctx ends. Start it after
-// the pools mount: folders are only listed on a mounted pool.
+// Run keeps disk health, folder sizes and mount state fresh until ctx ends.
+// Start it after the pools mount: folders are only listed on a mounted pool.
 func (s *Service) Run(ctx context.Context) {
 	s.loadSizes(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { s.every(ctx, healthInterval, s.checkHealth) })
 	wg.Go(func() { s.every(ctx, time.Hour, func(ctx context.Context) { s.measureStale(ctx, sizeInterval) }) })
+	wg.Go(func() { s.every(ctx, s.mountWatchEvery, s.CheckMountsOnce) })
 	wg.Wait()
 }
 
@@ -659,6 +679,19 @@ func (s *Service) Mount(ctx context.Context, uuid string) error {
 	}
 	// A status read while the mount ran has cached the array as unmounted.
 	s.invalidate()
+	s.mountWatchMu.Lock()
+	if s.lastMounts == nil {
+		s.lastMounts = map[string]mountState{}
+	}
+	ms := parseMountInfo(s.mountinfo)[at]
+	if !ms.mounted {
+		ms.mounted = true
+	}
+	s.lastMounts[uuid] = ms
+	s.mountWatchMu.Unlock()
+	if s.mountListener != nil && !ms.readOnly {
+		go s.mountListener.OnArrayMounted(context.WithoutCancel(ctx), at, arrayLabel(sp))
+	}
 	return nil
 }
 
@@ -751,6 +784,7 @@ func (s *Service) AutoMount(ctx context.Context) {
 	s.moveLegacy(ctx)
 	s.autoMountPools(ctx)
 	s.autoMountPartitions(ctx)
+	s.seedMountStates()
 }
 
 func (s *Service) autoMountPools(ctx context.Context) {

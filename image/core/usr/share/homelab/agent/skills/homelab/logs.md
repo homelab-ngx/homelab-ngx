@@ -10,7 +10,7 @@ A stack's services log to the stack's own journal, not the host's.
 |---|---|
 | A service in a running stack | `journalctl -M <stack> -u <unit> -n 200 --no-pager` |
 | A whole running stack | `journalctl -M <stack> -p warning -n 200 --no-pager` |
-| A stopped stack | `journalctl --directory=/var/lib/homelab/appdata/stacks/<stack>/root/var/log/journal -u <unit> -n 200 --no-pager` |
+| A stopped stack | `journalctl --directory=<state-dir>/root/var/log/journal -u <unit> -n 200 --no-pager` (`<state-dir>` from `homelab stacks show <stack>`, e.g. `/cache/appdata/<stack>` or `/var/lib/homelab/appdata/stacks/<stack>`) |
 | The container (boot, shutdown, nspawn errors) | `journalctl -u homelab-stack-<stack> -n 100 --no-pager` |
 | The daemon | `journalctl -u homelab-daemon -n 200 --no-pager` |
 | Caddy (certificates, routes, upstream errors) | `journalctl -u caddy -n 200 --no-pager` |

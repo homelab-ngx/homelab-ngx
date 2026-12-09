@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,11 +127,72 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 				Label: "Server settings: database", Path: s.cfg.DBBackupDir,
 				RemotePath: base(s.cfg.DBBackupDir, "daemon"), Excludes: []string{"/*.tmp"},
 			}, "")
-			add(runfile.Folder{
-				Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
-				RemotePath: base(s.cfg.StacksDir, "stacks"),
-				Files:      []string{"/stacks.lock.json", "/links.json", "/*/variables.age"},
-			}, "")
+			if s.cfg.StackVars == nil {
+				add(runfile.Folder{
+					Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
+					RemotePath: base(s.cfg.StacksDir, "stacks"),
+					Files:      []string{"/stacks.lock.json", "/links.json", "/*/variables.age"},
+				}, "")
+			} else {
+				locs, err := s.cfg.StackVars(ctx)
+				if err != nil {
+					return nil, err
+				}
+				sysFiles := []string{"/stacks.lock.json", "/links.json"}
+				extraByBase := map[string][]string{}
+				unavailByArr := map[string][]string{}
+				unavailPath := map[string]string{}
+				for _, loc := range locs {
+					if loc.UnavailableArray != "" {
+						unavailByArr[loc.UnavailableArray] = append(unavailByArr[loc.UnavailableArray], loc.Stack)
+						if loc.UnavailablePath != "" {
+							unavailPath[loc.UnavailableArray] = loc.UnavailablePath
+						}
+						continue
+					}
+					if !loc.Exists || loc.RelFile == "" {
+						continue
+					}
+					if filepath.Clean(loc.BaseDir) == filepath.Clean(s.cfg.StacksDir) {
+						sysFiles = append(sysFiles, loc.RelFile)
+					} else {
+						extraByBase[loc.BaseDir] = append(extraByBase[loc.BaseDir], loc.RelFile)
+					}
+				}
+				add(runfile.Folder{
+					Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
+					RemotePath: base(s.cfg.StacksDir, "stacks"),
+					Files:      sysFiles,
+				}, "")
+				extraBases := make([]string, 0, len(extraByBase))
+				for dir := range extraByBase {
+					extraBases = append(extraBases, dir)
+				}
+				slices.Sort(extraBases)
+				for _, dir := range extraBases {
+					files := extraByBase[dir]
+					slices.Sort(files)
+					add(runfile.Folder{
+						Label: "Server settings: stack variables (" + dir + ")", Path: dir,
+						RemotePath: base(dir, "stacks"),
+						Files:      files,
+					}, "")
+				}
+				unavailArrays := make([]string, 0, len(unavailByArr))
+				for arr := range unavailByArr {
+					unavailArrays = append(unavailArrays, arr)
+				}
+				slices.Sort(unavailArrays)
+				for _, arr := range unavailArrays {
+					stks := unavailByArr[arr]
+					slices.Sort(stks)
+					add(runfile.Folder{
+						Label: "Server settings: stack variables (" + arr + ")",
+						Path:  unavailPath[arr],
+						Fail:  fmt.Sprintf("%s is not mounted (waiting stacks: %s)", arr, strings.Join(stks, ", ")),
+					}, "")
+				}
+			}
 			if s.cfg.DraftsDir != "" {
 				if _, err := os.Stat(s.cfg.DraftsDir); err == nil {
 					add(runfile.Folder{

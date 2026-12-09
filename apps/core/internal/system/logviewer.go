@@ -18,6 +18,8 @@ type StackUnit struct {
 	Unit string
 	// JournalDir is the stack's persistent journal on the host.
 	JournalDir string
+	// StorageUnavailable is the label of the unmounted array holding this stack's state, if any.
+	StorageUnavailable string
 	// Label is what the picker shows; "" is the name in title case.
 	Label string
 	// Matches are journalctl matches in the host's journal, read in place
@@ -47,11 +49,12 @@ type ExtraCoreUnits interface {
 
 // logUnit is one entry of the Logs page's unit list and where its journal is.
 type logUnit struct {
-	ID         string
-	Label      string
-	Group      LogViewerUnitGroup
-	Unit       string
-	JournalDir string // empty: the host journal
+	ID                 string
+	Label              string
+	Group              LogViewerUnitGroup
+	Unit               string
+	JournalDir         string // empty: the host journal
+	StorageUnavailable string
 	// Matches, when set, are journalctl matches read in place of Unit.
 	Matches []string
 }
@@ -106,7 +109,7 @@ func logViewerUnits(snap *config.Snapshot, extraCore []string, backupUnits []Bac
 		if label == "" {
 			label = titleCase(id)
 		}
-		stacks = append(stacks, logUnit{ID: id, Label: label, Unit: u.Unit, JournalDir: u.JournalDir, Matches: u.Matches})
+		stacks = append(stacks, logUnit{ID: id, Label: label, Unit: u.Unit, JournalDir: u.JournalDir, StorageUnavailable: u.StorageUnavailable, Matches: u.Matches})
 	}
 	add(LogViewerUnitGroupCore, host(coreNames))
 	add(LogViewerUnitGroupBackup, backups)

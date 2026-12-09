@@ -38,6 +38,8 @@
         return plural("open problem");
       case "degraded-disks":
         return plural("degraded disk");
+      case "appdata-on-system":
+        return "App data is on the system disk · Set up";
       case "stack-updates":
         return plural("stack update");
       case "core-update":

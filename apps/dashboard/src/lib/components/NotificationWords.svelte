@@ -102,6 +102,14 @@
         return plain(`Stack ${stack} has folders no backup includes`, `Recommended folders: ${f.folders ?? 0}`);
       case "stack_path_on_partition":
         return plain(`Stack ${stack} keeps a folder on a partition`, `${f.path ?? ""} is for copying files only. Move it to a Pool or Cache.`);
+      case "stack_state_missing":
+        return plain(`Stack ${stack} state is missing`, "Restore its state folder before starting.");
+      case "appdata_on_system":
+        return plain("App data is on the system disk", `${count(f.count, "stack keeps", "stacks keep")} state on /var.`);
+      case "storage_missing":
+        return plain(`${f.array || "Storage"} did not mount`, f.stacks ? `Waiting stacks: ${f.stacks.split(",").join(", ")}` : "");
+      case "storage_readonly":
+        return plain(`${f.array || "Storage"} is read-only`, f.stacks ? `Stopped stacks: ${f.stacks.split(",").join(", ")}` : "");
       case "image_building":
         return plain("Host image build started");
       case "image_built":

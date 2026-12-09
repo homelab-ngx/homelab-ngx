@@ -95,6 +95,7 @@ type Pool struct {
 	Operation        *PoolOperation `json:"operation,omitempty" doc:"The removal of a disk that runs or last ran."`
 	Role             string         `json:"role" enum:"pool,cache"`
 	PromoteTarget    string         `json:"promote_target" doc:"Disk group reads are cached on; empty = none."`
+	ReadOnly         bool           `json:"read_only,omitempty" doc:"True when the array is mounted read-only."`
 	State            PoolState      `json:"state" enum:"mounted,unmounted"`
 	Usage            *PoolUsage     `json:"usage,omitempty"`
 	Uuid             string         `json:"uuid"`
@@ -158,13 +159,36 @@ type Subvolume struct {
 }
 
 // StorageStatus is the storage page: arrays, the bcachefs found that no
-// array records, unassigned disks, subvolumes and partitions.
+// array records, unassigned disks, subvolumes, partitions and the app-data
+// folder.
 type StorageStatus struct {
-	Pools      []Pool      `json:"pools" doc:"The arrays, Caches and Pools."`
-	Found      []Found     `json:"found"`
-	Subvolumes []Subvolume `json:"subvolumes"`
-	Unassigned []Disk      `json:"unassigned"`
-	Partitions []Partition `json:"partitions" doc:"File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack."`
+	AppData    AppDataStatus `json:"app_data" doc:"Where new stacks keep their state, and how many stacks are there versus on the system disk."`
+	Pools      []Pool        `json:"pools" doc:"The arrays, Caches and Pools."`
+	Found      []Found       `json:"found"`
+	Subvolumes []Subvolume   `json:"subvolumes"`
+	Unassigned []Disk        `json:"unassigned"`
+	Partitions []Partition   `json:"partitions" doc:"File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack."`
+}
+
+// AppDataStatus describes the host's app-data folder: where new stacks keep
+// their state, and how many stacks live there vs on the system disk.
+type AppDataStatus struct {
+	Path              string `json:"path,omitempty" doc:"Configured app-data folder, such as /cache/appdata. Absent until set."`
+	PoolUUID          string `json:"pool_uuid,omitempty" doc:"UUID of the Cache or Pool holding the app-data folder. Absent until set."`
+	PoolLabel         string `json:"pool_label,omitempty" doc:"Display label of the array holding the app-data folder."`
+	PoolRole          string `json:"pool_role,omitempty" enum:"pool,cache" doc:"Role of the array holding the app-data folder."`
+	Folder            string `json:"folder,omitempty" doc:"Folder name at the array's root, default appdata."`
+	Mounted           bool   `json:"mounted,omitempty" doc:"True when the app-data array is mounted now."`
+	ReadOnly          bool   `json:"read_only,omitempty" doc:"True when the app-data array is mounted read-only."`
+	SuggestedPoolUUID string `json:"suggested_pool_uuid,omitempty" doc:"When unset, the array Set up suggests: a Cache, else a Pool, else absent."`
+	StacksOnAppData   int    `json:"stacks_on_app_data" doc:"Added stacks whose state lives in the app-data folder."`
+	StacksOnSystem    int    `json:"stacks_on_system" doc:"Added stacks whose state lives on the system disk (/var)."`
+}
+
+// AppDataSetRequest sets or changes the host's app-data folder.
+type AppDataSetRequest struct {
+	PoolUUID string `json:"pool_uuid" minLength:"1" doc:"UUID of the Cache or Pool to hold new stacks' state."`
+	Folder   string `json:"folder,omitempty" maxLength:"64" doc:"Folder name at the array's root. Empty defaults to appdata."`
 }
 
 // Partition is a file system that is not bcachefs: a partition of a disk, or

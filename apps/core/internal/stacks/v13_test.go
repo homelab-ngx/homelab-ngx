@@ -464,6 +464,9 @@ func TestEvalStackVersionsReadsTheStacksOwnSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev := strings.Repeat("e", 40)
+	if err := os.MkdirAll(filepath.Join(svc.host.StateDir, "immich"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	got, err := svc.evalStackVersions(context.Background(), store.Stack{Name: "immich"}, "github:o/r/aaaaaaa1", rev, m,
 		[]string{"immich", "config.services.immich.package"})
 	if err != nil {

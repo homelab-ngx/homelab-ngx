@@ -159,6 +159,47 @@ func storageBaseCmd() *cli.Command {
 				return emit(c, nil, "Unmounted "+p.Mountdir)
 			}},
 			{
+				Name:  "appdata",
+				Usage: "Show or set the app-data folder for new stacks",
+				Subcommands: []*cli.Command{
+					{
+						Name:        "set",
+						Usage:       "Set the app-data folder on a mounted Cache or Pool",
+						ArgsUsage:   "<array> [folder]",
+						Description: "Sets where new stacks keep their state (default folder: appdata). Existing stacks stay where they are.",
+						Action: func(c *cli.Context) error {
+							if err := requireArgs(c, 1, "homelab storage appdata set <array> [folder]"); err != nil {
+								return err
+							}
+							p, err := findPool(c, c.Args().First())
+							if err != nil {
+								return err
+							}
+							req := storage.AppDataSetRequest{PoolUUID: p.Uuid, Folder: c.Args().Get(1)}
+							ad, err := call[storage.AppDataStatus](c.Context, http.MethodPut, "/storage/appdata", req)
+							if err != nil {
+								return err
+							}
+							if jsonFlag(c) {
+								return printJSON(ad)
+							}
+							return emit(c, ad, "App-data folder set to "+ad.Path)
+						},
+					},
+				},
+				Action: func(c *cli.Context) error {
+					st, err := call[storage.StorageStatus](c.Context, http.MethodGet, "/storage", nil)
+					if err != nil {
+						return err
+					}
+					if jsonFlag(c) {
+						return printJSON(st.AppData)
+					}
+					printAppData(st.AppData)
+					return nil
+				},
+			},
+			{
 				Name:  "status",
 				Usage: "Show status of all storage pools",
 				Action: func(c *cli.Context) error {
@@ -195,6 +236,8 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 	if st == nil {
 		st = &storage.StorageStatus{}
 	}
+	printAppData(st.AppData)
+	fmt.Println()
 	if len(st.Pools) == 0 {
 		fmt.Println("No Caches or Pools.")
 	}
@@ -221,7 +264,11 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 		if p.Mountdir != "" && p.Mountdir != p.MountPath {
 			at = p.Mountdir + " (moves to " + p.MountPath + ")"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Label, p.Role, at, p.State, used, total, pct)
+		state := p.State
+		if p.ReadOnly {
+			state = "read-only"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Label, p.Role, at, state, used, total, pct)
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -278,6 +325,29 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 		}
 	}
 	return nil
+}
+
+func printAppData(ad storage.AppDataStatus) {
+	if ad.Path == "" {
+		fmt.Printf("App data: system disk (/var)")
+		if ad.StacksOnSystem > 0 {
+			fmt.Printf(" (%d stacks)", ad.StacksOnSystem)
+		}
+		fmt.Println()
+		return
+	}
+	state := "mounted"
+	switch {
+	case !ad.Mounted:
+		state = "not mounted"
+	case ad.ReadOnly:
+		state = "read-only"
+	}
+	fmt.Printf("App data: %s (%s, %s, %d stacks)", ad.Path, ad.PoolLabel, state, ad.StacksOnAppData)
+	if ad.StacksOnSystem > 0 {
+		fmt.Printf(", %d on /var", ad.StacksOnSystem)
+	}
+	fmt.Println()
 }
 
 func roleOrder(r string) int {

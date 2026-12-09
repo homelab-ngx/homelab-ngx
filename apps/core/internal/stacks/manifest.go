@@ -685,10 +685,19 @@ func validHostPath(p, stateDir string) error {
 // hostPath checks p as a stack's host folder. arrays are where the host's
 // arrays mount (an array made before roles still under MountRoot among
 // them); a path that is under MountRoot and on none of them is on a plain
-// partition, accepted only when partitions is true.
-func hostPath(p, stateDir string, arrays []string, partitions bool) error {
+// partition, accepted only when partitions is true. extraDenied lists any
+// additional forbidden roots (such as a custom configured app-data folder).
+func hostPath(p, stateDir string, arrays []string, partitions bool, extraDenied ...string) error {
 	if err := cleanAbs(p); err != nil {
 		return err
+	}
+	for _, d := range extraDenied {
+		if d == "" {
+			continue
+		}
+		if r, ok := under(p, []string{d}); ok {
+			return fmt.Errorf("%q is under %s, where stacks keep their state, which no stack may be given", p, r)
+		}
 	}
 	root := ""
 	if first, _, _ := strings.Cut(p[1:], "/"); storage.IsArrayPath("/" + first) {
@@ -724,7 +733,11 @@ func hostPath(p, stateDir string, arrays []string, partitions bool) error {
 	if stateDir == "" {
 		stateDir = defaultStateDir
 	}
-	if r, ok := under(p, []string{stateDir}); ok {
+	stateDenied := []string{stateDir}
+	if path.Base(stateDir) == "stacks" && path.Base(path.Dir(stateDir)) == storage.AppdataDir {
+		stateDenied = append(stateDenied, path.Dir(stateDir))
+	}
+	if r, ok := under(p, stateDenied); ok {
 		return fmt.Errorf("%q is under %s, which no stack may be given", p, r)
 	}
 	if r, ok := under(p, hostPathDenied); ok {

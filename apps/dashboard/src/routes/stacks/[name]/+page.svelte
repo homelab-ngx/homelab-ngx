@@ -32,6 +32,7 @@
     stackMark,
     stackSlug,
     stackTitle,
+    storageBlocked,
     updateBanner,
     type StackIdleReasonCode,
     type UpdateAccessChange,
@@ -298,7 +299,7 @@
               {#if banner.action === "review"}
                 <button type="button" class="btn btn-primary" onclick={() => (reviewing = s)}>Review Update</button>
               {:else}
-                <button type="button" class="btn btn-primary" disabled={working || !s.variables_ready || Boolean(s.update_blocker)} onclick={() => update.mutate()}>
+                <button type="button" class="btn btn-primary" disabled={working || storageBlocked(s) || !s.variables_ready || Boolean(s.update_blocker)} onclick={() => update.mutate()}>
                   {banner.action === "rebuild" ? "Rebuild" : "Update"}
                 </button>
               {/if}
@@ -340,7 +341,20 @@
           Enable {s.update_blocker.disabled.join(", ")} before updating.
         </p>
       {/if}
-      {#if !s.variables_ready}
+      {#if s.app_data?.state === "waiting"}
+        <p role="alert" class="rounded-md bg-warn-soft px-3 py-2 text-warn">
+          Waiting for {s.app_data.array || "storage"}. <a class="underline" href="/storage">Go to Storage</a>
+        </p>
+      {:else if s.app_data?.state === "read_only"}
+        <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">
+          Stopped: {s.app_data.array || "storage"} is read-only. <a class="underline" href="/storage">Go to Storage</a>
+        </p>
+      {:else if s.app_data?.state === "missing"}
+        <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">
+          State folder is missing. Restore it before starting.
+        </p>
+      {/if}
+      {#if !s.variables_ready && !storageBlocked(s)}
         {@const missing = missingVariables(s)}
         <p role="alert" class="rounded-md bg-warn-soft px-3 py-2 text-warn">
           {#if s.variables_key_mismatch}
@@ -418,7 +432,7 @@
           <a class="btn btn-primary" href="/stacks/add?stack={encodeURIComponent(s.name)}">Continue Setup</a>
           <button type="button" class="btn" disabled={working} onclick={() => (removing = true)}>Remove</button>
         {:else}
-          <button type="button" class="btn btn-primary" disabled={working || !s.approved} onclick={() => start.mutate()}><Play class="size-3.5" aria-hidden="true" />Start</button>
+          <button type="button" class="btn btn-primary" disabled={working || !s.approved || storageBlocked(s)} onclick={() => start.mutate()}><Play class="size-3.5" aria-hidden="true" />Start</button>
         {/if}
       </div>
 
@@ -483,6 +497,18 @@
         {#if s.address}
           <dt class="text-muted">Address</dt>
           <dd class="truncate" title={s.address}>{s.address}</dd>
+        {/if}
+        {#if s.app_data}
+          <dt class="text-muted">App Data</dt>
+          <dd class="break-words">
+            {#if s.app_data.path}
+              {s.app_data.path}{#if s.app_data.on_system}<span class="text-muted"> (system disk)</span>{/if}
+            {:else if s.app_data.state === "waiting"}
+              <span class="text-warn">Waiting for {s.app_data.array || "storage"}</span>
+            {:else}
+              <span class="text-bad">missing</span>
+            {/if}
+          </dd>
         {/if}
       </dl>
       {#if showVersions}

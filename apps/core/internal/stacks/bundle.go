@@ -378,7 +378,7 @@ func (s *Service) RestoreBackup(ctx context.Context, bundle []byte, passphrase s
 
 	// 2. Restore variables.age for stacks that do not already have one on disk,
 	// sealed to this host's own age key.
-	restoredVars, err := s.restoreBundleVariables(varsFiles)
+	restoredVars, err := s.restoreBundleVariables(ctx, varsFiles)
 	if err != nil {
 		return StackRestoreResult{}, err
 	}
@@ -479,7 +479,7 @@ func (s *Service) restoreBundleDrafts(ctx context.Context, meta []bundleDraftMet
 	return restored, nil
 }
 
-func (s *Service) restoreBundleVariables(varsFiles map[string]varsFile) ([]string, error) {
+func (s *Service) restoreBundleVariables(ctx context.Context, varsFiles map[string]varsFile) ([]string, error) {
 	if len(varsFiles) == 0 {
 		return nil, nil
 	}
@@ -493,7 +493,11 @@ func (s *Service) restoreBundleVariables(varsFiles map[string]varsFile) ([]strin
 	defer s.varsMu.Unlock()
 	var restored []string
 	for _, name := range names {
-		p := s.varsFile(name)
+		stateDir, err := s.createStateDir(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("restoring variables for stack %q: %w", name, err)
+		}
+		p := varsFileAt(stateDir)
 		if _, err := os.Stat(p); err == nil {
 			continue // keep existing variables.age on this host
 		}

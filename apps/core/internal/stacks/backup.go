@@ -129,7 +129,11 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 		}
 		return "", fmt.Errorf("the path %s that holds %s has no value", v.Name, d.Path)
 	}
-	root := filepath.Join(s.stateDir(name), "root")
+	stateDir, err := s.stateDirRead(context.Background(), name)
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(stateDir, "root")
 	return within(root, filepath.Join(root, d.Path))
 }
 
@@ -273,6 +277,10 @@ func (s *Service) FolderUsers(ctx context.Context) (map[string][]string, error) 
 	}
 	out := map[string][]string{}
 	for _, r := range rows {
+		loc := s.resolveState(ctx, r.Name)
+		if !loc.OnSystem && loc.Path != "" {
+			out[r.Name] = append(out[r.Name], loc.Path)
+		}
 		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			continue

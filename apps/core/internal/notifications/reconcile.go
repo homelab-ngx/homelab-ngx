@@ -9,13 +9,14 @@ import (
 )
 
 // Problem is one thing currently wrong. Key must be stable across runs
-// (e.g. "audit:disk", "unit:podman-foo.service").
+// (e.g. "audit:disk", "unit:podman-foo.service"). Severity defaults to Alert.
 type Problem struct {
-	Key    string
-	Title  string
-	Detail string
-	Path   string // dashboard path to open
-	Event  string // stable dotted event id
+	Key      string
+	Title    string
+	Detail   string
+	Path     string // dashboard path to open
+	Event    string // stable dotted event id
+	Severity Severity
 	// Code and Fields are what the dashboard words (see Message).
 	Code   Code
 	Fields Fields
@@ -102,7 +103,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		} else {
 			m.Code, m.Fields = CodeProblems, Fields{"count": fmt.Sprint(len(all)), "new": fmt.Sprint(len(fresh))}
 		}
-		via, dels, err := n.deliver(ctx, m, true)
+		via, dels, err := n.deliver(ctx, m, m.Severity != Info)
 		if errors.Is(err, ErrNoChannels) {
 			err = nil
 		}
@@ -179,7 +180,22 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 }
 
 func (n *Notifier) alertMessage(fresh, reminders []Problem) Message {
-	m := Message{Severity: Alert}
+	sev := Info
+	for _, p := range fresh {
+		if p.Severity != Info {
+			sev = Alert
+			break
+		}
+	}
+	if sev == Info {
+		for _, p := range reminders {
+			if p.Severity != Info {
+				sev = Alert
+				break
+			}
+		}
+	}
+	m := Message{Severity: sev}
 	total := len(fresh) + len(reminders)
 	switch {
 	case total == 1 && len(fresh) == 1:

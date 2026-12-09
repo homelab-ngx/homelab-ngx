@@ -55,6 +55,81 @@
         ],
         "type": "object"
       },
+      "AppDataSetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "Folder name at the array's root. Empty defaults to appdata.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "pool_uuid": {
+            "description": "UUID of the Cache or Pool to hold new stacks' state.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool_uuid"
+        ],
+        "type": "object"
+      },
+      "AppDataStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "Folder name at the array's root, default appdata.",
+            "type": "string"
+          },
+          "mounted": {
+            "description": "True when the app-data array is mounted now.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Configured app-data folder, such as /cache/appdata. Absent until set.",
+            "type": "string"
+          },
+          "pool_label": {
+            "description": "Display label of the array holding the app-data folder.",
+            "type": "string"
+          },
+          "pool_role": {
+            "description": "Role of the array holding the app-data folder.",
+            "enum": [
+              "pool",
+              "cache"
+            ],
+            "type": "string"
+          },
+          "pool_uuid": {
+            "description": "UUID of the Cache or Pool holding the app-data folder. Absent until set.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "True when the app-data array is mounted read-only.",
+            "type": "boolean"
+          },
+          "stacks_on_app_data": {
+            "description": "Added stacks whose state lives in the app-data folder.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stacks_on_system": {
+            "description": "Added stacks whose state lives on the system disk (/var).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "suggested_pool_uuid": {
+            "description": "When unset, the array Set up suggests: a Cache, else a Pool, else absent.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stacks_on_app_data",
+          "stacks_on_system"
+        ],
+        "type": "object"
+      },
       "Applied": {
         "additionalProperties": false,
         "properties": {
@@ -4927,6 +5002,10 @@
               "backup_stopped",
               "backup_uncovered",
               "stack_path_on_partition",
+              "stack_state_missing",
+              "appdata_on_system",
+              "storage_missing",
+              "storage_readonly",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5111,6 +5190,10 @@
               "backup_stopped",
               "backup_uncovered",
               "stack_path_on_partition",
+              "stack_state_missing",
+              "appdata_on_system",
+              "storage_missing",
+              "storage_readonly",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5235,6 +5318,10 @@
               "backup_stopped",
               "backup_uncovered",
               "stack_path_on_partition",
+              "stack_state_missing",
+              "appdata_on_system",
+              "storage_missing",
+              "storage_readonly",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5587,6 +5674,10 @@
           "promote_target": {
             "description": "Disk group reads are cached on; empty = none.",
             "type": "string"
+          },
+          "read_only": {
+            "description": "True when the array is mounted read-only.",
+            "type": "boolean"
           },
           "role": {
             "enum": [
@@ -7333,6 +7424,10 @@
             "description": "The stack's address on its private network. Empty until one is allocated.",
             "type": "string"
           },
+          "app_data": {
+            "$ref": "#/components/schemas/StackAppData",
+            "description": "Where this stack's state directory lives and whether its array is available."
+          },
           "app_updates": {
             "description": "The apps the manifest names (services[].package) whose version the waiting nixpkgs changes, from the running generation's to the one an update builds. Empty when none does.",
             "items": {
@@ -7654,6 +7749,41 @@
           "lan",
           "vpn",
           "tailnet"
+        ],
+        "type": "object"
+      },
+      "StackAppData": {
+        "additionalProperties": false,
+        "properties": {
+          "array": {
+            "description": "Label of the array holding the stack's state, or waited on.",
+            "type": "string"
+          },
+          "mount_path": {
+            "description": "Mount path of the array holding the stack's state, or waited on.",
+            "type": "string"
+          },
+          "on_system": {
+            "description": "True when the stack's state is on /var on the system disk.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Resolved host path of the stack's state directory, when found.",
+            "type": "string"
+          },
+          "state": {
+            "description": "ready: state directory found and writable. waiting: app-data array is not mounted. read_only: array is mounted read-only. missing: state directory was not found anywhere.",
+            "enum": [
+              "ready",
+              "waiting",
+              "read_only",
+              "missing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -8692,13 +8822,14 @@
             "type": "array"
           },
           "state": {
-            "description": "running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. frozen, stopped and not-installed are as they read.",
+            "description": "running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.",
             "enum": [
               "running",
               "frozen",
               "degraded",
               "stopped",
               "starting",
+              "waiting",
               "not-installed"
             ],
             "type": "string"
@@ -10335,6 +10466,10 @@
       "StorageStatus": {
         "additionalProperties": false,
         "properties": {
+          "app_data": {
+            "$ref": "#/components/schemas/AppDataStatus",
+            "description": "Where new stacks keep their state, and how many stacks are there versus on the system disk."
+          },
           "found": {
             "items": {
               "$ref": "#/components/schemas/Found"
@@ -10369,6 +10504,7 @@
           }
         },
         "required": [
+          "app_data",
           "pools",
           "found",
           "subvolumes",
@@ -29981,6 +30117,76 @@
           }
         },
         "summary": "Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s).",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/storage/appdata": {
+      "put": {
+        "description": "New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. `409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, `409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.",
+        "operationId": "setAppData",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppDataSetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppDataStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or change the host's app-data folder.",
         "tags": [
           "storage"
         ]

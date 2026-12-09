@@ -301,6 +301,9 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if err := s.grantClash(ctx, e.Name, eff.GrantEntries()); err != nil {
 		return false, err
 	}
+	if _, err := s.createStateDir(ctx, e.Name); err != nil {
+		return false, err
+	}
 	var resealed bool
 	if len(oldIDs) > 0 {
 		var rerr error

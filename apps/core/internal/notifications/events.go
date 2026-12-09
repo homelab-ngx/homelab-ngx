@@ -127,6 +127,8 @@ var keyCategoryPrefixes = []struct {
 	{"stack-update:", CategoryStacks},
 	{"stack-install:", CategoryStacks},
 	{"stack-rollback:", CategoryStacks},
+	{"stack-state-missing:", CategoryStacks},
+	{"stack-path-on-partition:", CategoryStacks},
 	{"backup:", CategoryBackups},
 	{"backup-stale:", CategoryBackups},
 	{"backup-coverage:", CategoryBackups},
@@ -136,6 +138,9 @@ var keyCategoryPrefixes = []struct {
 	{"daemon-crash", CategoryServices},
 	{"disk:", CategoryServices},
 	{"disk-remove:", CategoryServices},
+	{"appdata-on-system", CategoryServices},
+	{"storage-missing:", CategoryServices},
+	{"storage-readonly:", CategoryServices},
 	{"audit:", CategoryServices},
 	{"security:", CategorySecurity},
 }

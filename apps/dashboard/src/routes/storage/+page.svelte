@@ -5,6 +5,8 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import AddDiskDialog from "#lib/components/storage/AddDiskDialog.svelte";
+  import AppDataBox from "#lib/components/storage/AppDataBox.svelte";
+  import AppDataDialog from "#lib/components/storage/AppDataDialog.svelte";
   import CreatePoolDialog from "#lib/components/storage/CreatePoolDialog.svelte";
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
   import FoundBox from "#lib/components/storage/FoundBox.svelte";
@@ -75,6 +77,7 @@
   let newSubvolume = $state<Pool | null>(null);
   /** The open array dialog. Each one runs its own request. */
   let dialog = $state<
+    | { kind: "appdata" }
     | { kind: "create"; initial?: string[] }
     | { kind: "rename"; pool: Pool }
     | { kind: "import"; found: Found }
@@ -188,6 +191,10 @@
 {/if}
 
 <div class="mt-5 grid gap-5">
+  {#if storage.data}
+    <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
+  {/if}
+
   {#if storage.data && pools.length === 0}
     <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
       No Cache or Pool. <a class="link" href="/storage/browse">Browse Stack Folders</a>
@@ -205,6 +212,7 @@
             {advanced}
             busy={op.isPending}
             mounting={mounting === p.uuid}
+            isAppData={p.uuid === storage.data?.app_data.pool_uuid}
             onMount={() => mount(p)}
             onRename={() => (dialog = { kind: "rename", pool: p })}
             onAutoMount={(on) => autoMount(p, on)}
@@ -280,7 +288,9 @@
   </Modal>
 {/if}
 
-{#if dialog?.kind === "create"}
+{#if dialog?.kind === "appdata" && storage.data}
+  <AppDataDialog appData={storage.data.app_data} {pools} onClose={() => (dialog = null)} />
+{:else if dialog?.kind === "create"}
   <CreatePoolDialog {spare} {pools} initial={dialog.initial} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "rename"}
   <RenameArrayDialog pool={dialog.pool} onClose={() => (dialog = null)} />

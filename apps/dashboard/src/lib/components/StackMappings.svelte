@@ -4,6 +4,7 @@
   import { api, call, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { stamp } from "#lib/format.ts";
+  import { storageBlocked } from "#lib/stacks.ts";
   import { arrayPlaces, browseHref, trimSlash } from "#lib/storage.ts";
   import {
     ADDRESS_WORDS,
@@ -160,7 +161,7 @@
     delete errors[NEW];
   }
 
-  const unreadable = $derived(Boolean(stack.variables_error));
+  const unreadable = $derived(Boolean(stack.variables_error) || storageBlocked(stack));
 
   function openAdd() {
     if (unreadable) return;
@@ -596,8 +597,43 @@
     {/if}
 
     <h3 class="label -mx-4 border-y border-line bg-sunken px-4 py-1.5">Path Mappings</h3>
-    {#if pathRows.length || unnamed.length}
+    {#if stack.app_data || pathRows.length || unnamed.length}
       <ul class="divide-y divide-line">
+        {#if stack.app_data}
+          {@const ad = stack.app_data}
+          <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
+            <Help label="App Data" class="min-w-0 max-w-full truncate">
+              <span class="block">Where this stack keeps its root, variables, and network state.</span>
+            </Help>
+            {#if ad.state === "waiting"}
+              <Pill tone="warn">waiting</Pill>
+            {:else if ad.state === "read_only"}
+              <Pill tone="bad">read-only</Pill>
+            {:else if ad.state === "missing"}
+              <Pill tone="bad">missing</Pill>
+            {:else if ad.on_system}
+              <Pill tone="warn">system disk</Pill>
+            {:else}
+              <Pill tone="ok">app data</Pill>
+            {/if}
+            <span class="min-w-0 truncate" title={ad.path || undefined}>
+              {#if ad.path}
+                {ad.path}
+              {:else if ad.state === "waiting"}
+                Waiting for {ad.array || "storage"}
+              {:else}
+                State folder is missing
+              {/if}
+            </span>
+            <span class="flex justify-end gap-1">
+              {#if ad.path && ad.state === "ready"}
+                <a class="btn btn-sm px-1.5" href={browseHref(ad.path)} aria-label="Browse {ad.path}" title="Browse files">
+                  <FolderOpen class="size-4" aria-hidden="true" />
+                </a>
+              {/if}
+            </span>
+          </li>
+        {/if}
         {#each pathRows as v (v.name)}
           {@render row(v)}
         {/each}
