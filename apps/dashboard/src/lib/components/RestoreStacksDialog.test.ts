@@ -122,4 +122,29 @@ describe("RestoreStacksDialog", () => {
       post.mockRestore();
     }
   });
+
+  it("lists the host lock's stacks to start and leaves the unticked ones stopped", async () => {
+    const get = vi.spyOn(api, "GET").mockResolvedValue({
+      data: { version: 1, stacks: [{ name: "immich" }, { name: "plex" }] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { restored: ["immich", "plex"], starting: ["immich"], resealed: [], skipped: {}, skips: [] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), onClose: () => {} } });
+      const plex = (await screen.findByLabelText("plex")) as HTMLInputElement;
+      expect(plex.checked).toBe(true);
+      await fireEvent.click(plex);
+      await fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+      expect(await screen.findByText("Starting in Order")).toBeTruthy();
+      expect(post).toHaveBeenCalledWith("/stacks-lock/restore", {
+        body: { use_host_lock: true, start: ["immich"] },
+      });
+    } finally {
+      get.mockRestore();
+      post.mockRestore();
+    }
+  });
 });

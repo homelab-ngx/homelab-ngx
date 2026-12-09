@@ -17,6 +17,7 @@ export const keys = {
   stackSettings: ["daemon", "stacks-settings"] as const,
   stack: (name: string) => ["daemon", "stacks", name] as const,
   sshKeys: ["daemon", "stacks", "ssh-keys"] as const,
+  stacksLock: ["daemon", "stacks-lock"] as const,
   manifestSchema: ["daemon", "stacks", "manifest-schema"] as const,
   /** An installed stack's files at one commit; a new commit is a new key. */
   stackFiles: (name: string, rev: string) => ["daemon", "stacks", name, "files", rev] as const,

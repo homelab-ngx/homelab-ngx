@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/notifications"
@@ -54,21 +53,14 @@ func TestRestoreOntoAnEmptyStackTableBringsTheStackBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := svc.Restore(ctx, l, "")
+	res, err := svc.Restore(ctx, l, "", nil)
 	if err != nil || len(res.Restored) != 1 || len(res.Skipped) != 0 {
 		t.Fatalf("restore = %+v, %v", res, err)
 	}
-	svc.mu.Lock()
-	o := svc.ops["immich"]
-	svc.mu.Unlock()
-	if o == nil {
-		t.Fatal("a stack that was running was not started")
+	if !slices.Equal(res.Starting, []string{"immich"}) {
+		t.Fatalf("starting = %v", res.Starting)
 	}
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("start did not finish; phase %q", o.phase)
-	}
+	svc.restoreStarts.Wait()
 	after, err := svc.Get(ctx, "immich")
 	if err != nil {
 		t.Fatal(err)
@@ -82,10 +74,70 @@ func TestRestoreOntoAnEmptyStackTableBringsTheStackBack(t *testing.T) {
 		t.Errorf("restored variables = %+v", after.Variables)
 	}
 
-	again, err := svc.Restore(ctx, l, "")
+	again, err := svc.Restore(ctx, l, "", nil)
 	if err != nil || len(again.Restored) != 0 || !strings.Contains(again.Skipped["immich"], "already installed") ||
 		len(again.Skips) != 1 || again.Skips[0] != (StackRestoreSkip{Stack: "immich", Code: SkipInstalled}) {
 		t.Errorf("second restore = %+v, %v", again, err)
+	}
+}
+
+// A restore puts back whether each stack starts at boot, and starts the
+// stacks it is asked to whether or not they do.
+func TestRestoreKeepsStartAtBootAndStartsTheChosenStacks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		autostart bool
+		start     []string
+		running   bool
+	}{
+		{"start at boot off, started", false, nil, true},
+		{"start at boot on, started", true, []string{"immich"}, true},
+		{"start at boot on, left stopped", true, []string{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc, _, h := newRuntime(t)
+			ctx := context.Background()
+			finished(t, svc, svc.Start)
+			if _, err := svc.SetAutostart(ctx, "immich", tc.autostart); err != nil {
+				t.Fatal(err)
+			}
+			l, err := svc.CurrentLock(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.mu.Lock()
+			h.running = false
+			h.mu.Unlock()
+			q := svc.st.Queries()
+			if err := q.DeleteStackGenerations(ctx, "immich"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := q.DeleteStack(ctx, "immich"); err != nil {
+				t.Fatal(err)
+			}
+
+			res, err := svc.Restore(ctx, l, "", tc.start)
+			if err != nil || !slices.Equal(res.Restored, []string{"immich"}) || len(res.Skips) != 0 {
+				t.Fatalf("restore = %+v, %v", res, err)
+			}
+			if got := slices.Contains(res.Starting, "immich"); got != tc.running {
+				t.Fatalf("starting = %v", res.Starting)
+			}
+			svc.restoreStarts.Wait()
+			after, err := svc.Get(ctx, "immich")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Autostart != tc.autostart || after.Running != tc.running {
+				t.Errorf("restored: autostart %v running %v, want %v %v", after.Autostart, after.Running, tc.autostart, tc.running)
+			}
+			r, err := svc.row(ctx, "immich")
+			if err != nil || (r.WantRunning != 0) != tc.running {
+				t.Errorf("want_running = %d, %v", r.WantRunning, err)
+			}
+		})
 	}
 }
 
@@ -93,12 +145,12 @@ func TestRestoreRefusesABadLock(t *testing.T) {
 	t.Parallel()
 	svc, _ := newService(t)
 	ctx := context.Background()
-	_, err := svc.Restore(ctx, Lock{Version: 9}, "")
+	_, err := svc.Restore(ctx, Lock{Version: 9}, "", nil)
 	wantCode(t, err, 422, "invalid_lock")
 
 	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{
 		{Name: "Media", Source: "github:o/media", Rev: "r", URL: "github:o/media/r", Manifest: json.RawMessage(immichManifest)},
-	}}, "")
+	}}, "", nil)
 	if err != nil || !strings.Contains(res.Skipped["Media"], "is not a stack name") ||
 		len(res.Skips) != 1 || res.Skips[0].Code != SkipFailed {
 		t.Errorf("restore = %+v, %v", res, err)
@@ -355,21 +407,11 @@ func TestRestoreResealsVariablesSealedToAnotherHostKey(t *testing.T) {
 	newKeyFile := hostKey(t, t.TempDir())
 	svc.host.AgeKeyFile = newKeyFile
 
-	res, err := svc.Restore(ctx, l, string(oldKeyBytes))
+	res, err := svc.Restore(ctx, l, string(oldKeyBytes), nil)
 	if err != nil || !slices.Equal(res.Restored, []string{"immich"}) || !slices.Equal(res.Resealed, []string{"immich"}) || len(res.Skipped) != 0 {
 		t.Fatalf("restore = %+v, %v", res, err)
 	}
-	svc.mu.Lock()
-	o := svc.ops["immich"]
-	svc.mu.Unlock()
-	if o == nil {
-		t.Fatal("restored stack did not start")
-	}
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("start did not finish; phase %q", o.phase)
-	}
+	svc.restoreStarts.Wait()
 
 	after, err := svc.Get(ctx, "immich")
 	if err != nil {
@@ -432,7 +474,7 @@ func TestRestoreWithoutOldKeyReportsUnreadableVariablesAndSecondRestoreHealsIt(t
 	_ = os.RemoveAll(svc.varsDir("immich"))
 	svc.host.AgeKeyFile = hostKey(t, t.TempDir())
 
-	res, err := svc.Restore(ctx, l, "")
+	res, err := svc.Restore(ctx, l, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,24 +491,14 @@ func TestRestoreWithoutOldKeyReportsUnreadableVariablesAndSecondRestoreHealsIt(t
 		t.Fatalf("unreadable view = ready:%v mismatch:%v err:%q", s.VariablesReady, s.VariablesKeyMismatch, s.VariablesError)
 	}
 
-	res2, err := svc.Restore(ctx, l, string(oldKeyBytes))
+	res2, err := svc.Restore(ctx, l, string(oldKeyBytes), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res2.Restored) != 0 || !slices.Equal(res2.Resealed, []string{"immich"}) || len(res2.Skipped) != 0 {
 		t.Fatalf("second restore = %+v", res2)
 	}
-	svc.mu.Lock()
-	o := svc.ops["immich"]
-	svc.mu.Unlock()
-	if o == nil {
-		t.Fatal("healed stack did not start")
-	}
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("start did not finish; phase %q", o.phase)
-	}
+	svc.restoreStarts.Wait()
 	after, err := svc.Get(ctx, "immich")
 	if err != nil {
 		t.Fatal(err)
@@ -506,7 +538,7 @@ func TestRestoreRejectsInvalidAndWrongAgeKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = svc.Restore(ctx, l, "not-an-age-key-MARKER")
+	_, err = svc.Restore(ctx, l, "not-an-age-key-MARKER", nil)
 	wantCode(t, err, 422, "invalid_age_key")
 	if strings.Contains(err.Error(), "MARKER") {
 		t.Errorf("invalid_age_key leaked input: %v", err)
@@ -516,7 +548,7 @@ func TestRestoreRejectsInvalidAndWrongAgeKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := svc.Restore(ctx, l, string(wrongKey))
+	res, err := svc.Restore(ctx, l, string(wrongKey), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +570,7 @@ func TestRestoreRejectsInvalidAndWrongAgeKey(t *testing.T) {
 func TestRestoreLockFileUsesHostLock(t *testing.T) {
 	t.Parallel()
 	svc0, _ := newService(t)
-	_, err := svc0.RestoreLockFile(context.Background(), "")
+	_, err := svc0.RestoreLockFile(context.Background(), "", nil)
 	wantCode(t, err, 404, "no_host_lock")
 
 	svc, _, h := newRuntime(t)
@@ -565,14 +597,9 @@ func TestRestoreLockFileUsesHostLock(t *testing.T) {
 	}
 	svc.host.AgeKeyFile = hostKey(t, t.TempDir())
 
-	res, err := svc.RestoreLockFile(ctx, string(oldKeyBytes))
+	res, err := svc.RestoreLockFile(ctx, string(oldKeyBytes), nil)
 	if err != nil || !slices.Equal(res.Restored, []string{"immich"}) || !slices.Equal(res.Resealed, []string{"immich"}) || len(res.Skipped) != 0 {
 		t.Fatalf("RestoreLockFile = %+v, %v", res, err)
 	}
-	svc.mu.Lock()
-	o := svc.ops["immich"]
-	svc.mu.Unlock()
-	if o != nil {
-		<-o.done
-	}
+	svc.restoreStarts.Wait()
 }

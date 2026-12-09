@@ -30,6 +30,7 @@ export const searchMarketplaces = (q = "") =>
 export const fetchStackFiles = (name: string) => call<Schema<"StackFiles">>(api.GET("/stacks/{name}/files", { params: { path: { name } } }));
 export const fetchUpdate = (id: number) =>
   call<StackUpdate>(api.GET("/stack-updates/{id}", { params: { path: { id } } }));
+export const fetchStacksLock = () => call<Schema<"StackLock">>(api.GET("/stacks-lock"));
 export const fetchStackSSHKeys = () => call<StackSSHKeys>(api.GET("/stacks-ssh-keys"));
 
 export { busy, markStale, fetchServices, fetchStack, fetchStacks, keys, poll, pollWhile, reread, servicesQuery, stackQuery, stacksQuery, type Change } from "./sync";

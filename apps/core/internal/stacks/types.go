@@ -944,6 +944,7 @@ const (
 type StackRestore struct {
 	AgeKey      string           `json:"age_key,omitempty" doc:"Old host's age secret key (contents of keys.txt) used to re-seal each stack's variables.age to this host's key."`
 	Stacks      []StackLockEntry `json:"stacks,omitempty" doc:"Locked stacks to restore. Ignored when use_host_lock is true."`
+	Start       []string         `json:"start" required:"false" nullable:"true" doc:"Restored stacks to start, one at a time, whether or not they start at boot. Absent or null starts every restored stack; an empty list starts none."`
 	UseHostLock bool             `json:"use_host_lock,omitempty" doc:"Read stacks.lock.json from the daemon's state directory instead of using version and stacks from the request body."`
 	Version     int              `json:"version,omitempty" doc:"Lock format version (1). Ignored when use_host_lock is true."`
 }
@@ -972,6 +973,10 @@ type StackRestoreResult struct {
 	// Resealed Stacks whose variables.age were re-sealed to this host's key.
 	Resealed []string `json:"resealed,omitempty" doc:"Stacks whose variables.age were re-sealed to this host's key."`
 	Restored []string `json:"restored"`
+
+	// Starting Stacks queued to start, in order: each starts after the one
+	// before it has finished.
+	Starting []string `json:"starting" doc:"Stacks queued to start, in order: each starts after the one before it has finished."`
 
 	// RestoredDrafts Drafts restored from a stacks backup archive.
 	RestoredDrafts []string `json:"restored_drafts,omitempty" doc:"Drafts restored from a stacks backup archive."`

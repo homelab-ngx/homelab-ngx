@@ -232,7 +232,7 @@ func TestSetEgressNetworkViewAndIdleAndRestore(t *testing.T) {
 	if _, err := svc.st.Queries().DeleteStack(ctx, "immich"); err != nil {
 		t.Fatal(err)
 	}
-	res, err := svc.Restore(ctx, lock, "")
+	res, err := svc.Restore(ctx, lock, "", []string{})
 	if err != nil {
 		t.Fatal(err)
 	}

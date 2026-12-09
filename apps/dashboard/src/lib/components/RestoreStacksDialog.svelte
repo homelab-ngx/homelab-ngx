@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
-  import { markStale } from "#lib/api/queries.ts";
+  import { fetchStacksLock, markStale } from "#lib/api/queries.ts";
+  import { keys } from "#lib/api/sync.ts";
   import Modal from "#lib/components/Modal.svelte";
   import { bytes } from "#lib/format.ts";
 
@@ -26,6 +27,18 @@
   let submitError = $state("");
   let pending = $state(false);
   let result = $state<StackRestoreResult | null>(null);
+  /** Stacks the operator unticked: every other listed stack starts. */
+  let leftStopped = $state<string[]>([]);
+
+  // Without a chosen file the restore reads the host's lock: list its stacks.
+  // A backup archive is sealed, so its stacks are not listed: all of them start.
+  const hostLock = createQuery(() => ({
+    queryKey: keys.stacksLock,
+    queryFn: fetchStacksLock,
+    enabled: !lock && !bundle,
+    retry: false,
+  }));
+  const listed = $derived(bundle ? [] : (lock ? lock.stacks : (hostLock.data?.stacks ?? [])).map((s) => s.name));
 
   type Skip = Schema<"StackRestoreSkip">;
   const SKIP_LABEL: Record<Skip["code"], string> = {
@@ -66,6 +79,7 @@
     lock = null;
     bundle = null;
     fileName = "";
+    leftStopped = [];
 
     const looksJson = file.name.toLowerCase().endsWith(".json") || file.type === "application/json";
     if (looksJson) {
@@ -97,6 +111,7 @@
   }
 
   function clearPickedFile() {
+    leftStopped = [];
     lock = null;
     bundle = null;
     fileName = "";
@@ -132,6 +147,8 @@
         const body: StackRestore = lock ? { version: lock.version, stacks: lock.stacks } : { use_host_lock: true };
         const trimmed = ageKey.trim();
         if (trimmed) body.age_key = trimmed;
+        // Every stack starts unless one was unticked.
+        if (leftStopped.length) body.start = listed.filter((n) => !leftStopped.includes(n));
         result = await call<StackRestoreResult>(api.POST("/stacks-lock/restore", { body }));
       }
       void markStale(client, "stacks");
@@ -157,6 +174,14 @@
           <ul class="list-disc pl-5">
             {#each result.restored as name (name)}<li>{name}</li>{/each}
           </ul>
+        </div>
+      {/if}
+      {#if result.starting?.length}
+        <div>
+          <p class="label mb-1">Starting in Order</p>
+          <ol class="list-decimal pl-5">
+            {#each result.starting as name (name)}<li>{name}</li>{/each}
+          </ol>
         </div>
       {/if}
       {#if restoredVarsList.length}
@@ -247,6 +272,27 @@
           />
         </div>
       {:else}
+        {#if listed.length}
+          <fieldset class="grid gap-1">
+            <legend class="text-muted">Start After Restore</legend>
+            <div class="flex flex-wrap gap-x-4 gap-y-2">
+              {#each listed as name (name)}
+                <label class="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    class="accent-accent"
+                    checked={!leftStopped.includes(name)}
+                    onchange={(e) => {
+                      const on = (e.currentTarget as HTMLInputElement).checked;
+                      leftStopped = on ? leftStopped.filter((n) => n !== name) : [...leftStopped, name];
+                    }}
+                  />
+                  <span>{name}</span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+        {/if}
         <div class="grid gap-1">
           <div class="flex items-baseline justify-between gap-2">
             <label for="{id}-key-file" class="text-muted">Previous Host Age Key File</label>

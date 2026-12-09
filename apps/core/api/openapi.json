@@ -9559,6 +9559,16 @@
             },
             "type": "array"
           },
+          "start": {
+            "description": "Restored stacks to start, one at a time, whether or not they start at boot. Absent or null starts every restored stack; an empty list starts none.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "use_host_lock": {
             "description": "Read stacks.lock.json from the daemon's state directory instead of using version and stacks from the request body.",
             "type": "boolean"
@@ -9629,10 +9639,18 @@
               "$ref": "#/components/schemas/StackRestoreSkip"
             },
             "type": "array"
+          },
+          "starting": {
+            "description": "Stacks queued to start, in order: each starts after the one before it has finished.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "restored",
+          "starting",
           "skipped",
           "skips"
         ],

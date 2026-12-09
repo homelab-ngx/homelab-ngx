@@ -6379,6 +6379,8 @@ export interface components {
             age_key?: string;
             /** @description Locked stacks to restore. Ignored when use_host_lock is true. */
             stacks?: components["schemas"]["StackLockEntry"][];
+            /** @description Restored stacks to start, one at a time, whether or not they start at boot. Absent or null starts every restored stack; an empty list starts none. */
+            start?: string[] | null;
             /** @description Read stacks.lock.json from the daemon's state directory instead of using version and stacks from the request body. */
             use_host_lock?: boolean;
             /**
@@ -6410,6 +6412,8 @@ export interface components {
             };
             /** @description Every stack that was not restored or not started, with why. */
             skips: components["schemas"]["StackRestoreSkip"][];
+            /** @description Stacks queued to start, in order: each starts after the one before it has finished. */
+            starting: string[];
         };
         StackRestoreSkip: {
             /** @enum {string} */

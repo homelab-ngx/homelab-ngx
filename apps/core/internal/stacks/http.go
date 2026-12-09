@@ -522,7 +522,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Reinstall the stacks a lock lists.", 0),
 		func(ctx context.Context, in *restoreIn) (*restoreBody, error) {
 			if in.Body.UseHostLock {
-				res, err := h.svc.RestoreLockFile(ctx, in.Body.AgeKey)
+				res, err := h.svc.RestoreLockFile(ctx, in.Body.AgeKey, in.Body.Start)
 				if err != nil {
 					return nil, err
 				}
@@ -532,7 +532,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			if err := convert(StackLock{Version: in.Body.Version, Stacks: in.Body.Stacks}, &l); err != nil {
 				return nil, badLock("%v", err)
 			}
-			res, err := h.svc.Restore(ctx, l, in.Body.AgeKey)
+			res, err := h.svc.Restore(ctx, l, in.Body.AgeKey, in.Body.Start)
 			if err != nil {
 				return nil, err
 			}

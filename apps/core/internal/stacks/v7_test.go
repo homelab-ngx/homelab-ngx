@@ -197,10 +197,11 @@ func TestV7LockRestoresTheSameNixpkgs(t *testing.T) {
 	other, _, h := newServiceOn(t)
 	other.resolveNixpkgs = func(context.Context, string) (string, error) { return strings.Repeat("c", 40), nil }
 	h.On("systemctl", "--machine=immich", "is-active").Reply("active\n")
-	res, err := other.Restore(context.Background(), l, "")
+	res, err := other.Restore(context.Background(), l, "", nil)
 	if err != nil || len(res.Restored) != 1 {
 		t.Fatalf("restore = %+v, %v", res, err)
 	}
+	other.restoreStarts.Wait()
 	s := waitIdle(t, other, "immich")
 	if len(s.Generations) != 1 || s.Generations[0].NixpkgsRev != fakeNixpkgs("nixos-unstable") {
 		t.Errorf("restored generations = %+v", s.Generations)
@@ -257,7 +258,7 @@ func TestLegacyManifestIsRefused(t *testing.T) {
 
 	res, err := svc.Restore(context.Background(), Lock{Version: LockVersion, Stacks: []LockedStack{{
 		Name: "immich", Source: src, Rev: "aaaaaaa1", URL: "github:o/r/aaaaaaa1", Manifest: json.RawMessage(legacy),
-	}}}, "")
+	}}}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

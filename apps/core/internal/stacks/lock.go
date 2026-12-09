@@ -105,8 +105,8 @@ func (s *Service) writeLock(ctx context.Context) {
 }
 
 // RestoreLockFile reads stacks.lock.json from the stacks state directory and
-// restores the stacks it lists.
-func (s *Service) RestoreLockFile(ctx context.Context, ageKey string) (StackRestoreResult, error) {
+// restores the stacks it lists. start is as for Restore.
+func (s *Service) RestoreLockFile(ctx context.Context, ageKey string, start []string) (StackRestoreResult, error) {
 	b, err := os.ReadFile(s.lockPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return StackRestoreResult{}, httpx.NotFound("no_host_lock", "no %s found in the host's stacks state directory", LockFile)
@@ -118,16 +118,22 @@ func (s *Service) RestoreLockFile(ctx context.Context, ageKey string) (StackRest
 	if err := json.Unmarshal(b, &l); err != nil {
 		return StackRestoreResult{}, badLock("%v", err)
 	}
-	return s.Restore(ctx, l, ageKey)
+	return s.Restore(ctx, l, ageKey, start)
 }
 
 // Restore puts back every locked stack that is not installed: the approved
-// commit and grants as they were and, when it is free, its subnet. When
-// ageKey is given, variables.age files sealed to an old host's age key are
-// re-sealed to this host's key for both newly restored and already installed
-// stacks. Stacks that were running are started, which builds their approved
-// commit.
-func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRestoreResult, error) {
+// commit and grants as they were, whether it starts at boot and, when it is
+// free, its subnet. When ageKey is given, variables.age files sealed to an
+// old host's age key are re-sealed to this host's key for both newly
+// restored and already installed stacks.
+//
+// The restored stacks named in start are started, whether or not they start
+// at boot; a nil start starts every restored stack. An installed stack whose
+// variables were re-sealed is started again when it was meant to run. The
+// starts run one at a time, in the lock's order, each after the one before
+// it has finished: a start builds the stack's approved commit, and many
+// builds at once would starve the host.
+func (s *Service) Restore(ctx context.Context, l Lock, ageKey string, start []string) (StackRestoreResult, error) {
 	if l.Version != LockVersion {
 		return StackRestoreResult{}, badLock("version %d is not supported (this daemon reads version %d)", l.Version, LockVersion)
 	}
@@ -139,7 +145,7 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 			return StackRestoreResult{}, httpx.Unprocessable("invalid_age_key", "invalid age key: %v", err)
 		}
 	}
-	res := StackRestoreResult{Restored: []string{}, Resealed: []string{}, Skipped: map[string]string{}, Skips: []StackRestoreSkip{}}
+	res := StackRestoreResult{Restored: []string{}, Starting: []string{}, Resealed: []string{}, Skipped: map[string]string{}, Skips: []StackRestoreSkip{}}
 	var toStart []string
 	for _, e := range l.Stacks {
 		if existing, gerr := s.st.Queries().GetStack(ctx, e.Name); gerr == nil {
@@ -176,7 +182,9 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 			res.Resealed = append(res.Resealed, e.Name)
 		}
 		res.Restored = append(res.Restored, e.Name)
-		toStart = append(toStart, e.Name)
+		if start == nil || slices.Contains(start, e.Name) {
+			toStart = append(toStart, e.Name)
+		}
 		s.log.Info("stack restored from the lock", "stack", e.Name, "rev", e.Rev)
 	}
 	s.writeLock(ctx)
@@ -194,20 +202,70 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string) (StackRest
 	if dropped := s.pruneMissingLinks(ctx, checkLinks); len(dropped) > 0 {
 		res.DroppedLinks = dropped
 	}
+	// What cannot start now is reported here; what can is queued.
 	for _, name := range toStart {
 		r, err := s.row(ctx, name)
-		if err != nil || r.WantRunning == 0 {
-			continue
+		if err == nil {
+			err = s.startCheck(ctx, name)(r)
 		}
-		if _, err := s.Start(ctx, name); err != nil {
+		if err != nil {
 			code := SkipNotStarted
 			if !slices.Contains(res.Restored, name) {
 				code = SkipResealedNotStarted
+			} else if werr := s.st.Queries().SetStackWantRunning(ctx, store.SetStackWantRunningParams{Name: name, Want: 1}); werr != nil {
+				// It is still meant to run: a later restore that re-seals its
+				// variables starts it.
+				s.log.Warn("stack not marked to run", "stack", name, "error", werr)
 			}
 			res.skip(name, code, err)
+			continue
 		}
+		res.Starting = append(res.Starting, name)
+	}
+	if len(res.Starting) > 0 {
+		s.mu.Lock()
+		bg := s.ctx
+		s.mu.Unlock()
+		names := slices.Clone(res.Starting)
+		s.restoreStarts.Add(1)
+		go func() {
+			defer s.restoreStarts.Done()
+			s.startInTurn(bg, names)
+		}()
 	}
 	return res, nil
+}
+
+// startInTurn starts the stacks one after another for a restore. A stack
+// that is already running, or that has an operation of its own, is waited
+// for and left as it is; one that does not start is reported the way a
+// stack that does not start with the host is.
+func (s *Service) startInTurn(ctx context.Context, names []string) {
+	s.startsMu.Lock()
+	defer s.startsMu.Unlock()
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return
+		}
+		s.mu.Lock()
+		busy := s.ops[name]
+		s.mu.Unlock()
+		if busy != nil {
+			select {
+			case <-busy.done:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if _, err := s.row(ctx, name); err != nil || s.isRunning(ctx, name) {
+			continue // removed, or started since
+		}
+		o, err := s.begin(name, opStart)
+		if err != nil {
+			continue
+		}
+		s.startWanted(ctx, o, name)
+	}
 }
 
 func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Identity) (bool, error) {
@@ -255,15 +313,16 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if _, _, err := addrs(subnet); err != nil {
 		subnet = ""
 	}
-	// A restore is a first boot for the stacks: each one starts when it
-	// starts at boot. A lock from before autostart has want_running only.
+	// The stack starts at boot as it did; a lock from before autostart has
+	// want_running only. It does not want to run until its start comes up
+	// in the restore's queue, so the monitor leaves it alone until then.
 	auto := e.WantRunning
 	if e.Autostart != nil {
 		auto = *e.Autostart
 	}
-	want := int64(0)
+	autostart := int64(0)
 	if auto {
-		want = 1
+		autostart = 1
 	}
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
 		rows, err := q.ListStacks(ctx)
@@ -277,7 +336,7 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 		}
 		return q.RestoreStack(ctx, store.RestoreStackParams{
 			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
-			Rev: e.Rev, Url: e.URL, Manifest: encode(m), MinVersion: lockMinVersion(e.MinVersion), WantRunning: want, Autostart: want, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
+			Rev: e.Rev, Url: e.URL, Manifest: encode(m), MinVersion: lockMinVersion(e.MinVersion), WantRunning: 0, Autostart: autostart, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
 			MaskedUnits: encodeMasks(disabled), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
 			QuietUpdates: quietLocked(e.QuietUpdates),
 		})

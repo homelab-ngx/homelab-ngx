@@ -86,11 +86,13 @@ func stacksCmd() *cli.Command {
 			},
 			{
 				Name:      "restore",
-				Usage:     "Reinstall the stacks a lock lists that are not installed, and start those that were running",
+				Usage:     "Reinstall the stacks a lock lists that are not installed, and start them one at a time",
 				ArgsUsage: "[lock file]  (default: the daemon's stacks.lock.json)",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "age-key-file", Usage: "Previous host's age key file (keys.txt) to re-seal stack variables"},
 					&cli.BoolFlag{Name: "age-key-stdin", Usage: "Read the previous host's age key from stdin"},
+					&cli.StringSliceFlag{Name: "start", Usage: "restored stack to start; repeatable (default: every restored stack)"},
+					&cli.BoolFlag{Name: "no-start", Usage: "Start none of the restored stacks"},
 				},
 				Action: func(c *cli.Context) error {
 					args, ageKey, err := readAgeKeyFlag(c, false)
@@ -113,6 +115,14 @@ func stacksCmd() *cli.Command {
 						}
 						req = stacks.StackRestore{Version: l.Version, Stacks: l.Stacks, AgeKey: ageKey}
 					}
+					switch {
+					case c.Bool("no-start") && c.IsSet("start"):
+						return fmt.Errorf("--start and --no-start cannot be used together")
+					case c.Bool("no-start"):
+						req.Start = []string{}
+					case c.IsSet("start"):
+						req.Start = c.StringSlice("start")
+					}
 					r, err := call[stacks.StackRestoreResult](c.Context, http.MethodPost, "/stacks-lock/restore", req)
 					if err != nil {
 						return err
@@ -125,6 +135,9 @@ func stacksCmd() *cli.Command {
 					}
 					for _, n := range r.Resealed {
 						fmt.Printf("✔ %s variables re-sealed\n", n)
+					}
+					if len(r.Starting) > 0 {
+						fmt.Printf("starting one at a time: %s\n", strings.Join(r.Starting, ", "))
 					}
 					if len(r.DroppedLinks) > 0 {
 						clients := make([]string, 0, len(r.DroppedLinks))

@@ -93,6 +93,10 @@ type Service struct {
 	varsMu  sync.Mutex // held while a stack's variables are read or written
 	linksMu sync.Mutex // held while links.json is read or written
 	checkMu sync.Mutex // serializes CheckUpdates and notifyUpdates
+	// startsMu runs one restore's queue of starts at a time, and
+	// restoreStarts counts the queues not yet done.
+	startsMu      sync.Mutex
+	restoreStarts sync.WaitGroup
 	// statDir checks that a path value is a directory on the host; a seam
 	// for tests.
 	statDir func(path string) error

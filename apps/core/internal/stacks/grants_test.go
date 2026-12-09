@@ -699,7 +699,7 @@ func TestDeclinedGrantsValidationPortClashAndLock(t *testing.T) {
 		t.Fatalf("lock alpha declined_grants = %+v", alphaLock)
 	}
 	svc2, _, _ := newServiceOn(t)
-	res, err := svc2.Restore(ctx, lock, "")
+	res, err := svc2.Restore(ctx, lock, "", []string{})
 	if err != nil {
 		t.Fatal(err)
 	}

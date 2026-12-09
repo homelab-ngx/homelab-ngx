@@ -391,7 +391,7 @@ func (s *Service) RestoreBackup(ctx context.Context, bundle []byte, passphrase s
 	}
 
 	// 4. Restore stacks via the standard lock restore path.
-	res, err := s.Restore(ctx, lock, "")
+	res, err := s.Restore(ctx, lock, "", nil)
 	if err != nil {
 		return StackRestoreResult{}, err
 	}

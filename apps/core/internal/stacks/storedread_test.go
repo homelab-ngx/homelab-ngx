@@ -198,7 +198,7 @@ func TestStoredLockEntryRestoresUpToTheHostsVersion(t *testing.T) {
 			Manifest: json.RawMessage(strings.ReplaceAll(loopImmich, "immich", name)), MinVersion: minVersion,
 		}
 	}
-	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{entry("older", ""), entry("newer", "1.3")}}, "")
+	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{entry("older", ""), entry("newer", "1.3")}}, "", []string{})
 	if err != nil {
 		t.Fatal(err)
 	}

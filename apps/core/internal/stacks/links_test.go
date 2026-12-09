@@ -374,7 +374,7 @@ func TestRestoreDropsLinksToMissingStacks(t *testing.T) {
 		_, _ = q.DeleteStack(ctx, n)
 	}
 
-	res, err := svc.Restore(ctx, l, "")
+	res, err := svc.Restore(ctx, l, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,18 +382,7 @@ func TestRestoreDropsLinksToMissingStacks(t *testing.T) {
 		t.Errorf("dropped_links = %+v, want immich:[ghost]", res.DroppedLinks)
 	}
 	// Wait for any restored stack start operations to finish before test cleanup.
-	for _, n := range []string{"immich", "media"} {
-		svc.mu.Lock()
-		o := svc.ops[n]
-		svc.mu.Unlock()
-		if o != nil {
-			select {
-			case <-o.done:
-			case <-time.After(10 * time.Second):
-				t.Fatalf("start %s did not finish; phase %q", n, o.phase)
-			}
-		}
-	}
+	svc.restoreStarts.Wait()
 	after, err := svc.Get(ctx, "immich")
 	if err != nil {
 		t.Fatal(err)
