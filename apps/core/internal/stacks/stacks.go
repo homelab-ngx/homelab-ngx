@@ -692,8 +692,18 @@ func encode(m Manifest) string {
 	return s
 }
 
+// validHostPath checks a host path a stack is given now: on an array only,
+// never on a plain partition.
 func (s *Service) validHostPath(p string) error {
-	return validHostPath(p, s.host.StateDir)
+	return hostPath(p, s.host.StateDir, s.arrayPaths(), false)
+}
+
+// arrayPaths are where the host's arrays mount, when the storage says.
+func (s *Service) arrayPaths() []string {
+	if a, ok := s.places.(interface{ ArrayPaths() []string }); ok {
+		return a.ArrayPaths()
+	}
+	return nil
 }
 
 // view is one stack as the API shows it.

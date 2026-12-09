@@ -60,20 +60,20 @@ export function poolsSummary(pools: Pool[]): PoolsSummary | null {
 /** Tone for how full a pool is. */
 export const fullness = (percent: number): Tone => (percent > 90 ? "bad" : percent > 75 ? "warn" : "ok");
 
-export type Role = "cache" | "storage" | "";
+export type Role = "fast" | "storage" | "";
 
 const inTarget = (label: string, target: string) => !!target && (label === target || label.startsWith(`${target}.`));
 
 /**
- * A disk's job in a tiered pool: new writes and hot reads land on the cache
+ * A disk's job in a tiered Pool: new writes and hot reads land on the fast
  * disks (foreground/promote target), and data settles on the storage disks
- * (background target). An untiered pool has no roles.
+ * (background target). An untiered array has no roles.
  */
 export function role(p: Pool, d: Disk): Role {
   const label = d.bcachefs_label;
   if (!label || !p.background_target) return "";
   if (inTarget(label, p.background_target)) return "storage";
-  if (inTarget(label, p.foreground_target) || inTarget(label, p.promote_target)) return "cache";
+  if (inTarget(label, p.foreground_target) || inTarget(label, p.promote_target)) return "fast";
   return "";
 }
 
@@ -411,14 +411,18 @@ export const withContents = (disks: Disk[]): Disk[] => disks.filter((d) => d.con
 /** A removal that still runs. */
 export const running = (op: PoolOperation | null | undefined): boolean => !!op && !op.finished_at;
 
-/** Why a disk cannot leave its pool, as the daemon would answer; empty when it can. */
+/** What the page calls an array of a role. */
+export const roleNoun = (r: ArrayRole): string => (r === "cache" ? "Cache" : "Pool");
+
+/** Why a disk cannot leave its array, as the daemon would answer; empty when it can. */
 export function removeBlocked(p: Pool, d: Disk): string {
   const copies = Math.max(1, p.data_replicas, p.metadata_replicas);
+  const noun = roleNoun(p.role);
   if (p.disks.length - 1 < copies) {
-    return copies === 1 ? "It is the pool's only disk." : `The pool keeps ${copies} copies and needs ${copies} disks.`;
+    return copies === 1 ? `It is the ${noun}'s only disk.` : `The ${noun} keeps ${copies} copies and needs ${copies} disks.`;
   }
   const r = role(p, d);
-  if (r && !p.disks.some((o) => o.path !== d.path && role(p, o) === r)) return `It is the pool's only ${r} disk.`;
+  if (r && !p.disks.some((o) => o.path !== d.path && role(p, o) === r)) return `It is the ${noun}'s only ${r} disk.`;
   return "";
 }
 
@@ -517,9 +521,80 @@ export function metadataReconcileBlocked(p: Pool): boolean {
   return (p.usage?.reconcile_metadata_bytes ?? 0) > 0 && p.metadata_target === "ssd" && p.metadata_replicas > diskCounts(p).ssd;
 }
 
-/** Why a pool's disk and mount changes wait, or "": a disk is still leaving it. */
+/** Why an array's disk and mount changes wait, or "": a disk is still leaving it. */
 export function poolBlocked(p: Pool): string {
   if (!running(p.operation)) return "";
   const disk = p.operation?.disk.replace(/^\/dev\//, "") || "A disk";
-  return `${disk} is leaving the pool; disk changes wait until it is out.`;
+  return `${disk} is leaving the ${roleNoun(p.role)}; disk changes wait until it is out.`;
+}
+
+export type ArrayRole = Pool["role"];
+type Found = Schema<"Found">;
+
+/** The most arrays of one role: the image ships /pool … /pool9 and /cache … /cache9. */
+export const MAX_ARRAYS = 9;
+
+/** Where the n-th array of a role mounts: /pool, /pool2 … /pool9. */
+export const arrayPath = (r: ArrayRole, n: number): string => (n <= 1 ? `/${r}` : `/${r}${n}`);
+
+/**
+ * The lowest free mount path of a role, as the daemon picks it at create or
+ * import; "" when all nine are taken.
+ */
+export function nextMountPath(pools: Pick<Pool, "mount_path" | "mountdir">[], r: ArrayRole): string {
+  const taken = new Set(pools.flatMap((p) => [p.mount_path, p.mountdir]));
+  for (let n = 1; n <= MAX_ARRAYS; n++) {
+    const path = arrayPath(r, n);
+    if (!taken.has(path)) return path;
+  }
+  return "";
+}
+
+/** The label an array at a mount path gets when none is given: Pool, Pool 2, Cache … */
+export function defaultLabel(path: string): string {
+  const m = /^\/(pool|cache)([2-9])?$/.exec(path);
+  if (!m) return "Pool";
+  const noun = roleNoun(m[1] as ArrayRole);
+  return m[2] ? `${noun} ${m[2]}` : noun;
+}
+
+/** The copies an array of a role keeps on n disks unless changed: a Cache 1, a Pool 2, or 1 on one disk. */
+export const defaultCopies = (r: ArrayRole, n: number): number => (r === "cache" || n < 2 ? 1 : 2);
+
+/**
+ * What the Create dialog warns of, as codes for the component to word. Neither
+ * is refused:
+ * - one_disk: a Pool on one disk keeps one copy, so a disk failure loses it;
+ * - hdd_in_cache: a Cache meant for fast disks holds an HDD.
+ */
+export type CreateWarning = "one_disk" | "hdd_in_cache";
+
+export function createWarnings(r: ArrayRole, disks: Pick<Disk, "kind">[]): CreateWarning[] {
+  const out: CreateWarning[] = [];
+  if (r === "pool" && disks.length === 1) out.push("one_disk");
+  if (r === "cache" && disks.some((d) => d.kind === "hdd")) out.push("hdd_in_cache");
+  return out;
+}
+
+/** Why a found bcachefs cannot be imported, as a code; null when it can. */
+export function importRefusal(f: Pick<Found, "encrypted" | "missing">): "encrypted" | "member_missing" | null {
+  if (f.encrypted) return "encrypted";
+  if (f.missing.length > 0) return "member_missing";
+  return null;
+}
+
+const pathOrder = (a: Pool, b: Pool) => a.mount_path.localeCompare(b.mount_path, undefined, { numeric: true });
+
+/** The arrays as the page groups them: Caches, then Pools, each by mount path. */
+export function byRole(pools: Pool[]): { caches: Pool[]; pools: Pool[] } {
+  return {
+    caches: pools.filter((p) => p.role === "cache").sort(pathOrder),
+    pools: pools.filter((p) => p.role !== "cache").sort(pathOrder),
+  };
+}
+
+/** Where "Make folder" can put a stack's folder: the mounted Caches and Pools, by where they are mounted. */
+export function arrayPlaces(pools: Pool[]): string[] {
+  const { caches, pools: rest } = byRole(pools);
+  return [...caches, ...rest].filter((p) => p.state === "mounted" && p.mountdir).map((p) => p.mountdir);
 }

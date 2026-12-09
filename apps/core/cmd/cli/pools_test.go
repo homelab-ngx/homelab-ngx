@@ -12,7 +12,7 @@ import (
 )
 
 func poolJSON(operation string) string {
-	return fmt.Sprintf(`{"uuid":"u-1","name":"tank","state":"mounted","mountdir":"/var/mnt/tank","data_replicas":2,
+	return fmt.Sprintf(`{"uuid":"u-1","label":"tank","role":"pool","mount_path":"/pool","state":"mounted","mountdir":"/pool","data_replicas":2,
 		"disks":[{"path":"/dev/sdb","kind":"hdd"},{"path":"/dev/sdc","kind":"hdd"},{"path":"/dev/sdd","kind":"hdd"}],"operation":%s}`, operation)
 }
 
@@ -66,10 +66,10 @@ func servePool(t *testing.T, errText string) *[]string {
 func TestPoolCommandsSendWhatTheDaemonTakes(t *testing.T) {
 	seen := servePool(t, "")
 	for _, args := range [][]string{
-		{"storage", "pool-create", "--copies", "2", "tank", "/dev/sdb", "/dev/sdc"},
-		{"storage", "pool-create", "--erase", "tank", "/dev/sde"},
+		{"storage", "create", "--copies", "2", "--label", "tank", "/dev/sdb", "/dev/sdc"},
+		{"storage", "create", "--role", "cache", "--erase", "--label", "fast", "/dev/sde"},
 		{"storage", "pool-add-disk", "tank", "/dev/sde"},
-		{"storage", "pool-add-disk", "--erase", "/var/mnt/tank", "/dev/sde"},
+		{"storage", "pool-add-disk", "--erase", "/pool", "/dev/sde"},
 		{"storage", "pool-cancel", "tank"},
 		{"storage", "pool-delete", "--confirm", "tank", "tank"},
 	} {
@@ -92,8 +92,8 @@ func TestPoolCommandsSendWhatTheDaemonTakes(t *testing.T) {
 		got = append(got, strings.TrimSpace(method+" "+uri+" "+body))
 	}
 	want := []string{
-		`POST /api/storage/pools {"copies":2,"disks":["/dev/sdb","/dev/sdc"],"name":"tank"}`,
-		`POST /api/storage/pools {"confirm":"tank","copies":1,"disks":["/dev/sde"],"name":"tank"}`,
+		`POST /api/storage/pools {"copies":2,"disks":["/dev/sdb","/dev/sdc"],"label":"tank","role":"pool"}`,
+		`POST /api/storage/pools {"confirm":"fast","disks":["/dev/sde"],"label":"fast","role":"cache"}`,
 		`POST /api/storage/pools/u-1/disks {"disk":"/dev/sde"}`,
 		`POST /api/storage/pools/u-1/disks {"confirm":"tank","disk":"/dev/sde"}`,
 		`DELETE /api/storage/pools/u-1/operation`,
@@ -177,7 +177,7 @@ func TestStorageStatusShowsDiskUsageCacheAndReconcile(t *testing.T) {
 	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"pools":[{
-			"uuid":"u-1","name":"tank","state":"mounted","mountdir":"/var/mnt/tank",
+			"uuid":"u-1","label":"tank","role":"pool","mount_path":"/pool","state":"mounted","mountdir":"/pool",
 			"data_replicas":2,"metadata_replicas":2,"metadata_target":"ssd",
 			"usage":{"total_bytes":1000,"used_bytes":500,"available_bytes":500,"used_percent":50,"cached_bytes":4294967296,"reconcile_metadata_bytes":2097152},
 			"disks":[
@@ -191,7 +191,7 @@ func TestStorageStatusShowsDiskUsageCacheAndReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"USED", "512.0 MB", "50%", "cache: 4.0 GB cached on SSD", "pending reconcile: 2.0 MB metadata (2 copies on 1 SSD)"} {
+	for _, want := range []string{"USED", "512.0 MB", "50%", "fast disks: 4.0 GB cached", "pending reconcile: 2.0 MB metadata (2 copies on 1 SSD)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}

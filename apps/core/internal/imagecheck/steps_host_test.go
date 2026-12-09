@@ -142,7 +142,9 @@ func hostSteps(s *S) {
 		// (0.2.5, the first version of a check that updates from it) has
 		// /pool in its image and takes a path.
 		pool, guarded := "/var/mnt/pool", ""
-		if s.has("pools mounted under /var/mnt", s.probe("test -L /mnt")) {
+		if s.arrays() {
+			pool, guarded = s.importPool(), "; found, imported with its settings and mounted by UUID; unmounted, its folder takes no writes"
+		} else if s.has("pools mounted under /var/mnt", s.probe("test -L /mnt")) {
 			s.ask("POST", "storage/mount", `{"devices":["/dev/vdb","/dev/vdc"]}`, "mount refused")
 			if !strings.Contains(s.out("findmnt -no FSTYPE "+pool), "bcachefs") {
 				s.die("%s is not mounted", pool)

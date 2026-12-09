@@ -345,7 +345,7 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 		"-p", "Environment=NET_NAMING_SCHEME=" + namingScheme,
 	}
 	// At a shutdown systemd stops units in the reverse of their start
-	// order: a bound path's mount (a pool under /var/mnt) is unmounted
+	// order: a bound path's mount (an array at /pool or /cache) is unmounted
 	// only once the container is down. Wants, not Requires: unmounting a
 	// pool by hand must not stop the stack.
 	for _, b := range binds {

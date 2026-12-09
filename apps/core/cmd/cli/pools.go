@@ -15,18 +15,47 @@ import (
 // poolOpPoll is how often a running removal is read; tests shorten it.
 var poolOpPoll = 2 * time.Second
 
-// findPool is the pool with that name, mountpoint or UUID.
+// findPool is the array with that label, mount path, mountpoint or UUID.
 func findPool(c *cli.Context, ref string) (storage.Pool, error) {
 	st, err := call[storage.StorageStatus](c.Context, http.MethodGet, "/storage", nil)
 	if err != nil {
 		return storage.Pool{}, err
 	}
 	for _, p := range st.Pools {
-		if ref == p.Name || ref == p.Uuid || (p.Mountdir != "" && ref == p.Mountdir) {
+		if ref == p.Label || ref == p.Uuid || ref == p.MountPath || (p.Mountdir != "" && ref == p.Mountdir) {
 			return p, nil
 		}
 	}
-	return storage.Pool{}, fmt.Errorf("no pool %s: see homelab storage status", ref)
+	return storage.Pool{}, fmt.Errorf("no Pool or Cache %s: see homelab storage status", ref)
+}
+
+// createWarnings are what a person is told about a new array: a Pool on one
+// disk has no second copy, and a Cache is meant for SSDs.
+func createWarnings(p storage.Pool) []string {
+	var out []string
+	if p.Role == storage.RolePool && len(p.Disks) == 1 && p.DataReplicas <= 1 {
+		out = append(out, "1 disk, 1 copy: if the disk fails, the Pool is lost. Back it up.")
+	}
+	return append(out, hddWarnings(p)...)
+}
+
+// hddWarnings warn of an HDD in a Cache.
+func hddWarnings(p storage.Pool) []string {
+	var out []string
+	if p.Role == storage.RoleCache {
+		for _, d := range p.Disks {
+			if d.Kind == "hdd" {
+				out = append(out, d.Name+" is an HDD: a Cache is meant for SSDs, and app data on it is slow.")
+			}
+		}
+	}
+	return out
+}
+
+func warn(lines []string) {
+	for _, l := range lines {
+		fmt.Fprintln(os.Stderr, "! "+l)
+	}
 }
 
 func poolPath(p storage.Pool, rest string) string {
@@ -38,26 +67,78 @@ func poolCmds() []*cli.Command {
 	erase := &cli.BoolFlag{Name: "erase", Usage: "erase a disk that has partitions or a file system on it"}
 	return []*cli.Command{
 		{
-			Name: "pool-create", Usage: "Make a pool from spare disks and mount it", ArgsUsage: "<name> <disk> [disk...]",
-			Description: "The pool mounts at " + storage.MountRoot + "/<name>. `homelab storage status` lists the spare disks.\n" +
-				"With SSDs and HDDs together, the SSDs take new writes and the data moves to the HDDs.",
+			Name: "create", Aliases: []string{"pool-create"}, Usage: "Make a Cache or a Pool from spare disks or partitions and mount it",
+			ArgsUsage: "<disk> [disk...]",
+			Description: "It mounts at the lowest free mount path of its role: /pool, /pool2 … or /cache, /cache2 ….\n" +
+				"`homelab storage status` lists the spare disks and partitions. A Cache keeps 1 copy on its disks.\n" +
+				"A Pool keeps 2 copies (1 on one disk); with SSDs and HDDs together the SSDs (fast disks) take\n" +
+				"new writes and the data moves to the HDDs (storage disks).",
 			Flags: []cli.Flag{
-				&cli.IntFlag{Name: "copies", Value: 1, Usage: "how many disks hold each file, 1 to 3"},
+				&cli.StringFlag{Name: "role", Value: storage.RolePool, Usage: "pool or cache"},
+				&cli.StringFlag{Name: "label", Usage: "its display label; default Pool, Pool 2, Cache …"},
+				&cli.IntFlag{Name: "copies", Usage: "how many disks hold each file, 1 to 3; default by role"},
 				erase,
 			},
 			Action: func(c *cli.Context) error {
-				if err := requireArgs(c, 2, "homelab storage pool-create <name> <disk> [disk...]"); err != nil {
+				if err := requireArgs(c, 1, "homelab storage create --role pool|cache [--label <label>] <disk> [disk...]"); err != nil {
 					return err
 				}
-				req := storage.PoolCreateRequest{Name: c.Args().First(), Disks: c.Args().Slice()[1:], Copies: c.Int("copies")}
+				req := storage.PoolCreateRequest{Role: c.String("role"), Label: c.String("label"), Disks: c.Args().Slice(), Copies: c.Int("copies")}
 				if c.Bool("erase") {
-					req.Confirm = req.Name
+					if req.Label == "" {
+						return errors.New("--erase needs --label: the label confirms the erase")
+					}
+					req.Confirm = req.Label
 				}
 				p, err := call[storage.Pool](c.Context, http.MethodPost, "/storage/pools", req)
 				if err != nil {
 					return err
 				}
-				return emit(c, p, fmt.Sprintf("Created %s at %s", req.Name, storage.Mountpoint(req.Name)))
+				if !jsonFlag(c) {
+					warn(createWarnings(*p))
+				}
+				return emit(c, p, fmt.Sprintf("Created %s at %s", p.Label, p.MountPath))
+			},
+		},
+		{
+			Name: "import", Usage: "Import a bcachefs no array records, with its data, as a Cache or a Pool", ArgsUsage: "<uuid>",
+			Description: "`homelab storage status` lists what was found. Its own settings stay: copies, compression,\n" +
+				"targets, disk labels, subvolumes and data. It mounts at the lowest free mount path of the role.",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "role", Value: storage.RolePool, Usage: "pool or cache"},
+				&cli.StringFlag{Name: "label", Usage: "its display label; default Pool 2, Cache …"},
+			},
+			Action: func(c *cli.Context) error {
+				if err := requireArgs(c, 1, "homelab storage import --role pool|cache [--label <label>] <uuid>"); err != nil {
+					return err
+				}
+				req := storage.ImportRequest{Uuid: c.Args().First(), Role: c.String("role"), Label: c.String("label")}
+				p, err := call[storage.Pool](c.Context, http.MethodPost, "/storage/import", req)
+				if err != nil {
+					return err
+				}
+				if !jsonFlag(c) {
+					warn(hddWarnings(*p))
+				}
+				return emit(c, p, fmt.Sprintf("Imported %s at %s", p.Label, p.MountPath))
+			},
+		},
+		{
+			Name: "rename", Usage: "Change a Cache's or a Pool's label", ArgsUsage: "<array> <label>",
+			Description: "Only the label changes: its mount path, and the paths stacks and backups use, stay.",
+			Action: func(c *cli.Context) error {
+				if err := requireArgs(c, 2, "homelab storage rename <array> <label>"); err != nil {
+					return err
+				}
+				p, err := findPool(c, c.Args().First())
+				if err != nil {
+					return err
+				}
+				label := c.Args().Get(1)
+				if err := send(c.Context, http.MethodPatch, poolPath(p, ""), storage.PoolPatch{Label: &label}); err != nil {
+					return err
+				}
+				return emit(c, nil, fmt.Sprintf("Renamed %s to %s", p.MountPath, label))
 			},
 		},
 		{
@@ -73,12 +154,12 @@ func poolCmds() []*cli.Command {
 				}
 				req := storage.PoolDiskRequest{Disk: c.Args().Get(1)}
 				if c.Bool("erase") {
-					req.Confirm = p.Name
+					req.Confirm = p.Label
 				}
 				if err := send(c.Context, http.MethodPost, poolPath(p, "/disks"), req); err != nil {
 					return err
 				}
-				return emit(c, nil, fmt.Sprintf("Added %s to %s", req.Disk, p.Name))
+				return emit(c, nil, fmt.Sprintf("Added %s to %s", req.Disk, p.Label))
 			},
 		},
 		{
@@ -103,7 +184,7 @@ func poolCmds() []*cli.Command {
 					return errors.New("the daemon did not report the removal it started")
 				}
 				if c.Bool("no-wait") {
-					return emit(c, started, fmt.Sprintf("Removing %s from %s; see homelab storage status", disk, p.Name))
+					return emit(c, started, fmt.Sprintf("Removing %s from %s; see homelab storage status", disk, p.Label))
 				}
 				return followRemoval(c, *started)
 			},
@@ -121,13 +202,13 @@ func poolCmds() []*cli.Command {
 				if err := send(c.Context, http.MethodDelete, poolPath(p, "/operation"), nil); err != nil {
 					return err
 				}
-				return emit(c, nil, "Stopped the removal on "+p.Name)
+				return emit(c, nil, "Stopped the removal on "+p.Label)
 			},
 		},
 		{
 			Name: "pool-delete", Usage: "Unmount a pool, erase every disk in it and forget it", ArgsUsage: "<pool>",
 			Description: "Refused while a stack or a backup keeps a folder on the pool.",
-			Flags:       []cli.Flag{&cli.StringFlag{Name: "confirm", Usage: "the pool's name again"}},
+			Flags:       []cli.Flag{&cli.StringFlag{Name: "confirm", Usage: "the label again"}},
 			Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage pool-delete <pool> --confirm <pool>"); err != nil {
 					return err
@@ -139,7 +220,7 @@ func poolCmds() []*cli.Command {
 				if err := send(c.Context, http.MethodDelete, poolPath(p, "?confirm="+url.QueryEscape(c.String("confirm"))), nil); err != nil {
 					return err
 				}
-				return emit(c, nil, fmt.Sprintf("Deleted %s; its %d disks are spare", p.Name, len(p.Disks)))
+				return emit(c, nil, fmt.Sprintf("Deleted %s; its %d disks are spare", p.Label, len(p.Disks)))
 			},
 		},
 	}
@@ -181,7 +262,7 @@ func followRemoval(c *cli.Context, p storage.Pool) error {
 		return fmt.Errorf("remove %s: %s", p.Operation.Disk, e)
 	}
 	if !jsonFlag(c) {
-		fmt.Printf("✔ %s left %s and is spare.\n", p.Operation.Disk, p.Name)
+		fmt.Printf("✔ %s left %s and is spare.\n", p.Operation.Disk, p.Label)
 	}
 	return nil
 }

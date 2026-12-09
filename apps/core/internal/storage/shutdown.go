@@ -25,7 +25,7 @@ func (s *Service) Mounted() []string { return s.mountedIn(s.mountinfo) }
 func (s *Service) mountedIn(mountinfo string) []string {
 	ours := map[string]bool{}
 	for _, p := range s.cfg.Current().Pools {
-		ours[Canonical(p.Mountpoint)] = true
+		ours[p.MountedAt()] = true
 	}
 	f, err := os.Open(mountinfo)
 	if err != nil {

@@ -3,10 +3,11 @@
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import Modal from "#lib/components/Modal.svelte";
+  import { roleNoun } from "#lib/storage.ts";
 
   interface Props {
     pool: Schema<"Pool">;
-    /** The stacks that keep a folder on the pool, by title. */
+    /** The stacks that keep a folder on the array, by title. */
     users: string[];
     onClose: () => void;
   }
@@ -16,7 +17,8 @@
   const client = useQueryClient();
   let typed = $state("");
   let error = $state("");
-  const ready = $derived(users.length === 0 && typed === pool.name);
+  const ready = $derived(users.length === 0 && typed === pool.label);
+  const noun = $derived(roleNoun(pool.role));
 
   const remove = createMutation(() => ({
     mutationFn: () =>
@@ -36,15 +38,15 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title={`Delete Pool "${pool.name}"`}
-  description="The pool and every file on it are deleted. Its {pool.disks.length} {pool.disks.length === 1 ? 'disk is' : 'disks are'} erased and become spare."
+  title={`Delete ${noun} "${pool.label}"`}
+  description="The {noun} and every file on it are deleted. Its {pool.disks.length} {pool.disks.length === 1 ? 'disk is' : 'disks are'} erased and become spare."
 >
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
     {#if users.length > 0}
-      <p class="text-muted">These stacks use the pool: {users.join(", ")}. Move or remove them first.</p>
+      <p class="text-muted">These stacks use the {noun}: {users.join(", ")}. Move or remove them first.</p>
     {:else}
       <div class="grid gap-1">
-        <label for="{id}-typed" class="text-muted">Type {pool.name}</label>
+        <label for="{id}-typed" class="text-muted">Type {pool.label}</label>
         <input id="{id}-typed" class="input" autocomplete="off" spellcheck="false" bind:value={typed} />
       </div>
     {/if}

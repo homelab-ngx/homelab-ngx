@@ -1995,7 +1995,7 @@
             "$ref": "#/components/schemas/DiskIOStats"
           },
           "kind": {
-            "description": "In a pool with both, SSDs take new writes and HDDs keep the data.",
+            "description": "In a Pool with both, the SSDs are fast disks that take new writes and the HDDs storage disks that keep the data.",
             "enum": [
               "ssd",
               "hdd"
@@ -2017,6 +2017,10 @@
           "name": {
             "type": "string"
           },
+          "parent": {
+            "description": "For a partition, the whole disk it is on (sda).",
+            "type": "string"
+          },
           "path": {
             "type": "string"
           },
@@ -2032,6 +2036,7 @@
             "type": "string"
           },
           "type": {
+            "description": "disk for a whole disk, part for a partition.",
             "type": "string"
           },
           "usage": {
@@ -2920,6 +2925,75 @@
         ],
         "type": "object"
       },
+      "Found": {
+        "additionalProperties": false,
+        "properties": {
+          "compression": {
+            "type": "string"
+          },
+          "data_replicas": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "disks": {
+            "description": "The members that are here.",
+            "items": {
+              "$ref": "#/components/schemas/Disk"
+            },
+            "type": "array"
+          },
+          "encrypted": {
+            "description": "Import is refused: encryption is not supported yet.",
+            "type": "boolean"
+          },
+          "fs_label": {
+            "type": "string"
+          },
+          "missing": {
+            "description": "Members the file system names that are not here, by the device name each last had. Import is refused while any is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mountdir": {
+            "type": "string"
+          },
+          "size": {
+            "description": "The members' sizes added up.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "mounted",
+              "unmounted"
+            ],
+            "type": "string"
+          },
+          "tiered": {
+            "description": "It has targets: new writes on one disk group, data moved to another.",
+            "type": "boolean"
+          },
+          "uuid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "fs_label",
+          "disks",
+          "missing",
+          "encrypted",
+          "data_replicas",
+          "compression",
+          "tiered",
+          "size",
+          "state",
+          "mountdir"
+        ],
+        "type": "object"
+      },
       "FreeRun": {
         "additionalProperties": false,
         "properties": {
@@ -3257,6 +3331,33 @@
         "required": [
           "version",
           "state"
+        ],
+        "type": "object"
+      },
+      "ImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "Empty: the role's default, such as Pool 2.",
+            "maxLength": 160,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "pool",
+              "cache"
+            ],
+            "type": "string"
+          },
+          "uuid": {
+            "description": "The file system's UUID, from the status's found list.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "role"
         ],
         "type": "object"
       },
@@ -4631,21 +4732,14 @@
       "MountRequest": {
         "additionalProperties": false,
         "properties": {
-          "devices": {
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "name": {
-            "description": "The pool mounts at /var/mnt/\u003cname\u003e. Empty is the name it had before, or pool.",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "uuid": {
+            "description": "The array's UUID. It mounts by UUID at its mount path.",
+            "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "devices"
+          "uuid"
         ],
         "type": "object"
       },
@@ -4832,6 +4926,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "stack_path_on_partition",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5015,6 +5110,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "stack_path_on_partition",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5138,6 +5234,7 @@
               "backup_stale",
               "backup_stopped",
               "backup_uncovered",
+              "stack_path_on_partition",
               "image_building",
               "image_built",
               "image_build_failed",
@@ -5302,6 +5399,18 @@
         },
         "type": "object"
       },
+      "PartitionPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_mount": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_mount"
+        ],
+        "type": "object"
+      },
       "PartitionUsage": {
         "additionalProperties": false,
         "properties": {
@@ -5429,6 +5538,10 @@
             "description": "Disk group data is moved to; empty = none.",
             "type": "string"
           },
+          "compression": {
+            "description": "The file system's compression, such as lz4; empty = none.",
+            "type": "string"
+          },
           "data_replicas": {
             "format": "int64",
             "type": "integer"
@@ -5443,7 +5556,12 @@
             "description": "Disk group new writes land on; empty = none.",
             "type": "string"
           },
+          "fs_label": {
+            "description": "The file system's own label.",
+            "type": "string"
+          },
           "label": {
+            "description": "The array's display label, free to change.",
             "type": "string"
           },
           "metadata_replicas": {
@@ -5454,14 +5572,12 @@
             "description": "Disk group metadata is kept on; empty = none.",
             "type": "string"
           },
-          "mount_name": {
-            "description": "The name it mounts under when none is given: the one it had before, or pool.",
+          "mount_path": {
+            "description": "Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder.",
             "type": "string"
           },
           "mountdir": {
-            "type": "string"
-          },
-          "name": {
+            "description": "Where it is mounted; empty when it is not.",
             "type": "string"
           },
           "operation": {
@@ -5470,6 +5586,13 @@
           },
           "promote_target": {
             "description": "Disk group reads are cached on; empty = none.",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "pool",
+              "cache"
+            ],
             "type": "string"
           },
           "state": {
@@ -5489,15 +5612,17 @@
         "required": [
           "auto_mount",
           "background_target",
+          "compression",
           "data_replicas",
           "disks",
           "foreground_target",
+          "fs_label",
           "label",
           "metadata_replicas",
           "metadata_target",
           "mountdir",
-          "mount_name",
-          "name",
+          "mount_path",
+          "role",
           "promote_target",
           "state",
           "uuid"
@@ -5510,7 +5635,15 @@
           "auto_mount": {
             "type": "boolean"
           },
+          "label": {
+            "type": "string"
+          },
+          "mount_path": {
+            "description": "Its fixed mount path by role and number.",
+            "type": "string"
+          },
           "mountpoint": {
+            "description": "Where it mounts now.",
             "type": "string"
           },
           "name": {
@@ -5519,15 +5652,25 @@
           "options": {
             "type": "string"
           },
+          "role": {
+            "enum": [
+              "pool",
+              "cache"
+            ],
+            "type": "string"
+          },
           "uuid": {
             "type": "string"
           }
         },
         "required": [
           "auto_mount",
+          "label",
           "mountpoint",
+          "mount_path",
           "name",
           "options",
+          "role",
           "uuid"
         ],
         "type": "object"
@@ -5536,34 +5679,41 @@
         "additionalProperties": false,
         "properties": {
           "confirm": {
-            "description": "The pool's name again, required when a disk has contents: they are erased.",
+            "description": "The label again, required when a disk has contents: they are erased.",
             "type": "string"
           },
           "copies": {
-            "description": "How many disks hold each file. Not more than there are disks.",
+            "description": "How many disks hold each file. Not more than there are disks. 0: the role's default, 1 for a Cache, 2 for a Pool of 2 or more disks and 1 for a Pool of one.",
             "format": "int64",
             "maximum": 3,
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "disks": {
-            "description": "Devices from the status's unassigned list, such as /dev/sdb.",
+            "description": "Disks or partitions from the status's unassigned list, such as /dev/sdb or /dev/nvme0n1p4.",
             "items": {
               "type": "string"
             },
             "minItems": 1,
             "type": "array"
           },
-          "name": {
-            "description": "The pool mounts at /var/mnt/\u003cname\u003e.",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+          "label": {
+            "description": "Its display label. Empty: the role's default, such as Pool 2.",
+            "maxLength": 160,
+            "type": "string"
+          },
+          "role": {
+            "description": "Sets the defaults and the mount path: the lowest free of /pool, /pool2 … or /cache, /cache2 ….",
+            "enum": [
+              "pool",
+              "cache"
+            ],
             "type": "string"
           }
         },
         "required": [
-          "name",
-          "disks",
-          "copies"
+          "role",
+          "disks"
         ],
         "type": "object"
       },
@@ -5571,11 +5721,11 @@
         "additionalProperties": false,
         "properties": {
           "confirm": {
-            "description": "The pool's name, required when the disk has contents: they are erased.",
+            "description": "The array's label, required when the disk has contents: they are erased.",
             "type": "string"
           },
           "disk": {
-            "description": "A device from the status's unassigned list.",
+            "description": "A disk or partition from the status's unassigned list.",
             "minLength": 1,
             "type": "string"
           }
@@ -5645,11 +5795,13 @@
         "properties": {
           "auto_mount": {
             "type": "boolean"
+          },
+          "label": {
+            "description": "Renames the array: only its display label changes. Empty: the role's default.",
+            "maxLength": 160,
+            "type": "string"
           }
         },
-        "required": [
-          "auto_mount"
-        ],
         "type": "object"
       },
       "PoolUsage": {
@@ -8153,7 +8305,7 @@
             "type": "string"
           },
           "place": {
-            "description": "The pool or partition to make it on, by its directory (/var/mnt/pool). Empty: the host's only one.",
+            "description": "The Pool or Cache to make it on, by its mount path (/pool). Empty: the host's only one.",
             "maxLength": 4096,
             "type": "string"
           }
@@ -10183,14 +10335,21 @@
       "StorageStatus": {
         "additionalProperties": false,
         "properties": {
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/Found"
+            },
+            "type": "array"
+          },
           "partitions": {
-            "description": "File systems that are not a pool: the ones the daemon mounted, and the ones it can mount.",
+            "description": "File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack.",
             "items": {
               "$ref": "#/components/schemas/Partition"
             },
             "type": "array"
           },
           "pools": {
+            "description": "The arrays, Caches and Pools.",
             "items": {
               "$ref": "#/components/schemas/Pool"
             },
@@ -10211,6 +10370,7 @@
         },
         "required": [
           "pools",
+          "found",
           "subvolumes",
           "unassigned",
           "partitions"
@@ -29820,7 +29980,7 @@
             "description": "Error"
           }
         },
-        "summary": "Pools, unassigned disks and subvolumes (cached for ~10 s).",
+        "summary": "Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s).",
         "tags": [
           "storage"
         ]
@@ -30191,8 +30351,79 @@
         ]
       }
     },
+    "/storage/import": {
+      "post": {
+        "description": "The file system comes from the status's `found` list. Its own settings stay as they are: copies, compression, targets, disk labels, subvolumes and data. It mounts by UUID at the lowest free mount path of the role. `409 member_missing` names a member that is not here, `409 encrypted`, `409 no_mount_point`, `409 pool_state` while it is mounted elsewhere.",
+        "operationId": "importPool",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pool"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Import a bcachefs no array records, with its data, as a Cache or a Pool.",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
     "/storage/mount": {
       "post": {
+        "description": "`404 unknown_pool` for a bcachefs no array records: import it instead.",
         "operationId": "mountPool",
         "requestBody": {
           "content": {
@@ -30247,7 +30478,7 @@
             "description": "Error"
           }
         },
-        "summary": "Mount a bcachefs pool and remember it for auto-mount.",
+        "summary": "Mount an array by UUID at its mount path and remember it for auto-mount.",
         "tags": [
           "storage"
         ]
@@ -30270,7 +30501,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PoolPatch"
+                "$ref": "#/components/schemas/PartitionPatch"
               }
             }
           },
@@ -30327,7 +30558,7 @@
     },
     "/storage/partitions/{uuid}/mount": {
       "post": {
-        "description": "`409 name_taken` when a pool or another partition has the name, `409 partition_state` when it is mounted.",
+        "description": "A partition is for copying files in a terminal: no stack's path can be on it. `409 name_taken` when another partition has the name, `409 partition_state` when it is mounted.",
         "operationId": "mountPartition",
         "parameters": [
           {
@@ -30462,7 +30693,7 @@
     },
     "/storage/pools": {
       "post": {
-        "description": "The disks come from the status's `unassigned` list. With SSDs and HDDs together the SSDs take new writes and the data moves to the HDDs. `422 confirm` when a disk has contents and `confirm` is not the name, `409 disk_not_eligible`, `409 too_few_disks`, `409 name_taken`.",
+        "description": "The disks come from the status's `unassigned` list. The array mounts by UUID at the lowest free mount path of its role (/pool, /pool2 … /cache …). A Cache keeps 1 copy and no targets. A Pool with SSDs and HDDs together is tiered: the SSDs (fast disks) take new writes and the data moves to the HDDs; it keeps 2 copies, or 1 on a single disk. `422 confirm` when a disk has contents and `confirm` is not the label, `409 disk_not_eligible`, `409 too_few_disks`, `409 no_mount_point` past the ninth of a role.",
         "operationId": "createPool",
         "requestBody": {
           "content": {
@@ -30524,7 +30755,7 @@
             "description": "Error"
           }
         },
-        "summary": "Make a pool from spare disks and mount it.",
+        "summary": "Make an array, a Cache or a Pool, from spare disks or partitions and mount it.",
         "tags": [
           "storage"
         ]
@@ -30603,6 +30834,7 @@
         ]
       },
       "patch": {
+        "description": "A rename changes only the label: the mount path, and the paths stacks and backups use, stay.",
         "operationId": "updatePool",
         "parameters": [
           {
@@ -30667,7 +30899,7 @@
             "description": "Error"
           }
         },
-        "summary": "Change whether a pool is mounted automatically at boot.",
+        "summary": "Rename an array, or change whether it is mounted automatically at boot.",
         "tags": [
           "storage"
         ]

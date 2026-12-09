@@ -22,13 +22,13 @@ func (a adapter) Pools(ctx context.Context) ([]config.Pool, error) {
 	}
 	out := make([]config.Pool, 0, len(in))
 	for _, p := range in {
-		out = append(out, config.Pool{UUID: p.UUID, Mountpoint: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount})
+		out = append(out, config.Pool{UUID: p.UUID, Mountpoint: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount, Role: p.Role, Label: p.Label, Legacy: p.Legacy})
 	}
 	return out, nil
 }
 
 func (a adapter) UpsertPool(ctx context.Context, p config.Pool) error {
-	return a.s.UpsertPool(ctx, store.PoolRecord{UUID: p.UUID, Mountpoint: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount})
+	return a.s.UpsertPool(ctx, store.PoolRecord{UUID: p.UUID, Mountpoint: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount, Role: p.Role, Label: p.Label, Legacy: p.Legacy})
 }
 
 func (a adapter) DeletePool(ctx context.Context, uuid string) error { return a.s.DeletePool(ctx, uuid) }

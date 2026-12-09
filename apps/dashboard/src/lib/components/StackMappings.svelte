@@ -4,7 +4,7 @@
   import { api, call, type Schema, type Stack } from "#lib/api/client.ts";
   import { keys, markStale } from "#lib/api/queries.ts";
   import { stamp } from "#lib/format.ts";
-  import { browseHref, trimSlash } from "#lib/storage.ts";
+  import { arrayPlaces, browseHref, trimSlash } from "#lib/storage.ts";
   import {
     ADDRESS_WORDS,
     addressParts,
@@ -76,8 +76,9 @@
   let note = $state("");
   let removing = $state<StackVariable | null>(null);
 
-  // A path's folder can be made here: on a pool it is a subvolume, and it gets
-  // the owner the stack needs. The places are the mounted pools and partitions.
+  // A path's folder can be made here: it is a subvolume, and it gets the owner
+  // the stack needs. The places are the mounted Caches and Pools, by mount path;
+  // a plain partition is for copying files only.
   let creating = $state<StackVariable | null>(null);
   let place = $state("");
   let folder = $state("");
@@ -86,10 +87,7 @@
     queryFn: () => call<Schema<"StorageStatus">>(api.GET("/storage")),
     enabled: creating !== null,
   }));
-  const places = $derived([
-    ...(storage.data?.pools ?? []).filter((p) => p.state === "mounted").map((p) => p.mountdir),
-    ...(storage.data?.partitions ?? []).filter((p) => p.state === "mounted" && !p.read_only).map((p) => p.mountdir),
-  ]);
+  const places = $derived(arrayPlaces(storage.data?.pools ?? []));
   const chosenPlace = $derived(places.includes(place) ? place : (places[0] ?? ""));
   function askCreate(v: StackVariable) {
     creating = v;
@@ -507,7 +505,7 @@
         <PathInput
           aria-label="Host path for {v.name}"
           aria-invalid={err ? "true" : undefined}
-          placeholder={v.default ?? "/var/mnt/pool/…"}
+          placeholder={v.default ?? "/pool/…"}
           bind:value={() => draft ?? v.value ?? "", (x) => (drafts[v.name] = x)}
         />
       {:else}
@@ -663,7 +661,7 @@
           <PathInput
             class="flex-[2] basis-56"
             aria-label="Host folder"
-            placeholder="/var/mnt/pool/…"
+            placeholder="/pool/…"
             bind:value={newPath}
             oninput={(e) => fillMount(e.currentTarget.value)}
             onpick={fillMount}
@@ -749,7 +747,7 @@
       <input class="input" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" maxlength="64" bind:value={folder} />
     </label>
     {#if storage.isSuccess && places.length === 0}
-      <p class="text-muted">No pool or partition is mounted. <a class="link" href="/storage">Go to Storage</a></p>
+      <p class="text-muted">No Pool or Cache is mounted. <a class="link" href="/storage">Go to Storage</a></p>
     {/if}
     {#if creating && errors[creating.name]}<p role="alert" class="text-bad">{errors[creating.name]}</p>{/if}
   </form>

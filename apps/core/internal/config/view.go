@@ -9,9 +9,12 @@ import "time"
 // database, not nix).
 type PoolConfig struct {
 	AutoMount  bool   `json:"auto_mount"`
-	Mountpoint string `json:"mountpoint"`
+	Label      string `json:"label"`
+	Mountpoint string `json:"mountpoint" doc:"Where it mounts now."`
+	MountPath  string `json:"mount_path" doc:"Its fixed mount path by role and number."`
 	Name       string `json:"name"`
 	Options    string `json:"options"`
+	Role       string `json:"role" enum:"pool,cache"`
 	Uuid       string `json:"uuid"`
 }
 
@@ -26,7 +29,8 @@ type ConfigView struct {
 // PoolView renders one stored pool.
 func PoolView(p Pool) PoolConfig {
 	return PoolConfig{
-		Uuid: p.UUID, Mountpoint: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount,
+		Uuid: p.UUID, Mountpoint: p.MountedAt(), MountPath: p.Mountpoint, Name: p.Name, Options: p.Options, AutoMount: p.AutoMount,
+		Role: p.Role, Label: p.Label,
 	}
 }
 

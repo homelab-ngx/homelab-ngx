@@ -24,11 +24,11 @@ const disk = (name: string, kind: "ssd" | "hdd", bcachefs_label: string, used?: 
 const tieredPool = (over: Partial<Schema<"Pool">> = {}): Schema<"Pool"> =>
   ({
     uuid: "u-1",
-    name: "pool",
-    label: "pool",
+    label: "Pool",
+    role: "pool",
     state: "mounted",
-    mountdir: "/var/mnt/pool",
-    mount_name: "pool",
+    mountdir: "/pool",
+    mount_path: "/pool",
     auto_mount: true,
     data_replicas: 2,
     metadata_replicas: 2,
@@ -59,7 +59,7 @@ describe("SubvolumeProfileDialog", () => {
         props: {
           client: new QueryClient(),
           pool: tieredPool(),
-          subvolume: { id: "256", path: "/var/mnt/pool/media", used_bytes: -1, profile: "cached" },
+          subvolume: { id: "256", path: "/pool/media", used_bytes: -1, profile: "cached" },
           onClose,
         },
       });
@@ -77,7 +77,7 @@ describe("SubvolumeProfileDialog", () => {
       await fireEvent.click(save);
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(patch).toHaveBeenCalledWith("/storage/subvolume", {
-        body: { path: "/var/mnt/pool/media", profile: "hot", copies: 1 },
+        body: { path: "/pool/media", profile: "hot", copies: 1 },
       });
     } finally {
       patch.mockRestore();
@@ -92,7 +92,7 @@ describe("SubvolumeProfileDialog", () => {
         props: {
           client: new QueryClient(),
           pool: tieredPool(),
-          subvolume: { id: "257", path: "/var/mnt/pool/custom", used_bytes: -1, profile: "custom", data_replicas: 1 },
+          subvolume: { id: "257", path: "/pool/custom", used_bytes: -1, profile: "custom", data_replicas: 1 },
           onClose,
         },
       });
@@ -102,7 +102,7 @@ describe("SubvolumeProfileDialog", () => {
       await fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(patch).toHaveBeenCalledWith("/storage/subvolume", {
-        body: { path: "/var/mnt/pool/custom", copies: 0 },
+        body: { path: "/pool/custom", copies: 0 },
       });
     } finally {
       patch.mockRestore();
@@ -120,7 +120,7 @@ describe("SubvolumeProfileDialog", () => {
       props: {
         client: new QueryClient(),
         pool: untiered,
-        subvolume: { id: "258", path: "/var/mnt/pool/db", used_bytes: -1 },
+        subvolume: { id: "258", path: "/pool/db", used_bytes: -1 },
       },
     });
     expect(screen.queryByRole("radio", { name: /Hot/ })).toBeNull();

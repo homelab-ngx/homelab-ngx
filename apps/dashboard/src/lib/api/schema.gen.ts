@@ -2409,7 +2409,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pools, unassigned disks and subvolumes (cached for ~10 s). */
+        /** Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s). */
         get: operations["getStorage"];
         put?: never;
         post?: never;
@@ -2503,6 +2503,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a bcachefs no array records, with its data, as a Cache or a Pool.
+         * @description The file system comes from the status's `found` list. Its own settings stay as they are: copies, compression, targets, disk labels, subvolumes and data. It mounts by UUID at the lowest free mount path of the role. `409 member_missing` names a member that is not here, `409 encrypted`, `409 no_mount_point`, `409 pool_state` while it is mounted elsewhere.
+         */
+        post: operations["importPool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/mount": {
         parameters: {
             query?: never;
@@ -2512,7 +2532,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mount a bcachefs pool and remember it for auto-mount. */
+        /**
+         * Mount an array by UUID at its mount path and remember it for auto-mount.
+         * @description `404 unknown_pool` for a bcachefs no array records: import it instead.
+         */
         post: operations["mountPool"];
         delete?: never;
         options?: never;
@@ -2548,7 +2571,7 @@ export interface paths {
         put?: never;
         /**
          * Mount a partition under /var/mnt and remember it for the next boot.
-         * @description `409 name_taken` when a pool or another partition has the name, `409 partition_state` when it is mounted.
+         * @description A partition is for copying files in a terminal: no stack's path can be on it. `409 name_taken` when another partition has the name, `409 partition_state` when it is mounted.
          */
         post: operations["mountPartition"];
         delete?: never;
@@ -2584,8 +2607,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make a pool from spare disks and mount it.
-         * @description The disks come from the status's `unassigned` list. With SSDs and HDDs together the SSDs take new writes and the data moves to the HDDs. `422 confirm` when a disk has contents and `confirm` is not the name, `409 disk_not_eligible`, `409 too_few_disks`, `409 name_taken`.
+         * Make an array, a Cache or a Pool, from spare disks or partitions and mount it.
+         * @description The disks come from the status's `unassigned` list. The array mounts by UUID at the lowest free mount path of its role (/pool, /pool2 … /cache …). A Cache keeps 1 copy and no targets. A Pool with SSDs and HDDs together is tiered: the SSDs (fast disks) take new writes and the data moves to the HDDs; it keeps 2 copies, or 1 on a single disk. `422 confirm` when a disk has contents and `confirm` is not the label, `409 disk_not_eligible`, `409 too_few_disks`, `409 no_mount_point` past the ninth of a role.
          */
         post: operations["createPool"];
         delete?: never;
@@ -2611,7 +2634,10 @@ export interface paths {
         delete: operations["deletePool"];
         options?: never;
         head?: never;
-        /** Change whether a pool is mounted automatically at boot. */
+        /**
+         * Rename an array, or change whether it is mounted automatically at boot.
+         * @description A rename changes only the label: the mount path, and the paths stacks and backups use, stay.
+         */
         patch: operations["updatePool"];
         trace?: never;
     };
@@ -3715,7 +3741,7 @@ export interface components {
             health?: components["schemas"]["DiskHealth"];
             io?: components["schemas"]["DiskIOStats"];
             /**
-             * @description In a pool with both, SSDs take new writes and HDDs keep the data.
+             * @description In a Pool with both, the SSDs are fast disks that take new writes and the HDDs storage disks that keep the data.
              * @enum {string}
              */
             kind: "ssd" | "hdd";
@@ -3724,12 +3750,15 @@ export interface components {
             model: string;
             mountpoint: string;
             name: string;
+            /** @description For a partition, the whole disk it is on (sda). */
+            parent?: string;
             path: string;
             serial: string;
             /** Format: int64 */
             size: number;
             /** @description A pool member's state: rw, ro, evacuating. Empty for a spare disk. */
             state: string;
+            /** @description disk for a whole disk, part for a partition. */
             type: string;
             /** @description Space used on this disk in a mounted pool. */
             usage?: components["schemas"]["DiskUsage"];
@@ -4038,6 +4067,29 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        Found: {
+            compression: string;
+            /** Format: int64 */
+            data_replicas: number;
+            /** @description The members that are here. */
+            disks: components["schemas"]["Disk"][];
+            /** @description Import is refused: encryption is not supported yet. */
+            encrypted: boolean;
+            fs_label: string;
+            /** @description Members the file system names that are not here, by the device name each last had. Import is refused while any is. */
+            missing: string[];
+            mountdir: string;
+            /**
+             * Format: int64
+             * @description The members' sizes added up.
+             */
+            size: number;
+            /** @enum {string} */
+            state: "mounted" | "unmounted";
+            /** @description It has targets: new writes on one disk group, data moved to another. */
+            tiered: boolean;
+            uuid: string;
+        };
         FreeRun: {
             /** Format: int64 */
             size: number;
@@ -4157,6 +4209,14 @@ export interface components {
              */
             tries_left?: number;
             version: string;
+        };
+        ImportRequest: {
+            /** @description Empty: the role's default, such as Pool 2. */
+            label?: string;
+            /** @enum {string} */
+            role: "pool" | "cache";
+            /** @description The file system's UUID, from the status's found list. */
+            uuid: string;
         };
         InstallChoice: {
             /**
@@ -4641,9 +4701,8 @@ export interface components {
             temp_disk: components["schemas"]["MetricsStat"];
         };
         MountRequest: {
-            devices: string[];
-            /** @description The pool mounts at /var/mnt/<name>. Empty is the name it had before, or pool. */
-            name?: string;
+            /** @description The array's UUID. It mounts by UUID at its mount path. */
+            uuid: string;
         };
         Network: {
             /** @description The wired interfaces' IPv4 address: from DHCP, or static. */
@@ -4716,7 +4775,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -4764,7 +4823,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -4792,7 +4851,7 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "stack_path_on_partition" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */
@@ -4839,6 +4898,9 @@ export interface components {
             /** @description It mounts at /var/mnt/<name>. Empty is the name it had before, or its label's. */
             name?: string;
             read_only?: boolean;
+        };
+        PartitionPatch: {
+            auto_mount: boolean;
         };
         PartitionUsage: {
             /** Format: int64 */
@@ -4887,24 +4949,31 @@ export interface components {
             auto_mount: boolean;
             /** @description Disk group data is moved to; empty = none. */
             background_target: string;
+            /** @description The file system's compression, such as lz4; empty = none. */
+            compression: string;
             /** Format: int64 */
             data_replicas: number;
             disks: components["schemas"]["Disk"][];
             /** @description Disk group new writes land on; empty = none. */
             foreground_target: string;
+            /** @description The file system's own label. */
+            fs_label: string;
+            /** @description The array's display label, free to change. */
             label: string;
             /** Format: int64 */
             metadata_replicas: number;
             /** @description Disk group metadata is kept on; empty = none. */
             metadata_target: string;
-            /** @description The name it mounts under when none is given: the one it had before, or pool. */
-            mount_name: string;
+            /** @description Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder. */
+            mount_path: string;
+            /** @description Where it is mounted; empty when it is not. */
             mountdir: string;
-            name: string;
             /** @description The removal of a disk that runs or last ran. */
             operation?: components["schemas"]["PoolOperation"];
             /** @description Disk group reads are cached on; empty = none. */
             promote_target: string;
+            /** @enum {string} */
+            role: "pool" | "cache";
             /** @enum {string} */
             state: "mounted" | "unmounted";
             usage?: components["schemas"]["PoolUsage"];
@@ -4912,28 +4981,39 @@ export interface components {
         };
         PoolConfig: {
             auto_mount: boolean;
+            label: string;
+            /** @description Its fixed mount path by role and number. */
+            mount_path: string;
+            /** @description Where it mounts now. */
             mountpoint: string;
             name: string;
             options: string;
+            /** @enum {string} */
+            role: "pool" | "cache";
             uuid: string;
         };
         PoolCreateRequest: {
-            /** @description The pool's name again, required when a disk has contents: they are erased. */
+            /** @description The label again, required when a disk has contents: they are erased. */
             confirm?: string;
             /**
              * Format: int64
-             * @description How many disks hold each file. Not more than there are disks.
+             * @description How many disks hold each file. Not more than there are disks. 0: the role's default, 1 for a Cache, 2 for a Pool of 2 or more disks and 1 for a Pool of one.
              */
-            copies: number;
-            /** @description Devices from the status's unassigned list, such as /dev/sdb. */
+            copies?: number;
+            /** @description Disks or partitions from the status's unassigned list, such as /dev/sdb or /dev/nvme0n1p4. */
             disks: string[];
-            /** @description The pool mounts at /var/mnt/<name>. */
-            name: string;
+            /** @description Its display label. Empty: the role's default, such as Pool 2. */
+            label?: string;
+            /**
+             * @description Sets the defaults and the mount path: the lowest free of /pool, /pool2 … or /cache, /cache2 ….
+             * @enum {string}
+             */
+            role: "pool" | "cache";
         };
         PoolDiskRequest: {
-            /** @description The pool's name, required when the disk has contents: they are erased. */
+            /** @description The array's label, required when the disk has contents: they are erased. */
             confirm?: string;
-            /** @description A device from the status's unassigned list. */
+            /** @description A disk or partition from the status's unassigned list. */
             disk: string;
         };
         PoolOperation: {
@@ -4960,7 +5040,9 @@ export interface components {
             total_bytes: number;
         };
         PoolPatch: {
-            auto_mount: boolean;
+            auto_mount?: boolean;
+            /** @description Renames the array: only its display label changes. Empty: the role's default. */
+            label?: string;
         };
         PoolUsage: {
             /** Format: int64 */
@@ -5865,7 +5947,7 @@ export interface components {
         StackFolderCreate: {
             /** @description The folder's name there. Empty: the stack's name. */
             folder?: string;
-            /** @description The pool or partition to make it on, by its directory (/var/mnt/pool). Empty: the host's only one. */
+            /** @description The Pool or Cache to make it on, by its mount path (/pool). Empty: the host's only one. */
             place?: string;
         };
         StackFolderIn: {
@@ -6636,8 +6718,10 @@ export interface components {
             signed_in: boolean;
         };
         StorageStatus: {
-            /** @description File systems that are not a pool: the ones the daemon mounted, and the ones it can mount. */
+            found: components["schemas"]["Found"][];
+            /** @description File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack. */
             partitions: components["schemas"]["Partition"][];
+            /** @description The arrays, Caches and Pools. */
             pools: components["schemas"]["Pool"][];
             subvolumes: components["schemas"]["Subvolume"][];
             unassigned: components["schemas"]["Disk"][];
@@ -17609,6 +17693,49 @@ export interface operations {
             };
         };
     };
+    importPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pool"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     mountPool: {
         parameters: {
             query?: never;
@@ -17661,7 +17788,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PoolPatch"];
+                "application/json": components["schemas"]["PartitionPatch"];
             };
         };
         responses: {

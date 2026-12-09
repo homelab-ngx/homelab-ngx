@@ -43,6 +43,7 @@ const (
 	CodeBackupStale           Code = "backup_stale"             // backup
 	CodeBackupStopped         Code = "backup_stopped"           // backup
 	CodeBackupUncovered       Code = "backup_uncovered"         // stack, folders: recommended folders no backup includes
+	CodeStackPathOnPartition  Code = "stack_path_on_partition"  // stack, path: a folder the stack binds is on a plain partition
 	CodeImageBuilding         Code = "image_building"           //
 	CodeImageBuilt            Code = "image_built"              // version
 	CodeImageBuildFailed      Code = "image_build_failed"       // error
@@ -72,7 +73,7 @@ var AllCodes = []Code{
 	CodeDiskRemoved, CodeDiskRemovalFailed,
 	CodeHostRebooting, CodeHostShuttingDown, CodeHostRebootFailed, CodeHostPoweroffFailed,
 	CodeSecurityAuditReady, CodeSecurityAuditFailed,
-	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered,
+	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered, CodeStackPathOnPartition,
 	CodeImageBuilding, CodeImageBuilt, CodeImageBuildFailed,
 	CodeCoreUpdated, CodeCoreUpdateRolledBack, CodeCoreUpdateFailed,
 	CodeHostUpdateInstalled, CodeHostUpdateRolledBack, CodeHostUpdateFailed, CodeHostUpdateNotStarted,

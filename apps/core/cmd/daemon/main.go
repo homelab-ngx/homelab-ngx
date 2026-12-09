@@ -210,7 +210,7 @@ func run(configPath string) error {
 	bkCfg.PoolMounts = func() []string {
 		var out []string
 		for _, p := range cfg.Current().Pools {
-			out = append(out, p.Mountpoint)
+			out = append(out, p.MountedAt())
 		}
 		return out
 	}
@@ -222,6 +222,9 @@ func run(configPath string) error {
 	stor.UseStackFolders(stacksSvc)
 	stor.UseUsers(poolUsers{stacksSvc, bk})
 	stor.UseNotifier(notify)
+	// The backups read the stacks' paths to keep their folders at a
+	// destination, so they rewrite theirs first.
+	stor.UseRewriters(bk, stacksSvc)
 	stacksSvc.UsePlaces(stor)
 	// metrics.db sits next to homelab.db but outside its snapshots: it is
 	// throwaway telemetry. Without it the live charts still work.
@@ -363,6 +366,7 @@ func run(configPath string) error {
 		// Stacks bind paths on the pools, so they start after the mount; on
 		// their own goroutine, because a stack can take minutes to be healthy.
 		g.Go(func() error {
+			stacksSvc.CheckPartitionPaths(gctx)
 			stacksSvc.StartWanted(gctx)
 			stacksSvc.Monitor(gctx)
 			return nil

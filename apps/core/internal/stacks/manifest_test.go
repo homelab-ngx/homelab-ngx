@@ -78,7 +78,7 @@ func TestParseManifestRejects(t *testing.T) {
 		{"path default parent step", base(`,"variables":[{"name":"D","kind":"path","default":"/pool/x/../../etc","mount":"/x"}]`), "plain path"},
 		{"path default trailing slash", base(`,"variables":[{"name":"D","kind":"path","default":"/pool/x/","mount":"/x"}]`), "plain path"},
 		{"path default with a bind option", base(`,"variables":[{"name":"D","kind":"path","default":"/pool/x:noidmap","mount":"/x"}]`), "plain path"},
-		{"path default whole pool", base(`,"variables":[{"name":"D","kind":"path","default":"/pool","mount":"/x"}]`), "top-level"},
+		{"path default whole pool", base(`,"variables":[{"name":"D","kind":"path","default":"/pool","mount":"/x"}]`), "whole Pool or Cache"},
 		{"path default host store", base(`,"variables":[{"name":"D","kind":"path","default":"/nix/store","mount":"/x"}]`), "under /nix"},
 		{"path default another stack's state", base(`,"variables":[{"name":"D","kind":"path","default":"` + defaultStateDir + `/email","mount":"/x"}]`), "under " + defaultStateDir},
 		{"path mount over the store", base(`,"variables":[{"name":"D","kind":"path","mount":"/nix/store"}]`), "under /nix"},
@@ -295,7 +295,7 @@ func TestHostPathUnderMountRoot(t *testing.T) {
 		}
 	}
 	for p, want := range map[string]string{
-		"/var/mnt/pool":       "whole pool",
+		"/var/mnt/pool":       "whole partition",
 		"/var/mnt":            "under /var",
 		"/var/lib/x":          "under /var",
 		"/var/mnt/pool/../x":  "plain path",

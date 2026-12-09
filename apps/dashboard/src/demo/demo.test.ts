@@ -77,27 +77,43 @@ describe("the demo's API", () => {
     }
   });
 
-  it("makes a pool from the spare disks, removes a disk from it and deletes it", async () => {
+  it("makes a Pool from the spare disks, removes a disk from it and deletes it", async () => {
     const d = demo();
     type Status = Schema<"StorageStatus">;
-    const pool = async (name: string) => (await d.get<Status>("/storage")).pools.find((p) => p.name === name);
-    expect((await d.get<Status>("/storage")).unassigned.map((x) => [x.name, x.kind, x.contents])).toEqual([["sdc", "hdd", ""], ["sdd", "ssd", "2 partitions"]]);
+    const pool = async (label: string) => (await d.get<Status>("/storage")).pools.find((p) => p.label === label);
+    expect((await d.get<Status>("/storage")).unassigned.map((x) => [x.name, x.kind, x.contents])).toEqual([["sdc", "hdd", ""], ["sdd", "ssd", "2 partitions"], ["sde", "hdd", 'bcachefs "backup"']]);
 
-    const body = { name: "fast", disks: ["/dev/sdc", "/dev/sdd"], copies: 1 };
+    const body = { role: "pool", label: "Fast", disks: ["/dev/sdc", "/dev/sdd"], copies: 1 };
     expect([(await d.post<{ code: string }>("/storage/pools", body)).body.code]).toEqual(["confirm"]);
-    expect((await d.post("/storage/pools", { ...body, confirm: "fast" })).status).toBe(201);
-    const made = (await pool("fast"))!;
-    expect([made.mountdir, made.background_target, made.disks.map((x) => x.bcachefs_label)]).toEqual(["/var/mnt/fast", "hdd", ["hdd.hdd1", "ssd.ssd1"]]);
-    expect((await d.get<Status>("/storage")).unassigned).toEqual([]);
+    expect((await d.post("/storage/pools", { ...body, confirm: "Fast" })).status).toBe(201);
+    const made = (await pool("Fast"))!;
+    expect([made.mount_path, made.mountdir, made.background_target, made.disks.map((x) => x.bcachefs_label)]).toEqual(["/pool2", "/pool2", "hdd", ["hdd.hdd1", "ssd.ssd1"]]);
+    expect((await d.get<Status>("/storage")).unassigned.map((x) => x.name)).toEqual(["sde"]);
 
     // The only SSD of a pool that uses both stays.
     expect((await d.send<{ code: string }>("DELETE", `/storage/pools/${made.uuid}/disks?disk=/dev/sdd`)).body.code).toBe("last_of_role");
-    const tank = (await pool("tank"))!;
+    const tank = (await pool("Tank"))!;
 
-    expect((await d.send<{ code: string }>("DELETE", `/storage/pools/${tank.uuid}?confirm=tank`)).body.code).toBe("pool_in_use");
-    expect((await d.send<{ code: string }>("DELETE", `/storage/pools/${made.uuid}?confirm=tank`)).body.code).toBe("confirm");
-    expect((await d.send("DELETE", `/storage/pools/${made.uuid}?confirm=fast`)).status).toBe(204);
-    expect([(await pool("fast")) === undefined, (await d.get<Status>("/storage")).unassigned.map((x) => x.contents)]).toEqual([true, ["", ""]]);
+    expect((await d.send<{ code: string }>("DELETE", `/storage/pools/${tank.uuid}?confirm=Tank`)).body.code).toBe("pool_in_use");
+    expect((await d.send<{ code: string }>("DELETE", `/storage/pools/${made.uuid}?confirm=Tank`)).body.code).toBe("confirm");
+    expect((await d.send("DELETE", `/storage/pools/${made.uuid}?confirm=Fast`)).status).toBe(204);
+    expect([(await pool("Fast")) === undefined, (await d.get<Status>("/storage")).unassigned.map((x) => x.contents)]).toEqual([true, ['bcachefs "backup"', "", ""]]);
+  });
+
+  it("makes a Cache at the next free path, renames it and imports a found bcachefs", async () => {
+    const d = demo();
+    type Status = Schema<"StorageStatus">;
+    const made = await d.post<Schema<"Pool">>("/storage/pools", { role: "cache", disks: ["/dev/sdc"] });
+    expect([made.status, made.body.mount_path, made.body.label, made.body.data_replicas, made.body.background_target]).toEqual([201, "/cache2", "Cache 2", 1, ""]);
+    expect((await d.send("PATCH", `/storage/pools/${made.body.uuid}`, { label: "Scratch" })).status).toBe(204);
+    expect((await d.get<Status>("/storage")).pools.find((p) => p.uuid === made.body.uuid)?.label).toBe("Scratch");
+
+    const found = (await d.get<Status>("/storage")).found;
+    expect(found.map((f) => f.fs_label)).toEqual(["backup"]);
+    const imported = await d.post<Schema<"Pool">>("/storage/import", { uuid: found[0]!.uuid, role: "pool" });
+    expect([imported.status, imported.body.mount_path, imported.body.label, imported.body.compression]).toEqual([201, "/pool2", "Pool 2", "zstd"]);
+    const after = await d.get<Status>("/storage");
+    expect([after.found, after.unassigned.map((x) => x.name)]).toEqual([[], ["sdd"]]);
   });
 
   it("adds a disk to a pool and follows its removal", async () => {
@@ -109,14 +125,14 @@ describe("the demo's API", () => {
     expect((await tank()).disks.map((x) => x.bcachefs_label)).toEqual(["hdd.a", "hdd.b", "ssd.a", "hdd.hdd3"]);
 
     expect((await d.send("DELETE", `/storage/pools/${uuid}/disks?disk=/dev/sdb`)).status).toBe(202);
-    expect((await d.post<{ code: string }>(`/storage/pools/${uuid}/disks`, { disk: "/dev/sdd", confirm: "tank" })).body.code).toBe("busy");
+    expect((await d.post<{ code: string }>(`/storage/pools/${uuid}/disks`, { disk: "/dev/sdd", confirm: "Tank" })).body.code).toBe("busy");
     d.wait(6000);
     const mid = (await tank()).operation!;
     expect([mid.phase, mid.left_bytes < mid.total_bytes, mid.left_bytes > 0]).toEqual(["moving", true, true]);
     d.wait(7000);
     const after = await tank();
     expect([after.operation?.phase, after.disks.map((x) => x.name)]).toEqual(["done", ["sda", "nvme1n1", "sdc"]]);
-    expect((await d.get<Status>("/storage")).unassigned.map((x) => x.name)).toEqual(["sdd", "sdb"]);
+    expect((await d.get<Status>("/storage")).unassigned.map((x) => x.name)).toEqual(["sdd", "sde", "sdb"]);
     expect((await d.send("DELETE", `/storage/pools/${uuid}/operation`)).status).toBe(204);
     expect((await tank()).operation).toBeUndefined();
   });
@@ -126,20 +142,20 @@ describe("the demo's API", () => {
     type Status = Schema<"StorageStatus">;
     const sub = async (path: string) => (await d.get<Status>("/storage")).subvolumes.find((s) => s.path === path);
 
-    expect((await sub("/var/mnt/tank/photos"))?.profile).toBe("cached");
-    expect((await d.send("PATCH", "/storage/subvolume", { path: "/var/mnt/tank/photos", profile: "hot", copies: 1 })).status).toBe(204);
-    expect(await sub("/var/mnt/tank/photos")).toMatchObject({ profile: "hot", data_replicas: 1 });
+    expect((await sub("/pool/photos"))?.profile).toBe("cached");
+    expect((await d.send("PATCH", "/storage/subvolume", { path: "/pool/photos", profile: "hot", copies: 1 })).status).toBe(204);
+    expect(await sub("/pool/photos")).toMatchObject({ profile: "hot", data_replicas: 1 });
 
     // Setting copies back to 0 (or the pool's default) clears data_replicas.
-    expect((await d.send("PATCH", "/storage/subvolume", { path: "/var/mnt/tank/photos", profile: "cold", copies: 0 })).status).toBe(204);
-    const after = await sub("/var/mnt/tank/photos");
+    expect((await d.send("PATCH", "/storage/subvolume", { path: "/pool/photos", profile: "cold", copies: 0 })).status).toBe(204);
+    const after = await sub("/pool/photos");
     expect(after?.profile).toBe("cold");
     expect(after?.data_replicas).toBeUndefined();
 
     // Untiered pool rejects placement profile but allows copies.
-    expect((await d.send<{ code: string }>("PATCH", "/storage/subvolume", { path: "/var/mnt/apps/databases", profile: "hot" })).body.code).toBe("pool_not_tiered");
-    expect((await d.send("PATCH", "/storage/subvolume", { path: "/var/mnt/apps/databases", copies: 1 })).status).toBe(204);
-    expect((await sub("/var/mnt/apps/databases"))?.data_replicas).toBe(1);
+    expect((await d.send<{ code: string }>("PATCH", "/storage/subvolume", { path: "/cache/databases", profile: "hot" })).body.code).toBe("pool_not_tiered");
+    expect((await d.send("PATCH", "/storage/subvolume", { path: "/cache/databases", copies: 1 })).status).toBe(204);
+    expect((await sub("/cache/databases"))?.data_replicas).toBe(1);
   });
 
   it("approves a stack's new grant, then updates it", async () => {

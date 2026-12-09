@@ -27,7 +27,7 @@ describe("attentionItems", () => {
         notifications: { open: {}, failing_channels: {}, history: [], latest_id: 0, read_up_to: 0, unread: 0 },
         stacks: [stack("media", "up_to_date")],
         settingsStatus: { tiles: { domain: { state: "ok" } } },
-        storage: { pools: [{ name: "tank", disks: [disk("sda", "rw", { passed: true, bad_sectors: 0 })] } as Schema<"Pool">], unassigned: [] } as unknown as Schema<"StorageStatus">,
+        storage: { pools: [{ label: "Tank", disks: [disk("sda", "rw", { passed: true, bad_sectors: 0 })] } as Schema<"Pool">], unassigned: [] } as unknown as Schema<"StorageStatus">,
         coverage: {
           stacks: [
             {
@@ -68,7 +68,7 @@ describe("attentionItems", () => {
       stacks: [stack("media", "commits_available"), stack("home", "needs_approval")],
       settingsStatus: { tiles: { updates: { state: "info" } } },
       storage: {
-        pools: [{ name: "tank", disks: [disk("sdb", "rw", { passed: true, bad_sectors: 4 })] } as Schema<"Pool">],
+        pools: [{ label: "Tank", disks: [disk("sdb", "rw", { passed: true, bad_sectors: 4 })] } as Schema<"Pool">],
         unassigned: [disk("sdc", "", { passed: false, bad_sectors: 0 })],
       } as unknown as Schema<"StorageStatus">,
       coverage: { stacks: [{ stack: "home", running: true, prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "", ignored: false }] }], uncovered: 1, warn: true },

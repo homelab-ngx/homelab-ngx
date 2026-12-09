@@ -32,7 +32,7 @@ const (
 // Places is where a folder for a stack can be made; the storage service
 // satisfies it.
 type Places interface {
-	// FolderPlaces are the mounted pools and partitions, by directory.
+	// FolderPlaces are the mounted arrays (Pools and Caches), by directory.
 	FolderPlaces(ctx context.Context) ([]string, error)
 	// MakeFolder makes place/name (a subvolume on a pool) and returns its
 	// path. An empty folder that is there already is used.
@@ -186,7 +186,7 @@ func (s *Service) CreateFolder(ctx context.Context, name, varName string, in Sta
 		}
 		switch len(places) {
 		case 0:
-			return Stack{}, httpx.Conflict("no_places", "no pool or partition is mounted: mount one on the Storage page first")
+			return Stack{}, httpx.Conflict("no_places", "no Pool or Cache is mounted: make or mount one on the Storage page first")
 		case 1:
 			place = places[0]
 		default:

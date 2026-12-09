@@ -50,8 +50,11 @@ func Kind(rotational bool) string {
 	return KindSSD
 }
 
-// Candidate is a whole disk a pool can be made from or grown with: nothing on
-// it is mounted and the system does not run from it.
+// Candidate is a whole disk or a partition an array can be made from or
+// grown with. A whole disk: nothing on it is mounted and the system does not
+// run from it. A partition: it is not mounted, holds no other device, and is
+// not one of the system's own (ESP, root, verity, /var, swap …), even on the
+// system disk.
 type Candidate struct {
 	Disk
 	// Contents says what the disk holds, for a person; empty for a blank one.
@@ -60,7 +63,38 @@ type Candidate struct {
 	Parts []string
 	// PoolUUID is the pool an old member's superblock names.
 	PoolUUID string
+	// Parent is the whole disk a partition is on (sda); "" for a whole disk.
+	Parent string
 }
+
+// SystemPartTypes are partition types never offered for an array or listed
+// as a partition: EFI system and boot loader partitions (GPT and MBR), the
+// image's root, /usr and verity partitions, /var, /home, /srv, /tmp, swap,
+// BIOS boot and Microsoft reserved.
+var SystemPartTypes = map[string]bool{
+	"c12a7328-f81f-11d2-ba4b-00a0c93ec93b": true, "0xef": true, // ESP
+	"bc13c2ff-59e6-4262-a352-b275fd6f7172": true,               // XBOOTLDR
+	"4f68bce3-e8cd-4db1-96e7-fbcaf984b709": true,               // root x86-64
+	"b921b045-1df0-41c3-af44-4c6f280d3fae": true,               // root arm64
+	"2c7357ed-ebd2-46d9-aec1-23d437ec2bf5": true,               // root verity x86-64
+	"df3300ce-d69f-4c92-978c-9bfb0f38d820": true,               // root verity arm64
+	"41092b05-9fc8-4523-994f-2def0408b176": true,               // root verity signature x86-64
+	"6db69de6-29f4-4758-a7a5-962190f00ce3": true,               // root verity signature arm64
+	"8484680c-9521-48c6-9c11-b0720656f69e": true,               // usr x86-64
+	"b0e01050-ee5f-4390-949a-9101b17104e9": true,               // usr arm64
+	"77ff5f63-e7b6-4633-acf4-1565b864c0e6": true,               // usr verity x86-64
+	"6e11a4e7-fbca-4ded-b9e9-e1a512bb664e": true,               // usr verity arm64
+	"4d21b016-b534-45c2-a9fb-5c16e091fd2d": true,               // var
+	"933ac7e1-2eb4-4f13-b844-0e14e2aef915": true,               // home
+	"3b8f8425-20e0-4f3b-907f-1a25a76f98e8": true,               // srv
+	"7ec6f557-3bc5-4aca-b293-16ef5df639d1": true,               // tmp
+	"0657fd6d-a4ab-43c4-84e5-0933c84b4f4f": true, "0x82": true, // swap
+	"21686148-6449-6e6f-744e-656564454649": true, // BIOS boot
+	"e3c9e316-0b5c-4db8-817d-f92df00215ae": true, // Microsoft reserved
+}
+
+// minPartition is the smallest partition offered for an array.
+const minPartition = 1 << 30
 
 type lsblkCandidate struct {
 	Name        string           `json:"name"`
@@ -76,6 +110,7 @@ type lsblkCandidate struct {
 	RO          bool             `json:"ro"`
 	Mountpoint  string           `json:"mountpoint"`
 	Mountpoints []string         `json:"mountpoints"`
+	PartType    string           `json:"parttype"`
 	Children    []lsblkCandidate `json:"children"`
 }
 
@@ -90,12 +125,14 @@ func lsblkSize(v any) uint64 {
 	return size
 }
 
-// Candidates lists the disks that can go into a pool. A disk is left out when
-// anything on it is mounted or is swap, when something is stacked on one of
-// its partitions (LUKS, LVM, RAID), when it is read-only, and when one of the
-// system's own mounts is on it.
+// Candidates lists the disks and partitions that can go into a pool. A disk
+// is left out when anything on it is mounted or is swap, when something is
+// stacked on one of its partitions (LUKS, LVM, RAID), when it is read-only,
+// and when one of the system's own mounts is on it. Its partitions are each
+// offered on their own when they qualify (see Candidate), the system disk's
+// included.
 func (c *Client) Candidates(ctx context.Context) ([]Candidate, error) {
-	out, err := c.run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,MODEL,SERIAL,FSTYPE,UUID,LABEL,ROTA,RO,MOUNTPOINTS")
+	out, err := c.run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,MODEL,SERIAL,FSTYPE,UUID,LABEL,ROTA,RO,MOUNTPOINTS,PARTTYPE")
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +161,11 @@ func (c *Client) Candidates(ctx context.Context) ([]Candidate, error) {
 	}
 	var list []Candidate
 	for _, d := range parsed.Blockdevices {
-		if d.Type != "disk" || d.RO || system[d.Name] || lsblkSize(d.Size) == 0 {
+		if d.Type != "disk" || d.RO || lsblkSize(d.Size) == 0 {
+			continue
+		}
+		list = append(list, c.partCandidates(ctx, d, mounted)...)
+		if system[d.Name] {
 			continue
 		}
 		busy := false
@@ -182,6 +223,41 @@ func (c *Client) Candidates(ctx context.Context) ([]Candidate, error) {
 		list = append(list, cand)
 	}
 	return list, nil
+}
+
+// partCandidates are the partitions of disk d that can go into a pool.
+func (c *Client) partCandidates(ctx context.Context, d lsblkCandidate, mounted func(lsblkCandidate) bool) []Candidate {
+	if len(d.Children) < 1 {
+		return nil
+	}
+	model := strings.TrimSpace(d.Model)
+	friendly := model
+	if hasSMART(d.Type, d.Name) {
+		friendly = c.cachedFriendlyName(ctx, d.Path, model, lsblkSize(d.Size))
+	}
+	var out []Candidate
+	for _, p := range d.Children {
+		if p.Type != "part" || p.RO || len(p.Children) > 0 || mounted(p) || p.FSType == "swap" ||
+			SystemPartTypes[strings.ToLower(p.PartType)] || lsblkSize(p.Size) < minPartition {
+			continue
+		}
+		cand := Candidate{
+			Disk: Disk{
+				Name: p.Name, Path: p.Path, Size: lsblkSize(p.Size), Type: "part", Model: model,
+				Serial: strings.TrimSpace(d.Serial), FSType: p.FSType, Label: p.Label,
+				FriendlyName: friendly, Rotational: d.Rota,
+			},
+			Parent: d.Name,
+		}
+		switch {
+		case p.FSType == "bcachefs":
+			cand.Contents, cand.PoolUUID = named("bcachefs", p.Label), p.UUID
+		case p.FSType != "":
+			cand.Contents = named(p.FSType, p.Label)
+		}
+		out = append(out, cand)
+	}
+	return out
 }
 
 // poolSources is, for each mounted bcachefs pool whose mount names its
@@ -302,6 +378,18 @@ func formatArgs(spec FormatSpec) []string {
 		}
 	}
 	return args
+}
+
+// FSUUID is the external UUID of the bcachefs on device.
+func (c *Client) FSUUID(ctx context.Context, device string) (string, error) {
+	out, err := c.showSuper(ctx, device)
+	if err != nil {
+		return "", err
+	}
+	if u := parseSuper(out).UUID; u != "" {
+		return u, nil
+	}
+	return "", fmt.Errorf("no bcachefs superblock on %s", device)
 }
 
 // Format makes a pool. There is no -f: the tool asks before it writes over a

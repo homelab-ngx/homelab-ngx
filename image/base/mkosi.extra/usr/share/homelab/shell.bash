@@ -100,9 +100,12 @@ _hl_greet() {
   _hl_line '󰒋' "$(printf '\e[1m%s\e[0m · %s' "$host" "$_hl_v")"
   [[ -n $_hl_d ]] && _hl_line '󰀦' "$_hl_d"
   _hl_line '󰅐' "up $up · load $load · memory $mem"
-  # Pools and disks are mounted under /var/mnt, each at its name.
-  for m in /var/mnt/*/; do
+  # Caches and Pools mount at /cache… and /pool…; partitions under
+  # /var/mnt, each at its name.
+  for m in /cache /cache[2-9] /pool /pool[2-9] /var/mnt/*/; do
     m=${m%/}
+    # An old pool's folder under /var/mnt links to its mount path.
+    [[ -L $m ]] && continue
     mountpoint -q "$m" 2>/dev/null || continue
     storage+="${storage:+ · }$(df -h --output=used,size "$m" | awk -v n="${m##*/}" 'NR == 2 {print n " " $1 " of " $2}')"
   done

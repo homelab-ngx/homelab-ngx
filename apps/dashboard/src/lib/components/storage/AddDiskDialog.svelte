@@ -19,7 +19,7 @@
   let error = $state("");
 
   const disk = $derived(spare.find((d) => d.path === path));
-  const ready = $derived(!!disk && (!disk.contents || typed === pool.name));
+  const ready = $derived(!!disk && (!disk.contents || typed === pool.label));
 
   const add = createMutation(() => ({
     mutationFn: () =>
@@ -41,10 +41,10 @@
   }
 </script>
 
-<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Add Disk to "${pool.name}"`}>
+<Modal open={true} onOpenChange={(o) => !o && onClose()} title={`Add Disk to "${pool.label}"`}>
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     {#if spare.length === 0}
-      <p class="text-muted">No spare disks. Plug one in, or unmount its partitions.</p>
+      <p class="text-muted">No spare disks or partitions. Plug a disk in, or unmount its partitions.</p>
     {:else}
       <fieldset class="grid gap-1">
         <legend class="sr-only">Disk</legend>
@@ -59,7 +59,7 @@
     {#if disk?.contents}
       <div class="grid gap-1">
         <p class="text-warn">Everything on {disk.name} is erased.</p>
-        <label for="{id}-typed" class="text-muted">Type {pool.name}</label>
+        <label for="{id}-typed" class="text-muted">Type {pool.label}</label>
         <input id="{id}-typed" class="input" autocomplete="off" spellcheck="false" bind:value={typed} />
       </div>
     {/if}

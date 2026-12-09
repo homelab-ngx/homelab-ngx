@@ -195,12 +195,15 @@ type Partition struct {
 }
 
 type Pool struct {
-	Uuid       string
-	Mountpoint string
-	AutoMount  bool
-	Name       string
-	Options    string
-	UpdatedAt  int64
+	Uuid             string
+	Mountpoint       string
+	AutoMount        bool
+	Name             string
+	Options          string
+	UpdatedAt        int64
+	Role             string
+	Label            string
+	LegacyMountpoint string
 }
 
 type SecurityAudit struct {

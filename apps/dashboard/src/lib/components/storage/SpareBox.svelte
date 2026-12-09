@@ -10,18 +10,16 @@
   type Partition = Schema<"Partition">;
 
   interface Props {
-    /** Disks in no pool. */
+    /** Disks and partitions in no array. */
     disks: Disk[];
     /** Partitions that are not mounted. */
     partitions: Partition[];
     busy: boolean;
     /** The partition whose Mount is running, by uuid. */
     mounting: string;
-    /** Absent when the page offers it already (no pool yet). */
-    onCreatePool?: () => void;
     onMount: (p: Partition, name: string, readOnly: boolean) => void;
   }
-  let { disks, partitions, busy, mounting, onCreatePool, onMount }: Props = $props();
+  let { disks, partitions, busy, mounting, onMount }: Props = $props();
 
   /** What is typed and ticked for each partition, by uuid. */
   const names = $state<Record<string, string>>({});
@@ -32,13 +30,10 @@
   <div class="flex flex-wrap items-center gap-2 border-b border-line bg-sunken px-3 py-2">
     <h2 id="spare-h" class="min-w-0 font-semibold">
       <Help label="Spare Disks & Partitions">
-        Disks that are not part of any pool, such as one just plugged in, and partitions that are not mounted. A pool erases what a spare
-        disk holds. A partition mounts under /var/mnt, where stacks and backups can use it.
+        Disks and partitions in no Cache or Pool, such as a disk just plugged in. A Cache or Pool erases what one holds. A partition
+        with another file system mounts under /var/mnt, for copying files in a terminal.
       </Help>
     </h2>
-    {#if disks.length > 0 && onCreatePool}
-      <button type="button" class="btn btn-sm ml-auto" onclick={onCreatePool}>Create Pool</button>
-    {/if}
   </div>
 
   {#if disks.length > 0}
@@ -62,7 +57,7 @@
             <tr class="border-b border-line last:border-0">
               <td class="px-3 py-2">
                 <span>{d.name}</span>
-                <span class="ml-1.5 text-muted max-sm:ml-0 max-sm:block max-sm:text-xs">{d.friendly_name || d.model || ""}</span>
+                <span class="ml-1.5 text-muted max-sm:ml-0 max-sm:block max-sm:text-xs">{d.parent ? `Partition of ${d.parent}` : d.friendly_name || d.model || ""}</span>
               </td>
               <td class="px-3 py-2 max-sm:hidden {d.contents ? '' : 'text-muted'}">{d.contents || "nothing"}</td>
               <td class="px-3 py-2"><Pill tone={st.tone}>{st.word}</Pill></td>

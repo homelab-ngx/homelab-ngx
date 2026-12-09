@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 )
@@ -164,7 +165,7 @@ func TestCreatePool(t *testing.T) {
 		defer w.mu.Unlock()
 		for _, n := range []string{"sde", "sdf", "sdg"} {
 			d := w.disk(n)
-			d.fstype, d.label, d.uuid = "bcachefs", "tank", newUUID
+			d.fstype, d.label, d.uuid = "bcachefs", "Tank", newUUID
 		}
 		return cmdrunner.Result{}, nil
 	})
@@ -174,8 +175,8 @@ func TestCreatePool(t *testing.T) {
 		if d := w.disk(strings.TrimPrefix(c.Args[1], "/dev/")); d == nil || d.fstype != "bcachefs" {
 			return cmdrunner.Result{ExitCode: 1}, errors.New("not a bcachefs superblock")
 		}
-		return cmdrunner.Result{Stdout: "External UUID:  " + newUUID + "\nLabel:  tank\n" +
-			"  metadata_replicas:  2\n  data_replicas:  2\n  foreground_target:  ssd\n  background_target:  hdd\n" +
+		return cmdrunner.Result{Stdout: "External UUID:  " + newUUID + "\nLabel:  Tank\n" +
+			"  metadata_replicas:  2\n  data_replicas:  2\n  compression:  lz4\n  foreground_target:  ssd\n  background_target:  hdd\n" +
 			"Device 0:  /dev/sde  M\n  Label:  hdd.hdd1\n  State:  rw\n" +
 			"Device 1:  /dev/sdf  M\n  Label:  ssd.ssd1\n  State:  rw\n" +
 			"Device 2:  /dev/sdg  M\n  Label:  hdd.hdd2\n  State:  rw\n"}, nil
@@ -183,26 +184,27 @@ func TestCreatePool(t *testing.T) {
 	w.fake.On("mount").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		w.disk("sde").mount = "/var/mnt/tank"
+		w.disk("sde").mount = "/pool"
 		return cmdrunner.Result{}, nil
 	})
 	all := []string{"/dev/sdg", "/dev/sde", "/dev/sdf"}
+	req := func(role, label string, disks []string, copies int, confirm string) PoolCreateRequest {
+		return PoolCreateRequest{Role: role, Label: label, Disks: disks, Copies: copies, Confirm: confirm}
+	}
 
 	for _, c := range []struct {
-		name    string
-		pool    string
-		disks   []string
-		copies  int
-		confirm string
-		want    error
+		name string
+		req  PoolCreateRequest
+		want error
 	}{
-		{"a name that is no directory", "Tank!", all, 2, "", ErrMountName},
-		{"more copies than disks", "tank", []string{"/dev/sde", "/dev/sdf"}, 3, "", ErrTooFewDisks},
-		{"a disk that is not spare", "tank", []string{"/dev/sde", "/dev/nvme0n1"}, 1, "", ErrDiskNotEligible},
-		{"contents without the name", "tank", all, 2, "", ErrConfirm},
-		{"contents with another name", "tank", all, 2, "pool", ErrConfirm},
+		{"no role", req("", "Tank", all, 2, ""), ErrRole},
+		{"a label with a control character", req(RolePool, "Ta\nnk", all, 2, ""), ErrLabel},
+		{"more copies than disks", req(RolePool, "Tank", []string{"/dev/sde", "/dev/sdf"}, 3, ""), ErrTooFewDisks},
+		{"a disk that is not spare", req(RolePool, "Tank", []string{"/dev/sde", "/dev/nvme0n1"}, 1, ""), ErrDiskNotEligible},
+		{"contents without the label", req(RolePool, "Tank", all, 2, ""), ErrConfirm},
+		{"contents with another label", req(RolePool, "Tank", all, 2, "pool"), ErrConfirm},
 	} {
-		if _, err := w.svc.CreatePool(ctx, c.pool, c.disks, c.copies, c.confirm); !errors.Is(err, c.want) {
+		if _, err := w.svc.CreatePool(ctx, c.req); !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -210,37 +212,161 @@ func TestCreatePool(t *testing.T) {
 		t.Fatalf("a refused create touched the disks: %v, zeroed %v", got, w.zeroed)
 	}
 
-	pool, err := w.svc.CreatePool(ctx, "tank", all, 2, "tank")
+	pool, err := w.svc.CreatePool(ctx, req(RolePool, "Tank", all, 0, "Tank"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(w.zeroed, []string{"/dev/sdg"}) {
 		t.Fatalf("zeroed %v, want only the disk that had contents", w.zeroed)
 	}
-	want := "bcachefs format -q --fs_label=tank --replicas=2 --compression=lz4 " +
+	want := "bcachefs format -q --fs_label=Tank --replicas=2 --compression=lz4 " +
 		"--label=hdd.hdd1 /dev/sde --label=ssd.ssd1 /dev/sdf --label=hdd.hdd2 /dev/sdg " +
 		"--foreground_target=ssd --promote_target=ssd --metadata_target=ssd --background_target=hdd"
 	if got := w.commands("bcachefs", "format"); len(got) != 1 || got[0] != want {
 		t.Fatalf("format:\n got %v\nwant %s", got, want)
 	}
-	if got := w.commands("mount"); len(got) != 1 || got[0] != "mount -t bcachefs /dev/sde:/dev/sdf:/dev/sdg /var/mnt/tank" {
+	if got := w.commands("mount"); len(got) != 1 || got[0] != "mount -t bcachefs UUID="+newUUID+" /pool" {
 		t.Fatalf("mount = %v", got)
 	}
-	if pool.Uuid != newUUID || pool.Name != "tank" || pool.State != Mounted || pool.Mountdir != "/var/mnt/tank" || !pool.AutoMount || len(pool.Disks) != 3 {
+	if pool.Uuid != newUUID || pool.Label != "Tank" || pool.Role != RolePool || pool.MountPath != "/pool" ||
+		pool.State != Mounted || pool.Mountdir != "/pool" || !pool.AutoMount || len(pool.Disks) != 3 {
 		t.Fatalf("pool = %+v", pool)
 	}
 	if kinds := []string{pool.Disks[0].Kind, pool.Disks[1].Kind}; !slices.Equal(kinds, []string{"hdd", "ssd"}) {
 		t.Fatalf("kinds = %v", kinds)
 	}
-	if sp, ok := w.cfg.Current().Pool(newUUID); !ok || sp.Mountpoint != "/var/mnt/tank" || !sp.AutoMount {
+	if sp, ok := w.cfg.Current().Pool(newUUID); !ok || sp.Mountpoint != "/pool" || !sp.AutoMount || sp.Role != RolePool || sp.Label != "Tank" {
 		t.Fatalf("stored pool = %+v %v", sp, ok)
 	}
 	st, err := w.svc.Status(ctx)
 	if err != nil || len(st.Unassigned) != 0 {
 		t.Fatalf("spare disks after the create = %+v, %v", st.Unassigned, err)
 	}
-	if _, err := w.svc.CreatePool(ctx, "tank", []string{"/dev/sde"}, 1, ""); !errors.Is(err, ErrNameTaken) {
-		t.Fatalf("a second pool of the name: %v", err)
+}
+
+func TestCreateDefaultsByRole(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		name       string
+		role       string
+		disks      []string
+		wantFormat string
+		wantPath   string
+	}{
+		{"a Cache keeps one copy and no targets, HDD or not", RoleCache, []string{"/dev/sde", "/dev/sdf"},
+			"bcachefs format -q --fs_label=Cache --replicas=1 --compression=lz4 --label=hdd.hdd1 /dev/sde --label=ssd.ssd1 /dev/sdf", "/cache"},
+		{"a Pool on one disk keeps one copy", RolePool, []string{"/dev/sde"},
+			"bcachefs format -q --fs_label=Pool 2 --replicas=1 --compression=lz4 --label=hdd.hdd1 /dev/sde", "/pool2"},
+		{"a Pool on two disks keeps two", RolePool, []string{"/dev/sde", "/dev/sdf"},
+			"bcachefs format -q --fs_label=Pool 2 --replicas=2 --compression=lz4 --label=hdd.hdd1 /dev/sde --label=ssd.ssd1 /dev/sdf " +
+				"--foreground_target=ssd --promote_target=ssd --metadata_target=ssd --background_target=hdd", "/pool2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, false, false)
+			// /pool is another array's: the next Pool goes to /pool2.
+			if _, err := w.cfg.UpsertPool(ctx, config.Pool{UUID: "other", Mountpoint: "/pool", Role: RolePool, Label: "Media"}); err != nil {
+				t.Fatal(err)
+			}
+			const uuid = "22222222-2222-3333-4444-555555555555"
+			w.fake.On("bcachefs", "format").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				for _, d := range c.disks {
+					x := w.disk(strings.TrimPrefix(d, "/dev/"))
+					x.fstype, x.uuid = "bcachefs", uuid
+				}
+				return cmdrunner.Result{}, nil
+			})
+			w.fake.On("bcachefs", "show-super").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				if d := w.disk(strings.TrimPrefix(c.Args[1], "/dev/")); d == nil || d.fstype != "bcachefs" {
+					return cmdrunner.Result{ExitCode: 1}, errors.New("not a bcachefs superblock")
+				}
+				return cmdrunner.Result{Stdout: "External UUID:  " + uuid + "\nDevice 0:  /dev/sde  M\n  State:  rw\n"}, nil
+			})
+			w.fake.On("mount").Reply("")
+			if _, err := w.svc.CreatePool(ctx, PoolCreateRequest{Role: c.role, Disks: c.disks}); err != nil && !errors.Is(err, ErrUnknownPool) {
+				t.Fatal(err)
+			}
+			if got := w.commands("bcachefs", "format"); len(got) != 1 || got[0] != c.wantFormat {
+				t.Fatalf("format:\n got %v\nwant %s", got, c.wantFormat)
+			}
+			if sp, ok := w.cfg.Current().Pool(uuid); !ok || sp.Mountpoint != c.wantPath || sp.Role != c.role {
+				t.Fatalf("stored = %+v", sp)
+			}
+		})
+	}
+}
+
+func TestMountPaths(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newWorld(t, false, false)
+	for n := 1; n <= MaxArrays; n++ {
+		if _, err := w.cfg.UpsertPool(ctx, config.Pool{UUID: fmt.Sprint("c", n), Mountpoint: ArrayPath(RoleCache, n), Role: RoleCache}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.cfg.UpsertPool(ctx, config.Pool{UUID: "p2", Mountpoint: "/pool2", Role: RolePool}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.CreatePool(ctx, PoolCreateRequest{Role: RoleCache, Disks: []string{"/dev/sde"}}); !errors.Is(err, ErrNoMountPoint) {
+		t.Fatalf("a tenth Cache: %v", err)
+	}
+	if p, err := w.svc.nextMountPath(RolePool, nil); err != nil || p != "/pool" {
+		t.Fatalf("the lowest free Pool path = %q, %v", p, err)
+	}
+	// An image without the folders has no mount point to give.
+	w.svc.isDir = func(string) bool { return false }
+	if _, err := w.svc.nextMountPath(RolePool, nil); !errors.Is(err, ErrNoMountPoint) {
+		t.Fatalf("an old image: %v", err)
+	}
+	for path, want := range map[string]string{"/pool": "Pool", "/pool2": "Pool 2", "/cache9": "Cache 9"} {
+		if got := defaultLabel(path); got != want {
+			t.Errorf("defaultLabel(%s) = %q, want %q", path, got, want)
+		}
+	}
+	for _, p := range []string{"/pool", "/pool9", "/cache", "/cache3"} {
+		if !IsArrayPath(p) {
+			t.Errorf("%s is not an array path", p)
+		}
+	}
+	for _, p := range []string{"/pool1", "/pool10", "/pools", "/var/mnt/pool", "/cache/x"} {
+		if IsArrayPath(p) {
+			t.Errorf("%s is an array path", p)
+		}
+	}
+}
+
+func TestRename(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newWorld(t, false, false)
+	if _, err := w.cfg.UpsertPool(ctx, config.Pool{UUID: "u", Mountpoint: "/pool2", Role: RolePool, Label: "Media", AutoMount: true}); err != nil {
+		t.Fatal(err)
+	}
+	label := "  Photos & films  "
+	if err := w.svc.UpdatePool(ctx, "u", PoolPatch{Label: &label}); err != nil {
+		t.Fatal(err)
+	}
+	if sp, _ := w.cfg.Current().Pool("u"); sp.Label != "Photos & films" || sp.Mountpoint != "/pool2" || !sp.AutoMount || sp.Role != RolePool {
+		t.Fatalf("after the rename: %+v", sp)
+	}
+	empty := ""
+	if err := w.svc.UpdatePool(ctx, "u", PoolPatch{Label: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	if sp, _ := w.cfg.Current().Pool("u"); sp.Label != "Pool 2" {
+		t.Fatalf("an empty label is the default: %+v", sp)
+	}
+	long := strings.Repeat("x", MaxLabel+1)
+	if err := w.svc.UpdatePool(ctx, "u", PoolPatch{Label: &long}); !errors.Is(err, ErrLabel) {
+		t.Fatalf("a long label: %v", err)
+	}
+	if err := w.svc.UpdatePool(ctx, "nope", PoolPatch{Label: &label}); !errors.Is(err, ErrUnknownPool) {
+		t.Fatalf("an unknown array: %v", err)
 	}
 }
 
@@ -724,10 +850,10 @@ func TestPoolProblems(t *testing.T) {
 		status                   int
 		code                     string
 	}{
-		{"create with contents and no confirm", "POST", "/api/storage/pools", `{"name":"tank","disks":["/dev/sdg"],"copies":1}`, http.StatusUnprocessableEntity, "confirm"},
-		{"create with more copies than disks", "POST", "/api/storage/pools", `{"name":"tank","disks":["/dev/sde"],"copies":2}`, http.StatusConflict, "too_few_disks"},
-		{"create with four copies", "POST", "/api/storage/pools", `{"name":"tank","disks":["/dev/sde"],"copies":4}`, http.StatusUnprocessableEntity, "bad_request"},
-		{"create on a member", "POST", "/api/storage/pools", `{"name":"tank","disks":["/dev/sda"],"copies":1}`, http.StatusConflict, "disk_not_eligible"},
+		{"create with contents and no confirm", "POST", "/api/storage/pools", `{"role":"pool","label":"tank","disks":["/dev/sdg"],"copies":1}`, http.StatusUnprocessableEntity, "confirm"},
+		{"create with more copies than disks", "POST", "/api/storage/pools", `{"role":"pool","label":"tank","disks":["/dev/sde"],"copies":2}`, http.StatusConflict, "too_few_disks"},
+		{"create with four copies", "POST", "/api/storage/pools", `{"role":"pool","label":"tank","disks":["/dev/sde"],"copies":4}`, http.StatusUnprocessableEntity, "bad_request"},
+		{"create on a member", "POST", "/api/storage/pools", `{"role":"pool","label":"tank","disks":["/dev/sda"],"copies":1}`, http.StatusConflict, "disk_not_eligible"},
 		{"add to an unknown pool", "POST", "/api/storage/pools/nope/disks", `{"disk":"/dev/sde"}`, http.StatusNotFound, "unknown_pool"},
 		{"remove a stranger", "DELETE", "/api/storage/pools/" + poolUUID + "/disks?disk=/dev/sde", "", http.StatusNotFound, "unknown_disk"},
 		{"remove the only SSD", "DELETE", "/api/storage/pools/" + poolUUID + "/disks?disk=/dev/sda", "", http.StatusConflict, "last_of_role"},

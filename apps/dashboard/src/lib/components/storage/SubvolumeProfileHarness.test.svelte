@@ -25,6 +25,7 @@
       busy={false}
       mounting={false}
       onMount={() => {}}
+      onRename={() => {}}
       onAutoMount={() => {}}
       onAddDisk={() => {}}
       onRemoveDisk={() => {}}

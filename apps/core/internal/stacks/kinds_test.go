@@ -83,7 +83,8 @@ func TestManifestVariables(t *testing.T) {
 		{"path mount relative", v1(`{"name":"A","kind":"path","mount":"x"}`), "must be absolute"},
 		{"path mount over /etc", v1(`{"name":"A","kind":"path","mount":"/etc/x"}`), "under /etc"},
 		{"path mount twice", v1(`{"name":"A","kind":"path","mount":"/x"},{"name":"B","kind":"path","mount":"/x"}`), `variables[1].mount: "/x" is used twice`},
-		{"path default top-level", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool"}`), "top-level"},
+		{"path default whole pool", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool"}`), "whole Pool or Cache"},
+		{"path default top-level", v1(`{"name":"A","kind":"path","mount":"/x","default":"/srv"}`), "top-level"},
 		{"path default under /etc", v1(`{"name":"A","kind":"path","mount":"/x","default":"/etc/x"}`), "under /etc"},
 		{"path default with an option", v1(`{"name":"A","kind":"path","mount":"/x","default":"/pool/x:ro"}`), "plain path"},
 	} {

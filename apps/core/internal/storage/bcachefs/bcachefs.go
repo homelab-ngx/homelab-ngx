@@ -120,6 +120,9 @@ type Pool struct {
 	BackgroundTarget string     `json:"background_target"` // disk group data is moved to, "" = none
 	PromoteTarget    string     `json:"promote_target"`    // disk group reads are cached on, "" = none
 	MetadataTarget   string     `json:"metadata_target"`   // disk group metadata is kept on, "" = none
+	Compression      string     `json:"compression"`       // the compression option, such as lz4; "" = none
+	Encrypted        bool       `json:"encrypted"`         // the file system is encrypted
+	Missing          []string   `json:"missing,omitempty"` // members the superblock names that are not here, by their last device name
 	Disks            []Disk     `json:"disks"`
 	Usage            *PoolUsage `json:"usage,omitempty"` // NEW — only when mounted
 }
@@ -267,6 +270,7 @@ func (c *Client) DiscoverPools(ctx context.Context) ([]Pool, error) {
 	// CLI invocation entirely.
 	var super ParsedSuper
 	var superValid bool
+	supers := map[string]ParsedSuper{}
 
 	for _, d := range disks {
 		// Sometimes lsblk doesn't identify the FSType of an offline bcachefs device.
@@ -324,8 +328,11 @@ func (c *Client) DiscoverPools(ctx context.Context) ([]Pool, error) {
 				BackgroundTarget: super.BackgroundTarget,
 				PromoteTarget:    super.PromoteTarget,
 				MetadataTarget:   super.MetadataTarget,
+				Compression:      super.Compression,
+				Encrypted:        super.Encrypted,
 			}
 			poolMap[super.UUID] = p
+			supers[super.UUID] = super
 		}
 
 		for _, dev := range super.Devices {
@@ -353,10 +360,34 @@ func (c *Client) DiscoverPools(ctx context.Context) ([]Pool, error) {
 	}
 
 	var pools []Pool
-	for _, p := range poolMap {
+	for uuid, p := range poolMap {
+		p.Missing = missingMembers(supers[uuid], p.Disks)
 		pools = append(pools, *p)
 	}
 	return pools, nil
+}
+
+// missingMembers names the members a superblock lists that none of disks
+// is: by the device name each last had, else its label, else its index.
+func missingMembers(super ParsedSuper, disks []Disk) []string {
+	var out []string
+	for _, dev := range super.Devices {
+		found := slices.ContainsFunc(disks, func(d Disk) bool {
+			return d.Path == dev.Path || (dev.Path != "" && strings.HasSuffix(d.Path, dev.Path)) || (d.Name != "" && strings.HasSuffix(dev.Path, d.Name))
+		})
+		if found || dev.State == "failed" {
+			continue
+		}
+		switch {
+		case dev.LastName != "":
+			out = append(out, dev.LastName)
+		case dev.Label != "":
+			out = append(out, dev.Label)
+		default:
+			out = append(out, "device "+dev.Index)
+		}
+	}
+	return out
 }
 
 type ParsedSuper struct {
@@ -368,15 +399,19 @@ type ParsedSuper struct {
 	MetadataTarget   string
 	BackgroundTarget string
 	PromoteTarget    string
-	Devices          []ParsedDevice
+	Compression      string
+	// Encrypted: the superblock has a crypt section.
+	Encrypted bool
+	Devices   []ParsedDevice
 }
 
 type ParsedDevice struct {
-	Index string
-	Path  string
-	Model string
-	Label string
-	State string // rw, ro, evacuating, spare, ...
+	Index    string
+	Path     string
+	Model    string
+	Label    string
+	State    string // rw, ro, evacuating, spare, ...
+	LastName string // the device name it last had (sdb), from "Last device name"
 }
 
 func parseSuper(output string) ParsedSuper {
@@ -417,7 +452,24 @@ func parseSuper(output string) ParsedSuper {
 			}
 		}
 
+		if currentDevice == nil {
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Sections:"); ok {
+				for _, sec := range strings.Split(strings.TrimSpace(rest), ",") {
+					if strings.TrimSpace(sec) == "crypt" {
+						super.Encrypted = true
+					}
+				}
+			}
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "compression:"); ok {
+				if fields := strings.Fields(rest); len(fields) > 0 && fields[0] != "none" {
+					super.Compression = fields[0]
+				}
+			}
+		}
 		if currentDevice != nil {
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Last device name:"); ok {
+				currentDevice.LastName = strings.TrimSpace(rest)
+			}
 			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "State:"); ok {
 				if fields := strings.Fields(rest); len(fields) > 0 {
 					currentDevice.State = fields[0]
@@ -555,6 +607,20 @@ func determineDiskTargets(diskLabel, fgTarget, metaTarget, bgTarget string) (str
 	}
 
 	return dataTarget, metadataTarget
+}
+
+// MountUUID mounts the bcachefs whose external UUID is uuid. mount.bcachefs
+// finds every member by itself, so a disk that was renamed does not matter.
+func (c *Client) MountUUID(ctx context.Context, uuid, mountpoint string) error {
+	log.Info("mounting bcachefs", "uuid", uuid, "mountpoint", mountpoint)
+	if uuid == "" {
+		return errors.New("no file system UUID")
+	}
+	_, err := c.run(ctx, "mount", "-t", "bcachefs", "UUID="+uuid, mountpoint)
+	if err != nil {
+		log.Error("mount failed", "error", err)
+	}
+	return err
 }
 
 // Mount mounts a bcachefs pool by passing all its devices to the mount command.

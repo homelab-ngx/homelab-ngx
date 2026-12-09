@@ -98,7 +98,7 @@ func TestCreateFolderMakesItWithTheStackIDsAndSetsTheValue(t *testing.T) {
 	t.Parallel()
 	svc, _, _, _, _ := newV8Runtime(t)
 	ctx := context.Background()
-	places := &fakePlaces{places: []string{"/var/mnt/pool"}}
+	places := &fakePlaces{places: []string{"/pool"}}
 	var ch chowns
 	svc.UsePlaces(places)
 	svc.chown = ch.fn
@@ -108,23 +108,23 @@ func TestCreateFolderMakesItWithTheStackIDsAndSetsTheValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(places.made, []string{"/var/mnt/pool/players"}) {
+	if !reflect.DeepEqual(places.made, []string{"/pool/players"}) {
 		t.Fatalf("made %v", places.made)
 	}
 	// jellyfin is the first name, media the second.
-	if want := []string{"/var/mnt/pool/players 2000:2001 recursive=false"}; !reflect.DeepEqual(ch.calls, want) {
+	if want := []string{"/pool/players 2000:2001 recursive=false"}; !reflect.DeepEqual(ch.calls, want) {
 		t.Fatalf("chown = %v, want %v", ch.calls, want)
 	}
-	if v := pathVar(t, s, "MEDIA_DIR"); v.Value != "/var/mnt/pool/players" {
+	if v := pathVar(t, s, "MEDIA_DIR"); v.Value != "/pool/players" {
 		t.Fatalf("value = %q", v.Value)
 	}
 
 	// More than one place: it has to be named. A name with a slash is refused.
-	places.places = append(places.places, "/var/mnt/cache")
+	places.places = append(places.places, "/cache")
 	if _, err := svc.CreateFolder(ctx, "players", "MEDIA_DIR", StackFolderCreate{}); problemCode(err) != "place_needed" {
 		t.Fatalf("two places, none named: %v", err)
 	}
-	if _, err := svc.CreateFolder(ctx, "players", "MEDIA_DIR", StackFolderCreate{Place: "/var/mnt/cache", Folder: "a/b"}); problemCode(err) != "invalid_folder" {
+	if _, err := svc.CreateFolder(ctx, "players", "MEDIA_DIR", StackFolderCreate{Place: "/cache", Folder: "a/b"}); problemCode(err) != "invalid_folder" {
 		t.Fatalf("a path for a name: %v", err)
 	}
 	if _, err := svc.CreateFolder(ctx, "players", "MQTT_HOST", StackFolderCreate{}); problemCode(err) != "not_a_path" {

@@ -176,12 +176,10 @@ func TestMountPartition(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
-	t.Run("a partition's name is refused to a pool", func(t *testing.T) {
+	t.Run("an old pool's link is refused", func(t *testing.T) {
 		h := newPartHarness(t, "")
-		if err := h.st.UpsertPartition(ctx, store.PartitionRecord{UUID: cacheUUID, Name: "pool", Fstype: "ext4", AutoMount: true}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, ""); !errors.Is(err, ErrNameTaken) {
+		h.svc.isLink = func(p string) bool { return p == "/var/mnt/pool" }
+		if err := h.svc.MountPartition(ctx, cacheUUID, "pool", false); !errors.Is(err, ErrNameTaken) {
 			t.Fatalf("err = %v", err)
 		}
 	})
@@ -283,7 +281,8 @@ func TestMakeFolder(t *testing.T) {
 	h.svc.onBcachefs = func(p string) bool { return p == "/var/mnt/pool" }
 
 	places, err := h.svc.FolderPlaces(ctx)
-	if err != nil || !reflect.DeepEqual(places, []string{"/var/mnt/pool", "/var/mnt/cache"}) {
+	// A partition is no place for a stack's folder.
+	if err != nil || !reflect.DeepEqual(places, []string{"/var/mnt/pool"}) {
 		t.Fatalf("places = %v, %v", places, err)
 	}
 	// On a pool it is a subvolume.
@@ -294,21 +293,9 @@ func TestMakeFolder(t *testing.T) {
 	if calls := h.fake.CallsMatching("bcachefs", "subvolume", "create"); len(calls) != 1 || calls[0].Args[2] != "/var/mnt/pool/immich" {
 		t.Fatalf("subvolume create = %+v", calls)
 	}
-	// On a mounted partition it makes a plain folder instead of a subvolume.
-	var created []string
-	h.svc.mkdirOne = func(p string) error {
-		created = append(created, p)
-		return nil
-	}
-	path, err = h.svc.MakeFolder(ctx, "/var/mnt/cache", "backups")
-	if err != nil || path != "/var/mnt/cache/backups" {
-		t.Fatalf("partition folder = %q, %v", path, err)
-	}
-	if !reflect.DeepEqual(created, []string{"/var/mnt/cache/backups"}) {
-		t.Fatalf("mkdirOne = %v", created)
-	}
-	if calls := h.fake.CallsMatching("bcachefs", "subvolume", "create"); len(calls) != 1 {
-		t.Fatalf("partition MakeFolder created a subvolume: %+v", calls)
+	// A mounted partition is refused.
+	if _, err = h.svc.MakeFolder(ctx, "/var/mnt/cache", "backups"); !errors.Is(err, ErrNotAPlace) {
+		t.Fatalf("a folder on a partition: %v", err)
 	}
 	// An existing empty folder is reused; a non-empty folder is refused.
 	nonEmpty := t.TempDir()

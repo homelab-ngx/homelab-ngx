@@ -66,7 +66,7 @@ func TestPoolsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s, _ := storetest.Open(t)
 
-	p := store.PoolRecord{UUID: "u1", Mountpoint: "/pool", AutoMount: true, Name: "pool", Options: "ro"}
+	p := store.PoolRecord{UUID: "u1", Mountpoint: "/pool", AutoMount: true, Name: "pool", Options: "ro", Role: "cache", Label: "Fast", Legacy: "/var/mnt/fast"}
 	if err := s.UpsertPool(ctx, p); err != nil {
 		t.Fatal(err)
 	}

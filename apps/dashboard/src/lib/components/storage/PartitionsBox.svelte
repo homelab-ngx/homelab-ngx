@@ -22,7 +22,9 @@
 
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="partitions-h">
   <h2 id="partitions-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
-    <Help label="Partitions">Data on a partition is on one disk and has no parity. A pool keeps copies on other disks.</Help>
+    <Help label="Partitions">
+      A partition with another file system, for copying files in a terminal. A stack's folders cannot be on it. Its data is on one disk.
+    </Help>
   </h2>
   <div class="overflow-x-auto">
     <table class="w-full border-collapse text-left tabular-nums">

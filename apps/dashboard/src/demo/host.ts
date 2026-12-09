@@ -201,7 +201,7 @@ const SEEDS: StackSeed[] = [
     variables: [
       pathVar(
         "LIBRARY",
-        "/var/mnt/tank/photos",
+        "/pool/photos",
         "Where the photo library is kept.",
       ),
       secretVar("DB_PASSWORD", "The database's password."),
@@ -220,7 +220,7 @@ const SEEDS: StackSeed[] = [
       health: { units: ["jellyfin"], http: { path: "/health", port: 8096 } },
     },
     variables: [
-      pathVar("MEDIA", "/var/mnt/tank/media", "Films, series and music."),
+      pathVar("MEDIA", "/pool/media", "Films, series and music."),
     ],
   },
   {
@@ -237,7 +237,7 @@ const SEEDS: StackSeed[] = [
     variables: [
       pathVar(
         "DOCUMENTS",
-        "/var/mnt/tank/documents",
+        "/pool/documents",
         "Scanned and archived documents.",
       ),
       secretVar("SECRET_KEY", "Signs sessions."),
@@ -317,7 +317,7 @@ const SEEDS: StackSeed[] = [
       egress: [{ to: "0.0.0.0/0", port: 443, proto: "tcp" }],
     },
     variables: [
-      pathVar("MEDIA", "/var/mnt/tank/media", "Where finished downloads go."),
+      pathVar("MEDIA", "/pool/media", "Where finished downloads go."),
     ],
   },
   {
@@ -556,7 +556,7 @@ function disk(
     mountpoint: "",
     data_target: label.split(".")[0] ?? "",
     metadata_target: "ssd",
-    kind: label.startsWith("ssd") ? "ssd" : "hdd",
+    kind: label.startsWith("ssd") || label.startsWith("nvme") ? "ssd" : "hdd",
     contents: "",
     state: "rw",
     ...(used !== undefined
@@ -715,7 +715,7 @@ function seedBackups(now: number): {
       "0 2 * * *",
       [1, 2],
       [
-        source("photos", "Library", "/var/mnt/tank/photos"),
+        source("photos", "Library", "/pool/photos"),
         source("photos", "Database dump", "/var/backup"),
       ],
       2.4 * GB,
@@ -727,7 +727,7 @@ function seedBackups(now: number): {
       "30 2 * * *",
       [1],
       [
-        source("documents", "Documents", "/var/mnt/tank/documents"),
+        source("documents", "Documents", "/pool/documents"),
         source("git", "Repositories", "/var/lib/forgejo"),
       ],
       310 * 1024 ** 2,
@@ -741,7 +741,7 @@ function seedBackups(now: number): {
       [2],
       [
         {
-          ...source("media", "Media", "/var/mnt/tank/media"),
+          ...source("media", "Media", "/pool/media"),
           kind: "path",
           stack: "",
         },
@@ -929,7 +929,7 @@ export function newHost(now: () => number = Date.now): Host {
   // Raw figures: with two copies of each file, half of this is usable.
   const used = 9.6 * TB;
   const total = 21 * TB;
-  // A second pool of two fast disks, mirrored, for databases and app data.
+  // A Cache of two fast disks, mirrored, for databases and app data.
   const fast = [
     disk(
       "nvme2n1",
@@ -951,6 +951,15 @@ export function newHost(now: () => number = Date.now): Host {
     ),
   ];
   const fastUsed = 1.1 * TB;
+  // A bcachefs from another host, plugged in: no array records it, so it can be imported.
+  const sde: Disk = {
+    ...disk("sde", "WD Elements 4TB", 4 * TB, "hdd.hdd1", { power_on_hours: 2300, temperature_c: 30 }, t),
+    label: "backup",
+    state: "",
+    data_target: "",
+    metadata_target: "",
+    contents: 'bcachefs "backup"',
+  };
 
   const h: Host = {
     now,
@@ -1070,12 +1079,14 @@ export function newHost(now: () => number = Date.now): Host {
     storage: {
       pools: [
         {
-          name: "tank",
-          label: "tank",
+          role: "pool",
+          label: "Tank",
+          fs_label: "tank",
           uuid: "5f0c1a52-7d3e-4b8a-9c61-2e4d8a7b1c90",
           state: "mounted",
-          mountdir: "/var/mnt/tank",
-          mount_name: "tank",
+          mountdir: "/pool",
+          mount_path: "/pool",
+          compression: "",
           auto_mount: true,
           data_replicas: 2,
           metadata_replicas: 2,
@@ -1094,12 +1105,14 @@ export function newHost(now: () => number = Date.now): Host {
           },
         },
         {
-          name: "apps",
-          label: "apps",
+          role: "cache",
+          label: "App data",
+          fs_label: "apps",
           uuid: "a3e9b7d4-1c2f-4e6a-8b5d-7f0c9e1a2b34",
           state: "mounted",
-          mountdir: "/var/mnt/apps",
-          mount_name: "apps",
+          mountdir: "/cache",
+          mount_path: "/cache",
+          compression: "lz4",
           auto_mount: true,
           data_replicas: 2,
           metadata_replicas: 2,
@@ -1119,28 +1132,28 @@ export function newHost(now: () => number = Date.now): Host {
       subvolumes: [
         {
           id: "256",
-          path: "/var/mnt/tank/photos",
+          path: "/pool/photos",
           used_bytes: 1.1 * TB,
           measured_at: iso(t - HOUR),
           profile: "cached",
         },
         {
           id: "257",
-          path: "/var/mnt/tank/media",
+          path: "/pool/media",
           used_bytes: 3.4 * TB,
           measured_at: iso(t - HOUR),
           profile: "cold",
         },
         {
           id: "258",
-          path: "/var/mnt/tank/documents",
+          path: "/pool/documents",
           used_bytes: 41 * GB,
           measured_at: iso(t - HOUR),
           profile: "hot",
         },
         {
           id: "259",
-          path: "/var/mnt/tank/scratch",
+          path: "/pool/scratch",
           used_bytes: 220 * GB,
           measured_at: iso(t - HOUR),
           profile: "cached",
@@ -1148,15 +1161,30 @@ export function newHost(now: () => number = Date.now): Host {
         },
         {
           id: "256",
-          path: "/var/mnt/apps/databases",
+          path: "/cache/databases",
           used_bytes: 310 * GB,
           measured_at: iso(t - HOUR),
         },
         {
           id: "257",
-          path: "/var/mnt/apps/appdata",
+          path: "/cache/appdata",
           used_bytes: 180 * GB,
           measured_at: iso(t - HOUR),
+        },
+      ],
+      found: [
+        {
+          uuid: "c41b8e02-55d7-4a3e-9f10-6b2d7c8e9a51",
+          fs_label: "backup",
+          disks: [sde],
+          missing: [],
+          encrypted: false,
+          data_replicas: 1,
+          compression: "zstd",
+          tiered: false,
+          size: sde.size,
+          state: "unmounted",
+          mountdir: "",
         },
       ],
       unassigned: [
@@ -1193,6 +1221,7 @@ export function newHost(now: () => number = Date.now): Host {
           has_children: true,
           contents: "2 partitions",
         },
+        sde,
       ],
       partitions: [
         {
@@ -3215,7 +3244,7 @@ function poolOf(h: Host, uuid: string): Pool {
 function takeSpare(
   h: Host,
   path: string,
-  name: string,
+  label: string,
   confirm: unknown,
 ): Disk {
   const d = h.storage.unassigned.find((x) => x.path === path);
@@ -3223,21 +3252,22 @@ function takeSpare(
     throw new DemoProblem(
       409,
       "disk_not_eligible",
-      `${path} cannot go into a pool.`,
+      `${path} cannot go into an array.`,
     );
-  if (d.contents && confirm !== name)
+  if (d.contents && confirm !== label)
     throw new DemoProblem(
       422,
       "confirm",
-      `${path} holds ${d.contents}; it is erased only with the pool's name.`,
+      `${path} holds ${d.contents}; send the label, ${label}, as confirm to erase it.`,
     );
+  d.bcachefs_label = "";
   return d;
 }
 
 /** Labels the disks of a pool the way the daemon does, and sets its targets. */
 function tier(p: Pool) {
   const count: Record<string, number> = {};
-  const both = new Set(p.disks.map((d) => d.kind)).size === 2;
+  const both = p.role === "pool" && new Set(p.disks.map((d) => d.kind)).size === 2;
   for (const d of p.disks) {
     if (!d.bcachefs_label) {
       count[d.kind] =
@@ -3248,7 +3278,7 @@ function tier(p: Pool) {
     }
     Object.assign(d, {
       fstype: "bcachefs",
-      label: p.label,
+      label: p.fs_label,
       state: "rw",
       contents: "",
       has_children: false,
@@ -3267,41 +3297,54 @@ function tier(p: Pool) {
 
 const rawSize = (p: Pool) => p.disks.reduce((n, d) => n + d.size, 0);
 
-export function createPool(h: Host, body: Record<string, unknown>): Pool {
-  const name = String(body.name ?? "");
-  const paths = (body.disks as string[] | undefined) ?? [];
-  const copies = Number(body.copies ?? 1);
-  if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(name))
-    throw new DemoProblem(
-      400,
-      "invalid_name",
-      "A pool's name has lowercase letters, digits and dashes.",
-    );
-  if (
-    h.storage.pools.some((p) => p.mount_name === name) ||
-    h.storage.partitions.some(
-      (p) => p.state === "mounted" && p.mount_name === name,
-    )
-  ) {
-    throw new DemoProblem(409, "name_taken", "Another pool has that name.");
+/** The lowest free mount path of a role, as the daemon picks it; a tenth is refused. */
+function nextMountPath(h: Host, role: Pool["role"]): string {
+  const taken = new Set(h.storage.pools.flatMap((p) => [p.mount_path, p.mountdir]));
+  for (let n = 1; n <= 9; n++) {
+    const path = n === 1 ? `/${role}` : `/${role}${n}`;
+    if (!taken.has(path)) return path;
   }
+  throw new DemoProblem(409, "no_mount_point", `Every ${role} mount point is taken.`);
+}
+
+/** The label an array gets without one: Pool, Pool 2, Cache … */
+function defaultLabel(path: string): string {
+  const m = /^\/(pool|cache)(\d)?$/.exec(path);
+  const noun = m?.[1] === "cache" ? "Cache" : "Pool";
+  return m?.[2] ? `${noun} ${m[2]}` : noun;
+}
+
+function arrayRole(v: unknown): Pool["role"] {
+  if (v !== "pool" && v !== "cache") throw new DemoProblem(400, "invalid_role", "The role is pool or cache.");
+  return v;
+}
+
+export function createPool(h: Host, body: Record<string, unknown>): Pool {
+  const role = arrayRole(body.role);
+  const paths = (body.disks as string[] | undefined) ?? [];
+  const copies = Number(body.copies || (role === "cache" || paths.length < 2 ? 1 : 2));
   if (paths.length === 0 || copies > paths.length)
     throw new DemoProblem(
       409,
       "too_few_disks",
       `${copies} copies need ${copies} disks.`,
     );
-  const disks = paths.map((path) => takeSpare(h, path, name, body.confirm));
+  const path = nextMountPath(h, role);
+  const label = String(body.label ?? "").trim() || defaultLabel(path);
+  const disks = paths.map((x) => takeSpare(h, x, label, body.confirm));
   h.storage.unassigned = h.storage.unassigned.filter(
     (d) => !paths.includes(d.path),
   );
+  h.storage.found = h.storage.found.filter((f) => !f.disks.some((d) => paths.includes(d.path)));
   const p: Pool = {
-    name,
-    label: name,
+    role,
+    label,
+    fs_label: label,
     uuid: `0d5e7a10-demo-4000-8000-${String(h.now()).padStart(12, "0").slice(-12)}`,
     state: "mounted",
-    mountdir: `/var/mnt/${name}`,
-    mount_name: name,
+    mountdir: path,
+    mount_path: path,
+    compression: role === "cache" ? "lz4" : "",
     auto_mount: true,
     data_replicas: copies,
     metadata_replicas: copies,
@@ -3328,13 +3371,62 @@ export function createPool(h: Host, body: Record<string, unknown>): Pool {
   return p;
 }
 
+/** Imports a found bcachefs with its settings and data as a Cache or a Pool. */
+export function importFound(h: Host, body: Record<string, unknown>): Pool {
+  const f = h.storage.found.find((x) => x.uuid === body.uuid);
+  if (!f) throw new DemoProblem(404, "unknown_pool", "No bcachefs with that UUID was found.");
+  const role = arrayRole(body.role);
+  if (f.encrypted) throw new DemoProblem(409, "encrypted", "The file system is encrypted, which is not supported yet.");
+  if (f.missing.length > 0) throw new DemoProblem(409, "member_missing", `${f.missing[0]} is missing.`);
+  const path = nextMountPath(h, role);
+  const label = String(body.label ?? "").trim() || defaultLabel(path);
+  const paths = f.disks.map((d) => d.path);
+  const disks = h.storage.unassigned.filter((d) => paths.includes(d.path)).map((d) => ({ ...d, state: "rw", contents: "", fstype: "bcachefs" }));
+  h.storage.unassigned = h.storage.unassigned.filter((d) => !paths.includes(d.path));
+  h.storage.found = h.storage.found.filter((x) => x !== f);
+  const raw = disks.reduce((n, d) => n + d.size, 0);
+  const used = raw * 0.4;
+  const p: Pool = {
+    role,
+    label,
+    fs_label: f.fs_label,
+    uuid: f.uuid,
+    state: "mounted",
+    mountdir: path,
+    mount_path: path,
+    compression: f.compression,
+    auto_mount: true,
+    data_replicas: f.data_replicas,
+    metadata_replicas: f.data_replicas,
+    foreground_target: "",
+    promote_target: "",
+    background_target: "",
+    metadata_target: "",
+    disks,
+    usage: { total_bytes: raw, used_bytes: used, available_bytes: raw - used, used_percent: 40 },
+  };
+  h.storage.pools.push(p);
+  return p;
+}
+
+/** Renames an array, or changes whether it mounts at boot. */
+export function updatePool(h: Host, uuid: string, body: Record<string, unknown>) {
+  const p = poolOf(h, uuid);
+  if (typeof body.auto_mount === "boolean") p.auto_mount = body.auto_mount;
+  if (typeof body.label === "string") {
+    const label = body.label.trim();
+    if (label.length > 160) throw new DemoProblem(400, "invalid_label", "A label has at most 160 characters.");
+    p.label = label || defaultLabel(p.mount_path);
+  }
+}
+
 export function addPoolDisk(
   h: Host,
   uuid: string,
   body: Record<string, unknown>,
 ) {
   const p = poolOf(h, uuid);
-  const d = takeSpare(h, String(body.disk ?? ""), p.name, body.confirm);
+  const d = takeSpare(h, String(body.disk ?? ""), p.label, body.confirm);
   h.storage.unassigned = h.storage.unassigned.filter((x) => x.path !== d.path);
   d.bcachefs_label = "";
   p.disks.push(d);
@@ -3423,11 +3515,11 @@ export function endRemoval(h: Host, uuid: string) {
 
 export function deletePool(h: Host, uuid: string, confirm: string | null) {
   const p = poolOf(h, uuid);
-  if (confirm !== p.name)
+  if (confirm !== p.label)
     throw new DemoProblem(
       422,
       "confirm",
-      `Send the pool's name, ${p.name}; every disk in it is erased.`,
+      `Send the array's label, ${p.label}; every disk in it is erased.`,
     );
   const users = h.stacks.filter((s) =>
     (s.variables ?? []).some(

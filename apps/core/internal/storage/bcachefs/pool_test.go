@@ -48,12 +48,25 @@ func TestParseSuper139(t *testing.T) {
 		t.Fatalf("targets = %+v", s)
 	}
 	want := []ParsedDevice{
-		{Index: "0", Path: "/dev/vdc", Model: "(unknown", Label: "ssd.ssd1", State: "rw"},
-		{Index: "1", Path: "/dev/vdd", Model: "(unknown", Label: "hdd.hdd1", State: "rw"},
-		{Index: "2", Path: "/dev/vdb1", Model: "(unknown", Label: "hdd.hdd2", State: "rw"},
+		{Index: "0", Path: "/dev/vdc", Model: "(unknown", Label: "ssd.ssd1", State: "rw", LastName: "vdc"},
+		{Index: "1", Path: "/dev/vdd", Model: "(unknown", Label: "hdd.hdd1", State: "rw", LastName: "vdd"},
+		{Index: "2", Path: "/dev/vdb1", Model: "(unknown", Label: "hdd.hdd2", State: "rw", LastName: "vdb1"},
 	}
 	if !reflect.DeepEqual(s.Devices, want) {
 		t.Fatalf("devices = %+v", s.Devices)
+	}
+	if s.Compression != "lz4" || s.Encrypted {
+		t.Fatalf("compression %q, encrypted %v", s.Compression, s.Encrypted)
+	}
+	enc := parseSuper("External UUID:  u\nSections:  replicas_v0,crypt,members_v2\n  compression:  none\n")
+	if !enc.Encrypted || enc.Compression != "" {
+		t.Fatalf("an encrypted one: %+v", enc)
+	}
+	// A member the superblock names that is not here is missing, by the
+	// device name it last had.
+	missing := missingMembers(s, []Disk{{Name: "vdc", Path: "/dev/vdc"}, {Name: "vdb1", Path: "/dev/vdb1"}})
+	if !reflect.DeepEqual(missing, []string{"vdd"}) {
+		t.Fatalf("missing = %v", missing)
 	}
 }
 
@@ -322,5 +335,50 @@ func TestPoolCommands(t *testing.T) {
 		if strings.Contains(g, " -f") || strings.Contains(g, " -F") || strings.Contains(g, "force") {
 			t.Fatalf("a forced command: %s", g)
 		}
+	}
+}
+
+// The system disk: ESP, root A (mounted) and B, verity, /var (mounted) and
+// two spare partitions; and a USB disk with one partition mounted.
+const partsLsblk = `{"blockdevices":[
+ {"name":"nvme0n1","path":"/dev/nvme0n1","size":2000000000000,"type":"disk","model":"NVMe","rota":false,"ro":false,"mountpoints":[null],"children":[
+   {"name":"nvme0n1p1","path":"/dev/nvme0n1p1","size":1073741824,"type":"part","fstype":"vfat","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","mountpoints":["/efi"]},
+   {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","size":4294967296,"type":"part","fstype":"erofs","parttype":"4f68bce3-e8cd-4db1-96e7-fbcaf984b709","mountpoints":["/usr"]},
+   {"name":"nvme0n1p3","path":"/dev/nvme0n1p3","size":4294967296,"type":"part","fstype":"erofs","parttype":"4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709","mountpoints":[null]},
+   {"name":"nvme0n1p4","path":"/dev/nvme0n1p4","size":4294967296,"type":"part","parttype":"2c7357ed-ebd2-46d9-aec1-23d437ec2bf5","mountpoints":[null]},
+   {"name":"nvme0n1p5","path":"/dev/nvme0n1p5","size":137438953472,"type":"part","fstype":"ext4","parttype":"4d21b016-b534-45c2-a9fb-5c16e091fd2d","mountpoints":["/var"]},
+   {"name":"nvme0n1p6","path":"/dev/nvme0n1p6","size":1500000000000,"type":"part","fstype":"ext4","label":"cache","parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","mountpoints":[null]},
+   {"name":"nvme0n1p7","path":"/dev/nvme0n1p7","size":100000000000,"type":"part","fstype":"bcachefs","label":"tank","uuid":"eeee-ffff","parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","mountpoints":[null]},
+   {"name":"nvme0n1p8","path":"/dev/nvme0n1p8","size":100000000000,"type":"part","parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","mountpoints":[null]}]},
+ {"name":"sdx","path":"/dev/sdx","size":64000000000,"type":"disk","model":"USB","rota":true,"ro":false,"mountpoints":[null],"children":[
+   {"name":"sdx1","path":"/dev/sdx1","size":32000000000,"type":"part","fstype":"exfat","mountpoints":["/var/mnt/stick"]},
+   {"name":"sdx2","path":"/dev/sdx2","size":32000000000,"type":"part","fstype":"ntfs","label":"Win","mountpoints":[null]}]}
+]}`
+
+func TestPartitionCandidates(t *testing.T) {
+	f := cmdrunnertest.NewFake()
+	f.On("lsblk").Reply(partsLsblk)
+	f.On("smartctl").Fail("no")
+	c := New(f)
+	c.StubHost(t.TempDir())
+	c.sysDevBlock, c.mountinfo = sysTree(t) // nvme0n1 is the system disk
+
+	list, err := c.Candidates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct{ typ, parent, contents, kind, pool string }
+	got := map[string]row{}
+	for _, d := range list {
+		got[d.Name] = row{d.Type, d.Parent, d.Contents, Kind(d.Rotational), d.PoolUUID}
+	}
+	want := map[string]row{
+		"nvme0n1p6": {"part", "nvme0n1", `ext4 "cache"`, "ssd", ""},
+		"nvme0n1p7": {"part", "nvme0n1", `bcachefs "tank"`, "ssd", "eeee-ffff"},
+		"nvme0n1p8": {"part", "nvme0n1", "", "ssd", ""},
+		"sdx2":      {"part", "sdx", `ntfs "Win"`, "hdd", ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("candidates:\n got %v\nwant %v\n(the system disk whole, its ESP, root A and B, verity and /var, a mounted partition and the disk it is on are left out)", got, want)
 	}
 }

@@ -49,6 +49,8 @@ func (s *Service) foldersView(ctx context.Context, r store.Stack, folders []stor
 // (approved, fetched and running) or another added folder's. A change takes
 // effect at the stack's next restart.
 func (s *Service) SetFolders(ctx context.Context, name string, in StackFoldersSet) (Stack, error) {
+	// A path moved off a partition closes its problem.
+	defer s.CheckPartitionPaths(context.WithoutCancel(ctx))
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, err

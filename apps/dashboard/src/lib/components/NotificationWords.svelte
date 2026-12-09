@@ -100,6 +100,8 @@
         return plain(`Backup ${f.backup ?? ""} stopped`, "Files already copied stay at the destination.");
       case "backup_uncovered":
         return plain(`Stack ${stack} has folders no backup includes`, `Recommended folders: ${f.folders ?? 0}`);
+      case "stack_path_on_partition":
+        return plain(`Stack ${stack} keeps a folder on a partition`, `${f.path ?? ""} is for copying files only. Move it to a Pool or Cache.`);
       case "image_building":
         return plain("Host image build started");
       case "image_built":

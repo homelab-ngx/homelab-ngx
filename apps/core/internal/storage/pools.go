@@ -82,15 +82,21 @@ func nextLabel(kind string, taken []string) string {
 	}
 }
 
-// spareDisks are the disks a pool can be made from: the candidates that no
-// discovered pool has a member on.
+// spareDisks are the disks and partitions an array can be made from: the
+// candidates that no array and no mounted bcachefs has a member on. The
+// members of a bcachefs no array records are spare: it can be imported, or
+// erased like any other contents.
 func (s *Service) spareDisks(ctx context.Context, pools []bcachefs.Pool) ([]bcachefs.Candidate, error) {
 	cands, err := s.bc.Candidates(ctx)
 	if err != nil {
 		return nil, err
 	}
+	snap := s.cfg.Current()
 	member := map[string]bool{}
 	for _, p := range pools {
+		if _, recorded := snap.Pool(p.UUID); !recorded && p.State != "mounted" {
+			continue
+		}
 		for _, d := range p.Disks {
 			member[d.Path] = true
 		}
@@ -116,9 +122,10 @@ func (s *Service) checkTools(ctx context.Context) error {
 	return nil
 }
 
-// take checks that every path is a spare disk and that the ones with contents
-// are confirmed by name, then wipes those.
-func (s *Service) take(ctx context.Context, pools []bcachefs.Pool, paths []string, name, confirm string) ([]bcachefs.Candidate, error) {
+// take checks that every path is a spare disk or partition, that no disk is
+// picked with one of its partitions, and that the ones with contents are
+// confirmed by the array's label, then wipes those.
+func (s *Service) take(ctx context.Context, pools []bcachefs.Pool, paths []string, label, confirm string) ([]bcachefs.Candidate, error) {
 	spare, err := s.spareDisks(ctx, pools)
 	if err != nil {
 		return nil, err
@@ -132,8 +139,15 @@ func (s *Service) take(ctx context.Context, pools []bcachefs.Pool, paths []strin
 		picked = append(picked, spare[i])
 	}
 	for _, c := range picked {
-		if c.Contents != "" && confirm != name {
-			return nil, fmt.Errorf("%w: %s holds %s; send the pool's name as confirm to erase it", ErrConfirm, c.Path, c.Contents)
+		for _, o := range picked {
+			if o.Parent != "" && o.Parent == c.Name {
+				return nil, fmt.Errorf("%w: %s is on %s, which is picked whole", ErrDiskNotEligible, o.Path, c.Path)
+			}
+		}
+	}
+	for _, c := range picked {
+		if c.Contents != "" && confirm != label {
+			return nil, fmt.Errorf("%w: %s holds %s; send the label, %s, as confirm to erase it", ErrConfirm, c.Path, c.Contents, label)
 		}
 	}
 	for _, c := range picked {
@@ -147,16 +161,28 @@ func (s *Service) take(ctx context.Context, pools []bcachefs.Pool, paths []strin
 	return picked, nil
 }
 
-// CreatePool makes a pool from spare disks, mounts it at MountRoot/<name>
-// and remembers it. With SSDs and HDDs together the SSDs take new writes,
-// metadata and cached reads, and the data moves to the HDDs.
-func (s *Service) CreatePool(ctx context.Context, name string, disks []string, copies int, confirm string) (Pool, error) {
+// CreatePool makes an array of role from spare disks or partitions, mounts
+// it by UUID at the lowest free mount path of the role and records it. A
+// Cache keeps all its data on its disks, one copy by default. A Pool with
+// SSDs and HDDs together is tiered: the SSDs (fast disks) take new writes,
+// metadata and cached reads, and the data moves to the HDDs (storage disks);
+// it keeps two copies by default, one on a single disk. copies 0 is the
+// default.
+func (s *Service) CreatePool(ctx context.Context, in PoolCreateRequest) (Pool, error) {
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
-	if !mountNameRE.MatchString(name) {
-		return Pool{}, ErrMountName
+	if err := validRole(in.Role); err != nil {
+		return Pool{}, err
 	}
-	disks = slices.Compact(slices.Sorted(slices.Values(disks)))
+	label, err := cleanLabel(in.Label)
+	if err != nil {
+		return Pool{}, err
+	}
+	disks := slices.Compact(slices.Sorted(slices.Values(in.Disks)))
+	copies := in.Copies
+	if copies == 0 {
+		copies = DefaultCopies(in.Role, len(disks))
+	}
 	if copies < 1 || copies > MaxCopies || len(disks) == 0 {
 		return Pool{}, fmt.Errorf("%w: 1 to %d copies", ErrTooFewDisks, MaxCopies)
 	}
@@ -170,49 +196,47 @@ func (s *Service) CreatePool(ctx context.Context, name string, disks []string, c
 	if err != nil {
 		return Pool{}, err
 	}
-	mountpoint := Mountpoint(name)
-	if s.nameTaken(ctx, name, "") || slices.ContainsFunc(pools, func(p bcachefs.Pool) bool { return p.Mountdir == mountpoint }) {
-		return Pool{}, fmt.Errorf("%w: %s", ErrNameTaken, name)
+	mountpoint, err := s.nextMountPath(in.Role, pools)
+	if err != nil {
+		return Pool{}, err
 	}
-	picked, err := s.take(ctx, pools, disks, name, confirm)
+	if label == "" {
+		label = defaultLabel(mountpoint)
+	}
+	picked, err := s.take(ctx, pools, disks, label, in.Confirm)
 	if err != nil {
 		return Pool{}, err
 	}
 	defer s.invalidate()
 
-	spec := bcachefs.FormatSpec{Name: name, Copies: copies}
+	spec := bcachefs.FormatSpec{Name: label, Copies: copies}
 	var labels []string
 	kinds := map[string]bool{}
 	for _, c := range picked {
 		kind := bcachefs.Kind(c.Rotational)
 		kinds[kind] = true
-		label := nextLabel(kind, labels)
-		labels = append(labels, label)
-		spec.Devices = append(spec.Devices, bcachefs.FormatDevice{Path: c.Path, Label: label})
+		l := nextLabel(kind, labels)
+		labels = append(labels, l)
+		spec.Devices = append(spec.Devices, bcachefs.FormatDevice{Path: c.Path, Label: l})
 	}
-	spec.Tiered = len(kinds) == 2
+	spec.Tiered = in.Role == RolePool && len(kinds) == 2
 	if err := s.bc.Format(ctx, spec); err != nil {
 		return Pool{}, err
 	}
-	if err := s.open(ctx, mountpoint); err != nil {
-		return Pool{}, err
-	}
-	if err := s.bc.Mount(ctx, disks, mountpoint); err != nil {
-		s.guard(ctx, mountpoint)
-		return Pool{}, err
-	}
-	s.rememberMount(ctx, mountpoint)
-	s.invalidate()
-	st, err := s.Status(ctx)
+	uuid, err := s.bc.FSUUID(ctx, spec.Devices[0].Path)
 	if err != nil {
+		return Pool{}, fmt.Errorf("the array was made but its UUID cannot be read: %w", err)
+	}
+	rec := config.Pool{UUID: uuid, Mountpoint: mountpoint, Role: in.Role, Label: label}
+	mountErr := s.bc.MountUUID(ctx, uuid, mountpoint)
+	rec.AutoMount = mountErr == nil
+	if _, err := s.cfg.UpsertPool(ctx, rec); err != nil {
 		return Pool{}, err
 	}
-	for _, p := range st.Pools {
-		if p.Mountdir == mountpoint {
-			return p, nil
-		}
+	if mountErr != nil {
+		return Pool{}, mountErr
 	}
-	return Pool{}, fmt.Errorf("the pool was made but is not listed at %s", mountpoint)
+	return s.statusPool(ctx, uuid)
 }
 
 // mountedPool finds a mounted pool that is whole and has no removal running.
@@ -245,14 +269,10 @@ func (s *Service) mountedPool(ctx context.Context, uuid string) (bcachefs.Pool, 
 	return p, pools, usage, nil
 }
 
-// storedName is the name a pool goes by on the Storage page.
-func (s *Service) storedName(p bcachefs.Pool) string {
-	snap := s.cfg.Current()
-	stored := map[string]config.Pool{}
-	for _, sp := range snap.Pools {
-		stored[sp.UUID] = sp
-	}
-	return poolName(p, stored)
+// storedLabel is the label a recorded array goes by.
+func (s *Service) storedLabel(uuid string) string {
+	sp, _ := s.cfg.Current().Pool(uuid)
+	return arrayLabel(sp)
 }
 
 // AddDisk adds a spare disk to a mounted pool. A pool that gets its first
@@ -267,7 +287,7 @@ func (s *Service) AddDisk(ctx context.Context, uuid, disk, confirm string) error
 	if err != nil {
 		return err
 	}
-	picked, err := s.take(ctx, pools, []string{disk}, s.storedName(pool), confirm)
+	picked, err := s.take(ctx, pools, []string{disk}, s.storedLabel(uuid), confirm)
 	if err != nil {
 		return err
 	}
@@ -417,13 +437,13 @@ func (s *Service) DeletePool(ctx context.Context, uuid, confirm string) error {
 	if s.busy(uuid) {
 		return ErrBusy
 	}
-	name := s.storedName(pool)
-	if confirm != name {
-		return fmt.Errorf("%w: send the pool's name, %s, as confirm; every disk in it is erased", ErrConfirm, name)
+	label := s.storedLabel(uuid)
+	if confirm != label {
+		return fmt.Errorf("%w: send the array's label, %s, as confirm; every disk in it is erased", ErrConfirm, label)
 	}
 	mountpoint := pool.Mountdir
 	if sp, ok := s.cfg.Current().Pool(uuid); ok && mountpoint == "" {
-		mountpoint = sp.Mountpoint
+		mountpoint = sp.MountedAt()
 	}
 	if s.users != nil && mountpoint != "" {
 		users, err := s.users.PoolUsers(ctx, mountpoint)
@@ -451,8 +471,8 @@ func (s *Service) DeletePool(ctx context.Context, uuid, confirm string) error {
 	}
 	s.forgetOperation(uuid)
 	if _, ok := MountName(mountpoint); ok {
-		// The directory is the pool's own: lift the guard an unmounted one
-		// has, and take it away so the name is free.
+		// An array made before roles still at its old folder: lift the
+		// guard an unmounted one has, and take it away so the name is free.
 		if err := s.bc.ClearImmutable(ctx, mountpoint); err != nil {
 			s.log.Debug("chattr -i failed (directory may not be immutable)", "mountpoint", mountpoint, "error", err)
 		}

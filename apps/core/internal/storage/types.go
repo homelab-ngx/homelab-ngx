@@ -53,17 +53,18 @@ type Disk struct {
 	HasChildren    bool         `json:"has_children,omitempty"`
 	Health         *DiskHealth  `json:"health,omitempty" doc:"Last SMART reading; absent until the first check or when the disk has no SMART."`
 	Io             *DiskIOStats `json:"io,omitempty"`
-	Kind           string       `json:"kind" enum:"ssd,hdd" doc:"In a pool with both, SSDs take new writes and HDDs keep the data."`
+	Kind           string       `json:"kind" enum:"ssd,hdd" doc:"In a Pool with both, the SSDs are fast disks that take new writes and the HDDs storage disks that keep the data."`
 	Label          string       `json:"label"`
 	MetadataTarget string       `json:"metadata_target"`
 	Model          string       `json:"model"`
 	Mountpoint     string       `json:"mountpoint"`
 	Name           string       `json:"name"`
+	Parent         string       `json:"parent,omitempty" doc:"For a partition, the whole disk it is on (sda)."`
 	Path           string       `json:"path"`
 	Serial         string       `json:"serial"`
 	Size           int64        `json:"size"`
 	State          string       `json:"state" doc:"A pool member's state: rw, ro, evacuating. Empty for a spare disk."`
-	Type           string       `json:"type"`
+	Type           string       `json:"type" doc:"disk for a whole disk, part for a partition."`
 	Usage          *DiskUsage   `json:"usage,omitempty" doc:"Space used on this disk in a mounted pool."`
 }
 
@@ -76,20 +77,23 @@ const (
 	Unmounted PoolState = "unmounted"
 )
 
-// Pool is one bcachefs pool with its member disks.
+// Pool is one array, a bcachefs the daemon records, with its member disks.
+// Its role is pool (bulk storage) or cache (app data).
 type Pool struct {
 	AutoMount        bool           `json:"auto_mount"`
 	BackgroundTarget string         `json:"background_target" doc:"Disk group data is moved to; empty = none."`
+	Compression      string         `json:"compression" doc:"The file system's compression, such as lz4; empty = none."`
 	DataReplicas     int            `json:"data_replicas"`
 	Disks            []Disk         `json:"disks"`
 	ForegroundTarget string         `json:"foreground_target" doc:"Disk group new writes land on; empty = none."`
-	Label            string         `json:"label"`
+	FsLabel          string         `json:"fs_label" doc:"The file system's own label."`
+	Label            string         `json:"label" doc:"The array's display label, free to change."`
 	MetadataReplicas int            `json:"metadata_replicas"`
 	MetadataTarget   string         `json:"metadata_target" doc:"Disk group metadata is kept on; empty = none."`
-	Mountdir         string         `json:"mountdir"`
-	MountName        string         `json:"mount_name" doc:"The name it mounts under when none is given: the one it had before, or pool."`
-	Name             string         `json:"name"`
+	Mountdir         string         `json:"mountdir" doc:"Where it is mounted; empty when it is not."`
+	MountPath        string         `json:"mount_path" doc:"Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder."`
 	Operation        *PoolOperation `json:"operation,omitempty" doc:"The removal of a disk that runs or last ran."`
+	Role             string         `json:"role" enum:"pool,cache"`
 	PromoteTarget    string         `json:"promote_target" doc:"Disk group reads are cached on; empty = none."`
 	State            PoolState      `json:"state" enum:"mounted,unmounted"`
 	Usage            *PoolUsage     `json:"usage,omitempty"`
@@ -109,18 +113,35 @@ type PoolOperation struct {
 	LeftBytes  int64      `json:"left_bytes" doc:"What is still to move to the other disks."`
 }
 
-// PoolCreateRequest makes a pool.
+// PoolCreateRequest makes an array.
 type PoolCreateRequest struct {
-	Name    string   `json:"name" pattern:"^[a-z0-9][a-z0-9-]{0,30}$" doc:"The pool mounts at /var/mnt/<name>."`
-	Disks   []string `json:"disks" minItems:"1" doc:"Devices from the status's unassigned list, such as /dev/sdb."`
-	Copies  int      `json:"copies" minimum:"1" maximum:"3" doc:"How many disks hold each file. Not more than there are disks."`
-	Confirm string   `json:"confirm,omitempty" doc:"The pool's name again, required when a disk has contents: they are erased."`
+	Role    string   `json:"role" enum:"pool,cache" doc:"Sets the defaults and the mount path: the lowest free of /pool, /pool2 … or /cache, /cache2 …."`
+	Label   string   `json:"label,omitempty" maxLength:"160" doc:"Its display label. Empty: the role's default, such as Pool 2."`
+	Disks   []string `json:"disks" minItems:"1" doc:"Disks or partitions from the status's unassigned list, such as /dev/sdb or /dev/nvme0n1p4."`
+	Copies  int      `json:"copies,omitempty" minimum:"0" maximum:"3" doc:"How many disks hold each file. Not more than there are disks. 0: the role's default, 1 for a Cache, 2 for a Pool of 2 or more disks and 1 for a Pool of one."`
+	Confirm string   `json:"confirm,omitempty" doc:"The label again, required when a disk has contents: they are erased."`
 }
 
 // PoolDiskRequest adds a disk to a pool.
 type PoolDiskRequest struct {
-	Disk    string `json:"disk" minLength:"1" doc:"A device from the status's unassigned list."`
-	Confirm string `json:"confirm,omitempty" doc:"The pool's name, required when the disk has contents: they are erased."`
+	Disk    string `json:"disk" minLength:"1" doc:"A disk or partition from the status's unassigned list."`
+	Confirm string `json:"confirm,omitempty" doc:"The array's label, required when the disk has contents: they are erased."`
+}
+
+// Found is a bcachefs on the host's disks that no array records. It can be
+// imported with its data, or its disks erased for a new array.
+type Found struct {
+	Uuid         string    `json:"uuid"`
+	FsLabel      string    `json:"fs_label"`
+	Disks        []Disk    `json:"disks" doc:"The members that are here."`
+	Missing      []string  `json:"missing" doc:"Members the file system names that are not here, by the device name each last had. Import is refused while any is."`
+	Encrypted    bool      `json:"encrypted" doc:"Import is refused: encryption is not supported yet."`
+	DataReplicas int       `json:"data_replicas"`
+	Compression  string    `json:"compression"`
+	Tiered       bool      `json:"tiered" doc:"It has targets: new writes on one disk group, data moved to another."`
+	Size         int64     `json:"size" doc:"The members' sizes added up."`
+	State        PoolState `json:"state" enum:"mounted,unmounted"`
+	Mountdir     string    `json:"mountdir"`
 }
 
 // Subvolume is one bcachefs subvolume on a mounted pool.
@@ -136,16 +157,18 @@ type Subvolume struct {
 	UsedBytes        int64      `json:"used_bytes" doc:"-1 if not yet measured."`
 }
 
-// StorageStatus is the storage page: pools, unassigned disks, subvolumes.
+// StorageStatus is the storage page: arrays, the bcachefs found that no
+// array records, unassigned disks, subvolumes and partitions.
 type StorageStatus struct {
-	Pools      []Pool      `json:"pools"`
+	Pools      []Pool      `json:"pools" doc:"The arrays, Caches and Pools."`
+	Found      []Found     `json:"found"`
 	Subvolumes []Subvolume `json:"subvolumes"`
 	Unassigned []Disk      `json:"unassigned"`
-	Partitions []Partition `json:"partitions" doc:"File systems that are not a pool: the ones the daemon mounted, and the ones it can mount."`
+	Partitions []Partition `json:"partitions" doc:"File systems that are not bcachefs: the ones the daemon mounted, and the ones it can mount. They are for copying files in a terminal, never storage for a stack."`
 }
 
-// Partition is a file system that is not a bcachefs pool: a partition of a
-// disk, or a whole disk formatted without a table.
+// Partition is a file system that is not bcachefs: a partition of a disk, or
+// a whole disk formatted without a table.
 type Partition struct {
 	AutoMount bool            `json:"auto_mount"`
 	Disk      string          `json:"disk" doc:"The model of the disk it is on, or that disk's name."`
@@ -173,12 +196,9 @@ type PartitionMountRequest struct {
 	ReadOnly bool   `json:"read_only,omitempty"`
 }
 
-// MountRequest mounts a pool from its devices.
+// MountRequest mounts an array.
 type MountRequest struct {
-	Devices []string `json:"devices" minItems:"1"`
-	// Name: the pool mounts at MountRoot/<name>. Empty is the name it was
-	// last mounted under, or DefaultMountName.
-	Name string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,30}$" doc:"The pool mounts at /var/mnt/<name>. Empty is the name it had before, or pool."`
+	Uuid string `json:"uuid" minLength:"1" doc:"The array's UUID. It mounts by UUID at its mount path."`
 }
 
 // UnmountRequest unmounts the pool at a mountpoint.
@@ -186,8 +206,14 @@ type UnmountRequest struct {
 	Mountpoint string `json:"mountpoint" minLength:"1"`
 }
 
-// PoolPatch changes a pool's auto-mount flag.
+// PoolPatch changes an array's auto-mount flag or its label.
 type PoolPatch struct {
+	AutoMount *bool   `json:"auto_mount,omitempty"`
+	Label     *string `json:"label,omitempty" maxLength:"160" doc:"Renames the array: only its display label changes. Empty: the role's default."`
+}
+
+// PartitionPatch changes a partition's auto-mount flag.
+type PartitionPatch struct {
 	AutoMount bool `json:"auto_mount"`
 }
 

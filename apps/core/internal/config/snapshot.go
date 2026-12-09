@@ -5,13 +5,29 @@ import (
 	"time"
 )
 
-// Pool is a DB-owned storage pool (nix declares none).
+// Pool is a DB-owned storage array, a Pool or a Cache (nix declares none).
 type Pool struct {
-	UUID       string
+	UUID string
+	// Mountpoint is the array's fixed mount path (/pool, /cache2 …).
 	Mountpoint string
 	Name       string
 	Options    string
 	AutoMount  bool
+	// Role is pool or cache.
+	Role string
+	// Label is the array's display name, free to change.
+	Label string
+	// Legacy is where an array made before roles still mounts
+	// (/var/mnt/<name>) until the daemon moves it to Mountpoint; "" after.
+	Legacy string
+}
+
+// MountedAt is where the array mounts now: Legacy until it has moved.
+func (p Pool) MountedAt() string {
+	if p.Legacy != "" {
+		return p.Legacy
+	}
+	return p.Mountpoint
 }
 
 // Snapshot is an immutable view of the effective configuration. Readers take

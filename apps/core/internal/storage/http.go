@@ -17,7 +17,8 @@ type HTTP struct{ svc *Service }
 // NewHTTP returns the HTTP adapter for svc.
 func NewHTTP(svc *Service) *HTTP { return &HTTP{svc: svc} }
 
-// problem maps domain errors: 409 subvolume_not_empty, 404 unknown_pool,
+// problem maps domain errors: 409 no_mount_point, encrypted, member_missing,
+// 400 invalid_role, invalid_label, 409 subvolume_not_empty, 404 unknown_pool,
 // 403 outside_roots, 404 not_found, 400 invalid_name, 409 name_taken, and
 // the file editor's not_a_file, symlink, changed_on_disk, exists, is_root. Command failures carry their
 // message to the client as storage_failed (the operator needs mount's stderr).
@@ -85,6 +86,18 @@ func problem(err error) error {
 		return httpx.Conflict("pool_not_tiered", "%s", err)
 	case errors.Is(err, ErrInvalidProfile):
 		return httpx.BadRequest("invalid_profile", "%s", err)
+	case errors.Is(err, ErrNoMountPoint):
+		return httpx.Conflict("no_mount_point", "%s", err)
+	case errors.Is(err, ErrRole):
+		return httpx.BadRequest("invalid_role", "%s", err)
+	case errors.Is(err, ErrLabel):
+		return httpx.BadRequest("invalid_label", "%s", err)
+	case errors.Is(err, ErrEncrypted):
+		return httpx.Conflict("encrypted", "%s", err)
+	case errors.Is(err, ErrMemberMissing):
+		return httpx.Conflict("member_missing", "%s", err)
+	case errors.Is(err, ErrRecorded):
+		return httpx.Conflict("recorded", "%s", err)
 	}
 	return httpx.Internal("storage_failed", "%s", err)
 }
@@ -97,7 +110,12 @@ type (
 		Uuid string `path:"uuid"`
 		Body PoolPatch
 	}
-	createPoolIn struct{ Body PoolCreateRequest }
+	createPoolIn      struct{ Body PoolCreateRequest }
+	importIn          struct{ Body ImportRequest }
+	updatePartitionIn struct {
+		Uuid string `path:"uuid"`
+		Body PartitionPatch
+	}
 	poolOut      struct{ Body Pool }
 	deletePoolIn struct {
 		Uuid    string `path:"uuid"`
@@ -147,11 +165,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 	tags := []string{"storage"}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getStorage", Method: http.MethodGet, Path: "/storage", Tags: tags,
-		Summary: "Pools, unassigned disks and subvolumes (cached for ~10 s).",
+		Summary: "Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s).",
 	}, h.getStorage)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "mountPool", Method: http.MethodPost, Path: "/storage/mount", Tags: tags,
-		Summary: "Mount a bcachefs pool and remember it for auto-mount.", DefaultStatus: http.StatusNoContent,
+		Summary:       "Mount an array by UUID at its mount path and remember it for auto-mount.",
+		Description:   "`404 unknown_pool` for a bcachefs no array records: import it instead.",
+		DefaultStatus: http.StatusNoContent,
 	}, h.mountPool)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "unmountPool", Method: http.MethodPost, Path: "/storage/unmount", Tags: tags,
@@ -159,16 +179,29 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.unmountPool)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "updatePool", Method: http.MethodPatch, Path: "/storage/pools/{uuid}", Tags: tags,
-		Summary: "Change whether a pool is mounted automatically at boot.", DefaultStatus: http.StatusNoContent,
+		Summary:       "Rename an array, or change whether it is mounted automatically at boot.",
+		Description:   "A rename changes only the label: the mount path, and the paths stacks and backups use, stay.",
+		DefaultStatus: http.StatusNoContent,
 	}, h.updatePool)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "createPool", Method: http.MethodPost, Path: "/storage/pools", Tags: tags,
-		Summary: "Make a pool from spare disks and mount it.",
-		Description: "The disks come from the status's `unassigned` list. With SSDs and HDDs together the SSDs take new " +
-			"writes and the data moves to the HDDs. `422 confirm` when a disk has contents and `confirm` is not the name, " +
-			"`409 disk_not_eligible`, `409 too_few_disks`, `409 name_taken`.",
+		Summary: "Make an array, a Cache or a Pool, from spare disks or partitions and mount it.",
+		Description: "The disks come from the status's `unassigned` list. The array mounts by UUID at the lowest free " +
+			"mount path of its role (/pool, /pool2 … /cache …). A Cache keeps 1 copy and no targets. A Pool with SSDs " +
+			"and HDDs together is tiered: the SSDs (fast disks) take new writes and the data moves to the HDDs; it keeps " +
+			"2 copies, or 1 on a single disk. `422 confirm` when a disk has contents and `confirm` is not the label, " +
+			"`409 disk_not_eligible`, `409 too_few_disks`, `409 no_mount_point` past the ninth of a role.",
 		DefaultStatus: http.StatusCreated,
 	}, h.createPool)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "importPool", Method: http.MethodPost, Path: "/storage/import", Tags: tags,
+		Summary: "Import a bcachefs no array records, with its data, as a Cache or a Pool.",
+		Description: "The file system comes from the status's `found` list. Its own settings stay as they are: copies, " +
+			"compression, targets, disk labels, subvolumes and data. It mounts by UUID at the lowest free mount path of " +
+			"the role. `409 member_missing` names a member that is not here, `409 encrypted`, `409 no_mount_point`, " +
+			"`409 pool_state` while it is mounted elsewhere.",
+		DefaultStatus: http.StatusCreated,
+	}, h.importPool)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "deletePool", Method: http.MethodDelete, Path: "/storage/pools/{uuid}", Tags: tags,
 		Summary: "Unmount a pool, erase its disks and forget it.",
@@ -200,7 +233,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "mountPartition", Method: http.MethodPost, Path: "/storage/partitions/{uuid}/mount", Tags: tags,
 		Summary:       "Mount a partition under /var/mnt and remember it for the next boot.",
-		Description:   "`409 name_taken` when a pool or another partition has the name, `409 partition_state` when it is mounted.",
+		Description:   "A partition is for copying files in a terminal: no stack's path can be on it. `409 name_taken` when another partition has the name, `409 partition_state` when it is mounted.",
 		DefaultStatus: http.StatusNoContent,
 	}, h.mountPartition)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
@@ -316,7 +349,7 @@ func (h *HTTP) getStorage(ctx context.Context, _ *struct{}) (*statusOut, error) 
 }
 
 func (h *HTTP) mountPool(ctx context.Context, in *mountIn) (*struct{}, error) {
-	if err := h.svc.Mount(ctx, in.Body.Devices, in.Body.Name); err != nil {
+	if err := h.svc.Mount(ctx, in.Body.Uuid); err != nil {
 		return nil, problem(err)
 	}
 	return nil, nil
@@ -330,7 +363,7 @@ func (h *HTTP) unmountPool(ctx context.Context, in *unmountIn) (*struct{}, error
 }
 
 func (h *HTTP) updatePool(ctx context.Context, in *updatePoolIn) (*struct{}, error) {
-	if err := h.svc.SetAutoMount(ctx, in.Uuid, in.Body.AutoMount); err != nil {
+	if err := h.svc.UpdatePool(ctx, in.Uuid, in.Body); err != nil {
 		return nil, problem(err)
 	}
 	return nil, nil
@@ -375,7 +408,7 @@ func (h *HTTP) unmountPartition(ctx context.Context, in *partitionIn) (*struct{}
 	return nil, nil
 }
 
-func (h *HTTP) updatePartition(ctx context.Context, in *updatePoolIn) (*struct{}, error) {
+func (h *HTTP) updatePartition(ctx context.Context, in *updatePartitionIn) (*struct{}, error) {
 	if err := h.svc.SetPartitionAutoMount(ctx, in.Uuid, in.Body.AutoMount); err != nil {
 		return nil, problem(err)
 	}
@@ -383,7 +416,15 @@ func (h *HTTP) updatePartition(ctx context.Context, in *updatePoolIn) (*struct{}
 }
 
 func (h *HTTP) createPool(ctx context.Context, in *createPoolIn) (*poolOut, error) {
-	p, err := h.svc.CreatePool(ctx, in.Body.Name, in.Body.Disks, in.Body.Copies, in.Body.Confirm)
+	p, err := h.svc.CreatePool(ctx, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &poolOut{Body: p}, nil
+}
+
+func (h *HTTP) importPool(ctx context.Context, in *importIn) (*poolOut, error) {
+	p, err := h.svc.Import(ctx, in.Body)
 	if err != nil {
 		return nil, problem(err)
 	}

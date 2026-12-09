@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -22,17 +24,20 @@ func storageCmd() *cli.Command {
 func storageBaseCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "storage",
-		Usage: "Show bcachefs pool status",
+		Usage: "Show and change the Caches, Pools and partitions",
 		Subcommands: []*cli.Command{
-			{Name: "mount", Usage: "Mount a storage pool", ArgsUsage: "<name> <device> [device...]", Description: "The pool mounts at " + storage.MountRoot + "/<name>.", Action: func(c *cli.Context) error {
-				if err := requireArgs(c, 2, "homelab storage mount <name> <device> [device...]"); err != nil {
+			{Name: "mount", Usage: "Mount a Cache or a Pool", ArgsUsage: "<array>", Description: "It mounts by UUID at its mount path. <array> is its label, mount path or UUID.", Action: func(c *cli.Context) error {
+				if err := requireArgs(c, 1, "homelab storage mount <array>"); err != nil {
 					return err
 				}
-				name := c.Args().Get(0)
-				if err := send(c.Context, http.MethodPost, "/storage/mount", storage.MountRequest{Name: name, Devices: c.Args().Slice()[1:]}); err != nil {
+				p, err := findPool(c, c.Args().First())
+				if err != nil {
 					return err
 				}
-				return emit(c, nil, "Mounted "+storage.Mountpoint(name))
+				if err := send(c.Context, http.MethodPost, "/storage/mount", storage.MountRequest{Uuid: p.Uuid}); err != nil {
+					return err
+				}
+				return emit(c, nil, "Mounted "+p.Label)
 			}},
 			{Name: "unmount", Usage: "Safely unmount a storage pool", ArgsUsage: "<mountpoint>", Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage unmount <mountpoint>"); err != nil {
@@ -191,36 +196,38 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 		st = &storage.StorageStatus{}
 	}
 	if len(st.Pools) == 0 {
-		fmt.Println("No storage pools found.")
+		fmt.Println("No Caches or Pools.")
 	}
 	defer printSpareDisks(st)
+	defer printFound(st)
 	if len(st.Pools) == 0 {
 		return nil
 	}
+	// Caches first, then Pools.
+	pools := slices.Clone(st.Pools)
+	slices.SortStableFunc(pools, func(a, b storage.Pool) int {
+		return cmp.Compare(roleOrder(a.Role), roleOrder(b.Role))
+	})
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "NAME\tMOUNT\tSTATE\tUSED\tTOTAL\tUSED%")
-	for _, p := range st.Pools {
-		name := p.Name
-		if name == "" {
-			if len(p.Uuid) >= 8 {
-				name = "pool-" + p.Uuid[:8]
-			} else {
-				name = p.Uuid
-			}
-		}
+	fmt.Fprintln(w, "LABEL\tROLE\tMOUNT PATH\tSTATE\tUSED\tTOTAL\tUSED%")
+	for _, p := range pools {
 		used, total, pct := "-", "-", "-"
 		if p.Usage != nil {
 			used = fmtStorageBytes(uint64(p.Usage.UsedBytes))
 			total = fmtStorageBytes(uint64(p.Usage.TotalBytes))
 			pct = fmt.Sprintf("%.1f%%", p.Usage.UsedPercent)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, p.Mountdir, p.State, used, total, pct)
+		at := p.MountPath
+		if p.Mountdir != "" && p.Mountdir != p.MountPath {
+			at = p.Mountdir + " (moves to " + p.MountPath + ")"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Label, p.Role, at, p.State, used, total, pct)
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	for _, p := range st.Pools {
-		fmt.Printf("\n%s: %d copies\n", p.Name, max(p.DataReplicas, 1))
+	for _, p := range pools {
+		fmt.Printf("\n%s: %d copies\n", p.Label, max(p.DataReplicas, 1))
 		d := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		fmt.Fprintln(d, "  DISK\tKIND\tUSED\tSIZE\tUSE%\tSTATE\tMODEL")
 		for _, disk := range p.Disks {
@@ -229,14 +236,14 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 				dUsed = fmtStorageBytes(uint64(max(disk.Usage.UsedBytes, 0)))
 				dPct = fmt.Sprintf("%d%%", disk.Usage.UsedPercent)
 			}
-			fmt.Fprintf(d, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", disk.Path, disk.Kind, dUsed, fmtStorageBytes(uint64(disk.Size)), dPct, disk.State, disk.FriendlyName)
+			fmt.Fprintf(d, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", disk.Path, diskRole(p, disk), dUsed, fmtStorageBytes(uint64(disk.Size)), dPct, disk.State, disk.FriendlyName)
 		}
 		if err := d.Flush(); err != nil {
 			return err
 		}
 		if p.Usage != nil {
 			if p.Usage.CachedBytes > 0 {
-				fmt.Printf("  cache: %s cached on SSD\n", fmtStorageBytes(uint64(p.Usage.CachedBytes)))
+				fmt.Printf("  fast disks: %s cached\n", fmtStorageBytes(uint64(p.Usage.CachedBytes)))
 			}
 			if p.Usage.ReconcileDataBytes > 0 || p.Usage.ReconcileMetadataBytes > 0 {
 				var parts []string
@@ -273,12 +280,58 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 	return nil
 }
 
+func roleOrder(r string) int {
+	if r == storage.RoleCache {
+		return 0
+	}
+	return 1
+}
+
+// diskRole is what a member does: in a tiered Pool its SSDs are fast disks
+// and its HDDs storage disks; elsewhere it is its kind.
+func diskRole(p storage.Pool, d storage.Disk) string {
+	if p.Role == storage.RolePool && p.ForegroundTarget != "" && p.BackgroundTarget != "" {
+		if d.Kind == "ssd" {
+			return "fast"
+		}
+		return "storage"
+	}
+	return d.Kind
+}
+
+// printFound lists the bcachefs no array records, which can be imported.
+func printFound(st *storage.StorageStatus) {
+	if len(st.Found) == 0 {
+		return
+	}
+	fmt.Println("\nFound (homelab storage import <uuid>)")
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, "  LABEL\tDISKS\tSIZE\tCOPIES\tUUID\tNOTE")
+	for _, f := range st.Found {
+		var names []string
+		for _, d := range f.Disks {
+			names = append(names, d.Name)
+		}
+		note := ""
+		switch {
+		case f.Encrypted:
+			note = "encrypted: not supported yet"
+		case len(f.Missing) > 0:
+			note = "missing " + strings.Join(f.Missing, ", ")
+		case f.State == storage.Mounted:
+			note = "mounted at " + f.Mountdir
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%d\t%s\t%s\n", f.FsLabel, strings.Join(names, ","), fmtStorageBytes(uint64(f.Size)), max(f.DataReplicas, 1), f.Uuid, note)
+	}
+	_ = w.Flush()
+}
+
 // printSpareDisks lists the disks a pool can be made from or grown with.
 func printSpareDisks(st *storage.StorageStatus) {
 	if len(st.Unassigned) == 0 {
 		return
 	}
-	fmt.Println("\nSpare disks")
+	fmt.Println("\nSpare disks and partitions")
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(w, "  DISK\tKIND\tSIZE\tCONTENTS\tMODEL")
 	for _, d := range st.Unassigned {

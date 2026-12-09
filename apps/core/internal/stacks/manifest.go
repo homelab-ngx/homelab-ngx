@@ -674,14 +674,50 @@ func under(p string, roots []string) (string, bool) {
 	return "", false
 }
 
+// validHostPath checks a host path a manifest declares, or a stored value
+// as it resolves: it may be on an array (/pool/<sub>, /cache2/<sub> …) or, as
+// a path a stack had before partitions were refused, under MountRoot.
+// Neither a whole array nor its appdata or .snapshots folder is accepted.
 func validHostPath(p, stateDir string) error {
+	return hostPath(p, stateDir, nil, true)
+}
+
+// hostPath checks p as a stack's host folder. arrays are where the host's
+// arrays mount (an array made before roles still under MountRoot among
+// them); a path that is under MountRoot and on none of them is on a plain
+// partition, accepted only when partitions is true.
+func hostPath(p, stateDir string, arrays []string, partitions bool) error {
 	if err := cleanAbs(p); err != nil {
 		return err
 	}
-	// The pools are under /var, which is otherwise the host's own.
+	root := ""
+	if first, _, _ := strings.Cut(p[1:], "/"); storage.IsArrayPath("/" + first) {
+		root = "/" + first
+	}
+	for _, a := range arrays {
+		if p == a || strings.HasPrefix(p, a+"/") {
+			root = a
+		}
+	}
+	if root != "" {
+		if p == root {
+			return fmt.Errorf("%q is a whole Pool or Cache; name the directory the stack needs", p)
+		}
+		top, _, _ := strings.Cut(strings.TrimPrefix(p, root+"/"), "/")
+		switch top {
+		case storage.AppdataDir:
+			return fmt.Errorf("%q is under %s/%s, where stacks keep their state, which no stack may be given", p, root, top)
+		case storage.SnapshotsDir:
+			return fmt.Errorf("%q is under %s/%s, where backups keep their snapshots, which no stack may be given", p, root, top)
+		}
+		return nil
+	}
 	if rest, ok := strings.CutPrefix(p, storage.MountRoot+"/"); ok {
+		if !partitions {
+			return fmt.Errorf("%q is on a partition, which is for copying files only; pick a folder on a Pool or Cache", p)
+		}
 		if !strings.Contains(rest, "/") {
-			return fmt.Errorf("%q is a whole pool; name the directory the stack needs", p)
+			return fmt.Errorf("%q is a whole partition; name the directory the stack needs", p)
 		}
 		return nil
 	}
@@ -699,6 +735,15 @@ func validHostPath(p, stateDir string) error {
 		return fmt.Errorf("%q is a whole top-level directory; name the directory the stack needs", p)
 	}
 	return nil
+}
+
+// onPartition reports whether p, a valid host path, is on a plain partition
+// rather than on one of arrays.
+func onPartition(p string, arrays []string) bool {
+	if _, ok := strings.CutPrefix(p, storage.MountRoot+"/"); !ok {
+		return false
+	}
+	return !slices.ContainsFunc(arrays, func(a string) bool { return p == a || strings.HasPrefix(p, a+"/") })
 }
 
 func validMount(p string) error {

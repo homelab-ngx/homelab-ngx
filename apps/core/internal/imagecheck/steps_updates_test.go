@@ -123,6 +123,11 @@ func updateSteps(s *S) {
 				}
 				s.ask("POST", "stacks/site/start", nil, "start refused on "+next)
 			}
+			// next has arrays: the pool mounted under /var/mnt moves to /pool,
+			// the stack's path moves with it, and the old path is a link.
+			if strings.HasPrefix(s.st.Pool, "/var/mnt/") && s.arrays() {
+				s.movedPool()
+			}
 			s.hostCheck()
 			// A release before the VPN device's keys left that part of step
 			// 7 to next.

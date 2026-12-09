@@ -401,7 +401,7 @@
       <dl class="mt-1.5 text-xs text-muted">
         <div class="flex gap-1.5"><dt>Free</dt><dd class="tabular-nums text-fg">{bytes(storageSummary.free)}</dd></div>
         {#if storageSummary.singlePool}
-          <div class="flex min-w-0 gap-1.5"><dt>Pool</dt><dd class="truncate text-fg" title={storageSummary.singlePool.mountdir || storageSummary.singlePool.name}>{storageSummary.singlePool.mountdir || storageSummary.singlePool.name}</dd></div>
+          <div class="flex min-w-0 gap-1.5"><dt>{storageSummary.singlePool.role === "cache" ? "Cache" : "Pool"}</dt><dd class="truncate text-fg" title={storageSummary.singlePool.mountdir}>{storageSummary.singlePool.label}</dd></div>
         {:else}
           <div class="flex gap-1.5"><dt>Pools</dt><dd class="tabular-nums text-fg">{storageSummary.count}</dd></div>
         {/if}

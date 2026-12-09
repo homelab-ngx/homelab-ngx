@@ -18,6 +18,7 @@ import {
   deletePool,
   DemoProblem,
   endRemoval,
+  importFound,
   refreshMarketplace,
   removeMarketplace,
   removePoolDisk,
@@ -43,6 +44,7 @@ import {
   startStop,
   tick,
   update,
+  updatePool,
   updateSubvolumeProfile,
   type Host,
 } from "./host.ts";
@@ -230,7 +232,7 @@ const TREE: Record<
 };
 
 /** The demo pool's mount; the tree's keys are relative to it. */
-const POOL = "/var/mnt/tank";
+const POOL = "/pool";
 
 /** A folder's rows: in the pool from the tree, above it the one folder that leads there, as the daemon does. */
 function rowsAt(path: string): (typeof TREE)[string] {
@@ -247,7 +249,7 @@ function listing(h: Host, path: string): Schema<"Listing"> {
   const rows = rowsAt(path);
   return {
     path: path || "/",
-    root: "/var/mnt/tank",
+    root: "/pool",
     total: rows.length,
     truncated: false,
     entries: rows.map(([name, type, size], i) => ({
@@ -414,7 +416,10 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     generation: 42,
     loaded_at: iso(h.now() - 6 * DAY),
     pools: h.storage.pools.map((p) => ({
-      name: p.name,
+      name: p.fs_label,
+      label: p.label,
+      role: p.role,
+      mount_path: p.mount_path,
       uuid: p.uuid,
       mountpoint: p.mountdir,
       auto_mount: p.auto_mount,
@@ -862,6 +867,7 @@ const posts: Acts<"post"> = {
     return { status: 200, body: { settings, config } };
   },
   "/storage/pools": (h, c) => ({ status: 201, body: createPool(h, c.body) }),
+  "/storage/import": (h, c) => ({ status: 201, body: importFound(h, c.body) }),
   "/storage/pools/{uuid}/disks": (h, c) => (
     addPoolDisk(h, c.path.uuid!, c.body),
     { status: 204 }
@@ -982,8 +988,12 @@ const puts: Acts<"put"> = {
   },
 };
 
-/** The patches it acts out: updating a subvolume's storage profile or copy count. */
+/** The patches it acts out: renaming an array, and a subvolume's storage profile or copy count. */
 const patches: Acts<"patch"> = {
+  "/storage/pools/{uuid}": (h, c) => (
+    updatePool(h, c.path.uuid!, c.body),
+    { status: 204 }
+  ),
   "/storage/subvolume": (h, c) => (
     updateSubvolumeProfile(h, c.body),
     { status: 204 }

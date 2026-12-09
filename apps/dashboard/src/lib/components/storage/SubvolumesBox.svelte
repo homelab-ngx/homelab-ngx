@@ -66,7 +66,7 @@
     {@const poolCopies = Math.max(1, g.pool.data_replicas || 1)}
     {#if !single}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-line px-3 py-1.5">
-        <h3 class="font-semibold">{g.pool.name}</h3>
+        <h3 class="font-semibold">{g.pool.label}</h3>
         <span class="text-muted">{g.pool.mountdir}</span>
         <span class="ml-auto flex flex-wrap items-center gap-2">{@render poolActions(g)}</span>
       </div>

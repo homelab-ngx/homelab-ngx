@@ -1407,7 +1407,7 @@ type StackUpdateAll struct {
 
 // StackFolderCreate makes a path variable's folder.
 type StackFolderCreate struct {
-	Place  string `json:"place,omitempty" maxLength:"4096" doc:"The pool or partition to make it on, by its directory (/var/mnt/pool). Empty: the host's only one."`
+	Place  string `json:"place,omitempty" maxLength:"4096" doc:"The Pool or Cache to make it on, by its mount path (/pool). Empty: the host's only one."`
 	Folder string `json:"folder,omitempty" maxLength:"64" doc:"The folder's name there. Empty: the stack's name."`
 }
 

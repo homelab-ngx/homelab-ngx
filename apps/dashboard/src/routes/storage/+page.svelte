@@ -7,39 +7,45 @@
   import AddDiskDialog from "#lib/components/storage/AddDiskDialog.svelte";
   import CreatePoolDialog from "#lib/components/storage/CreatePoolDialog.svelte";
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
+  import FoundBox from "#lib/components/storage/FoundBox.svelte";
+  import ImportDialog from "#lib/components/storage/ImportDialog.svelte";
   import PartitionsBox from "#lib/components/storage/PartitionsBox.svelte";
   import PoolBox from "#lib/components/storage/PoolBox.svelte";
   import RemoveDiskDialog from "#lib/components/storage/RemoveDiskDialog.svelte";
+  import RenameArrayDialog from "#lib/components/storage/RenameArrayDialog.svelte";
   import SpareBox from "#lib/components/storage/SpareBox.svelte";
   import SubvolumeProfileDialog from "#lib/components/storage/SubvolumeProfileDialog.svelte";
   import SubvolumesBox from "#lib/components/storage/SubvolumesBox.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import SystemDisk from "#lib/components/SystemDisk.svelte";
   import { stackTitles } from "#lib/stacks.ts";
-  import { disksSummary, folderGroups, foldersOf, running, usedBy } from "#lib/storage.ts";
+  import { byRole, disksSummary, folderGroups, foldersOf, roleNoun, running, usedBy } from "#lib/storage.ts";
   import { setAdvanced, storageView } from "#lib/storageView.svelte.ts";
 
   type Pool = Schema<"Pool">;
   type Disk = Schema<"Disk">;
   type Partition = Schema<"Partition">;
   type Subvolume = Schema<"Subvolume">;
+  type Found = Schema<"Found">;
   type StorageStatus = Schema<"StorageStatus">;
 
   const client = useQueryClient();
   const storage = createQuery(() => ({
     queryKey: keys.storage,
     queryFn: () => call<StorageStatus>(api.GET("/storage")),
-    // A disk that is leaving a pool is followed closely.
+    // A disk that is leaving an array is followed closely.
     refetchInterval: (q) => (q.state.data?.pools.some((p) => running(p.operation)) ? poll.live : poll.normal),
   }));
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
   const title = $derived(stackTitles(stacks.data));
 
   const pools = $derived(storage.data?.pools ?? []);
+  const grouped = $derived(byRole(pools));
+  const found = $derived(storage.data?.found ?? []);
   const subvolumes = $derived(storage.data?.subvolumes ?? []);
   const spare = $derived(storage.data?.unassigned ?? []);
-  // A partition is a file system that is not a pool: the mounted ones are listed under the
-  // subvolumes, the ones that can be mounted last, with the spare disks.
+  // A partition is a file system that is not bcachefs, for copying files only: with Advanced
+  // on, the mounted ones are listed under the subvolumes, the others with the spare disks.
   const partitions = $derived(storage.data?.partitions ?? []);
   const mountedParts = $derived(partitions.filter((p) => p.state === "mounted"));
   const spareParts = $derived(partitions.filter((p) => p.state !== "mounted"));
@@ -67,20 +73,17 @@
   let error = $state("");
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let newSubvolume = $state<Pool | null>(null);
-  /** The open pool dialog. Each one runs its own request. */
+  /** The open array dialog. Each one runs its own request. */
   let dialog = $state<
-    | { kind: "create" }
+    | { kind: "create"; initial?: string[] }
+    | { kind: "rename"; pool: Pool }
+    | { kind: "import"; found: Found }
     | { kind: "add"; pool: Pool }
     | { kind: "remove"; pool: Pool; disk: Disk }
     | { kind: "delete"; pool: Pool }
     | { kind: "profile"; pool: Pool; subvolume: Subvolume }
     | null
   >(null);
-  /** The names taken under /var/mnt. */
-  const taken = $derived([
-    ...pools.filter((p) => p.state === "mounted" || p.auto_mount).map((p) => p.mount_name),
-    ...mountedParts.map((p) => p.mount_name),
-  ]);
   /** Stops a removal, or clears one that ended. */
   const endRemoval = (p: Pool) =>
     op.mutate(() => call(api.DELETE("/storage/pools/{uuid}/operation", { params: { path: { uuid: p.uuid } } })));
@@ -105,12 +108,12 @@
     onSettled: () => markStale(client, "storage"),
   }));
 
-  /** The pool or partition whose Mount is running, by uuid: its button says so. */
+  /** The array or partition whose Mount is running, by uuid: its button says so. */
   let mounting = $state("");
-  /** Mounts a pool under /var/mnt; no name is the pool's own (mount_name). */
-  const mount = (p: Pool, as: string) => {
+  /** Mounts an array by UUID at its mount path. */
+  const mount = (p: Pool) => {
     mounting = p.uuid;
-    op.mutate(() => call(api.POST("/storage/mount", { body: { devices: p.disks.map((d) => d.path), name: as || undefined } })));
+    op.mutate(() => call(api.POST("/storage/mount", { body: { uuid: p.uuid } })));
   };
   const mountPartition = (p: Partition, as: string, readOnly: boolean) => {
     mounting = p.uuid;
@@ -136,7 +139,7 @@
     op.mutate(() => call(api.PATCH("/storage/pools/{uuid}", { params: { path: { uuid: p.uuid } }, body: { auto_mount: on } })));
   const askUnmount = (p: Pool) =>
     (confirm = {
-      title: `Unmount Pool "${p.name}"`,
+      title: `Unmount ${roleNoun(p.role)} "${p.label}"`,
       body: `${p.mountdir} is unmounted. Stop the stacks that use it first. The files are kept.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/unmount", { body: { mountpoint: p.mountdir } })),
@@ -166,9 +169,14 @@
     <h1 class="text-xl font-semibold">Storage</h1>
     <p class="mt-0.5 {toneText[disks.tone]}">{status}</p>
   </div>
-  <span class="flex items-center gap-2 pt-1">
-    <span aria-hidden="true">Advanced</span>
-    <Switch checked={advanced} label="Advanced" onChange={setAdvanced} />
+  <span class="flex flex-wrap items-center gap-3 pt-1">
+    {#if spare.length > 0}
+      <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
+    {/if}
+    <span class="flex items-center gap-2">
+      <span aria-hidden="true">Advanced</span>
+      <Switch checked={advanced} label="Advanced" onChange={setAdvanced} />
+    </span>
   </span>
 </div>
 
@@ -181,30 +189,46 @@
 
 <div class="mt-5 grid gap-5">
   {#if storage.data && pools.length === 0}
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-      <p class="text-muted">No storage pools. <a class="link" href="/storage/browse">Browse Stack Folders</a></p>
-      {#if spare.length > 0}
-        <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Pool</button>
-      {/if}
-    </div>
+    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+      No Cache or Pool. <a class="link" href="/storage/browse">Browse Stack Folders</a>
+    </p>
   {/if}
 
-  {#each pools as p (p.uuid)}
-    <PoolBox
-      pool={p}
-      folders={foldersOf(p, subvolumes)}
-      {advanced}
+  {#snippet arrays(heading: string, list: Pool[])}
+    {#if list.length > 0}
+      <section class="grid gap-3" aria-label={heading}>
+        <h2 class="font-semibold">{heading}</h2>
+        {#each list as p (p.uuid)}
+          <PoolBox
+            pool={p}
+            folders={foldersOf(p, subvolumes)}
+            {advanced}
+            busy={op.isPending}
+            mounting={mounting === p.uuid}
+            onMount={() => mount(p)}
+            onRename={() => (dialog = { kind: "rename", pool: p })}
+            onAutoMount={(on) => autoMount(p, on)}
+            onAddDisk={() => (dialog = { kind: "add", pool: p })}
+            onRemoveDisk={(d) => (dialog = { kind: "remove", pool: p, disk: d })}
+            onUnmount={() => askUnmount(p)}
+            onDelete={() => (dialog = { kind: "delete", pool: p })}
+            onEndRemoval={() => endRemoval(p)}
+          />
+        {/each}
+      </section>
+    {/if}
+  {/snippet}
+  {@render arrays("Caches", grouped.caches)}
+  {@render arrays("Pools", grouped.pools)}
+
+  {#if found.length > 0}
+    <FoundBox
+      {found}
       busy={op.isPending}
-      mounting={mounting === p.uuid}
-      onMount={(as) => mount(p, as)}
-      onAutoMount={(on) => autoMount(p, on)}
-      onAddDisk={() => (dialog = { kind: "add", pool: p })}
-      onRemoveDisk={(d) => (dialog = { kind: "remove", pool: p, disk: d })}
-      onUnmount={() => askUnmount(p)}
-      onDelete={() => (dialog = { kind: "delete", pool: p })}
-      onEndRemoval={() => endRemoval(p)}
+      onImport={(f) => (dialog = { kind: "import", found: f })}
+      onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
     />
-  {/each}
+  {/if}
 
   {#if groups.length > 0}
     <SubvolumesBox
@@ -224,14 +248,7 @@
   {/if}
 
   {#if advanced && storage.data}
-    <SpareBox
-      disks={spare}
-      partitions={spareParts}
-      busy={op.isPending}
-      {mounting}
-      onCreatePool={pools.length > 0 ? () => (dialog = { kind: "create" }) : undefined}
-      onMount={mountPartition}
-    />
+    <SpareBox disks={spare} partitions={spareParts} busy={op.isPending} {mounting} onMount={mountPartition} />
   {/if}
 
   <SystemDisk />
@@ -247,7 +264,7 @@
     <form id="new-subvolume" class="grid gap-1.5" onsubmit={create}>
       <div class="text-muted">
         <Help label="Name">
-          A folder the pool keeps as its own unit, with its own size and snapshots. Moving files between subvolumes copies them, and
+          A folder the Cache or Pool keeps as its own unit, with its own size and snapshots. Moving files between subvolumes copies them, and
           hard links cannot cross: keep downloads and the library they link to in one.
         </Help>
       </div>
@@ -264,13 +281,17 @@
 {/if}
 
 {#if dialog?.kind === "create"}
-  <CreatePoolDialog {spare} {taken} onClose={() => (dialog = null)} />
+  <CreatePoolDialog {spare} {pools} initial={dialog.initial} onClose={() => (dialog = null)} />
+{:else if dialog?.kind === "rename"}
+  <RenameArrayDialog pool={dialog.pool} onClose={() => (dialog = null)} />
+{:else if dialog?.kind === "import"}
+  <ImportDialog found={dialog.found} {pools} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "add"}
   <AddDiskDialog pool={dialog.pool} {spare} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "remove"}
   <RemoveDiskDialog pool={dialog.pool} disk={dialog.disk} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "delete"}
-  <DeletePoolDialog pool={dialog.pool} users={usedBy(dialog.pool.mountdir, stacks.data ?? []).map(title)} onClose={() => (dialog = null)} />
+  <DeletePoolDialog pool={dialog.pool} users={usedBy(dialog.pool.mountdir || dialog.pool.mount_path, stacks.data ?? []).map(title)} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "profile"}
   <SubvolumeProfileDialog pool={dialog.pool} subvolume={dialog.subvolume} onClose={() => (dialog = null)} />
 {/if}

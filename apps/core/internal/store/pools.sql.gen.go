@@ -19,24 +19,39 @@ func (q *Queries) DeletePool(ctx context.Context, uuid string) error {
 }
 
 const listPools = `-- name: ListPools :many
-SELECT uuid, mountpoint, auto_mount, name, options, updated_at FROM pools ORDER BY uuid
+SELECT uuid, mountpoint, auto_mount, name, options, role, label, legacy_mountpoint, updated_at FROM pools ORDER BY uuid
 `
 
-func (q *Queries) ListPools(ctx context.Context) ([]Pool, error) {
+type ListPoolsRow struct {
+	Uuid             string
+	Mountpoint       string
+	AutoMount        bool
+	Name             string
+	Options          string
+	Role             string
+	Label            string
+	LegacyMountpoint string
+	UpdatedAt        int64
+}
+
+func (q *Queries) ListPools(ctx context.Context) ([]ListPoolsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPools)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Pool
+	var items []ListPoolsRow
 	for rows.Next() {
-		var i Pool
+		var i ListPoolsRow
 		if err := rows.Scan(
 			&i.Uuid,
 			&i.Mountpoint,
 			&i.AutoMount,
 			&i.Name,
 			&i.Options,
+			&i.Role,
+			&i.Label,
+			&i.LegacyMountpoint,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -53,19 +68,25 @@ func (q *Queries) ListPools(ctx context.Context) ([]Pool, error) {
 }
 
 const upsertPool = `-- name: UpsertPool :exec
-INSERT INTO pools (uuid, mountpoint, auto_mount, name, options, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO pools (uuid, mountpoint, auto_mount, name, options, role, label, legacy_mountpoint, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (uuid) DO UPDATE SET
     mountpoint = excluded.mountpoint, auto_mount = excluded.auto_mount,
-    name = excluded.name, options = excluded.options, updated_at = excluded.updated_at
+    name = excluded.name, options = excluded.options, role = excluded.role,
+    label = excluded.label, legacy_mountpoint = excluded.legacy_mountpoint,
+    updated_at = excluded.updated_at
 `
 
 type UpsertPoolParams struct {
-	Uuid       string
-	Mountpoint string
-	AutoMount  bool
-	Name       string
-	Options    string
-	UpdatedAt  int64
+	Uuid             string
+	Mountpoint       string
+	AutoMount        bool
+	Name             string
+	Options          string
+	Role             string
+	Label            string
+	LegacyMountpoint string
+	UpdatedAt        int64
 }
 
 func (q *Queries) UpsertPool(ctx context.Context, arg UpsertPoolParams) error {
@@ -75,6 +96,9 @@ func (q *Queries) UpsertPool(ctx context.Context, arg UpsertPoolParams) error {
 		arg.AutoMount,
 		arg.Name,
 		arg.Options,
+		arg.Role,
+		arg.Label,
+		arg.LegacyMountpoint,
 		arg.UpdatedAt,
 	)
 	return err

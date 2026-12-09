@@ -283,7 +283,7 @@ func TestSmartCheckFromDaemon(t *testing.T) {
 	// Healthy pool and unassigned disks -> OK.
 	deps := storageStatusServer(t, storage.StorageStatus{
 		Pools: []storage.Pool{{
-			Name: "pool",
+			Label: "pool",
 			Disks: []storage.Disk{
 				{Name: "sda", Path: "/dev/sda", FriendlyName: "Samsung SSD", Health: &storage.DiskHealth{Passed: true}},
 				{Name: "sdb", Path: "/dev/sdb", Model: "IronWolf", Health: &storage.DiskHealth{Passed: true, BadSectors: 2}},
@@ -302,7 +302,7 @@ func TestSmartCheckFromDaemon(t *testing.T) {
 	// Failing pool disk -> Fail.
 	failingPool := storageStatusServer(t, storage.StorageStatus{
 		Pools: []storage.Pool{{
-			Name: "pool",
+			Label: "pool",
 			Disks: []storage.Disk{
 				{Name: "sda", Path: "/dev/sda", FriendlyName: "SSD", Health: &storage.DiskHealth{Passed: true}},
 				{Name: "sdb", Path: "/dev/sdb", FriendlyName: "IronWolf 4TB", Health: &storage.DiskHealth{Passed: false, BadSectors: 16}},

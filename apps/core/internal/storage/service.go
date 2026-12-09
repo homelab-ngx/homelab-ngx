@@ -1,7 +1,7 @@
-// Package storage manages the bcachefs pools: the cached status view, mount
-// and unmount (remembering which pools to mount at boot), the boot auto-mount
-// routine and subvolume operations. Command execution lives in the bcachefs
-// subpackage.
+// Package storage manages the arrays (bcachefs Pools and Caches) and plain
+// partitions: the cached status view, mount and unmount (remembering which to
+// mount at boot), the boot auto-mount routine and subvolume operations.
+// Command execution lives in the bcachefs subpackage.
 package storage
 
 import (
@@ -62,35 +62,49 @@ type folderSize struct {
 // ErrUnknownPool means the uuid is not a stored pool.
 var ErrUnknownPool = errors.New("unknown pool")
 
-// MountRoot is the one directory pools mount under, each at
-// MountRoot/<name>. It is on /var: the root file system is read-only.
+// MountRoot is the one directory partitions mount under, each at
+// MountRoot/<name>. It is on /var: the root file system is read-only. Arrays
+// made before roles mounted here too, until they move to their mount path.
 const MountRoot = "/var/mnt"
-
-// DefaultMountName is the name of a pool mounted without one.
-const DefaultMountName = "pool"
 
 var mountNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
-// ErrMountName is a pool name that cannot be a directory under MountRoot.
-var ErrMountName = errors.New("a pool's name is up to 31 lowercase letters, digits and dashes, and starts with a letter or a digit")
+// ErrMountName is a partition name that cannot be a directory under MountRoot.
+var ErrMountName = errors.New("a partition's name is up to 31 lowercase letters, digits and dashes, and starts with a letter or a digit")
 
-// ErrNameTaken is a mount under a name another pool has.
-var ErrNameTaken = errors.New("another pool has that name")
+// ErrNameTaken is a mount under a name something else has.
+var ErrNameTaken = errors.New("another partition has that name")
 
-// Canonical is path with the image's /mnt link (to MountRoot) written out,
-// so a path typed either way is stored one way.
+// readlink is os.Readlink; tests replace it.
+var readlink = os.Readlink
+
+// Canonical is path written one way: the image's /mnt link (to MountRoot)
+// written out, and a path through an old pool folder under MountRoot, now a
+// symlink to its array's mount path, written as that path.
 func Canonical(path string) string {
 	if rest, ok := strings.CutPrefix(path, "/mnt/"); ok {
-		return MountRoot + "/" + rest
+		path = MountRoot + "/" + rest
+	}
+	rest, ok := strings.CutPrefix(path, MountRoot+"/")
+	if !ok {
+		return path
+	}
+	name, sub, _ := strings.Cut(rest, "/")
+	if target, err := readlink(MountRoot + "/" + name); err == nil && IsArrayPath(target) {
+		if sub == "" {
+			return target
+		}
+		return target + "/" + sub
 	}
 	return path
 }
 
-// Mountpoint is where the pool named name mounts.
+// Mountpoint is where the partition named name mounts.
 func Mountpoint(name string) string { return MountRoot + "/" + name }
 
-// MountName is the name of a pool mounted at mountpoint; false when
-// mountpoint is not a directory directly under MountRoot.
+// MountName is the name of a partition (or an array made before roles)
+// mounted at mountpoint; false when mountpoint is not a directory directly
+// under MountRoot.
 func MountName(mountpoint string) (string, bool) {
 	name, ok := strings.CutPrefix(mountpoint, MountRoot+"/")
 	if !ok || !mountNameRE.MatchString(name) {
@@ -139,6 +153,12 @@ type Service struct {
 	// parts remembers the mounted partitions; nil: partitions are not offered.
 	parts PartitionStore
 
+	// Arrays (arrays.go).
+	rewriters []PathRewriter
+	isDir     func(path string) bool        // the image ships an array's mount point
+	isLink    func(path string) bool        // a folder under MountRoot is an old pool's symlink
+	symlink   func(target, at string) error // os.Symlink
+
 	// Pool changes (pools.go, operation.go).
 	poolMu     sync.Mutex // one create, add, remove or delete at a time
 	users      Users      // who uses a pool's folders; may be nil
@@ -160,11 +180,20 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		bc: bc, cfg: cfg, log: log,
 		health: map[string]DiskHealth{}, sizes: map[string]folderSize{}, trees: map[string]folderTree{},
 		now: time.Now, ttl: statusTTL, onBcachefs: bc.OnBcachefs,
-		mkdir:           func(path string) error { return os.MkdirAll(path, 0o755) },
-		mkdirOne:        func(path string) error { return os.Mkdir(path, 0o755) },
-		readDir:         os.ReadDir,
-		statfs:          statfs,
-		mountinfo:       "/proc/self/mountinfo",
+		mkdir:     func(path string) error { return os.MkdirAll(path, 0o755) },
+		mkdirOne:  func(path string) error { return os.Mkdir(path, 0o755) },
+		readDir:   os.ReadDir,
+		statfs:    statfs,
+		mountinfo: "/proc/self/mountinfo",
+		isDir: func(path string) bool {
+			fi, err := os.Stat(path)
+			return err == nil && fi.IsDir()
+		},
+		isLink: func(path string) bool {
+			fi, err := os.Lstat(path)
+			return err == nil && fi.Mode()&os.ModeSymlink != 0
+		},
+		symlink:         os.Symlink,
 		discoverTimeout: 2 * time.Minute, retryInterval: 5 * time.Second,
 		bg: context.Background(), ops: map[string]*poolOp{}, rmdir: os.Remove,
 		usageEvery: 5 * time.Second, stallAfter: 15 * time.Minute,
@@ -232,17 +261,12 @@ func (s *Service) Status(ctx context.Context) (StorageStatus, error) {
 	}
 }
 
-func poolName(p bcachefs.Pool, stored map[string]config.Pool) string {
-	if sp, ok := stored[p.UUID]; ok && sp.Name != "" {
-		return sp.Name
+// arrayLabel is the label a recorded array goes by.
+func arrayLabel(sp config.Pool) string {
+	if sp.Label != "" {
+		return sp.Label
 	}
-	if p.Label != "" {
-		return p.Label
-	}
-	if len(p.UUID) >= 8 {
-		return "pool-" + p.UUID[:8]
-	}
-	return "pool-" + p.UUID
+	return defaultLabel(sp.Mountpoint)
 }
 
 func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
@@ -261,7 +285,9 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 	var diskNames []string
 	for i := range pools {
 		p := &pools[i]
-		p.Name = poolName(*p, stored)
+		if _, ok := stored[p.UUID]; !ok {
+			continue
+		}
 		if p.State == "mounted" && p.Mountdir != "" {
 			if u, err := s.bc.GetPoolUsage(ctx, p.Mountdir); err == nil {
 				p.Usage = u
@@ -320,7 +346,7 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 
 	subvolumes := []Subvolume{}
 	for _, p := range pools {
-		if p.State == "mounted" && p.Mountdir != "" {
+		if _, ok := stored[p.UUID]; ok && p.State == "mounted" && p.Mountdir != "" {
 			if subs, err := s.bc.ListSubvolumes(ctx, p.Mountdir); err == nil {
 				paths := make([]string, len(subs))
 				for i, sv := range subs {
@@ -336,6 +362,10 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 					}
 				}
 				for _, sv := range subs {
+					// A backup run's snapshots are not folders to show.
+					if _, ok := Rebase(sv.Path, p.Mountdir+"/"+SnapshotsDir, ""); ok {
+						continue
+					}
 					out := Subvolume{Id: sv.ID, Path: sv.Path, UsedBytes: sv.UsedBytes}
 					if opts != nil {
 						o := opts[filepath.Clean(sv.Path)]
@@ -353,14 +383,20 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 
 	out := StorageStatus{
 		Pools:      make([]Pool, 0, len(pools)),
+		Found:      []Found{},
 		Unassigned: make([]Disk, 0, len(spare)),
 		Subvolumes: subvolumes,
 	}
+	slices.SortFunc(pools, func(a, b bcachefs.Pool) int {
+		return strings.Compare(stored[a.UUID].Mountpoint+a.UUID, stored[b.UUID].Mountpoint+b.UUID)
+	})
 	for _, p := range pools {
-		pool := toPool(p, stored[p.UUID].AutoMount)
-		if pool.MountName, _ = MountName(stored[p.UUID].Mountpoint); pool.MountName == "" {
-			pool.MountName = DefaultMountName
+		sp, ok := stored[p.UUID]
+		if !ok {
+			out.Found = append(out.Found, toFound(p))
+			continue
 		}
+		pool := toPool(p, sp)
 		pool.Operation = s.operation(p.UUID)
 		out.Pools = append(out.Pools, pool)
 	}
@@ -370,7 +406,7 @@ func (s *Service) compute(ctx context.Context) (StorageStatus, error) {
 	}
 	for _, c := range spare {
 		d := toDisk(c.Disk)
-		d.Contents = c.Contents
+		d.Contents, d.Parent = c.Contents, c.Parent
 		out.Unassigned = append(out.Unassigned, d)
 	}
 	s.decorate(&out)
@@ -393,6 +429,11 @@ func (s *Service) decorate(st *StorageStatus) {
 	}
 	for i := range st.Unassigned {
 		apply(&st.Unassigned[i])
+	}
+	for i := range st.Found {
+		for j := range st.Found[i].Disks {
+			apply(&st.Found[i].Disks[j])
+		}
 	}
 	for i := range st.Subvolumes {
 		if fs, ok := s.sizes[st.Subvolumes[i].Path]; ok {
@@ -544,13 +585,34 @@ func toDisk(d bcachefs.Disk) Disk {
 	return out
 }
 
-func toPool(p bcachefs.Pool, autoMount bool) Pool {
+func toFound(p bcachefs.Pool) Found {
+	out := Found{
+		Uuid: p.UUID, FsLabel: p.Label, Disks: make([]Disk, 0, len(p.Disks)), Missing: p.Missing,
+		Encrypted: p.Encrypted, DataReplicas: p.DataReplicas, Compression: p.Compression,
+		Tiered: p.ForegroundTarget != "" || p.BackgroundTarget != "" || p.PromoteTarget != "",
+		State:  PoolState(p.State), Mountdir: p.Mountdir,
+	}
+	if out.Missing == nil {
+		out.Missing = []string{}
+	}
+	for _, d := range p.Disks {
+		out.Disks = append(out.Disks, toDisk(d))
+		out.Size += int64(d.Size)
+	}
+	return out
+}
+
+func toPool(p bcachefs.Pool, sp config.Pool) Pool {
 	out := Pool{
-		Uuid: p.UUID, Name: p.Name, State: PoolState(p.State), Mountdir: p.Mountdir, Label: p.Label,
+		Uuid: p.UUID, State: PoolState(p.State), Mountdir: p.Mountdir, FsLabel: p.Label,
+		Label: arrayLabel(sp), Role: sp.Role, MountPath: sp.Mountpoint, Compression: p.Compression,
 		DataReplicas: p.DataReplicas, MetadataReplicas: p.MetadataReplicas,
 		ForegroundTarget: p.ForegroundTarget, BackgroundTarget: p.BackgroundTarget,
 		PromoteTarget: p.PromoteTarget, MetadataTarget: p.MetadataTarget,
-		AutoMount: autoMount, Disks: make([]Disk, 0, len(p.Disks)),
+		AutoMount: sp.AutoMount, Disks: make([]Disk, 0, len(p.Disks)),
+	}
+	if out.Role == "" {
+		out.Role = RolePool
 	}
 	for _, d := range p.Disks {
 		out.Disks = append(out.Disks, toDisk(d))
@@ -571,71 +633,47 @@ func toPool(p bcachefs.Pool, autoMount bool) Pool {
 
 // ---- mount / unmount ----
 
-// Pool auto-mount follows the last explicit mount/unmount: mounting a pool
-// records auto_mount=true for it, unmounting records false. A reboot,
+// Array auto-mount follows the last explicit mount/unmount: mounting an
+// array records auto_mount=true for it, unmounting records false. A reboot,
 // poweroff or power loss doesn't touch it, so AutoMount at startup re-mounts
-// exactly the pools that were mounted before.
+// exactly the arrays that were mounted before.
 
-// Mount mounts a pool from its devices at MountRoot/<name> and remembers it
-// for auto-mount. An empty name is the one the pool was last mounted under,
-// or DefaultMountName.
-func (s *Service) Mount(ctx context.Context, devices []string, name string) error {
-	pools, err := s.bc.DiscoverPools(ctx)
-	if err != nil {
-		s.log.Warn("mount: pool discovery failed, the name is not checked against other pools", "error", err)
+// Mount mounts a recorded array by UUID where it mounts, and remembers it
+// for auto-mount. A bcachefs no array records is imported instead.
+func (s *Service) Mount(ctx context.Context, uuid string) error {
+	sp, ok := s.cfg.Current().Pool(uuid)
+	if !ok {
+		return fmt.Errorf("%w: %q; import it first", ErrUnknownPool, uuid)
 	}
-	uuid := ""
-	for _, p := range pools {
-		for _, d := range p.Disks {
-			if slices.Contains(devices, d.Path) {
-				uuid = p.UUID
-			}
-		}
-	}
-	snap := s.cfg.Current()
-	if name == "" {
-		if pc, ok := snap.Pool(uuid); ok && uuid != "" {
-			name, _ = MountName(pc.Mountpoint)
-		}
-		if name == "" {
-			name = DefaultMountName
-		}
-	}
-	if !mountNameRE.MatchString(name) {
-		return ErrMountName
-	}
-	mountpoint := Mountpoint(name)
-	for _, p := range snap.Pools {
-		if p.UUID != uuid && p.Mountpoint == mountpoint {
-			return fmt.Errorf("%w: %s", ErrNameTaken, name)
-		}
-	}
-	for _, p := range pools {
-		if p.UUID != uuid && p.Mountdir == mountpoint {
-			return fmt.Errorf("%w: %s", ErrNameTaken, name)
-		}
-	}
-	for _, r := range s.storedPartitions(ctx) {
-		if r.Name == name && r.AutoMount {
-			return fmt.Errorf("%w: %s", ErrNameTaken, name)
-		}
-	}
+	at := sp.MountedAt()
 	s.invalidate()
-	if err := s.open(ctx, mountpoint); err != nil {
+	if err := s.open(ctx, at); err != nil {
 		return err
 	}
-	if err := s.bc.Mount(ctx, devices, mountpoint); err != nil {
-		s.guard(ctx, mountpoint)
+	if err := s.bc.MountUUID(ctx, uuid, at); err != nil {
+		s.guard(ctx, at)
 		return err
 	}
-	s.rememberMount(ctx, mountpoint)
-	// A status read while the mount ran has cached the pool as unmounted.
+	if _, err := s.cfg.SetPoolAutoMount(ctx, uuid, "", true); err != nil {
+		s.log.Error("auto-mount: failed to store array", "mountpoint", at, "error", err)
+	}
+	// A status read while the mount ran has cached the array as unmounted.
 	s.invalidate()
 	return nil
 }
 
-// open makes a mountpoint's directory and lifts the flag guard put on it.
+// open readies a mountpoint: an array's mount path must be a folder the
+// image ships; a folder under MountRoot is made and its guard lifted.
 func (s *Service) open(ctx context.Context, mountpoint string) error {
+	if IsArrayPath(mountpoint) {
+		if !s.isDir(mountpoint) {
+			return fmt.Errorf("%w: the image has no %s", ErrNoMountPoint, mountpoint)
+		}
+		return nil
+	}
+	if _, ok := MountName(mountpoint); ok && s.isLink(mountpoint) {
+		return fmt.Errorf("%w: %s is an old pool's link", ErrNameTaken, mountpoint)
+	}
 	if err := s.mkdir(mountpoint); err != nil {
 		return fmt.Errorf("make %s: %w", mountpoint, err)
 	}
@@ -645,9 +683,10 @@ func (s *Service) open(ctx context.Context, mountpoint string) error {
 	return nil
 }
 
-// guard makes the empty directory of a pool that is not mounted immutable.
-// It is on /var: without the flag, whatever writes to the pool's paths would
-// fill the system disk instead.
+// guard makes the empty directory under MountRoot of something that is not
+// mounted immutable. It is on /var: without the flag, whatever writes to its
+// paths would fill the system disk instead. An array's mount path needs no
+// guard: it is a folder on the read-only root.
 func (s *Service) guard(ctx context.Context, mountpoint string) {
 	if _, ok := MountName(mountpoint); !ok {
 		return
@@ -657,28 +696,7 @@ func (s *Service) guard(ctx context.Context, mountpoint string) {
 	}
 }
 
-// rememberMount stores auto_mount=true for the pool now mounted at
-// mountpoint. Failures are logged, not returned: the mount itself succeeded.
-func (s *Service) rememberMount(ctx context.Context, mountpoint string) {
-	pools, err := s.bc.DiscoverPools(ctx)
-	if err != nil {
-		s.log.Error("auto-mount: pool discovery failed, mount not remembered", "mountpoint", mountpoint, "error", err)
-		return
-	}
-	for _, p := range pools {
-		if p.State == "mounted" && p.Mountdir == mountpoint {
-			if _, err := s.cfg.SetPoolAutoMount(ctx, p.UUID, mountpoint, true); err != nil {
-				s.log.Error("auto-mount: failed to store pool", "mountpoint", mountpoint, "error", err)
-				return
-			}
-			s.log.Info("auto-mount state saved", "mountpoint", mountpoint, "auto_mount", true)
-			return
-		}
-	}
-	s.log.Warn("auto-mount: no mounted pool found at mountpoint, mount not remembered", "mountpoint", mountpoint)
-}
-
-// Unmount unmounts a pool and records auto_mount=false for it.
+// Unmount unmounts an array and records auto_mount=false for it.
 func (s *Service) Unmount(ctx context.Context, mountpoint string) error {
 	if s.busyAt(mountpoint) {
 		return ErrBusy
@@ -689,12 +707,12 @@ func (s *Service) Unmount(ctx context.Context, mountpoint string) error {
 		return err
 	}
 	s.guard(ctx, mountpoint)
-	// As after a mount: a read during the unmount cached the pool as mounted.
+	// As after a mount: a read during the unmount cached the array as mounted.
 	defer s.invalidate()
 	for _, p := range snap.Pools {
-		if p.Mountpoint == mountpoint {
-			if _, err := s.cfg.SetPoolAutoMount(ctx, p.UUID, mountpoint, false); err != nil {
-				s.log.Error("auto-mount: failed to store pool", "mountpoint", mountpoint, "error", err)
+		if p.MountedAt() == mountpoint {
+			if _, err := s.cfg.SetPoolAutoMount(ctx, p.UUID, "", false); err != nil {
+				s.log.Error("auto-mount: failed to store array", "mountpoint", mountpoint, "error", err)
 			} else {
 				s.log.Info("auto-mount state saved", "mountpoint", mountpoint, "auto_mount", false)
 			}
@@ -704,20 +722,33 @@ func (s *Service) Unmount(ctx context.Context, mountpoint string) error {
 	return nil
 }
 
-// SetAutoMount changes whether a stored pool is mounted at boot.
-func (s *Service) SetAutoMount(ctx context.Context, uuid string, auto bool) error {
+// UpdatePool changes whether a recorded array is mounted at boot, its label,
+// or both.
+func (s *Service) UpdatePool(ctx context.Context, uuid string, patch PoolPatch) error {
 	if _, ok := s.cfg.Current().Pool(uuid); !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownPool, uuid)
 	}
-	_, err := s.cfg.SetPoolAutoMount(ctx, uuid, "", auto)
+	if patch.Label != nil {
+		if err := s.Rename(ctx, uuid, *patch.Label); err != nil {
+			return err
+		}
+	}
+	if patch.AutoMount != nil {
+		if _, err := s.cfg.SetPoolAutoMount(ctx, uuid, "", *patch.AutoMount); err != nil {
+			return err
+		}
+	}
 	s.invalidate()
-	return err
+	return nil
 }
 
-// AutoMount mounts every pool stored with auto_mount at boot. On a cold boot
-// the disks can still be enumerating when the daemon starts, so a pool that is
-// not discovered yet is retried for up to the discovery timeout (2 minutes).
+// AutoMount mounts every array stored with auto_mount at boot, then the
+// partitions. On a cold boot the disks can still be enumerating when the
+// daemon starts, so an array that is not discovered yet is retried for up to
+// the discovery timeout (2 minutes). An array made before roles moves to its
+// mount path first, once the image has it.
 func (s *Service) AutoMount(ctx context.Context) {
+	s.moveLegacy(ctx)
 	s.autoMountPools(ctx)
 	s.autoMountPartitions(ctx)
 }
@@ -725,14 +756,9 @@ func (s *Service) AutoMount(ctx context.Context) {
 func (s *Service) autoMountPools(ctx context.Context) {
 	pending := make(map[string]config.Pool)
 	for _, p := range s.cfg.Current().Pools {
-		if !p.AutoMount {
-			continue
+		if p.AutoMount {
+			pending[p.UUID] = p
 		}
-		if _, ok := MountName(p.Mountpoint); !ok {
-			s.log.Error("pool not mounted: it is remembered outside "+MountRoot+"; mount it again under a name", "uuid", p.UUID, "mountpoint", p.Mountpoint)
-			continue
-		}
-		pending[p.UUID] = p
 	}
 	if len(pending) == 0 {
 		return
@@ -741,7 +767,7 @@ func (s *Service) autoMountPools(ctx context.Context) {
 	for {
 		pools, err := s.bc.DiscoverPools(ctx)
 		if err != nil {
-			s.log.Error("failed to discover bcachefs pools during boot", "error", err)
+			s.log.Error("failed to discover bcachefs arrays during boot", "error", err)
 		}
 		for _, p := range pools {
 			pc, ok := pending[p.UUID]
@@ -749,22 +775,19 @@ func (s *Service) autoMountPools(ctx context.Context) {
 				continue
 			}
 			delete(pending, p.UUID)
-			if p.State == "mounted" && p.Mountdir == pc.Mountpoint {
-				s.log.Info("pool already mounted", "uuid", pc.UUID, "mountpoint", pc.Mountpoint)
+			at := pc.MountedAt()
+			if p.State == "mounted" && p.Mountdir == at {
+				s.log.Info("array already mounted", "uuid", pc.UUID, "mountpoint", at)
 				continue
 			}
-			var devices []string
-			for _, d := range p.Disks {
-				devices = append(devices, d.Path)
-			}
-			s.log.Info("auto-mounting pool", "uuid", pc.UUID, "mountpoint", pc.Mountpoint)
-			if err := s.open(ctx, pc.Mountpoint); err != nil {
-				s.log.Error("failed to auto-mount pool", "uuid", pc.UUID, "error", err)
+			s.log.Info("auto-mounting array", "uuid", pc.UUID, "mountpoint", at)
+			if err := s.open(ctx, at); err != nil {
+				s.log.Error("failed to auto-mount array", "uuid", pc.UUID, "error", err)
 				continue
 			}
-			if err := s.bc.Mount(ctx, devices, pc.Mountpoint); err != nil {
-				s.log.Error("failed to auto-mount pool", "uuid", pc.UUID, "error", err)
-				s.guard(ctx, pc.Mountpoint)
+			if err := s.bc.MountUUID(ctx, pc.UUID, at); err != nil {
+				s.log.Error("failed to auto-mount array", "uuid", pc.UUID, "error", err)
+				s.guard(ctx, at)
 			}
 		}
 		if len(pending) == 0 {
@@ -772,10 +795,12 @@ func (s *Service) autoMountPools(ctx context.Context) {
 		}
 		if s.now().After(deadline) {
 			for uuid, p := range pending {
-				s.log.Error("auto-mount pool not found", "uuid", uuid)
-				// Its directory must not take the writes meant for it.
-				if err := s.mkdir(p.Mountpoint); err == nil {
-					s.guard(ctx, p.Mountpoint)
+				s.log.Error("auto-mount array not found", "uuid", uuid)
+				// A folder under MountRoot must not take the writes meant for it.
+				if _, ok := MountName(p.MountedAt()); ok {
+					if err := s.mkdir(p.MountedAt()); err == nil {
+						s.guard(ctx, p.MountedAt())
+					}
 				}
 			}
 			return

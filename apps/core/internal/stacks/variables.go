@@ -754,6 +754,8 @@ func badVariableName(n string) *httpx.Problem {
 // in.Secret makes it one, and a secret stays one. The running stack sees a
 // new file at once; a service reads it on its next start.
 func (s *Service) SetVariable(ctx context.Context, name, varName string, in StackVariableSet) (Stack, error) {
+	// A path moved off a partition closes its problem.
+	defer s.CheckPartitionPaths(context.WithoutCancel(ctx))
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, err

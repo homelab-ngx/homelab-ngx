@@ -164,3 +164,6 @@ INSERT OR IGNORE INTO backup_ignored_folders (stack, folder_key, ignored_at) VAL
 
 -- name: DeleteIgnoredBackupFolder :exec
 DELETE FROM backup_ignored_folders WHERE stack = ? AND folder_key = ?;
+
+-- name: UpdateBackupSourcePath :exec
+UPDATE backup_sources SET path = ?, remote_path = ? WHERE id = ?;

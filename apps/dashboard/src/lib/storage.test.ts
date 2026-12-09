@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
+import { arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -10,10 +10,11 @@ const TB = 1e12;
 const pool = (over: Partial<Pool> = {}): Pool =>
   ({
     uuid: "u",
-    name: "pool",
+    label: "Pool",
+    role: "pool",
     state: "mounted",
     mountdir: "/pool",
-    mount_name: "pool",
+    mount_path: "/pool",
     data_replicas: 2,
     metadata_replicas: 2,
     foreground_target: "ssd",
@@ -46,7 +47,7 @@ describe("capacity", () => {
 
 describe("role", () => {
   it("maps label groups to the pool's targets", () => {
-    expect(role(pool(), disk("ssd.ssd1"))).toBe("cache");
+    expect(role(pool(), disk("ssd.ssd1"))).toBe("fast");
     expect(role(pool(), disk("hdd.hdd2"))).toBe("storage");
     expect(role(pool({ background_target: "" }), disk("hdd.hdd2"))).toBe("");
   });
@@ -232,6 +233,7 @@ describe("making and changing a pool", () => {
   const d = (name: string, kind: "ssd" | "hdd", label = "", contents = "") =>
     ({ name, path: `/dev/${name}`, kind, bcachefs_label: label, contents }) as Schema<"Disk">;
   const tiered = {
+    role: "pool",
     data_replicas: 2,
     metadata_replicas: 2,
     foreground_target: "ssd",
@@ -255,12 +257,12 @@ describe("making and changing a pool", () => {
   });
 
   it("keeps the last cache disk, and as many disks as copies", () => {
-    expect(removeBlocked(tiered, tiered.disks[0]!)).toBe("It is the pool's only cache disk.");
+    expect(removeBlocked(tiered, tiered.disks[0]!)).toBe("It is the Pool's only fast disk.");
     expect(removeBlocked(tiered, tiered.disks[1]!)).toBe("");
     const two = { ...tiered, background_target: "", disks: tiered.disks.slice(1) };
-    expect(removeBlocked(two, two.disks[0]!)).toBe("The pool keeps 2 copies and needs 2 disks.");
+    expect(removeBlocked(two, two.disks[0]!)).toBe("The Pool keeps 2 copies and needs 2 disks.");
     const one = { ...two, data_replicas: 1, metadata_replicas: 1, disks: two.disks.slice(1) };
-    expect(removeBlocked(one, one.disks[0]!)).toBe("It is the pool's only disk.");
+    expect(removeBlocked(one, one.disks[0]!)).toBe("It is the Pool's only disk.");
   });
 
   it("says how far a removal is", () => {
@@ -369,7 +371,7 @@ describe("the ledger", () => {
   it("holds a pool's changes while a disk leaves it", () => {
     expect(poolBlocked(pool())).toBe("");
     const leaving = pool({ operation: { kind: "remove", disk: "/dev/sdc", phase: "moving", left_bytes: 1, started_at: "" } as Pool["operation"] });
-    expect(poolBlocked(leaving)).toBe("sdc is leaving the pool; disk changes wait until it is out.");
+    expect(poolBlocked(leaving)).toBe("sdc is leaving the Pool; disk changes wait until it is out.");
   });
 });
 
@@ -391,15 +393,15 @@ describe("poolDiskState, flaggedDisks, and poolsSummary", () => {
     expect(poolsSummary([])).toBeNull();
     expect(poolsSummary([pool({ usage: undefined })])).toBeNull();
 
-    const p1 = pool({ name: "tank", mountdir: "/var/mnt/tank", data_replicas: 2, usage: { total_bytes: 12 * TB, used_bytes: 3 * TB, available_bytes: 8 * TB, used_percent: 25 } });
+    const p1 = pool({ label: "Tank", mountdir: "/pool", mount_path: "/pool", data_replicas: 2, usage: { total_bytes: 12 * TB, used_bytes: 3 * TB, available_bytes: 8 * TB, used_percent: 25 } });
     const single = poolsSummary([p1])!;
-    expect(single.singlePool?.name).toBe("tank");
+    expect(single.singlePool?.label).toBe("Tank");
     expect(single.count).toBe(1);
     expect(single.used).toBe(1.5 * TB);
     expect(single.free).toBe(4 * TB);
     expect(single.percent).toBe(25);
 
-    const p2 = pool({ name: "apps", mountdir: "/var/mnt/apps", data_replicas: 1, usage: { total_bytes: 4 * TB, used_bytes: 3 * TB, available_bytes: 1 * TB, used_percent: 75 } });
+    const p2 = pool({ label: "Apps", mountdir: "/cache", mount_path: "/cache", role: "cache", data_replicas: 1, usage: { total_bytes: 4 * TB, used_bytes: 3 * TB, available_bytes: 1 * TB, used_percent: 75 } });
     const multi = poolsSummary([p1, p2])!;
     expect(multi.singlePool).toBeNull();
     expect(multi.count).toBe(2);
@@ -414,6 +416,7 @@ describe("poolDiskState, flaggedDisks, and poolsSummary", () => {
 describe("subvolume profiles and reconcile helpers", () => {
   const mkDisk = (kind: "ssd" | "hdd") => ({ name: kind, path: `/dev/${kind}`, kind }) as Schema<"Disk">;
   const tiered = {
+    role: "pool",
     data_replicas: 2,
     metadata_replicas: 2,
     foreground_target: "ssd",
@@ -450,5 +453,64 @@ describe("subvolume profiles and reconcile helpers", () => {
     expect(metadataReconcileBlocked(tiered)).toBe(true);
     expect(metadataReconcileBlocked({ ...tiered, disks: [mkDisk("ssd"), mkDisk("ssd"), mkDisk("hdd")] })).toBe(false);
     expect(metadataReconcileBlocked({ ...tiered, usage: { ...tiered.usage!, reconcile_metadata_bytes: 0 } })).toBe(false);
+  });
+});
+
+describe("arrays and roles", () => {
+  const at = (mount_path: string, over: Partial<Pool> = {}) => pool({ uuid: mount_path, mount_path, mountdir: mount_path, role: mount_path.startsWith("/cache") ? "cache" : "pool", ...over });
+
+  it("numbers mount paths from 1 without a digit", () => {
+    expect([1, 2, 9].map((n) => arrayPath("pool", n))).toEqual(["/pool", "/pool2", "/pool9"]);
+    expect(arrayPath("cache", 1)).toBe("/cache");
+  });
+
+  it("picks the lowest free mount path of the role", () => {
+    expect(nextMountPath([], "pool")).toBe("/pool");
+    expect(nextMountPath([at("/pool"), at("/cache")], "pool")).toBe("/pool2");
+    expect(nextMountPath([at("/pool"), at("/pool3")], "pool")).toBe("/pool2");
+    expect(nextMountPath([at("/pool"), at("/pool2")], "cache")).toBe("/cache");
+    // An array made before roles still mounts at its old place: its fixed path is taken too.
+    expect(nextMountPath([at("/pool", { mountdir: "/var/mnt/tank" })], "pool")).toBe("/pool2");
+  });
+
+  it("has no mount path past the ninth of a role", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => at(arrayPath("cache", i + 1)));
+    expect(nextMountPath(nine, "cache")).toBe("");
+    expect(nextMountPath(nine, "pool")).toBe("/pool");
+  });
+
+  it("labels an array by its mount path when none is given", () => {
+    expect(["/pool", "/pool2", "/cache", "/cache9"].map(defaultLabel)).toEqual(["Pool", "Pool 2", "Cache", "Cache 9"]);
+  });
+
+  it("keeps one copy on a Cache and two on a Pool of two or more disks", () => {
+    expect([0, 1, 2, 4].map((n) => defaultCopies("cache", n))).toEqual([1, 1, 1, 1]);
+    expect([1, 2, 4].map((n) => defaultCopies("pool", n))).toEqual([1, 2, 2]);
+  });
+
+  it("warns of a one-disk Pool and an HDD in a Cache", () => {
+    const ssd = { kind: "ssd" as const };
+    const hdd = { kind: "hdd" as const };
+    expect(createWarnings("pool", [hdd])).toEqual(["one_disk"]);
+    expect(createWarnings("pool", [hdd, hdd])).toEqual([]);
+    expect(createWarnings("pool", [])).toEqual([]);
+    expect(createWarnings("cache", [ssd])).toEqual([]);
+    expect(createWarnings("cache", [ssd, hdd])).toEqual(["hdd_in_cache"]);
+  });
+
+  it("refuses to import an encrypted bcachefs or one missing a member", () => {
+    expect(importRefusal({ encrypted: false, missing: [] })).toBeNull();
+    expect(importRefusal({ encrypted: false, missing: ["sdh"] })).toBe("member_missing");
+    expect(importRefusal({ encrypted: true, missing: ["sdh"] })).toBe("encrypted");
+  });
+
+  it("groups Caches before Pools, each by mount path", () => {
+    const g = byRole([at("/pool10"), at("/pool2"), at("/cache"), at("/pool")]);
+    expect(g.caches.map((p) => p.mount_path)).toEqual(["/cache"]);
+    expect(g.pools.map((p) => p.mount_path)).toEqual(["/pool", "/pool2", "/pool10"]);
+  });
+
+  it("offers only mounted arrays as places for a stack's folder", () => {
+    expect(arrayPlaces([at("/pool"), at("/cache"), at("/pool2", { state: "unmounted", mountdir: "" })])).toEqual(["/cache", "/pool"]);
   });
 });

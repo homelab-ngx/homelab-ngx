@@ -101,6 +101,14 @@ func newHarness(t *testing.T) *harness {
 	svc.rmdir = func(string) error { return nil }
 	svc.statfs = func(string) (uint64, uint64, error) { return 0, 0, os.ErrNotExist }
 	svc.mountinfo = filepath.Join(hostDir, "mountinfo")
+	svc.isDir = IsArrayPath // the image ships every array mount point
+	svc.isLink = func(string) bool { return false }
+	svc.symlink = func(string, string) error { return nil }
+	// The fixture's pool is an array the daemon records, made before roles:
+	// it mounts at /var/mnt/pool until it moves to /pool.
+	if _, err := cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", Role: RolePool, Label: "pool"}); err != nil {
+		t.Fatal(err)
+	}
 	return &harness{svc: svc, fake: fake, cfg: cfg}
 }
 
@@ -128,7 +136,7 @@ func TestStatusShapeNamesAndCache(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	p := st.Pools[0]
-	if p.Uuid != poolUUID || p.Name != "pool" || p.State != "mounted" || p.Mountdir != "/var/mnt/pool" || p.AutoMount || len(p.Disks) != 4 {
+	if p.Uuid != poolUUID || p.Label != "pool" || p.Role != RolePool || p.State != "mounted" || p.Mountdir != "/var/mnt/pool" || p.AutoMount || len(p.Disks) != 4 {
 		t.Fatalf("pool = %+v", p)
 	}
 	if len(st.Subvolumes) != 1 || st.Subvolumes[0].Path != "/var/mnt/pool/media" || st.Subvolumes[0].UsedBytes != -1 {
@@ -294,7 +302,7 @@ func TestStatusInvalidateDuringComputeDropsStaleResult(t *testing.T) {
 	go func() { _, _ = h.svc.Status(context.Background()); close(staleDone) }()
 	<-started
 
-	if err := h.svc.Mount(context.Background(), []string{"/dev/sdb"}, "pool"); err != nil {
+	if err := h.svc.Mount(context.Background(), poolUUID); err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := h.svc.Status(context.Background())
@@ -315,14 +323,14 @@ func TestStatusUsesStoredPoolName(t *testing.T) {
 	h := newHarness(t)
 	h.fake.On("lsblk").Reply(lsblk(false))
 	ctx := context.Background()
-	if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", Name: "Main Pool", AutoMount: true}); err != nil {
+	if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", Label: "Main Pool", AutoMount: true}); err != nil {
 		t.Fatal(err)
 	}
 	st, err := h.svc.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := st.Pools[0]; p.Name != "Main Pool" || !p.AutoMount {
+	if p := st.Pools[0]; p.Label != "Main Pool" || !p.AutoMount || p.FsLabel != "pool" {
 		t.Fatalf("pool = %+v", p)
 	}
 }
@@ -342,7 +350,7 @@ func TestMountRemembersPool(t *testing.T) {
 	h.fake.On("lsblk").Reply(lsblk(true))
 	h.fake.On("mount").Reply("")
 	ctx := context.Background()
-	if err := h.svc.Mount(ctx, []string{"/dev/sdb", "/dev/sda"}, "pool"); err != nil {
+	if err := h.svc.Mount(ctx, poolUUID); err != nil {
 		t.Fatal(err)
 	}
 	if p := h.pool(t); !p.AutoMount || p.Mountpoint != "/var/mnt/pool" {
@@ -361,73 +369,57 @@ func chattrs(h *harness) []string {
 	return out
 }
 
-func TestMountNames(t *testing.T) {
+func TestMountByUUID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	t.Run("no name is pool, under the root", func(t *testing.T) {
-		h := newHarness(t)
-		h.fake.On("lsblk").Reply(lsblk(true))
-		h.fake.On("mount").Reply("")
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, ""); err != nil {
-			t.Fatal(err)
-		}
-		if p := h.pool(t); p.Mountpoint != "/var/mnt/pool" {
-			t.Fatalf("pool = %+v", p)
-		}
-	})
-	t.Run("no name is the name it had", func(t *testing.T) {
+	t.Run("an array mounts by UUID where it mounts now", func(t *testing.T) {
 		h := newHarness(t)
 		h.fake.On("lsblk").Reply(lsblk(false))
 		h.fake.On("mount").Reply("")
-		if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/tank"}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, ""); err != nil {
+		if err := h.svc.Mount(ctx, poolUUID); err != nil {
 			t.Fatal(err)
 		}
 		var mounts []string
 		for _, c := range h.fake.Calls() {
 			if c.Name == "mount" {
-				mounts = append(mounts, c.Args[len(c.Args)-1])
+				mounts = append(mounts, strings.Join(c.Args, " "))
 			}
 		}
-		if !reflect.DeepEqual(mounts, []string{"/var/mnt/tank"}) {
-			t.Fatalf("mounted at %v", mounts)
+		if !reflect.DeepEqual(mounts, []string{"-t bcachefs UUID=" + poolUUID + " /var/mnt/pool"}) {
+			t.Fatalf("mounted with %v", mounts)
 		}
 	})
-	t.Run("no name, remembered outside the root, is pool", func(t *testing.T) {
+	t.Run("at its mount path once it has moved", func(t *testing.T) {
 		h := newHarness(t)
-		h.fake.On("lsblk").Reply(lsblk(true))
+		h.fake.On("lsblk").Reply(lsblk(false))
 		h.fake.On("mount").Reply("")
-		if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/pool", AutoMount: true}); err != nil {
+		if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/cache2", Role: RoleCache}); err != nil {
 			t.Fatal(err)
 		}
-		if st, err := h.svc.Status(ctx); err != nil || st.Pools[0].MountName != "pool" {
-			t.Fatalf("mount_name = %+v %v", st.Pools, err)
-		}
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, ""); err != nil {
+		if err := h.svc.Mount(ctx, poolUUID); err != nil {
 			t.Fatal(err)
 		}
-		if p := h.pool(t); p.Mountpoint != "/var/mnt/pool" {
-			t.Fatalf("pool = %+v", p)
+		if got := h.fake.CallsMatching("mount"); len(got) != 1 || got[0].Args[len(got[0].Args)-1] != "/cache2" {
+			t.Fatalf("mount = %v", got)
+		}
+		if got := chattrs(h); len(got) != 0 {
+			t.Fatalf("an array's mount path needs no guard: %v", got)
 		}
 	})
-	t.Run("a name is one directory", func(t *testing.T) {
+	t.Run("a bcachefs no array records is imported instead", func(t *testing.T) {
 		h := newHarness(t)
 		h.fake.On("lsblk").Reply(lsblk(false))
-		for _, name := range []string{"Pool", "a/b", "..", "-x", "/var/mnt/pool", strings.Repeat("a", 32)} {
-			if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, name); !errors.Is(err, ErrMountName) {
-				t.Errorf("%q: err = %v", name, err)
-			}
+		if err := h.svc.Mount(ctx, "not-recorded"); !errors.Is(err, ErrUnknownPool) {
+			t.Fatalf("err = %v", err)
 		}
 	})
-	t.Run("another pool's name is refused", func(t *testing.T) {
+	t.Run("an image without the mount point refuses", func(t *testing.T) {
 		h := newHarness(t)
-		h.fake.On("lsblk").Reply(lsblk(false))
-		if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: "another", Mountpoint: "/var/mnt/pool"}); err != nil {
+		h.svc.isDir = func(string) bool { return false }
+		if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/pool", Role: RolePool}); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, "pool"); !errors.Is(err, ErrNameTaken) {
+		if err := h.svc.Mount(ctx, poolUUID); !errors.Is(err, ErrNoMountPoint) {
 			t.Fatalf("err = %v", err)
 		}
 	})
@@ -441,7 +433,7 @@ func TestUnmountedDirectoryIsGuarded(t *testing.T) {
 		h.fake.On("lsblk").Reply(lsblk(false))
 		h.fake.On("chattr").Reply("")
 		h.fake.On("mount").Fail("wrong fs type")
-		if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, "pool"); err == nil {
+		if err := h.svc.Mount(ctx, poolUUID); err == nil {
 			t.Fatal("expected error")
 		}
 		if got, want := chattrs(h), []string{"-i /var/mnt/pool", "+i /var/mnt/pool"}; !reflect.DeepEqual(got, want) {
@@ -461,7 +453,7 @@ func TestUnmountedDirectoryIsGuarded(t *testing.T) {
 	})
 }
 
-func TestAutoMountSkipsPoolOutsideRoot(t *testing.T) {
+func TestAutoMountMountsAnArrayAtItsPath(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
@@ -471,10 +463,8 @@ func TestAutoMountSkipsPoolOutsideRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.svc.AutoMount(ctx)
-	for _, c := range h.fake.Calls() {
-		if c.Name == "mount" {
-			t.Fatalf("mounted outside the root: %v", c.Args)
-		}
+	if got := h.fake.CallsMatching("mount"); len(got) != 1 || strings.Join(got[0].Args, " ") != "-t bcachefs UUID="+poolUUID+" /pool" {
+		t.Fatalf("mount = %v", got)
 	}
 }
 
@@ -496,7 +486,7 @@ func TestStatusAfterMountIsFresh(t *testing.T) {
 		mounted.Store(true)
 		return cmdrunner.Result{}, nil
 	})
-	if err := h.svc.Mount(ctx, []string{"/dev/sdb"}, "pool"); err != nil {
+	if err := h.svc.Mount(ctx, poolUUID); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := h.svc.Status(ctx); err != nil || st.Pools[0].State != "mounted" {
@@ -508,11 +498,11 @@ func TestMountFailureLeavesConfigAlone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.fake.On("mount").Fail("wrong fs type")
-	if err := h.svc.Mount(context.Background(), []string{"/dev/sdb"}, "pool"); err == nil {
+	if err := h.svc.Mount(context.Background(), poolUUID); err == nil {
 		t.Fatal("expected error")
 	}
-	if len(h.cfg.Current().Pools) != 0 {
-		t.Fatal("failed mount must not be remembered")
+	if h.pool(t).AutoMount {
+		t.Fatal("a failed mount must not be remembered for the next boot")
 	}
 }
 
@@ -520,14 +510,14 @@ func TestUnmountRecordsAutoMountFalse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
-	if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", Name: "keep", AutoMount: true}); err != nil {
+	if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", Label: "keep", AutoMount: true}); err != nil {
 		t.Fatal(err)
 	}
 	h.fake.On("umount").Reply("")
 	if err := h.svc.Unmount(ctx, "/var/mnt/pool"); err != nil {
 		t.Fatal(err)
 	}
-	if p := h.pool(t); p.AutoMount || p.Name != "keep" {
+	if p := h.pool(t); p.AutoMount || p.Label != "keep" {
 		t.Fatalf("pool = %+v (entry must be kept, auto_mount off)", p)
 	}
 }
@@ -540,7 +530,7 @@ func TestUnmountUnknownPoolIsNoop(t *testing.T) {
 	if err := h.svc.Unmount(context.Background(), "/mnt/other"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.cfg.Current().Pools) != 0 {
+	if len(h.cfg.Current().Pools) != 1 {
 		t.Fatal("no pool entry should appear")
 	}
 }
@@ -549,13 +539,14 @@ func TestSetAutoMount(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
-	if err := h.svc.SetAutoMount(ctx, "nope", true); err == nil {
+	yes := true
+	if err := h.svc.UpdatePool(ctx, "nope", PoolPatch{AutoMount: &yes}); err == nil {
 		t.Fatal("unknown pool must error")
 	}
 	if _, err := h.cfg.UpsertPool(ctx, config.Pool{UUID: poolUUID, Mountpoint: "/var/mnt/pool", AutoMount: false}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.svc.SetAutoMount(ctx, poolUUID, true); err != nil {
+	if err := h.svc.UpdatePool(ctx, poolUUID, PoolPatch{AutoMount: &yes}); err != nil {
 		t.Fatal(err)
 	}
 	if p := h.pool(t); !p.AutoMount || p.Mountpoint != "/var/mnt/pool" {
@@ -582,9 +573,8 @@ func TestAutoMountMountsStoredPool(t *testing.T) {
 			order = append(order, c.Name+" "+strings.Join(c.Args, " "))
 		}
 	}
-	want := []string{"chattr -i /var/mnt/pool", "mount -t bcachefs /dev/sda:/dev/sdb:/dev/sdc:/dev/sdd /var/mnt/pool"}
+	want := []string{"chattr -i /var/mnt/pool", "mount -t bcachefs UUID=" + poolUUID + " /var/mnt/pool"}
 	if strings.Join(order, "|") != strings.Join(want, "|") {
-		// device order follows lsblk
 		t.Fatalf("calls = %v, want %v", order, want)
 	}
 }
@@ -789,10 +779,12 @@ func TestHTTPProblems(t *testing.T) {
 	}{
 		{"subvolume not empty", "DELETE", "/api/storage/subvolume?path=" + dir, "", http.StatusConflict, "subvolume_not_empty"},
 		{"unknown pool", "PATCH", "/api/storage/pools/nope", `{"auto_mount":true}`, http.StatusNotFound, "unknown_pool"},
-		{"command failure carries its message", "POST", "/api/storage/mount", `{"devices":["/dev/sdb"],"name":"pool"}`, http.StatusInternalServerError, "storage_failed"},
+		{"command failure carries its message", "POST", "/api/storage/mount", `{"uuid":"` + poolUUID + `"}`, http.StatusInternalServerError, "storage_failed"},
 		{"missing body", "POST", "/api/storage/mount", "", http.StatusBadRequest, "bad_request"},
-		{"no devices", "POST", "/api/storage/mount", `{"devices":[],"name":"pool"}`, http.StatusUnprocessableEntity, "bad_request"},
-		{"missing auto_mount", "PATCH", "/api/storage/pools/nope", `{}`, http.StatusUnprocessableEntity, "bad_request"},
+		{"no uuid", "POST", "/api/storage/mount", `{"uuid":""}`, http.StatusUnprocessableEntity, "bad_request"},
+		{"mount a stranger", "POST", "/api/storage/mount", `{"uuid":"nope"}`, http.StatusNotFound, "unknown_pool"},
+		{"a long label", "PATCH", "/api/storage/pools/" + poolUUID, `{"label":"` + strings.Repeat("x", 41) + `"}`, http.StatusBadRequest, "invalid_label"},
+		{"a role that is none", "POST", "/api/storage/pools", `{"role":"tank","disks":["/dev/sdb"]}`, http.StatusUnprocessableEntity, "bad_request"},
 		{"missing path", "DELETE", "/api/storage/subvolume", "", http.StatusUnprocessableEntity, "bad_request"},
 	} {
 		w, m := do(c.method, c.path, c.body)
@@ -800,7 +792,7 @@ func TestHTTPProblems(t *testing.T) {
 			t.Errorf("%s: got %d %v, want %d %s: %s", c.name, w.Code, m["code"], c.status, c.code, w.Body)
 		}
 	}
-	if _, m := do("POST", "/api/storage/mount", `{"devices":["/dev/sdb"],"name":"pool"}`); !strings.Contains(fmt.Sprint(m["detail"]), "wrong fs type") {
+	if _, m := do("POST", "/api/storage/mount", `{"uuid":"`+poolUUID+`"}`); !strings.Contains(fmt.Sprint(m["detail"]), "wrong fs type") {
 		t.Errorf("storage_failed lost mount's message: %v", m)
 	}
 }
@@ -824,7 +816,8 @@ func TestHTTPHappyPaths(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{"POST", "/api/storage/mount", `{"devices":["/dev/sdb"],"name":"pool"}`, http.StatusNoContent},
+		{"POST", "/api/storage/mount", `{"uuid":"` + poolUUID + `"}`, http.StatusNoContent},
+		{"PATCH", "/api/storage/pools/" + poolUUID, `{"label":"Media"}`, http.StatusNoContent},
 		{"POST", "/api/storage/unmount", `{"mountpoint":"/var/mnt/pool"}`, http.StatusNoContent},
 		{"POST", "/api/storage/subvolume", `{"path":"/var/mnt/pool/x"}`, http.StatusCreated},
 		{"DELETE", "/api/storage/subvolume?path=" + t.TempDir(), "", http.StatusNoContent},
@@ -861,12 +854,26 @@ func TestStatusCancelledCallerLeavesAHungCompute(t *testing.T) {
 }
 
 func TestCanonicalWritesOutTheMntLink(t *testing.T) {
-	t.Parallel()
+	// readlink is the package's: no t.Parallel.
+	readlink = func(p string) (string, error) {
+		if p == "/var/mnt/old" {
+			return "/pool2", nil
+		}
+		if p == "/var/mnt/odd" {
+			return "/srv", nil
+		}
+		return "", os.ErrInvalid
+	}
+	t.Cleanup(func() { readlink = os.Readlink })
 	for in, want := range map[string]string{
 		"/mnt/pool/media":     "/var/mnt/pool/media",
 		"/var/mnt/pool/media": "/var/mnt/pool/media",
 		"/mntx/pool":          "/mntx/pool",
 		"/srv/x":              "/srv/x",
+		"/var/mnt/old/media":  "/pool2/media",
+		"/mnt/old/media":      "/pool2/media",
+		"/var/mnt/old":        "/pool2",
+		"/var/mnt/odd/x":      "/var/mnt/odd/x",
 	} {
 		if got := Canonical(in); got != want {
 			t.Errorf("Canonical(%q) = %q, want %q", in, got, want)

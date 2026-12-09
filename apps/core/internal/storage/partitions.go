@@ -11,28 +11,24 @@ import (
 	"syscall"
 	"time"
 
+	"homelab-ngx.com/core/internal/storage/bcachefs"
 	"homelab-ngx.com/core/internal/store"
 )
 
 // A partition is a block device with a file system of its own that is not a
 // bcachefs pool: a partition of a disk, or a whole disk formatted without a
-// table. The daemon mounts one under MountRoot like a pool, by name, and
-// remembers it by the file system's UUID.
+// table. The daemon mounts one under MountRoot by name, and remembers it by
+// the file system's UUID. A partition is for copying files in a terminal and
+// for restores from the CLI: it is never storage for a stack.
+
+// systemPartTypes are partition types that are never offered.
+var systemPartTypes = bcachefs.SystemPartTypes
 
 // partitionFS are the file systems a partition is listed with, each with
 // the type mount is given. The image's build fails without their modules.
 var partitionFS = map[string]string{
 	"ext4": "ext4", "ext3": "ext3", "ext2": "ext2", "xfs": "xfs", "btrfs": "btrfs",
 	"exfat": "exfat", "vfat": "vfat", "ntfs": "ntfs3",
-}
-
-// systemPartTypes are partition types that are never offered: EFI system
-// partitions (GPT and MBR), the image's root and verity partitions, swap.
-var systemPartTypes = map[string]bool{
-	"c12a7328-f81f-11d2-ba4b-00a0c93ec93b": true, "0xef": true,
-	"4f68bce3-e8cd-4db1-96e7-fbcaf984b709": true,
-	"2c7357ed-ebd2-46d9-aec1-23d437ec2bf5": true,
-	"0657fd6d-a4ab-43c4-84e5-0933c84b4f4f": true, "0x82": true,
 }
 
 // DefaultPartitionName is the name of a partition without a usable label.
@@ -145,13 +141,17 @@ func (s *Service) findPartition(ctx context.Context, uuid string) (Partition, er
 	return Partition{}, fmt.Errorf("%w: %q", ErrUnknownPartition, uuid)
 }
 
-// nameTaken reports whether a pool or another partition has the name.
+// nameTaken reports whether an array, an old pool's symlink or another
+// partition has the name.
 func (s *Service) nameTaken(ctx context.Context, name, uuid string) bool {
 	mountpoint := Mountpoint(name)
 	for _, p := range s.cfg.Current().Pools {
-		if p.UUID != uuid && p.Mountpoint == mountpoint {
+		if p.UUID != uuid && p.MountedAt() == mountpoint {
 			return true
 		}
+	}
+	if s.isLink(mountpoint) {
+		return true
 	}
 	for _, r := range s.storedPartitions(ctx) {
 		if r.UUID != uuid && r.Name == name && r.AutoMount {
@@ -314,14 +314,14 @@ func statfs(path string) (total, free uint64, err error) {
 	return st.Blocks * uint64(st.Bsize), st.Bavail * uint64(st.Bsize), nil
 }
 
-// ErrNotAPlace is a folder asked for somewhere that is not a mounted pool
-// or partition, or under a name that is not one folder.
-var ErrNotAPlace = errors.New("a folder is made on a mounted pool or partition")
+// ErrNotAPlace is a folder asked for somewhere that is not a mounted array,
+// or under a name that is not one folder.
+var ErrNotAPlace = errors.New("a folder is made on a mounted Pool or Cache")
 
 var folderNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// FolderPlaces are the directories a folder can be made in: the mounted
-// pools, and the mounted partitions that are not read-only.
+// FolderPlaces are the directories a stack's folder can be made in: the
+// mounted arrays. Partitions are not offered: no stack's path can be on one.
 func (s *Service) FolderPlaces(ctx context.Context) ([]string, error) {
 	st, err := s.Status(ctx)
 	if err != nil {
@@ -333,17 +333,12 @@ func (s *Service) FolderPlaces(ctx context.Context) ([]string, error) {
 			out = append(out, p.Mountdir)
 		}
 	}
-	for _, p := range st.Partitions {
-		if p.State == "mounted" && !p.ReadOnly {
-			out = append(out, p.Mountdir)
-		}
-	}
 	return out, nil
 }
 
-// MakeFolder makes place/name and returns its path: a subvolume when place
-// is a bcachefs pool, a plain folder on a partition. An empty folder that
-// is there already is used; one with something in it is refused.
+// MakeFolder makes place/name, a subvolume on an array, and returns its
+// path. An empty folder that is there already is used; one with something
+// in it is refused.
 func (s *Service) MakeFolder(ctx context.Context, place, name string) (string, error) {
 	places, err := s.FolderPlaces(ctx)
 	if err != nil {

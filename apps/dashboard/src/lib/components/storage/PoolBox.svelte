@@ -6,22 +6,24 @@
   import RowMenu from "#lib/components/RowMenu.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import { bytes } from "#lib/format.ts";
-  import { capacity, diskCounts, flaggedDisks, fullness, metadataReconcileBlocked, poolBlocked, poolDiskState, removal, role, running, segmentColor, segments } from "#lib/storage.ts";
+  import { capacity, diskCounts, flaggedDisks, fullness, metadataReconcileBlocked, poolBlocked, poolDiskState, removal, role, roleNoun, running, segmentColor, segments } from "#lib/storage.ts";
 
   type Pool = Schema<"Pool">;
   type Disk = Schema<"Disk">;
 
   interface Props {
+    /** An array: a Cache or a Pool. */
     pool: Pool;
-    /** The pool's folders: the bar is split by them. */
+    /** The array's folders: the bar is split by them. */
     folders: Schema<"Subvolume">[];
     /** Disks, the removal's place among them, and the pool's actions; off shows the space alone. */
     advanced: boolean;
     /** A storage request is running: the actions wait. */
     busy: boolean;
-    /** This pool's Mount is the request running. */
+    /** This array's Mount is the request running. */
     mounting: boolean;
-    onMount: (name: string) => void;
+    onMount: () => void;
+    onRename: () => void;
     onAutoMount: (on: boolean) => void;
     onAddDisk: () => void;
     onRemoveDisk: (d: Disk) => void;
@@ -30,7 +32,7 @@
     /** Stops a removal, or clears one that ended. */
     onEndRemoval: () => void;
   }
-  let { pool: p, folders, advanced, busy, mounting, onMount, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
+  let { pool: p, folders, advanced, busy, mounting, onMount, onRename, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
 
   const mounted = $derived(p.state === "mounted");
   const cap = $derived(capacity(p));
@@ -43,10 +45,9 @@
   const reconcileMeta = $derived(p.usage?.reconcile_metadata_bytes ?? 0);
   const ssdCount = $derived(diskCounts(p).ssd);
   const metaBlocked = $derived(metadataReconcileBlocked(p));
-  /** The name typed for the mount; none typed is the pool's own. */
-  let name = $state("");
+  const noun = $derived(roleNoun(p.role));
 
-  const roleWord = { cache: "Cache", storage: "Storage", "": "–" } as const;
+  const roleWord = { fast: "fast disk", storage: "storage disk", "": "–" } as const;
   /** The removal's state, one plain word per phase. */
   const phaseWord = { moving: "moving files", removing: "removing", erasing: "erasing", done: "removed", failed: "failed" } as const;
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
@@ -87,10 +88,11 @@
   </div>
 {/snippet}
 
-<section class="overflow-hidden rounded-lg border border-line bg-surface" aria-label={p.mountdir || p.name}>
+<section class="overflow-hidden rounded-lg border border-line bg-surface" aria-label={p.label}>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-2">
-    <h2 class="font-semibold">{p.name}</h2>
-    {#if p.mountdir}<span class="text-muted">{p.mountdir}</span>{/if}
+    <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
+    <button type="button" class="btn btn-sm" disabled={busy} onclick={onRename}>Rename</button>
+    <span class="text-muted">{p.mountdir || p.mount_path}</span>
     <Pill tone={mounted ? "ok" : "idle"}>{mounted ? "mounted" : "unmounted"}</Pill>
     <span class="ml-auto text-xs text-muted">
       <Help label={p.data_replicas > 1 ? `${p.data_replicas} copies of each file` : "1 copy of each file"}>
@@ -105,30 +107,11 @@
 
   <div class="px-3 py-3">
     {#if !mounted}
-      <form
-        class="flex flex-wrap items-center justify-end gap-3"
-        onsubmit={(e) => {
-          e.preventDefault();
-          onMount(name.trim());
-        }}
-      >
-        <label class="flex min-w-0 items-center gap-2">
-          <span class="text-muted">/var/mnt/</span>
-          <input
-            class="input w-40 min-w-0"
-            aria-label="Mount Name"
-            autocomplete="off"
-            spellcheck="false"
-            pattern="[a-z0-9][a-z0-9-]*"
-            maxlength="31"
-            placeholder={p.mount_name}
-            bind:value={name}
-          />
-        </label>
-        <button type="submit" class="btn btn-primary" disabled={busy}>
-          {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount Pool{/if}
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" class="btn btn-primary" disabled={busy} onclick={onMount}>
+          {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount {noun}{/if}
         </button>
-      </form>
+      </div>
     {:else if cap}
       <div class="flex flex-col gap-2 tabular-nums sm:flex-row sm:items-center sm:gap-4">
         <div class="flex h-2 w-full overflow-hidden rounded-full bg-sunken sm:min-w-48 sm:flex-1" role="img" aria-label="{Math.round(cap.percent)}% used">
@@ -151,7 +134,7 @@
         </div>
       </div>
     {:else}
-      <p class="text-muted">The pool's size could not be read.</p>
+      <p class="text-muted">The {noun}'s size could not be read.</p>
     {/if}
     <!-- With the disks hidden, a removal shows here: it is long, and it can be stopped. -->
     {#if p.operation && (!advanced || !p.disks.some((d) => d.path === p.operation?.disk))}
@@ -195,7 +178,7 @@
             <th scope="col" class="label px-3 py-2">Disk</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Label</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">
-              <Help label="Role">New files land on the cache disks and move to the storage disks later.</Help>
+              <Help label="Role">New files land on the fast disks and move to the storage disks later.</Help>
             </th>
             <th scope="col" class="label px-3 py-2">Health</th>
             <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Temperature</th>
@@ -252,8 +235,8 @@
         {#if cachedBytes > 0}
           <div class="flex items-center gap-2">
             <dt class="text-muted">
-              <Help label="SSD Cache">
-                bcachefs keeps recently written or read data cached on the SSD tier and evicts it as space is needed.
+              <Help label="Held on Fast Disks">
+                bcachefs keeps recently written or read data on the fast disks as well, and drops it as space is needed.
               </Help>
             </dt>
             <dd>{bytes(cachedBytes)}</dd>
@@ -272,7 +255,7 @@
             <dt class="text-muted">
               <Help label="Pending Metadata">
                 {#if metaBlocked}
-                  bcachefs keeps {p.metadata_replicas} metadata copies on the SSD tier, while the pool has {ssdCount} SSD. Pending metadata waits until a second SSD is added.
+                  bcachefs keeps {p.metadata_replicas} metadata copies on the fast disks, while the {noun} has {ssdCount} SSD. Pending metadata waits until a second SSD is added.
                 {:else}
                   Metadata waiting to move to its target tier or copy count in the background.
                 {/if}
@@ -288,15 +271,15 @@
     <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line px-3 py-2.5">
       <span class="flex items-center gap-2">
         <span aria-hidden="true">Mount at Startup</span>
-        <Switch checked={p.auto_mount} label="Mount {p.name} at startup" disabled={busy} onChange={onAutoMount} />
+        <Switch checked={p.auto_mount} label="Mount {p.label} at startup" disabled={busy} onChange={onAutoMount} />
       </span>
       {#if blocked}<span class="text-xs text-muted">{blocked}</span>{/if}
       <span class="ml-auto flex flex-wrap gap-2">
         {#if mounted}
           <button type="button" class="btn btn-sm" disabled={busy || !!blocked} title={blocked || undefined} onclick={onAddDisk}>Add Disk</button>
-          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount Pool…</button>
+          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount {noun}…</button>
         {/if}
-        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete Pool…</button>
+        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete {noun}…</button>
       </span>
     </div>
   {/if}

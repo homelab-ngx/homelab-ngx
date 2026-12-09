@@ -236,7 +236,10 @@ func (d Deps) caddy(ctx context.Context) Result {
 // ── disk ─────────────────────────────────────────────────────────────────────
 
 // mounts are the filesystems the disk check inspects: Mounts, or /, the
-// cache directory and the pools (the directories under storage.MountRoot).
+// cache directory, the directories under storage.MountRoot (partitions, and
+// arrays made before roles) and the arrays' mount paths that are mounted.
+// An unmounted mount path is a folder on the read-only root, whose numbers
+// mean nothing here.
 func (d Deps) mounts() []string {
 	if len(d.Mounts) > 0 {
 		return d.Mounts
@@ -251,6 +254,29 @@ func (d Deps) mounts() []string {
 	for _, e := range pools {
 		if e.IsDir() {
 			out = append(out, filepath.Join(storage.MountRoot, e.Name()))
+		}
+	}
+	mounted := mountpoints("/proc/self/mountinfo")
+	for _, role := range []string{storage.RoleCache, storage.RolePool} {
+		for n := 1; n <= storage.MaxArrays; n++ {
+			if p := storage.ArrayPath(role, n); mounted[p] {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// mountpoints are the mount points mountinfo lists.
+func mountpoints(mountinfo string) map[string]bool {
+	out := map[string]bool{}
+	b, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) >= 5 {
+			out[f[4]] = true
 		}
 	}
 	return out

@@ -370,6 +370,12 @@ func (s *S) spare() string {
 	return strings.Join(w, " ")
 }
 
+// arrays: the version that runs has arrays, with a role and a mount path
+// fixed by it (/pool, /pool2 … /cache …), and imports a bcachefs it finds.
+func (s *S) arrays() bool {
+	return s.has("arrays with a role and a mount path", s.apiHas("storage", func(v any) bool { return hasKey(v, "found") }))
+}
+
 func (s *S) pool(uuid string) any { return find(s.getJ("storage"), "pools", "uuid", uuid) }
 
 // poolLifecycle: a second pool on vde, vdf and vdg, made, grown, shrunk and
@@ -389,19 +395,35 @@ func (s *S) poolLifecycle() {
 	if sp := s.spare(); sp != "/dev/vde: /dev/vdf: /dev/vdg:" {
 		s.die("the spare disks are not vde, vdf and vdg, blank: %s", sp)
 	}
-	if s.code("POST", "storage/pools", `{"name":"scratch","disks":["/dev/vde"],"copies":2}`) != 409 {
+	// Arrays mount at a path fixed by role and number; before them, a pool
+	// mounted under /var/mnt by its name.
+	arr := s.arrays()
+	scratch, mainKey := "/var/mnt/scratch", "name"
+	if arr {
+		scratch, mainKey = "/pool2", "label"
+	}
+	create := func(disks string, copies int) string {
+		if arr {
+			return fmt.Sprintf(`{"role":"pool","label":"scratch","disks":%s,"copies":%d}`, disks, copies)
+		}
+		return fmt.Sprintf(`{"name":"scratch","disks":%s,"copies":%d}`, disks, copies)
+	}
+	if s.code("POST", "storage/pools", create(`["/dev/vde"]`, 2)) != 409 {
 		s.die("two copies on one disk were not refused")
 	}
-	if s.code("POST", "storage/pools", `{"name":"scratch","disks":["/dev/vda"],"copies":1}`) != 409 {
+	if s.code("POST", "storage/pools", create(`["/dev/vda"]`, 1)) != 409 {
 		s.die("a pool on the system disk was not refused")
 	}
-	st := s.post("storage/pools", `{"name":"scratch","disks":["/dev/vde","/dev/vdf"],"copies":2}`, "the pool was not made")
+	st := s.post("storage/pools", create(`["/dev/vde","/dev/vdf"]`, 2), "the pool was not made")
 	uuid := sAt(st, "uuid")
-	if got := fmt.Sprintf("%s %s %s %s %d", sAt(st, "state"), sAt(st, "mountdir"), sAt(st, "data_replicas"), sAt(st, "auto_mount"), len(list(st, "disks"))); got != "mounted /var/mnt/scratch 2 true 2" {
-		s.die("the new pool is not mounted at /var/mnt/scratch with 2 copies on 2 disks: %s", compact(st))
+	if got := fmt.Sprintf("%s %s %s %s %d", sAt(st, "state"), sAt(st, "mountdir"), sAt(st, "data_replicas"), sAt(st, "auto_mount"), len(list(st, "disks"))); got != "mounted "+scratch+" 2 true 2" {
+		s.die("the new pool is not mounted at %s with 2 copies on 2 disks: %s", scratch, compact(st))
 	}
-	if !strings.Contains(s.out("findmnt -no FSTYPE /var/mnt/scratch"), "bcachefs") {
-		s.die("/var/mnt/scratch is not mounted")
+	if !strings.Contains(s.out("findmnt -no FSTYPE "+scratch), "bcachefs") {
+		s.die("%s is not mounted", scratch)
+	}
+	if arr && sAt(st, "label")+" "+sAt(st, "role")+" "+sAt(st, "mount_path") != "scratch pool "+scratch {
+		s.die("the new pool's label, role and path: %s", compact(st))
 	}
 
 	// A disk with a file system on it is erased only with the pool's name.
@@ -425,8 +447,8 @@ func (s *S) poolLifecycle() {
 	}
 
 	// Removing a disk moves its data to the others first.
-	s.must("dd if=/dev/urandom of=/var/mnt/scratch/file bs=1M count=300 status=none && sync")
-	sum := s.must("sha256sum < /var/mnt/scratch/file")
+	s.must("dd if=/dev/urandom of=" + scratch + "/file bs=1M count=300 status=none && sync")
+	sum := s.must("sha256sum < " + scratch + "/file")
 	if s.code("DELETE", "storage/pools/"+uuid+"/disks?disk=/dev/vde", nil) != 202 {
 		s.die("the removal of vde did not start")
 	}
@@ -451,7 +473,7 @@ func (s *S) poolLifecycle() {
 	if strings.Join(paths, " ") != "/dev/vdf /dev/vdg" {
 		s.die("the pool's disks are not vdf and vdg after the removal")
 	}
-	if s.must("sha256sum < /var/mnt/scratch/file") != sum {
+	if s.must("sha256sum < "+scratch+"/file") != sum {
 		s.die("the file changed when vde left")
 	}
 	if sp := s.spare(); sp != "/dev/vde:" {
@@ -466,7 +488,7 @@ func (s *S) poolLifecycle() {
 
 	// A pool a stack keeps a folder on is not deleted; this one is, by name.
 	main := find(s.getJ("storage"), "pools", "mountdir", s.st.Pool)
-	mainUUID, mainName := sAt(main, "uuid"), sAt(main, "name")
+	mainUUID, mainName := sAt(main, "uuid"), sAt(main, mainKey)
 	if s.code("DELETE", "storage/pools/"+mainUUID+"?confirm="+mainName, nil) != 409 {
 		s.die("the pool the stack uses was not refused")
 	}
@@ -476,7 +498,12 @@ func (s *S) poolLifecycle() {
 	if s.code("DELETE", "storage/pools/"+uuid+"?confirm=scratch", nil) != 204 {
 		s.die("the pool was not deleted")
 	}
-	if !s.test("! findmnt /var/mnt/scratch >/dev/null && ! test -e /var/mnt/scratch") {
+	if arr {
+		// The image's empty mount point stays, and takes no writes.
+		if !s.test("! findmnt " + scratch + " >/dev/null && test -d " + scratch + " && ! touch " + scratch + "/x 2>/dev/null") {
+			s.die("%s is still mounted, or can be written to", scratch)
+		}
+	} else if !s.test("! findmnt /var/mnt/scratch >/dev/null && ! test -e /var/mnt/scratch") {
 		s.die("/var/mnt/scratch is still there")
 	}
 	if sp := s.spare(); sp != "/dev/vde: /dev/vdf: /dev/vdg:" {
@@ -497,6 +524,104 @@ func (s *S) poolLifecycle() {
 	}
 	s.st.Lifecycle = true
 	s.ok("a pool made on vde and vdf, grown with vdg (erased by name), shrunk by vde with its file kept, and deleted; the stack's pool refused")
+	if arr {
+		s.cacheRole()
+	}
+}
+
+// importPool imports the bcachefs step 5 formatted on vdb and vdc by hand,
+// which no array records, as a Pool. It mounts at /pool by its UUID, keeps
+// its own settings, and its folder takes no writes while it is unmounted.
+func (s *S) importPool() string {
+	s.t.Helper()
+	uuid := s.must("blkid -o value -s UUID /dev/vdb")
+	var f any
+	if !s.until(30*time.Second, func() bool { f = find(s.getJ("storage"), "found", "uuid", uuid); return f != nil }) {
+		s.die("the bcachefs on vdb and vdc is not found: %s", compact(at(s.getJ("storage"), "found")))
+	}
+	if got := fmt.Sprintf("%s %d %d %v", sAt(f, "state"), len(list(f, "disks")), int(nAt(f, "data_replicas")), at(f, "encrypted")); got != "unmounted 2 2 false" {
+		s.die("the found bcachefs: %s", compact(f))
+	}
+	if c := s.call("POST", "storage/import", map[string]string{"uuid": uuid}); c.Status/100 != 4 {
+		s.die("an import without a role answered %s", c)
+	}
+	p := s.post("storage/import", map[string]string{"uuid": uuid, "role": "pool", "label": "Main"}, "the import was refused")
+	if got := fmt.Sprintf("%s %s %s %s %s %d", sAt(p, "label"), sAt(p, "role"), sAt(p, "mount_path"), sAt(p, "mountdir"), sAt(p, "state"), int(nAt(p, "data_replicas"))); got != "Main pool /pool /pool mounted 2" {
+		s.die("the imported pool: %s", compact(p))
+	}
+	if !strings.Contains(s.out("findmnt -no FSTYPE /pool"), "bcachefs") {
+		s.die("/pool is not mounted")
+	}
+	if c := s.call("POST", "storage/import", map[string]string{"uuid": uuid, "role": "pool"}).Problem(); c != "recorded" {
+		s.die("a second import answered %q", c)
+	}
+	s.ask("POST", "storage/unmount", `{"mountpoint":"/pool"}`, "unmount refused")
+	if !s.test("! findmnt /pool >/dev/null && ! touch /pool/x 2>/dev/null") {
+		s.die("the unmounted /pool can be written to")
+	}
+	s.ask("POST", "storage/mount", map[string]string{"uuid": uuid}, "the mount by UUID was refused")
+	if !strings.Contains(s.out("findmnt -no FSTYPE /pool"), "bcachefs") {
+		s.die("/pool is not mounted again")
+	}
+	return "/pool"
+}
+
+// movedPool: the first boot of a version with arrays moved the pool a
+// version before them mounted under /var/mnt to /pool, rewrote the stack's
+// path to match, and left the old path as a link to the new one.
+func (s *S) movedPool() {
+	s.t.Helper()
+	old := s.st.Pool
+	p := find(s.getJ("storage"), "pools", "mount_path", "/pool")
+	if got := fmt.Sprintf("%s %s %s", sAt(p, "role"), sAt(p, "mountdir"), sAt(p, "state")); got != "pool /pool mounted" {
+		s.die("the pool from %s is not mounted at /pool: %s", old, compact(at(s.getJ("storage"), "pools")))
+	}
+	if got := s.out("readlink " + old); got != "/pool" {
+		s.die("%s is not a link to /pool: %q", old, got)
+	}
+	if v := s.getJ("stacks/site"); !strings.Contains(compact(at(v, "variables")), `"/pool/site"`) {
+		s.die("the stack's path did not move to /pool/site: %s", compact(at(v, "variables")))
+	}
+	s.st.Pool = "/pool"
+	s.ok("the pool under %s moved to /pool, the stack's path with it, and %s is a link to it", old, old)
+}
+
+// cacheRole makes a Cache on vde: it takes the role's defaults (one copy,
+// no targets) and the first Cache path, its label changes alone, and the
+// folders stacks may not be given on it are refused.
+func (s *S) cacheRole() {
+	s.t.Helper()
+	c := s.post("storage/pools", `{"role":"cache","disks":["/dev/vde"]}`, "the Cache was not made")
+	uuid := sAt(c, "uuid")
+	if got := fmt.Sprintf("%s %s %s %s %d %q", sAt(c, "label"), sAt(c, "role"), sAt(c, "mount_path"), sAt(c, "state"), int(nAt(c, "data_replicas")), sAt(c, "foreground_target")); got != `Cache cache /cache mounted 1 ""` {
+		s.die("the new Cache: %s", compact(c))
+	}
+	if !strings.Contains(s.out("findmnt -no FSTYPE /cache"), "bcachefs") {
+		s.die("/cache is not mounted")
+	}
+	s.ask("PATCH", "storage/pools/"+uuid, `{"label":"Fast"}`, "the rename was refused")
+	if p := s.pool(uuid); sAt(p, "label")+" "+sAt(p, "mount_path")+" "+sAt(p, "mountdir") != "Fast /cache /cache" {
+		s.die("the renamed Cache: %s", compact(p))
+	}
+	refused := []string{"/cache/appdata/site", "/cache/.snapshots/x"}
+	if s.st.Part != "" {
+		refused = append(refused, s.st.Part+"/site")
+	}
+	s.must("mkdir -p /cache/appdata/site /cache/.snapshots/x")
+	for _, p := range refused {
+		if c := s.code("PUT", "stacks/site/variables/SITE_DIR", map[string]string{"value": p}); c != 422 {
+			s.die("a stack was given %s: %d", p, c)
+		}
+	}
+	s.must("rm -rf /cache/appdata /cache/.snapshots")
+	if c := s.code("DELETE", "storage/pools/"+uuid+"?confirm=Cache", nil); c != 422 {
+		s.die("a delete under the old label answered %d", c)
+	}
+	s.ask("DELETE", "storage/pools/"+uuid+"?confirm=Fast", nil, "the Cache was not deleted")
+	if sp := s.spare(); sp != "/dev/vde: /dev/vdf: /dev/vdg:" {
+		s.die("the deleted Cache's disk is not a blank spare disk: %s", sp)
+	}
+	s.ok("a Cache on vde at /cache with one copy and no targets, renamed Fast, and deleted; app data, snapshots and partitions refused as a stack's folder")
 }
 
 // subvolumeProfiles checks per-disk fs usage, cache/reconcile stats, and
@@ -535,14 +660,18 @@ func (s *S) subvolumeProfiles() {
 	if ls := strings.TrimSpace(s.must("lsblk -dno NAME,ROTA /dev/vde /dev/vdf /dev/vdg | awk '{print $1\":\"$2}' | tr '\\n' ' '")); ls != "vde:0 vdf:1 vdg:1" {
 		s.die("unexpected rotational flags on test disks: %q", ls)
 	}
-	tiered := s.post("storage/pools", `{"name":"tiered","disks":["/dev/vde","/dev/vdf","/dev/vdg"],"copies":2}`, "tiered pool was not made")
+	body, dir := `{"name":"tiered","disks":["/dev/vde","/dev/vdf","/dev/vdg"],"copies":2}`, "/var/mnt/tiered"
+	if s.arrays() {
+		body, dir = `{"role":"pool","label":"tiered","disks":["/dev/vde","/dev/vdf","/dev/vdg"]}`, "/pool2"
+	}
+	tiered := s.post("storage/pools", body, "tiered pool was not made")
 	uuid := sAt(tiered, "uuid")
 	if got := fmt.Sprintf("%s %s %s %s %s %d %d",
 		sAt(tiered, "foreground_target"), sAt(tiered, "promote_target"), sAt(tiered, "background_target"),
 		sAt(tiered, "metadata_target"), sAt(tiered, "state"), int(nAt(tiered, "data_replicas")), int(nAt(tiered, "metadata_replicas"))); got != "ssd ssd hdd ssd mounted 2 2" {
 		s.die("tiered pool targets/replicas unexpected: %q (%s)", got, compact(tiered))
 	}
-	s.must("dd if=/dev/urandom of=/var/mnt/tiered/warmup bs=1M count=32 status=none && sync")
+	s.must("dd if=/dev/urandom of=" + dir + "/warmup bs=1M count=32 status=none && sync")
 	tieredAfterWrite := s.pool(uuid)
 	for _, d := range list(tieredAfterWrite, "disks") {
 		if nAt(d, "usage.used_bytes") <= 0 {
@@ -553,53 +682,53 @@ func (s *S) subvolumeProfiles() {
 	reconcileMeta := int64(nAt(at(tieredAfterWrite, "usage"), "reconcile_metadata_bytes"))
 
 	// C. Create subvolumes and verify hot / cold / cached profiles and copies on real bcachefs.
-	s.ask(http.MethodPost, "storage/subvolume", `{"path":"/var/mnt/tiered/hotvol"}`, "hotvol was not created")
-	s.ask(http.MethodPost, "storage/subvolume", `{"path":"/var/mnt/tiered/coldvol"}`, "coldvol was not created")
+	s.ask(http.MethodPost, "storage/subvolume", `{"path":"`+dir+`/hotvol"}`, "hotvol was not created")
+	s.ask(http.MethodPost, "storage/subvolume", `{"path":"`+dir+`/coldvol"}`, "coldvol was not created")
 
 	sub := func(path string) any { return find(s.getJ("storage"), "subvolumes", "path", path) }
-	if p := sAt(sub("/var/mnt/tiered/hotvol"), "profile"); p != "cached" {
+	if p := sAt(sub(dir+"/hotvol"), "profile"); p != "cached" {
 		s.die("initial hotvol profile = %q, want cached", p)
 	}
 
 	// Hot + 1 copy via API.
-	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"/var/mnt/tiered/hotvol","profile":"hot","copies":1}`); r.Status != http.StatusNoContent {
+	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"`+dir+`/hotvol","profile":"hot","copies":1}`); r.Status != http.StatusNoContent {
 		s.die("PATCH hot+1x: %s", r)
 	}
-	hot := sub("/var/mnt/tiered/hotvol")
+	hot := sub(dir + "/hotvol")
 	if got := fmt.Sprintf("%s %d %s %s %s", sAt(hot, "profile"), int(nAt(hot, "data_replicas")), sAt(hot, "foreground_target"), sAt(hot, "background_target"), sAt(hot, "promote_target")); got != "hot 1 ssd ssd ssd" {
 		s.die("hotvol after PATCH = %q (%s)", got, compact(hot))
 	}
-	s.must("dd if=/dev/urandom of=/var/mnt/tiered/hotvol/test bs=1M count=4 status=none && sync")
-	hotSum := s.must("sha256sum < /var/mnt/tiered/hotvol/test")
-	if got := s.must("sha256sum < /var/mnt/tiered/hotvol/test"); got != hotSum {
+	s.must("dd if=/dev/urandom of=" + dir + "/hotvol/test bs=1M count=4 status=none && sync")
+	hotSum := s.must("sha256sum < " + dir + "/hotvol/test")
+	if got := s.must("sha256sum < " + dir + "/hotvol/test"); got != hotSum {
 		s.die("hotvol file checksum mismatch")
 	}
 
 	// Cold via API (verifies real bcachefs `set-file-option --promote_target=none`).
-	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"/var/mnt/tiered/coldvol","profile":"cold"}`); r.Status != http.StatusNoContent {
+	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"`+dir+`/coldvol","profile":"cold"}`); r.Status != http.StatusNoContent {
 		s.die("PATCH cold: %s", r)
 	}
-	cold := sub("/var/mnt/tiered/coldvol")
+	cold := sub(dir + "/coldvol")
 	if got := fmt.Sprintf("%s %s %s %s", sAt(cold, "profile"), sAt(cold, "foreground_target"), sAt(cold, "background_target"), sAt(cold, "promote_target")); got != "cold hdd hdd none" {
 		s.die("coldvol after PATCH = %q (%s)", got, compact(cold))
 	}
-	rawColdOpt := s.must("bcachefs get-file-option /var/mnt/tiered/coldvol")
+	rawColdOpt := s.must("bcachefs get-file-option " + dir + "/coldvol")
 	if !strings.Contains(rawColdOpt, "promote_target") || !strings.Contains(rawColdOpt, "none") {
 		s.die("unexpected bcachefs get-file-option output for coldvol:\n%s", rawColdOpt)
 	}
-	s.must("dd if=/dev/urandom of=/var/mnt/tiered/coldvol/test bs=1M count=4 status=none && sync")
-	coldSum := s.must("sha256sum < /var/mnt/tiered/coldvol/test")
-	if got := s.must("sha256sum < /var/mnt/tiered/coldvol/test"); got != coldSum {
+	s.must("dd if=/dev/urandom of=" + dir + "/coldvol/test bs=1M count=4 status=none && sync")
+	coldSum := s.must("sha256sum < " + dir + "/coldvol/test")
+	if got := s.must("sha256sum < " + dir + "/coldvol/test"); got != coldSum {
 		s.die("coldvol file checksum mismatch")
 	}
 
 	// Reset hotvol to Cached + pool default copies via CLI, confirming `-` clears overrides cleanly.
-	s.must("homelab storage subvolume-profile --profile cached --copies 0 /var/mnt/tiered/hotvol")
-	hotReset := sub("/var/mnt/tiered/hotvol")
+	s.must("homelab storage subvolume-profile --profile cached --copies 0 " + dir + "/hotvol")
+	hotReset := sub(dir + "/hotvol")
 	if sAt(hotReset, "profile") != "cached" || hasKey(hotReset, "data_replicas") {
 		s.die("hotvol after CLI reset still has overrides: %s", compact(hotReset))
 	}
-	if rawHotOpt := strings.TrimSpace(s.out("bcachefs get-file-option /var/mnt/tiered/hotvol")); rawHotOpt != "" {
+	if rawHotOpt := strings.TrimSpace(s.out("bcachefs get-file-option " + dir + "/hotvol")); rawHotOpt != "" {
 		s.die("bcachefs get-file-option not empty after CLI reset: %q", rawHotOpt)
 	}
 
@@ -610,16 +739,16 @@ func (s *S) subvolumeProfiles() {
 	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"`+s.st.Pool+`/site","copies":3}`); r.Status != http.StatusConflict || r.Problem() != "too_few_disks" {
 		s.die("copies > disks expected 409 too_few_disks, got %s", r)
 	}
-	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"/var/mnt/tiered/missing","profile":"hot"}`); r.Status != http.StatusNotFound || r.Problem() != "unknown_subvolume" {
+	if r := s.call(http.MethodPatch, "storage/subvolume", `{"path":"`+dir+`/missing","profile":"hot"}`); r.Status != http.StatusNotFound || r.Problem() != "unknown_subvolume" {
 		s.die("missing subvolume expected 404 unknown_subvolume, got %s", r)
 	}
 
 	// D. Clean up test subvolumes and pool so spare disks return blank.
-	s.must("rm -f /var/mnt/tiered/warmup /var/mnt/tiered/hotvol/test /var/mnt/tiered/coldvol/test")
-	if r := s.call(http.MethodDelete, "storage/subvolume?path=/var/mnt/tiered/hotvol", nil); r.Status != http.StatusNoContent {
+	s.must("rm -f " + dir + "/warmup " + dir + "/hotvol/test " + dir + "/coldvol/test")
+	if r := s.call(http.MethodDelete, "storage/subvolume?path="+dir+"/hotvol", nil); r.Status != http.StatusNoContent {
 		s.die("delete hotvol: %s", r)
 	}
-	if r := s.call(http.MethodDelete, "storage/subvolume?path=/var/mnt/tiered/coldvol", nil); r.Status != http.StatusNoContent {
+	if r := s.call(http.MethodDelete, "storage/subvolume?path="+dir+"/coldvol", nil); r.Status != http.StatusNoContent {
 		s.die("delete coldvol: %s", r)
 	}
 	if r := s.call(http.MethodDelete, "storage/pools/"+uuid+"?confirm=tiered", nil); r.Status != http.StatusNoContent {
