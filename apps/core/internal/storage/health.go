@@ -27,21 +27,10 @@ import (
 // pool2, or var/mnt/<name> for an array made before roles).
 const problemScope = "storage-"
 
-// problemsInterval is how often the problems are checked besides on every
-// mount change. Each check computes the status and reads every mounted
-// array's superblock once, as the SMART readings do: the same pace, so a
-// disk is not read more often than it already was.
-const problemsInterval = healthInterval
-
 const (
 	fullWarnPercent = 90
 	fullBadPercent  = 97
 )
-
-// counterHold is how long a rise in an error counter keeps its problem
-// open: a counter does not go down, so the problem clears once it has not
-// risen for this long.
-const counterHold = 24 * time.Hour
 
 // countersKey is the meta row that keeps the error counters across
 // restarts, so a rise while the daemon was down is still seen.
@@ -73,7 +62,8 @@ func arrayKey(prefix, mountPath string) string {
 }
 
 // CheckProblems reads every recorded array's state and sets the storage
-// problems to match. It runs on a timer and after every mount change.
+// problems to match. It runs every StorageSettings.CheckEveryHours, after a
+// change to the settings and after every mount change.
 func (s *Service) CheckProblems(ctx context.Context) {
 	if s.problems == nil {
 		return
@@ -169,7 +159,7 @@ func (s *Service) problemsFor(ctx context.Context, st StorageStatus) []notificat
 		}
 	}
 	s.saveCounters(ctx)
-	return append(out, s.counterProblems()...)
+	return append(out, s.counterProblems(s.errorHold(ctx))...)
 }
 
 // stacksOn names the stacks whose state is on the array at mountPath, sorted.
@@ -222,8 +212,8 @@ func (s *Service) readCounters(ctx context.Context, sp config.Pool, p Pool) {
 	}
 }
 
-// counterProblems are the problems of the counters that rose within the hold.
-func (s *Service) counterProblems() []notifications.Problem {
+// counterProblems are the problems of the counters that rose within hold.
+func (s *Service) counterProblems(hold time.Duration) []notifications.Problem {
 	var out []notifications.Problem
 	keys := make([]string, 0, len(s.counters))
 	for k := range s.counters {
@@ -232,7 +222,7 @@ func (s *Service) counterProblems() []notifications.Problem {
 	slices.Sort(keys)
 	for _, k := range keys {
 		c := s.counters[k]
-		if c.RoseAt.IsZero() || s.now().Sub(c.RoseAt) >= counterHold {
+		if c.RoseAt.IsZero() || s.now().Sub(c.RoseAt) >= hold {
 			continue
 		}
 		rise, total := strconv.FormatUint(c.Rise, 10), strconv.FormatUint(c.Total, 10)

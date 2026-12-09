@@ -356,6 +356,16 @@ describe("the demo's API", () => {
     expect((await d.get<Schema<"Coverage">>("/backup-coverage")).warn).toBe(false);
   });
 
+  it("saves the storage settings and refuses ones out of range", async () => {
+    const d = demo();
+    expect(await d.get<Schema<"StorageSettings">>("/storage-settings")).toEqual({ check_every_hours: 6, error_hold_hours: 24 });
+    expect((await d.send("PUT", "/storage-settings", { check_every_hours: 0, error_hold_hours: 24 })).status).toBe(400);
+    expect((await d.send("PUT", "/storage-settings", { check_every_hours: 6, error_hold_hours: 721 })).status).toBe(400);
+    const next = { check_every_hours: 1, error_hold_hours: 168 };
+    expect((await d.send("PUT", "/storage-settings", next)).status).toBe(200);
+    expect(await d.get<Schema<"StorageSettings">>("/storage-settings")).toEqual(next);
+  });
+
   it("ignores and restores recommended backup folders and exposes booted_at on /version", async () => {
     const d = demo();
     const before = await d.get<Schema<"Coverage">>("/backup-coverage");

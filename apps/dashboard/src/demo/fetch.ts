@@ -398,6 +398,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/auth": () => ({ password_set: true, signed_in: true }),
   "/backup-coverage": (h) => coverage(h),
   "/backup-settings": (h) => h.backupSettings,
+  "/storage-settings": (h) => h.storageSettings,
   "/backup-destinations": (h) => h.destinations,
   "/backup-runs/{run}": (h, c) => runDetail(h, Number(c.path.run)),
   "/backups": (h) => h.backups,
@@ -982,6 +983,16 @@ const puts: Acts<"put"> = {
       throw new DemoProblem(400, "invalid_time_limit", "time_limit_hours must be 0 to 720");
     h.backupSettings = { priority, warn_uncovered: c.body.warn_uncovered === true, time_limit_hours: hours };
     return { status: 200, body: h.backupSettings };
+  },
+  "/storage-settings": (h, c) => {
+    const every = Number(c.body.check_every_hours);
+    const hold = Number(c.body.error_hold_hours);
+    if (!Number.isInteger(every) || every < 1 || every > 24)
+      throw new DemoProblem(400, "invalid_check_every", "check_every_hours must be 1 to 24");
+    if (!Number.isInteger(hold) || hold < 1 || hold > 720)
+      throw new DemoProblem(400, "invalid_error_hold", "error_hold_hours must be 1 to 720");
+    h.storageSettings = { check_every_hours: every, error_hold_hours: hold };
+    return { status: 200, body: h.storageSettings };
   },
   "/system/power-profile": (h, c) => {
     const p = String(c.body.profile);

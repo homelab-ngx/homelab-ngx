@@ -292,7 +292,7 @@ func TestStorageErrorCountersRaiseOnARise(t *testing.T) {
 	}
 
 	// Flat for a day, they clear.
-	w.now = w.now.Add(counterHold)
+	w.now = w.now.Add(24 * time.Hour)
 	if got := w.check(t); len(got) != 0 {
 		t.Fatalf("a day without a rise: %v", got)
 	}

@@ -621,3 +621,17 @@ export function suggestedAppDataPool(pools: Pool[], suggestedUUID?: string): Poo
   }
   return candidates[0] ?? null;
 }
+
+// ---- the storage settings ----
+
+/** How often the arrays' health may be checked, in hours. */
+export const CHECK_INTERVALS = [1, 6, 12, 24];
+
+/** How long an error problem may stay open after its last rise, in hours. */
+export const ERROR_HOLDS = [24, 72, 168];
+
+/** Hours in words, as days where they divide: "6 hours", "1 day", "3 days". */
+export function hoursLabel(hours: number): string {
+  if (hours % 24 === 0) return hours === 24 ? "1 day" : `${hours / 24} days`;
+  return hours === 1 ? "1 hour" : `${hours} hours`;
+}

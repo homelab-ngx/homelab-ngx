@@ -169,12 +169,14 @@ type Service struct {
 	mountWatchEvery time.Duration
 
 	// Storage problems (health.go).
-	problems      ProblemSink
-	problemMu     sync.Mutex // one reconcile at a time
-	counters      map[string]errorCounter
-	countersReady bool
-	countersSaved string // the counters as last stored
-	problemsEvery time.Duration
+	problems        ProblemSink
+	problemMu       sync.Mutex // one reconcile at a time
+	counters        map[string]errorCounter
+	countersReady   bool
+	countersSaved   string // the counters as last stored
+	settingsMu      sync.Mutex
+	settings        *StorageSettings // nil until read
+	settingsChanged chan struct{}
 
 	// Pool changes (pools.go, operation.go).
 	poolMu     sync.Mutex // one create, add, remove or delete at a time
@@ -215,7 +217,7 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		bg: context.Background(), ops: map[string]*poolOp{}, rmdir: os.Remove,
 		usageEvery: 5 * time.Second, stallAfter: 15 * time.Minute,
 		mountWatchEvery: mountWatchInterval, lastMounts: map[string]mountState{},
-		problemsEvery: problemsInterval,
+		settingsChanged: make(chan struct{}, 1),
 	}
 }
 
@@ -481,7 +483,7 @@ func (s *Service) Run(ctx context.Context) {
 	wg.Go(func() { s.every(ctx, healthInterval, s.checkHealth) })
 	wg.Go(func() { s.every(ctx, time.Hour, func(ctx context.Context) { s.measureStale(ctx, sizeInterval) }) })
 	wg.Go(func() { s.every(ctx, s.mountWatchEvery, s.CheckMountsOnce) })
-	wg.Go(func() { s.every(ctx, s.problemsEvery, s.CheckProblems) })
+	wg.Go(func() { s.runProblems(ctx) })
 	wg.Wait()
 }
 

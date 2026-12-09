@@ -24,6 +24,10 @@ func NewHTTP(svc *Service) *HTTP { return &HTTP{svc: svc} }
 // message to the client as storage_failed (the operator needs mount's stderr).
 func problem(err error) error {
 	switch {
+	case errors.Is(err, ErrCheckEvery):
+		return httpx.BadRequest("invalid_check_every", "%s", err)
+	case errors.Is(err, ErrErrorHold):
+		return httpx.BadRequest("invalid_error_hold", "%s", err)
 	case errors.Is(err, ErrSubvolumeNotEmpty):
 		return httpx.Conflict("subvolume_not_empty", "%s", err)
 	case errors.Is(err, ErrUnknownPool):
@@ -165,6 +169,8 @@ type (
 	browseUsageOut struct{ Body FolderFigures }
 	setAppDataIn   struct{ Body AppDataSetRequest }
 	appDataOut     struct{ Body AppDataStatus }
+	settingsIn     struct{ Body StorageSettings }
+	settingsOut    struct{ Body StorageSettings }
 )
 
 // Register adds the storage operations. Reading the status is read scope;
@@ -314,6 +320,28 @@ func (h *HTTP) Register(a httpx.APIs) {
 			"`409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, " +
 			"`409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.",
 	}, h.setAppData)
+	httpx.Register(a, httpx.ScopeRead, huma.Operation{
+		OperationID: "getStorageSettings", Method: http.MethodGet, Path: "/storage-settings", Tags: tags,
+		Summary: "How the daemon watches the arrays' health.",
+	}, h.getSettings)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "setStorageSettings", Method: http.MethodPut, Path: "/storage-settings", Tags: tags,
+		Summary:     "Change how the daemon watches the arrays' health.",
+		Description: "Applies at once: the arrays are checked again with the new settings. `400 invalid_check_every`, `400 invalid_error_hold`.",
+		Errors:      []int{http.StatusBadRequest},
+	}, h.setSettings)
+}
+
+func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {
+	return &settingsOut{Body: h.svc.Settings(ctx)}, nil
+}
+
+func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*settingsOut, error) {
+	v, err := h.svc.SetSettings(ctx, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &settingsOut{Body: v}, nil
 }
 
 func (h *HTTP) setAppData(ctx context.Context, in *setAppDataIn) (*appDataOut, error) {

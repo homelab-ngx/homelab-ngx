@@ -53,6 +53,7 @@ describe("SECTIONS", () => {
     expect(hostKeys).toContain("security");
     expect(hostKeys).toContain("assistant");
     expect(hostKeys).toContain("account");
+    expect(hostKeys).toContain("storage");
     const tiles = SECTIONS.flatMap((s) => s.tiles);
     expect(new Set(tiles.map((t) => t.key)).size).toBe(tiles.length);
     for (const t of tiles) expect(t.href).toBe(`/settings/${t.key}`);

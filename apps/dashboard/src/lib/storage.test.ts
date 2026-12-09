@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { appDataCandidates, arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, suggestedAppDataPool, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
+import { appDataCandidates, arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, hoursLabel, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, suggestedAppDataPool, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -529,5 +529,11 @@ describe("arrays and roles", () => {
     expect(suggestedAppDataPool(pools)?.uuid).toBe("c3");
     expect(suggestedAppDataPool(pools, "p1")?.uuid).toBe("p1");
     expect(suggestedAppDataPool(pools, "c-ro")?.uuid).toBe("c3");
+  });
+});
+
+describe("hoursLabel", () => {
+  it("writes hours as days where they divide", () => {
+    expect([1, 6, 12, 24, 72, 168, 30].map(hoursLabel)).toEqual(["1 hour", "6 hours", "12 hours", "1 day", "3 days", "7 days", "30 hours"]);
   });
 });

@@ -173,6 +173,7 @@
     <p class="mt-0.5 {toneText[disks.tone]}">{status}</p>
   </div>
   <span class="flex flex-wrap items-center gap-3 pt-1">
+    <a class="btn" href="/settings/storage">Storage Settings</a>
     {#if spare.length > 0}
       <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
     {/if}

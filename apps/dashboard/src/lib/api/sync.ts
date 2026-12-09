@@ -38,6 +38,7 @@ export const keys = {
   settingsStatus: ["daemon", "settings", "status"] as const,
 
   storage: ["daemon", "storage"] as const,
+  storageSettings: ["daemon", "storage-settings"] as const,
   browse: (path: string) => ["daemon", "storage", "browse", path] as const,
   browseUsage: (path: string) => ["daemon", "storage", "browse-usage", path] as const,
   file: (path: string) => ["daemon", "storage", "file", path] as const,
@@ -170,6 +171,7 @@ const stale = {
   marketplaces: [keys.marketplaces, keys.marketplaceSearchAll],
   assistant: [keys.assistantLimits],
   storage: [keys.storage],
+  storageSettings: [keys.storageSettings],
   backups: [keys.backups.all],
   backupSettings: [keys.backups.settings, keys.backups.coverage],
   notifications: [keys.notifications.snapshot],

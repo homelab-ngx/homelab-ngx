@@ -2,7 +2,7 @@
  * Settings' index: its tiles, each a page of its own, and their
  * badges, which the daemon reports in one answer (GET /settings/status).
  */
-import { Archive, Bell, BrickWall, CircleUser, Clock, Cloud, Globe, Keyboard, KeyRound, Mail, Network, RefreshCw, ScrollText, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Waypoints } from "@lucide/svelte";
+import { Archive, Bell, BrickWall, CircleUser, Clock, Cloud, Globe, HardDrive, Keyboard, KeyRound, Mail, Network, RefreshCw, ScrollText, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Waypoints } from "@lucide/svelte";
 import { api, call, type Schema } from "./api/client.ts";
 import { keys } from "#lib/api/sync.ts";
 
@@ -51,6 +51,7 @@ export const SECTIONS: Section[] = [
       tile("mail", "Mail Relay", Mail, { words: { ok: "on", ...notApplied } }),
       tile("logs", "Logs", ScrollText),
       tile("backups", "Backups", Archive),
+      tile("storage", "Storage", HardDrive),
       tile("security", "Security Audit", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
       tile("assistant", "AI Assistant", Sparkles, { words: { ok: "on" } }),
       tile("account", "Account", CircleUser),
