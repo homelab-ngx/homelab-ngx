@@ -235,7 +235,7 @@
         {#if cachedBytes > 0}
           <div class="flex items-center gap-2">
             <dt class="text-muted">
-              <Help label="Held on Fast Disks">
+              <Help label="On Fast Disks">
                 bcachefs keeps recently written or read data on the fast disks as well, and drops it as space is needed.
               </Help>
             </dt>
