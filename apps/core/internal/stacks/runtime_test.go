@@ -65,6 +65,16 @@ func (h *fakeHost) Resolve(_ context.Context, key string) (notifications.Result,
 	return notifications.Result{}, nil
 }
 
+func (h *fakeHost) OpenProblems(context.Context) ([]notifications.ProblemState, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var open []notifications.ProblemState
+	for k, title := range h.problems {
+		open = append(open, notifications.ProblemState{Key: k, Title: title})
+	}
+	return open, nil
+}
+
 func updateNotifications(h *fakeHost) []notifications.Message {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -627,7 +637,7 @@ func TestRemoveNeedsAStoppedStackAndKeepsItsState(t *testing.T) {
 	finished(t, svc, svc.Start)
 	wantCode(t, svc.Remove(ctx, "immich"), 409, "stack_running")
 
-	finished(t, svc, svc.Stop)
+	finished(t, svc, svc.Stop) // no monitor pass runs between the stop and the removal
 	if err := svc.Remove(ctx, "immich"); err != nil {
 		t.Fatal(err)
 	}
@@ -636,6 +646,61 @@ func TestRemoveNeedsAStoppedStackAndKeepsItsState(t *testing.T) {
 	}
 	if !exists(svc.netFile("immich")) {
 		t.Error("the state directory was removed with the stack")
+	}
+}
+
+// Removing a stack closes its open problem: no health check runs on it again.
+func TestRemoveResolvesTheStacksOpenProblem(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	ctx, fails := context.Background(), map[string]int{}
+	finished(t, svc, svc.Start)
+	h.unhealthy["/nix/store/aaaaaaa1-system"] = true
+	for range unhealthyAfter {
+		svc.monitorOnce(ctx, fails)
+	}
+	if _, ok := h.problems["stack:immich"]; !ok {
+		t.Fatalf("problems = %v", h.problems)
+	}
+	finished(t, svc, svc.Stop)
+	if err := svc.Remove(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.problems["stack:immich"]; ok {
+		t.Errorf("the removed stack's problem is still open: %v", h.problems)
+	}
+}
+
+// The monitor closes the problems of stacks it does not check: one stopped,
+// or one removed before removal resolved its problem.
+func TestMonitorResolvesProblemsOfStacksItDoesNotCheck(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	ctx, fails := context.Background(), map[string]int{}
+	finished(t, svc, svc.Start)
+	h.unhealthy["/nix/store/aaaaaaa1-system"] = true
+	for range unhealthyAfter {
+		svc.monitorOnce(ctx, fails)
+	}
+	h.mu.Lock()
+	h.problems["stack:frigate"] = "Stack frigate is unhealthy"
+	h.problems["backup:1"] = "Backup failed"
+	h.mu.Unlock()
+	svc.monitorOnce(ctx, fails)
+	if _, ok := h.problems["stack:immich"]; !ok {
+		t.Errorf("the problem of a checked, unhealthy stack was resolved: %v", h.problems)
+	}
+	if _, ok := h.problems["stack:frigate"]; ok {
+		t.Errorf("a removed stack's problem is still open: %v", h.problems)
+	}
+
+	finished(t, svc, svc.Stop)
+	svc.monitorOnce(ctx, fails)
+	if _, ok := h.problems["stack:immich"]; ok {
+		t.Errorf("a stopped stack's problem is still open: %v", h.problems)
+	}
+	if _, ok := h.problems["backup:1"]; !ok {
+		t.Errorf("the monitor resolved a problem that is not a stack's: %v", h.problems)
 	}
 }
 

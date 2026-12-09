@@ -539,6 +539,13 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	}
 	s.forgetDisk(name)
 	s.dropLinksTo(ctx, name)
+	// No check runs on a removed stack, so its open problem is closed here,
+	// with the resolved note a channel would get for any other.
+	if s.notifier != nil {
+		if _, err := s.notifier.Resolve(ctx, problemKey(name)); err != nil {
+			s.log.Warn("stack problem not resolved", "stack", name, "error", err)
+		}
+	}
 	s.log.Info("stack removed", "stack", name)
 	s.writeLock(ctx)
 	return nil

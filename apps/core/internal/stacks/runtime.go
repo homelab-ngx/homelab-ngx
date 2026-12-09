@@ -25,7 +25,11 @@ type Notifier interface {
 	// of until it is gone.
 	Report(ctx context.Context, p notifications.Problem) (notifications.Result, error)
 	Resolve(ctx context.Context, key string) (notifications.Result, error)
+	OpenProblems(ctx context.Context) ([]notifications.ProblemState, error)
 }
+
+// problemKey is the key of a stack's "unhealthy" problem.
+func problemKey(name string) string { return "stack:" + name }
 
 // Operation kinds.
 const (
@@ -1258,8 +1262,9 @@ func short(rev string) string {
 // Monitor watches the stacks the operator left running until ctx ends. A
 // stack whose container is gone is started again. A stack whose health
 // check fails unhealthyAfter times in a row is reported as a problem, which
-// closes when the check passes again. Stacks with an operation running are
-// left to that operation.
+// closes when the check passes again, or when the stack is no longer checked
+// (stopped, unapproved, invalid, frozen or removed). Stacks with an operation
+// running are left to that operation.
 func (s *Service) Monitor(ctx context.Context) {
 	fails := map[string]int{}
 	t := time.NewTicker(s.monitorEvery)
@@ -1291,8 +1296,10 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		s.log.Warn("stack monitor cannot list stacks", "error", err)
 		return
 	}
+	checked := make(map[string]bool, len(rows))
+	defer func() { s.settleProblems(ctx, checked) }()
 	for _, r := range rows {
-		name, key := r.Name, "stack:"+r.Name
+		name, key := r.Name, problemKey(r.Name)
 		if r.WantRunning == 0 {
 			delete(fails, name)
 			continue
@@ -1314,6 +1321,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 			delete(fails, name)
 			continue
 		}
+		checked[name] = true
 		// The check holds the stack's operation slot so no start, stop or
 		// update runs under it. A plain health check then gives the slot
 		// back with the operator's last operation in it; a start of a dead
@@ -1384,6 +1392,29 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 			Code: notifications.CodeStackUnhealthy, Fields: notifications.Fields{"stack": name, "label": r.Label, "error": err.Error()},
 		}); rerr != nil {
 			s.log.Warn("stack problem not reported", "stack", name, "error", rerr)
+		}
+	}
+}
+
+// settleProblems resolves the open "unhealthy" problems of stacks the
+// monitor did not check: no check would ever close them, and an open problem
+// reminds daily. Problems of checked stacks are the checks' to resolve.
+func (s *Service) settleProblems(ctx context.Context, checked map[string]bool) {
+	if s.notifier == nil || ctx.Err() != nil {
+		return
+	}
+	open, err := s.notifier.OpenProblems(ctx)
+	if err != nil {
+		s.log.Warn("stack monitor cannot read open problems", "error", err)
+		return
+	}
+	for _, p := range open {
+		name, ok := strings.CutPrefix(p.Key, problemKey(""))
+		if !ok || checked[name] {
+			continue
+		}
+		if _, err := s.notifier.Resolve(ctx, p.Key); err != nil {
+			s.log.Warn("stack problem not resolved", "stack", name, "error", err)
 		}
 	}
 }
