@@ -95,7 +95,12 @@
   }));
   const netRx = $derived(summary.data?.net_rx ?? undefined);
   const netTx = $derived(summary.data?.net_tx ?? undefined);
-  const tempStat = $derived(statOrNone(summary.data?.temp_cpu));
+  const tempStats = $derived(
+    [
+      { label: "CPU", stat: statOrNone(summary.data?.temp_cpu) },
+      { label: "System Disk", stat: statOrNone(summary.data?.temp_disk) },
+    ].filter((t) => t.stat !== undefined),
+  );
   const power = $derived(powerStat(summary.data));
   const client = useQueryClient();
   const stacks = createQuery(() => stacksQuery());
@@ -496,9 +501,10 @@
           </Help>
         </h2>
         {#if netRx !== undefined || netTx !== undefined}
-          <dl class="flex gap-x-3 text-xs text-muted" aria-label="Network totals">
-            <div class="flex gap-1"><dt>Received</dt><dd class="tabular-nums text-fg">{bytes(netRx ?? 0)}</dd></div>
-            <div class="flex gap-1"><dt>Sent</dt><dd class="tabular-nums text-fg">{bytes(netTx ?? 0)}</dd></div>
+          <!-- Two rows, like the Temperature card's beside it, so the two charts line up. -->
+          <dl class="grid grid-cols-[auto_auto] gap-x-3 text-xs text-muted" aria-label="Network totals">
+            <div class="col-span-2 grid grid-cols-subgrid"><dt>Received</dt><dd class="text-right tabular-nums text-fg">{bytes(netRx ?? 0)}</dd></div>
+            <div class="col-span-2 grid grid-cols-subgrid"><dt>Sent</dt><dd class="text-right tabular-nums text-fg">{bytes(netTx ?? 0)}</dd></div>
           </dl>
         {/if}
       </div>
@@ -508,14 +514,19 @@
       <div class="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 class="font-semibold">
           <Help label="Temperature">
-            Average and P99 are the CPU's over the span, 24 hours while Live is on. P99 is the temperature only 1% of the
-            minutes went above.
+            Average and P99 are over the span, 24 hours while Live is on. P99 is the temperature only 1% of the minutes went
+            above.
           </Help>
         </h2>
-        {#if tempStat}
-          <dl class="flex gap-x-3 text-xs text-muted" aria-label="CPU temperature over the span">
-            <div class="flex gap-1"><dt>Average</dt><dd class="tabular-nums text-fg">{degrees(tempStat.avg ?? 0)}</dd></div>
-            <div class="flex gap-1"><dt>P99</dt><dd class="tabular-nums">{degrees(tempStat.p99 ?? 0)}</dd></div>
+        {#if tempStats.length}
+          <dl class="grid grid-cols-[auto_auto_auto] gap-x-3 text-xs text-muted" aria-label="Temperature over the span">
+            {#each tempStats as t (t.label)}
+              <div class="col-span-3 grid grid-cols-subgrid">
+                <dt>{t.label}</dt>
+                <dd class="tabular-nums">Average <span class="text-fg">{degrees(t.stat?.avg ?? 0)}</span></dd>
+                <dd class="tabular-nums">P99 {degrees(t.stat?.p99 ?? 0)}</dd>
+              </div>
+            {/each}
           </dl>
         {/if}
       </div>
