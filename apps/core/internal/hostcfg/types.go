@@ -76,20 +76,19 @@ type Host struct {
 type Clock string
 
 const (
-	// ClockAuto is a host that never chose; the dashboard shows it as 24-hour.
-	ClockAuto Clock = ""
-	Clock12h  Clock = "12h"
-	Clock24h  Clock = "24h"
+	Clock12h Clock = "12h"
+	// Clock24h is also a host's that never chose.
+	Clock24h Clock = "24h"
 )
 
 // Schema documents Clock as its enum.
 func (Clock) Schema(huma.Registry) *huma.Schema {
-	return &huma.Schema{Type: huma.TypeString, Enum: []any{string(ClockAuto), string(Clock12h), string(Clock24h)}}
+	return &huma.Schema{Type: huma.TypeString, Enum: []any{string(Clock12h), string(Clock24h)}}
 }
 
 // Time is how the dashboard shows the time and where the host gets it.
 type Time struct {
-	Clock Clock    `required:"false" json:"clock" doc:"12h, 24h, or empty to follow each browser's language."`
+	Clock Clock    `json:"clock" doc:"12h or 24h. A host that never chose is 24h."`
 	NTP   []string `required:"false" json:"ntp" doc:"Up to four time servers (names or addresses) the host sets its clock from. Empty keeps the image's: Arch's pool."`
 }
 

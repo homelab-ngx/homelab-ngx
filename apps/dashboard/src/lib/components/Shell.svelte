@@ -6,7 +6,7 @@
   import { page } from "$app/state";
   import { api, call, DEMO, type Schema } from "#lib/api/client.ts";
   import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
-  import { clock } from "#lib/clock.svelte.ts";
+  import { clock, hostZone } from "#lib/clock.svelte.ts";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { help, toggleHelp } from "#lib/help.svelte.ts";
@@ -29,11 +29,12 @@
   }
   let { active, nav, settings, wide = false, children }: Props = $props();
 
-  // The host's own name heads every page, and its clock format is every
-  // time's; saving them on the General page updates this query's data.
+  // The host's own name heads every page, and its clock format and time
+  // zone are every time's; saving them in Settings updates this query's data.
   const host = createQuery(() => ({ queryKey: hostKeys.settings, queryFn: fetchHostSettings }));
   $effect(() => {
-    clock.format = host.data?.time.clock ?? "";
+    clock.format = host.data?.time.clock ?? "24h";
+    clock.zone = hostZone(host.data?.host.timezone);
   });
   const hostname = $derived(host.data?.host.hostname);
   const shortName = $derived(hostname && hostname.length > 16 ? `${hostname.slice(0, 16)}…` : hostname);

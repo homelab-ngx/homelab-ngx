@@ -10423,9 +10423,8 @@
         "additionalProperties": false,
         "properties": {
           "clock": {
-            "description": "12h, 24h, or empty to follow each browser's language.",
+            "description": "12h or 24h. A host that never chose is 24h.",
             "enum": [
-              "",
               "12h",
               "24h"
             ],
@@ -10439,6 +10438,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "clock"
+        ],
         "type": "object"
       },
       "TimeSync": {

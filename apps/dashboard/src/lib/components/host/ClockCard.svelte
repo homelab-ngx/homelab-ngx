@@ -13,8 +13,7 @@
   }
   let { settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
-  // A host that never chose shows 24-hour times.
-  const saved = $derived<Clock>(settings.time.clock || "24h");
+  const saved = $derived<Clock>(settings.time.clock);
   let format = $state<Clock>(untrack(() => saved));
   let ntp = $state(untrack(() => joinList(settings.time.ntp)));
   const sync = $derived(settings.time_sync);

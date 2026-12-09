@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clock } from "./clock.svelte.ts";
 import {
   backupState,
   byDestination,
@@ -332,6 +333,19 @@ describe("dayMarks", () => {
       const keys = dayMarks([], end).map((d) => d.key);
       expect(new Set(keys).size).toBe(14);
       expect(keys[13]).toBe(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`);
+    }
+  });
+
+  it("counts days on the host's calendar, not the browser's", () => {
+    clock.zone = "Pacific/Auckland";
+    try {
+      // In Auckland (UTC+13) 10:00 UTC on 16 Nov is 23:00 that day, and 11:30 UTC is 00:30 on 17 Nov.
+      const m = dayMarks([r(1, new Date("2026-11-16T10:00:00Z"), "success")], new Date("2026-11-16T11:30:00Z"));
+      expect(m[13]!.key).toBe("2026-11-17");
+      expect(m[12]).toMatchObject({ key: "2026-11-16", tone: "ok" });
+      expect(m[12]!.label).toMatch(/^16 Nov: OK/);
+    } finally {
+      clock.zone = undefined;
     }
   });
 

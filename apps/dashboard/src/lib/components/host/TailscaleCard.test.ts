@@ -25,7 +25,7 @@ function makeSettings(more: Partial<HostSettings["tailscale"]> = {}): HostSettin
     },
     ddns: { enabled: false, name: "" },
     smtp: { enabled: false, host: "", port: 587, tls: "starttls", username: "", password_set: false },
-    time: { clock: "", ntp: [] },
+    time: { clock: "24h", ntp: [] },
     console: { keyboard: "us" },
     wired: [{ name: "enp6s0", mac: "d8:43:ae:00:11:22", addresses: ["10.0.20.2"], subnets: ["10.0.20.0/24"] }],
     time_sync: { synced: true },

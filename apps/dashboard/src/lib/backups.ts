@@ -1,7 +1,7 @@
 /** Backups: the pure logic behind the Backups page and its forms. */
 import type { Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
-import { bytes, duration } from "./format.ts";
+import { bytes, dayKey, duration, hostParts } from "./format.ts";
 import { keys } from "#lib/api/sync.ts";
 
 export type Backup = Schema<"Backup">;
@@ -219,7 +219,7 @@ export const canPreview = (b: Backup) => b.destinations.some((d) => d.kind !== "
 export type DayTone = "ok" | "warn" | "bad" | "run" | "none";
 
 export interface DayMark {
-  /** The local day, YYYY-MM-DD. */
+  /** The host's day, YYYY-MM-DD. */
   key: string;
   tone: DayTone;
   /** The day's newest run, the one a click opens; null on a day without one. */
@@ -229,7 +229,6 @@ export interface DayMark {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 const RESULT_TONE: Record<Run["result"], DayTone> = {
   success: "ok",
@@ -245,7 +244,7 @@ const DAY_WORD: Record<DayTone, string> = { ok: "OK", warn: "Partly failed", bad
 
 /**
  * One mark per calendar day, oldest first and today last. A day takes its
- * worst run's result and opens its newest run. Days are local days, counted
+ * worst run's result and opens its newest run. Days are the host's, counted
  * on the calendar and not in 24-hour steps, so a clock change never drops or
  * doubles one.
  */
@@ -256,10 +255,12 @@ export function dayMarks(runs: Run[], now = new Date(), days = 14): DayMark[] {
     byDay.set(k, [...(byDay.get(k) ?? []), r]);
   }
   const out: DayMark[] = [];
+  const today = hostParts(now);
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const key = dayKey(d);
-    const name = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    // A calendar date with no time of day: UTC fields carry it, whatever the zone.
+    const d = new Date(Date.UTC(today.year, today.month - 1, today.day - i));
+    const key = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+    const name = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
     const list = [...(byDay.get(key) ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at) || a.id - b.id);
     const newest = list.at(-1) ?? null;
     if (!newest) {

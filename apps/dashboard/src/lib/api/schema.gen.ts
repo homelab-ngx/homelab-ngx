@@ -6655,10 +6655,10 @@ export interface components {
         };
         Time: {
             /**
-             * @description 12h, 24h, or empty to follow each browser's language.
+             * @description 12h or 24h. A host that never chose is 24h.
              * @enum {string}
              */
-            clock?: "" | "12h" | "24h";
+            clock: "12h" | "24h";
             /** @description Up to four time servers (names or addresses) the host sets its clock from. Empty keeps the image's: Arch's pool. */
             ntp?: string[];
         };

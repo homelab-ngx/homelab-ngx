@@ -11,7 +11,7 @@
   import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { clock } from "#lib/clock.svelte.ts";
-  import { clockTime, dateTime } from "#lib/format.ts";
+  import { clockTime, dateTime, hostParts } from "#lib/format.ts";
   import type { Line } from "#lib/metrics.ts";
 
   type Props = {
@@ -75,9 +75,12 @@
     // The body face, the dashboard's one font family; figures are tabular in the legend.
     const font = `11px ${token("--font-sans") || "system-ui, sans-serif"}`;
     const axis = { stroke: muted, font, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 } };
+    const zone = clock.zone;
     return {
       width,
       height,
+      // Ticks fall on the host's hours and midnights.
+      ...(zone ? { tzDate: (ts: number) => uPlot.tzDate(new Date(ts * 1000), zone) } : {}),
       cursor: {
         y: false,
         points: { size: 8 },
@@ -187,7 +190,8 @@
   /** A time axis label: the day across days and at midnight, else the time. */
   function tick(v: number, span: number): string {
     const d = new Date(v * 1000);
-    if (span >= 2 * 86400 || (d.getHours() === 0 && d.getMinutes() === 0)) return dateTime(d, { day: "numeric", month: "short" });
+    const p = hostParts(d);
+    if (span >= 2 * 86400 || (p.hour === 0 && p.minute === 0)) return dateTime(d, { day: "numeric", month: "short" });
     return span < 120 ? clockTime(d, true) : dateTime(d, { hour: "numeric", minute: "2-digit" });
   }
 
@@ -198,6 +202,7 @@
   const mount: Attachment<HTMLDivElement> = (node) => {
     void shape;
     void clock.format;
+    void clock.zone;
     const u = untrack(() => new uPlot(options(node.clientWidth), data(), node));
     plot = u;
     const ro = new ResizeObserver(() => u.setSize({ width: node.clientWidth, height }));

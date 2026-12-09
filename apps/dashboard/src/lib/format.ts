@@ -35,44 +35,61 @@ export function ago(iso: string | undefined | null, now = Date.now()): string {
   return rtf.format(Math.round(s / 86400), "day");
 }
 
-/** The host's clock format as Intl options: 24-hour unless the host asks for 12-hour, whatever the browser's language. */
-function cycle(): Intl.DateTimeFormatOptions {
-  return { hourCycle: clock.format === "12h" ? "h12" : "h23" };
+/** The host's clock format and zone as Intl options: 24-hour unless the host asks for 12-hour, whatever the browser's language. */
+function host(): Intl.DateTimeFormatOptions {
+  return { hourCycle: clock.format === "12h" ? "h12" : "h23", timeZone: clock.zone };
 }
 
-/** A date and time in the host's clock format: 3 Mar, 14:05. */
+/** A date and time in the host's zone and clock format: 3 Mar, 14:05. */
 export function dateTime(at: Date | string | number, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }): string {
-  return new Date(at).toLocaleString(undefined, { ...opts, ...cycle() });
+  return new Date(at).toLocaleString(undefined, { ...opts, ...host() });
 }
 
-/** A time of day in the host's clock format: 14:05. */
+/** A time of day in the host's zone and clock format: 14:05. */
 export function clockTime(at: Date | string | number, seconds = false): string {
-  return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, ...cycle() });
+  return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, ...host() });
 }
 
-/** A whole day, as a group's heading: Wed, 9 Dec 2026. */
+/** A whole day in the host's zone, as a group's heading: Wed, 9 Dec 2026. */
 export function dayDate(at: Date | string | number): string {
-  return new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  return new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: clock.zone });
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The local day as a sortable key: 2026-12-09. */
+const partFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The calendar fields of a moment on the host's wall clock (month 1–12, hour 0–23). */
+export function hostParts(at: Date | string | number): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  const key = clock.zone ?? "";
+  let f = partFormats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: clock.zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" });
+    partFormats.set(key, f);
+  }
+  const p: Record<string, number> = {};
+  for (const { type, value } of f.formatToParts(new Date(at))) p[type] = Number(value);
+  return { year: p.year!, month: p.month!, day: p.day!, hour: p.hour! % 24, minute: p.minute!, second: p.second! };
+}
+
+/** The host's day as a sortable key: 2026-12-09. */
 export function dayKey(at: Date | string | number): string {
-  const d = new Date(at);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const p = hostParts(at);
+  return `${p.year}-${two(p.month)}-${two(p.day)}`;
 }
 
-/** A full local timestamp for a file or the clipboard, the same on every host: 2026-12-09 14:05:09. */
+/** A full timestamp on the host's clock for a file or the clipboard: 2026-12-09 14:05:09, or 2026-12-09 02:05:09 PM on a 12-hour host. */
 export function fullStamp(at: Date | string | number): string {
-  const d = new Date(at);
-  return `${dayKey(d)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  const p = hostParts(at);
+  const day = `${p.year}-${two(p.month)}-${two(p.day)}`;
+  if (clock.format === "12h") return `${day} ${two(p.hour % 12 || 12)}:${two(p.minute)}:${two(p.second)} ${p.hour < 12 ? "AM" : "PM"}`;
+  return `${day} ${two(p.hour)}:${two(p.minute)}:${two(p.second)}`;
 }
 
-/** A wall-clock "HH:MM" (a schedule's, in the host's time) in the host's clock format. */
+/** A wall-clock "HH:MM" (a schedule's, already in the host's time) in the host's clock format. */
 export function wallTime(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
-  return clockTime(new Date(2000, 0, 1, h || 0, m || 0));
+  return new Date(Date.UTC(2000, 0, 1, h || 0, m || 0)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: clock.format === "12h" ? "h12" : "h23", timeZone: "UTC" });
 }
 
 export function stamp(iso: string | undefined | null): string {

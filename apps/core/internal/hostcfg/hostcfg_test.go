@@ -493,7 +493,10 @@ func TestTimezoneFolderIsRefused(t *testing.T) {
 func TestTimeSettings(t *testing.T) {
 	s, _, rec := newService(t)
 	ctx := context.Background()
-	for _, bad := range []Time{{Clock: "am"}, {NTP: []string{"not a host"}}, {NTP: []string{"a", "b", "c", "d", "e"}}} {
+	if st, err := s.Get(ctx); err != nil || st.Time.Clock != Clock24h {
+		t.Errorf("a host that never chose: clock = %q, %v", st.Time.Clock, err)
+	}
+	for _, bad := range []Time{{Clock: "am"}, {Clock: ""}, {Clock: Clock24h, NTP: []string{"not a host"}}, {Clock: Clock24h, NTP: []string{"a", "b", "c", "d", "e"}}} {
 		if _, err := s.SetTime(ctx, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("SetTime(%+v) = %v, want invalid", bad, err)
 		}
@@ -509,7 +512,7 @@ func TestTimeSettings(t *testing.T) {
 	if f := files[timesyncdFile]; f != "[Time]\nNTP=router.lan 192.168.1.1\n" {
 		t.Errorf("timesyncd = %q", f)
 	}
-	st, _ = s.SetTime(ctx, Time{})
+	st, _ = s.SetTime(ctx, Time{Clock: Clock12h})
 	files, _ = EtcFiles(rec.got[len(rec.got)-1])
 	if _, ok := files[timesyncdFile]; ok || st.Time.NTP == nil {
 		t.Errorf("no servers: file kept or ntp nil (%+v)", st.Time)

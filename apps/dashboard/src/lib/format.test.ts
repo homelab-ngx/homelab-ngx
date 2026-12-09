@@ -1,24 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { clock } from "./clock.svelte.ts";
-import { clockTime, dateTime, stamp } from "./format.ts";
+import { clockTime, dateTime, dayDate, dayKey, fullStamp, stamp, wallTime } from "./format.ts";
 
 // 15:30 local time, whatever the zone the tests run in.
 const at = new Date(2026, 10, 23, 15, 30);
 
 describe("the clock format", () => {
   afterEach(() => {
-    clock.format = "";
+    clock.format = "24h";
   });
 
   it("shows 24-hour times", () => {
     clock.format = "24h";
     expect(clockTime(at)).toContain("15");
-    expect(stamp(at.toISOString())).toContain("15");
-  });
-
-  it("shows 24-hour times when the host has no format set", () => {
-    clock.format = "";
-    expect(clockTime(at)).toMatch(/^15.30$/);
     expect(stamp(at.toISOString())).toContain("15");
   });
 
@@ -35,5 +29,42 @@ describe("the clock format", () => {
 
   it("says nothing for a missing time", () => {
     expect(stamp(undefined)).toBe("–");
+  });
+});
+
+describe("the host's time zone", () => {
+  // 23:30 UTC on 8 Dec is 12:30 on 9 Dec in Auckland (UTC+13) and 18:30 on 8 Dec in New York.
+  const late = "2026-12-08T23:30:15Z";
+  afterEach(() => {
+    clock.format = "24h";
+    clock.zone = undefined;
+  });
+
+  it("puts times and days on the host's clock, not the browser's", () => {
+    clock.zone = "Pacific/Auckland";
+    expect(clockTime(late, true)).toMatch(/^12.30.15$/);
+    expect(dayKey(late)).toBe("2026-12-09");
+    expect(dayDate(late)).toContain("9");
+    expect(fullStamp(late)).toBe("2026-12-09 12:30:15");
+    clock.zone = "America/New_York";
+    expect(dayKey(late)).toBe("2026-12-08");
+    expect(fullStamp(late)).toBe("2026-12-08 18:30:15");
+    expect(stamp(late)).toContain("18");
+  });
+
+  it("writes a full stamp in the host's clock format", () => {
+    clock.zone = "America/New_York";
+    clock.format = "12h";
+    expect(fullStamp(late)).toBe("2026-12-08 06:30:15 PM");
+    clock.zone = "UTC";
+    expect(fullStamp("2026-12-09T00:05:00Z")).toBe("2026-12-09 12:05:00 AM");
+    expect(fullStamp("2026-12-09T12:05:00Z")).toBe("2026-12-09 12:05:00 PM");
+  });
+
+  it("leaves a schedule's wall time as it is", () => {
+    clock.zone = "Pacific/Auckland";
+    expect(wallTime("03:15")).toMatch(/^03.15$/);
+    clock.format = "12h";
+    expect(wallTime("15:45")).toMatch(/3.45/);
   });
 });

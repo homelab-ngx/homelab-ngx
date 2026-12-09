@@ -6,6 +6,7 @@
   import Pill from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
+  import { dateTime } from "#lib/format.ts";
   import {
     changed,
     loginServerProblem,
@@ -66,7 +67,7 @@
 
   const expiryDays = $derived(tailscaleExpiryDays(st));
   const expiryDate = $derived(
-    st?.key_expiry ? new Date(st.key_expiry).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "off",
+    st?.key_expiry ? dateTime(st.key_expiry, { day: "numeric", month: "short", year: "numeric" }) : "off",
   );
   const showIdentity = $derived(
     st !== undefined && (st.state === "running" || st.state === "needs-approval" || st.state === "stopped" || st.state === "expired"),

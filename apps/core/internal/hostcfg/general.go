@@ -109,9 +109,9 @@ func (a *ImageApplier) generalReload(ctx context.Context, changed map[string]boo
 // SetTime changes the clock's format and its time servers.
 func (s *Service) SetTime(ctx context.Context, in Time) (HostSettings, error) {
 	switch in.Clock {
-	case ClockAuto, Clock12h, Clock24h:
+	case Clock12h, Clock24h:
 	default:
-		return HostSettings{}, invalid("clock: 12h, 24h or empty")
+		return HostSettings{}, invalid("clock: 12h or 24h")
 	}
 	var ntp []string
 	for _, n := range in.NTP {

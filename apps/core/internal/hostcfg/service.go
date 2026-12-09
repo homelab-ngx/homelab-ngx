@@ -234,6 +234,9 @@ func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 	dec("ddns", &snap.DDNS)
 	dec("smtp", &snap.SMTP)
 	dec("time", &snap.Time)
+	if snap.Time.Clock == "" {
+		snap.Time.Clock = Clock24h
+	}
 	var con storedConsole
 	dec("console", &con)
 	snap.Console, snap.Keymap = con.Console, con.Keymap
@@ -445,7 +448,7 @@ func (s *Service) fromNix() HostSettings {
 	}
 	st.Tailscale = tailscaleFromFlags(n.Security.Tailscale.UpFlags, n.Security.Tailscale.SetFlags)
 	st.Tailscale.Enabled = n.Security.Tailscale.Enabled
-	st.Time.NTP = []string{}
+	st.Time = Time{Clock: Clock24h, NTP: []string{}}
 	return st
 }
 

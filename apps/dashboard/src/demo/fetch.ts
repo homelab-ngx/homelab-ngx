@@ -532,7 +532,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       username: "",
       password_set: false,
     },
-    time: { clock: "", ntp: [] },
+    time: { clock: "24h", ntp: [] },
     time_sync: { synced: true, server: "0.arch.pool.ntp.org" },
     console: { keyboard: "se" },
   }),
