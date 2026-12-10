@@ -1060,24 +1060,48 @@ func (s *S) backupSnapshotLifecycle() {
 	rev := s.must("git -C " + srcRepo + " rev-parse HEAD")
 
 	var destID, bkID int
-	clean := func() {
+	var stackCreated, cleaned bool
+	waitStackStopped := func(timeout time.Duration) bool {
+		return s.until(timeout, func() bool {
+			r, err := s.try(http.MethodGet, "stacks/"+stackName, nil)
+			if err != nil {
+				return false
+			}
+			if r.Status == http.StatusNotFound {
+				return true
+			}
+			if r.Status != http.StatusOK {
+				return false
+			}
+			v := parse(r.Body)
+			return !bAt(v, "running") && (at(v, "operation") == nil || at(v, "operation.finished_at") != nil)
+		})
+	}
+	cleanBestEffort := func() {
+		if cleaned {
+			return
+		}
 		if bkID != 0 {
 			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backups/%d", bkID), nil)
 		}
 		if destID != 0 {
 			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", destID), nil)
 		}
-		_, _ = s.try(http.MethodPost, "stacks/"+stackName+"/stop", nil)
-		_, _ = s.try(http.MethodDelete, "stacks/"+stackName, nil)
+		if stackCreated {
+			_, _ = s.try(http.MethodPost, "stacks/"+stackName+"/stop", nil)
+			_ = waitStackStopped(2 * time.Minute)
+			_, _ = s.try(http.MethodDelete, "stacks/"+stackName, nil)
+		}
 		_ = s.test("test ! -e " + nestedSubvol + " || bcachefs subvolume delete " + nestedSubvol)
 		_ = s.test("test ! -e " + parentSubvol + " || bcachefs subvolume delete " + parentSubvol)
 		_ = s.test("test ! -e " + pgSubvol + " || bcachefs subvolume delete " + pgSubvol)
 		_ = s.test("test ! -e " + pgSubvol + ".old || bcachefs subvolume delete " + pgSubvol + ".old")
 		_ = s.test("rm -rf " + srcRepo + " " + resticRepo + " " + liveDir + " " + restoreDir)
 	}
-	defer clean()
+	defer cleanBestEffort()
 
 	s.ask(http.MethodPost, "stacks", `{"name":"pgcheck","source":"git+file://`+srcRepo+`"}`, "pgcheck install refused")
+	stackCreated = true
 	s.ask(http.MethodPost, "stacks/pgcheck/variables/PGDATA/folder", map[string]string{"place": pool, "folder": "pgcheck"}, "pgcheck subvolume refused")
 	s.ask(http.MethodPost, "stacks/pgcheck/approve", map[string]string{"rev": rev}, "pgcheck approve refused")
 	s.ask(http.MethodPost, "stacks/pgcheck/start", nil, "pgcheck start refused")
@@ -1209,7 +1233,7 @@ func (s *S) backupSnapshotLifecycle() {
 	// and verify Postgres starts cleanly with the pre-backup rows and without the post-backup row.
 	s.must(`systemd-run -M pgcheck --pipe --wait -q --uid=postgres /run/current-system/sw/bin/psql -d postgres -c "INSERT INTO items VALUES (3, 'after-backup');"`)
 	s.ask(http.MethodPost, "stacks/"+stackName+"/stop", nil, "pgcheck stop refused")
-	if !s.until(60*time.Second, func() bool { return !bAt(s.getJ("stacks/"+stackName), "running") }) {
+	if !waitStackStopped(2 * time.Minute) {
 		s.die("pgcheck did not stop before restore")
 	}
 	s.must("mkdir -p " + restoreDir +
@@ -1226,6 +1250,24 @@ func (s *S) backupSnapshotLifecycle() {
 	if rows != "1:before-snapshot\n2:live-row" {
 		s.die("restored PostgreSQL rows = %q, want 1:before-snapshot\\n2:live-row", rows)
 	}
+
+	// Clean up strictly so pgcheck does not remain registered and autostart on later reboots.
+	s.ask(http.MethodDelete, fmt.Sprintf("backups/%d", bkID), nil, "snap-check backup removal refused")
+	bkID = 0
+	s.ask(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", destID), nil, "snap-repo destination removal refused")
+	destID = 0
+	s.ask(http.MethodPost, "stacks/"+stackName+"/stop", nil, "pgcheck stop refused")
+	if !waitStackStopped(2 * time.Minute) {
+		s.die("pgcheck did not stop during cleanup")
+	}
+	s.ask(http.MethodDelete, "stacks/"+stackName, nil, "pgcheck removal refused")
+	stackCreated = false
+	s.must("bcachefs subvolume delete " + nestedSubvol +
+		" && bcachefs subvolume delete " + parentSubvol +
+		" && bcachefs subvolume delete " + pgSubvol +
+		" && bcachefs subvolume delete " + pgSubvol + ".old" +
+		" && rm -rf " + srcRepo + " " + resticRepo + " " + liveDir + " " + restoreDir)
+	cleaned = true
 
 	s.st.BackupSnapshots = true
 	s.ok("snapshot-then-backup ran dumps, snapshotted Postgres + nested bcachefs subvolumes, recorded live paths in restic, cleaned snapshots after both finished and stopped runs, and manual restore started Postgres with its pre-backup rows")

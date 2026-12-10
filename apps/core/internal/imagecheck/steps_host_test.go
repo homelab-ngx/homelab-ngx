@@ -435,6 +435,7 @@ func hostSteps(s *S) {
 			s.die("the machine ID changed over a reboot")
 		}
 		s.stackUp(0, "at the end of the step")
+		s.nofailed("")
 		if froze != "" {
 			st := s.getJ("stacks/site")
 			if sAt(st, "frozen")+" "+sAt(st, "autostart") != "false true" {
