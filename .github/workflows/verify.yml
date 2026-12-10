@@ -1,0 +1,85 @@
+# make verify on every push to main: gen-check, then the daemon, runner and
+# dashboard tests, nix-check, sh-check and corpus-check. A contributor runs it
+# before pushing; this run catches a push that did not.
+#
+# Three caches, each saved by a run on main when its key is new: the Nix
+# store (the dev shell's closure), Go's module and build caches, and npm's
+# download cache. The keys follow the files that change them, so a push that
+# changes none of those files restores everything and saves nothing.
+name: verify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # purge older Nix caches
+    env:
+      GOPROXY: https://proxy.golang.org|direct
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Nix store cache
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/devshells.nix', 'nix/default.nix') }}
+          restore-prefixes-first-match: nix-verify-${{ runner.os }}-
+          save: ${{ github.ref == 'refs/heads/main' }}
+          purge: ${{ github.ref == 'refs/heads/main' }}
+          purge-prefixes: nix-verify-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      - name: Go and npm caches
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.npm
+          key: deps-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/dashboard/package-lock.json') }}
+          restore-keys: deps-verify-${{ runner.os }}-
+
+      - name: make dashboard-deps
+        run: make dashboard-deps
+
+      - name: make verify
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=HEAD~1
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            base=$BEFORE
+          fi
+          make verify BASE="$base"
+
+      - name: Save the Go and npm caches
+        if: ${{ github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.npm
+          key: ${{ steps.deps.outputs.cache-primary-key }}
