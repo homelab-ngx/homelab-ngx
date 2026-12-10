@@ -269,10 +269,11 @@ func scratchFailed(err error) bool {
 }
 
 // noSpaceRE matches ENOSPC as a builder or nix prints it; killedRE nix's
-// word for a builder the kernel or systemd-oomd killed.
+// word for a builder the kernel or systemd-oomd killed. When systemd-oomd
+// kills nix-daemon.service whole, nix says only that the daemon went away.
 var (
 	noSpaceRE = regexp.MustCompile(`(?i)no space left on device`)
-	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)`)
+	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)|daemon disconnected unexpectedly`)
 )
 
 // killed reports whether the command was killed by SIGKILL, or exited 137

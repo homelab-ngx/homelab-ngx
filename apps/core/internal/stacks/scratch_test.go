@@ -232,6 +232,10 @@ func TestABuildInRAMThatRunsOutOfRoomIsBuiltAgainOnDisk(t *testing.T) {
 			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: builder for '/nix/store/x.drv' failed due to signal 9 (Killed)"}`)
 			return fail(100, "")
 		}, true},
+		{"nix-daemon killed", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: Nix daemon disconnected unexpectedly (maybe it crashed?)"}`)
+			return fail(1, "")
+		}, true},
 		{"exit 137", func(c cmdrunner.Cmd) (cmdrunner.Result, error) { return fail(137, "") }, true},
 		{"a plain failure", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 			c.OnLine("stderr", "error: builder for '/nix/store/x.drv' failed with exit code 2")

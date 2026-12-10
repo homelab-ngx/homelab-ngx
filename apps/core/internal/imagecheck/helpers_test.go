@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"homelab-ngx.com/core/internal/imagecheck/fixture"
 	"homelab-ngx.com/core/internal/imagecheck/guest"
 	"homelab-ngx.com/core/internal/installer"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/sysupdates"
 )
@@ -3014,6 +3016,7 @@ func (s *S) memoryProfile() {
 	if v := prop("homelab-daemon.service", "MemoryMin"); v != "67108864" {
 		s.die("homelab-daemon.service: MemoryMin=%s", v)
 	}
+	s.nixBuildQuota("balanced")
 	if !s.test("systemctl is-active -q systemd-oomd.service") {
 		s.die("systemd-oomd does not run")
 	}
@@ -3037,9 +3040,30 @@ func (s *S) memoryProfile() {
 	if s.test("systemctl is-active -q systemd-oomd.service") || s.test("test -e /run/systemd/journald.conf.d/50-homelab-memory.conf") {
 		s.die("minimal: systemd-oomd runs or the journal drop-in is left")
 	}
+	s.nixBuildQuota("minimal")
 	s.put("system/memory-profile", map[string]string{"profile": "balanced"}, "balanced refused")
 	if !s.test("grep -q '^/dev/zram0 ' /proc/swaps") {
 		s.die("balanced again: zram0 is not swap")
 	}
-	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back")
+	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back; nix-daemon keeps half the CPUs either way")
+}
+
+// nixBuildQuota checks that the daemon sends its Nix builds to nix-daemon
+// and that nix-daemon.service has half the CPUs, whatever the memory
+// profile.
+func (s *S) nixBuildQuota(when string) {
+	s.t.Helper()
+	n, err := strconv.Atoi(s.out("nproc"))
+	if err != nil {
+		s.die("nproc: %v", err)
+	}
+	want, _ := strconv.ParseFloat(strings.TrimSuffix(nixbuild.CPUQuota(n), "%"), 64)
+	v := s.out("systemctl show -p CPUQuotaPerSecUSec --value nix-daemon.service")
+	got, err := strconv.ParseFloat(strings.TrimSuffix(v, "s"), 64)
+	if err != nil || math.Abs(got*100-want) > 0.5 {
+		s.die("%s: nix-daemon.service CPUQuotaPerSecUSec=%s on %d CPUs, want %s", when, v, n, nixbuild.CPUQuota(n))
+	}
+	if s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds run outside nix-daemon"`) {
+		s.die("%s: the daemon's nix builds do not go through nix-daemon", when)
+	}
 }

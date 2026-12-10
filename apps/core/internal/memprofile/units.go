@@ -17,7 +17,7 @@ import (
 const (
 	machineSlice = "machine.slice"      // the stacks
 	backupSlice  = "backup.slice"       // backup runs and previews
-	nixDaemon    = "nix-daemon.service" // stack builds
+	nixDaemon    = "nix-daemon.service" // every Nix build (see nixbuild)
 	oomdService  = "systemd-oomd.service"
 	oomdSocket   = "systemd-oomd.socket"
 	journald     = "systemd-journald.service"

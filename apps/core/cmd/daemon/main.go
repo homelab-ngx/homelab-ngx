@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ import (
 	"homelab-ngx.com/core/internal/marketplace"
 	"homelab-ngx.com/core/internal/memprofile"
 	"homelab-ngx.com/core/internal/metrics"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/powermeter"
@@ -121,6 +123,18 @@ func run(configPath string) error {
 
 	// ── Build ───────────────────────────────────────────────────────────
 	r := cmdrunner.OS{}
+	// Nix builds go through nix-daemon, so they run in its unit, under its
+	// limits (the memory profile's, and half the CPUs), not in this one.
+	if store := nixbuild.UseDaemon(nixbuild.Socket); store != "daemon" {
+		log.Warn("nix builds run outside nix-daemon", "nix_remote", store)
+	}
+	if hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage {
+		if q, err := nixbuild.CapCPU(ctx, r, runtime.NumCPU()); err != nil {
+			log.Warn("nix builds' CPU quota not set", "error", err)
+		} else {
+			log.Info("nix builds' CPU quota set", "unit", nixbuild.Unit, "cpu_quota", q)
+		}
+	}
 	stackLog := logging.Logger("stacks")
 	stackHost := stacks.DefaultHost(r, nix.Paths.Cache())
 	stackHost.DraftsDir = filepath.Join(nix.Paths.StateDir, "drafts")
@@ -462,6 +476,8 @@ func runCoreDeploy(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	// A host image build runs nix too: its builds go to nix-daemon's unit.
+	nixbuild.UseDaemon(nixbuild.Socket)
 	if err := sysupdates.RunDeploy(ctx, cmdrunner.OS{}, o); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

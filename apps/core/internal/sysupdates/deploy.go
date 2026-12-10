@@ -234,7 +234,8 @@ func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreD
 	}
 	// A build writes gigabytes, and their page cache counts to the unit.
 	// Above this it is reclaimed first, before it crowds out the stacks.
-	// Nix's builds are not in this unit: they run in nix-daemon's.
+	// Nix's builds are not in this unit: core-deploy sends them to
+	// nix-daemon (nixbuild.UseDaemon), and they run in its unit.
 	if kind == KindBuild {
 		args = slices.Insert(args, 1, "--property=MemoryHigh="+buildMemoryHigh)
 	}
