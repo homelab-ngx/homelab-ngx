@@ -40,13 +40,14 @@ func maker(vendor, model string) string {
 	return vendor + " " + model
 }
 
-// cpuName is the first processor's model name in /proc/cpuinfo ("Model" on
-// some ARM boards); "" when it has none.
+// cpuName is the first processor's model name in /proc/cpuinfo; "" when it
+// has none. ARM kernels write a "Model" line instead, but that names the
+// board (a Raspberry Pi's), not the processor, so it is not read.
 func cpuName(proc string) string {
 	b, _ := readFile(filepath.Join(proc, "cpuinfo"))
 	for line := range bytes.Lines(b) {
 		k, v, ok := strings.Cut(string(line), ":")
-		if k = strings.TrimSpace(k); ok && (k == "model name" || k == "Model") {
+		if k = strings.TrimSpace(k); ok && k == "model name" {
 			return strings.Join(strings.Fields(v), " ")
 		}
 	}

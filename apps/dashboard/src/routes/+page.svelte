@@ -206,7 +206,7 @@
 
   const cores = $derived(live.info?.cores ?? 0);
   const memTotal = $derived(live.info?.memory_total ?? 0);
-  const model = $derived(live.info?.model.trim() ?? "");
+  const system = $derived(live.info?.model.trim() ?? "");
   const cpuNow = $derived(latest(now.host.cpu));
   const memNow = $derived(latest(now.host.memory));
   const tempCpu = $derived(latest(now.temp_cpu));
@@ -284,7 +284,7 @@
       {/if}
     </div>
     {#if line}<p class="mt-0.5 text-muted">{line}</p>{/if}
-    {#if model}<p class="mt-0.5 text-xs text-muted">CPU Model <span class="text-fg">{model}</span></p>{/if}
+    {#if system}<p class="mt-0.5 text-xs text-muted">System <span class="text-fg">{system}</span></p>{/if}
   </div>
 </div>
 

@@ -3273,7 +3273,7 @@
             "type": "integer"
           },
           "cpu": {
-            "description": "The processor's model name; empty where /proc/cpuinfo has none.",
+            "description": "The processor's model name; empty where /proc/cpuinfo has no model name line.",
             "type": "string"
           },
           "memory_total": {

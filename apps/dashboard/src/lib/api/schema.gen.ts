@@ -4271,7 +4271,7 @@ export interface components {
             booted_at: number;
             /** Format: int64 */
             cores: number;
-            /** @description The processor's model name; empty where /proc/cpuinfo has none. */
+            /** @description The processor's model name; empty where /proc/cpuinfo has no model name line. */
             cpu: string;
             /**
              * Format: int64
