@@ -191,10 +191,6 @@
 {/if}
 
 <div class="mt-5 grid gap-5">
-  {#if storage.data}
-    <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
-  {/if}
-
   {#if storage.data && pools.length === 0}
     <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
       No Cache or Pool. <a class="link" href="/storage/browse">Browse Stack Folders</a>
@@ -212,7 +208,7 @@
             {advanced}
             busy={op.isPending}
             mounting={mounting === p.uuid}
-            isAppData={p.uuid === storage.data?.app_data.pool_uuid}
+            appDataPath={p.uuid === storage.data?.app_data.pool_uuid ? storage.data.app_data.path : undefined}
             onMount={() => mount(p)}
             onRename={() => (dialog = { kind: "rename", pool: p })}
             onAutoMount={(on) => autoMount(p, on)}
@@ -226,8 +222,8 @@
       </section>
     {/if}
   {/snippet}
-  {@render arrays("Caches", grouped.caches)}
-  {@render arrays("Pools", grouped.pools)}
+  {@render arrays("Cache Arrays", grouped.caches)}
+  {@render arrays("Pool Arrays", grouped.pools)}
 
   {#if found.length > 0}
     <FoundBox
@@ -249,6 +245,11 @@
       onProfile={(pool, subvolume) => (dialog = { kind: "profile", pool, subvolume })}
       onDelete={askDelete}
     />
+  {/if}
+
+  <!-- App Data is an Advanced card, except while it is not set up: the Overview links here for that. -->
+  {#if storage.data && (advanced || !storage.data.app_data.path)}
+    <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
   {/if}
 
   {#if advanced && mountedParts.length > 0}

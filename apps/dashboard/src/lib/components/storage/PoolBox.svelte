@@ -4,7 +4,9 @@
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
+  import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
+  import Tooltip from "#lib/components/Tooltip.svelte";
   import { bytes } from "#lib/format.ts";
   import { capacity, diskCounts, flaggedDisks, fullness, metadataReconcileBlocked, poolBlocked, poolDiskState, removal, role, roleNoun, running, segmentColor, segments } from "#lib/storage.ts";
 
@@ -22,8 +24,8 @@
     busy: boolean;
     /** This array's Mount is the request running. */
     mounting: boolean;
-    /** This array holds the host's configured app-data folder. */
-    isAppData?: boolean;
+    /** The host's app-data folder, when this array holds it. */
+    appDataPath?: string;
     onMount: () => void;
     onRename: () => void;
     onAutoMount: (on: boolean) => void;
@@ -34,7 +36,7 @@
     /** Stops a removal, or clears one that ended. */
     onEndRemoval: () => void;
   }
-  let { pool: p, folders, advanced, busy, mounting, isAppData = false, onMount, onRename, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
+  let { pool: p, folders, advanced, busy, mounting, appDataPath = "", onMount, onRename, onAutoMount, onAddDisk, onRemoveDisk, onUnmount, onDelete, onEndRemoval }: Props = $props();
 
   const mounted = $derived(p.state === "mounted");
   const cap = $derived(capacity(p));
@@ -93,14 +95,20 @@
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-label={p.label}>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-sunken px-3 py-2">
     <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
-    <span class="text-muted">{p.mountdir || p.mount_path}</span>
-    {#if p.read_only}
-      <Pill tone="bad">read-only</Pill>
+    <!-- A mounted array's state is the mark before its path; any other state keeps its mark and word. -->
+    {#if mounted && !p.read_only}
+      <span class="inline-flex items-center gap-1.5 text-muted" title="Mounted">
+        <StatusMark tone="ok" /><span class="sr-only">Mounted at</span>{p.mountdir || p.mount_path}
+      </span>
     {:else}
-      <Pill tone={mounted ? "ok" : "idle"}>{mounted ? "mounted" : "unmounted"}</Pill>
+      <span class="text-muted">{p.mountdir || p.mount_path}</span>
+      <Pill tone={p.read_only ? "bad" : "idle"}>{p.read_only ? "read-only" : "unmounted"}</Pill>
     {/if}
-    {#if isAppData}
-      <Pill tone="info">app data</Pill>
+    {#if appDataPath}
+      <Tooltip class="inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <span class="label rounded-sm border border-line px-1.5 py-px">App Data</span>
+        {#snippet content()}New stacks keep their state in {appDataPath}.{/snippet}
+      </Tooltip>
     {/if}
     <span class="ml-auto flex flex-wrap items-center gap-2">
       <span class="text-xs text-muted">
