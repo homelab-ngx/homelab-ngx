@@ -169,19 +169,23 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 ## Roadmap
 
-Not built yet:
+What is planned:
 
-- A stack catalogue in the dashboard.
-- Secure Boot.
-- A documentation site.
-- Replacing a failed disk and changing a Pool's copies in the dashboard.
-  Today these are done with `bcachefs` in a shell.
-- Encrypted Caches and Pools. Import refuses an encrypted bcachefs.
-- Restoring a backup from the dashboard. Today it is done with restic in a
-  shell.
-- Snapshots kept on the host as restore points.
-- Network shares over SMB and NFS.
-- A CI job that builds each release twice and compares the two.
+- [ ] Secure Boot support
+- [ ] Homepage ( w/ docs and demo subdomain)
+- [ ] Replacing a failed disk and modifying a bcachefs array via frontend
+  Today these are done with `bcachefs` via ssh.
+- [ ] Encrypted partitions. Today we refuse to create or import an encrypted bcachefs.
+- [ ] Make backup and restore even easier.
+
+Recently done
+- [x] App marketplace repo
+- [x] Automatic snapshots of each subvolume prior to backup, and backups made from snapshot
+- [x] Concepts of /cache and /pool for appdata and actual data respectively, both bcachefs.
+- [x] Network shares over SMB.
+- [x] Opt-in relay of mDNS, SSDP, GDM per stack, for Samba, Plex discovery.
+- [x] CI job that verifies reproducability
+- [x] CI job that ensures each release works as update from prior and that it can rollback on a failed release.
 
 ## Build your own
 
