@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Usage: scripts/image-key [REF]
+#
+# Prints the image key for REF (default HEAD): the sha256 of
+# `git ls-tree <commit> -- image/base image/build.sh`. Any change to any file
+# under image/base or to image/build.sh changes the key.
+set -euo pipefail
+
+if [ "$#" -gt 1 ]; then
+  echo "usage: $0 [REF]" >&2
+  exit 2
+fi
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+ref=${1:-HEAD}
+commit=$(git -C "$root" rev-parse --verify --quiet "${ref}^{commit}") || {
+  echo "image-key: ref '$ref' not found" >&2
+  exit 2
+}
+
+tree=$(git -C "$root" ls-tree "$commit" -- image/base image/build.sh)
+lines=$(printf '%s\n' "$tree" | sed '/^$/d' | wc -l | tr -d ' ')
+if [ "$lines" -ne 2 ]; then
+  echo "image-key: commit $commit lacks image/base or image/build.sh" >&2
+  exit 1
+fi
+
+printf '%s\n' "$tree" | sha256sum | awk '{print $1}'

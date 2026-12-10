@@ -13,6 +13,9 @@ inputs:
   save:
     description: Save the Nix store at the end of a green job, and purge the older Nix caches (needs actions write). The image cache is saved by the caller (image-cache-key).
     default: 'false'
+  image-cache:
+    description: Restore and unpack the Arch build root cache (only needed when building an image)
+    default: 'true'
 outputs:
   image-cache-key:
     description: The key to save /var/cache/homelab-image under
@@ -71,6 +74,7 @@ runs:
 
     - name: Image cache key
       id: image-key
+      if: inputs.image-cache == 'true'
       shell: bash
       run: |
         snapshot=$(sed -n 's/^Snapshot=//p' image/base/mkosi.conf)
@@ -80,6 +84,7 @@ runs:
     # action (the runner's user) can neither read nor restore.
     - name: Image cache
       id: image-cache
+      if: inputs.image-cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/homelab-image.tar.zst
@@ -87,7 +92,7 @@ runs:
         restore-keys: ${{ steps.image-key.outputs.prefix }}
 
     - name: Unpack the image cache
-      if: steps.image-cache.outputs.cache-matched-key != ''
+      if: inputs.image-cache == 'true' && steps.image-cache.outputs.cache-matched-key != ''
       shell: bash
       run: |
         sudo mkdir -p /var/cache

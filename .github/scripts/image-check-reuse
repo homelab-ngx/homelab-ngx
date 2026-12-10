@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Usage: .github/scripts/image-check-reuse <sha> <prev> <fallback> <only>
+# Usage: .github/scripts/image-check-reuse <sha> <prev> <image> <fallback> <only>
 #
 # Decides whether a release of commit <sha> can use an image check that
-# already passed instead of booting the VMs again. <prev>, <fallback> and
-# <only> are the release's own: the previous release it updates from (empty
-# for none) and its scope from release-check-scope.
+# already passed instead of booting the VMs again. <prev> is the previous
+# release it updates from (empty for none), <image> is "self" when the
+# release builds its own image or the reused image version when core-only,
+# and <fallback> and <only> are its scope.
 #
 # A run of image-check.yml counts when it ran on main, passed, and its
 # image-check-record artifact says it checked the same commit, updated from
-# the same previous release, and covered the release's scope:
+# the same previous release, checked the same image ("self" or reused image
+# version), and covered the release's scope:
 #   fallback=true   the record ran every scenario and built the broken variant
 #   only=<list>     the record ran every scenario, or each one in the list
 #   neither         the record ran every scenario
@@ -24,12 +26,13 @@
 #   reason=<single-line explanation>
 set -euo pipefail
 
-if [ "$#" -ne 4 ]; then
-  echo "usage: $0 <sha> <prev> <fallback> <only>" >&2
+if [ "$#" -ne 5 ]; then
+  echo "usage: $0 <sha> <prev> <image> <fallback> <only>" >&2
   exit 2
 fi
-sha=$1 prev=$2 fallback=$3 only=$4
+sha=$1 prev=$2 image=$3 fallback=$4 only=$5
 repo=${GITHUB_REPOSITORY:?}
+img_label=$([ "$image" = self ] && echo "own image" || echo "image $image")
 
 emit() { printf 'reused=%s\nrun=%s\nreason=%s\n' "$1" "$2" "$3"; }
 
@@ -58,14 +61,16 @@ for id in $ids; do
   rec=$d/image-check-record
   rsha=$(sed -n 's/^sha=//p' "$rec")
   rprev=$(sed -n 's/^prev=//p' "$rec")
+  rimage=$(sed -n 's/^image=//p' "$rec")
   ronly=$(sed -n 's/^only=//p' "$rec")
   rvariant=$(sed -n 's/^variant=//p' "$rec")
   rm -rf "$d"
   [ "$rsha" = "$sha" ] || continue
   [ "$rprev" = "$prev" ] || continue
+  [ "$rimage" = "$image" ] || continue
   covers "$ronly" "$rvariant" || continue
   emit true "https://github.com/$repo/actions/runs/$id" \
-    "image check passed on ${sha:0:12}, updating from ${prev:-no previous release}, ${ronly:-every scenario}"
+    "image check passed on ${sha:0:12} ($img_label), updating from ${prev:-no previous release}, ${ronly:-every scenario}"
   exit 0
 done
-emit false "" "no passed image check on main for ${sha:0:12} updating from ${prev:-no previous release} that covers this scope"
+emit false "" "no passed image check on main for ${sha:0:12} ($img_label) updating from ${prev:-no previous release} that covers this scope"

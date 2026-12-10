@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/fetch-release [options]
+#   --release-url URL     Release server base URL (default: $RELEASE_URL)
+#   --version VER         Release version to fetch (default: read /latest)
+#   --older-than VER      Emit has_prev=false unless the release is strictly older than VER
+#   --out DIR             Download and stage the release and its image into DIR (omit for metadata only)
+#   --keyring FILE        GPG public keyring file to verify signatures with (default: current GPG keyring)
+#
+# Fetches a published release and resolves the image version it comes with:
+#   - reads /<prev>/SHA256SUMS and SHA256SUMS.gpg and verifies the signature;
+#   - reads /<prev>/image (checked against SHA256SUMS), defaulting to <prev>;
+#   - when /<prev>/image names an earlier image <I>, verifies /<I>/SHA256SUMS
+#     and refuses chained pointers;
+#   - reads /<I>/image-key when listed in /<I>/SHA256SUMS (empty for releases
+#     before image reuse);
+#   - when --out DIR is given, downloads and verifies every listed file of <I>
+#     (and <prev> when core-only) and stages them into DIR in image/out layout.
+#
+# Logs go to stderr. Output (key=value lines on stdout for GITHUB_OUTPUT):
+#   has_prev=true|false
+#   prev=<version>|
+#   image=<image version>|
+#   image_key=<64-hex sha256>|
+set -euo pipefail
+
+release_url=${RELEASE_URL:-https://dl.homelab-ngx.com}
+version=''
+older_than=''
+out=''
+keyring=''
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --release-url) release_url=$2; shift 2 ;;
+    --version) version=$2; shift 2 ;;
+    --older-than) older_than=$2; shift 2 ;;
+    --out) out=$2; shift 2 ;;
+    --keyring) keyring=$2; shift 2 ;;
+    *) echo "fetch-release: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+release_url=${release_url%/}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ -n "$keyring" ]; then
+  export GNUPGHOME="$tmp/gnupg"
+  mkdir -p "$GNUPGHOME"
+  chmod 700 "$GNUPGHOME"
+  gpg --batch --quiet --import "$keyring" >&2
+fi
+
+emit() {
+  printf 'has_prev=%s\nprev=%s\nimage=%s\nimage_key=%s\n' "$1" "$2" "$3" "$4"
+}
+
+version_lt() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
+}
+
+sum_of() {
+  awk -v p="$2" '$2 == p || $2 == "*" p { print tolower($1); exit }' "$1"
+}
+
+verify_one() {
+  local dir=$1 file=$2 want=$3 got
+  got=$(sha256sum "$dir/$file" | awk '{print tolower($1)}')
+  if [ "$got" != "$want" ]; then
+    echo "fetch-release: $file does not match its sum in SHA256SUMS" >&2
+    exit 1
+  fi
+}
+
+safe_relpath() {
+  case "$1" in
+    ""|/*|*../*|*/..|..)
+      echo "fetch-release: refusing unsafe path in SHA256SUMS: $1" >&2
+      exit 1
+      ;;
+  esac
+}
+
+fetch_file() {
+  curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$2" "$1"
+}
+
+fetch_latest() {
+  local dest=$1 code='' wait rc
+  for wait in 5 10 20 40 60 last; do
+    rc=0
+    code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$dest" -w '%{http_code}' "$release_url/latest?t=$(date +%s)") || rc=$?
+    if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
+      break
+    fi
+    [ "$rc" -eq 0 ] || code=${code:-000}
+    [ "$wait" != last ] || break
+    echo "retrying $release_url/latest (HTTP $code, rc $rc) in ${wait}s" >&2
+    sleep "$wait"
+  done
+  if [ "$rc" -ne 0 ]; then
+    echo "fetch-release: $release_url/latest failed (curl exit $rc, HTTP $code)" >&2
+    exit 1
+  fi
+  printf '%s' "$code"
+}
+
+prev=$version
+if [ -z "$prev" ]; then
+  code=$(fetch_latest "$tmp/latest")
+  case $code in
+    200) prev=$(tr -d '[:space:]' < "$tmp/latest") ;;
+    404) prev='' ;;
+    *) echo "fetch-release: $release_url/latest answered HTTP $code" >&2; exit 1 ;;
+  esac
+fi
+
+if [ -z "$prev" ]; then
+  echo "no published release yet" >&2
+  emit false "" "" ""
+  exit 0
+fi
+
+if ! [[ $prev =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  echo "fetch-release: invalid release version '$prev'" >&2
+  exit 1
+fi
+
+if [ -n "$older_than" ] && ! version_lt "$prev" "$older_than"; then
+  echo "no older published release before $older_than (latest is $prev)" >&2
+  emit false "" "" ""
+  exit 0
+fi
+
+echo "previous release $prev" >&2
+prev_dir=$tmp/prev
+mkdir -p "$prev_dir"
+fetch_file "$release_url/$prev/SHA256SUMS" "$prev_dir/SHA256SUMS"
+fetch_file "$release_url/$prev/SHA256SUMS.gpg" "$prev_dir/SHA256SUMS.gpg"
+gpg --batch --verify "$prev_dir/SHA256SUMS.gpg" "$prev_dir/SHA256SUMS" >&2
+
+img_sum=$(sum_of "$prev_dir/SHA256SUMS" image)
+if [ -n "$img_sum" ]; then
+  fetch_file "$release_url/$prev/image" "$prev_dir/image"
+  verify_one "$prev_dir" image "$img_sum"
+  image=$(tr -d '[:space:]' < "$prev_dir/image")
+  if ! [[ $image =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+    echo "fetch-release: $prev/image names no version: '$image'" >&2
+    exit 1
+  fi
+  if [ "$image" != "$prev" ] && ! version_lt "$image" "$prev"; then
+    echo "fetch-release: $prev/image names $image, which is newer than $prev" >&2
+    exit 1
+  fi
+else
+  image=$prev
+fi
+
+if [ "$image" != "$prev" ]; then
+  echo "release $prev reuses image $image" >&2
+  img_dir=$tmp/img
+  mkdir -p "$img_dir"
+  fetch_file "$release_url/$image/SHA256SUMS" "$img_dir/SHA256SUMS"
+  fetch_file "$release_url/$image/SHA256SUMS.gpg" "$img_dir/SHA256SUMS.gpg"
+  gpg --batch --verify "$img_dir/SHA256SUMS.gpg" "$img_dir/SHA256SUMS" >&2
+  img_self_sum=$(sum_of "$img_dir/SHA256SUMS" image)
+  if [ -n "$img_self_sum" ]; then
+    fetch_file "$release_url/$image/image" "$img_dir/image"
+    verify_one "$img_dir" image "$img_self_sum"
+    img_target=$(tr -d '[:space:]' < "$img_dir/image")
+    if [ "$img_target" != "$image" ]; then
+      echo "fetch-release: release $prev names image $image, which itself reuses $img_target" >&2
+      exit 1
+    fi
+  fi
+else
+  img_dir=$prev_dir
+fi
+
+key_sum=$(sum_of "$img_dir/SHA256SUMS" image-key)
+image_key=''
+if [ -n "$key_sum" ]; then
+  fetch_file "$release_url/$image/image-key" "$img_dir/image-key"
+  verify_one "$img_dir" image-key "$key_sum"
+  image_key=$(tr -d '[:space:]' < "$img_dir/image-key")
+  if ! [[ $image_key =~ ^[0-9a-f]{64}$ ]]; then
+    echo "fetch-release: $image/image-key is not a sha256 digest: '$image_key'" >&2
+    exit 1
+  fi
+fi
+
+download_all() {
+  local ver=$1 dir=$2 f
+  while read -r _ f; do
+    f=${f#\*}
+    [ -n "$f" ] || continue
+    safe_relpath "$f"
+    [ -e "$dir/$f" ] && continue
+    mkdir -p "$dir/$(dirname "$f")"
+    fetch_file "$release_url/$ver/$f" "$dir/$f"
+  done < "$dir/SHA256SUMS"
+  (cd "$dir" && sha256sum -c --quiet SHA256SUMS)
+}
+
+if [ -n "$out" ]; then
+  download_all "$image" "$img_dir"
+  if [ "$image" != "$prev" ]; then
+    download_all "$prev" "$prev_dir"
+  fi
+  mkdir -p "$out/core"
+  shopt -s nullglob
+  img_files=("$img_dir/homelab_$image".*)
+  shopt -u nullglob
+  if [ "${#img_files[@]}" -eq 0 ]; then
+    echo "fetch-release: image release $image has no homelab_$image.* files" >&2
+    exit 1
+  fi
+  cp "${img_files[@]}" "$out/"
+  cp "$img_dir/core/homelab-core_$image.raw" "$out/core/"
+  # The installer is published as homelab-ngx_<v>.img (0.1.0 and before:
+  # homelab_<v>.raw, copied above); the check boots it as the build names it.
+  [ ! -e "$img_dir/homelab-ngx_$image.img" ] || cp "$img_dir/homelab-ngx_$image.img" "$out/homelab_$image.raw"
+  if [ "$image" != "$prev" ]; then
+    cp "$prev_dir/core/homelab-core_$prev.raw" "$out/core/"
+    printf '%s\n' "$image" > "$out/homelab_$prev.image"
+  fi
+fi
+
+emit true "$prev" "$image" "$image_key"

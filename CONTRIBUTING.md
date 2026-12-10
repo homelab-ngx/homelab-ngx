@@ -242,36 +242,59 @@ the run.
 
 Start a release from Actions > **release** > Run workflow on main with
 version `X.Y.Z` (`gh workflow run release.yml --ref main -f version=X.Y.Z`).
-The `release` job downloads the newest published release, builds `X.Y.Z`,
-runs `make image-check`, signs and uploads `X.Y.Z`, pushes tag `vX.Y.Z`, and
-runs `announce`. If the check fails, nothing is uploaded and no tag is pushed.
 Pushing an annotated or lightweight tag `vX.Y.Z` on main runs the same
-workflow.
+workflow. If the check fails, nothing is uploaded and no tag is pushed.
 
-By default, a release runs steps 1-10 and 14-19 (`ONLY=updates,under`): it
-installs and updates from the release before and boots `X.Y.Z`'s own
-installer image. The full 19-step check (broken variant `X.Y.Z.1`, step 11
-fallback checks, and step 13) runs when the Arch snapshot, boot, initrd,
-repart, sysupdate files, or `nix/pkgs/core-extension.nix` changed since the
-release before, or when you pass `full_check=true` (`gh workflow run
-release.yml --ref main -f version=X.Y.Z -f full_check=true`). **Re-run failed
-jobs** reuses the original `full_check` input; changing it needs a new
+Every release builds the core extension, and builds a new image only when
+the image's inputs changed. `scripts/image-key` prints the sha256 of
+`git ls-tree <commit> -- image/base image/build.sh`. Each image release
+publishes `/<version>/image` (naming itself) and `/<version>/image-key`
+inside its signed `SHA256SUMS`. With the default `image=auto`, `release.yml`
+compares the commit's key against the newest published image's key.
+
+When the keys match, the job runs `make core` (`image/build.sh --core`),
+writes `image/out/homelab_<version>.image`, and checks the core on the
+reused image (`installer`, `host`, `updates`, no broken variant, no `beside`
+or `under`). It uploads `core/homelab-core_<version>.raw`, `image`,
+`SHA256SUMS` and `SHA256SUMS.gpg`, and leaves `/installer` pointing at the
+newest image's installer.
+
+When the key changed, the previous image has no `image-key`, or you pass
+`image=build` (`gh workflow run release.yml --ref main -f version=X.Y.Z -f image=build`),
+the job runs `make image` and the VM check. It uploads the installer, UKI,
+root, verity, manifest, core, `image` and `image-key`, and moves
+`/installer` to `X.Y.Z`.
+
+`release-check-scope` and `full_check=true` apply to image releases only. By
+default an image release runs steps 1-10 and 14-19 (`ONLY=updates,under`),
+installing and updating from the previous published image and booting
+`X.Y.Z`'s own installer. The full 19-step check (broken variant `X.Y.Z.1`,
+step 11 fallback checks, and step 13) runs when the Arch snapshot, boot,
+initrd, repart, sysupdate files, or `nix/pkgs/core-extension.nix` changed
+since the previous image release, or when you pass `full_check=true`
+(`gh workflow run release.yml --ref main -f version=X.Y.Z -f full_check=true`).
+**Re-run failed jobs** reuses the original inputs; changing them needs a new
 workflow dispatch.
 
-The **image check** workflow (`.github/workflows/image-check.yml`) runs all 19 steps
-on main twice a week and by hand as a dry run without publishing or tagging,
-and runs the routine scope (`release-check-scope`) on pushes to main that
-change storage, stacks, backups, the API or the check. Runs on main fill the
-Nix store and Arch build root caches that releases read. To check a branch,
-run it there: `gh workflow run image-check.yml --ref <branch>`, with
-`-f only=updates,under` for some scenarios or `-f build=true` for step 12.
+The **image check** workflow (`.github/workflows/image-check.yml`) runs twice
+a week on main, on pushes to main that change storage, stacks, backups, the
+API or the check, and by hand as a dry run without publishing or tagging.
+The scheduled run always builds an image and runs all 19 steps. Push runs
+and manual runs default to `image=auto`, reusing the newest published image
+when the key matches and building only the core, unless `image=build` is
+passed or `only` names `beside` or `under`. Runs on main fill the Nix store
+and Arch build root caches that releases read. To check a branch, run it
+there: `gh workflow run image-check.yml --ref <branch>`, with
+`-f only=updates,under`, `-f build=true` for step 12, or `-f image=build` to
+force an image build.
 
 A release does not boot the VMs again when the image check already passed
-on main for the same commit, updating from the same previous release, over
-at least the release's scope. The run's `image-check-record` artifact says
-what it checked (`.github/scripts/image-check-reuse`). The release still
-builds `X.Y.Z`, signs and uploads it. Pass `rerun_check=true` to run the
-check anyway.
+on main for the same commit, updating from the same previous release, on the
+same image (`self` for a new image or the reused image version), over at
+least the release's scope. The run's `image-check-record` artifact says what
+it checked (`.github/scripts/image-check-reuse`). The release still builds
+`X.Y.Z`, signs and uploads it. Pass `rerun_check=true` to run the check
+anyway.
 
 The **verify** workflow (`.github/workflows/verify.yml`) runs `make verify`
 on every push to main.
@@ -285,17 +308,20 @@ two runners and check both against the published `SHA256SUMS` on
 When a release run fails after tagging or uploading, run it again with
 **Re-run failed jobs**; never move a tag or take the next version number
 for a workflow failure. Once `X.Y.Z` is uploaded, only `announce` runs
-again, and each of its steps can run twice. To announce an uploaded version
-outside its run, run **release** by hand with that version.
+again, and each of its steps can run twice. On a core-only release `announce`
+verifies the core extension and the reused image's signature; on an image
+release it verifies the UKI. To announce an uploaded version outside its
+run, run **release** by hand with that version.
 
 Nobody writes the release notes. `scripts/release-notes X.Y.Z` makes them
-from the commit subjects since the release before and from the two
-releases' package lists, and the workflow publishes what it prints. Run it
-with `--to main` before tagging to read the notes the tag would get; a
-subject that reads badly there is fixed in the next commit's subject, not in
-the notes. The workflow also publishes `/changelog.json`
-(`scripts/release-notes --changelog-json`) for the dashboard's Updates page
-and post-upgrade dialog.
+from the commit subjects since the release before and, on image releases,
+from the two images' package lists. On a core-only release it notes that the
+image is unchanged and leaves out the Packages section. Run it with
+`--to main` (and `--image <I>` for a core-only preview) before tagging to
+read the notes the tag would get; a subject that reads badly there is fixed
+in the next commit's subject, not in the notes. The workflow also publishes
+`/changelog.json` (`scripts/release-notes --changelog-json`) for the
+dashboard's Updates page and post-upgrade dialog.
 
 ## Knowledge
 

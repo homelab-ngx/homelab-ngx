@@ -1,29 +1,36 @@
 # Release: start from workflow_dispatch on main with version X.Y.Z (or push
-# tag vX.Y.Z on main). Builds the installer and update images, downloads the
-# newest published release when one is older than X.Y.Z, runs the VM check
-# (routine runs check updates and the new installer in steps 1-10 and 14-19;
-# Arch snapshot or boot/fallback changes since the release before, or
-# full_check=true, add variant X.Y.Z.1 and run all steps 1-19), signs
-# SHA256SUMS, publishes to B2 behind dl.homelab-ngx.com, and pushes tag
-# vX.Y.Z. Nothing is uploaded or tagged when the check fails. The VM check
-# is not run again when image-check.yml already passed on main for this
-# commit, from the same previous release and over at least this scope
-# (.github/scripts/image-check-reuse); rerun_check=true runs it anyway. The
-# build, the signature and the upload always run. Runs on main
-# also sync missing Arch snapshot packages and update the build caches.
+# tag vX.Y.Z on main). Computes the commit's image key (scripts/image-key)
+# and compares it with the newest published image's key:
+#   - when they match (and image=auto), builds only the core (make core),
+#     checks it on the reused image (installer, host, updates; no broken
+#     variant, beside or under), signs and uploads a core-only /<version>/,
+#     and leaves /installer pointing at the newest image's installer;
+#   - when the key changed, the previous image has no key, or image=build,
+#     builds the installer and update images (make image), runs the VM check
+#     (routine steps 1-10 and 14-19, or full 1-19 with variant X.Y.Z.1 when
+#     Arch snapshot or boot/fallback files changed or full_check=true), signs
+#     and uploads /<version>/ with image and image-key, and moves /installer.
+# Nothing is uploaded or tagged when the check fails. The VM check is not run
+# again when image-check.yml already passed on main for this commit, previous
+# release, checked image and scope (.github/scripts/image-check-reuse);
+# rerun_check=true runs it anyway. The build, signature and upload always run.
+# Image runs on main also sync missing Arch snapshot packages and update the
+# build caches.
 #
 # Layout on RELEASE_URL (https://dl.homelab-ngx.com):
-#   /<version>/homelab-ngx_<version>.img          installer (the whole disk)
-#   /<version>/homelab_<version>.efi              UKI          } an image update
+#   /<version>/homelab-ngx_<version>.img          installer (image releases)
+#   /<version>/homelab_<version>.efi              UKI          } image releases
 #   /<version>/homelab_<version>.root*.raw        root, verity }
-#   /<version>/core/homelab-core_<version>.raw    core extension
-#   /<version>/homelab_<version>.manifest         the image's package list (the notes)
+#   /<version>/homelab_<version>.manifest         the image's package list (image releases)
+#   /<version>/image-key                          sha256 of the image inputs (image releases)
+#   /<version>/image                              image version this release uses (<version> or <I>)
+#   /<version>/core/homelab-core_<version>.raw    core extension (every release)
 #   /<version>/SHA256SUMS, SHA256SUMS.gpg         every file above, signed
 #   /versions                                     published versions, oldest first
 #   /latest                                       the newest version
 #   /changelog.json                               short changelogs of recent releases, for the dashboard
 #   /arch/                                        mirrored Arch bootstrap, repo DBs and packages
-#   /installer                                    a 302 to the newest installer
+#   /installer                                    a 302 to the newest image's installer
 # /<version>/ never changes once published (the CDN keeps it a year);
 # /changelog.json, /versions and /latest change last, so a host never sees a
 # half release.
@@ -52,8 +59,15 @@ on:
       version:
         description: Version to release (X.Y.Z); builds, checks, uploads, tags and announces, or announces again if already uploaded
         required: true
+      image:
+        description: Build a new image or reuse the newest published image when the image key matches (auto|build)
+        type: choice
+        options:
+          - auto
+          - build
+        default: auto
       full_check:
-        description: Run the full 19-step image check (including step 11 fallback checks) even when no Arch snapshot or boot/fallback files changed
+        description: Run the full 19-step image check (including step 11 fallback checks) even when no Arch snapshot or boot/fallback files changed (image releases only)
         type: boolean
         default: false
       rerun_check:
@@ -151,72 +165,93 @@ jobs:
           gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}' | grep -qx "$SIGNING_PRIMARY" ||
             { echo "::error::RELEASE_SIGNING_KEY is not a subkey of $SIGNING_PRIMARY"; exit 1; }
 
-      - uses: ./.github/actions/image-env
-        id: env
-        if: ${{ steps.uploaded.outputs.already != 'true' }}
-        with:
-          save: ${{ github.ref == 'refs/heads/main' }}
-
-      # The version before this one, from the release server: when older than
-      # VERSION, the check boots it and updates to this build, the path real
-      # hosts take.
-      - name: Previous release
+      # Resolve the newest published release and its image metadata first,
+      # before setting up the build root cache or downloading large files.
+      - name: Previous release (metadata)
         id: prev
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         run: |
-          code=
-          for wait in 5 10 20 40 60 last; do
-            rc=0
-            code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$RUNNER_TEMP/latest" -w '%{http_code}' "$RELEASE_URL/latest?t=$(date +%s)") || rc=$?
-            if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-              break
-            fi
-            [ "$rc" -eq 0 ] || code=${code:-000}
-            [ "$wait" != last ] || break
-            echo "retrying $RELEASE_URL/latest (HTTP $code, rc $rc) in ${wait}s" >&2
-            sleep "$wait"
-          done
-          [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/latest failed (curl exit $rc, HTTP $code)"; exit 1; }
-          case $code in
-            200) prev=$(tr -d '[:space:]' < "$RUNNER_TEMP/latest") ;;
-            404) prev= ;;
-            *) echo "::error::$RELEASE_URL/latest answered HTTP $code"; exit 1 ;;
+          out=$(.github/scripts/fetch-release --older-than "$VERSION")
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+
+      - name: Image decision
+        id: decide
+        if: ${{ steps.uploaded.outputs.already != 'true' }}
+        env:
+          IMAGE_MODE: ${{ inputs.image || 'auto' }}
+          HAS_PREV: ${{ steps.prev.outputs.has_prev }}
+          PREV_IMAGE: ${{ steps.prev.outputs.image }}
+          PREV_KEY: ${{ steps.prev.outputs.image_key }}
+        run: |
+          case "$IMAGE_MODE" in
+            auto|build) ;;
+            *) echo "::error::invalid image input '$IMAGE_MODE' (expected auto or build)"; exit 1 ;;
           esac
-          if [ -z "$prev" ] || [ "$prev" = "$VERSION" ] || [ "$(printf '%s\n%s\n' "$prev" "$VERSION" | sort -V | head -n 1)" != "$prev" ]; then
-            echo "no older published release before $VERSION: checking $VERSION alone"
-            echo "has_prev=false" >> "$GITHUB_OUTPUT"
-            echo "prev=" >> "$GITHUB_OUTPUT"
-            exit 0
+          key=$(scripts/image-key "$GITHUB_SHA")
+          if [ "$IMAGE_MODE" = build ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="image=build requested"
+          elif [ "$HAS_PREV" != true ] || [ -z "$PREV_IMAGE" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="no older published image"
+          elif [ -z "$PREV_KEY" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="previous image $PREV_IMAGE has no published image-key"
+          elif [ "$key" != "$PREV_KEY" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="image key changed (${PREV_KEY:0:12} -> ${key:0:12})"
+          else
+            build_image=false
+            target_image=$PREV_IMAGE
+            check_image=$PREV_IMAGE
+            reason="image key matches $PREV_IMAGE (${key:0:12})"
           fi
-          echo "previous release $prev"
-          d=$RUNNER_TEMP/prev && mkdir -p "$d/core" && cd "$d"
-          curl -fsSO --retry 5 --retry-all-errors --retry-delay 5 "$RELEASE_URL/$prev/SHA256SUMS" && curl -fsSO --retry 5 --retry-all-errors --retry-delay 5 "$RELEASE_URL/$prev/SHA256SUMS.gpg"
-          gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
-          awk '{print $2}' SHA256SUMS | while read -r f; do curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$f" "$RELEASE_URL/$prev/$f"; done
-          sha256sum -c --quiet SHA256SUMS
-          mkdir -p "$GITHUB_WORKSPACE/image/out/core"
-          cp homelab_"$prev".* "$GITHUB_WORKSPACE/image/out/"
-          cp core/homelab-core_"$prev".raw "$GITHUB_WORKSPACE/image/out/core/"
-          [ ! -e homelab-ngx_"$prev".img ] || cp homelab-ngx_"$prev".img "$GITHUB_WORKSPACE/image/out/homelab_$prev.raw"
-          echo "has_prev=true" >> "$GITHUB_OUTPUT"
-          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          {
+            echo "build_image=$build_image"
+            echo "image=$target_image"
+            echo "check_image=$check_image"
+            echo "image_key=$key"
+            echo "reason=$reason"
+          } | tee -a "$GITHUB_OUTPUT"
+          if [ "$build_image" = true ]; then
+            echo "Release $VERSION: image release ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Release $VERSION: core-only release, reusing image $target_image ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Check scope
         id: scope
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         env:
+          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
           FULL_CHECK: ${{ inputs.full_check }}
-          PREV: ${{ steps.prev.outputs.prev }}
+          PREV_IMAGE: ${{ steps.prev.outputs.image }}
         run: |
-          prev_ref=
-          [ -z "$PREV" ] || prev_ref="v$PREV"
-          out=$(.github/scripts/release-check-scope "$prev_ref" "$GITHUB_SHA")
+          if [ "$BUILD_IMAGE" != true ]; then
+            out=$(printf 'fallback=false\nonly=updates\nreason=core-only release reusing image %s\n' "$TARGET_IMAGE")
+          else
+            prev_ref=
+            [ -z "$PREV_IMAGE" ] || prev_ref="v$PREV_IMAGE"
+            out=$(.github/scripts/release-check-scope "$prev_ref" "$GITHUB_SHA")
+          fi
           printf '%s\n' "$out"
           printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
           fallback=$(printf '%s\n' "$out" | sed -n 's/^fallback=//p')
           only=$(printf '%s\n' "$out" | sed -n 's/^only=//p')
           reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
-          if [ "$fallback" = true ]; then
+          if [ "$BUILD_IMAGE" != true ]; then
+            echo "Image check: core-only ($only; installer, host, updates; no broken variant, beside or under): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$fallback" = true ]; then
             echo "Image check: full (steps 1-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           elif [ -n "$only" ]; then
             echo "Image check: routine ($only; step 11 fallback and step 13 skipped): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -231,13 +266,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RERUN: ${{ inputs.rerun_check }}
           PREV: ${{ steps.prev.outputs.prev }}
+          CHECK_IMAGE: ${{ steps.decide.outputs.check_image }}
           FALLBACK: ${{ steps.scope.outputs.fallback }}
           ONLY: ${{ steps.scope.outputs.only }}
         run: |
           if [ "$RERUN" = true ]; then
             out=$(printf 'reused=false\nrun=\nreason=rerun_check is set\n')
           else
-            out=$(.github/scripts/image-check-reuse "$GITHUB_SHA" "$PREV" "$FALLBACK" "$ONLY")
+            out=$(.github/scripts/image-check-reuse "$GITHUB_SHA" "$PREV" "$CHECK_IMAGE" "$FALLBACK" "$ONLY")
           fi
           printf '%s\n' "$out"
           printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
@@ -245,10 +281,33 @@ jobs:
             echo "Image check: not run again, $(printf '%s\n' "$out" | sed -n 's/^reason=//p'): $(printf '%s\n' "$out" | sed -n 's/^run=//p')" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
+      - uses: ./.github/actions/image-env
+        id: env
+        if: ${{ steps.uploaded.outputs.already != 'true' }}
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          image-cache: ${{ steps.decide.outputs.build_image }}
+
+      # Download the previous release and its image only when the VM check runs.
+      - name: Previous release (files)
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' && steps.prev.outputs.has_prev == 'true' }}
+        env:
+          PREV: ${{ steps.prev.outputs.prev }}
+        run: .github/scripts/fetch-release --version "$PREV" --out image/out >/dev/null
+
       - name: make image
         id: image
-        if: ${{ steps.uploaded.outputs.already != 'true' }}
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.decide.outputs.build_image == 'true' }}
         run: make image VERSION="$VERSION"
+
+      - name: make core
+        id: core
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.decide.outputs.build_image != 'true' }}
+        env:
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
+        run: |
+          make core VERSION="$VERSION"
+          printf '%s\n' "$TARGET_IMAGE" > "image/out/homelab_${VERSION}.image"
 
       - name: Sync Arch mirror
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.image.outcome == 'success' }}
@@ -262,7 +321,7 @@ jobs:
       # The check only installs and breaks this one: a copy of the build
       # with a root hash of its own (image/variant.sh), not a second build.
       - name: make image-variant (broken by the check)
-        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true' }}
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' && steps.decide.outputs.build_image == 'true' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true' }}
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
@@ -294,14 +353,24 @@ jobs:
 
       - name: Sign
         if: ${{ steps.uploaded.outputs.already != 'true' }}
+        env:
+          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
+          IMAGE_KEY: ${{ steps.decide.outputs.image_key }}
         run: |
           rel=$RUNNER_TEMP/release/$VERSION
           mkdir -p "$rel/core"
-          cp image/out/homelab_"$VERSION".raw "$rel/homelab-ngx_$VERSION.img"
-          cp image/out/homelab_"$VERSION".efi image/out/homelab_"$VERSION".root*.raw image/out/homelab_"$VERSION".manifest "$rel/"
           cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
+          printf '%s\n' "$TARGET_IMAGE" > "$rel/image"
           cd "$rel"
-          LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw > SHA256SUMS
+          if [ "$BUILD_IMAGE" = true ]; then
+            cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.raw" "$rel/homelab-ngx_$VERSION.img"
+            cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.efi" "$GITHUB_WORKSPACE/image/out/homelab_$VERSION".root*.raw "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.manifest" "$rel/"
+            printf '%s\n' "$IMAGE_KEY" > "$rel/image-key"
+            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key > SHA256SUMS
+          else
+            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image > SHA256SUMS
+          fi
           gpg --batch --detach-sign -o SHA256SUMS.gpg SHA256SUMS
           gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
           { echo "## $VERSION"; echo '```'; ls -l . core; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -311,6 +380,7 @@ jobs:
       - name: Upload
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         env:
+          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
           B2_APPLICATION_KEY_ID: ${{ secrets.RELEASE_B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.RELEASE_B2_KEY }}
         run: |
@@ -325,7 +395,14 @@ jobs:
           # saving them.
           uptext() { "$retry" "$b2" file upload --no-progress --threads 4 --content-type "text/plain; charset=utf-8" "$RELEASE_B2_BUCKET" "$1" "$2" >/dev/null; }
           cd "$RUNNER_TEMP/release/$VERSION"
-          for f in homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw; do up "$f" "$VERSION/$f"; done
+          if [ "$BUILD_IMAGE" = true ]; then
+            for f in homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw; do up "$f" "$VERSION/$f"; done
+            uptext image "$VERSION/image"
+            uptext image-key "$VERSION/image-key"
+          else
+            up "core/homelab-core_$VERSION.raw" "$VERSION/core/homelab-core_$VERSION.raw"
+            uptext image "$VERSION/image"
+          fi
           up SHA256SUMS.gpg "$VERSION/SHA256SUMS.gpg"
           uptext SHA256SUMS "$VERSION/SHA256SUMS"
 
@@ -417,14 +494,37 @@ jobs:
             { echo "::error::RELEASE_SIGNING_KEY is not a subkey of $SIGNING_PRIMARY"; exit 1; }
 
       # What a host will get: the checksums and their signature through the
-      # CDN, and one file against them.
+      # CDN, and the UKI (image release) or core extension plus target image
+      # signature (core-only release) against them.
       - name: The version downloads and verifies
+        id: verify
         run: |
-          get() { curl -fsSO --retry 5 --retry-all-errors --retry-delay 5 "$1"; }
-          get "$RELEASE_URL/$VERSION/SHA256SUMS" && get "$RELEASE_URL/$VERSION/SHA256SUMS.gpg"
+          d=$RUNNER_TEMP/verify && rm -rf "$d" && mkdir -p "$d/core" && cd "$d"
+          get() { curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$2" "$1"; }
+          get "$RELEASE_URL/$VERSION/SHA256SUMS" SHA256SUMS
+          get "$RELEASE_URL/$VERSION/SHA256SUMS.gpg" SHA256SUMS.gpg
           gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
-          get "$RELEASE_URL/$VERSION/homelab_$VERSION.efi"
-          grep " homelab_$VERSION.efi\$" SHA256SUMS | sha256sum -c --quiet
+          if grep -qE '  \*?image$' SHA256SUMS; then
+            get "$RELEASE_URL/$VERSION/image" image
+            grep -E '  \*?image$' SHA256SUMS | sha256sum -c --quiet
+            release_image=$(tr -d '[:space:]' < image)
+          else
+            release_image=$VERSION
+          fi
+          if [ "$release_image" = "$VERSION" ]; then
+            get "$RELEASE_URL/$VERSION/homelab_$VERSION.efi" "homelab_$VERSION.efi"
+            grep " homelab_$VERSION.efi\$" SHA256SUMS | sha256sum -c --quiet
+          else
+            get "$RELEASE_URL/$VERSION/core/homelab-core_$VERSION.raw" "core/homelab-core_$VERSION.raw"
+            grep " core/homelab-core_$VERSION.raw\$" SHA256SUMS | sha256sum -c --quiet
+            mkdir -p "$d/img"
+            get "$RELEASE_URL/$release_image/SHA256SUMS" "$d/img/SHA256SUMS"
+            get "$RELEASE_URL/$release_image/SHA256SUMS.gpg" "$d/img/SHA256SUMS.gpg"
+            gpg --batch --verify "$d/img/SHA256SUMS.gpg" "$d/img/SHA256SUMS"
+            grep -q " homelab-ngx_$release_image.img\$" "$d/img/SHA256SUMS" ||
+              { echo "::error::reused image $release_image lacks homelab-ngx_$release_image.img"; exit 1; }
+          fi
+          echo "image=$release_image" >> "$GITHUB_OUTPUT"
 
       - name: /versions, /latest and /changelog.json
         id: listed
@@ -459,6 +559,9 @@ jobs:
           esac
           { cat published; echo "$VERSION"; } | sed '/^$/d' | sort -uV > versions
           tail -n 1 versions > latest
+          latest=$(cat latest)
+          meta=$(.github/scripts/fetch-release --version "$latest")
+          latest_image=$(printf '%s\n' "$meta" | sed -n 's/^image=//p')
           # actions/checkout on an annotated tag replaces refs/tags/<tag> with
           # its commit SHA, so fetching tags needs --force to avoid rejecting it.
           git fetch --tags --force origin
@@ -467,12 +570,14 @@ jobs:
           upjson changelog.json changelog.json
           uptext versions versions
           uptext latest latest
-          echo "latest=$(cat latest)" >> "$GITHUB_OUTPUT"
-          echo "versions: $(tr '\n' ' ' < versions); latest: $(cat latest)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "latest_image=$latest_image" >> "$GITHUB_OUTPUT"
+          echo "versions: $(tr '\n' ' ' < versions); latest: $latest (image $latest_image)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_IMAGE: ${{ steps.verify.outputs.image }}
         run: |
           tag=v$VERSION
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -482,23 +587,23 @@ jobs:
           # A run by hand is on main, so the notes name the tag's commit.
           git rev-parse --verify --quiet "$tag^{commit}" >/dev/null || git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
           caddy=$(nix eval --raw .#packages.x86_64-linux.core-extension.caddy.version)
-          scripts/release-notes "$VERSION" --caddy "$caddy" > notes.md
+          scripts/release-notes "$VERSION" --image "$RELEASE_IMAGE" --caddy "$caddy" > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
           gh release create "$tag" --verify-tag --title "$tag" --notes-file notes.md
 
       # dl.homelab-ngx.com/installer: the Cloudflare redirect rule that
       # homelab-ngx/infra makes, switched off (INSTALLER_REDIRECT names it),
-      # points at the newest version's installer and is on. Only here, after
+      # points at the newest image's installer and is on. Only here, after
       # the files are published, so the link never points at a missing one.
       # Last: a failure here leaves the release itself published.
       - name: Installer link
         env:
           CF_TOKEN: ${{ secrets.RELEASE_CLOUDFLARE_TOKEN }}
           INSTALLER_REDIRECT: ${{ vars.INSTALLER_REDIRECT }}
-          LATEST: ${{ steps.listed.outputs.latest }}
+          LATEST_IMAGE: ${{ steps.listed.outputs.latest_image }}
         run: |
           [ -n "$CF_TOKEN" ] && [ -n "$INSTALLER_REDIRECT" ] || { echo "::error::RELEASE_CLOUDFLARE_TOKEN or INSTALLER_REDIRECT is not set (homelab-ngx/infra)"; exit 1; }
-          target=$RELEASE_URL/$LATEST/homelab-ngx_$LATEST.img
+          target=$RELEASE_URL/$LATEST_IMAGE/homelab-ngx_$LATEST_IMAGE.img
           jq -n --arg host "${RELEASE_URL#https://}" --arg target "$target" '{
             ref: "dl_installer", action: "redirect", enabled: true,
             description: "dl: /installer to the newest installer (set by the release workflow)",

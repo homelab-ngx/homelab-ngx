@@ -16,7 +16,7 @@ $(GOALS): _devshell
 # The heavy goals run under the machine's build lock (scripts/build-lock), so
 # they wait for another heavy build on the same machine instead of running
 # beside it. demo-serve stays out: it runs until stopped.
-HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots image image-check
+HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots core image image-check
 _devshell:
 	@$(if $(filter $(HEAVY),$(GOALS)),$(CURDIR)/scripts/build-lock )nix develop -c make --no-print-directory $(GOALS)
 
@@ -26,7 +26,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .ONESHELL:
 .DEFAULT_GOAL := help
-.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check corpus-check image image-check image-variant screenshots demo demo-serve demo-check
+.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check corpus-check core image image-check image-variant screenshots demo demo-serve demo-check
 
 PKG ?= ./...
 BASE ?= HEAD
@@ -47,6 +47,7 @@ help:
 	make demo-check        build the demo and load every page of it in a browser
 	make nix-check         nix fmt --fail-on-change, nix flake check --no-build
 	make sh-check          shellcheck on the image's and CI's scripts
+	make core              build only the core extension into image/out/core  [VERSION=]
 	make image             build the image host (mkosi) and the core extension into image/out  [VERSION=]
 	make image-variant     a second version copied from a built one, for image-check's fall back  [FROM= VERSION=]
 	make image-check       boot the built image in VMs and check it end to end  [ONLY= RESUME=1 JOBS= KEEP=1 BUILD=1]
@@ -144,7 +145,7 @@ nix-check:
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes
 
 # The 1.x manifest corpus and released schema snapshots are append-only:
 # existing fixtures cannot be edited or removed.
@@ -169,7 +170,7 @@ verify-changed:
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
-			image/*.sh|.github/scripts/*) add sh-check ;;
+			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;
@@ -202,6 +203,10 @@ ON_HOST ?=
 # call image/build.sh directly.
 build_machine_marker = /var/lib/homelab/build-machine
 core_host_guard = @if [ -z "$(ON_HOST)" ] && [ ! -e $(build_machine_marker) ] && systemctl is-active --quiet homelab-daemon.service 2>/dev/null; then echo "make $@: this machine runs homelab core; run it on another machine, mark a build machine with $(build_machine_marker), or set ON_HOST=1 to build here" >&2; exit 1; fi
+
+core:
+	$(core_host_guard)
+	image/build.sh --core $(VERSION)
 
 image:
 	$(core_host_guard)

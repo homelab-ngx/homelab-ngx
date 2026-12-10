@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# build.sh [VERSION]: the image (mkosi, Arch) and the core extension (Nix)
-# into image/out, named for systemd-sysupdate:
+# build.sh [--core] [VERSION]: the image (mkosi, Arch) and the core extension
+# (Nix) into image/out, named for systemd-sysupdate:
 #   homelab_VERSION.raw                     the whole disk (installer, VM; not
 #                                           for an update, see below)
 #   homelab_VERSION.efi                     the UKI
 #   homelab_VERSION.root.UUID.raw           one root slot, and its verity hash
 #   homelab_VERSION.root-verity.UUID.raw
 #   core/homelab-core_VERSION.raw           the core system extension
+# With --core, only the core extension is built into image/out/core (no sudo,
+# no mkosi, no Arch build root).
 # VERSION defaults to the newest release tag and the commit time in UTC
 # (X.Y.Z.YYYYMMDDHHMM after tag vX.Y.Z; 0.0.YYYYMMDDHHMM before the first
 # release). The same commit builds the same files, a later commit sorts after
@@ -34,6 +36,15 @@ set -euo pipefail
 umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
+core_only=0
+if [ "${1:-}" = "--core" ]; then
+  core_only=1
+  shift
+fi
+if [ "$#" -gt 1 ]; then
+  echo "usage: $0 [--core] [VERSION]" >&2
+  exit 2
+fi
 if [ -n "${1:-}" ]; then
   version=$1
 else
@@ -43,6 +54,17 @@ else
 fi
 cache=${HOMELAB_IMAGE_CACHE:-/var/cache/homelab-image}
 out=${HOMELAB_IMAGE_OUT:-$here/out}
+if [ "$core_only" -eq 1 ]; then
+  echo "core $version"
+  mkdir -p "$out/core"
+  rm -f "$out"/homelab_"$version".* "$out/core/homelab-core_$version.raw"
+  ext=$(nix --extra-experimental-features 'nix-command flakes' build --max-jobs "${HOMELAB_BUILD_JOBS:-auto}" \
+    --no-link --print-out-paths "$root#core-extension")
+  install -m644 "$ext/homelab-core.raw" "$out/core/homelab-core_$version.raw"
+  (cd "$out/core" && LC_ALL=C sha256sum homelab-core_"$version".raw > SHA256SUMS)
+  ls -l "$out/core"
+  exit 0
+fi
 # Root (the daemon on the image host) needs no sudo, and may not have it.
 sudo=sudo
 [ "$(id -u)" = 0 ] && sudo=

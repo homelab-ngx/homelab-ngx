@@ -1,17 +1,15 @@
-# The full image check (make image-check, all 19 steps): the newest release
-# from the release server boots, updates to a build of this commit, and a
-# third, broken version (a copy of that build) falls back by itself. It runs
-# twice a week on main and can be started by hand as a dry run without
-# publishing or tagging, on main or on a branch with work not yet on main
-# (inputs: only, the scenarios to run; build, step 12 too); pushes to main
-# touching storage, stacks, backups,
-# the API or the check run the routine scope via release-check-scope (usually
-# ONLY=updates,under). release.yml skips step 11 (fallback) and step 13
-# unless Arch snapshot or boot/fallback files changed or full_check is set
-# (see CONTRIBUTING.md, Releasing).
+# The image check (make image-check): the newest published image boots and
+# updates to a build of this commit. On schedule (twice a week on main) it
+# always builds a new image and broken variant and runs all 19 steps. On
+# pushes to main touching storage, stacks, backups, the API or the check, and
+# by hand (workflow_dispatch, unless image=build or only asks for beside/under),
+# it compares scripts/image-key with the newest published image's key: when
+# they match it builds only the core (make core) and runs the core-only check
+# (installer, host, updates); when they differ it builds the image and runs
+# release-check-scope (push) or the requested scenarios (workflow_dispatch).
 #
 # It signs SHA256SUMS with the release key and authorizes the B2 key, so a
-# release's credentials are proven too, and publishes no release; runs on
+# release's credentials are proven too, and publishes no release; image runs on
 # main upload any missing Arch snapshot packages to /arch/ in the release bucket.
 #
 # Its runs on main fill the build caches every release reads
@@ -44,6 +42,13 @@ on:
         description: Run step 12 too, the host building an update from main (BUILD=1)
         type: boolean
         default: false
+      image:
+        description: Build a new image or reuse the newest published image when the image key matches (auto|build)
+        type: choice
+        options:
+          - auto
+          - build
+        default: auto
   schedule:
     - cron: '17 3 * * 1,4'
 
@@ -93,75 +98,125 @@ jobs:
           gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}' | grep -qx "$SIGNING_PRIMARY" ||
             { echo "::error::RELEASE_SIGNING_KEY is not a subkey of $SIGNING_PRIMARY"; exit 1; }
 
+      - name: Previous release (metadata)
+        id: prev
+        run: |
+          out=$(.github/scripts/fetch-release)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+
+      - name: Image decision
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_IMAGE: ${{ inputs.image || 'auto' }}
+          INPUT_ONLY: ${{ inputs.only }}
+          HAS_PREV: ${{ steps.prev.outputs.has_prev }}
+          PREV_IMAGE: ${{ steps.prev.outputs.image }}
+          PREV_KEY: ${{ steps.prev.outputs.image_key }}
+        run: |
+          key=$(scripts/image-key "$GITHUB_SHA")
+          if [ "$EVENT_NAME" = schedule ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="scheduled run always builds the image"
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$INPUT_IMAGE" = build ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="image=build requested"
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && printf ',%s,' "${INPUT_ONLY// /,}" | grep -qE ',(beside|under),'; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="only=$INPUT_ONLY needs a new installer"
+          elif [ "$HAS_PREV" != true ] || [ -z "$PREV_IMAGE" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="no published image yet"
+          elif [ -z "$PREV_KEY" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="previous image $PREV_IMAGE has no published image-key"
+          elif [ "$key" != "$PREV_KEY" ]; then
+            build_image=true
+            target_image=$VERSION
+            check_image=self
+            reason="image key changed (${PREV_KEY:0:12} -> ${key:0:12})"
+          else
+            build_image=false
+            target_image=$PREV_IMAGE
+            check_image=$PREV_IMAGE
+            reason="image key matches $PREV_IMAGE (${key:0:12})"
+          fi
+          {
+            echo "build_image=$build_image"
+            echo "image=$target_image"
+            echo "check_image=$check_image"
+            echo "image_key=$key"
+            echo "reason=$reason"
+          } | tee -a "$GITHUB_OUTPUT"
+          if [ "$build_image" = true ]; then
+            echo "Image check $VERSION: building image ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Image check $VERSION: core-only, reusing image $target_image ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: ./.github/actions/image-env
         id: env
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
+          image-cache: ${{ steps.decide.outputs.build_image }}
 
       # The version before this one, from the release server: the check boots
       # it and updates to this build, the path real hosts take. Before the
       # first release there is none, and a 0.0.0 build stands in.
-      - name: Previous release
-        id: prev
+      - name: Previous release (files)
+        env:
+          HAS_PREV: ${{ steps.prev.outputs.has_prev }}
+          PREV: ${{ steps.prev.outputs.prev }}
         run: |
-          # Only a 404 means there is no release: a server that does not
-          # answer must not turn the check into one without the update.
-          code=
-          for wait in 5 10 20 40 60 last; do
-            rc=0
-            code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$RUNNER_TEMP/latest" -w '%{http_code}' "$RELEASE_URL/latest?t=$(date +%s)") || rc=$?
-            if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-              break
-            fi
-            [ "$rc" -eq 0 ] || code=${code:-000}
-            [ "$wait" != last ] || break
-            echo "retrying $RELEASE_URL/latest (HTTP $code, rc $rc) in ${wait}s" >&2
-            sleep "$wait"
-          done
-          [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/latest failed (curl exit $rc, HTTP $code)"; exit 1; }
-          case $code in
-            200) prev=$(tr -d '[:space:]' < "$RUNNER_TEMP/latest") ;;
-            404) prev= ;;
-            *) echo "::error::$RELEASE_URL/latest answered HTTP $code"; exit 1 ;;
-          esac
-          if [ -z "$prev" ]; then
+          if [ "$HAS_PREV" != true ]; then
             echo "no release yet: building 0.0.0 as the version before"
             make image VERSION=0.0.0
-            echo "has_prev=false" >> "$GITHUB_OUTPUT"
-            echo "prev=" >> "$GITHUB_OUTPUT"
-            exit 0
+          else
+            .github/scripts/fetch-release --version "$PREV" --out image/out >/dev/null
           fi
-          echo "previous release $prev"
-          d=$RUNNER_TEMP/prev && mkdir -p "$d/core" && cd "$d"
-          curl -fsSO --retry 5 --retry-all-errors --retry-delay 5 "$RELEASE_URL/$prev/SHA256SUMS" && curl -fsSO --retry 5 --retry-all-errors --retry-delay 5 "$RELEASE_URL/$prev/SHA256SUMS.gpg"
-          gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
-          awk '{print $2}' SHA256SUMS | while read -r f; do curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$f" "$RELEASE_URL/$prev/$f"; done
-          sha256sum -c --quiet SHA256SUMS
-          mkdir -p "$GITHUB_WORKSPACE/image/out/core"
-          cp homelab_"$prev".* "$GITHUB_WORKSPACE/image/out/"
-          cp core/homelab-core_"$prev".raw "$GITHUB_WORKSPACE/image/out/core/"
-          # The installer is published as homelab-ngx_<v>.img (0.1.0 and
-          # before: homelab_<v>.raw, copied above); the check boots it as the
-          # build names it.
-          [ ! -e homelab-ngx_"$prev".img ] || cp homelab-ngx_"$prev".img "$GITHUB_WORKSPACE/image/out/homelab_$prev.raw"
-          echo "has_prev=true" >> "$GITHUB_OUTPUT"
-          echo "prev=$prev" >> "$GITHUB_OUTPUT"
 
       - name: Check scope
         id: scope
         if: ${{ github.event_name == 'push' }}
         env:
-          PREV: ${{ steps.prev.outputs.prev }}
+          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
+          PREV_IMAGE: ${{ steps.prev.outputs.image }}
         run: |
-          prev_ref=
-          [ -z "$PREV" ] || prev_ref="v$PREV"
-          out=$(.github/scripts/release-check-scope "$prev_ref" "$GITHUB_SHA")
+          if [ "$BUILD_IMAGE" != true ]; then
+            out=$(printf 'fallback=false\nonly=updates\nreason=core-only check reusing image %s\n' "$TARGET_IMAGE")
+          else
+            prev_ref=
+            [ -z "$PREV_IMAGE" ] || prev_ref="v$PREV_IMAGE"
+            out=$(.github/scripts/release-check-scope "$prev_ref" "$GITHUB_SHA")
+          fi
           printf '%s\n' "$out"
           printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
 
       - name: make image
         id: image
+        if: ${{ steps.decide.outputs.build_image == 'true' }}
         run: make image VERSION="$VERSION"
+
+      - name: make core
+        id: core
+        if: ${{ steps.decide.outputs.build_image != 'true' }}
+        env:
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
+        run: |
+          make core VERSION="$VERSION"
+          printf '%s\n' "$TARGET_IMAGE" > "image/out/homelab_${VERSION}.image"
 
       - name: Sync Arch mirror
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.image.outcome == 'success' }}
@@ -175,7 +230,7 @@ jobs:
       # The check only installs and breaks this one: a copy of the build
       # with a root hash of its own (image/variant.sh), not a second build.
       - name: make image-variant (broken by the check)
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true') }}
+        if: ${{ steps.decide.outputs.build_image == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true')) }}
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
@@ -186,17 +241,18 @@ jobs:
         run: make image-check CPUS="$(nproc)" ONLY="$ONLY" BUILD="$BUILD"
 
       # What this run checked, for release.yml: a release of this commit
-      # that would run the same scope from the same previous release reuses
-      # this result instead of booting the VMs again.
+      # that would run the same scope on the same image from the same previous
+      # release reuses this result instead of booting the VMs again.
       - name: Record the check
         if: ${{ success() }}
         env:
           PREV: ${{ steps.prev.outputs.prev }}
+          IMAGE: ${{ steps.decide.outputs.check_image }}
           ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
-          VARIANT: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true') }}
+          VARIANT: ${{ steps.decide.outputs.build_image == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true')) }}
         run: |
           mkdir -p "$RUNNER_TEMP/record"
-          printf 'sha=%s\nprev=%s\nonly=%s\nvariant=%s\n' "$GITHUB_SHA" "$PREV" "$ONLY" "$VARIANT" | tee "$RUNNER_TEMP/record/image-check-record"
+          printf 'sha=%s\nprev=%s\nimage=%s\nonly=%s\nvariant=%s\n' "$GITHUB_SHA" "$PREV" "$IMAGE" "$ONLY" "$VARIANT" | tee "$RUNNER_TEMP/record/image-check-record"
 
       - name: Keep the record
         if: ${{ success() }}
@@ -227,14 +283,24 @@ jobs:
           retention-days: 14
 
       - name: Sign
+        env:
+          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
+          TARGET_IMAGE: ${{ steps.decide.outputs.image }}
+          IMAGE_KEY: ${{ steps.decide.outputs.image_key }}
         run: |
           rel=$RUNNER_TEMP/release/$VERSION
           mkdir -p "$rel/core"
-          cp image/out/homelab_"$VERSION".raw "$rel/homelab-ngx_$VERSION.img"
-          cp image/out/homelab_"$VERSION".efi image/out/homelab_"$VERSION".root*.raw "$rel/"
           cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
+          printf '%s\n' "$TARGET_IMAGE" > "$rel/image"
           cd "$rel"
-          LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw > SHA256SUMS
+          if [ "$BUILD_IMAGE" = true ]; then
+            cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.raw" "$rel/homelab-ngx_$VERSION.img"
+            cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.efi" "$GITHUB_WORKSPACE/image/out/homelab_$VERSION".root*.raw "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.manifest" "$rel/"
+            printf '%s\n' "$IMAGE_KEY" > "$rel/image-key"
+            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key > SHA256SUMS
+          else
+            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image > SHA256SUMS
+          fi
           gpg --batch --detach-sign -o SHA256SUMS.gpg SHA256SUMS
           gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
           { echo "## $VERSION"; echo '```'; ls -l . core; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -5,13 +5,15 @@
 # them is written by hand; the commit subjects are the text (CONTRIBUTING.md,
 # Writing).
 #
-#   scripts/release-notes VERSION [--previous VERSION] [--to REF]
+#   scripts/release-notes VERSION [--previous VERSION] [--image VERSION] [--to REF]
 #       [--manifest FILE] [--previous-manifest FILE] [--caddy VERSION]
 #   scripts/release-notes --changelog-json FILE [--limit N] [--max-changes N]
 #
 # The release before is the newest one on the release server below VERSION,
 # and the package lists are the releases' homelab_VERSION.manifest there
-# (mkosi's). A release without one gets no Packages section. --to names the
+# (mkosi's). A core-only release (whose /VERSION/image or --image names an
+# earlier image) notes that the image is unchanged and omits the Packages
+# section. A release without a manifest gets no Packages section. --to names the
 # commit when the tag vVERSION does not exist yet. --changelog-json writes
 # the short user-facing changelogs (up to --limit releases from FILE, '-' for
 # stdin) as JSON for the release server. Needs git, jq and curl.
@@ -26,11 +28,12 @@ upkeep="ci|image check|docs|contributing|demo-check|builder|release"
 # Prefix aliases mapped to canonical user-facing areas before classification.
 aliases="hostcfg=host,host settings=host,cli=daemon,metrics=daemon"
 
-version='' previous='' to='' manifest='' previous_manifest='' caddy=''
+version='' previous='' image='' to='' manifest='' previous_manifest='' caddy=''
 changelog_file='' limit=20 max_changes=8
 while [ $# -gt 0 ]; do
   case $1 in
     --previous) previous=$2; shift 2 ;;
+    --image) image=$2; shift 2 ;;
     --to) to=$2; shift 2 ;;
     --manifest) manifest=$2; shift 2 ;;
     --previous-manifest) previous_manifest=$2; shift 2 ;;
@@ -188,14 +191,38 @@ if [ -n "$previous" ]; then
   git rev-parse --verify --quiet "v$previous^{commit}" >/dev/null || { echo "release-notes: no tag v$previous" >&2; exit 1; }
 fi
 
-if [ -z "$manifest" ] && fetch "$release_url/$version/homelab_$version.manifest" "$tmp/manifest"; then
-  manifest=$tmp/manifest
+if [ -z "$image" ]; then
+  if fetch "$release_url/$version/image" "$tmp/image"; then
+    image=$(tr -d '[:space:]' < "$tmp/image")
+  fi
 fi
-if [ -z "$previous_manifest" ] && [ -n "$previous" ] && fetch "$release_url/$previous/homelab_$previous.manifest" "$tmp/previous-manifest"; then
-  previous_manifest=$tmp/previous-manifest
+image=${image:-$version}
+core_only=0
+[ "$image" = "$version" ] || core_only=1
+
+previous_image=''
+if [ "$core_only" -eq 0 ]; then
+  if [ -z "$manifest" ] && fetch "$release_url/$version/homelab_$version.manifest" "$tmp/manifest"; then
+    manifest=$tmp/manifest
+  fi
+  if [ -z "$previous_manifest" ] && [ -n "$previous" ]; then
+    if fetch "$release_url/$previous/image" "$tmp/previous-image"; then
+      previous_image=$(tr -d '[:space:]' < "$tmp/previous-image")
+    fi
+    previous_image=${previous_image:-$previous}
+    if fetch "$release_url/$previous_image/homelab_$previous_image.manifest" "$tmp/previous-manifest"; then
+      previous_manifest=$tmp/previous-manifest
+    fi
+  fi
 fi
 
-if [ -n "$previous" ]; then
+if [ "$core_only" -eq 1 ]; then
+  if [ -n "$previous" ]; then
+    echo "Changes since [$previous]($repo_url/releases/tag/v$previous). Image $image, unchanged. These notes are generated from the commits."
+  else
+    echo "Image $image, unchanged. These notes are generated from the commits."
+  fi
+elif [ -n "$previous" ]; then
   echo "Changes since [$previous]($repo_url/releases/tag/v$previous). These notes are generated from the commits and the image's package list."
 else
   echo "The first release. These notes are generated from the commits and the image's package list."
@@ -207,7 +234,8 @@ echo
 echo "| Component | Version |"
 echo "| --- | --- |"
 echo "| Core | $version |"
-if [ -n "$manifest" ]; then
+echo "| Image | $image |"
+if [ "$core_only" -eq 0 ] && [ -n "$manifest" ]; then
   jq -r '
     (.packages | map({(.name): .version}) | add) as $p
     | [["Kernel", "linux"], ["systemd", "systemd"], ["bcachefs-tools", "bcachefs-tools"], ["Nix", "nix"], ["Tailscale", "tailscale"]][]
@@ -253,7 +281,7 @@ else
     }' "$tmp/commits"
 fi
 
-if [ -n "$manifest" ] && [ -n "$previous_manifest" ]; then
+if [ "$core_only" -eq 0 ] && [ -n "$manifest" ] && [ -n "$previous_manifest" ]; then
   jq -rn --slurpfile old "$previous_manifest" --slurpfile new "$manifest" '
     ($old[0].packages | map({(.name): .version}) | add) as $o
     | ($new[0].packages | map({(.name): .version}) | add) as $n
@@ -267,7 +295,7 @@ if [ -n "$manifest" ] && [ -n "$previous_manifest" ]; then
   echo "## Packages"
   echo
   if [ "$rows" -eq 0 ]; then
-    echo "The same packages as $previous."
+    echo "The same packages as ${previous_image:-$previous}."
   else
     [ "$rows" -le 15 ] || { echo "<details>"; echo "<summary>$rows packages</summary>"; echo; }
     echo "| | Name | Previous | New |"
@@ -277,7 +305,38 @@ if [ -n "$manifest" ] && [ -n "$previous_manifest" ]; then
   fi
 fi
 
-cat <<EOF
+if [ "$core_only" -eq 1 ]; then
+  cat <<EOF
+
+## Install
+
+This release has no new installer image. For a fresh install, write [homelab-ngx_$image.img]($release_url/$image/homelab-ngx_$image.img) to a USB stick of 8 GB or more and boot from it, then update the core from Settings > Updates. The README has the steps. $release_url/installer is always the newest installer.
+
+## Update
+
+A host finds this version on its daily check. Install it under Settings > Updates in the dashboard, or on the host:
+
+\`\`\`bash
+homelab update download   # fetch and stage this version
+homelab update core       # the core extension, without a reboot
+\`\`\`
+
+Hosts on an image older than $image also stage image $image and apply it with \`homelab update image\`.
+
+## Verify
+
+The files are listed in \`SHA256SUMS\`, which is signed with the release key (\`74BE38EB9E1F070C2AF87E4481D74B7E90B6ADB0\`). A host checks this itself before it stages an update.
+
+\`\`\`bash
+curl -fL --create-dirs -o core/homelab-core_$version.raw $release_url/$version/core/homelab-core_$version.raw
+curl -fLO $release_url/$version/image -O $release_url/$version/SHA256SUMS -O $release_url/$version/SHA256SUMS.gpg
+curl -fL ${repo_url/github.com/raw.githubusercontent.com}/v$version/apps/core/internal/sysupdates/release-signing.asc | gpg --import
+gpg --verify SHA256SUMS.gpg SHA256SUMS
+sha256sum -c SHA256SUMS
+\`\`\`
+EOF
+else
+  cat <<EOF
 
 ## Install
 
@@ -305,6 +364,7 @@ gpg --verify SHA256SUMS.gpg SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 \`\`\`
 EOF
+fi
 if [ -n "$previous" ]; then
   echo
   echo "Every commit: $repo_url/compare/v$previous...v$version"
