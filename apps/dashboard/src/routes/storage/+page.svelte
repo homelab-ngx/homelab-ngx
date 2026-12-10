@@ -225,15 +225,6 @@
   {@render arrays("Cache Arrays", grouped.caches)}
   {@render arrays("Pool Arrays", grouped.pools)}
 
-  {#if found.length > 0}
-    <FoundBox
-      {found}
-      busy={op.isPending}
-      onImport={(f) => (dialog = { kind: "import", found: f })}
-      onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
-    />
-  {/if}
-
   {#if groups.length > 0}
     <SubvolumesBox
       {groups}
@@ -258,6 +249,15 @@
 
   {#if advanced && storage.data}
     <SpareBox disks={spare} partitions={spareParts} busy={op.isPending} {mounting} onMount={mountPartition} />
+  {/if}
+
+  {#if found.length > 0}
+    <FoundBox
+      {found}
+      busy={op.isPending}
+      onImport={(f) => (dialog = { kind: "import", found: f })}
+      onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
+    />
   {/if}
 
   <SystemDisk />
