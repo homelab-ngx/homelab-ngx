@@ -118,7 +118,7 @@ func (t *rcloneTool) lsd(ctx context.Context, remote string) (int, string, error
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	var last lastError
-	code, err := runTool(cctx, t.bin, []string{
+	code, err := runTool(cctx, t.bin, "", []string{
 		"lsd", remote, "--max-depth", "1", "--config", t.conf,
 		"--use-json-log", "--retries", "1", "--low-level-retries", "3",
 	}, nil, func(line []byte) {
@@ -220,7 +220,7 @@ func (t *rcloneTool) copy(ctx context.Context, f runfile.Folder) outcome {
 		stats rcloneStats
 	)
 	dest := t.dest.Name
-	code, err := runTool(ctx, t.bin, t.args(f), nil, func(line []byte) {
+	code, err := runTool(ctx, t.bin, "", t.args(f), nil, func(line []byte) {
 		var m rcloneLine
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &m) != nil || (m.Msg == "" && m.Stats == nil) {
 			t.r.log.printf("rclone: %s", line)
@@ -332,7 +332,7 @@ func (t *rcloneTool) preview(ctx context.Context, f runfile.Folder) outcome {
 	dest := t.dest.Name
 	// One attempt: a retry would report every file again.
 	args := append(t.args(f), "--dry-run", "--combined", pipe, "--retries", "1")
-	code, err := runTool(ctx, t.bin, args, nil, func(line []byte) {
+	code, err := runTool(ctx, t.bin, "", args, nil, func(line []byte) {
 		var m rcloneLine
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &m) != nil || (m.Msg == "" && m.Stats == nil) {
 			t.r.log.printf("rclone: %s", line)
@@ -429,7 +429,7 @@ func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error
 
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	code, last, err := t.run(cctx, []string{"cat", "config", "--json"}, nil, true)
+	code, last, err := t.run(cctx, "", []string{"cat", "config", "--json"}, nil, true)
 	switch {
 	case err != nil:
 		return "", err
@@ -445,7 +445,7 @@ func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error
 		return "the repository does not exist yet; the first run creates it", nil
 	case code == resticNoRepository:
 		t.r.log.printf("restic: creating the repository")
-		code, last, err = t.run(ctx, []string{"init", "--json"}, nil, false)
+		code, last, err = t.run(ctx, "", []string{"init", "--repository-version", "2", "--json"}, nil, false)
 		if err != nil {
 			return "", err
 		}
@@ -462,7 +462,7 @@ func (t *resticTool) checkRepo(ctx context.Context) error {
 	if err := t.setup(); err != nil {
 		return err
 	}
-	code, last, err := t.run(ctx, []string{"check", "--read-data-subset=5%", "--retry-lock", "5m"}, nil, false)
+	code, last, err := t.run(ctx, "", []string{"check", "--read-data-subset=5%", "--retry-lock", "5m"}, nil, false)
 	switch {
 	case err != nil:
 		return err
@@ -499,15 +499,15 @@ type resticLine struct {
 	Item string `json:"item"`
 }
 
-// run runs restic and returns its exit code and last error line. onMsg sees
-// status and summary messages. quiet keeps the output of a command whose
-// answer is its exit code (and whose stdout is the repository's config) out of
-// the journal.
-func (t *resticTool) run(ctx context.Context, args []string, onMsg func(resticLine), quiet bool) (int, string, error) {
+// run runs restic (in dir when non-empty) and returns its exit code and last
+// error line. onMsg sees status and summary messages. quiet keeps the output
+// of a command whose answer is its exit code (and whose stdout is the
+// repository's config) out of the journal.
+func (t *resticTool) run(ctx context.Context, dir string, args []string, onMsg func(resticLine), quiet bool) (int, string, error) {
 	// last is the newest error restic reported; exit is its closing line,
 	// which only repeats the exit code in words when an error came first.
 	var last, exit lastError
-	code, err := runTool(ctx, t.bin, args, t.env, func(line []byte) {
+	code, err := runTool(ctx, t.bin, dir, args, t.env, func(line []byte) {
 		var m resticLine
 		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &m) != nil {
 			if strings.HasPrefix(string(line), "Fatal:") {
@@ -551,17 +551,36 @@ func (t *resticTool) run(ctx context.Context, args []string, onMsg func(resticLi
 	return code, msg, err
 }
 
-func resticTag(backup string) string {
-	return "backup=" + strings.NewReplacer(",", "_", "\n", "_").Replace(backup)
+const resticTagHomelab = "homelab-ngx"
+
+func resticTagValue(v string) string {
+	return strings.NewReplacer(",", "_", "\n", "_").Replace(v)
 }
 
-func (t *resticTool) args(f runfile.Folder) ([]string, error) {
-	args := []string{"backup", "--json", "--one-file-system", "--tag", resticTag(t.r.spec.Backup), "--retry-lock", "5m"}
+func resticTag(backup string) string {
+	return "backup=" + resticTagValue(backup)
+}
+
+func (t *resticTool) baseBackupArgs(extraTags ...string) []string {
+	args := []string{"backup", "--json", "--one-file-system", "--group-by", "host,tags"}
+	if t.r.spec.ServerID != "" {
+		args = append(args, "--host", t.r.spec.ServerID)
+	}
+	args = append(args, "--tag", resticTagHomelab)
+	for _, tag := range extraTags {
+		args = append(args, "--tag", tag)
+	}
+	args = append(args, "--tag", resticTag(t.r.spec.Backup), "--retry-lock", "5m")
 	if kib, ok := bwlimitKiB(t.r.spec.Bwlimit); ok {
 		args = append(args, "--limit-upload", strconv.FormatInt(kib, 10))
 	} else if t.r.spec.Bwlimit != "" {
 		t.r.log.printf("restic: speed limit %q cannot be expressed for restic, running without", t.r.spec.Bwlimit)
 	}
+	return args
+}
+
+func (t *resticTool) args(f runfile.Folder) ([]string, error) {
+	args := t.baseBackupArgs("path=" + resticTagValue(f.Path))
 	for _, p := range f.Excludes {
 		// restic anchors a pattern at the filesystem root, not at the folder.
 		if strings.HasPrefix(p, "/") {
@@ -587,11 +606,83 @@ func (t *resticTool) args(f runfile.Folder) ([]string, error) {
 	return append(args, "--files-from-verbatim", list), nil
 }
 
+func (t *resticTool) stackArgs(sk runfile.Stack) ([]string, error) {
+	if sk.StageDir == "" {
+		return nil, fmt.Errorf("stack %s has no staging directory", sk.Name)
+	}
+	metaPath := filepath.Join(sk.StageDir, "homelab", "stack.json")
+	if fi, err := os.Stat(metaPath); err != nil || fi.IsDir() {
+		return nil, fmt.Errorf("stack %s metadata %s is missing", sk.Name, metaPath)
+	}
+	args := t.baseBackupArgs("stack=" + resticTagValue(sk.Name))
+	var targets []string
+	targets = append(targets, "homelab")
+	for _, sf := range sk.Folders {
+		rel := strings.TrimPrefix(sf.StageRel, "/")
+		if rel == "" {
+			return nil, fmt.Errorf("stack %s folder %s has no staged path", sk.Name, sf.Key)
+		}
+		folderDir := filepath.Join(sk.StageDir, filepath.FromSlash(rel))
+		if fi, err := os.Stat(folderDir); err != nil || !fi.IsDir() {
+			return nil, fmt.Errorf("stack %s staged folder %s is not available", sk.Name, rel)
+		}
+		for _, p := range sf.Excludes {
+			// Scope every exclude to this folder's staged path so a pattern on
+			// one folder never filters another folder in the same snapshot.
+			if strings.HasPrefix(p, "/") {
+				p = strings.TrimSuffix(folderDir, "/") + p
+			} else {
+				p = strings.TrimSuffix(folderDir, "/") + "/" + p
+			}
+			args = append(args, "--exclude", p)
+		}
+		targets = append(targets, rel)
+	}
+	if len(sk.Folders) == 0 {
+		if fi, err := os.Stat(filepath.Join(sk.StageDir, "stack")); err == nil && fi.IsDir() {
+			targets = append(targets, "stack")
+		}
+	}
+	return append(args, targets...), nil
+}
+
+func (t *resticTool) serverArgs(srv runfile.Server) ([]string, error) {
+	if srv.StageDir == "" {
+		return nil, errors.New("server snapshot has no staging directory")
+	}
+	metaPath := filepath.Join(srv.StageDir, "homelab", "server.json")
+	if fi, err := os.Stat(metaPath); err != nil || fi.IsDir() {
+		return nil, fmt.Errorf("server metadata %s is missing", metaPath)
+	}
+	args := t.baseBackupArgs("server")
+	return append(args, "homelab"), nil
+}
+
 func (t *resticTool) copy(ctx context.Context, f runfile.Folder) outcome {
 	args, err := t.args(f)
 	if err != nil {
 		return failed("%s", err)
 	}
+	return t.runBackup(ctx, "", f.Label, args)
+}
+
+func (t *resticTool) copyStack(ctx context.Context, sk runfile.Stack) outcome {
+	args, err := t.stackArgs(sk)
+	if err != nil {
+		return failed("%s", err)
+	}
+	return t.runBackup(ctx, sk.StageDir, firstNonEmpty(sk.Label, sk.Name), args)
+}
+
+func (t *resticTool) copyServer(ctx context.Context, srv runfile.Server) outcome {
+	args, err := t.serverArgs(srv)
+	if err != nil {
+		return failed("%s", err)
+	}
+	return t.runBackup(ctx, srv.StageDir, firstNonEmpty(srv.Label, "Server"), args)
+}
+
+func (t *resticTool) runBackup(ctx context.Context, dir, label string, args []string) outcome {
 	var (
 		mu       sync.Mutex
 		out      = outcome{result: runfile.ResultSuccess}
@@ -600,7 +691,7 @@ func (t *resticTool) copy(ctx context.Context, f runfile.Folder) outcome {
 		speed    float64
 	)
 	dest := t.dest.Name
-	code, last, err := t.run(ctx, args, func(m resticLine) {
+	code, last, err := t.run(ctx, dir, args, func(m resticLine) {
 		if m.MessageType == "summary" {
 			mu.Lock()
 			out.files, out.bytes = m.FilesNew+m.FilesChanged, m.DataAdded
@@ -620,7 +711,7 @@ func (t *resticTool) copy(ctx context.Context, f runfile.Folder) outcome {
 		sp := speed
 		t.r.track.progress(func(st *runfile.State) {
 			st.Progress = &runfile.Progress{
-				Destination: dest, Folder: f.Label,
+				Destination: dest, Folder: label,
 				BytesDone: m.BytesDone, BytesTotal: m.TotalBytes,
 				FilesDone: m.FilesDone, FilesTotal: m.TotalFiles, Speed: sp,
 			}
@@ -643,8 +734,9 @@ func (t *resticTool) copy(ctx context.Context, f runfile.Folder) outcome {
 	return out
 }
 
-// finish removes the snapshots the keep rule no longer wants. All zero keeps
-// everything, and restic refuses a forget without a rule.
+// finish removes the snapshots the keep rule no longer wants across all hosts
+// tagged homelab-ngx, grouped by host and tags. All zero keeps everything, and
+// restic refuses a forget without a rule.
 func (t *resticTool) finish(ctx context.Context) error {
 	k := t.dest.Keep
 	args := []string{"forget"}
@@ -659,8 +751,8 @@ func (t *resticTool) finish(ctx context.Context) error {
 	if len(args) == 1 {
 		return nil
 	}
-	args = append(args, "--group-by", "host,paths", "--tag", resticTag(t.r.spec.Backup), "--prune", "--retry-lock", "5m")
-	code, last, err := t.run(ctx, args, nil, false)
+	args = append(args, "--tag", resticTagHomelab, "--group-by", "host,tags", "--prune", "--retry-lock", "5m")
+	code, last, err := t.run(ctx, "", args, nil, false)
 	if err != nil {
 		return fmt.Errorf("remove old snapshots: %w", err)
 	}

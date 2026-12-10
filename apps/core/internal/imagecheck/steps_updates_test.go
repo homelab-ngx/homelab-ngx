@@ -489,6 +489,7 @@ func (s *S) postUpdateChecks() {
 	s.subvolumeProfiles()
 	s.backupLifecycle()
 	s.backupSnapshotLifecycle()
+	s.backupStackSnapshotLifecycle()
 	if !s.st.SMTPRelay {
 		s.testSMTPRelay()
 		if s.st.SMTPRelay {

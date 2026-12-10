@@ -51,6 +51,8 @@ type Spec struct {
 	Version int    `json:"version"`
 	RunID   int64  `json:"run_id"`
 	Backup  string `json:"backup"`
+	// ServerID is this server's stable UUID, passed as restic --host.
+	ServerID string `json:"server_id,omitempty"`
 
 	// Bwlimit is an upload cap in rclone's notation ("4M"); empty for none.
 	Bwlimit string `json:"bwlimit,omitempty"`
@@ -80,7 +82,61 @@ type Spec struct {
 	Preview bool `json:"preview,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
-	Folders      []Folder      `json:"folders"`
+	// Folders are custom path sources (sent to both restic, tagged path=<Path>,
+	// and rclone/s3 at RemotePath).
+	Folders []Folder `json:"folders,omitempty"`
+	// Stacks are stack sources: restic makes one snapshot per stack (with
+	// /homelab/stack.json and /stack/<key>/...), while rclone/s3 mirrors only
+	// each stack's data folders (never stack.json).
+	Stacks []Stack `json:"stacks,omitempty"`
+	// Server, when set, makes one restic snapshot holding /homelab/server.json
+	// tagged server. Never sent to rclone/s3 mirrors.
+	Server *Server `json:"server,omitempty"`
+}
+
+// Stack is one stack source to back up.
+type Stack struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	// StageDir holds homelab/stack.json and stack/<key>/... (bound read-only
+	// inside the runner unit) for restic destinations.
+	StageDir string `json:"stage_dir,omitempty"`
+	// Folders are the stack's non-skipped data folders.
+	Folders []StackFolder `json:"folders,omitempty"`
+	// Fail, when set, fails the whole stack (e.g. prepare unit failed or
+	// metadata could not be built).
+	Fail string `json:"fail,omitempty"`
+	// Note is carried to the stack's items unchanged.
+	Note string `json:"note,omitempty"`
+}
+
+// StackFolder is one data folder of a Stack.
+type StackFolder struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Path is the absolute directory on the host (checked for pool mounts and
+	// copied by rclone/s3; bcachefs snapshots are bound over it).
+	Path string `json:"path"`
+	// StageRel is the path relative to Stack.StageDir ("stack/<key>"), passed
+	// to restic when backing up from StageDir.
+	StageRel string `json:"stage_rel,omitempty"`
+	// RemotePath is where it lands under an rclone/s3 destination's Remote
+	// (<stack>/<key>).
+	RemotePath string   `json:"remote_path,omitempty"`
+	Excludes   []string `json:"excludes,omitempty"`
+	SizeOnly   bool     `json:"size_only,omitempty"`
+	Fail       string   `json:"fail,omitempty"`
+	Note       string   `json:"note,omitempty"`
+}
+
+// Server is the server settings snapshot (/homelab/server.json), backed up to
+// restic destinations only.
+type Server struct {
+	Label string `json:"label"`
+	// StageDir holds homelab/server.json.
+	StageDir string `json:"stage_dir,omitempty"`
+	Fail     string `json:"fail,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // Destination is where the folders are copied.

@@ -55,6 +55,10 @@ type fakeStacks struct {
 	mu          sync.Mutex
 	folders     []StackFolders
 	hooks       map[string]StackBackupHooks
+	snapData    map[string]StackSnapshotData
+	snapErr     map[string]error
+	sshKeys     ServerSnapshotSSHKeys
+	sshErr      error
 	err         error
 	prepErr     map[string]error // by stack
 	afterErr    map[string]error // by stack
@@ -87,6 +91,39 @@ func (f *fakeStacks) BackupHooks(_ context.Context, stack string) (StackBackupHo
 		}
 	}
 	return StackBackupHooks{}, nil
+}
+
+func (f *fakeStacks) BackupSnapshotData(_ context.Context, stack string) (StackSnapshotData, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return StackSnapshotData{}, f.err
+	}
+	if err, ok := f.snapErr[stack]; ok && err != nil {
+		return StackSnapshotData{}, err
+	}
+	if d, ok := f.snapData[stack]; ok {
+		return d, nil
+	}
+	return StackSnapshotData{
+		Name:     stack,
+		Source:   "github:example/" + stack,
+		URL:      "https://github.com/example/" + stack,
+		Commit:   "0123456789abcdef0123456789abcdef01234567",
+		Manifest: json.RawMessage(`{"version":"1.1","name":"` + stack + `"}`),
+	}, nil
+}
+
+func (f *fakeStacks) ExportSSHKeys(context.Context) (ServerSnapshotSSHKeys, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return ServerSnapshotSSHKeys{}, f.err
+	}
+	if f.sshErr != nil {
+		return ServerSnapshotSSHKeys{}, f.sshErr
+	}
+	return f.sshKeys, nil
 }
 
 func (f *fakeStacks) RunPrepare(_ context.Context, stack, unit string) error {
@@ -262,6 +299,16 @@ func (h *harness) lastSpec() *runfile.Spec {
 	return h.specs[len(h.specs)-1]
 }
 
+func (h *harness) lastLaunch() cmdrunner.Cmd {
+	h.t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.launches) == 0 {
+		h.t.Fatal("no run was launched")
+	}
+	return h.launches[len(h.launches)-1]
+}
+
 func (h *harness) launchCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -347,7 +394,7 @@ func (h *harness) backup(name string) Backup {
 	return b
 }
 
-// finalState is a runner's last word: every folder of the spec on every
+// finalState is a runner's last word: every item of the spec on every
 // destination with result, plus the destination items.
 func finalState(spec *runfile.Spec, result, folderResult string) *runfile.State {
 	now := time.Date(2026, 11, 16, 12, 0, 5, 0, time.UTC)
@@ -357,17 +404,61 @@ func finalState(spec *runfile.Spec, result, folderResult string) *runfile.State 
 			Kind: runfile.ItemDestination, DestinationID: d.ID, Destination: d.Name, Result: runfile.ResultSuccess,
 			StartedAt: &now, FinishedAt: &now,
 		})
-		for _, f := range spec.Folders {
+		addItem := func(label, path, fail, note string) {
 			it := runfile.Item{
-				Kind: runfile.ItemFolder, DestinationID: d.ID, Destination: d.Name, Label: f.Label, Path: f.Path,
-				Result: folderResult, Files: 3, Bytes: 1000, StartedAt: &now, FinishedAt: &now, Note: f.Note,
+				Kind: runfile.ItemFolder, DestinationID: d.ID, Destination: d.Name, Label: label, Path: path,
+				Result: folderResult, Files: 3, Bytes: 1000, StartedAt: &now, FinishedAt: &now, Note: note,
 			}
-			if f.Fail != "" {
-				it.Result, it.Error, it.Files, it.Bytes = runfile.ResultFailure, f.Fail, 0, 0
+			if fail != "" {
+				it.Result, it.Error, it.Files, it.Bytes = runfile.ResultFailure, fail, 0, 0
 			} else if folderResult != runfile.ResultSuccess {
 				it.Error = "copy failed"
 			}
 			st.Items = append(st.Items, it)
+		}
+		if d.Kind == runfile.KindRestic {
+			for _, sk := range spec.Stacks {
+				fail := sk.Fail
+				if fail == "" {
+					for _, sf := range sk.Folders {
+						if sf.Fail != "" {
+							fail = sf.Fail
+							break
+						}
+					}
+				}
+				label := sk.Label
+				if label == "" {
+					label = sk.Name
+				}
+				addItem(label, "", fail, sk.Note)
+			}
+		} else {
+			for _, sk := range spec.Stacks {
+				if len(sk.Folders) == 0 {
+					if sk.Fail != "" {
+						addItem(sk.Label, "", sk.Fail, sk.Note)
+					}
+					continue
+				}
+				for _, sf := range sk.Folders {
+					fail := sk.Fail
+					if fail == "" {
+						fail = sf.Fail
+					}
+					note := sf.Note
+					if note == "" {
+						note = sk.Note
+					}
+					addItem(sk.Name+": "+sf.Label, sf.Path, fail, note)
+				}
+			}
+		}
+		for _, f := range spec.Folders {
+			addItem(f.Label, f.Path, f.Fail, f.Note)
+		}
+		if spec.Server != nil && d.Kind == runfile.KindRestic {
+			addItem(spec.Server.Label, "", spec.Server.Fail, spec.Server.Note)
 		}
 	}
 	return st

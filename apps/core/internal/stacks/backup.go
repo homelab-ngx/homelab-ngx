@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +22,12 @@ import (
 // them, built-system validation of the hook units, and a call when a stack
 // gains folders.
 
+// Backup folder kinds recorded in stack.json.
+const (
+	BackupFolderKindState        = "state"
+	BackupFolderKindPathVariable = "path_variable"
+)
+
 // BackupFolder is one folder a stack recommends backing up, resolved to the
 // host directory that holds it.
 type BackupFolder struct {
@@ -38,6 +45,12 @@ type BackupFolder struct {
 	// of the path variable.
 	Key   string
 	Label string
+	// Kind is BackupFolderKindState or BackupFolderKindPathVariable.
+	Kind string
+	// Variable is the path variable name when Kind is BackupFolderKindPathVariable.
+	Variable string
+	// ContainerPath is the manifest path when declared by path.
+	ContainerPath string
 	// HostPath is the directory on the host. Empty when Error is set.
 	HostPath string
 	Excludes []BackupExclude
@@ -115,7 +128,13 @@ func (s *Service) BackupStacks(ctx context.Context) ([]BackupStack, error) {
 					Stack: r.Name, Running: running,
 					Prepare: prepare, After: after, Restored: restored,
 					Key: d.Key(), Label: d.Label,
-					Excludes: make([]BackupExclude, 0, len(d.Exclude)),
+					Kind:          BackupFolderKindState,
+					Variable:      d.Variable,
+					ContainerPath: d.Path,
+					Excludes:      make([]BackupExclude, 0, len(d.Exclude)),
+				}
+				if d.Variable != "" {
+					f.Kind = BackupFolderKindPathVariable
 				}
 				for _, x := range d.Exclude {
 					f.Excludes = append(f.Excludes, BackupExclude(x))
@@ -123,10 +142,12 @@ func (s *Service) BackupStacks(ctx context.Context) ([]BackupStack, error) {
 				if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
 					// Without the stored values a path's host directory is unknown.
 					f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
-				} else if p, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
+				} else if p, kind, varName, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
 					f.Error = err.Error()
 				} else {
 					f.HostPath = p
+					f.Kind = kind
+					f.Variable = varName
 				}
 				bs.Folders = append(bs.Folders, f)
 			}
@@ -154,45 +175,196 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 
 // backupHostPath is where the recommended folder d of stack name is on the
 // host: a variable's host directory, a path under a bind mapped through the
-// bind, or a path in the stack's root. The result has no symlinks in the
-// part that exists, and is inside the directory it was mapped into.
-func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, folders []storedFolder, d BackupDir) (string, error) {
+// bind, or a path in the stack's root. It also reports whether the resolved
+// path belongs to a path variable or to the stack's state root.
+func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, folders []storedFolder, d BackupDir) (hostPath, kind, varName string, err error) {
 	if d.Variable != "" {
 		v, ok := ev.manifest.Variable(d.Variable)
 		if !ok || v.Kind != VarPath {
-			return "", fmt.Errorf("%s is not a path variable of the stack", d.Variable)
+			return "", "", "", fmt.Errorf("%s is not a path variable of the stack", d.Variable)
 		}
 		if ev.grantDeclined(StorageGrant{Variable: v}.GrantKey()) {
-			return "", fmt.Errorf("the storage grant for %s is declined", d.Variable)
+			return "", "", "", fmt.Errorf("the storage grant for %s is declined", d.Variable)
 		}
 		value, src := resolve(v, vars, s.host.StateDir)
 		if src == SourceUnset {
-			return "", fmt.Errorf("the path %s has no value", d.Variable)
+			return "", "", "", fmt.Errorf("the path %s has no value", d.Variable)
 		}
-		return within(value, value)
+		p, err := within(value, value)
+		return p, BackupFolderKindPathVariable, d.Variable, err
 	}
 	// The longest mount at or above the path is the bind that holds it.
 	var bind *hostBind
 	for _, b := range lenientBinds(ev.effective, vars, folders, s.host.StateDir) {
 		if _, ok := under(d.Path, []string{b.Mount}); ok && (bind == nil || len(b.Mount) > len(bind.Mount)) {
-			bind = &b
+			bc := b
+			bind = &bc
 		}
 	}
 	if bind != nil {
-		return within(bind.Host, filepath.Join(bind.Host, strings.TrimPrefix(d.Path, bind.Mount)))
+		p, err := within(bind.Host, filepath.Join(bind.Host, strings.TrimPrefix(d.Path, bind.Mount)))
+		if err != nil {
+			return "", "", "", err
+		}
+		for _, v := range ev.effective.pathVars() {
+			if v.Mount == bind.Mount {
+				return p, BackupFolderKindPathVariable, v.Name, nil
+			}
+		}
+		return p, BackupFolderKindState, "", nil
 	}
 	if v, ok := mountOf(ev.manifest, d.Path); ok {
 		if ev.grantDeclined(StorageGrant{Variable: v}.GrantKey()) {
-			return "", fmt.Errorf("the storage grant for %s that holds %s is declined", v.Name, d.Path)
+			return "", "", "", fmt.Errorf("the storage grant for %s that holds %s is declined", v.Name, d.Path)
 		}
-		return "", fmt.Errorf("the path %s that holds %s has no value", v.Name, d.Path)
+		return "", "", "", fmt.Errorf("the path %s that holds %s has no value", v.Name, d.Path)
 	}
 	stateDir, err := s.stateDirRead(context.Background(), name)
 	if err != nil {
-		return "", err
+		return "", "", "", err
 	}
 	root := filepath.Join(stateDir, "root")
-	return within(root, filepath.Join(root, d.Path))
+	p, err := within(root, filepath.Join(root, d.Path))
+	return p, BackupFolderKindState, "", err
+}
+
+// BackupStackData holds everything a restic stack snapshot writes to
+// /homelab/stack.json for one stack: lock fields, approved manifest, plain-text
+// variables, links, added folders and added egress.
+type BackupStackData struct {
+	Name           string
+	Source         string
+	URL            string
+	Commit         string
+	Manifest       json.RawMessage
+	MinVersion     string
+	Subnet         string
+	Autostart      bool
+	WantRunning    bool
+	Label          string
+	QuietUpdates   string
+	MaskedUnits    []string
+	DeclinedGrants []string
+	Nixpkgs        string
+	NixpkgsRev     string
+	SSHKey         string
+	Variables      []BackupStackVar
+	Links          []BackupStackLink
+	AddedFolders   []BackupStackAddedFolder
+	Egress         []BackupStackEgress
+}
+
+// BackupStackVar is one plain-text stack variable for stack.json.
+type BackupStackVar struct {
+	Name      string
+	Value     string
+	Secret    bool
+	ReadOnly  bool
+	UpdatedAt int64
+}
+
+// BackupStackLink is one added stack link involving the backed-up stack.
+type BackupStackLink struct {
+	From      string
+	To        string
+	TwoWay    bool
+	UpdatedAt int64
+}
+
+// BackupStackAddedFolder is one operator-added folder bind for stack.json.
+type BackupStackAddedFolder struct {
+	Host      string
+	Mount     string
+	ReadOnly  bool
+	UpdatedAt int64
+}
+
+// BackupStackEgress is one operator-added egress rule for stack.json.
+type BackupStackEgress struct {
+	To        string
+	Port      int
+	PortEnd   int
+	Proto     string
+	UpdatedAt int64
+}
+
+// BackupSnapshotData gathers the metadata and decrypted settings of stack name
+// for /homelab/stack.json in a restic stack snapshot.
+func (s *Service) BackupSnapshotData(ctx context.Context, name string) (BackupStackData, error) {
+	r, err := s.row(ctx, name)
+	if err != nil {
+		return BackupStackData{}, err
+	}
+	disabled, declined := storedEnabled(r)
+	url := r.ApprovedUrl
+	if url == "" {
+		url = r.FetchedUrl
+	}
+	commit := r.ApprovedRev
+	if commit == "" {
+		commit = r.FetchedRev
+	}
+	rawManifest := r.ApprovedManifest
+	if rawManifest == "" {
+		rawManifest = r.FetchedManifest
+	}
+	minVersion := r.ApprovedMinVersion
+	if minVersion == "" {
+		minVersion = r.FetchedMinVersion
+	}
+	vf, err := s.loadStored(r.Name)
+	if err != nil {
+		return BackupStackData{}, fmt.Errorf("read variables for stack %s: %w", r.Name, err)
+	}
+	allLinks, err := s.loadLinkRecords(ctx)
+	if err != nil {
+		return BackupStackData{}, fmt.Errorf("read links for stack %s: %w", r.Name, err)
+	}
+	out := BackupStackData{
+		Name:           r.Name,
+		Source:         r.Source,
+		URL:            url,
+		Commit:         commit,
+		Manifest:       json.RawMessage(rawManifest),
+		MinVersion:     minVersion,
+		Subnet:         r.Subnet,
+		Autostart:      r.Autostart != 0,
+		WantRunning:    r.WantRunning != 0,
+		Label:          r.Label,
+		QuietUpdates:   r.QuietUpdates,
+		MaskedUnits:    disabled,
+		DeclinedGrants: declined,
+		Nixpkgs:        r.Nixpkgs,
+		NixpkgsRev:     r.NixpkgsRev,
+		SSHKey:         r.SshKey,
+		Variables:      make([]BackupStackVar, 0, len(vf.Variables)),
+		Links:          []BackupStackLink{},
+		AddedFolders:   make([]BackupStackAddedFolder, 0, len(vf.Folders)),
+		Egress:         make([]BackupStackEgress, 0, len(vf.Egress)),
+	}
+	for _, v := range vf.Variables {
+		out.Variables = append(out.Variables, BackupStackVar{
+			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
+		})
+	}
+	for _, lr := range allLinks {
+		if lr.From == r.Name || lr.To == r.Name {
+			out.Links = append(out.Links, BackupStackLink{
+				From: lr.From, To: lr.To, TwoWay: lr.TwoWay, UpdatedAt: lr.UpdatedAt,
+			})
+		}
+	}
+	for _, af := range vf.Folders {
+		out.AddedFolders = append(out.AddedFolders, BackupStackAddedFolder{
+			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
+		})
+	}
+	for _, eg := range vf.Egress {
+		out.Egress = append(out.Egress, BackupStackEgress{
+			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
+		})
+	}
+	return out, nil
 }
 
 // lenientBinds are hostBinds without its refusal: a path variable with no

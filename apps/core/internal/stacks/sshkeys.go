@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -415,6 +416,71 @@ func (s *Service) SSHKeys(ctx context.Context) (StackSSHKeys, error) {
 			Repo:        repoOf(r.Source),
 		})
 	}
+	return out, nil
+}
+
+// ExportedSSHKey is one deploy key pair exported in plain text for a restic
+// server snapshot.
+type ExportedSSHKey struct {
+	Name       string
+	PrivateKey string
+	PublicKey  string
+}
+
+// ExportedSSHKeys holds every deploy key pair and the known_hosts file from
+// the host's SSH keys directory.
+type ExportedSSHKeys struct {
+	Keys       []ExportedSSHKey
+	KnownHosts string
+}
+
+// ExportSSHKeys reads all stack SSH deploy keys (private and public) and
+// known_hosts in plain text for the server snapshot.
+func (s *Service) ExportSSHKeys(_ context.Context) (ExportedSSHKeys, error) {
+	out := ExportedSSHKeys{Keys: []ExportedSSHKey{}}
+	if s.sshKeys == nil {
+		return out, nil
+	}
+	s.sshKeys.mu.Lock()
+	defer s.sshKeys.mu.Unlock()
+	ents, err := os.ReadDir(s.sshKeys.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return out, fmt.Errorf("read ssh keys directory: %w", err)
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if name == knownHostsFileName {
+			b, err := os.ReadFile(filepath.Join(s.sshKeys.dir, name))
+			if err != nil {
+				return out, fmt.Errorf("read %s: %w", knownHostsFileName, err)
+			}
+			out.KnownHosts = string(b)
+			continue
+		}
+		if !sshKeyNameRE.MatchString(name) {
+			continue
+		}
+		priv, err := os.ReadFile(filepath.Join(s.sshKeys.dir, name))
+		if err != nil {
+			return out, fmt.Errorf("read ssh key %q: %w", name, err)
+		}
+		pub, err := os.ReadFile(filepath.Join(s.sshKeys.dir, name+".pub"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return out, fmt.Errorf("read ssh public key %q: %w", name, err)
+		}
+		out.Keys = append(out.Keys, ExportedSSHKey{
+			Name:       name,
+			PrivateKey: string(priv),
+			PublicKey:  strings.TrimSpace(string(pub)),
+		})
+	}
+	slices.SortFunc(out.Keys, func(a, b ExportedSSHKey) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 

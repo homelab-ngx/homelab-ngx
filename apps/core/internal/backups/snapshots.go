@@ -29,17 +29,44 @@ type snapKey struct {
 	id    string
 }
 
+type snapTarget struct {
+	path      string
+	fail      *string
+	excludes  *[]string
+	stackIdx  int // -1 for custom path folders
+	folderIdx int
+}
+
+type stackFolderKey struct {
+	stackIdx  int
+	folderIdx int
+}
+
+type nestedSnap struct {
+	src string
+	rel string
+	key snapKey
+}
+
+// snapSource holds the bcachefs snapshot source(s) for one folder so a stack
+// folder can bind the same snapshot at its stable /stack/<key> path too.
+type snapSource struct {
+	root   string
+	key    snapKey
+	nested []nestedSnap
+}
+
 type plannedSnap struct {
 	key        snapKey
 	path       string
-	folderIdxs []int
+	targetIdxs []int
 }
 
 type bindCandidate struct {
 	src       string
 	dst       string
 	key       snapKey
-	folderIdx int
+	targetIdx int
 }
 
 type runSnapshotEntry struct {
@@ -162,18 +189,40 @@ func findStep(steps []BackupRunStep, kind BackupStepKind) *BackupRunStep {
 }
 
 // prepareSnapshots finds every bcachefs subvolume holding or nested under a
-// source folder, snapshots each distinct subvolume read-only to
-// `/<array>/.snapshots/<subvol-id>@run-<run-id>`, and returns the bind mounts
-// for the runner unit plus the count of folders read live (e.g. ext4).
-func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, steps *[]BackupRunStep, log *slog.Logger) (binds []bindMount, liveCount int, takenCount int, cancelled bool) {
+// source folder (both custom paths and stack folders), snapshots each distinct
+// subvolume read-only to `/<array>/.snapshots/<subvol-id>@run-<run-id>`, and
+// returns the live-path bind mounts, per-stack-folder snapshot sources (for
+// binding at /stack/<key>), and the count of folders read live (e.g. ext4).
+func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, steps *[]BackupRunStep, log *slog.Logger) (binds []bindMount, snapSources map[stackFolderKey]snapSource, liveCount int, takenCount int, cancelled bool) {
+	var targets []snapTarget
+	for i := range p.spec.Folders {
+		f := &p.spec.Folders[i]
+		if f.Fail != "" || f.Path == "" {
+			continue
+		}
+		targets = append(targets, snapTarget{
+			path: f.Path, fail: &f.Fail, excludes: &f.Excludes, stackIdx: -1, folderIdx: i,
+		})
+	}
+	for si := range p.spec.Stacks {
+		sk := &p.spec.Stacks[si]
+		if sk.Fail != "" {
+			continue
+		}
+		for fi := range sk.Folders {
+			sf := &sk.Folders[fi]
+			if sf.Fail != "" || sf.Path == "" {
+				continue
+			}
+			targets = append(targets, snapTarget{
+				path: sf.Path, fail: &sf.Fail, excludes: &sf.Excludes, stackIdx: si, folderIdx: fi,
+			})
+		}
+	}
+
 	sn := s.snapshots()
 	if sn == nil {
-		for _, f := range p.spec.Folders {
-			if f.Fail == "" && f.Path != "" {
-				liveCount++
-			}
-		}
-		return nil, liveCount, 0, false
+		return nil, nil, len(targets), 0, false
 	}
 
 	arraysByMount := map[string]MountedArray{}
@@ -186,25 +235,26 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 	planned := map[snapKey]*plannedSnap{}
 	stubs := map[snapKey]map[string]bool{}
 	var candidates []bindCandidate
+	plannedSources := map[stackFolderKey]struct {
+		targetIdx int
+		source    snapSource
+	}{}
 
-	addPlanned := func(mp string, sv Subvolume, folderIdx int) {
+	addPlanned := func(mp string, sv Subvolume, targetIdx int) {
 		k := snapKey{mount: mp, id: sv.ID}
 		ps, ok := planned[k]
 		if !ok {
 			ps = &plannedSnap{key: k, path: sv.Path}
 			planned[k] = ps
 		}
-		if !slices.Contains(ps.folderIdxs, folderIdx) {
-			ps.folderIdxs = append(ps.folderIdxs, folderIdx)
+		if !slices.Contains(ps.targetIdxs, targetIdx) {
+			ps.targetIdxs = append(ps.targetIdxs, targetIdx)
 		}
 	}
 
-	for i := range p.spec.Folders {
-		f := &p.spec.Folders[i]
-		if f.Fail != "" || f.Path == "" {
-			continue
-		}
-		livePath := filepath.Clean(f.Path)
+	for i := range targets {
+		t := &targets[i]
+		livePath := filepath.Clean(t.path)
 		canonPath := storage.Canonical(livePath)
 		mp := sn.BcachefsMount(canonPath)
 		if mp == "" {
@@ -216,8 +266,8 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 			// Let the runner report the missing or non-directory source.
 			continue
 		}
-		if canonPath == mp && !slices.Contains(f.Excludes, "/"+storage.SnapshotsDir) {
-			f.Excludes = append(f.Excludes, "/"+storage.SnapshotsDir)
+		if canonPath == mp && !slices.Contains(*t.excludes, "/"+storage.SnapshotsDir) {
+			*t.excludes = append(*t.excludes, "/"+storage.SnapshotsDir)
 		}
 
 		subs, loaded := subsByMount[mp]
@@ -233,7 +283,7 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 			}
 		}
 		if hadErr {
-			f.Fail = fmt.Sprintf("list subvolumes on %s: %s", mp, lerr)
+			*t.fail = fmt.Sprintf("list subvolumes on %s: %s", mp, lerr)
 			continue
 		}
 
@@ -256,8 +306,10 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 			srcPath = filepath.Join(holdSnap, rel)
 		}
 		candidates = append(candidates, bindCandidate{
-			src: srcPath, dst: livePath, key: holdKey, folderIdx: i,
+			src: srcPath, dst: livePath, key: holdKey, targetIdx: i,
 		})
+
+		ss := snapSource{root: srcPath, key: holdKey}
 
 		// Record bind mounts for nested subvolumes under this source, and
 		// record which ancestor snapshot needs a mountpoint stub directory so
@@ -272,12 +324,14 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 			if err != nil || childRelFromFolder == "." {
 				continue
 			}
+			childSnap := snapshotPath(mp, child.ID, runID)
 			candidates = append(candidates, bindCandidate{
-				src:       snapshotPath(mp, child.ID, runID),
+				src:       childSnap,
 				dst:       filepath.Join(livePath, childRelFromFolder),
 				key:       childKey,
-				folderIdx: i,
+				targetIdx: i,
 			})
+			ss.nested = append(ss.nested, nestedSnap{src: childSnap, rel: childRelFromFolder, key: childKey})
 			anc := nearestAncestorSubvol(child.Path, scopeSubs)
 			if anc.ID != "" {
 				ancKey := snapKey{mount: mp, id: anc.ID}
@@ -289,10 +343,16 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 				}
 			}
 		}
+		if t.stackIdx >= 0 {
+			plannedSources[stackFolderKey{stackIdx: t.stackIdx, folderIdx: t.folderIdx}] = struct {
+				targetIdx int
+				source    snapSource
+			}{targetIdx: i, source: ss}
+		}
 	}
 
 	if len(planned) == 0 && len(listErrByMount) == 0 {
-		return nil, liveCount, 0, false
+		return nil, nil, liveCount, 0, false
 	}
 
 	snapStarted := s.now()
@@ -348,7 +408,7 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 				FinishedAt: &snapEnd,
 			})
 			s.saveSteps(ctx, runID, *steps)
-			return nil, liveCount, len(taken), true
+			return nil, nil, liveCount, len(taken), true
 		}
 		if !madeDirs[ps.key.mount] {
 			madeDirs[ps.key.mount] = true
@@ -372,7 +432,7 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 					FinishedAt: &snapEnd,
 				})
 				s.saveSteps(ctx, runID, *steps)
-				return nil, liveCount, len(taken), true
+				return nil, nil, liveCount, len(taken), true
 			}
 			snapFailures++
 			msg := fmt.Sprintf("snapshot of %s failed: %s", ps.path, err)
@@ -380,9 +440,9 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 				firstErr = msg
 			}
 			log.Warn("backup snapshot failed", "subvolume", ps.path, "dest", dst, "error", err)
-			for _, idx := range ps.folderIdxs {
-				if p.spec.Folders[idx].Fail == "" {
-					p.spec.Folders[idx].Fail = msg
+			for _, idx := range ps.targetIdxs {
+				if *targets[idx].fail == "" {
+					*targets[idx].fail = msg
 				}
 			}
 			continue
@@ -393,12 +453,26 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 	// Only bind folders whose snapshots all succeeded.
 	var valid []bindMount
 	for _, c := range candidates {
-		if p.spec.Folders[c.folderIdx].Fail != "" || !taken[c.key] {
+		if *targets[c.targetIdx].fail != "" || !taken[c.key] {
 			continue
 		}
 		valid = append(valid, bindMount{src: c.src, dst: c.dst, key: c.key})
 	}
 	binds = dedupeAndSortBinds(valid)
+
+	snapSources = map[stackFolderKey]snapSource{}
+	for k, ps := range plannedSources {
+		if *targets[ps.targetIdx].fail != "" || !taken[ps.source.key] {
+			continue
+		}
+		var nested []nestedSnap
+		for _, n := range ps.source.nested {
+			if taken[n.key] {
+				nested = append(nested, n)
+			}
+		}
+		snapSources[k] = snapSource{root: ps.source.root, key: ps.source.key, nested: nested}
+	}
 
 	snapEnd := s.now()
 	res := BackupStepSuccess
@@ -417,7 +491,7 @@ func (s *Service) prepareSnapshots(ctx context.Context, runID int64, p *plan, st
 		Error:      firstErr,
 	})
 	s.saveSteps(ctx, runID, *steps)
-	return binds, liveCount, len(taken), false
+	return binds, snapSources, liveCount, len(taken), false
 }
 
 // takeSubvolSnapshot snapshots src to dst read-only. When nested subvolumes
@@ -555,7 +629,7 @@ func dedupeAndSortBinds(in []bindMount) []bindMount {
 			}
 			// If an earlier bind from the exact same snapshot already covers
 			// b.dst, b is already visible at the same relative path.
-			if prev.key == b.key && strings.HasPrefix(b.dst, prev.dst+"/") {
+			if prev.key.id != "" && prev.key == b.key && strings.HasPrefix(b.dst, prev.dst+"/") {
 				rel, err := filepath.Rel(prev.dst, b.dst)
 				if err == nil && filepath.Join(prev.src, rel) == b.src {
 					redundant = true

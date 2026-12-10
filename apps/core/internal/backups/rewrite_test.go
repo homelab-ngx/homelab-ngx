@@ -90,6 +90,11 @@ func TestRewritePaths(t *testing.T) {
 	for _, f := range p.spec.Folders {
 		gotByPath[f.Path] = f.RemotePath
 	}
+	for _, sk := range p.spec.Stacks {
+		for _, sf := range sk.Folders {
+			gotByPath[sf.Path] = sf.RemotePath
+		}
+	}
 	for path, want := range map[string]string{
 		"/pool/photos":         "pool/photos",
 		"/pool/docs":           "custom/docs",

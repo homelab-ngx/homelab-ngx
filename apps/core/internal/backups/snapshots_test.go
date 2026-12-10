@@ -254,8 +254,10 @@ func TestSnapshotSetOrderAndBinds(t *testing.T) {
 	cmd := h.launches[len(h.launches)-1]
 	h.mu.Unlock()
 	binds := bindArgs(cmd)
+	spec := h.lastSpec()
 	wantBinds := []string{
 		filepath.Join(cache, storage.SnapshotsDir, "5@run-1") + ":" + filepath.Join(cache, "appdata", "pg"),
+		filepath.Join(cache, storage.SnapshotsDir, "5@run-1") + ":" + filepath.Join(spec.Stacks[0].StageDir, "stack", "data"),
 		filepath.Join(pool, storage.SnapshotsDir, "3@run-1") + ":" + filepath.Join(pool, "data"),
 		filepath.Join(pool, storage.SnapshotsDir, "1@run-1", "plain") + ":" + filepath.Join(pool, "plain"),
 		filepath.Join(pool, storage.SnapshotsDir, "2@run-1", "photos") + ":" + filepath.Join(pool, "media", "photos"),

@@ -22,16 +22,17 @@ var killAfter = 30 * time.Second
 // errNotStarted wraps a failure to start the tool at all.
 var errNotStarted = errors.New("could not start")
 
-// runTool runs bin with args and env added to the runner's own environment,
-// and hands every line of its stdout and stderr to onLine in order. It
-// returns the exit code. When ctx ends the child's process group gets
-// SIGTERM and is awaited.
-func runTool(ctx context.Context, bin string, args, env []string, onLine func([]byte)) (int, error) {
+// runTool runs bin with args and env added to the runner's own environment
+// (in dir when non-empty), and hands every line of its stdout and stderr to
+// onLine in order. It returns the exit code. When ctx ends the child's process
+// group gets SIGTERM and is awaited.
+func runTool(ctx context.Context, bin, dir string, args, env []string, onLine func([]byte)) (int, error) {
 	rd, wr, err := os.Pipe()
 	if err != nil {
 		return -1, err
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = wr, wr
 	// Its own process group: a signal to the runner reaches the child only

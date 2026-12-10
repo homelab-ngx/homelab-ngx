@@ -111,10 +111,13 @@ func (p *httpPinger) Ping(ctx context.Context, url string) {
 
 // StackFolder is one folder a stack recommends backing up.
 type StackFolder struct {
-	Key      string
-	Label    string
-	HostPath string
-	Excludes []Exclude
+	Key           string
+	Label         string
+	Kind          string
+	Variable      string
+	ContainerPath string
+	HostPath      string
+	Excludes      []Exclude
 	// Problem says why the folder could not be resolved; empty when it could.
 	Problem string
 }
@@ -144,10 +147,13 @@ type StackBackupHooks struct {
 }
 
 // Stacks is what backups needs from the stacks: the recommended folders,
-// each stack's backup/restore hook units, and ways to run them.
+// each stack's backup/restore hook units, ways to run them, and metadata/key
+// exports for stack.json and server.json.
 type Stacks interface {
 	BackupFolders(ctx context.Context) ([]StackFolders, error)
 	BackupHooks(ctx context.Context, stack string) (StackBackupHooks, error)
+	BackupSnapshotData(ctx context.Context, stack string) (StackSnapshotData, error)
+	ExportSSHKeys(ctx context.Context) (ServerSnapshotSSHKeys, error)
 	RunPrepare(ctx context.Context, stack, unit string) error
 	RunAfter(ctx context.Context, stack, unit string) error
 	RunRestored(ctx context.Context, stack, unit string) error
@@ -195,6 +201,11 @@ type Config struct {
 	ServerID string
 	// ServerName returns this server's current name (its hostname).
 	ServerName func(ctx context.Context) string
+	// CoreVersion returns the running core's version for stack.json/server.json.
+	CoreVersion func() string
+	// Arrays returns the recorded arrays for server.json. When nil, the pools
+	// table in the store is read directly.
+	Arrays func(ctx context.Context) []ServerSnapshotArray
 	// PoolMounts returns the pools' mountpoints.
 	PoolMounts func() []string
 	// Snapshots takes and deletes bcachefs run snapshots. Nil disables
@@ -230,6 +241,7 @@ type Service struct {
 	running           map[int64]int64              // backup id -> run id in flight
 	startCancel       map[int64]context.CancelFunc // cancels prepare/snapshot before launch
 	runDone           map[int64]chan struct{}      // closed by release when a run goroutine finishes
+	runAfter          map[int64][]afterHook        // run id -> stack backup.after hooks to run on finish
 	previewing        map[int64]bool               // the flight in running is a preview (run id 0)
 	cancelled         map[int64]bool               // the operator asked for the flight to stop
 	destLocks         map[int64]chan struct{}      // per-destination lock held by runs and checks
@@ -263,7 +275,7 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 	return &Service{
 		cfg: cfg, sd: sd, r: r, st: st, q: st.Queries(), stacks: stacks, notify: notify, hc: hc, log: log,
 		base: context.Background(), running: map[int64]int64{}, startCancel: map[int64]context.CancelFunc{}, runDone: map[int64]chan struct{}{},
-		previewing: map[int64]bool{}, cancelled: map[int64]bool{},
+		runAfter: map[int64][]afterHook{}, previewing: map[int64]bool{}, cancelled: map[int64]bool{},
 		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
 		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
 		started: time.Now(), runReady: make(chan struct{}),

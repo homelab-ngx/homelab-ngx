@@ -256,9 +256,9 @@ func TestBackupFoldersMapAStorageBindAndSkipStacksWithoutASection(t *testing.T) 
 			m.grants[i] = sg
 		}
 	}
-	p, err := svc.backupHostPath("immich", viewEnabled(m, nil, nil), nil, nil, BackupDir{Label: "l", Path: "/pool/immich/upload"})
-	if err != nil || p != upload {
-		t.Errorf("under a storage bind = %q, %v", p, err)
+	p, kind, varName, err := svc.backupHostPath("immich", viewEnabled(m, nil, nil), nil, nil, BackupDir{Label: "l", Path: "/pool/immich/upload"})
+	if err != nil || p != upload || kind != BackupFolderKindPathVariable || varName != "PHOTOS" {
+		t.Errorf("under a storage bind = %q, %q, %q, %v", p, kind, varName, err)
 	}
 }
 
@@ -584,4 +584,134 @@ func evalPath(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return real
+}
+
+func TestBackupSnapshotDataAndFolderKinds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, fs, _ := newServiceOn(t)
+
+	mediaDir := "/srv/homelab-test-absent/media"
+	extraDir := "/srv/homelab-test-absent/extra"
+	svc.statDir = func(string) error { return nil }
+
+	manifest := `{
+  "version": "1.0",
+  "name": "immich",
+  "nixpkgs": "nixos-unstable",
+  "grants": {"routes": [{"host": "immich.example.com", "port": 2283}]},
+  "variables": [
+    {"name": "MEDIA_DIR", "kind": "path", "description": "", "mount": "/media", "required": true},
+    {"name": "API_KEY", "kind": "secret", "description": "", "required": true}
+  ],
+  "health": {"units": ["immich-server.service"]},
+  "backup": {"folders": [{"label": "Media", "variable": "MEDIA_DIR"}, {"label": "Dumps", "path": "/var/backup/pg"}]}
+}`
+	installed(t, svc, fs, manifest)
+	if _, err := svc.SetVariable(ctx, "immich", "MEDIA_DIR", StackVariableSet{Value: mediaDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetVariable(ctx, "immich", "API_KEY", StackVariableSet{Value: "super-secret-value"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetFolders(ctx, "immich", StackFoldersSet{
+		Folders: []StackFolderIn{{Path: extraDir, Mount: "/extra", ReadOnly: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetEgress(ctx, "immich", StackEgressSet{
+		Egress: []StackEgressIn{{To: "lan", Port: 8443, Proto: "tcp"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify BackupStacks reports path_variable vs state folder kinds.
+	stacksList, err := svc.BackupStacks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stacksList) != 1 || len(stacksList[0].Folders) != 2 {
+		t.Fatalf("stacks = %+v", stacksList)
+	}
+	f0, f1 := stacksList[0].Folders[0], stacksList[0].Folders[1]
+	if f0.Key != "MEDIA_DIR" || f0.Kind != BackupFolderKindPathVariable || f0.Variable != "MEDIA_DIR" {
+		t.Errorf("folder 0 = %+v, want path_variable MEDIA_DIR", f0)
+	}
+	if f1.Key != "/var/backup/pg" || f1.Kind != BackupFolderKindState || f1.ContainerPath != "/var/backup/pg" {
+		t.Errorf("folder 1 = %+v, want state /var/backup/pg", f1)
+	}
+
+	// Verify BackupSnapshotData returns lock fields, plain-text variables, added folders and egress.
+	data, err := svc.BackupSnapshotData(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Name != "immich" || data.Commit == "" || data.Source == "" || len(data.Manifest) == 0 {
+		t.Fatalf("missing core stack fields: %+v", data)
+	}
+	foundSecret := false
+	for _, v := range data.Variables {
+		if v.Name == "API_KEY" && v.Value == "super-secret-value" && v.Secret {
+			foundSecret = true
+		}
+	}
+	if !foundSecret {
+		t.Errorf("plain-text secret variable missing: %+v", data.Variables)
+	}
+	if len(data.AddedFolders) != 1 || data.AddedFolders[0].Mount != "/extra" || !data.AddedFolders[0].ReadOnly {
+		t.Errorf("added folders = %+v", data.AddedFolders)
+	}
+	if len(data.Egress) != 1 || data.Egress[0].To != "lan" || data.Egress[0].Port != 8443 || data.Egress[0].Proto != "tcp" {
+		t.Errorf("egress = %+v", data.Egress)
+	}
+}
+
+func TestExportSSHKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, _, _ := newServiceOn(t)
+
+	// Before any keys exist, ExportSSHKeys returns empty without error.
+	empty, err := svc.ExportSSHKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Keys) != 0 || empty.KnownHosts != "" {
+		t.Fatalf("empty export = %+v", empty)
+	}
+
+	svc.sshKeys = newSSHKeyStore(t.TempDir())
+	// Create host key, a repo key, and known_hosts.
+	hostKey, err := svc.sshKeys.ensureHostKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoKey, err := svc.sshKeys.ensureRepoKey("owner", "private-stack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.sshKeys.ensureKnownHosts(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.ExportSSHKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Keys) != 2 {
+		t.Fatalf("exported %d keys, want 2: %+v", len(got.Keys), got.Keys)
+	}
+	if !strings.Contains(got.KnownHosts, "github.com") {
+		t.Errorf("known_hosts missing pinned keys: %q", got.KnownHosts)
+	}
+	seen := map[string]ExportedSSHKey{}
+	for _, k := range got.Keys {
+		seen[k.Name] = k
+	}
+	if k := seen[hostKey.Name]; !strings.Contains(k.PrivateKey, "BEGIN OPENSSH PRIVATE KEY") || k.PublicKey != hostKey.PublicKey {
+		t.Errorf("host key mismatch: %+v", k)
+	}
+	if k := seen[repoKey.Name]; !strings.Contains(k.PrivateKey, "BEGIN OPENSSH PRIVATE KEY") || k.PublicKey != repoKey.PublicKey {
+		t.Errorf("repo key mismatch: %+v", k)
+	}
 }

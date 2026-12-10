@@ -222,6 +222,26 @@ func run(configPath string) error {
 	bkCfg.KeyFile = stackHost.AgeKeyFile
 	bkCfg.ServerID = serverID
 	bkCfg.ServerName = hostSvc.ServerName
+	bkCfg.CoreVersion = func() string {
+		v, _ := system.Running()
+		return v
+	}
+	bkCfg.Arrays = func(context.Context) []backups.ServerSnapshotArray {
+		pools := cfg.Current().Pools
+		out := make([]backups.ServerSnapshotArray, 0, len(pools))
+		for _, p := range pools {
+			out = append(out, backups.ServerSnapshotArray{
+				UUID:       p.UUID,
+				Mountpoint: p.Mountpoint,
+				Role:       p.Role,
+				Label:      p.Label,
+				Name:       p.Name,
+				Options:    p.Options,
+				AutoMount:  p.AutoMount,
+			})
+		}
+		return out
+	}
 	assistant := llm.NewSettings(st, stackHost.AgeKeyFile, logging.Logger("llm"))
 	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
@@ -604,7 +624,8 @@ func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders
 				ex = append(ex, backups.Exclude{Pattern: e.Pattern, Reason: e.Reason})
 			}
 			sf.Folders = append(sf.Folders, backups.StackFolder{
-				Key: f.Key, Label: f.Label, HostPath: f.HostPath, Excludes: ex, Problem: f.Error,
+				Key: f.Key, Label: f.Label, Kind: f.Kind, Variable: f.Variable, ContainerPath: f.ContainerPath,
+				HostPath: f.HostPath, Excludes: ex, Problem: f.Error,
 			})
 		}
 		out = append(out, sf)
@@ -618,6 +639,73 @@ func (a stackBackups) BackupHooks(ctx context.Context, stack string) (backups.St
 		return backups.StackBackupHooks{}, err
 	}
 	return backups.StackBackupHooks{Prepare: h.Prepare, After: h.After, Restored: h.Restored}, nil
+}
+
+func (a stackBackups) BackupSnapshotData(ctx context.Context, stack string) (backups.StackSnapshotData, error) {
+	d, err := a.Service.BackupSnapshotData(ctx, stack)
+	if err != nil {
+		return backups.StackSnapshotData{}, err
+	}
+	out := backups.StackSnapshotData{
+		Name:           d.Name,
+		Source:         d.Source,
+		URL:            d.URL,
+		Commit:         d.Commit,
+		Manifest:       d.Manifest,
+		MinVersion:     d.MinVersion,
+		Subnet:         d.Subnet,
+		Autostart:      d.Autostart,
+		WantRunning:    d.WantRunning,
+		Label:          d.Label,
+		QuietUpdates:   d.QuietUpdates,
+		MaskedUnits:    d.MaskedUnits,
+		DeclinedGrants: d.DeclinedGrants,
+		Nixpkgs:        d.Nixpkgs,
+		NixpkgsRev:     d.NixpkgsRev,
+		SSHKey:         d.SSHKey,
+		Variables:      make([]backups.StackSnapshotVar, 0, len(d.Variables)),
+		Links:          make([]backups.StackSnapshotLink, 0, len(d.Links)),
+		AddedFolders:   make([]backups.StackSnapshotAddedFolder, 0, len(d.AddedFolders)),
+		Egress:         make([]backups.StackSnapshotEgress, 0, len(d.Egress)),
+	}
+	for _, v := range d.Variables {
+		out.Variables = append(out.Variables, backups.StackSnapshotVar{
+			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
+		})
+	}
+	for _, l := range d.Links {
+		out.Links = append(out.Links, backups.StackSnapshotLink{
+			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
+		})
+	}
+	for _, af := range d.AddedFolders {
+		out.AddedFolders = append(out.AddedFolders, backups.StackSnapshotAddedFolder{
+			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
+		})
+	}
+	for _, eg := range d.Egress {
+		out.Egress = append(out.Egress, backups.StackSnapshotEgress{
+			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (a stackBackups) ExportSSHKeys(ctx context.Context) (backups.ServerSnapshotSSHKeys, error) {
+	k, err := a.Service.ExportSSHKeys(ctx)
+	if err != nil {
+		return backups.ServerSnapshotSSHKeys{}, err
+	}
+	out := backups.ServerSnapshotSSHKeys{
+		Keys:       make([]backups.ServerSnapshotSSHKey, 0, len(k.Keys)),
+		KnownHosts: k.KnownHosts,
+	}
+	for _, item := range k.Keys {
+		out.Keys = append(out.Keys, backups.ServerSnapshotSSHKey{
+			Name: item.Name, PrivateKey: item.PrivateKey, PublicKey: item.PublicKey,
+		})
+	}
+	return out, nil
 }
 
 // logSources adapts the stacks, backups and optional host units to the log viewer.

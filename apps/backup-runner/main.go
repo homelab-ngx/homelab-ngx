@@ -77,13 +77,16 @@ func realMain(args []string, stderr io.Writer) int {
 	}
 	if spec.CheckOnly || spec.CheckRepo {
 		spec.Folders = nil
+		spec.Stacks = nil
+		spec.Server = nil
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	r := &runner{spec: spec, log: &lineLog{w: stderr}, now: time.Now}
-	r.track = newTracker(*statePath, initialState(spec, r.now()), r.log)
+	st, plans := initialState(spec, time.Now())
+	r := &runner{spec: spec, plans: plans, log: &lineLog{w: stderr}, now: time.Now}
+	r.track = newTracker(*statePath, st, r.log)
 	result := r.run(ctx)
 	if result == runfile.ResultSuccess {
 		return exitOK
@@ -112,31 +115,118 @@ func (l *lineLog) printf(format string, a ...any) {
 
 type runner struct {
 	spec  *runfile.Spec
+	plans []destPlan
 	log   *lineLog
 	track *tracker
 	now   func() time.Time
 }
 
+type taskKind int
+
+const (
+	taskFolder taskKind = iota
+	taskStack
+	taskServer
+	taskSkip
+)
+
+type destTask struct {
+	itemIdx  int
+	kind     taskKind
+	folder   runfile.Folder
+	stack    runfile.Stack
+	server   runfile.Server
+	skipNote string
+}
+
+type destPlan struct {
+	destIdx int
+	tasks   []destTask
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
 // initialState lists every item as pending, a destination followed by its
-// folders, so a reader sees the whole plan from the first write.
-func initialState(spec *runfile.Spec, now time.Time) *runfile.State {
+// tasks, so a reader sees the whole plan from the first write.
+func initialState(spec *runfile.Spec, now time.Time) (*runfile.State, []destPlan) {
 	st := &runfile.State{Version: runfile.Version, RunID: spec.RunID, Preview: spec.Preview, StartedAt: now, UpdatedAt: now, Items: []runfile.Item{}}
-	for _, d := range spec.Destinations {
+	plans := make([]destPlan, len(spec.Destinations))
+	for di, d := range spec.Destinations {
+		p := destPlan{destIdx: len(st.Items)}
 		st.Items = append(st.Items, runfile.Item{
 			Kind: runfile.ItemDestination, DestinationID: d.ID, Destination: d.Name, Result: runfile.ResultPending,
 		})
-		for _, f := range spec.Folders {
+		addTask := func(t destTask, label, path, note string) {
+			t.itemIdx = len(st.Items)
 			st.Items = append(st.Items, runfile.Item{
 				Kind: runfile.ItemFolder, DestinationID: d.ID, Destination: d.Name,
-				Label: f.Label, Path: f.Path, Note: f.Note, Result: runfile.ResultPending,
+				Label: label, Path: path, Note: note, Result: runfile.ResultPending,
 			})
+			p.tasks = append(p.tasks, t)
 		}
+		if !spec.CheckOnly {
+			if d.Kind == runfile.KindRestic {
+				for _, sk := range spec.Stacks {
+					label := firstNonEmpty(sk.Label, sk.Name)
+					addTask(destTask{kind: taskStack, stack: sk}, label, "", sk.Note)
+				}
+				for _, f := range spec.Folders {
+					addTask(destTask{kind: taskFolder, folder: f}, f.Label, f.Path, f.Note)
+				}
+				if spec.Server != nil {
+					srv := *spec.Server
+					label := firstNonEmpty(srv.Label, "Server")
+					addTask(destTask{kind: taskServer, server: srv}, label, "", srv.Note)
+				}
+			} else {
+				// Mirrors (s3 via rclone) receive stack data folders and custom
+				// paths only — never stack.json or server.json.
+				for _, sk := range spec.Stacks {
+					if len(sk.Folders) == 0 {
+						label := firstNonEmpty(sk.Label, sk.Name)
+						if sk.Fail != "" {
+							f := runfile.Folder{Label: label, Fail: sk.Fail, Note: sk.Note}
+							addTask(destTask{kind: taskFolder, folder: f}, label, "", sk.Note)
+						} else {
+							const note = "stack has no data folders to mirror"
+							addTask(destTask{kind: taskSkip, skipNote: note}, label, "", note)
+						}
+						continue
+					}
+					for _, sf := range sk.Folders {
+						label := sk.Name + ": " + sf.Label
+						note := firstNonEmpty(sf.Note, sk.Note)
+						f := runfile.Folder{
+							Label:      label,
+							Path:       sf.Path,
+							RemotePath: sf.RemotePath,
+							Excludes:   sf.Excludes,
+							SizeOnly:   sf.SizeOnly,
+							Fail:       firstNonEmpty(sk.Fail, sf.Fail),
+							Note:       note,
+						}
+						addTask(destTask{kind: taskFolder, folder: f}, label, sf.Path, note)
+					}
+				}
+				for _, f := range spec.Folders {
+					addTask(destTask{kind: taskFolder, folder: f}, f.Label, f.Path, f.Note)
+				}
+				if spec.Server != nil {
+					label := firstNonEmpty(spec.Server.Label, "Server")
+					const note = "server settings are backed up to restic destinations only"
+					addTask(destTask{kind: taskSkip, skipNote: note}, label, "", note)
+				}
+			}
+		}
+		plans[di] = p
 	}
-	return st
+	return st, plans
 }
-
-// item is the index of destination d's own item (f < 0) or of its folder f.
-func (r *runner) item(d, f int) int { return d*(len(r.spec.Folders)+1) + f + 1 }
 
 // run does the whole run and returns its result. A panic anywhere below is
 // recorded as the run's error; the state file is final either way.
@@ -246,12 +336,13 @@ func itemName(it *runfile.Item) string {
 	return it.Destination
 }
 
-// destination checks one destination, copies every folder to it and, for
-// restic, prunes. A destination that cannot be reached skips its folders;
+// destination checks one destination, copies every item to it and, for
+// restic, prunes. A destination that cannot be reached skips its items;
 // the next destination still runs.
 func (r *runner) destination(ctx context.Context, d int) {
 	dest := r.spec.Destinations[d]
-	di := r.item(d, -1)
+	plan := r.plans[d]
+	di := plan.destIdx
 	r.start(di)
 
 	if r.spec.CheckRepo {
@@ -276,8 +367,8 @@ func (r *runner) destination(ctx context.Context, d int) {
 		const note = "restic destinations are not previewed"
 		r.track.do(func(st *runfile.State) {
 			st.Items[di].Result, st.Items[di].Note = runfile.ResultSkipped, note
-			for f := range r.spec.Folders {
-				it := &st.Items[r.item(d, f)]
+			for _, tk := range plan.tasks {
+				it := &st.Items[tk.itemIdx]
 				it.Result, it.Note = runfile.ResultSkipped, note
 			}
 		})
@@ -292,7 +383,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 		tool = &resticTool{r: r, dest: dest}
 	default:
 		r.fail(di, fmt.Sprintf("unknown destination kind %q", dest.Kind))
-		r.skipFolders(d, "destination kind is not supported by this runner")
+		r.skipTasks(plan, "destination kind is not supported by this runner")
 		return
 	}
 	defer tool.cleanup()
@@ -303,7 +394,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 	}
 	if err != nil {
 		r.fail(di, err.Error())
-		r.skipFolders(d, "the destination could not be reached")
+		r.skipTasks(plan, "the destination could not be reached")
 		return
 	}
 	if r.spec.CheckOnly {
@@ -312,19 +403,33 @@ func (r *runner) destination(ctx context.Context, d int) {
 	}
 
 	var files, bytes int64
-	for f, folder := range r.spec.Folders {
+	for _, tk := range plan.tasks {
 		if ctx.Err() != nil {
 			return
 		}
-		fi := r.item(d, f)
-		r.start(fi)
-		out := r.folder(ctx, tool, dest, folder)
+		if tk.kind == taskSkip {
+			r.track.do(func(st *runfile.State) {
+				st.Items[tk.itemIdx].Result = runfile.ResultSkipped
+				st.Items[tk.itemIdx].Note = tk.skipNote
+			})
+			continue
+		}
+		r.start(tk.itemIdx)
+		var out outcome
+		switch tk.kind {
+		case taskFolder:
+			out = r.folder(ctx, tool, dest, tk.folder)
+		case taskStack:
+			out = r.stack(ctx, tool, dest, tk.stack)
+		case taskServer:
+			out = r.server(ctx, tool, dest, tk.server)
+		}
 		if ctx.Err() != nil {
 			return // finish marks it skipped
 		}
 		files += out.files
 		bytes += out.bytes
-		r.end(fi, out)
+		r.end(tk.itemIdx, out)
 	}
 
 	out := outcome{result: runfile.ResultSuccess, files: files, bytes: bytes}
@@ -382,6 +487,47 @@ func (r *runner) folder(ctx context.Context, t tool, dest runfile.Destination, f
 	return t.copy(ctx, f)
 }
 
+// stack checks a stack's folders and runs a single restic snapshot of
+// /homelab/stack.json and /stack/<key>/... from StageDir.
+func (r *runner) stack(ctx context.Context, t tool, dest runfile.Destination, sk runfile.Stack) outcome {
+	if sk.Fail != "" {
+		return failed("%s", sk.Fail)
+	}
+	rt, ok := t.(*resticTool)
+	if !ok {
+		return failed("stack snapshots require a restic destination")
+	}
+	for _, sf := range sk.Folders {
+		if sf.Fail != "" {
+			return failed("%s: %s", sf.Label, sf.Fail)
+		}
+		if err := checkSource(sf.Path, r.spec.PoolMounts); err != nil {
+			return failed("%s", err)
+		}
+	}
+	label := firstNonEmpty(sk.Label, sk.Name)
+	r.track.progress(func(st *runfile.State) {
+		st.Progress = &runfile.Progress{Destination: dest.Name, Folder: label}
+	})
+	return rt.copyStack(ctx, sk)
+}
+
+// server runs a single restic snapshot of /homelab/server.json from StageDir.
+func (r *runner) server(ctx context.Context, t tool, dest runfile.Destination, srv runfile.Server) outcome {
+	if srv.Fail != "" {
+		return failed("%s", srv.Fail)
+	}
+	rt, ok := t.(*resticTool)
+	if !ok {
+		return failed("server snapshots require a restic destination")
+	}
+	label := firstNonEmpty(srv.Label, "Server")
+	r.track.progress(func(st *runfile.State) {
+		st.Progress = &runfile.Progress{Destination: dest.Name, Folder: label}
+	})
+	return rt.copyServer(ctx, srv)
+}
+
 func (r *runner) start(i int) {
 	now := r.now()
 	r.track.do(func(st *runfile.State) {
@@ -411,10 +557,10 @@ func (r *runner) end(i int, out outcome) {
 
 func (r *runner) fail(i int, msg string) { r.end(i, outcome{result: runfile.ResultFailure, err: msg}) }
 
-func (r *runner) skipFolders(d int, why string) {
+func (r *runner) skipTasks(plan destPlan, why string) {
 	r.track.do(func(st *runfile.State) {
-		for f := range r.spec.Folders {
-			it := &st.Items[r.item(d, f)]
+		for _, tk := range plan.tasks {
+			it := &st.Items[tk.itemIdx]
 			it.Result, it.Error = runfile.ResultSkipped, why
 		}
 	})

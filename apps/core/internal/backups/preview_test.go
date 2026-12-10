@@ -262,8 +262,8 @@ func TestPreview(t *testing.T) {
 	h.svc.Wait()
 
 	spec := h.lastSpec()
-	if !spec.Preview || len(spec.Folders) != 2 {
-		t.Fatalf("spec: preview %v, %d folders", spec.Preview, len(spec.Folders))
+	if !spec.Preview || len(spec.Folders) != 1 || len(spec.Stacks) != 1 || spec.Server == nil {
+		t.Fatalf("spec: preview %v, %d folders, %d stacks, server %v", spec.Preview, len(spec.Folders), len(spec.Stacks), spec.Server != nil)
 	}
 	h.mu.Lock()
 	args := h.launches[len(h.launches)-1].Args
@@ -284,21 +284,18 @@ func TestPreview(t *testing.T) {
 			t.Errorf("a preview made a destination writable: %s", a)
 		}
 	}
-	notes := 0
-	for _, f := range spec.Folders {
-		if strings.Contains(f.Note, "a preview does not") {
-			notes++
-		}
+	if !strings.Contains(spec.Stacks[0].Note, "a preview does not") {
+		t.Errorf("stack note = %q, want preview prepare note", spec.Stacks[0].Note)
 	}
-	if notes != 1 {
-		t.Errorf("%d folders say what the preview left out, want 1 (the stack's)", notes)
+	if spec.Folders[0].Note != "" {
+		t.Errorf("custom path note = %q, want empty", spec.Folders[0].Note)
 	}
 
 	p, err := h.svc.PreviewDetail(ctx, b.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Result != BackupRunResultSuccess || p.FinishedAt == nil || p.Progress != nil || len(p.Items) != 2*(len(spec.Folders)+1) {
+	if p.Result != BackupRunResultSuccess || p.FinishedAt == nil || p.Progress != nil || len(p.Items) != 2*(len(spec.Folders)+len(spec.Stacks)+1) {
 		t.Fatalf("preview = %+v", p)
 	}
 	it := p.Items[1]

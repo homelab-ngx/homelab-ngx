@@ -34,9 +34,10 @@ func TestMain(m *testing.M) {
 
 func fakeLog(tool string, args []string) {
 	if p := os.Getenv("FAKE_LOG"); p != "" {
+		cwd, _ := os.Getwd()
 		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err == nil {
-			b, _ := json.Marshal(map[string]any{"tool": tool, "args": args})
+			b, _ := json.Marshal(map[string]any{"tool": tool, "args": args, "cwd": cwd})
 			f.Write(append(b, '\n'))
 			f.Close()
 		}
@@ -292,6 +293,7 @@ func (e *env) readState() *runfile.State {
 type call struct {
 	Tool string   `json:"tool"`
 	Args []string `json:"args"`
+	Cwd  string   `json:"cwd"`
 }
 
 func (e *env) calls() []call {
@@ -390,8 +392,11 @@ func TestHappyPath(t *testing.T) {
 	if got := strings.Join(e.verbs("restic"), " "); got != "cat init backup backup forget" {
 		t.Errorf("restic calls = %q", got)
 	}
-	var backup, forget string
+	var initArgs, backup, forget string
 	for _, c := range calls {
+		if c.Tool == "restic" && c.Args[0] == "init" {
+			initArgs = strings.Join(c.Args, " ")
+		}
 		if c.Tool == "restic" && c.Args[0] == "backup" && backup == "" {
 			backup = strings.Join(c.Args, " ")
 		}
@@ -399,15 +404,19 @@ func TestHappyPath(t *testing.T) {
 			forget = strings.Join(c.Args, " ")
 		}
 	}
+	if initArgs != "init --repository-version 2 --json" {
+		t.Errorf("init argv = %q", initArgs)
+	}
 	for _, s := range []string{
-		"--json", "--tag backup=Homelab", "--limit-upload 4096",
+		"--json", "--group-by host,tags", "--tag homelab-ngx",
+		"--tag path=" + e.spec.Folders[0].Path, "--tag backup=Homelab", "--limit-upload 4096",
 		"--exclude " + e.spec.Folders[0].Path + "/cache/**", "--exclude **/thumbs/**",
 	} {
 		if !strings.Contains(backup, s) {
 			t.Errorf("restic argv %q lacks %q", backup, s)
 		}
 	}
-	if forget != "forget --keep-daily 7 --keep-weekly 4 --group-by host,paths --tag backup=Homelab --prune --retry-lock 5m" {
+	if forget != "forget --keep-daily 7 --keep-weekly 4 --tag homelab-ngx --group-by host,tags --prune --retry-lock 5m" {
 		t.Errorf("forget argv = %q", forget)
 	}
 	// Nothing the destinations wrote stays behind.
@@ -760,7 +769,8 @@ func TestPreviewNeedsBoth(t *testing.T) {
 func TestPanicIsRecorded(t *testing.T) {
 	e := newEnv(t)
 	e.spec.Destinations = []runfile.Destination{e.rclone(1, "bucket", "r:bucket")}
-	r := &runner{spec: e.spec, log: &lineLog{w: &bytes.Buffer{}}}
+	initSt, plans := initialState(e.spec, time.Now())
+	r := &runner{spec: e.spec, plans: plans, log: &lineLog{w: &bytes.Buffer{}}}
 	calls := 0
 	r.now = func() time.Time {
 		if calls++; calls == 3 {
@@ -768,7 +778,7 @@ func TestPanicIsRecorded(t *testing.T) {
 		}
 		return time.Now()
 	}
-	r.track = newTracker(e.state, initialState(e.spec, time.Now()), r.log)
+	r.track = newTracker(e.state, initSt, r.log)
 	if got := r.run(context.Background()); got != runfile.ResultFailure {
 		t.Errorf("result = %q", got)
 	}
@@ -1012,5 +1022,236 @@ func TestBwlimitKiB(t *testing.T) {
 		if _, ok := bwlimitKiB(in); ok {
 			t.Errorf("bwlimitKiB(%q) should not convert", in)
 		}
+	}
+}
+
+func TestResticStacksServerAndS3Mirror(t *testing.T) {
+	e := newEnv(t)
+	e.spec.ServerID = "11111111-2222-4333-8444-555555555555"
+	e.spec.Backup = "Daily, Main"
+	e.spec.Folders = e.spec.Folders[:1] // one custom path ("good")
+
+	// Multi-folder stack "immich": one path-variable folder and one state folder.
+	immichStage := filepath.Join(e.dir, "stage", "stacks", "immich")
+	immichMedia := filepath.Join(e.dir, "live", "immich-media")
+	immichDump := filepath.Join(e.dir, "live", "immich-dump")
+	for _, p := range []string{
+		filepath.Join(immichStage, "homelab"),
+		filepath.Join(immichStage, "stack", "IMMICH_DATA_DIR"),
+		filepath.Join(immichStage, "stack", "var", "backup", "postgresql"),
+		immichMedia,
+		immichDump,
+	} {
+		os.MkdirAll(p, 0o700)
+	}
+	os.WriteFile(filepath.Join(immichStage, "homelab", "stack.json"), []byte(`{"format":1,"stack":"immich"}`), 0o600)
+	os.WriteFile(filepath.Join(immichMedia, "photo.jpg"), []byte("img"), 0o600)
+	os.WriteFile(filepath.Join(immichDump, "dump.sql"), []byte("sql"), 0o600)
+
+	// Zero-folder stack "dashy": still gets a restic snapshot with stack.json, never sent to s3.
+	dashyStage := filepath.Join(e.dir, "stage", "stacks", "dashy")
+	os.MkdirAll(filepath.Join(dashyStage, "homelab"), 0o700)
+	os.MkdirAll(filepath.Join(dashyStage, "stack"), 0o700)
+	os.WriteFile(filepath.Join(dashyStage, "homelab", "stack.json"), []byte(`{"format":1,"stack":"dashy"}`), 0o600)
+
+	// Server snapshot: restic only, never s3.
+	srvStage := filepath.Join(e.dir, "stage", "server")
+	os.MkdirAll(filepath.Join(srvStage, "homelab"), 0o700)
+	os.WriteFile(filepath.Join(srvStage, "homelab", "server.json"), []byte(`{"format":1}`), 0o600)
+
+	e.spec.Stacks = []runfile.Stack{
+		{
+			Name:     "immich",
+			Label:    "immich",
+			StageDir: immichStage,
+			Folders: []runfile.StackFolder{
+				{
+					Key: "IMMICH_DATA_DIR", Label: "Photo library", Path: immichMedia,
+					StageRel: "stack/IMMICH_DATA_DIR", RemotePath: "immich/IMMICH_DATA_DIR",
+					Excludes: []string{"/thumbs/**", "**/tmp/**"},
+				},
+				{
+					Key: "/var/backup/postgresql", Label: "Database dump", Path: immichDump,
+					StageRel: "stack/var/backup/postgresql", RemotePath: "immich/var/backup/postgresql",
+				},
+			},
+		},
+		{
+			Name: "dashy", Label: "dashy", StageDir: dashyStage,
+		},
+	}
+	e.spec.Server = &runfile.Server{Label: "Server", StageDir: srvStage}
+	e.spec.Destinations = []runfile.Destination{
+		e.restic(1, "repo", true),
+		e.rclone(2, "mirror", "r:bucket/host"),
+	}
+
+	code, st := e.run()
+	if code != exitOK {
+		t.Fatalf("exit code %d (error %q), want 0", code, st.Error)
+	}
+	want(t, st, runfile.ResultSuccess,
+		"repo=success repo/immich=success repo/dashy=success repo/good=success repo/Server=success "+
+			"mirror=success mirror/immich: Photo library=success mirror/immich: Database dump=success mirror/dashy=skipped mirror/good=success mirror/Server=skipped")
+
+	var resticBackups []call
+	var resticForget *call
+	var rcloneCopies []call
+	for _, c := range e.calls() {
+		switch {
+		case c.Tool == "restic" && c.Args[0] == "backup":
+			resticBackups = append(resticBackups, c)
+		case c.Tool == "restic" && c.Args[0] == "forget":
+			cc := c
+			resticForget = &cc
+		case c.Tool == "rclone" && (c.Args[0] == "copy" || c.Args[0] == "sync"):
+			rcloneCopies = append(rcloneCopies, c)
+		}
+	}
+
+	if len(resticBackups) != 4 {
+		t.Fatalf("got %d restic backups, want 4: %+v", len(resticBackups), resticBackups)
+	}
+	// 1. immich stack snapshot
+	immichLine := strings.Join(resticBackups[0].Args, " ")
+	if resticBackups[0].Cwd != immichStage {
+		t.Errorf("immich cwd = %q, want %q", resticBackups[0].Cwd, immichStage)
+	}
+	for _, s := range []string{
+		"--host 11111111-2222-4333-8444-555555555555",
+		"--group-by host,tags",
+		"--tag homelab-ngx",
+		"--tag stack=immich",
+		"--tag backup=Daily_ Main",
+		"--exclude " + filepath.Join(immichStage, "stack", "IMMICH_DATA_DIR") + "/thumbs/**",
+		"--exclude " + filepath.Join(immichStage, "stack", "IMMICH_DATA_DIR") + "/**/tmp/**",
+		"homelab stack/IMMICH_DATA_DIR stack/var/backup/postgresql",
+	} {
+		if !strings.Contains(immichLine, s) {
+			t.Errorf("immich restic argv %q lacks %q", immichLine, s)
+		}
+	}
+
+	// 2. dashy (0-folder) stack snapshot
+	dashyLine := strings.Join(resticBackups[1].Args, " ")
+	if resticBackups[1].Cwd != dashyStage {
+		t.Errorf("dashy cwd = %q, want %q", resticBackups[1].Cwd, dashyStage)
+	}
+	for _, s := range []string{"--tag homelab-ngx", "--tag stack=dashy", "homelab stack"} {
+		if !strings.Contains(dashyLine, s) {
+			t.Errorf("dashy restic argv %q lacks %q", dashyLine, s)
+		}
+	}
+
+	// 3. custom path snapshot
+	pathLine := strings.Join(resticBackups[2].Args, " ")
+	for _, s := range []string{
+		"--host 11111111-2222-4333-8444-555555555555",
+		"--tag homelab-ngx",
+		"--tag path=" + e.spec.Folders[0].Path,
+		e.spec.Folders[0].Path,
+	} {
+		if !strings.Contains(pathLine, s) {
+			t.Errorf("path restic argv %q lacks %q", pathLine, s)
+		}
+	}
+
+	// 4. server snapshot
+	srvLine := strings.Join(resticBackups[3].Args, " ")
+	if resticBackups[3].Cwd != srvStage {
+		t.Errorf("server cwd = %q, want %q", resticBackups[3].Cwd, srvStage)
+	}
+	for _, s := range []string{
+		"--host 11111111-2222-4333-8444-555555555555",
+		"--tag homelab-ngx",
+		"--tag server",
+		"--tag backup=Daily_ Main",
+		" homelab",
+	} {
+		if !strings.Contains(srvLine, s) {
+			t.Errorf("server restic argv %q lacks %q", srvLine, s)
+		}
+	}
+
+	// forget runs across all hosts tagged homelab-ngx, grouped by host,tags.
+	if resticForget == nil {
+		t.Fatal("missing restic forget call")
+	}
+	if got := strings.Join(resticForget.Args, " "); got != "forget --keep-daily 7 --keep-weekly 4 --tag homelab-ngx --group-by host,tags --prune --retry-lock 5m" {
+		t.Errorf("forget argv = %q", got)
+	}
+
+	// s3 mirror gets immich's two data folders and the custom path, never stack.json or server.json.
+	if len(rcloneCopies) != 3 {
+		t.Fatalf("got %d rclone copies, want 3: %+v", len(rcloneCopies), rcloneCopies)
+	}
+	wantRemotes := []string{
+		"r:bucket/host/immich/IMMICH_DATA_DIR",
+		"r:bucket/host/immich/var/backup/postgresql",
+		"r:bucket/host/data/good",
+	}
+	for i, wantRemote := range wantRemotes {
+		line := strings.Join(rcloneCopies[i].Args, " ")
+		if !strings.Contains(line, wantRemote) {
+			t.Errorf("rclone copy %d = %q, want remote %q", i, line, wantRemote)
+		}
+		if strings.Contains(line, "stack.json") || strings.Contains(line, "server.json") || strings.Contains(line, "homelab") {
+			t.Errorf("rclone copy %d leaked metadata: %q", i, line)
+		}
+	}
+}
+
+func TestResticStackFolderFailureFailsStack(t *testing.T) {
+	e := newEnv(t)
+	e.spec.Folders = nil
+	stage := filepath.Join(e.dir, "stage", "stacks", "app")
+	os.MkdirAll(filepath.Join(stage, "homelab"), 0o700)
+	os.WriteFile(filepath.Join(stage, "homelab", "stack.json"), []byte(`{"format":1}`), 0o600)
+	e.spec.Stacks = []runfile.Stack{{
+		Name: "app", Label: "app", StageDir: stage,
+		Folders: []runfile.StackFolder{{
+			Key: "DATA", Label: "Data", Path: filepath.Join(e.dir, "missing"),
+			StageRel: "stack/DATA",
+		}},
+	}}
+	e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", true)}
+	code, st := e.run()
+	if code != exitFailed {
+		t.Errorf("exit code %d, want 1", code)
+	}
+	want(t, st, runfile.ResultFailure, "repo=success repo/app=failure")
+	if !strings.Contains(st.Items[1].Error, "does not exist") {
+		t.Errorf("stack error = %q", st.Items[1].Error)
+	}
+	if got := strings.Join(e.verbs("restic"), " "); got != "cat init forget" {
+		t.Errorf("restic calls = %q, must not run backup for failed stack", got)
+	}
+}
+
+func TestPreviewWithStacksAndServer(t *testing.T) {
+	e := newEnv(t)
+	e.spec.Preview = true
+	e.spec.Folders = e.spec.Folders[:1]
+	data := filepath.Join(e.dir, "live", "app-data")
+	os.MkdirAll(data, 0o700)
+	os.WriteFile(filepath.Join(data, "file.txt"), []byte("x"), 0o600)
+	e.spec.Stacks = []runfile.Stack{
+		{
+			Name: "app", Label: "app",
+			Folders: []runfile.StackFolder{{Key: "DATA", Label: "Data", Path: data, RemotePath: "app/DATA"}},
+		},
+		{Name: "empty", Label: "empty"},
+	}
+	e.spec.Server = &runfile.Server{Label: "Server"}
+	e.spec.Destinations = []runfile.Destination{e.rclone(1, "mirror", "r:bucket"), e.restic(2, "repo", true)}
+	code, st := e.run()
+	if code != exitOK {
+		t.Fatalf("exit %d (error %q), want 0", code, st.Error)
+	}
+	want(t, st, runfile.ResultSuccess,
+		"mirror=success mirror/app: Data=success mirror/empty=skipped mirror/good=success mirror/Server=skipped "+
+			"repo=skipped repo/app=skipped repo/empty=skipped repo/good=skipped repo/Server=skipped")
+	if len(e.verbs("restic")) != 0 {
+		t.Errorf("preview called restic: %v", e.verbs("restic"))
 	}
 }

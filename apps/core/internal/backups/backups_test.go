@@ -293,26 +293,36 @@ func TestBuildPlan(t *testing.T) {
 		t.Errorf("write paths = %v", p.write)
 	}
 	stacksDir := filepath.Join(h.dir, "stacks")
-	want := []runfile.Folder{
+	wantFolders := []runfile.Folder{
 		{Label: h.data, Path: h.data, RemotePath: strings.TrimPrefix(h.data, "/")},
-		{Label: "immich: Library", Path: "/pool/immich", RemotePath: "immich/UPLOAD_DIR", Excludes: []string{"**/*.tmp", "/thumbs/**"}, SizeOnly: true},
-		{Label: "media: Config", Path: filepath.Join(stacksDir, "media/root/config"), RemotePath: "media/config"},
-		{Label: "media: Broken", Fail: "the variable BROKEN has no value"},
-		{Label: "removed", Fail: "the stack removed is not installed"},
-		{Label: "plain: Data", Path: "/cache/plain", RemotePath: "plain/data"},
 	}
-	if !reflect.DeepEqual(sp.Folders, want) {
-		for i := range want {
-			if i >= len(sp.Folders) || !reflect.DeepEqual(sp.Folders[i], want[i]) {
-				t.Errorf("folder %d:\n got %+v\nwant %+v", i, at(sp.Folders, i), want[i])
-			}
-		}
-		if len(sp.Folders) != len(want) {
-			t.Errorf("%d folders, want %d", len(sp.Folders), len(want))
-		}
+	if !reflect.DeepEqual(sp.Folders, wantFolders) {
+		t.Errorf("Folders:\n got %+v\nwant %+v", sp.Folders, wantFolders)
 	}
-	if !reflect.DeepEqual(p.folderStack, []string{"", "immich", "media", "media", "removed", "plain"}) {
-		t.Errorf("folderStack = %v", p.folderStack)
+	wantStacks := []runfile.Stack{
+		{
+			Name: "immich", Label: "immich",
+			Folders: []runfile.StackFolder{
+				{Key: "UPLOAD_DIR", Label: "Library", Path: "/pool/immich", StageRel: "stack/UPLOAD_DIR", RemotePath: "immich/UPLOAD_DIR", Excludes: []string{"**/*.tmp", "/thumbs/**"}, SizeOnly: true},
+			},
+		},
+		{
+			Name: "media", Label: "media",
+			Folders: []runfile.StackFolder{
+				{Key: "/config", Label: "Config", Path: filepath.Join(stacksDir, "media/root/config"), StageRel: "stack/config", RemotePath: "media/config"},
+				{Key: "BROKEN", Label: "Broken", StageRel: "stack/BROKEN", Fail: "the variable BROKEN has no value"},
+			},
+		},
+		{Name: "removed", Label: "removed", Fail: "the stack removed is not installed"},
+		{
+			Name: "plain", Label: "plain",
+			Folders: []runfile.StackFolder{
+				{Key: "/data", Label: "Data", Path: "/cache/plain", StageRel: "stack/data", RemotePath: "plain/data"},
+			},
+		},
+	}
+	if !reflect.DeepEqual(sp.Stacks, wantStacks) {
+		t.Errorf("Stacks:\n got %+v\nwant %+v", sp.Stacks, wantStacks)
 	}
 	// One prepare per stack that has one and has at least one included folder.
 	if !reflect.DeepEqual(p.prepares, []prepare{
@@ -321,16 +331,9 @@ func TestBuildPlan(t *testing.T) {
 	}) {
 		t.Errorf("prepares = %+v", p.prepares)
 	}
-	if !p.server {
+	if !p.server || sp.Server == nil {
 		t.Error("server source not flagged")
 	}
-}
-
-func at(f []runfile.Folder, i int) any {
-	if i < len(f) {
-		return f[i]
-	}
-	return "(missing)"
 }
 
 func TestNotReady(t *testing.T) {
@@ -558,37 +561,37 @@ func TestPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	folders := func() map[string]runfile.Folder {
-		out := map[string]runfile.Folder{}
-		for _, f := range h.lastSpec().Folders {
-			out[f.Label] = f
+	stacksByName := func() map[string]runfile.Stack {
+		out := map[string]runfile.Stack{}
+		for _, sk := range h.lastSpec().Stacks {
+			out[sk.Name] = sk
 		}
 		return out
 	}
 
 	// All well: the running stack's prepare unit ran once, the stopped
-	// stack's did not, and its folders say so.
+	// stack's did not, and its items say so.
 	if r := h.run(b.Id); r.Result != ResultSuccess {
 		t.Fatalf("run = %+v", r)
 	}
 	if !reflect.DeepEqual(h.stacks.prepared, []string{"immich/postgresqlBackup.service"}) {
 		t.Errorf("prepared = %v", h.stacks.prepared)
 	}
-	f := folders()
-	for label, fo := range f {
+	sk := stacksByName()
+	for name, s := range sk {
 		wantNote := ""
-		if label == "media: Config" {
+		if name == "media" {
 			wantNote = "the stack was stopped, so its prepare step did not run"
 		}
-		if fo.Fail != "" || fo.Note != wantNote {
-			t.Errorf("%s: fail %q note %q", label, fo.Fail, fo.Note)
+		if s.Fail != "" || s.Note != wantNote {
+			t.Errorf("%s: fail %q note %q", name, s.Fail, s.Note)
 		}
 	}
 	if got := h.items(1); len(got) != 5 || got[3].Label != "media: Config" || got[3].Note == "" {
 		t.Errorf("the note did not reach the run's items: %+v", got)
 	}
 
-	// A failing prepare fails that stack's folders, and only those.
+	// A failing prepare fails that stack, and only that stack.
 	h.stacks.mu.Lock()
 	h.stacks.prepErr = map[string]error{"immich": errors.New("exit status 1")}
 	h.stacks.mu.Unlock()
@@ -596,15 +599,15 @@ func TestPrepare(t *testing.T) {
 		return finalState(spec, runfile.ResultPartial, runfile.ResultSuccess)
 	})
 	r := h.run(b.Id)
-	f = folders()
+	sk = stacksByName()
 	wantFail := "the prepare step postgresqlBackup.service failed: exit status 1"
-	for label, fo := range f {
+	for name, s := range sk {
 		want := ""
-		if strings.HasPrefix(label, "immich: ") {
+		if name == "immich" {
 			want = wantFail
 		}
-		if fo.Fail != want {
-			t.Errorf("%s: fail = %q, want %q", label, fo.Fail, want)
+		if s.Fail != want {
+			t.Errorf("%s: fail = %q, want %q", name, s.Fail, want)
 		}
 	}
 	if r.Result != ResultPartial || !strings.Contains(r.Error, "immich: ") {

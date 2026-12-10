@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -46,14 +47,28 @@ type prepare struct {
 	running     bool
 }
 
+// afterHook is a stack whose post-backup unit a run starts after copying
+// finishes (success or not).
+type afterHook struct {
+	stack, unit string
+}
+
+// stackStageMeta holds the folder map and skipped folder keys for one stack in
+// plan.spec.Stacks (indexed 1:1 with plan.spec.Stacks).
+type stackStageMeta struct {
+	folders []StackSnapshotFolder
+	skipped []string
+}
+
 // plan is a run as the runner will be told, plus what the daemon does first.
 type plan struct {
-	spec     *runfile.Spec
-	write    []string  // local directories the run may write (local destinations)
-	prepares []prepare // one per stack with a prepare unit
-	// folderStack is the stack each spec folder belongs to; "" for the rest.
-	folderStack []string
-	server      bool
+	spec      *runfile.Spec
+	write     []string         // local directories the run may write (local destinations)
+	prepares  []prepare        // one per stack with a prepare unit
+	afters    []afterHook      // one per stack with an after unit
+	stackMeta []stackStageMeta // parallel to spec.Stacks
+	hasRestic bool
+	server    bool
 }
 
 // buildPlan resolves a backup into a plan. ErrNotReady means it cannot run
@@ -74,8 +89,8 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 		return nil, fmt.Errorf("%w: %s has nothing to back up", ErrNotReady, b.Name)
 	}
 	p := &plan{spec: &runfile.Spec{
-		Version: runfile.Version, Backup: b.Name, Bwlimit: b.Bwlimit, Transfers: int(b.Transfers),
-		CacheDir: s.cfg.CacheDir,
+		Version: runfile.Version, Backup: b.Name, ServerID: s.cfg.ServerID,
+		Bwlimit: b.Bwlimit, Transfers: int(b.Transfers), CacheDir: s.cfg.CacheDir,
 	}}
 	if s.cfg.PoolMounts != nil {
 		p.spec.PoolMounts = s.cfg.PoolMounts()
@@ -92,15 +107,15 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 		if err != nil {
 			return nil, err
 		}
+		if d.Kind == runfile.KindRestic {
+			p.hasRestic = true
+		}
 		p.spec.Destinations = append(p.spec.Destinations, d)
 		p.write = append(p.write, write...)
 	}
 	folders := s.stackFolders(ctx)
 	seenPrepare := map[string]bool{}
-	add := func(f runfile.Folder, stack string) {
-		p.spec.Folders = append(p.spec.Folders, f)
-		p.folderStack = append(p.folderStack, stack)
-	}
+	seenAfter := map[string]bool{}
 	for _, src := range sources {
 		view := s.sourceView(src, folders)
 		remote := func(host string) string {
@@ -116,44 +131,88 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 		switch view.Kind {
 		case SourceServer:
 			p.server = true
+			p.spec.Server = &runfile.Server{Label: "Server"}
 		case SourcePath:
-			add(runfile.Folder{
+			p.spec.Folders = append(p.spec.Folders, runfile.Folder{
 				Label: view.Label, Path: view.Path, RemotePath: remote(view.Path), Excludes: extra, SizeOnly: view.SizeOnly,
-			}, "")
+			})
 		case SourceStack:
+			sk := runfile.Stack{Name: src.Stack, Label: src.Stack}
+			var meta stackStageMeta
 			if view.Problem != "" {
-				add(runfile.Folder{Label: view.Label, Fail: view.Problem}, src.Stack)
+				sk.Fail = view.Problem
+				p.spec.Stacks = append(p.spec.Stacks, sk)
+				p.stackMeta = append(p.stackMeta, meta)
 				continue
 			}
-			added := 0
+			rawStack, hasRaw := findStack(folders, src.Stack)
+			rawByKey := map[string]StackFolder{}
+			if hasRaw {
+				for _, rf := range rawStack.Folders {
+					rawByKey[rf.Key] = rf
+				}
+			}
 			for _, sf := range view.Folders {
 				if sf.Skipped {
+					meta.skipped = append(meta.skipped, sf.Key)
 					continue
 				}
-				f := runfile.Folder{
-					Label: src.Stack + ": " + sf.Label, Path: sf.HostPath, SizeOnly: view.SizeOnly,
+				trimmedKey := strings.TrimPrefix(sf.Key, "/")
+				rf := runfile.StackFolder{
+					Key:      sf.Key,
+					Label:    sf.Label,
+					Path:     sf.HostPath,
+					StageRel: path.Join("stack", trimmedKey),
+					SizeOnly: view.SizeOnly,
 				}
-				f.Excludes = append(f.Excludes, extra...)
+				rf.Excludes = append(rf.Excludes, extra...)
 				for _, e := range sf.Excludes {
-					f.Excludes = append(f.Excludes, e.Pattern)
+					rf.Excludes = append(rf.Excludes, e.Pattern)
 				}
 				if sf.Problem != "" {
-					f.Fail = sf.Problem
+					rf.Fail = sf.Problem
 				} else {
-					f.RemotePath = path.Join(src.Stack, strings.TrimPrefix(sf.Key, "/"))
+					rf.RemotePath = path.Join(src.Stack, trimmedKey)
 				}
-				add(f, src.Stack)
-				added++
+				sk.Folders = append(sk.Folders, rf)
+				if rawF, ok := rawByKey[sf.Key]; ok {
+					meta.folders = append(meta.folders, stackSnapshotFolder(rawF))
+				} else {
+					meta.folders = append(meta.folders, stackSnapshotFolder(StackFolder{
+						Key: sf.Key, Label: sf.Label, HostPath: sf.HostPath,
+					}))
+				}
 			}
-			if added > 0 {
-				if st, ok := findStack(folders, src.Stack); ok && st.Prepare != "" && !seenPrepare[st.Stack] {
-					seenPrepare[st.Stack] = true
-					p.prepares = append(p.prepares, prepare{stack: st.Stack, unit: st.Prepare, running: st.Running})
+			p.spec.Stacks = append(p.spec.Stacks, sk)
+			p.stackMeta = append(p.stackMeta, meta)
+			if hasRaw {
+				if len(sk.Folders) > 0 && rawStack.Prepare != "" && !seenPrepare[rawStack.Stack] {
+					seenPrepare[rawStack.Stack] = true
+					p.prepares = append(p.prepares, prepare{stack: rawStack.Stack, unit: rawStack.Prepare, running: rawStack.Running})
+				}
+				if rawStack.After != "" && !seenAfter[rawStack.Stack] {
+					seenAfter[rawStack.Stack] = true
+					p.afters = append(p.afters, afterHook{stack: rawStack.Stack, unit: rawStack.After})
 				}
 			}
 		}
 	}
 	return p, nil
+}
+
+func (p *plan) copyCount() int {
+	n := len(p.spec.Folders)
+	for _, sk := range p.spec.Stacks {
+		if len(sk.Folders) > 0 {
+			n += len(sk.Folders)
+		} else {
+			n++
+		}
+	}
+	if p.spec.Server != nil {
+		n++
+	}
+	return n
 }
 
 // launch starts the runner in a transient unit that sees the whole
@@ -361,6 +420,11 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		return nil, false
 	}
 	p.spec.RunID = run.ID
+	if len(p.afters) > 0 {
+		s.mu.Lock()
+		s.runAfter[run.ID] = append([]afterHook(nil), p.afters...)
+		s.mu.Unlock()
+	}
 	var steps []BackupRunStep
 	if len(p.prepares) > 0 {
 		dumpsStart := s.now()
@@ -409,15 +473,15 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 					}
 				}
 			}
-			for i := range p.spec.Folders {
-				if p.folderStack[i] != pr.stack {
+			for i := range p.spec.Stacks {
+				if p.spec.Stacks[i].Name != pr.stack {
 					continue
 				}
-				if fail != "" && p.spec.Folders[i].Fail == "" {
-					p.spec.Folders[i].Fail = fail
+				if fail != "" && p.spec.Stacks[i].Fail == "" {
+					p.spec.Stacks[i].Fail = fail
 				}
 				if note != "" {
-					p.spec.Folders[i].Note = note
+					p.spec.Stacks[i].Note = note
 				}
 			}
 		}
@@ -452,7 +516,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		return unlock, false
 	}
 
-	binds, liveCount, takenCount, snapCancelled := s.prepareSnapshots(startCtx, run.ID, p, &steps, log)
+	binds, snapSources, liveCount, takenCount, snapCancelled := s.prepareSnapshots(startCtx, run.ID, p, &steps, log)
 	if ctx.Err() != nil {
 		return unlock, false
 	}
@@ -472,7 +536,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	upsertStep(&steps, BackupRunStep{
 		Kind:      BackupStepCopy,
 		Result:    BackupStepRunning,
-		Count:     len(p.spec.Folders),
+		Count:     p.copyCount(),
 		LiveCount: liveCount,
 		StartedAt: &copyStart,
 	})
@@ -489,6 +553,10 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.finish(ctx, run, ResultFailure, "the run could not be prepared: "+err.Error(), nil)
 		return unlock, false
+	}
+	if p.hasRestic {
+		stageBinds := s.stageResticMetadata(startCtx, dir, p, snapSources, log)
+		binds = dedupeAndSortBinds(append(binds, stageBinds...))
 	}
 	p.spec.WorkDir = dir
 	specPath := filepath.Join(dir, "spec.json")
@@ -682,6 +750,7 @@ func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg s
 	if cleanup := s.cleanupRunSnapshots(ctx, run.ID, hadSnapshots); cleanup != nil {
 		upsertStep(&steps, *cleanup)
 	}
+	s.runAfterHooks(ctx, run)
 	var files, bytes int64
 	for _, it := range items {
 		if it.Kind == runfile.ItemFolder {
@@ -932,4 +1001,149 @@ func (s *Service) Busy(ctx context.Context) []string {
 		}
 	}
 	return out
+}
+
+// stageResticMetadata writes /homelab/stack.json for each stack and
+// /homelab/server.json for the server source into dir/stage, and returns the
+// read-only bind mounts mapping each stack folder (from its bcachefs run
+// snapshot or live directory) to its stable /stack/<folder-key> path inside
+// the runner unit.
+func (s *Service) stageResticMetadata(ctx context.Context, dir string, p *plan, snapSources map[stackFolderKey]snapSource, log *slog.Logger) []bindMount {
+	var binds []bindMount
+	takenAt := s.now().UTC()
+
+	for i := range p.spec.Stacks {
+		sk := &p.spec.Stacks[i]
+		if sk.Fail != "" {
+			continue
+		}
+		var meta stackStageMeta
+		if i < len(p.stackMeta) {
+			meta = p.stackMeta[i]
+		}
+		snap, err := s.buildStackSnapshot(ctx, sk.Name, meta.folders, meta.skipped, takenAt)
+		if err != nil {
+			log.Warn("build stack snapshot metadata failed", "stack", sk.Name, "error", err)
+			sk.Fail = fmt.Sprintf("prepare stack metadata: %s", err)
+			continue
+		}
+		raw, err := EncodeStackSnapshot(snap)
+		if err != nil {
+			sk.Fail = fmt.Sprintf("encode stack metadata: %s", err)
+			continue
+		}
+		stageDir := filepath.Join(dir, "stage", "stacks", sk.Name)
+		homelabDir := filepath.Join(stageDir, "homelab")
+		stackDir := filepath.Join(stageDir, "stack")
+		if err := os.MkdirAll(homelabDir, 0o700); err != nil {
+			sk.Fail = fmt.Sprintf("stage stack metadata: %s", err)
+			continue
+		}
+		if err := os.MkdirAll(stackDir, 0o700); err != nil {
+			sk.Fail = fmt.Sprintf("stage stack folder root: %s", err)
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(homelabDir, "stack.json"), raw, 0o600); err != nil {
+			sk.Fail = fmt.Sprintf("write stack metadata: %s", err)
+			continue
+		}
+		sk.StageDir = stageDir
+
+		for j := range sk.Folders {
+			sf := &sk.Folders[j]
+			if sf.Fail != "" || sf.Path == "" || sf.StageRel == "" {
+				continue
+			}
+			dstDir := filepath.Join(stageDir, filepath.FromSlash(sf.StageRel))
+			if ss, ok := snapSources[stackFolderKey{stackIdx: i, folderIdx: j}]; ok {
+				if err := os.MkdirAll(dstDir, 0o700); err != nil {
+					sf.Fail = fmt.Sprintf("stage folder %s: %s", sf.Key, err)
+					continue
+				}
+				binds = append(binds, bindMount{src: ss.root, dst: dstDir, key: ss.key})
+				for _, ns := range ss.nested {
+					binds = append(binds, bindMount{
+						src: ns.src,
+						dst: filepath.Join(dstDir, ns.rel),
+						key: ns.key,
+					})
+				}
+				continue
+			}
+			livePath := filepath.Clean(sf.Path)
+			if fi, err := os.Stat(livePath); err == nil && fi.IsDir() {
+				if err := os.MkdirAll(dstDir, 0o700); err != nil {
+					sf.Fail = fmt.Sprintf("stage folder %s: %s", sf.Key, err)
+					continue
+				}
+				binds = append(binds, bindMount{src: livePath, dst: dstDir})
+			}
+		}
+	}
+
+	if p.spec.Server != nil && p.spec.Server.Fail == "" {
+		srvSnap, err := s.buildServerSnapshot(ctx, takenAt)
+		if err != nil {
+			log.Warn("build server snapshot metadata failed", "error", err)
+			p.spec.Server.Fail = fmt.Sprintf("prepare server metadata: %s", err)
+		} else if raw, err := EncodeServerSnapshot(srvSnap); err != nil {
+			p.spec.Server.Fail = fmt.Sprintf("encode server metadata: %s", err)
+		} else {
+			stageDir := filepath.Join(dir, "stage", "server")
+			homelabDir := filepath.Join(stageDir, "homelab")
+			if err := os.MkdirAll(homelabDir, 0o700); err != nil {
+				p.spec.Server.Fail = fmt.Sprintf("stage server metadata: %s", err)
+			} else if err := os.WriteFile(filepath.Join(homelabDir, "server.json"), raw, 0o600); err != nil {
+				p.spec.Server.Fail = fmt.Sprintf("write server metadata: %s", err)
+			} else {
+				p.spec.Server.StageDir = stageDir
+			}
+		}
+	}
+
+	return binds
+}
+
+// runAfterHooks runs backup.after for each running stack in the backup that
+// declares it, whether the backup succeeded or failed (D9).
+func (s *Service) runAfterHooks(ctx context.Context, run store.BackupRun) {
+	s.mu.Lock()
+	hooks := s.runAfter[run.ID]
+	delete(s.runAfter, run.ID)
+	s.mu.Unlock()
+	if s.stacks == nil {
+		return
+	}
+	liveStacks, err := s.stacks.BackupFolders(ctx)
+	if err != nil {
+		s.log.Warn("read stacks for post-backup hooks", "backup", run.BackupName, "run_id", run.ID, "error", err)
+		return
+	}
+	if len(hooks) == 0 && run.BackupID != nil {
+		// Adopted run after daemon restart: recover the backup's stack sources.
+		sources, err := s.q.ListBackupSourcesOf(ctx, *run.BackupID)
+		if err != nil {
+			return
+		}
+		seen := map[string]bool{}
+		for _, src := range sources {
+			if SourceKind(src.Kind) != SourceStack || seen[src.Stack] {
+				continue
+			}
+			if st, ok := findStack(liveStacks, src.Stack); ok && st.After != "" {
+				seen[src.Stack] = true
+				hooks = append(hooks, afterHook{stack: st.Stack, unit: st.After})
+			}
+		}
+	}
+	for _, h := range hooks {
+		st, ok := findStack(liveStacks, h.stack)
+		if !ok || !st.Running {
+			continue
+		}
+		s.log.Info("running the stack's post-backup unit", "backup", run.BackupName, "run_id", run.ID, "stack", h.stack, "unit", h.unit)
+		if err := s.stacks.RunAfter(ctx, h.stack, h.unit); err != nil {
+			s.log.Warn("post-backup unit failed", "backup", run.BackupName, "run_id", run.ID, "stack", h.stack, "unit", h.unit, "error", err)
+		}
+	}
 }

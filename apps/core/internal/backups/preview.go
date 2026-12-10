@@ -80,13 +80,14 @@ func (s *Service) previewPlan(ctx context.Context, b store.Backup) (*plan, error
 	p.spec.Preview = true
 	p.write = nil // a preview writes nowhere, a local destination included
 	for _, pr := range p.prepares {
-		for i := range p.spec.Folders {
-			if p.folderStack[i] == pr.stack {
-				p.spec.Folders[i].Note = "a preview does not run the stack's prepare step, so these files may be older than a run's"
+		for i := range p.spec.Stacks {
+			if p.spec.Stacks[i].Name == pr.stack {
+				p.spec.Stacks[i].Note = "a preview does not run the stack's prepare step, so these files may be older than a run's"
 			}
 		}
 	}
 	p.prepares = nil
+	p.afters = nil
 	return p, nil
 }
 
