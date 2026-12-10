@@ -4641,7 +4641,9 @@
               "oomd",
               "journal_sync",
               "btree_seeks",
-              "preload"
+              "preload",
+              "build_scratch",
+              "stack_scratch"
             ],
             "type": "string"
           },

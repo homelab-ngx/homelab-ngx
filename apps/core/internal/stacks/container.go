@@ -278,6 +278,9 @@ func claimedMounts(m Manifest) map[string]string {
 	for _, d := range m.pathVars() {
 		out[d.Mount] = "its path " + d.Name
 	}
+	for _, d := range m.Scratch {
+		out[d.Path] = "its scratch folder " + d.Path
+	}
 	return out
 }
 
@@ -388,6 +391,7 @@ func nspawnArgs(name, stateDir, profileDir, varsDir, unitsDir string, m Manifest
 // before them (timeouts, ordering) change no container, and a stack is not
 // restarted for them. Nor is it for the bind of its disabled services: a
 // service is disabled or enabled in the running stack at once (maskLive).
+// A scratch folder counts by its place in the stack alone (scratchKey).
 func sameBoot(a, b []string) bool {
 	return slices.Equal(nspawnPart(a), nspawnPart(b))
 }
@@ -396,12 +400,27 @@ func nspawnPart(args []string) []string {
 	if i := slices.Index(args, "systemd-nspawn"); i >= 0 {
 		args = args[i:]
 	}
-	return slices.DeleteFunc(slices.Clone(args), isMaskBind)
+	out := slices.DeleteFunc(slices.Clone(args), isMaskBind)
+	stateDir := ""
+	if i := slices.Index(out, "-D"); i >= 0 && i+1 < len(out) {
+		stateDir = filepath.Dir(out[i+1])
+	}
+	for i, a := range out {
+		if k, ok := scratchKey(a, stateDir); ok {
+			out[i] = k
+		}
+	}
+	return out
 }
 
 // bootArgs is the command line the stack boots ev's manifest with under the
-// values stored now.
+// values stored now, its scratch placed by the RAM lent now.
 func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
+	return s.bootArgsWith(name, ev, s.scratchPlan(ev.effective))
+}
+
+// bootArgsWith is bootArgs with the scratch placed by plan.
+func (s *Service) bootArgsWith(name string, ev enabledView, plan []scratchMount) ([]string, error) {
 	stateDir, err := s.stateDirWrite(context.Background(), name)
 	if err != nil {
 		return nil, err
@@ -423,7 +442,7 @@ func (s *Service) bootArgs(name string, ev enabledView) ([]string, error) {
 	if s.host.StackRelay != "" && len(ev.manifest.discoveryProtocols()) > 0 {
 		a = withStackRelay(a, s.host.StackRelay)
 	}
-	return a, nil
+	return withScratch(a, stateDir, plan), nil
 }
 
 // withStackRelay binds the relay binary into the stack, where the base
@@ -621,7 +640,19 @@ func (s *Service) boot(ctx context.Context, name, subnet string, ev enabledView)
 	if err := s.writeMasks(name, ev.masks); err != nil {
 		return fmt.Errorf("writing the stack's disabled services: %w", err)
 	}
-	args, err := s.bootArgs(name, ev)
+	// The scratch folders are placed once, by the RAM lent now: the
+	// folders on disk are emptied and made, then bound.
+	plan := s.scratchPlan(ev.effective)
+	if len(plan) > 0 {
+		dir, err := s.stateDirWrite(ctx, name)
+		if err == nil {
+			err = prepareScratch(dir, plan)
+		}
+		if err != nil {
+			return fmt.Errorf("preparing the stack's scratch folders: %w", err)
+		}
+	}
+	args, err := s.bootArgsWith(name, ev, plan)
 	if err != nil {
 		return fmt.Errorf("binding the stack's paths: %w", err)
 	}

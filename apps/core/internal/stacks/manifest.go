@@ -70,6 +70,9 @@ type Manifest struct {
 	// are to the stack, such as shares, and where they go. A hint, not a
 	// grant.
 	AddedFolders *AddedFoldersHint
+	// Scratch are folders in the stack for throwaway files, such as a
+	// transcoder's segments. Not a grant.
+	Scratch []ScratchDir
 
 	// Present is true for every manifest returned by a reader and false for
 	// the zero Manifest.
@@ -87,6 +90,20 @@ type AddedFoldersHint struct {
 	Description string
 	// ReadOnly is the default for a new folder; the operator may change it.
 	ReadOnly bool
+}
+
+// ScratchDir is a folder in the stack for files nothing keeps: a tmpfs of
+// its own when the host has RAM to spare (between MinMB and MaxMB), else a
+// folder on disk, beside the stack's root, emptied at every start. Never
+// backed up.
+type ScratchDir struct {
+	// Path is where the folder is in the stack.
+	Path string
+	// MinMB is the smallest tmpfs worth having, MiB; with less RAM to
+	// spare the folder is on disk.
+	MinMB int
+	// MaxMB is the most RAM the folder takes, MiB.
+	MaxMB int
 }
 
 // ServiceMeta is what a manifest says about one of its services.

@@ -80,6 +80,9 @@ type Service struct {
 	stopPreload *atomic.Bool
 	preloaded   *preloadResult
 	scopes      map[string]bool
+	// builds is how many Nix builds borrow the build tmpfs now.
+	builds int
+	mounts mountOps
 }
 
 // New builds the service. image is whether the host runs the image; on any
@@ -93,6 +96,7 @@ func New(p Paths, st *store.Store, image bool, opt Options, log *slog.Logger) *S
 		settings: MemoryProfileSettings{Profile: Balanced},
 		boot:     loadBoot(p.Boot),
 		sd:       &systemd{r: opt.Runner, applied: map[string]string{}, missing: map[string]bool{}},
+		mounts:   osMountOps(),
 	}
 	s.ops = zramOps{
 		load: func(ctx context.Context) error {
@@ -117,6 +121,7 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	s.refreshSpareLocked(ctx)
 	s.applyLocked(ctx)
+	s.clearBuildsLocked()
 	s.scopes = s.stackScopes()
 	if s.settings.Profile == Generous {
 		s.preloadDue = s.now().Add(preloadDelay)
@@ -367,7 +372,7 @@ func (s *Service) Status(ctx context.Context) (MemoryProfileStatus, error) {
 		st.Pressure = PressureBackedOff
 	}
 	if s.image && s.report != nil {
-		st.Tunables = append(append(st.Tunables, s.report...), s.preloadTunable())
+		st.Tunables = append(append(append(st.Tunables, s.report...), s.preloadTunable()), s.scratchTunables()...)
 	}
 	return st, nil
 }

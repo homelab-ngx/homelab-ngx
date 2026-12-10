@@ -42,7 +42,7 @@ func TestStoredReadTrustsAcceptedManifests(t *testing.T) {
 		}
 	}
 	// A newer min version whose manifest passes this host's rules is read.
-	if _, err := readStored(manifestAt("1.3", ""), "1.3", "example.com", ""); err != nil {
+	if _, err := readStored(manifestAt("1.4", ""), "1.4", "example.com", ""); err != nil {
 		t.Errorf("a newer manifest that passes: %v", err)
 	}
 }
@@ -50,20 +50,20 @@ func TestStoredReadTrustsAcceptedManifests(t *testing.T) {
 func TestStoredReadOfANewerManifestThatFailsIsTooNew(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ raw, min, declared string }{
-		{manifestAt("1.0", loopbackFrom), "1.3", "1.3"},
-		{manifestAt("1.4", loopbackFrom), "1.3", "1.4"}, // the higher of the two
+		{manifestAt("1.0", loopbackFrom), "1.4", "1.4"},
+		{manifestAt("1.5", loopbackFrom), "1.4", "1.5"}, // the higher of the two
 	} {
 		m, err := readStored(tt.raw, tt.min, "example.com", "")
 		wantCode(t, err, 409, string(CodeManifestTooNew))
 		var p *httpx.Problem
 		errors.As(err, &p)
-		if p.Ext["declared_version"] != tt.declared || p.Ext["readable_version"] != "1.2" || !strings.Contains(p.Detail, "overlaps loopback") {
+		if p.Ext["declared_version"] != tt.declared || p.Ext["readable_version"] != "1.3" || !strings.Contains(p.Detail, "overlaps loopback") {
 			t.Errorf("problem = %+v", p)
 		}
 		if m.Name != "app" {
 			t.Errorf("the decoded manifest does not come back with the error: %+v", m)
 		}
-		if v := invalidView(err); v == nil || v.Code != CodeManifestTooNew || v.DeclaredVersion != tt.declared || v.ReadableVersion != "1.2" {
+		if v := invalidView(err); v == nil || v.Code != CodeManifestTooNew || v.DeclaredVersion != tt.declared || v.ReadableVersion != "1.3" {
 			t.Errorf("invalid view = %+v", v)
 		}
 	}
@@ -126,7 +126,7 @@ func TestStoredManifestTooNewMakesTheStackInvalid(t *testing.T) {
 	if _, err := svc.Approve(ctx, "other", "eeeeeee1"); err != nil {
 		t.Fatal(err)
 	}
-	plantStored(t, svc, "other", "eeeeeee2", strings.ReplaceAll(loopImmich, "immich", "other"), "1.3")
+	plantStored(t, svc, "other", "eeeeeee2", strings.ReplaceAll(loopImmich, "immich", "other"), "1.4")
 	q := svc.st.Queries()
 	for _, n := range []string{"immich", "other"} {
 		if err := q.SetStackWantRunning(ctx, store.SetStackWantRunningParams{Name: n, Want: 1}); err != nil {
@@ -145,7 +145,7 @@ func TestStoredManifestTooNewMakesTheStackInvalid(t *testing.T) {
 				t.Errorf("immich is invalid: %+v", s.Invalid)
 			}
 		case "other":
-			if s.Invalid == nil || s.Invalid.Code != CodeManifestTooNew || s.Invalid.DeclaredVersion != "1.3" || s.Invalid.ReadableVersion != "1.2" {
+			if s.Invalid == nil || s.Invalid.Code != CodeManifestTooNew || s.Invalid.DeclaredVersion != "1.4" || s.Invalid.ReadableVersion != "1.3" {
 				t.Errorf("other's invalid = %+v", s.Invalid)
 			}
 			if s.Approved == nil || s.Approved.Rev != "eeeeeee2" || s.Fetched.Rev != "eeeeeee2" {
@@ -198,11 +198,11 @@ func TestStoredLockEntryRestoresUpToTheHostsVersion(t *testing.T) {
 			Manifest: json.RawMessage(strings.ReplaceAll(loopImmich, "immich", name)), MinVersion: minVersion,
 		}
 	}
-	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{entry("older", ""), entry("newer", "1.3")}}, "", []string{})
+	res, err := svc.Restore(ctx, Lock{Version: LockVersion, Stacks: []LockedStack{entry("older", ""), entry("newer", "1.4")}}, "", []string{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Restored) != 1 || res.Restored[0] != "older" || !strings.Contains(res.Skipped["newer"], "1.3") {
+	if len(res.Restored) != 1 || res.Restored[0] != "older" || !strings.Contains(res.Skipped["newer"], "1.4") {
 		t.Fatalf("restore = %+v", res)
 	}
 	r, err := svc.st.Queries().GetStack(ctx, "older")

@@ -32,8 +32,15 @@ type v1Manifest struct {
 	Grants       json.RawMessage     `json:"grants,omitempty"`
 	Variables    []v1Variable        `json:"variables,omitempty"`
 	AddedFolders *v1AddedFoldersHint `json:"added_folders,omitempty"`
+	Scratch      []v1Scratch         `json:"scratch,omitempty"`
 	Backup       *v1Backup           `json:"backup,omitempty"`
 	Health       *v1Health           `json:"health,omitempty"`
+}
+
+type v1Scratch struct {
+	Path  string `json:"path"`
+	MinMB int    `json:"min_mb"`
+	MaxMB int    `json:"max_mb"`
 }
 
 type v1ServiceMeta struct {
@@ -303,6 +310,9 @@ func (v *v1Manifest) normalize() {
 	if len(v.Variables) == 0 {
 		v.Variables = nil
 	}
+	if len(v.Scratch) == 0 {
+		v.Scratch = nil
+	}
 	if len(v.Services) == 0 {
 		v.Services = nil
 	} else {
@@ -414,6 +424,11 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 		}
 	}
 
+	var scratch []ScratchDir
+	for _, d := range v.Scratch {
+		scratch = append(scratch, ScratchDir(d))
+	}
+
 	var healthUnits []string
 	var httpProbe *HTTPProbe
 	if v.Health != nil {
@@ -440,6 +455,7 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 		Services:     services,
 		AppsPinned:   v.AppsPinned,
 		AddedFolders: addedFolders,
+		Scratch:      scratch,
 		Present:      true,
 	}
 	grants, err := decodeV1Grants(v.Grants, m, domain)
@@ -542,6 +558,11 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		}
 	}
 
+	var scratch []v1Scratch
+	for _, d := range m.Scratch {
+		scratch = append(scratch, v1Scratch(d))
+	}
+
 	var backup *v1Backup
 	if m.Backup != nil && (m.Backup.Prepare != "" || len(m.Backup.Folders) > 0) {
 		var folders []v1BackupDir
@@ -591,6 +612,7 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		Grants:       grants,
 		Variables:    vars,
 		AddedFolders: addedFolders,
+		Scratch:      scratch,
 		Backup:       backup,
 		Health:       health,
 	}, nil
@@ -659,6 +681,9 @@ func (v v1Manifest) validate(m Manifest, stateDir string) error {
 		return err
 	}
 	if err := v.validateAddedFolders(m); err != nil {
+		return err
+	}
+	if err := validateScratch(m); err != nil {
 		return err
 	}
 	if v.Health != nil {

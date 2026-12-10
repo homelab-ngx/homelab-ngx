@@ -70,6 +70,7 @@ type Service struct {
 	bus            stateBus                         // reads systemd state over D-Bus; nil in tests
 	usageFn        func(key string) *services.Usage // the metrics sampler's latest figures
 	journaldFn     func() string                    // the stacks' journald drop-in (the memory profile)
+	memory         Memory                           // what the memory profile lends builds and scratch; nil keeps both on disk
 	ctx            context.Context                  // lifetime of background operations
 	// goingDown: the host is shutting down. No operation begins and no
 	// container boots (power.go).
@@ -937,6 +938,9 @@ func (s *Service) restartNeeded(r store.Stack, stateDir string, gens []store.Sta
 		if s.host.StackRelay != "" && len(m.discoveryProtocols()) > 0 {
 			want = withStackRelay(want, s.host.StackRelay)
 		}
+		// Where a scratch folder goes does not count (scratchKey): placed
+		// on disk, without asking the memory profile.
+		want = withScratch(want, stateDir, planScratch(eff, 0))
 		return !sameBoot(booted, want)
 	}
 	return false

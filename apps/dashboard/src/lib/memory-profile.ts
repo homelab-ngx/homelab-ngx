@@ -33,6 +33,8 @@ export const MEMORY_TUNABLES: Record<MemoryTunable["name"], string> = {
   journal_sync: "Journal Sync",
   btree_seeks: "Btree Cache",
   preload: "Preload",
+  build_scratch: "Build Scratch",
+  stack_scratch: "Stack Scratch",
 };
 
 /** A tunable's state as a mark and word. */

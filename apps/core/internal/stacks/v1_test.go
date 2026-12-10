@@ -354,8 +354,8 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 
 func TestV1_1DescriptionsAndUpstream(t *testing.T) {
 	t.Parallel()
-	if HostManifestVersion() != "1.2" {
-		t.Fatalf("HostManifestVersion() = %q, want 1.2", HostManifestVersion())
+	if HostManifestVersion() != "1.3" {
+		t.Fatalf("HostManifestVersion() = %q, want 1.3", HostManifestVersion())
 	}
 
 	raw := `{

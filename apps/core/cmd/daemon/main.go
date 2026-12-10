@@ -276,13 +276,14 @@ func run(configPath string) error {
 	met.SetProfile(pp.Profile)
 	// The memory profile is applied at every start too: zram, the sysctls
 	// and the runtime unit properties are gone after a reboot. It reads the
-	// working set from metrics.db, and hands the stacks their journald
-	// drop-in.
+	// working set from metrics.db, hands the stacks their journald
+	// drop-in, and lends spare RAM to their builds and scratch folders.
 	mp := memprofile.New(memprofile.DefaultPaths(), st,
 		hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage, memprofile.Options{
 			Runner: r, History: met, ShrinkBtree: bc.ShrinkBtreeCache, OnJournald: stacksSvc.RefreshJournald,
 		}, logging.Logger("memprofile"))
 	stacksSvc.UseJournald(mp.StackJournald)
+	stacksSvc.UseMemory(mp)
 
 	// Ask reads the same log viewer list the Logs page does.
 	logs := system.New(cfg, r, logSources{stackUnits{stacksSvc}, bk, hostSvc})

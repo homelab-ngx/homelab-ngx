@@ -1,0 +1,18 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.3",
+  "name": "example-media",
+  "description": "A media server that transcodes into a scratch folder.",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "example-media.service", "label": "Example Media" }],
+  "grants": {
+    "routes": [{ "host": "media", "port": 8096 }]
+  },
+  "scratch": [
+    { "path": "/var/cache/transcode", "min_mb": 1024, "max_mb": 8192 },
+    { "path": "/var/tmp/thumbs", "min_mb": 64, "max_mb": 256 }
+  ],
+  "backup": {
+    "folders": [{ "label": "Settings", "path": "/var/lib/example-media" }]
+  }
+}

@@ -76,7 +76,7 @@ func (MemoryTunableState) Schema(huma.Registry) *huma.Schema {
 
 // MemoryTunable is one thing the profile sets.
 type MemoryTunable struct {
-	Name   string             `json:"name" enum:"zram,zswap,swappiness,page_cluster,vfs_cache_pressure,dirty_bytes,stacks_low,backup_limit,nix_limit,core_min,oomd,journal_sync,btree_seeks,preload"`
+	Name   string             `json:"name" enum:"zram,zswap,swappiness,page_cluster,vfs_cache_pressure,dirty_bytes,stacks_low,backup_limit,nix_limit,core_min,oomd,journal_sync,btree_seeks,preload,build_scratch,stack_scratch"`
 	Value  string             `json:"value" doc:"The value in force, or empty when the profile leaves the boot value."`
 	State  MemoryTunableState `json:"state"`
 	Detail string             `json:"detail" doc:"Why the value was refused or skipped."`
@@ -113,7 +113,7 @@ func (WorkingSetSource) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: "string", Enum: []any{string(FromHistory), string(FromEstimate)}}
 }
 
-// MemorySpare is how much RAM the host can lend to caches.
+// MemorySpare is how much RAM the host can lend to caches and RAM scratch.
 type MemorySpare struct {
 	Total      int64            `json:"total" doc:"MemTotal, bytes."`
 	WorkingSet int64            `json:"working_set" doc:"Memory the host needs at a busy moment, bytes: the 95th percentile of the last 7 days."`

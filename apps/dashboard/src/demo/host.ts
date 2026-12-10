@@ -3683,6 +3683,8 @@ export function memoryProfile(h: Host): Schema<"MemoryProfileStatus"> {
       t("oomd", on ? "active" : ""),
       t("journal_sync", on ? (gen ? "30m" : "15m") : ""),
       t("preload", gen ? "1.4G" : ""),
+      t("build_scratch", gen ? "7.3G" : ""),
+      t("stack_scratch", on ? (gen ? "7.3G" : "3.6G") : ""),
     ],
   };
 }

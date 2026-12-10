@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
+	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
@@ -225,6 +228,10 @@ func (s *Service) logf(o *operation, format string, a ...any) {
 // reference url. It reads nix's structured log: the operation shows how far
 // the build is while it runs, and the attempt's log gets the lines nix
 // would have printed, a build's output after its package's name.
+//
+// When the memory profile lends the build tmpfs (scratch.go) the build's
+// scratch goes there. A build that runs out of room in it, or is killed,
+// is built once more in Nix's own build directory on disk.
 func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fragment string, extra ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
@@ -232,9 +239,67 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 	if err != nil {
 		return "", fmt.Errorf("building: %w", err)
 	}
+	dir, why, release := s.buildScratch()
+	defer release()
+	if dir != "" {
+		s.logf(o, "build scratch in RAM (%s)", dir)
+	} else if why != "" {
+		s.logf(o, "build scratch on disk: %s", why)
+	}
+	out, err := s.runBuild(ctx, o, sshKey, ref+fragment, dir, extra)
+	if dir == "" || err == nil || ctx.Err() != nil || !scratchFailed(err) {
+		return out, err
+	}
+	release()
+	s.logf(o, "the build failed in RAM (%v); building again on disk", err)
+	return s.runBuild(ctx, o, sshKey, ref+fragment, "", extra)
+}
+
+// errScratchFull is a build that ran out of room or was killed: one the
+// build tmpfs may have caused.
+type errScratchFull struct{ error }
+
+func (e errScratchFull) Unwrap() error { return e.error }
+
+// scratchFailed reports whether err is a build the build tmpfs may have
+// failed.
+func scratchFailed(err error) bool {
+	var e errScratchFull
+	return errors.As(err, &e)
+}
+
+// noSpaceRE matches ENOSPC as a builder or nix prints it; killedRE nix's
+// word for a builder the kernel or systemd-oomd killed.
+var (
+	noSpaceRE = regexp.MustCompile(`(?i)no space left on device`)
+	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)`)
+)
+
+// killed reports whether the command was killed by SIGKILL, or exited 137
+// (a shell's report of the same).
+func killed(err error) bool {
+	var ce *cmdrunner.Error
+	if errors.As(err, &ce) && ce.Result.ExitCode == 137 {
+		return true
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL {
+			return true
+		}
+	}
+	return false
+}
+
+// runBuild runs one nix build of target, with its scratch in buildDir
+// when that is not "".
+func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string, extra []string) (string, error) {
 	args := []string{"--extra-experimental-features", "nix-command flakes",
 		"build", "--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
-	args = append(append(args, extra...), "--", ref+fragment)
+	if buildDir != "" {
+		args = append(args, "--option", "build-dir", buildDir)
+	}
+	args = append(append(args, extra...), "--", target)
 	nix := &nixLog{}
 	s.mu.Lock()
 	o.nix = nix
@@ -244,6 +309,7 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 		o.nix = nil
 		s.mu.Unlock()
 	}()
+	noSpace := false
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nix",
 		Args: args, Env: s.nixEnvFor(sshKey),
@@ -253,6 +319,9 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 			ev, ok := parseNixEvent(line)
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if noSpaceRE.MatchString(line) {
+				noSpace = true
+			}
 			if !ok || stream == "stdout" {
 				o.log.line(line)
 				return
@@ -263,18 +332,24 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 		},
 	})
 	if err != nil {
+		s.mu.Lock()
+		why := nix.errorText()
+		full := noSpace || noSpaceRE.MatchString(why) || killedRE.MatchString(why) || killed(err)
+		s.mu.Unlock()
 		// nix's errors are events too; the command's own error has none of them.
 		var ce *cmdrunner.Error
 		if errors.As(err, &ce) && ce.Result.ExitCode > 0 {
-			s.mu.Lock()
-			why := nix.errorText()
-			s.mu.Unlock()
 			if why == "" {
 				why = fmt.Sprintf("nix build failed (exit %d)", ce.Result.ExitCode)
 			}
-			return "", fmt.Errorf("building: %s", why)
+			err = fmt.Errorf("building: %s", why)
+		} else {
+			err = fmt.Errorf("building: %w", err)
 		}
-		return "", fmt.Errorf("building: %w", err)
+		if full {
+			err = errScratchFull{err}
+		}
+		return "", err
 	}
 	return buildPath(res.Stdout)
 }

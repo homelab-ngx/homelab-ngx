@@ -55,6 +55,7 @@ func TestFormatManifestRealManifests(t *testing.T) {
 		"grants",
 		"variables",
 		"added_folders",
+		"scratch",
 		"backup",
 		"health",
 	}
@@ -317,7 +318,7 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 
 	full := `{
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
-  "version": "1.1",
+  "version": "1.3",
   "name": "full",
   "description": "An example stack exercising every manifest field.",
   "nixpkgs": "nixos-unstable",
@@ -359,6 +360,7 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
     { "name": "PEER", "kind": "address", "single": true, "description": "Single peer." }
   ],
   "added_folders": { "under": "/shares", "label": "Shares", "read_only": true, "description": "Extra shares." },
+  "scratch": [{ "path": "/var/cache/full", "min_mb": 64, "max_mb": 512 }],
   "backup": {
     "prepare": "dump.service",
     "folders": [

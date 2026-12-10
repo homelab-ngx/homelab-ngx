@@ -3,7 +3,7 @@
   "$id": "https://homelab-ngx.com/schema/stack-1.json",
   "title": "homelab-stack.json",
   "description": "A stack's manifest, version 1.x: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
-  "x-minor": "1.2",
+  "x-minor": "1.3",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
@@ -16,7 +16,7 @@
     "version": {
       "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields and rules used.",
       "type": "string",
-      "enum": ["1.0", "1.1", "1.2"],
+      "enum": ["1.0", "1.1", "1.2", "1.3"],
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
       "x-since": "1.0"
     },
@@ -78,6 +78,22 @@
         "label": { "description": "What the stack calls the folders, as a heading: one line of at most 40 bytes, such as Shares.", "type": "string", "minLength": 1, "maxLength": 40, "x-since": "1.0" },
         "description": { "description": "What the stack does with them, for the dashboard.", "type": "string", "maxLength": 300, "x-since": "1.0" },
         "read_only": { "description": "Whether a new folder starts read-only. The operator may change it.", "type": "boolean", "x-since": "1.0" }
+      }
+    },
+    "scratch": {
+      "description": "Folders in the stack for files nothing keeps, such as a transcoder's segments. Each is a tmpfs of its own when the host has RAM to spare, else a folder on disk emptied at every start. Never backed up. Not a grant.",
+      "type": "array",
+      "maxItems": 8,
+      "x-since": "1.3",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "min_mb", "max_mb"],
+        "properties": {
+          "path": { "description": "Where the folder is in the stack, such as /var/cache/transcode. Not under /nix, /etc, /run, /proc, /sys, /dev, /usr or /bin.", "type": "string", "pattern": "^/", "x-since": "1.3" },
+          "min_mb": { "description": "The smallest tmpfs worth having, MiB. With less RAM to spare the folder is on disk.", "type": "integer", "minimum": 1, "maximum": 1048576, "x-since": "1.3" },
+          "max_mb": { "description": "The most RAM the folder takes, MiB; at least min_mb.", "type": "integer", "minimum": 1, "maximum": 1048576, "x-since": "1.3" }
+        }
       }
     },
     "backup": {

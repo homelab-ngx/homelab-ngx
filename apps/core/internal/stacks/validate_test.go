@@ -38,8 +38,8 @@ func TestValidateManifest(t *testing.T) {
 		{name: "port 53 declared 1.1", in: manifestAt("1.1", dnsPort), wantMin: "1.2"},
 		{name: "port 53 declared 1.2", in: manifestAt("1.2", dnsPort), wantMin: "1.2"},
 		{name: "loopback from under 1.2", in: manifestAt("1.2", loopbackFrom), wantErr: "overlaps loopback"},
-		{name: "loopback from declared newer", in: manifestAt("1.3", loopbackFrom), wantErr: "overlaps loopback", tooNew: true},
-		{name: "newer declared that passes", in: manifestAt("1.3", ""), wantMin: "1.0"},
+		{name: "loopback from declared newer", in: manifestAt("1.4", loopbackFrom), wantErr: "overlaps loopback", tooNew: true},
+		{name: "newer declared that passes", in: manifestAt("1.4", ""), wantMin: "1.0"},
 		{name: "unknown field", in: manifestAt("1.0", `,"bogus":1`), wantMin: "1.0", unknown: []string{"bogus"}},
 		{name: "unknown field with an error", in: manifestAt("1.0", `,"bogus":1`+loopbackFrom), wantErr: "overlaps loopback", unknown: []string{"bogus"}},
 		{
@@ -70,7 +70,7 @@ func TestValidateManifest(t *testing.T) {
 			if errors.As(err, &tn) != tt.tooNew {
 				t.Errorf("err = %v (%T), too new = %v", err, err, tt.tooNew)
 			}
-			if tt.tooNew && tn != nil && (tn.Declared != "1.3" || tn.Readable != "1.2" || !strings.Contains(tn.Err.Error(), tt.wantErr)) {
+			if tt.tooNew && tn != nil && (tn.Declared != "1.4" || tn.Readable != "1.3" || !strings.Contains(tn.Err.Error(), tt.wantErr)) {
 				t.Errorf("too new = %+v", tn)
 			}
 			if tt.wantErr != "" {
@@ -112,8 +112,8 @@ func TestValidateManifestChecksTheIconFilesInTheRepo(t *testing.T) {
 
 func TestValidateManifestHostManifestMinorIsTheSchemas(t *testing.T) {
 	t.Parallel()
-	if HostManifestMinor() != 2 || HostManifestVersion() != "1.2" {
-		t.Errorf("host reads %d (%s); the tests here assume 1.2", HostManifestMinor(), HostManifestVersion())
+	if HostManifestMinor() != 3 || HostManifestVersion() != "1.3" {
+		t.Errorf("host reads %d (%s); the tests here assume 1.3", HostManifestMinor(), HostManifestVersion())
 	}
 }
 

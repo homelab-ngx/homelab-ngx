@@ -458,7 +458,7 @@ func printMemory(st memprofile.MemoryProfileStatus) {
 	}
 	fmt.Printf("swap:      %s of %s in use\n", gib(st.Swap.Used), gib(st.Swap.Total))
 	if st.Pressure == memprofile.PressureBackedOff {
-		fmt.Println("pressure:  backed off; preloading stops and backups get less room")
+		fmt.Println("pressure:  backed off; preloading stops, backups get less room, and builds and scratch go to disk")
 	}
 	for _, t := range st.Tunables {
 		v := t.Value

@@ -617,3 +617,166 @@ func TestParse(t *testing.T) {
 func TestRunnerKnowsTheModule(t *testing.T) {
 	cmdrunner.New(module, "true")
 }
+
+func TestBuildGate(t *testing.T) {
+	m := meminfo{Total: 16 * gib, Available: 6 * gib}
+	if ok, why := buildGate(m, psi{}, MemoryZram{}); !ok {
+		t.Errorf("open gate shut: %s", why)
+	}
+	for _, c := range []struct {
+		name string
+		m    meminfo
+		p    psi
+		z    MemoryZram
+	}{
+		{"under 4 GiB", meminfo{Total: 8 * gib, Available: 4*gib - 1}, psi{}, MemoryZram{}},
+		{"under a quarter", meminfo{Total: 64 * gib, Available: 15 * gib}, psi{}, MemoryZram{}},
+		{"stalls", m, psi{avg60: 5}, MemoryZram{}},
+		{"zram half full", m, psi{}, MemoryZram{Active: true, MemLimit: 100, MemUsed: 50}},
+	} {
+		if ok, why := buildGate(c.m, c.p, c.z); ok || why == "" {
+			t.Errorf("%s: gate open", c.name)
+		}
+	}
+}
+
+func TestScratchCaps(t *testing.T) {
+	for _, c := range []struct {
+		prof         MemoryProfile
+		total, spare int64
+		want         int64
+	}{
+		{Generous, 16 * gib, 4 * gib, 2 * gib},
+		{Generous, 32 * gib, 17 * gib, 8 * gib},
+		{Balanced, 16 * gib, 4 * gib, gib},
+		{Balanced, 16 * gib, 3*gib - 1, 0},
+		{Minimal, 64 * gib, 36 * gib, 0},
+	} {
+		if got := stackScratchCap(c.prof, c.total, c.spare); got != c.want {
+			t.Errorf("stackScratchCap(%s, %s, %s) = %s, want %s", c.prof, human(c.total), human(c.spare), human(got), human(c.want))
+		}
+	}
+	if got := buildCap(16*gib, 4*gib+gib/2); got != 2*gib+gib/4 {
+		t.Errorf("buildCap = %s", human(got))
+	}
+}
+
+// fakeMounts keeps the build tmpfs in a map.
+type fakeMounts struct {
+	at       map[string]int64
+	mounts   int
+	unmounts int
+	fail     error
+}
+
+func (f *fakeMounts) ops() mountOps {
+	return mountOps{
+		mount: func(dir string, size int64) error {
+			if f.fail != nil {
+				return f.fail
+			}
+			f.mounts++
+			f.at[dir] = size
+			return nil
+		},
+		unmount: func(dir string) error { f.unmounts++; delete(f.at, dir); return nil },
+		mounted: func(dir string) bool { _, ok := f.at[dir]; return ok },
+	}
+}
+
+func TestBuildScratchIsLentOnlyWhenRAMAllows(t *testing.T) {
+	h := newFakeHost(t, 16*gib)
+	h.paths.Builds = filepath.Join(h.root, "run", "builds")
+	s := h.service(t, newFakeSystemd(), Options{})
+	fm := &fakeMounts{at: map[string]int64{}}
+	s.mounts = fm.ops()
+	s.settings.Profile, s.loaded = Generous, true
+	s.spare = MemorySpare{Total: 16 * gib, Spare: 4*gib + gib/2}
+	h.meminfo(16*gib, 9*gib, gib, 0, 0)
+
+	dir, _, rel1 := s.BuildScratch()
+	if dir != h.paths.Builds || fm.at[dir] != 2*gib+gib/4 {
+		t.Fatalf("first lease %q, mounts %v", dir, fm.at)
+	}
+	dir2, _, rel2 := s.BuildScratch()
+	if dir2 != dir || fm.mounts != 1 {
+		t.Errorf("second lease %q mounted %d times", dir2, fm.mounts)
+	}
+	rel1()
+	rel1()
+	if fm.unmounts != 0 {
+		t.Error("unmounted while a build still uses it")
+	}
+	rel2()
+	if fm.unmounts != 1 || len(fm.at) != 0 {
+		t.Errorf("unmounts %d, left %v", fm.unmounts, fm.at)
+	}
+
+	for _, c := range []struct {
+		name string
+		set  func()
+		why  string
+	}{
+		{"balanced", func() { s.settings.Profile = Balanced }, ""},
+		{"little spare", func() { s.spare.Spare = 3 * gib }, "spare RAM under 4.0G"},
+		{"backed off", func() { s.backedOff = true }, "memory backed off"},
+		{"gate shut", func() { h.meminfo(16*gib, 3*gib, gib, 0, 0) }, "available memory under 4.0G"},
+		{"mount fails", func() { fm.fail = errors.New("EPERM") }, "tmpfs not mounted"},
+	} {
+		s.settings.Profile, s.spare.Spare, s.backedOff, fm.fail = Generous, 4*gib+gib/2, false, nil
+		h.meminfo(16*gib, 9*gib, gib, 0, 0)
+		c.set()
+		dir, why, rel := s.BuildScratch()
+		rel()
+		if dir != "" || why != c.why {
+			t.Errorf("%s: %q, %q", c.name, dir, why)
+		}
+	}
+	if fm.mounts != 1 {
+		t.Errorf("mounted %d times", fm.mounts)
+	}
+
+	// A tmpfs a stopped daemon left is unmounted at the start.
+	fm.at[h.paths.Builds] = gib
+	s.clearBuildsLocked()
+	if len(fm.at) != 0 {
+		t.Errorf("stale mount kept: %v", fm.at)
+	}
+
+	nix := New(h.paths, nil, false, Options{Runner: newFakeSystemd().runner()}, quiet())
+	if d, _, _ := nix.BuildScratch(); d != "" || nix.StackScratch() != 0 {
+		t.Error("a NixOS host lends RAM")
+	}
+}
+
+func TestStackScratchAndItsTunables(t *testing.T) {
+	h := newFakeHost(t, 16*gib)
+	s := h.service(t, newFakeSystemd(), Options{})
+	s.loaded = true
+	s.spare = MemorySpare{Total: 16 * gib, Spare: 4 * gib}
+	for _, c := range []struct {
+		prof       MemoryProfile
+		backed     bool
+		want       int64
+		build, stk MemoryTunableState
+	}{
+		{Minimal, false, 0, MemBoot, MemBoot},
+		{Balanced, false, gib, MemBoot, MemSet},
+		{Generous, false, 2 * gib, MemSet, MemSet},
+		{Generous, true, 0, MemBackedOff, MemBackedOff},
+	} {
+		s.settings.Profile, s.backedOff = c.prof, c.backed
+		if got := s.StackScratch(); got != c.want {
+			t.Errorf("%s backed off %v: %s", c.prof, c.backed, human(got))
+		}
+		ts := byName(s.scratchTunables())
+		if ts["build_scratch"].State != c.build || ts["stack_scratch"].State != c.stk {
+			t.Errorf("%s backed off %v: %+v", c.prof, c.backed, ts)
+		}
+	}
+	s.settings.Profile, s.backedOff = Balanced, false
+	s.spare.Spare = 2 * gib
+	if st := byName(s.scratchTunables())["stack_scratch"]; st.State != MemSkipped || st.Detail != "spare RAM under 3.0G" {
+		t.Errorf("little spare: %+v", st)
+	}
+}

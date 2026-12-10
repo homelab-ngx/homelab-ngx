@@ -35,6 +35,10 @@ type Paths struct {
 	// Core are the files of the core the preload warms; a directory is
 	// warmed whole.
 	Core []string
+	// Builds is where the build tmpfs is mounted for Nix builds in RAM.
+	// Mode 0755: Nix's manual warns against a build directory others can
+	// write.
+	Builds string
 }
 
 // DefaultPaths is the layout on the homelab host.
@@ -44,6 +48,7 @@ func DefaultPaths() Paths {
 		Bcachefs: "/sys/fs/bcachefs", Cgroup: "/sys/fs/cgroup",
 		Journald: "/run/systemd/journald.conf.d/50-homelab-memory.conf",
 		Boot:     "/run/homelab/memory-profile-boot.json",
+		Builds:   "/run/homelab-nix-builds",
 		Core: []string{
 			"/usr/bin/homelab-daemon", "/usr/bin/homelab", "/usr/bin/caddy", "/usr/bin/bcdu",
 			"/usr/bin/homelab-backup-runner", "/usr/bin/homelab-stack-relay", "/usr/share/homelab/dashboard",

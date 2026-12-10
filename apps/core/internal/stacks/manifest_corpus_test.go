@@ -39,6 +39,7 @@ type corpusSnapshot struct {
 	HealthUnits   []string         `json:"health_units"`
 	Variables     []corpusVariable `json:"variables"`
 	BackupFolders []string         `json:"backup_folders"`
+	Scratch       []ScratchDir     `json:"scratch,omitempty"`
 }
 
 func snapshotManifest(m Manifest) corpusSnapshot {
@@ -85,6 +86,7 @@ func snapshotManifest(m Manifest) corpusSnapshot {
 		HealthUnits:   units,
 		Variables:     vars,
 		BackupFolders: folders,
+		Scratch:       slices.Clone(m.Scratch),
 	}
 }
 

@@ -16,7 +16,7 @@ const formatMaxWidth = 140
 // FormatManifest rewrites a version 1.x stack manifest into one standard layout:
 //
 //   - keys in a fixed order ($schema, version, identity, services, grants,
-//     variables, added_folders, backup, health);
+//     variables, added_folders, scratch, backup, health);
 //   - nested objects and arrays kept on one line while they fit within 140
 //     columns;
 //   - values equal to their defaults dropped (false booleans, empty lists,
@@ -245,6 +245,19 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 			Description: v.AddedFolders.Description,
 			ReadOnly:    v.AddedFolders.ReadOnly,
 		}))
+	}
+
+	// Scratch.
+	if len(v.Scratch) > 0 {
+		items := make([]jsonNode, len(v.Scratch))
+		for i, d := range v.Scratch {
+			items[i] = objNode(
+				jsonField{key: "path", val: strNode(d.Path)},
+				jsonField{key: "min_mb", val: intNode(d.MinMB)},
+				jsonField{key: "max_mb", val: intNode(d.MaxMB)},
+			)
+		}
+		add("scratch", arrayNode(items))
 	}
 
 	// Backup.
