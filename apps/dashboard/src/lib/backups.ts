@@ -226,7 +226,7 @@ export const canPreview = (b: Backup) => b.destinations.some((d) => d.kind !== "
 
 // ---- the strip of days ----
 
-/** How a day went: its worst run. "run" is a run in flight, "none" a day without one. */
+/** How a day went: its latest run. "run" is a run in flight, "none" a day without one. */
 export type DayTone = "ok" | "warn" | "bad" | "run" | "none";
 
 export interface DayMark {
@@ -235,7 +235,9 @@ export interface DayMark {
   tone: DayTone;
   /** The day's newest run, the one a click opens; null on a day without one. */
   run: Run | null;
-  /** The day in words: "12 Nov: OK, 6 min 2 s, 212 MB". */
+  /** How many runs the day had; when more than one, label speaks for the latest. */
+  runs: number;
+  /** The day in words: "12 Nov: OK, 6 min 2 s, 212 MB", or "12 Nov: OK" when it had more runs. */
   label: string;
 }
 
@@ -249,13 +251,12 @@ const RESULT_TONE: Record<Run["result"], DayTone> = {
   unknown: "bad",
   running: "run",
 };
-/** Worst first; a run in flight outranks a finished good one, never a bad one. */
-const WORST: DayTone[] = ["bad", "warn", "run", "ok", "none"];
 const DAY_WORD: Record<DayTone, string> = { ok: "OK", warn: "Partly failed", bad: "Failed", run: "Running", none: "Did not run" };
 
 /**
  * One mark per calendar day, oldest first and today last. A day takes its
- * worst run's result and opens its newest run. Days are the host's, counted
+ * latest run's result and opens that run, so a good run after a failed or
+ * stopped one shows the day as good. Days are the host's, counted
  * on the calendar and not in 24-hour steps, so a clock change never drops or
  * doubles one.
  */
@@ -275,16 +276,14 @@ export function dayMarks(runs: Run[], now = new Date(), days = 14): DayMark[] {
     const list = [...(byDay.get(key) ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at) || a.id - b.id);
     const newest = list.at(-1) ?? null;
     if (!newest) {
-      out.push({ key, tone: "none", run: null, label: `${name}: ${DAY_WORD.none.toLowerCase()}` });
+      out.push({ key, tone: "none", run: null, runs: 0, label: `${name}: ${DAY_WORD.none.toLowerCase()}` });
       continue;
     }
-    const tone = list.map((r) => RESULT_TONE[r.result]).sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))[0]!;
+    const tone = RESULT_TONE[newest.result];
     // A stopped run marks the day like a partly failed one, and says what it was.
-    const stopped = tone === "warn" && !list.some((r) => r.result === "partial");
-    let label = `${name}: ${stopped ? "Stopped" : DAY_WORD[tone]}`;
-    if (list.length > 1) label += `, ${list.length} runs`;
-    else if (newest.result !== "running") label += `, ${duration(newest.started_at, newest.finished_at)}, ${bytes(newest.bytes)}`;
-    out.push({ key, tone, run: newest, label });
+    let label = `${name}: ${newest.result === "cancelled" ? "Stopped" : DAY_WORD[tone]}`;
+    if (list.length === 1 && newest.result !== "running") label += `, ${duration(newest.started_at, newest.finished_at)}, ${bytes(newest.bytes)}`;
+    out.push({ key, tone, run: newest, runs: list.length, label });
   }
   return out;
 }

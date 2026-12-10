@@ -146,8 +146,8 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <h2 id="days-heading" class="min-w-0 flex-1 font-semibold">
         <Help label="Last 14 Days">
-          One mark per day. A full green bar is a good run, a shorter amber bar a partly failed one, a short red bar a failed one, an empty one a day
-          without a run. A mark shows that day's run below.
+          One mark per day, for its latest run. A full green bar is a good run, a shorter amber bar a partly failed or stopped one, a short red
+          bar a failed one, a pulsing bar one in progress, an empty one a day without a run. A mark shows that day's run below.
         </Help>
       </h2>
       <dl class="flex gap-1.5 text-xs">

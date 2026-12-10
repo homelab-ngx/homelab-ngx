@@ -300,13 +300,30 @@ describe("dayMarks", () => {
     expect(m.find((d) => d.key === "2026-11-15")!.run!.id).toBe(2);
   });
 
-  it("takes the day's worst result and opens its newest run", () => {
+  it("takes the day's latest result and opens that run", () => {
     const day = (h: number) => new Date(2026, 10, 15, h);
-    const m = dayMarks([r(3, day(20), "success"), r(1, day(4), "failure"), r(2, day(12), "partial")], now);
+    const m = dayMarks([r(3, day(20), "failure"), r(1, day(4), "success"), r(2, day(12), "partial")], now);
     const d = m.find((x) => x.key === "2026-11-15")!;
     expect(d.tone).toBe("bad");
     expect(d.run!.id).toBe(3);
-    expect(d.label).toBe("15 Nov: Failed, 3 runs");
+    expect(d).toMatchObject({ label: "15 Nov: Failed", runs: 3 });
+  });
+
+  it("shows a day as good when its latest run succeeded", () => {
+    const day = (h: number) => new Date(2026, 10, 16, h);
+    for (const before of ["cancelled", "failure", "partial", "unknown"] as const) {
+      const d = dayMarks([r(1, day(4), before), r(2, day(5), "success")], now)[13]!;
+      expect(d).toMatchObject({ tone: "ok", label: "16 Nov: OK", runs: 2 });
+      expect(d.run!.id).toBe(2);
+    }
+  });
+
+  it("shows a day by its latest run when that one went worse", () => {
+    const day = (h: number) => new Date(2026, 10, 16, h);
+    const after = (res: Run["result"]) => dayMarks([r(1, day(4), "success"), r(2, day(5), res)], now)[13]!;
+    expect(after("cancelled")).toMatchObject({ tone: "warn", label: "16 Nov: Stopped", runs: 2 });
+    expect(after("partial")).toMatchObject({ tone: "warn", label: "16 Nov: Partly failed", runs: 2 });
+    expect(after("failure")).toMatchObject({ tone: "bad", label: "16 Nov: Failed", runs: 2 });
   });
 
   it("describes a single run with how long it took and how much it sent", () => {
@@ -319,15 +336,16 @@ describe("dayMarks", () => {
     expect([tone("cancelled"), tone("unknown"), tone("failure"), tone("partial")]).toEqual(["warn", "bad", "bad", "warn"]);
     const day = (h: number) => new Date(2026, 10, 16, h);
     expect(dayMarks([r(1, day(4), "cancelled")], now)[13]!.label).toMatch(/^16 Nov: Stopped/);
-    expect(dayMarks([r(1, day(4), "cancelled"), r(2, day(5), "partial")], now)[13]!.label).toBe("16 Nov: Partly failed, 2 runs");
-    expect(dayMarks([r(1, day(4), "cancelled"), r(2, day(5), "failure")], now)[13]!.label).toBe("16 Nov: Failed, 2 runs");
+    expect(dayMarks([r(1, day(4), "cancelled"), r(2, day(5), "partial")], now)[13]).toMatchObject({ label: "16 Nov: Partly failed", runs: 2 });
+    expect(dayMarks([r(1, day(4), "partial"), r(2, day(5), "cancelled")], now)[13]).toMatchObject({ label: "16 Nov: Stopped", runs: 2 });
   });
 
-  it("shows a run in flight, but not over a failure the same day", () => {
+  it("shows a run in flight over whatever finished before it that day", () => {
     const day = (h: number) => new Date(2026, 10, 16, h);
-    expect(dayMarks([r(1, day(4), "success"), r(2, day(11), "running")], now)[13]).toMatchObject({ tone: "run", label: "16 Nov: Running, 2 runs" });
+    for (const before of ["success", "failure", "partial", "cancelled"] as const) {
+      expect(dayMarks([r(1, day(4), before), r(2, day(11), "running")], now)[13]).toMatchObject({ tone: "run", label: "16 Nov: Running", runs: 2 });
+    }
     expect(dayMarks([r(2, day(11), "running")], now)[13]!.label).toBe("16 Nov: Running");
-    expect(dayMarks([r(1, day(4), "failure"), r(2, day(11), "running")], now)[13]!.tone).toBe("bad");
   });
 
   it("keeps 14 distinct days across a clock change", () => {

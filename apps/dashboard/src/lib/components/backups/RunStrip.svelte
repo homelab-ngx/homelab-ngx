@@ -33,6 +33,8 @@
     run: "h-full bg-accent motion-safe:animate-pulse",
     none: "h-px bg-line",
   };
+  /** A day with more runs is named for its latest one, and says so. */
+  const named = (d: DayMark) => (d.runs > 1 ? `${d.label}, latest of ${d.runs} runs` : d.label);
   const size = $derived(large ? "h-9 w-4 max-sm:w-3" : "h-5 w-2.5 max-sm:w-2");
 </script>
 
@@ -42,8 +44,8 @@
       {#if d.run}
         <a
           href={href(d.run.id)}
-          title={d.label}
-          aria-label={d.label}
+          title={named(d)}
+          aria-label={named(d)}
           aria-current={d.run.id === selected ? "true" : undefined}
           data-sveltekit-reset={large ? "false" : undefined}
           data-sveltekit-replacestate={large ? "" : undefined}

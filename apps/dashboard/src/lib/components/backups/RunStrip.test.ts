@@ -32,6 +32,15 @@ describe("RunStrip", () => {
     expect(screen.getByText("14 Nov: did not run")).toBeTruthy();
   });
 
+  it("names a day with more runs for its latest one", () => {
+    const busy = dayMarks([run(1, at(16), "cancelled"), run(2, new Date(2026, 10, 16, 5).toISOString(), "success")], now);
+    render(RunStrip, { props: { days: busy, href: (r) => `?run=${r}`, name: "Photos" } });
+    const link = screen.getByRole("link", { name: "16 Nov: OK, latest of 2 runs" });
+    expect(link.getAttribute("href")).toBe("?run=2");
+    expect(link.getAttribute("title")).toBe("16 Nov: OK, latest of 2 runs");
+    expect(link.firstElementChild!.className).toContain("h-full");
+  });
+
   it("links only the days that have a run, and marks the open one", () => {
     render(RunStrip, { props: { days, href: (r) => `?run=${r}`, selected: 8, name: "Photos" } });
     const links = screen.getAllByRole("link");

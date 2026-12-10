@@ -296,8 +296,8 @@
           <th scope="col" class="label px-3 py-2">Backup</th>
           <th scope="col" class="label px-3 py-2 max-sm:hidden">
             <Help label="Last 14 Days">
-              One mark per day. A full green bar is a good run, a shorter amber bar a partly failed one, a short red bar a failed one, an empty one a day
-              without a run. A mark opens that day's run.
+              One mark per day, for its latest run. A full green bar is a good run, a shorter amber bar a partly failed or stopped one, a short red
+              bar a failed one, a pulsing bar one in progress, an empty one a day without a run. A mark opens that day's run.
             </Help>
           </th>
           <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Run</th>
