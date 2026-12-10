@@ -9,15 +9,14 @@
   import AppDataDialog from "#lib/components/storage/AppDataDialog.svelte";
   import CreatePoolDialog from "#lib/components/storage/CreatePoolDialog.svelte";
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
-  import FoundBox from "#lib/components/storage/FoundBox.svelte";
   import ImportDialog from "#lib/components/storage/ImportDialog.svelte";
   import PartitionsBox from "#lib/components/storage/PartitionsBox.svelte";
   import PoolBox from "#lib/components/storage/PoolBox.svelte";
   import RemoveDiskDialog from "#lib/components/storage/RemoveDiskDialog.svelte";
   import RenameArrayDialog from "#lib/components/storage/RenameArrayDialog.svelte";
-  import SpareBox from "#lib/components/storage/SpareBox.svelte";
   import SubvolumeProfileDialog from "#lib/components/storage/SubvolumeProfileDialog.svelte";
   import SubvolumesBox from "#lib/components/storage/SubvolumesBox.svelte";
+  import UnassignedBox from "#lib/components/storage/UnassignedBox.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import SystemDisk from "#lib/components/SystemDisk.svelte";
   import { stackTitles } from "#lib/stacks.ts";
@@ -247,16 +246,17 @@
     <PartitionsBox partitions={mountedParts} stacks={stacks.data ?? []} busy={op.isPending} onAutoMount={partitionAutoMount} onUnmount={askUnmountPartition} />
   {/if}
 
-  {#if advanced && storage.data}
-    <SpareBox disks={spare} partitions={spareParts} busy={op.isPending} {mounting} onMount={mountPartition} />
-  {/if}
-
-  {#if found.length > 0}
-    <FoundBox
+  {#if storage.data && (advanced || found.length > 0)}
+    <UnassignedBox
       {found}
+      disks={spare}
+      partitions={spareParts}
+      {advanced}
       busy={op.isPending}
+      {mounting}
       onImport={(f) => (dialog = { kind: "import", found: f })}
       onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
+      onMount={mountPartition}
     />
   {/if}
 
