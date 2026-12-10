@@ -51,7 +51,10 @@ async function capture(browser) {
   for (const theme of themes) {
     // A host's own certificate is often private; this only reads pages.
     const context = await browser.newContext({ viewport: size, ignoreHTTPSErrors: true, colorScheme: theme });
-    await context.addInitScript((t) => localStorage.setItem("theme", t), theme);
+    await context.addInitScript((t) => {
+      localStorage.setItem("theme", t);
+      localStorage.setItem("demo-healthy", "1");
+    }, theme);
     const page = await context.newPage();
     await page.goto(base + "/");
     const password = page.locator('input[type="password"]');

@@ -3874,3 +3874,31 @@ export function powerProfiles(
     ].filter((r) => r.minutes > 0),
   };
 }
+
+/**
+ * Clears what is wrong on the demo host: bad sectors, the failed backup and
+ * the open problems. The README's screenshots are taken this way
+ * (scripts/screenshots.mjs); the public demo keeps them, to show how a
+ * problem looks.
+ */
+export function heal(h: Host): void {
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== "object") return;
+    const o = v as Record<string, unknown>;
+    const health = o.health as { bad_sectors?: number } | undefined;
+    if (health && typeof health.bad_sectors === "number") health.bad_sectors = 0;
+    Object.values(o).forEach(walk);
+  };
+  walk(h.storage);
+  for (const b of h.backups) {
+    for (const r of b.recent_runs ?? []) {
+      r.result = "success";
+      r.error = "";
+    }
+    if (b.last_run) b.last_success = b.last_run.finished_at;
+  }
+  const keys = new Set(Object.keys(h.notifications.open));
+  h.notifications.open = {};
+  h.notifications.entries = h.notifications.entries.filter((e) => !e.key || !keys.has(e.key));
+}

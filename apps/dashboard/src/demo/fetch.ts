@@ -26,6 +26,7 @@ import {
   downloadImage,
   installImage,
   iso,
+  heal,
   newHost,
   power,
   powerMeter,
@@ -1215,4 +1216,10 @@ export function demoFetchFor(h: Host) {
 
 /** The one host a visit to the demo runs on. */
 export const host = newHost();
+// scripts/screenshots.mjs sets this, for a host with nothing wrong.
+try {
+  if (typeof localStorage !== "undefined" && localStorage.getItem("demo-healthy")) heal(host);
+} catch {
+  // No storage: the demo as it is.
+}
 export const demoFetch = demoFetchFor(host);
