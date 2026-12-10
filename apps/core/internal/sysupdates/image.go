@@ -448,14 +448,14 @@ func (x *deployRun) buildAlreadyOnHost(ctx context.Context, src, rev string) (st
 	// 2. HEAD carries an exact release tag (vX.Y.Z) that is already on the host.
 	if out, err := x.cmd(ctx, time.Minute, nil, "git", "-C", src, "tag", "--points-at", "HEAD"); err == nil {
 		for _, line := range strings.Split(out, "\n") {
-			if m := semverTagRE.FindStringSubmatch(strings.TrimSpace(line)); m != nil && !wantsRelease(m[1]) {
+			if m := semverTagRE.FindStringSubmatch(strings.TrimSpace(line)); m != nil && !wantsRelease(m[1], m[1]) {
 				return m[1], true
 			}
 		}
 	}
 	// 3. The version build.sh would produce (<newest vX.Y.Z tag>.<UTC commit time>)
 	// is no newer than what the host already runs, has installed, or has staged.
-	if v := plannedBuildVersion(ctx, x, src); v != "" && !wantsRelease(v) {
+	if v := plannedBuildVersion(ctx, x, src); v != "" && !wantsRelease(v, v) {
 		return v, true
 	}
 	return "", false
@@ -506,26 +506,33 @@ func plannedBuildVersion(ctx context.Context, x *deployRun, src string) string {
 // stage moves version v's UKI, root slot and core extension from out into
 // the update folder and keeps the newest imageKeep of each. The build's out
 // is on /var with the update folder, so the files are renamed, not copied.
-func stage(out, v string) error { return stageWith(out, v, moveFile) }
+func stage(out, v string) error { return stageWith(out, v, v, moveFile) }
 
-// stageWith is stage with put moving each file into place.
-func stageWith(out, v string, put func(from, to string) error) error {
-	core := filepath.Join(imageUpdates, "core")
-	if err := os.MkdirAll(core, 0o755); err != nil {
+// stageWith stages image version image (its UKI, root and verity) and core
+// version core from out, with put moving each file into place. Either may
+// be "": a release whose image the host has stages only its core, and one
+// whose core the host has only its image.
+func stageWith(out, image, core string, put func(from, to string) error) error {
+	coreDir := filepath.Join(imageUpdates, "core")
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
 		return err
 	}
-	files, _ := filepath.Glob(filepath.Join(out, "homelab_"+v+".root*.raw"))
-	files = append(files, filepath.Join(out, "homelab_"+v+".efi"))
-	for _, f := range files {
-		if err := put(f, filepath.Join(imageUpdates, filepath.Base(f))); err != nil {
+	if image != "" {
+		files, _ := filepath.Glob(filepath.Join(out, "homelab_"+image+".root*.raw"))
+		files = append(files, filepath.Join(out, "homelab_"+image+".efi"))
+		for _, f := range files {
+			if err := put(f, filepath.Join(imageUpdates, filepath.Base(f))); err != nil {
+				return err
+			}
+		}
+	}
+	if core != "" {
+		if err := put(filepath.Join(out, "core", "homelab-core_"+core+".raw"), filepath.Join(coreDir, "homelab-core_"+core+".raw")); err != nil {
 			return err
 		}
 	}
-	if err := put(filepath.Join(out, "core", "homelab-core_"+v+".raw"), filepath.Join(core, "homelab-core_"+v+".raw")); err != nil {
-		return err
-	}
 	prune(imageUpdates, stagedImageRE, stagedFileRE)
-	prune(core, coreFileRE, coreFileRE)
+	prune(coreDir, coreFileRE, coreFileRE)
 	return nil
 }
 

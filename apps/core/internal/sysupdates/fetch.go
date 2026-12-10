@@ -7,6 +7,12 @@ package sysupdates
 // operator is told once and installs it from the Updates page; nothing
 // installs by itself unless the operator set a time for it (boot.go).
 //
+// Every release has a core. Its image is its own or an older release's: a
+// release whose image did not change names the image it reuses in
+// /<v>/image. The host downloads the release's core when it is newer than
+// its own, and the image, from that image's release, only when the image is
+// newer than the host's. The two are staged apart.
+//
 // A download that stops keeps what it has (updates/.download/<version>) and
 // the next one goes on from there with a range request. Before it starts,
 // the file system must have room for what is left plus a reserve: /var is
@@ -16,10 +22,11 @@ package sysupdates
 //
 //	/latest                                   the newest version
 //	/<v>/SHA256SUMS, /<v>/SHA256SUMS.gpg      every file below, signed
-//	/<v>/homelab_<v>.efi                      UKI          } an image update
-//	/<v>/homelab_<v>.root*.raw                root, verity }
+//	/<v>/image                                the image's version I; absent: v
 //	/<v>/core/homelab-core_<v>.raw            core extension
-//	/<v>/homelab-ngx_<v>.img                  installer (never downloaded here)
+//	/<I>/homelab_<I>.efi                      UKI          } an image update,
+//	/<I>/homelab_<I>.root*.raw                root, verity } in I's own sums
+//	/<I>/homelab-ngx_<I>.img                  installer (never downloaded here)
 
 import (
 	"bytes"
@@ -84,6 +91,7 @@ var releaseClient = &http.Client{Transport: &http.Transport{
 type ReleaseCheck struct {
 	Url       string     `json:"url" doc:"Where the host looks for releases."`
 	Latest    string     `json:"latest" doc:"The newest release there; empty until a check succeeds."`
+	Image     string     `json:"image,omitempty" doc:"The image version the newest release comes with: its own, or an older one it reuses. Empty when it could not be read."`
 	CheckedAt *time.Time `json:"checked_at" doc:"The last check, successful or not; null: not yet."`
 	Error     string     `json:"error,omitempty" doc:"Why the last check failed."`
 }
@@ -186,18 +194,18 @@ func maxVersion(a, b string) string {
 	return a
 }
 
-// wantsRelease: v is newer than the image or the core the host has.
-func wantsRelease(v string) bool {
-	image, core := localNewest()
-	return compareVersions(v, image) > 0 || compareVersions(v, core) > 0
+// wantsRelease: release v's core is newer than the host's, or its image
+// (image; "" for v) is newer than the host's.
+func wantsRelease(v, image string) bool {
+	if image == "" {
+		image = v
+	}
+	localImage, localCore := localNewest()
+	return compareVersions(image, localImage) > 0 || compareVersions(v, localCore) > 0
 }
 
-// releaseFiles reads the files an update needs from version v's SHA256SUMS:
-// the UKI, the root and its verity, and the core extension, by their path
-// in the release. Anything else (the installer) is left out.
-func releaseFiles(sums []byte, v string) (map[string]string, error) {
-	q := regexp.QuoteMeta(v)
-	want := regexp.MustCompile(`^(homelab_` + q + `\.efi|homelab_` + q + `\.root(-verity)?\.[0-9a-fA-F-]+\.raw|core/homelab-core_` + q + `\.raw)$`)
+// sumsOf reads a SHA256SUMS: each file's path in the release and its sum.
+func sumsOf(sums []byte) map[string]string {
 	files := map[string]string{}
 	for _, line := range strings.Split(string(sums), "\n") {
 		hash, name, ok := strings.Cut(strings.TrimSpace(line), " ")
@@ -205,21 +213,80 @@ func releaseFiles(sums []byte, v string) (map[string]string, error) {
 			continue
 		}
 		name = strings.TrimPrefix(strings.TrimSpace(name), "*")
-		if len(hash) == 64 && want.MatchString(name) {
+		if len(hash) == 64 {
 			files[name] = strings.ToLower(hash)
 		}
 	}
+	return files
+}
+
+// imageFiles reads the image's files from release v's SHA256SUMS: the UKI,
+// the root and its verity, by their path in the release. Anything else
+// (the installer) is left out.
+func imageFiles(sums []byte, v string) (map[string]string, error) {
+	q := regexp.QuoteMeta(v)
+	want := regexp.MustCompile(`^homelab_` + q + `\.(efi|root(-verity)?\.[0-9a-fA-F-]+\.raw)$`)
+	files := map[string]string{}
 	var root, verity bool
-	for name := range files {
-		root = root || strings.Contains(name, ".root.")
-		verity = verity || strings.Contains(name, ".root-verity.")
+	for name, hash := range sumsOf(sums) {
+		if want.MatchString(name) {
+			files[name] = hash
+			root = root || strings.Contains(name, ".root.")
+			verity = verity || strings.Contains(name, ".root-verity.")
+		}
 	}
-	_, efi := files["homelab_"+v+".efi"]
-	_, core := files["core/homelab-core_"+v+".raw"]
-	if !efi || !root || !verity || !core {
-		return nil, fmt.Errorf("SHA256SUMS of %s lacks the UKI, the root, its verity or the core extension", v)
+	if _, efi := files["homelab_"+v+".efi"]; !efi || !root || !verity {
+		return nil, fmt.Errorf("SHA256SUMS of %s lacks the UKI, the root or its verity", v)
 	}
 	return files, nil
+}
+
+// coreFile is the core extension's path and sum in release v's SHA256SUMS.
+func coreFile(sums []byte, v string) (name, sum string, err error) {
+	name = "core/homelab-core_" + v + ".raw"
+	sum, ok := sumsOf(sums)[name]
+	if !ok {
+		return "", "", fmt.Errorf("SHA256SUMS of %s lacks the core extension", v)
+	}
+	return name, sum, nil
+}
+
+// signedSums fetches release v's SHA256SUMS and checks it is signed by keys.
+func signedSums(ctx context.Context, base, v string, keys openpgp.EntityList) ([]byte, error) {
+	sums, err := getSmall(ctx, base+"/"+v+"/SHA256SUMS")
+	if err != nil {
+		return nil, fmt.Errorf("the release server: %w", err)
+	}
+	sig, err := getSmall(ctx, base+"/"+v+"/SHA256SUMS.gpg")
+	if err != nil {
+		return nil, fmt.Errorf("the release server: %w", err)
+	}
+	if _, err := openpgp.CheckDetachedSignature(keys, bytes.NewReader(sums), bytes.NewReader(sig), nil); err != nil {
+		return nil, fmt.Errorf("SHA256SUMS of %s is not signed by the release key: %w", v, err)
+	}
+	return sums, nil
+}
+
+// releaseImage is the image version release v comes with: the version in
+// /<v>/image, checked against v's signed sums, or v when its sums list no
+// image file (every release before image reuse).
+func releaseImage(ctx context.Context, base, v string, sums []byte) (string, error) {
+	sum, ok := sumsOf(sums)["image"]
+	if !ok {
+		return v, nil
+	}
+	b, err := getSmall(ctx, base+"/"+v+"/image")
+	if err != nil {
+		return "", fmt.Errorf("the release server: %w", err)
+	}
+	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != sum {
+		return "", fmt.Errorf("the image file of %s does not match its sum", v)
+	}
+	image := strings.TrimSpace(string(b))
+	if !releaseVersionRE.MatchString(image) || compareVersions(image, v) > 0 {
+		return "", fmt.Errorf("release %s names no image of its own or before it: %q", v, image)
+	}
+	return image, nil
 }
 
 // freeSpace is the room left on dir's file system; a variable for tests.
@@ -341,8 +408,9 @@ func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
 
 // ── the work, in the transient unit ──────────────────────────────────────
 
-// download fetches the newest release and stages it, if the host has no
-// newer image or core.
+// download fetches the newest release's core when it is newer than the
+// host's, and its image when that is newer than the host's, and stages
+// them.
 func (x *deployRun) download(ctx context.Context) (string, string) {
 	x.step(StepVerify)
 	base := releaseURL()
@@ -351,29 +419,58 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 		return DeployFailed, "the release server: " + err.Error()
 	}
 	x.d.Version = v
-	if !wantsRelease(v) {
+	// A release's image is never newer than the release: one no newer than
+	// what the host has needs no more reading.
+	if !wantsRelease(v, v) {
 		x.unchanged("Up to date: the newest release is " + v)
 		return DeployHealthy, ""
-	}
-
-	sums, err := getSmall(ctx, base+"/"+v+"/SHA256SUMS")
-	if err != nil {
-		return DeployFailed, "the release server: " + err.Error()
-	}
-	sig, err := getSmall(ctx, base+"/"+v+"/SHA256SUMS.gpg")
-	if err != nil {
-		return DeployFailed, "the release server: " + err.Error()
 	}
 	keys, err := releaseKeys()
 	if err != nil {
 		return DeployFailed, "the release key: " + err.Error()
 	}
-	if _, err := openpgp.CheckDetachedSignature(keys, bytes.NewReader(sums), bytes.NewReader(sig), nil); err != nil {
-		return DeployFailed, "SHA256SUMS of " + v + " is not signed by the release key: " + err.Error()
-	}
-	files, err := releaseFiles(sums, v)
+	sums, err := signedSums(ctx, base, v, keys)
 	if err != nil {
 		return DeployFailed, err.Error()
+	}
+	image, err := releaseImage(ctx, base, v, sums)
+	if err != nil {
+		return DeployFailed, err.Error()
+	}
+	localImage, localCore := localNewest()
+	wantImage, wantCore := compareVersions(image, localImage) > 0, compareVersions(v, localCore) > 0
+	if !wantImage && !wantCore {
+		x.unchanged("Up to date: the newest release is " + v)
+		return DeployHealthy, ""
+	}
+
+	// What to fetch: a file's path in the download folder, its URL and sum.
+	type remote struct{ url, sum string }
+	files := map[string]remote{}
+	if wantCore {
+		name, sum, err := coreFile(sums, v)
+		if err != nil {
+			return DeployFailed, err.Error()
+		}
+		files[name] = remote{base + "/" + v + "/" + name, sum}
+	}
+	if wantImage {
+		isums := sums
+		if image != v {
+			if isums, err = signedSums(ctx, base, image, keys); err != nil {
+				return DeployFailed, err.Error()
+			}
+		}
+		ifiles, err := imageFiles(isums, image)
+		if err != nil {
+			return DeployFailed, err.Error()
+		}
+		for name, sum := range ifiles {
+			files[name] = remote{base + "/" + image + "/" + name, sum}
+		}
+		if image != v {
+			x.logf("release %s comes with image %s", v, image)
+		}
 	}
 
 	x.step(StepDownload)
@@ -394,17 +491,17 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	}
 	names := make([]string, 0, len(files))
 	local := map[string]string{}
-	for name := range files {
+	for name, f := range files {
 		names = append(names, name)
-		local[base+"/"+v+"/"+name] = filepath.Join(tmp, filepath.FromSlash(name))
+		local[f.url] = filepath.Join(tmp, filepath.FromSlash(name))
 	}
 	slices.Sort(names)
 	if err := roomFor(ctx, imageUpdates, local); err != nil {
 		return DeployFailed, "downloading " + v + ": " + err.Error()
 	}
 	for _, name := range names {
-		url := base + "/" + v + "/" + name
-		n, err := fetchFile(ctx, url, local[url], files[name])
+		f := files[name]
+		n, err := fetchFile(ctx, f.url, local[f.url], f.sum)
 		if err != nil {
 			return DeployFailed, "downloading " + v + ": " + err.Error() + "; the next download goes on from here"
 		}
@@ -412,7 +509,14 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	}
 
 	x.step(StepPrepare)
-	if err := stageWith(tmp, v, moveFile); err != nil {
+	stageImage, stageCore := "", ""
+	if wantImage {
+		stageImage = image
+	}
+	if wantCore {
+		stageCore = v
+	}
+	if err := stageWith(tmp, stageImage, stageCore, moveFile); err != nil {
 		return DeployFailed, "staging the update: " + err.Error()
 	}
 	_ = os.RemoveAll(all)
@@ -466,6 +570,10 @@ func (m *Module) CheckRelease(ctx context.Context) ReleaseCheck {
 	base := releaseURL()
 	v, err := latestRelease(ctx, base)
 	now := m.now()
+	image := ""
+	if err == nil {
+		image = readReleaseImage(ctx, base, v)
+	}
 	m.rel.mu.Lock()
 	st := m.releaseStateLocked()
 	st.Url, st.CheckedAt, st.Error = base, &now, ""
@@ -473,7 +581,7 @@ func (m *Module) CheckRelease(ctx context.Context) ReleaseCheck {
 		st.Error = err.Error()
 		log.Warn("release check failed", "error", err)
 	} else {
-		st.Latest = v
+		st.Latest, st.Image = v, image
 	}
 	m.saveReleaseLocked(st)
 	out := st.ReleaseCheck
@@ -482,6 +590,25 @@ func (m *Module) CheckRelease(ctx context.Context) ReleaseCheck {
 		m.refreshChangelog(ctx, base, latestTimeout)
 	}
 	return out
+}
+
+// readReleaseImage is the image release v comes with, from its signed sums;
+// "" when they cannot be read, which a download reads again.
+func readReleaseImage(ctx context.Context, base, v string) string {
+	ctx, cancel := context.WithTimeout(ctx, latestTimeout)
+	defer cancel()
+	keys, err := releaseKeys()
+	if err == nil {
+		var sums []byte
+		if sums, err = signedSums(ctx, base, v, keys); err == nil {
+			var image string
+			if image, err = releaseImage(ctx, base, v, sums); err == nil {
+				return image
+			}
+		}
+	}
+	log.Warn("the newest release's image could not be read", "version", v, "error", err)
+	return ""
 }
 
 // DownloadRelease checks for a newer release and starts its download; when the
@@ -495,7 +622,7 @@ func (m *Module) DownloadRelease(ctx context.Context) (CoreDeploy, error) {
 	if c.Error != "" {
 		return m.recordInstant(ctx, KindDownload, "", "Check failed", DeployFailed, "the release server: "+c.Error)
 	}
-	if !wantsRelease(c.Latest) {
+	if !wantsRelease(c.Latest, c.Image) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")
 	}
 	return m.start(ctx, KindDownload)
@@ -523,7 +650,7 @@ func (m *Module) imageReleaseLoop(ctx context.Context) {
 // something newer; every tick, it tells the operator about a staged release.
 func (m *Module) releaseTick(ctx context.Context) {
 	if c := m.Release(); c.CheckedAt == nil || m.now().Sub(*c.CheckedAt) >= releaseCheckEvery {
-		if c = m.CheckRelease(ctx); c.Error == "" && wantsRelease(c.Latest) {
+		if c = m.CheckRelease(ctx); c.Error == "" && wantsRelease(c.Latest, c.Image) {
 			if _, err := m.start(ctx, KindDownload); err != nil && !errors.Is(err, ErrDeployRunning) {
 				log.Warn("could not start the release download", "error", err)
 			}
@@ -536,7 +663,9 @@ func (m *Module) releaseTick(ctx context.Context) {
 }
 
 // notifyImageRelease tells the operator once that a release is downloaded
-// and ready to install, and clears the marker once the host runs it.
+// and ready to install, and clears the marker once nothing of it waits.
+// A release with a newer image needs a reboot; one that reuses the image
+// the host runs needs none.
 func (m *Module) notifyImageRelease(ctx context.Context) {
 	if m.notify == nil {
 		return
@@ -545,16 +674,27 @@ func (m *Module) notifyImageRelease(ctx context.Context) {
 	defer m.rel.mu.Unlock()
 	st := m.releaseStateLocked()
 	booted := bootedVersion()
+	image := st.Image
+	if image == "" {
+		image = st.Latest
+	}
+	reboot := st.Latest != "" && compareVersions(image, booted) > 0 &&
+		slices.Contains(versionsIn(imageUpdates, stagedImageRE), image)
+	coreOnly := st.Latest != "" && !reboot && compareVersions(image, booted) <= 0 && compareVersions(st.Latest, activeCore()) > 0 &&
+		slices.Contains(versionsIn(filepath.Join(imageUpdates, "core"), coreFileRE), st.Latest)
 	switch {
-	case st.Notified != "" && compareVersions(booted, st.Notified) >= 0:
+	case st.Notified != "" && !reboot && !coreOnly:
 		st.Notified = ""
-	case st.Latest != "" && st.Latest != st.Notified && compareVersions(st.Latest, booted) > 0 &&
-		slices.Contains(versionsIn(imageUpdates, stagedImageRE), st.Latest):
+	case (reboot || coreOnly) && st.Latest != st.Notified:
+		body := "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot."
+		if coreOnly {
+			body = "It is downloaded and verified. Install it from Settings when it suits you; it needs no reboot."
+		}
 		if _, err := m.notify.Send(ctx, notifications.Message{
 			Severity: notifications.Info,
 			Key:      imageReleaseScope + st.Latest,
 			Title:    "Version " + st.Latest + " is ready to install",
-			Body:     "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot.",
+			Body:     body,
 			Path:     "/settings/updates",
 			Event:    "core.available",
 			Code:     notifications.CodeReleaseReady,

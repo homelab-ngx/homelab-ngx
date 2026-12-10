@@ -64,8 +64,9 @@ func (r *Release) Close() {
 }
 
 // Publish lays out version v's update files from out (the image's output
-// folder) as a release, signs its sums and names it the latest. extra lines
-// are appended to SHA256SUMS after it is signed (a tampered release).
+// folder) as a release with its own image, signs its sums and names it the
+// latest; it is the only release served. extra lines are appended to
+// SHA256SUMS after it is signed (a tampered release).
 func (r *Release) Publish(out, v string, tamper string) error {
 	_ = os.RemoveAll(r.Dir)
 	d := filepath.Join(r.Dir, v)
@@ -83,11 +84,36 @@ func (r *Release) Publish(out, v string, tamper string) error {
 		}
 		names = append(names, n)
 	}
+	return r.finish(out, v, v, names, tamper)
+}
+
+// PublishCore adds version v as a release that reuses image's: its core
+// from out and an image file naming image, whose release must be served
+// already (Publish). It is named the latest.
+func (r *Release) PublishCore(out, v, image string) error {
+	if _, err := os.Stat(filepath.Join(r.Dir, image, "SHA256SUMS")); err != nil {
+		return fmt.Errorf("release %s is not served: %w", image, err)
+	}
+	d := filepath.Join(r.Dir, v)
+	_ = os.RemoveAll(d)
+	if err := os.MkdirAll(filepath.Join(d, "core"), 0o755); err != nil {
+		return err
+	}
+	return r.finish(out, v, image, nil, "")
+}
+
+// finish adds release v's core and image file to its folder beside names,
+// writes and signs SHA256SUMS over all of them and names v the latest.
+func (r *Release) finish(out, v, image string, names []string, tamper string) error {
+	d := filepath.Join(r.Dir, v)
 	core := "core/homelab-core_" + v + ".raw"
 	if err := link(filepath.Join(out, core), filepath.Join(d, core)); err != nil {
 		return err
 	}
-	names = append(names, core)
+	if err := os.WriteFile(filepath.Join(d, "image"), []byte(image+"\n"), 0o644); err != nil {
+		return err
+	}
+	names = append(names, core, "image")
 	var sums strings.Builder
 	for _, n := range names {
 		s, err := sum(filepath.Join(d, n))

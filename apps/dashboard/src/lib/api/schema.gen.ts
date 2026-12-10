@@ -5592,6 +5592,8 @@ export interface components {
             checked_at: string | null;
             /** @description Why the last check failed. */
             error?: string;
+            /** @description The image version the newest release comes with: its own, or an older one it reuses. Empty when it could not be read. */
+            image?: string;
             /** @description The newest release there; empty until a check succeeds. */
             latest: string;
             /** @description Where the host looks for releases. */
