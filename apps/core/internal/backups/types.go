@@ -66,9 +66,37 @@ type Destination struct {
 	// PasswordConfirmed restic: the operator confirmed the repository password is saved. A run refuses the destination until then.
 	PasswordConfirmed bool `json:"password_confirmed" doc:"restic: the operator confirmed the repository password is saved. A run refuses the destination until then."`
 	// UsedBy The names of the backups that copy to this destination.
-	UsedBy    []string  `json:"used_by" doc:"The names of the backups that copy to this destination."`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	UsedBy []string `json:"used_by" doc:"The names of the backups that copy to this destination."`
+	// LastCheck restic: the latest repository check; null if it has never been checked.
+	LastCheck *DestinationCheck `json:"last_check" doc:"restic: the latest repository check; null if it has never been checked."`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
+
+// DestinationCheckResult is how a restic repository check ended.
+type DestinationCheckResult string
+
+const (
+	DestinationCheckRunning   DestinationCheckResult = "running"
+	DestinationCheckSuccess   DestinationCheckResult = "success"
+	DestinationCheckFailure   DestinationCheckResult = "failure"
+	DestinationCheckCancelled DestinationCheckResult = "cancelled"
+	DestinationCheckUnknown   DestinationCheckResult = "unknown"
+)
+
+// Schema documents DestinationCheckResult as its enum.
+func (DestinationCheckResult) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(DestinationCheckRunning, DestinationCheckSuccess, DestinationCheckFailure,
+		DestinationCheckCancelled, DestinationCheckUnknown)
+}
+
+// DestinationCheck is the latest repository check of a restic destination
+// (restic check --read-data-subset=5%).
+type DestinationCheck struct {
+	StartedAt  time.Time              `json:"started_at"`
+	FinishedAt *time.Time             `json:"finished_at"`
+	Result     DestinationCheckResult `json:"result"`
+	Error      string                 `json:"error"`
 }
 
 // S3Input is an S3 destination as the operator enters it.
@@ -514,6 +542,12 @@ func nullable(s *huma.Schema, prop, doc string) {
 	if p := s.Properties[prop]; p != nil && p.Ref != "" {
 		s.Properties[prop] = &huma.Schema{Description: doc, OneOf: []*huma.Schema{{Ref: p.Ref}, {Type: "null"}}}
 	}
+}
+
+// TransformSchema makes last_check nullable.
+func (Destination) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	nullable(s, "last_check", "restic: the latest repository check; null if it has never been checked.")
+	return s
 }
 
 // TransformSchema makes last_run nullable.

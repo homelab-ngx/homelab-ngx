@@ -66,6 +66,7 @@ type destOut struct{ Body Destination }
 type destCreatedOut struct{ Body DestinationCreated }
 type previewOut struct{ Body BackupPreview }
 type destTestOut struct{ Body DestinationTest }
+type destCheckOut struct{ Body DestinationCheck }
 type passwordOut struct{ Body DestinationPassword }
 type settingsIn struct{ Body BackupSettings }
 type settingsOut struct{ Body BackupSettings }
@@ -197,6 +198,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Description: "Answers 200 either way; `ok` says whether the destination answered and `detail` why not.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.testDestination)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "checkBackupDestination", Method: http.MethodPost, Path: "/backup-destinations/{id}/check", Tags: tags,
+		Summary:       "Start a repository check on a restic destination.",
+		DefaultStatus: http.StatusAccepted,
+		Description: "Runs `restic check --read-data-subset=5%` in the backup slice while holding the destination's lock. " +
+			"Errors: `400 invalid_destination` when not restic; `404 unknown_destination`; " +
+			"`409 already_running`; `409 not_ready` when the password is not confirmed; `409 shutting_down`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
+	}, h.checkDestination)
 	httpx.Register(a, httpx.ScopeOperator, read("confirmBackupDestinationPassword", http.MethodPost,
 		"/backup-destinations/{id}/confirm-password",
 		"Record that a restic repository's password is saved, so runs may use it.",
@@ -386,6 +396,14 @@ func (h *HTTP) testDestination(ctx context.Context, in *idIn) (*destTestOut, err
 		return nil, problem(err)
 	}
 	return &destTestOut{Body: t}, nil
+}
+
+func (h *HTTP) checkDestination(ctx context.Context, in *idIn) (*destCheckOut, error) {
+	chk, err := h.svc.CheckDestination(ctx, in.Id)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &destCheckOut{Body: chk}, nil
 }
 
 func (h *HTTP) confirmPassword(ctx context.Context, in *idIn) (*destOut, error) {

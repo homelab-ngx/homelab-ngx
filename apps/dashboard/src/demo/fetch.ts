@@ -867,6 +867,15 @@ const posts: Acts<"post"> = {
     cancelBackup(h, Number(c.path.id)),
     { status: 204 }
   ),
+  "/backup-destinations/{id}/check": (h, c) => {
+    const d = h.destinations.find((x) => x.id === Number(c.path.id));
+    if (!d) throw missing("destination");
+    if (d.kind !== "restic")
+      throw new DemoProblem(400, "invalid_destination", "only a restic destination can be checked");
+    const now = iso(h.now());
+    d.last_check = { started_at: now, finished_at: now, result: "success", error: "" };
+    return { status: 202, body: { started_at: now, finished_at: null, result: "running", error: "" } };
+  },
   "/backup-coverage/ignored": (h, c) => {
     const stack = String(c.body.stack ?? "").trim();
     if (!stack) throw new DemoProblem(400, "invalid_stack", "stack is required");

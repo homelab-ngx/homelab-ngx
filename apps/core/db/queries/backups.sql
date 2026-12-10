@@ -170,3 +170,26 @@ DELETE FROM backup_ignored_stacks WHERE stack = ?;
 
 -- name: UpdateBackupSourcePath :exec
 UPDATE backup_sources SET path = ? WHERE id = ?;
+
+-- ---- destination checks ----
+
+-- StartBackupDestinationCheck replaces the destination's check with one in flight.
+-- name: StartBackupDestinationCheck :exec
+INSERT INTO backup_destination_checks (destination_id, started_at, result) VALUES (?, ?, 'running')
+ON CONFLICT (destination_id) DO UPDATE SET
+    started_at = excluded.started_at, finished_at = NULL, result = 'running', error = '';
+
+-- name: FinishBackupDestinationCheck :exec
+UPDATE backup_destination_checks SET finished_at = ?, result = ?, error = ? WHERE destination_id = ?;
+
+-- name: GetBackupDestinationCheck :one
+SELECT * FROM backup_destination_checks WHERE destination_id = ?;
+
+-- name: ListBackupDestinationChecks :many
+SELECT * FROM backup_destination_checks ORDER BY destination_id;
+
+-- name: RunningBackupDestinationChecks :many
+SELECT * FROM backup_destination_checks WHERE result = 'running' ORDER BY destination_id;
+
+-- name: DeleteBackupDestinationCheck :exec
+DELETE FROM backup_destination_checks WHERE destination_id = ?;

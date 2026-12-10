@@ -184,6 +184,7 @@ describe("the tray", () => {
     expect(notificationHref("backup-stopped:4")).toBe("/backups/4");
     expect(notificationHref("backup-stale:7")).toBe("/backups/7");
     expect(notificationHref("backup-coverage:home")).toBe("/backups");
+    expect(notificationHref("backup-dest-check:3")).toBe("/backups#destinations");
     expect(notificationHref("disk:sdb:smart")).toBe("/storage");
     expect(notificationHref("disk-remove:sdc")).toBe("/storage");
     expect(notificationHref("image-release:0.4.3")).toBe("/settings/updates");

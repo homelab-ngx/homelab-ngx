@@ -199,6 +199,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a repository check on a restic destination.
+         * @description Runs `restic check --read-data-subset=5%` in the backup slice while holding the destination's lock. Errors: `400 invalid_destination` when not restic; `404 unknown_destination`; `409 already_running`; `409 not_ready` when the password is not confirmed; `409 shutting_down`.
+         */
+        post: operations["checkBackupDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/confirm-password": {
         parameters: {
             query?: never;
@@ -3814,6 +3834,8 @@ export interface components {
             keep: components["schemas"]["Keep"];
             /** @enum {string} */
             kind: "s3" | "restic";
+            /** @description restic: the latest repository check; null if it has never been checked. */
+            last_check: components["schemas"]["DestinationCheck"] | null;
             name: string;
             /** @description restic: the operator confirmed the repository password is saved. A run refuses the destination until then. */
             password_confirmed: boolean;
@@ -3823,6 +3845,15 @@ export interface components {
             updated_at: string;
             /** @description The names of the backups that copy to this destination. */
             used_by: string[];
+        };
+        DestinationCheck: {
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @enum {string} */
+            result: "running" | "success" | "failure" | "cancelled" | "unknown";
+            /** Format: date-time */
+            started_at: string;
         };
         DestinationCreated: {
             destination: components["schemas"]["Destination"];
@@ -5026,7 +5057,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -5074,7 +5105,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -5102,7 +5133,7 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */
@@ -8420,6 +8451,123 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    checkBackupDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationCheck"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Not Found */
             404: {

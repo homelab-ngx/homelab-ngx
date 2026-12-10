@@ -53,6 +53,15 @@ func (q *Queries) DeleteBackupDestination(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteBackupDestinationCheck = `-- name: DeleteBackupDestinationCheck :exec
+DELETE FROM backup_destination_checks WHERE destination_id = ?
+`
+
+func (q *Queries) DeleteBackupDestinationCheck(ctx context.Context, destinationID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBackupDestinationCheck, destinationID)
+	return err
+}
+
 const deleteBackupPreview = `-- name: DeleteBackupPreview :exec
 DELETE FROM backup_previews WHERE backup_id = ?
 `
@@ -95,6 +104,27 @@ DELETE FROM backup_ignored_stacks WHERE stack = ?
 
 func (q *Queries) DeleteIgnoredBackupStack(ctx context.Context, stack string) error {
 	_, err := q.db.ExecContext(ctx, deleteIgnoredBackupStack, stack)
+	return err
+}
+
+const finishBackupDestinationCheck = `-- name: FinishBackupDestinationCheck :exec
+UPDATE backup_destination_checks SET finished_at = ?, result = ?, error = ? WHERE destination_id = ?
+`
+
+type FinishBackupDestinationCheckParams struct {
+	FinishedAt    *int64
+	Result        string
+	Error         string
+	DestinationID int64
+}
+
+func (q *Queries) FinishBackupDestinationCheck(ctx context.Context, arg FinishBackupDestinationCheckParams) error {
+	_, err := q.db.ExecContext(ctx, finishBackupDestinationCheck,
+		arg.FinishedAt,
+		arg.Result,
+		arg.Error,
+		arg.DestinationID,
+	)
 	return err
 }
 
@@ -188,6 +218,23 @@ func (q *Queries) GetBackupDestination(ctx context.Context, id int64) (BackupDes
 		&i.PasswordConfirmedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBackupDestinationCheck = `-- name: GetBackupDestinationCheck :one
+SELECT destination_id, started_at, finished_at, result, error FROM backup_destination_checks WHERE destination_id = ?
+`
+
+func (q *Queries) GetBackupDestinationCheck(ctx context.Context, destinationID int64) (BackupDestinationCheck, error) {
+	row := q.db.QueryRowContext(ctx, getBackupDestinationCheck, destinationID)
+	var i BackupDestinationCheck
+	err := row.Scan(
+		&i.DestinationID,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Result,
+		&i.Error,
 	)
 	return i, err
 }
@@ -517,6 +564,39 @@ func (q *Queries) LastSuccessfulBackupRuns(ctx context.Context) ([]BackupRun, er
 			&i.Files,
 			&i.Bytes,
 			&i.Steps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackupDestinationChecks = `-- name: ListBackupDestinationChecks :many
+SELECT destination_id, started_at, finished_at, result, error FROM backup_destination_checks ORDER BY destination_id
+`
+
+func (q *Queries) ListBackupDestinationChecks(ctx context.Context) ([]BackupDestinationCheck, error) {
+	rows, err := q.db.QueryContext(ctx, listBackupDestinationChecks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BackupDestinationCheck
+	for rows.Next() {
+		var i BackupDestinationCheck
+		if err := rows.Scan(
+			&i.DestinationID,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Result,
+			&i.Error,
 		); err != nil {
 			return nil, err
 		}
@@ -939,6 +1019,39 @@ func (q *Queries) RecentBackupRuns(ctx context.Context, startedAt int64) ([]Back
 	return items, nil
 }
 
+const runningBackupDestinationChecks = `-- name: RunningBackupDestinationChecks :many
+SELECT destination_id, started_at, finished_at, result, error FROM backup_destination_checks WHERE result = 'running' ORDER BY destination_id
+`
+
+func (q *Queries) RunningBackupDestinationChecks(ctx context.Context) ([]BackupDestinationCheck, error) {
+	rows, err := q.db.QueryContext(ctx, runningBackupDestinationChecks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BackupDestinationCheck
+	for rows.Next() {
+		var i BackupDestinationCheck
+		if err := rows.Scan(
+			&i.DestinationID,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Result,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const runningBackupPreviews = `-- name: RunningBackupPreviews :many
 SELECT backup_id, started_at, finished_at, result, error, items FROM backup_previews WHERE result = 'running' ORDER BY backup_id
 `
@@ -1011,6 +1124,25 @@ func (q *Queries) RunningBackupRuns(ctx context.Context) ([]BackupRun, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const startBackupDestinationCheck = `-- name: StartBackupDestinationCheck :exec
+
+INSERT INTO backup_destination_checks (destination_id, started_at, result) VALUES (?, ?, 'running')
+ON CONFLICT (destination_id) DO UPDATE SET
+    started_at = excluded.started_at, finished_at = NULL, result = 'running', error = ''
+`
+
+type StartBackupDestinationCheckParams struct {
+	DestinationID int64
+	StartedAt     int64
+}
+
+// ---- destination checks ----
+// StartBackupDestinationCheck replaces the destination's check with one in flight.
+func (q *Queries) StartBackupDestinationCheck(ctx context.Context, arg StartBackupDestinationCheckParams) error {
+	_, err := q.db.ExecContext(ctx, startBackupDestinationCheck, arg.DestinationID, arg.StartedAt)
+	return err
 }
 
 const startBackupPreview = `-- name: StartBackupPreview :exec

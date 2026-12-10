@@ -55,6 +55,14 @@ func (s *Service) Running(ctx context.Context) ([]string, error) {
 			out = append(out, name)
 		}
 	}
+	if checks, err := s.runningChecks(ctx); err == nil {
+		for _, name := range checks {
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
 	sort.Strings(out)
 	return out, nil
 }
@@ -91,8 +99,11 @@ func (s *Service) stopUnit(ctx context.Context, unit string) error {
 	return nil
 }
 
-// Halt stops the named running backup before pool mounts are released.
+// Halt stops the named running backup or destination check before pool mounts are released.
 func (s *Service) Halt(ctx context.Context, name string) error {
+	if handled, err := s.haltCheck(ctx, name); handled {
+		return err
+	}
 	rows, err := s.q.RunningBackupRuns(ctx)
 	if err != nil {
 		return err

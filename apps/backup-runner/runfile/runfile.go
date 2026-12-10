@@ -69,6 +69,11 @@ type Spec struct {
 	// CheckOnly only checks that each destination can be reached: one
 	// destination item each, no folders, no restic init and no prune.
 	CheckOnly bool `json:"check_only,omitempty"`
+	// CheckRepo runs `restic check --read-data-subset=5%` on each restic
+	// destination. The runner does it only when it is also started with
+	// --check-repo, so a runner that does not know the mode refuses instead of
+	// copying.
+	CheckRepo bool `json:"check_repo,omitempty"`
 	// Preview compares every folder with its destination and changes nothing
 	// there. The runner does it only when it is also started with --preview,
 	// so a runner that does not know the mode refuses instead of copying.

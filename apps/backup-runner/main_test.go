@@ -162,6 +162,22 @@ func fakeRestic(args []string) int {
 		}
 		fmt.Println("Applying Policy: keep 7 daily snapshots")
 		return 0
+	case "check":
+		if statErr != nil {
+			fmt.Fprintln(os.Stderr, "Fatal: repository does not exist")
+			return 10
+		}
+		if string(pw) != "restic-secret" {
+			fmt.Fprintln(os.Stderr, "Fatal: wrong password or no key found")
+			return 12
+		}
+		if os.Getenv("FAKE_RESTIC") == "checkfail" {
+			fmt.Fprintln(os.Stderr, "pack abc contains 1 error")
+			fmt.Fprintln(os.Stderr, "Fatal: repository contains errors")
+			return 1
+		}
+		fmt.Println("no errors were found")
+		return 0
 	}
 	return 2
 }
@@ -245,6 +261,9 @@ func (e *env) run() (int, *runfile.State) {
 	args := []string{"--spec", spec, "--state", e.state}
 	if e.spec.Preview {
 		args = append(args, "--preview")
+	}
+	if e.spec.CheckRepo {
+		args = append(args, "--check-repo")
 	}
 	code := realMain(args, &stderr)
 	if _, err := os.Stat(spec); !os.IsNotExist(err) {
@@ -895,6 +914,92 @@ func TestStandardLibraryOnly(t *testing.T) {
 	if _, err := os.Stat("go.sum"); err == nil {
 		t.Errorf("go.sum exists; the module must have no dependencies")
 	}
+}
+
+func TestResticCheckRepo(t *testing.T) {
+	t.Run("ok", func(t *testing.T) {
+		e := newEnv(t)
+		dest := e.restic(1, "offsite", false)
+		os.MkdirAll(dest.Repository, 0o700)
+		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
+		e.spec.CheckRepo = true
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st := e.run()
+		if code != exitOK {
+			t.Fatalf("exit = %d, state = %+v", code, st)
+		}
+		want(t, st, runfile.ResultSuccess, "offsite=success")
+		calls := e.calls()
+		if len(calls) != 1 || calls[0].Tool != "restic" ||
+			strings.Join(calls[0].Args, " ") != "check --read-data-subset=5% --retry-lock 5m" {
+			t.Fatalf("restic calls = %+v", calls)
+		}
+		if left, _ := filepath.Glob(filepath.Join(e.spec.WorkDir, "*")); len(left) != 0 {
+			t.Errorf("work dir not cleaned: %v", left)
+		}
+	})
+
+	t.Run("corrupt", func(t *testing.T) {
+		e := newEnv(t)
+		t.Setenv("FAKE_RESTIC", "checkfail")
+		dest := e.restic(1, "offsite", false)
+		os.MkdirAll(dest.Repository, 0o700)
+		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
+		e.spec.CheckRepo = true
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st := e.run()
+		if code != exitFailed {
+			t.Fatalf("exit = %d, want failed", code)
+		}
+		want(t, st, runfile.ResultFailure, "offsite=failure")
+		if !strings.Contains(st.Items[0].Error, "repository contains errors") {
+			t.Errorf("error = %q", st.Items[0].Error)
+		}
+	})
+
+	t.Run("missing repo and wrong password", func(t *testing.T) {
+		e := newEnv(t)
+		dest := e.restic(1, "offsite", true)
+		e.spec.CheckRepo = true
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st := e.run()
+		if code != exitFailed || st.Items[0].Error != "the repository does not exist" {
+			t.Fatalf("missing repo: exit=%d err=%q", code, st.Items[0].Error)
+		}
+
+		os.MkdirAll(dest.Repository, 0o700)
+		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
+		dest.Password = "bad-password"
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st = e.run()
+		if code != exitFailed || st.Items[0].Error != "wrong password for this repository" {
+			t.Fatalf("wrong password: exit=%d err=%q", code, st.Items[0].Error)
+		}
+	})
+
+	t.Run("non-restic refused", func(t *testing.T) {
+		e := newEnv(t)
+		e.spec.CheckRepo = true
+		e.spec.Destinations = []runfile.Destination{e.rclone(1, "bucket", "r:bucket")}
+		code, st := e.run()
+		if code != exitFailed || !strings.Contains(st.Items[0].Error, "restic") {
+			t.Fatalf("non-restic: exit=%d err=%q", code, st.Items[0].Error)
+		}
+	})
+
+	t.Run("spec and flag must agree", func(t *testing.T) {
+		e := newEnv(t)
+		e.spec.CheckRepo = true
+		e.spec.Destinations = []runfile.Destination{e.restic(1, "offsite", false)}
+		var stderr bytes.Buffer
+		if code := realMain([]string{"--spec", e.writeSpec(), "--state", e.state}, &stderr); code != exitUsage {
+			t.Errorf("missing flag exit = %d, want %d", code, exitUsage)
+		}
+		e.spec.CheckRepo = false
+		if code := realMain([]string{"--spec", e.writeSpec(), "--state", e.state, "--check-repo"}, &stderr); code != exitUsage {
+			t.Errorf("extra flag exit = %d, want %d", code, exitUsage)
+		}
+	})
 }
 
 func TestBwlimitKiB(t *testing.T) {

@@ -45,6 +45,14 @@ type BackupDestination struct {
 	UpdatedAt           int64
 }
 
+type BackupDestinationCheck struct {
+	DestinationID int64
+	StartedAt     int64
+	FinishedAt    *int64
+	Result        string
+	Error         string
+}
+
 type BackupIgnoredStack struct {
 	Stack     string
 	IgnoredAt int64

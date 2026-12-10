@@ -198,7 +198,7 @@ func (s *Service) destination(ctx context.Context, id int64) (store.BackupDestin
 	return row, err
 }
 
-func destinationView(row store.BackupDestination, usedBy []string) Destination {
+func destinationView(row store.BackupDestination, usedBy []string, chk *store.BackupDestinationCheck) Destination {
 	cfg := parseDestConfig(row)
 	d := Destination{
 		Id: row.ID, Name: row.Name, Kind: DestinationKind(row.Kind), DeleteRemoved: row.DeleteRemoved,
@@ -207,7 +207,7 @@ func destinationView(row store.BackupDestination, usedBy []string) Destination {
 		},
 		PasswordConfirmed: row.PasswordConfirmedAt != nil,
 		S3:                cfg.S3,
-		UsedBy:            usedBy, CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
+		UsedBy:            usedBy, LastCheck: checkView(chk), CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
 	}
 	if d.UsedBy == nil {
 		d.UsedBy = []string{}
@@ -258,9 +258,17 @@ func (s *Service) Destinations(ctx context.Context) ([]Destination, error) {
 	if err != nil {
 		return nil, err
 	}
+	checks, err := s.q.ListBackupDestinationChecks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	checkByDest := make(map[int64]*store.BackupDestinationCheck, len(checks))
+	for i := range checks {
+		checkByDest[checks[i].DestinationID] = &checks[i]
+	}
 	out := make([]Destination, 0, len(rows))
 	for _, row := range rows {
-		d := destinationView(row, used[row.ID])
+		d := destinationView(row, used[row.ID], checkByDest[row.ID])
 		if d.Restic != nil {
 			// The names of the stored credentials help the operator see what is
 			// set; the secret is only opened for them.
@@ -404,8 +412,9 @@ func (s *Service) UpdateDestination(ctx context.Context, id int64, in Destinatio
 	if err != nil {
 		return Destination{}, err
 	}
+	oldCfg := parseDestConfig(row)
 	if cfg.Restic != nil {
-		cfg.Restic.Init = parseDestConfig(row).Restic != nil && parseDestConfig(row).Restic.Init
+		cfg.Restic.Init = oldCfg.Restic != nil && oldCfg.Restic.Init
 	}
 	sealed, err := s.seal(sec)
 	if err != nil {
@@ -424,6 +433,10 @@ func (s *Service) UpdateDestination(ctx context.Context, id int64, in Destinatio
 	if err != nil {
 		return Destination{}, err
 	}
+	if cfg.Restic != nil && oldCfg.Restic != nil && cfg.Restic.Repository != oldCfg.Restic.Repository {
+		_ = s.q.DeleteBackupDestinationCheck(ctx, id)
+		s.resolve(ctx, destCheckKey(id))
+	}
 	return s.destinationByID(ctx, id)
 }
 
@@ -440,9 +453,16 @@ func (s *Service) DeleteDestination(ctx context.Context, id int64) error {
 	if n > 0 {
 		return fmt.Errorf("%w: %s", ErrDestinationInUse, row.Name)
 	}
+	s.mu.Lock()
+	busy := s.checking[id]
+	s.mu.Unlock()
+	if busy {
+		return fmt.Errorf("%w: %s", ErrAlreadyRunning, row.Name)
+	}
 	if err := s.q.DeleteBackupDestination(ctx, id); err != nil {
 		return err
 	}
+	s.resolve(ctx, destCheckKey(id))
 	s.log.Info("backup destination deleted", "destination", row.Name)
 	return nil
 }

@@ -47,6 +47,7 @@ func realMain(args []string, stderr io.Writer) int {
 	specPath := fs.String("spec", "", "path of the run's spec file (deleted once read)")
 	statePath := fs.String("state", "", "path of the state file to write")
 	preview := fs.Bool("preview", false, "compare the folders with their destinations and change nothing there")
+	checkRepo := fs.Bool("check-repo", false, "verify each restic destination's repository")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -64,13 +65,17 @@ func realMain(args []string, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	// Both the spec and the argument must ask for a preview. A runner older
-	// than the mode fails on the argument, and never copies a preview's spec.
+	// Both the spec and the argument must ask for a preview or repo check. A
+	// runner older than the mode fails on the argument, and never copies its spec.
 	if spec.Preview != *preview || (spec.Preview && spec.CheckOnly) {
 		fmt.Fprintln(stderr, "the spec and --preview do not agree")
 		return exitUsage
 	}
-	if spec.CheckOnly {
+	if spec.CheckRepo != *checkRepo || (spec.CheckRepo && (spec.CheckOnly || spec.Preview)) {
+		fmt.Fprintln(stderr, "the spec and --check-repo do not agree")
+		return exitUsage
+	}
+	if spec.CheckOnly || spec.CheckRepo {
 		spec.Folders = nil
 	}
 
@@ -248,6 +253,24 @@ func (r *runner) destination(ctx context.Context, d int) {
 	dest := r.spec.Destinations[d]
 	di := r.item(d, -1)
 	r.start(di)
+
+	if r.spec.CheckRepo {
+		if dest.Kind != runfile.KindRestic {
+			r.fail(di, "only restic destinations support repository checks")
+			return
+		}
+		rt := &resticTool{r: r, dest: dest}
+		defer rt.cleanup()
+		if err := rt.checkRepo(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			r.fail(di, err.Error())
+			return
+		}
+		r.end(di, outcome{result: runfile.ResultSuccess})
+		return
+	}
 
 	if r.spec.Preview && dest.Kind == runfile.KindRestic {
 		const note = "restic destinations are not previewed"

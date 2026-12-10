@@ -401,15 +401,15 @@ type resticTool struct {
 	lists  []string
 }
 
-func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error) {
+func (t *resticTool) setup() error {
 	bin, err := toolPath("restic", "RESTIC_BIN", resticBin)
 	if err != nil {
-		return "", err
+		return err
 	}
 	t.bin = bin
 	t.pwFile = filepath.Join(t.r.spec.WorkDir, fmt.Sprintf("dest-%d.restic.key", t.dest.ID))
 	if err := os.WriteFile(t.pwFile, []byte(t.dest.Password), 0o600); err != nil {
-		return "", fmt.Errorf("write restic password file: %w", err)
+		return fmt.Errorf("write restic password file: %w", err)
 	}
 	// Credentials travel in the environment of restic alone, never in argv.
 	for k, v := range t.dest.Env {
@@ -418,6 +418,13 @@ func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error
 	t.env = append(t.env, "RESTIC_REPOSITORY="+t.dest.Repository, "RESTIC_PASSWORD_FILE="+t.pwFile)
 	if t.r.spec.CacheDir != "" {
 		t.env = append(t.env, "RESTIC_CACHE_DIR="+t.r.spec.CacheDir)
+	}
+	return nil
+}
+
+func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error) {
+	if err := t.setup(); err != nil {
+		return "", err
 	}
 
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
@@ -448,6 +455,25 @@ func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error
 		return "", nil
 	}
 	return "", errors.New(exitError("restic", code, last))
+}
+
+// checkRepo verifies the repository's structure and reads 5% of its pack data.
+func (t *resticTool) checkRepo(ctx context.Context) error {
+	if err := t.setup(); err != nil {
+		return err
+	}
+	code, last, err := t.run(ctx, []string{"check", "--read-data-subset=5%", "--retry-lock", "5m"}, nil, false)
+	switch {
+	case err != nil:
+		return err
+	case code == 0:
+		return nil
+	case code == resticWrongPassword:
+		return errors.New("wrong password for this repository")
+	case code == resticNoRepository:
+		return errors.New("the repository does not exist")
+	}
+	return errors.New(exitError("restic", code, last))
 }
 
 // resticLine is one of restic's JSON messages.

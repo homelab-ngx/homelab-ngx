@@ -20,6 +20,7 @@
     backupState,
     busy,
     canPreview,
+    CHECK_STATE,
     dayMarks,
     describeKeep,
     destinationWhere,
@@ -42,7 +43,7 @@
   const destinations = createQuery(() => ({
     queryKey: backupKeys.destinations,
     queryFn: () => call<Destination[]>(api.GET("/backup-destinations")),
-    refetchInterval: poll.slow,
+    refetchInterval: (q) => (q.state.data?.some((d) => d.last_check?.result === "running") ? poll.live : poll.slow),
   }));
   const coverage = createQuery(() => ({
     queryKey: backupKeys.coverage,
@@ -116,6 +117,7 @@
     });
 
   const duplicate = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/duplicate", at(d.id))));
+  const checkDest = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/check", at(d.id))));
   const ignoreStack = (stack: string) =>
     op.mutate(() => call(api.POST("/backup-coverage/ignored", { body: { stack } })));
   const unignoreStack = (stack: string) =>
@@ -399,6 +401,23 @@
   {/if}
 {/snippet}
 
+{#snippet lastCheck(d: Destination)}
+  {#if d.kind !== "restic"}
+    <span class="text-muted">–</span>
+  {:else if !d.last_check}
+    <span class="text-muted">Not checked</span>
+  {:else}
+    {@const c = d.last_check}
+    {@const cs = CHECK_STATE[c.result]}
+    {@const at = c.finished_at ?? c.started_at}
+    <Pill tone={cs.tone}>{cs.label}</Pill>
+    <div class="mt-0.5 text-xs whitespace-nowrap text-muted" title={stamp(at)}>{ago(at)}</div>
+    {#if c.error && c.result === "failure"}
+      <div class="mt-0.5 max-w-56 text-xs break-words text-bad">{c.error}</div>
+    {/if}
+  {/if}
+{/snippet}
+
 {#snippet backupChips(names: string[])}
   {#each names as name (name)}
     {@const id = backupIdByName.get(name)}
@@ -432,6 +451,11 @@
             <th scope="col" class="label px-3 py-2">Destination</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
             <th scope="col" class="label px-3 py-2">State</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">
+              <Help label="Last Check">
+                Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
+              </Help>
+            </th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
@@ -454,6 +478,10 @@
                   <dd class="truncate" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
                   <dt class="text-muted">Retention</dt>
                   <dd>{@render retention(d)}</dd>
+                  {#if d.kind === "restic"}
+                    <dt class="text-muted">Last Check</dt>
+                    <dd>{@render lastCheck(d)}</dd>
+                  {/if}
                   {#if d.used_by.length > 0}
                     <dt class="text-muted">Used By</dt>
                     <dd class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</dd>
@@ -465,6 +493,7 @@
                 <Pill tone={st.tone}>{st.label}</Pill>
                 {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
               </td>
+              <td class="px-3 py-2.5 max-md:hidden">{@render lastCheck(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">
                 <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
               </td>
@@ -483,7 +512,17 @@
                     name={d.name}
                     items={[
                       { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
-                      ...(d.kind === "restic" ? [{ label: d.password_confirmed ? "Show Password" : "Show and Save Password", onSelect: () => (password = { destination: d, generated: "" }) }] : []),
+                      ...(d.kind === "restic"
+                        ? [
+                            {
+                              label: "Check Repository",
+                              disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
+                              title: !d.password_confirmed ? "Confirm the password first." : undefined,
+                              onSelect: () => checkDest(d),
+                            },
+                            { label: d.password_confirmed ? "Show Password" : "Show and Save Password", onSelect: () => (password = { destination: d, generated: "" }) },
+                          ]
+                        : []),
                       { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
                       {
                         label: "Remove Destination…",
@@ -498,7 +537,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="px-3 py-3 text-muted">Loading…</td></tr>
+            <tr><td colspan="8" class="px-3 py-3 text-muted">Loading…</td></tr>
           {/each}
         </tbody>
       </table>

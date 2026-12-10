@@ -49,6 +49,8 @@ func destPath(id int64, suffix string) string {
 	return fmt.Sprintf("/backup-destinations/%d%s", id, suffix)
 }
 
+var destCheckPoll = 2 * time.Second
+
 func backupCmd() *cli.Command {
 	// one resolves the first argument to a backup and calls fn with its id.
 	one := func(usage string, fn func(c *cli.Context, id int64, ref string) error) cli.ActionFunc {
@@ -524,9 +526,9 @@ func destCmd() *cli.Command {
 						return printJSON(list)
 					}
 					w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-					fmt.Fprintln(w, "NAME\tKIND\tWHERE\tUSED BY")
+					fmt.Fprintln(w, "NAME\tKIND\tWHERE\tLAST CHECK\tUSED BY")
 					for _, d := range *list {
-						fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", d.Name, d.Kind, destWhere(d), dash(strings.Join(d.UsedBy, ", ")))
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", d.Name, d.Kind, destWhere(d), destLastCheck(d), dash(strings.Join(d.UsedBy, ", ")))
 					}
 					return w.Flush()
 				},
@@ -601,6 +603,28 @@ func destCmd() *cli.Command {
 					fmt.Fprintln(os.Stdout, res.Detail)
 					return nil
 				})},
+			{
+				Name: "check", Usage: "Verify a restic destination's repository (reads 5% of its data)", ArgsUsage: "<destination>",
+				Flags: []cli.Flag{&cli.BoolFlag{Name: "no-wait", Usage: "start the check and return without waiting for it to finish"}},
+				Action: func(c *cli.Context) error {
+					args, flags := argsAndBools(c, "no-wait")
+					if len(args) < 1 {
+						return fmt.Errorf("usage: homelab backup dest check <destination> [--no-wait]")
+					}
+					d, err := destinationByRef(c, args[0])
+					if err != nil {
+						return err
+					}
+					started, err := call[backups.DestinationCheck](c.Context, http.MethodPost, destPath(d.Id, "/check"), nil)
+					if err != nil {
+						return err
+					}
+					if flags["no-wait"] {
+						return emit(c, started, fmt.Sprintf("Started repository check of %s.", d.Name))
+					}
+					return followDestCheck(c, d.Id, d.Name, started.StartedAt)
+				},
+			},
 			{Name: "confirm", Usage: "Confirm a restic repository's password is saved, so runs may use it", ArgsUsage: "<destination>",
 				Action: one("homelab backup dest confirm <destination>", func(c *cli.Context, d backups.Destination) error {
 					out, err := call[backups.Destination](c.Context, http.MethodPost, destPath(d.Id, "/confirm-password"), nil)
@@ -623,6 +647,56 @@ func destCmd() *cli.Command {
 					return nil
 				})},
 		},
+	}
+}
+
+func destLastCheck(d backups.Destination) string {
+	if d.LastCheck == nil {
+		return "-"
+	}
+	if d.LastCheck.Result == backups.DestinationCheckRunning {
+		return string(d.LastCheck.Result)
+	}
+	at := d.LastCheck.StartedAt
+	if d.LastCheck.FinishedAt != nil {
+		at = *d.LastCheck.FinishedAt
+	}
+	return fmt.Sprintf("%s (%s)", d.LastCheck.Result, at.Local().Format(time.RFC3339))
+}
+
+func followDestCheck(c *cli.Context, id int64, name string, started time.Time) error {
+	for {
+		select {
+		case <-c.Context.Done():
+			return c.Context.Err()
+		case <-time.After(destCheckPoll):
+		}
+		d, err := destinationByRef(c, strconv.FormatInt(id, 10))
+		if err != nil {
+			return err
+		}
+		chk := d.LastCheck
+		if chk == nil || !chk.StartedAt.Equal(started) {
+			return fmt.Errorf("lost track of the repository check of %s", name)
+		}
+		if chk.Result == backups.DestinationCheckRunning {
+			continue
+		}
+		if jsonFlag(c) {
+			if err := printJSON(chk); err != nil {
+				return err
+			}
+		}
+		if chk.Result != backups.DestinationCheckSuccess {
+			if chk.Error != "" {
+				return fmt.Errorf("%s check %s: %s", name, chk.Result, chk.Error)
+			}
+			return fmt.Errorf("%s check %s", name, chk.Result)
+		}
+		if !jsonFlag(c) {
+			fmt.Fprintf(os.Stdout, "Repository check of %s passed (took %s).\n", name, took(chk.StartedAt, chk.FinishedAt))
+		}
+		return nil
 	}
 }
 

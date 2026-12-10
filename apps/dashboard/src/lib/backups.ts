@@ -12,6 +12,7 @@ export type RunStep = Schema<"BackupRunStep">;
 export type Preview = Schema<"BackupPreview">;
 export type PreviewItem = Schema<"BackupPreviewItem">;
 export type Destination = Schema<"Destination">;
+export type DestinationCheck = Schema<"DestinationCheck">;
 export type DestinationInput = Schema<"DestinationInput">;
 export type Coverage = Schema<"Coverage">;
 export type Exclude = Schema<"Exclude">;
@@ -216,6 +217,14 @@ export const STEP_STATE: Record<RunStep["result"], State> = {
   failure: { tone: "bad", label: "failed" },
   skipped: { tone: "idle", label: "skipped" },
   cancelled: { tone: "warn", label: "stopped" },
+};
+
+export const CHECK_STATE: Record<DestinationCheck["result"], State> = {
+  running: { tone: "info", label: "checking" },
+  success: { tone: "ok", label: "ok" },
+  failure: { tone: "bad", label: "failed" },
+  cancelled: { tone: "warn", label: "stopped" },
+  unknown: { tone: "idle", label: "unknown" },
 };
 
 /** A run or a preview is in flight: the backup can be stopped, and nothing else started. */

@@ -224,16 +224,22 @@ type Service struct {
 	hc     HealthPinger
 	log    *slog.Logger
 
-	mu          sync.Mutex
-	base        context.Context // set by Run; parent of every run's context
-	goingDown   bool
-	running     map[int64]int64              // backup id -> run id in flight
-	startCancel map[int64]context.CancelFunc // cancels prepare/snapshot before launch
-	runDone     map[int64]chan struct{}      // closed by release when a run goroutine finishes
-	previewing  map[int64]bool               // the flight in running is a preview (run id 0)
-	cancelled   map[int64]bool               // the operator asked for the flight to stop
-	cron        *cron.Cron
-	sig         string // signature of what cron was built from
+	mu                sync.Mutex
+	base              context.Context // set by Run; parent of every run's context
+	goingDown         bool
+	running           map[int64]int64              // backup id -> run id in flight
+	startCancel       map[int64]context.CancelFunc // cancels prepare/snapshot before launch
+	runDone           map[int64]chan struct{}      // closed by release when a run goroutine finishes
+	previewing        map[int64]bool               // the flight in running is a preview (run id 0)
+	cancelled         map[int64]bool               // the operator asked for the flight to stop
+	destLocks         map[int64]chan struct{}      // per-destination lock held by runs and checks
+	checking          map[int64]bool               // destination id -> repo check in flight
+	checkCancel       map[int64]context.CancelFunc // cancels lock wait before check launch
+	checkDone         map[int64]chan struct{}      // closed when a check goroutine finishes
+	checkStopped      map[int64]bool               // host shutdown stopped the check
+	checkSchedRunning bool                         // weekly due-check sweep in flight
+	cron              *cron.Cron
+	sig               string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that
 	// never succeeded is measured from here.
 	started   time.Time
@@ -258,6 +264,8 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		cfg: cfg, sd: sd, r: r, st: st, q: st.Queries(), stacks: stacks, notify: notify, hc: hc, log: log,
 		base: context.Background(), running: map[int64]int64{}, startCancel: map[int64]context.CancelFunc{}, runDone: map[int64]chan struct{}{},
 		previewing: map[int64]bool{}, cancelled: map[int64]bool{},
+		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
+		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
 		started: time.Now(), runReady: make(chan struct{}),
 		now: time.Now, pollEvery: 2 * time.Second, retryEvery: 30 * time.Second,
 	}
@@ -312,6 +320,7 @@ func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(staleCheckEvery)
 	defer tick.Stop()
 	s.checkStale(ctx)
+	s.checkDueDestinations(ctx)
 	if s.runReady != nil {
 		s.readyOnce.Do(func() { close(s.runReady) })
 	}
@@ -319,6 +328,7 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-tick.C:
 			s.checkStale(ctx)
+			s.checkDueDestinations(ctx)
 		case <-ctx.Done():
 			s.mu.Lock()
 			c := s.cron
@@ -492,8 +502,16 @@ func (s *Service) resolveOrphans(ctx context.Context) {
 	for _, b := range rows {
 		live[problemKey(b.ID)], live[staleKey(b.ID)] = true, true
 	}
+	if dests, err := s.q.ListBackupDestinations(ctx); err == nil {
+		for _, d := range dests {
+			if d.Kind == string(KindRestic) {
+				live[destCheckKey(d.ID)] = true
+			}
+		}
+	}
 	for _, p := range open {
-		if !strings.HasPrefix(p.Key, "backup:") && !strings.HasPrefix(p.Key, "backup-stale:") {
+		if !strings.HasPrefix(p.Key, "backup:") && !strings.HasPrefix(p.Key, "backup-stale:") &&
+			!strings.HasPrefix(p.Key, "backup-dest-check:") {
 			continue
 		}
 		if live[p.Key] {

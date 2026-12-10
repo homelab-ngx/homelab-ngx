@@ -263,6 +263,7 @@ describe("destination draft", () => {
     keep: { daily: 0, weekly: 0, monthly: 0, yearly: 0 },
     password_confirmed: false,
     used_by: [],
+    last_check: null,
     created_at: "",
     updated_at: "",
   } as Destination;

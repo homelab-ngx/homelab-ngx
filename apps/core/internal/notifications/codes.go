@@ -43,6 +43,7 @@ const (
 	CodeBackupStale           Code = "backup_stale"             // backup
 	CodeBackupStopped         Code = "backup_stopped"           // backup
 	CodeBackupUncovered       Code = "backup_uncovered"         // stack, folders: recommended folders no backup includes
+	CodeBackupCheckFailed     Code = "backup_check_failed"      // destination, error: a restic repository check failed
 	CodeSnapshotLeft          Code = "snapshot_left"            // array, path, error: a backup run snapshot could not be deleted
 	CodeStackPathOnPartition  Code = "stack_path_on_partition"  // stack, path: a folder the stack binds is on a plain partition
 	CodeStackStateMissing     Code = "stack_state_missing"      // stack: an added stack's state folder is found nowhere
@@ -82,7 +83,7 @@ var AllCodes = []Code{
 	CodeDiskRemoved, CodeDiskRemovalFailed,
 	CodeHostRebooting, CodeHostShuttingDown, CodeHostRebootFailed, CodeHostPoweroffFailed,
 	CodeSecurityAuditReady, CodeSecurityAuditFailed,
-	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered, CodeSnapshotLeft, CodeStackPathOnPartition,
+	CodeBackupFailed, CodeBackupStale, CodeBackupStopped, CodeBackupUncovered, CodeBackupCheckFailed, CodeSnapshotLeft, CodeStackPathOnPartition,
 	CodeStackStateMissing, CodeAppDataOnSystem, CodeStorageMissing, CodeStorageReadOnly,
 	CodeStorageDegraded, CodeStorageErrors, CodeStorageIO, CodeStorageFull,
 	CodeImageBuilding, CodeImageBuilt, CodeImageBuildFailed,

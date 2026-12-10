@@ -287,7 +287,11 @@ func (s *Service) Trigger(ctx context.Context, id int64, trigger string) (int64,
 	go func() {
 		defer s.wg.Done()
 		defer s.release(id)
-		if s.start(base, run, b) {
+		unlock, ok := s.start(base, run, b)
+		if unlock != nil {
+			defer unlock()
+		}
+		if ok {
 			s.watch(base, run)
 		}
 	}()
@@ -307,10 +311,11 @@ func (s *Service) release(id int64) {
 	s.mu.Unlock()
 }
 
-// start does the daemon's part of a run (healthcheck ping, prepare units,
-// database snapshot) and launches the runner. It reports whether there is a
-// unit to watch; when there is not, the run is already recorded.
-func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup) bool {
+// start does the daemon's part of a run (destination locks, healthcheck ping,
+// prepare units, database snapshot) and launches the runner. It returns the
+// destination lock release function (if acquired) and whether there is a unit
+// to watch; when false, the run is already recorded.
+func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup) (func(), bool) {
 	log := s.log.With("backup", b.Name, "run_id", run.ID)
 	startCtx, cancelStart := context.WithCancel(ctx)
 	s.mu.Lock()
@@ -318,7 +323,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		s.mu.Unlock()
 		cancelStart()
 		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-		return false
+		return nil, false
 	}
 	s.startCancel[b.ID] = cancelStart
 	s.mu.Unlock()
@@ -334,14 +339,26 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	p, err := s.buildPlan(startCtx, b)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false
+			return nil, false
 		}
 		if startCtx.Err() != nil {
 			s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-			return false
+			return nil, false
 		}
 		s.finish(ctx, run, ResultFailure, err.Error(), nil)
-		return false
+		return nil, false
+	}
+	destIDs := make([]int64, len(p.spec.Destinations))
+	for i, d := range p.spec.Destinations {
+		destIDs[i] = d.ID
+	}
+	unlock, err := s.lockDestinations(startCtx, destIDs)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
+		return nil, false
 	}
 	p.spec.RunID = run.ID
 	var steps []BackupRunStep
@@ -369,7 +386,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 				log.Info("running the stack's prepare unit", "stack", pr.stack, "unit", pr.unit)
 				if err := s.stacks.RunPrepare(startCtx, pr.stack, pr.unit); err != nil {
 					if ctx.Err() != nil {
-						return false // the next daemon closes the run
+						return unlock, false // the next daemon closes the run
 					}
 					if startCtx.Err() != nil {
 						dumpsEnd := s.now()
@@ -382,7 +399,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 						})
 						s.saveSteps(ctx, run.ID, steps)
 						s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-						return false
+						return unlock, false
 					}
 					failed++
 					log.Warn("prepare unit failed", "stack", pr.stack, "unit", pr.unit, "error", err)
@@ -425,30 +442,30 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		s.saveSteps(ctx, run.ID, steps)
 	}
 	if ctx.Err() != nil {
-		return false
+		return unlock, false
 	}
 	s.mu.Lock()
 	stopped := s.goingDown || startCtx.Err() != nil
 	s.mu.Unlock()
 	if stopped {
 		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-		return false
+		return unlock, false
 	}
 
 	binds, liveCount, takenCount, snapCancelled := s.prepareSnapshots(startCtx, run.ID, p, &steps, log)
 	if ctx.Err() != nil {
-		return false
+		return unlock, false
 	}
 	if snapCancelled {
 		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-		return false
+		return unlock, false
 	}
 	s.mu.Lock()
 	stopped = s.goingDown || startCtx.Err() != nil
 	s.mu.Unlock()
 	if stopped {
 		s.finish(ctx, run, ResultCancelled, "the run was stopped", nil)
-		return false
+		return unlock, false
 	}
 
 	copyStart := s.now()
@@ -471,13 +488,13 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	dir := s.runDir(run.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.finish(ctx, run, ResultFailure, "the run could not be prepared: "+err.Error(), nil)
-		return false
+		return unlock, false
 	}
 	p.spec.WorkDir = dir
 	specPath := filepath.Join(dir, "spec.json")
 	if err := runfile.WriteSpec(specPath, p.spec); err != nil {
 		s.finish(ctx, run, ResultFailure, "the run could not be prepared: "+err.Error(), nil)
-		return false
+		return unlock, false
 	}
 	_ = os.Remove(s.statePath(run.ID))
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
@@ -485,7 +502,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup: "+b.Name, specPath, s.statePath(run.ID), p.write, binds, false); err != nil {
 		_ = os.RemoveAll(dir)
 		s.finish(ctx, run, ResultFailure, "the run could not be started: "+err.Error(), nil)
-		return false
+		return unlock, false
 	}
 	// A stop asked for while the unit was starting found no unit to stop.
 	s.mu.Lock()
@@ -495,7 +512,7 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 		_ = s.stopUnit(context.WithoutCancel(ctx), unitName(b.ID))
 	}
 	log.Info("backup run started", "unit", unitName(b.ID))
-	return true
+	return unlock, true
 }
 
 // unitRunning reports whether an ActiveState means the unit is in flight.
@@ -798,6 +815,9 @@ func (s *Service) adoptRunning(ctx context.Context) {
 		return
 	}
 	live := s.adoptPreviews(ctx)
+	for name := range s.adoptChecks(ctx) {
+		live[name] = true
+	}
 	for i, run := range rows {
 		if run.BackupID == nil || (i > 0 && rows[i-1].BackupID != nil && *rows[i-1].BackupID == *run.BackupID) {
 			s.finish(ctx, run, ResultUnknown, errDaemonStopped.Error(), nil)
@@ -813,12 +833,20 @@ func (s *Service) adoptRunning(ctx context.Context) {
 		s.running[id] = run.ID
 		s.runDone[id] = make(chan struct{})
 		s.mu.Unlock()
+		var destIDs []int64
+		if targets, err := s.q.ListBackupTargetsOf(ctx, id); err == nil {
+			for _, t := range targets {
+				destIDs = append(destIDs, t.DestinationID)
+			}
+		}
+		unlock := s.tryLockDestinations(destIDs)
 		live[filepath.Base(s.runDir(run.ID))] = true
 		s.log.Info("adopting a backup run the previous daemon left running", "backup", run.BackupName, "run_id", run.ID)
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
 			defer s.release(id)
+			defer unlock()
 			s.watch(ctx, run)
 		}()
 	}
@@ -897,6 +925,11 @@ func (s *Service) Busy(ctx context.Context) []string {
 	var out []string
 	for _, r := range rows {
 		out = append(out, "backup "+r.BackupName)
+	}
+	if checks, err := s.runningChecks(ctx); err == nil {
+		for _, name := range checks {
+			out = append(out, "backup "+name)
+		}
 	}
 	return out
 }
