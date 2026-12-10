@@ -28,21 +28,27 @@ func TestPublishACoreOnlyRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if err := r.PublishCore(out, "1.0.1", "1.0.0"); err == nil {
-		t.Fatal("a core-only release of an image that is not served")
-	}
-	if err := r.Publish(out, "1.0.0", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.PublishCore(out, "1.0.1", "1.0.0"); err != nil {
-		t.Fatal(err)
-	}
 	read := func(p string) string {
 		b, err := os.ReadFile(filepath.Join(r.Dir, p))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(b)
+	}
+	if err := r.PublishCore(out, "1.0.1", "1.0.0", ""); err == nil {
+		t.Fatal("a core-only release of an image that is not served")
+	}
+	if err := r.Publish(out, "1.0.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PublishCore(out, "1.0.1", "1.0.0", strings.Repeat("0", 64)+"  core/homelab-core_1.0.1.raw"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read("1.0.1/SHA256SUMS"), strings.Repeat("0", 64)) {
+		t.Fatal("tamper line missing from core-only SHA256SUMS")
+	}
+	if err := r.PublishCore(out, "1.0.1", "1.0.0", ""); err != nil {
+		t.Fatal(err)
 	}
 	if read("latest") != "1.0.1\n" || read("1.0.1/image") != "1.0.0\n" || read("1.0.0/image") != "1.0.0\n" {
 		t.Fatalf("latest %q, images %q %q", read("latest"), read("1.0.1/image"), read("1.0.0/image"))

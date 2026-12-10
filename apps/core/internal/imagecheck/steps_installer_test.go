@@ -26,7 +26,7 @@ func installerSteps(s *S) {
 	s.Step(1, "the installer medium boots "+v+" into installer mode", func() {
 		// The newest build's initrd has a storage driver of every kind the
 		// image names besides mkosi's defaults.
-		newest := r.Versions[len(r.Versions)-1]
+		newest := r.imageOf(r.Versions[len(r.Versions)-1])
 		for _, m := range []string{"usb/storage/uas", "mmc/core/mmc_block", "mmc/host/sdhci-pci", "mmc/host/sdhci-acpi", "ata/ata_piix",
 			"scsi/megaraid/megaraid_sas", "scsi/mpt3sas/mpt3sas", "message/fusion/mptsas", "scsi/hpsa", "scsi/smartpqi/smartpqi",
 			"scsi/aacraid/aacraid", "scsi/arcmsr/arcmsr", "scsi/3w-9xxx", "scsi/3w-sas", "scsi/isci/isci", "scsi/mvsas/mvsas",

@@ -89,8 +89,9 @@ func (r *Release) Publish(out, v string, tamper string) error {
 
 // PublishCore adds version v as a release that reuses image's: its core
 // from out and an image file naming image, whose release must be served
-// already (Publish). It is named the latest.
-func (r *Release) PublishCore(out, v, image string) error {
+// already (Publish). It is named the latest. When tamper is non-empty it is
+// appended to SHA256SUMS after signing (a tampered release).
+func (r *Release) PublishCore(out, v, image, tamper string) error {
 	if _, err := os.Stat(filepath.Join(r.Dir, image, "SHA256SUMS")); err != nil {
 		return fmt.Errorf("release %s is not served: %w", image, err)
 	}
@@ -99,7 +100,7 @@ func (r *Release) PublishCore(out, v, image string) error {
 	if err := os.MkdirAll(filepath.Join(d, "core"), 0o755); err != nil {
 		return err
 	}
-	return r.finish(out, v, image, nil, "")
+	return r.finish(out, v, image, nil, tamper)
 }
 
 // finish adds release v's core and image file to its folder beside names,

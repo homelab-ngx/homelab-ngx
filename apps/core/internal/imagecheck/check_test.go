@@ -19,7 +19,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,8 +39,10 @@ type Run struct {
 
 	Versions              []string // in image/out, oldest first, the ones used
 	Version, Next, Broken string   // installed first, updated to, installed broken
+	NextImage             string   // image Next runs on (Next itself, or an earlier version it reuses)
 	Latest                string   // the version under test: the newest that boots
-	Under                 string   // what steps 14 on install from their own stick
+	Under                 string   // what steps 14 on install from their own stick; empty when core-only
+	plan                  versionPlan
 
 	CPUs, MemMiB        int
 	Keep, Build, Resume bool
@@ -129,13 +130,18 @@ func TestImage(t *testing.T) {
 	r.keys(t)
 	r.Harness = harnessTree(r.Root)
 
-	r.P.Plain(fmt.Sprintf("image-check: %s is installed%s%s; steps 14 on install %s",
-		r.Version, ifs(r.Next != "", " and updated to "+r.Next), ifs(r.Broken != "", "; "+r.Broken+" is installed and broken"), r.Under))
-	if r.Next == "" {
-		r.P.Plain("image-check: steps 9 and 10 (the updates) are left out: they need a second version")
-	}
-	if r.Broken == "" {
-		r.P.Plain("image-check: step 11 (the fall back) is left out: it needs a third version")
+	if r.coreOnly() {
+		r.P.Plain(fmt.Sprintf("image-check: %s is installed and updated to core %s (reusing image %s); beside and under are left out",
+			r.Version, r.Next, r.NextImage))
+	} else {
+		r.P.Plain(fmt.Sprintf("image-check: %s is installed%s%s; steps 14 on install %s",
+			r.Version, ifs(r.Next != "", " and updated to "+r.Next), ifs(r.Broken != "", "; "+r.Broken+" is installed and broken"), r.Under))
+		if r.Next == "" {
+			r.P.Plain("image-check: steps 9 and 10 (the updates) are left out: they need a second version")
+		}
+		if r.Broken == "" {
+			r.P.Plain("image-check: step 11 (the fall back) is left out: it needs a third version")
+		}
 	}
 	if !r.Build {
 		r.P.Plain("image-check: step 12 (a build on the host) is left out: it needs BUILD=1")
@@ -156,77 +162,33 @@ func ifs(c bool, s string) string {
 	return ""
 }
 
+func (r *Run) coreOnly() bool          { return r.plan.CoreOnly() }
+func (r *Run) imageOf(v string) string { return r.plan.ImageOf(v) }
+
 // pickVersions takes the newest three versions in image/out, or the ones
 // VERSIONS names: the oldest is installed, the next is updated to, and the
-// third installed and broken.
+// third installed and broken. When the newest version has a
+// homelab_<v>.image file naming an earlier image, that image is installed
+// and updated to the new core alone.
 func (r *Run) pickVersions(t *testing.T) {
-	var vs []string
-	if v := os.Getenv("VERSIONS"); v != "" {
-		vs = strings.Fields(v)
-		if len(vs) > 3 {
-			refuse(t, "VERSIONS names more than three versions")
-		}
-		for _, v := range vs {
-			if _, err := os.Stat(filepath.Join(r.Out, "homelab_"+v+".efi")); err != nil {
-				refuse(t, "no image %s in %s", v, r.Out)
-			}
-		}
-	} else {
-		files, _ := filepath.Glob(filepath.Join(r.Out, "homelab_*.efi"))
-		for _, f := range files {
-			vs = append(vs, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "homelab_"), ".efi"))
-		}
-		sort.Slice(vs, func(i, j int) bool { return versionLess(vs[i], vs[j]) })
-		if len(vs) > 3 {
-			r.P.Plain("image-check: older in " + r.Out + " and not used: " + strings.Join(vs[:len(vs)-3], " "))
-			vs = vs[len(vs)-3:]
-		}
+	p, err := resolveVersions(r.Out, os.Getenv("VERSIONS"))
+	if err != nil {
+		refuse(t, "%v", err)
 	}
-	if len(vs) == 0 {
-		refuse(t, "no image in %s: run make image first", r.Out)
+	if len(p.Skipped) > 0 {
+		r.P.Plain("image-check: older in " + r.Out + " and not used: " + strings.Join(p.Skipped, " "))
 	}
-	r.Versions = vs
-	r.Version = vs[0]
-	if len(vs) >= 2 {
-		r.Next = vs[1]
-	}
-	if len(vs) >= 3 {
-		r.Broken = vs[2]
-	}
-	r.Latest = r.Version
-	if r.Next != "" {
-		r.Latest = r.Next
-	}
-	// Steps 14 on install from a stick of their own and judge that version:
-	// the one under test where its installer medium was built, not the
-	// release before it, which is published and cannot be fixed.
-	r.Under = r.Version
-	if r.Next != "" && exists(filepath.Join(r.Out, "homelab_"+r.Next+".raw")) {
-		r.Under = r.Next
-	}
+	r.plan = p
+	r.Versions = p.Versions
+	r.Version = p.Version
+	r.Next = p.Next
+	r.NextImage = p.NextImage
+	r.Broken = p.Broken
+	r.Latest = p.Latest
+	r.Under = p.Under
 }
 
-// versionLess orders versions as sort -V does, for the ones the image has
-// (numbers between dots).
-func versionLess(a, b string) bool {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < len(as) && i < len(bs); i++ {
-		x, errx := strconv.ParseUint(as[i], 10, 64)
-		y, erry := strconv.ParseUint(bs[i], 10, 64)
-		if errx == nil && erry == nil {
-			if x != y {
-				return x < y
-			}
-			continue
-		}
-		if as[i] != bs[i] {
-			return as[i] < bs[i]
-		}
-	}
-	return len(as) < len(bs)
-}
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+func exists(p string) bool { return fileExists(p) }
 
 // preflight: what the run needs, before the first boot, so that no step
 // stops for it half an hour in.
@@ -253,23 +215,8 @@ func (r *Run) preflight(t *testing.T) {
 			refuse(t, "no vsock for the machines: /dev/vhost-vsock: %v (load vhost_vsock and let this user open it, or run with NOVSOCK=1)", err)
 		}
 	}
-	needs := func(v string, pats ...string) {
-		for _, p := range pats {
-			m, _ := filepath.Glob(filepath.Join(r.Out, p))
-			if len(m) == 0 {
-				refuse(t, "image %s is incomplete in %s: no %s (run make image again)", v, r.Out, p)
-			}
-		}
-	}
-	needs(r.Version, "homelab_"+r.Version+".raw", "core/homelab-core_"+r.Version+".raw")
-	if r.Next != "" {
-		needs(r.Next, "homelab_"+r.Next+".efi", "homelab_"+r.Next+".root*.raw", "core/homelab-core_"+r.Next+".raw")
-	}
-	if r.Broken != "" {
-		needs(r.Broken, "homelab_"+r.Broken+".efi", "homelab_"+r.Broken+".root*.raw", "core/homelab-core_"+r.Broken+".raw")
-	}
-	if r.Under != r.Version {
-		needs(r.Under, "homelab_"+r.Under+".raw")
+	if err := checkFiles(r.Out, r.plan); err != nil {
+		refuse(t, "%v", err)
 	}
 }
 
@@ -380,14 +327,14 @@ func (r *Run) imageKey() string {
 	h := sha256.New()
 	for _, v := range r.Versions {
 		fmt.Fprintf(h, "%s\n", v)
-		for _, f := range []string{"homelab_" + v + ".efi", "homelab_" + v + ".raw", "core/homelab-core_" + v + ".raw"} {
+		for _, f := range []string{"homelab_" + v + ".efi", "homelab_" + v + ".image", "homelab_" + v + ".raw", "core/homelab-core_" + v + ".raw"} {
 			p := filepath.Join(r.Out, f)
 			info, err := os.Stat(p)
 			if err != nil {
 				continue
 			}
 			fmt.Fprintf(h, "%s %d %d\n", f, info.Size(), info.ModTime().UnixNano())
-			if strings.HasSuffix(f, ".efi") {
+			if strings.HasSuffix(f, ".efi") || strings.HasSuffix(f, ".image") {
 				if fh, err := os.Open(p); err == nil {
 					_, _ = io.Copy(h, fh)
 					fh.Close()
@@ -563,8 +510,12 @@ func (r *Run) runScenarios(t *testing.T) {
 		t.Fail()
 		return
 	}
+	nextSummary := ifs(r.Next != "", " → "+r.Next)
+	if r.coreOnly() {
+		nextSummary = fmt.Sprintf(" → core %s (image %s)", r.Next, r.NextImage)
+	}
 	line := fmt.Sprintf("\nimage-check passed in %s: %s%s%s (the disks of the VM took at most %d MB)",
-		report.Took(r.P.Since()), r.Version, ifs(r.Next != "", " → "+r.Next), ifs(r.Broken != "", ", fell back from "+r.Broken), r.peak/1_000_000)
+		report.Took(r.P.Since()), r.Version, nextSummary, ifs(r.Broken != "", ", fell back from "+r.Broken), r.peak/1_000_000)
 	if len(r.Only) > 0 {
 		line = strings.Replace(line, "passed", "passed ("+strings.Join(r.Only, ", ")+")", 1)
 	}

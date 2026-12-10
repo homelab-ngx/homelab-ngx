@@ -195,7 +195,11 @@ tag `imagecheck`.
 It uses the newest three versions in `image/out`, or the ones `VERSIONS`
 names. The first is installed, the second is the update to it, and the third
 is installed broken to see the host fall back. With one version, steps 9 to 11
-are left out.
+are left out. A version with a `homelab_<v>.image` file naming an earlier image
+in `image/out` has no image of its own: the check installs that image, updates
+only the core in step 9, checks in steps 10 and 11 that no image is staged and
+a reboot keeps the new core on the same image, and leaves out `beside` and
+`under`.
 
 The steps run in five scenarios. A scenario starts from fresh disks, or from
 the snapshot another one saved: its disks, powered off, and the firmware's

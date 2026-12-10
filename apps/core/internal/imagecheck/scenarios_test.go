@@ -51,8 +51,20 @@ var scenarios = []*scenario{
 		}
 		return ""
 	}},
-	{name: "beside", first: 13, from: "installed", run: besideSteps},
-	{name: "under", first: 14, run: underSteps},
+	{name: "beside", first: 13, from: "installed", run: besideSteps, leftOut: func(r *Run) string {
+		if r.coreOnly() {
+			r.P.Plain(fmt.Sprintf("image-check: scenario beside (step 13) is left out: %s reuses image %s (no new installer)", r.Next, r.NextImage))
+			return "core-only"
+		}
+		return ""
+	}},
+	{name: "under", first: 14, run: underSteps, leftOut: func(r *Run) string {
+		if r.coreOnly() {
+			r.P.Plain(fmt.Sprintf("image-check: scenario under (steps 14 to 19) is left out: %s reuses image %s (no new installer)", r.Next, r.NextImage))
+			return "core-only"
+		}
+		return ""
+	}},
 }
 
 func scenarioByName(n string) *scenario {
