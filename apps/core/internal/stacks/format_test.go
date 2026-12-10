@@ -318,7 +318,7 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 
 	full := `{
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
-  "version": "1.3",
+  "version": "1.4",
   "name": "full",
   "description": "An example stack exercising every manifest field.",
   "nixpkgs": "nixos-unstable",
@@ -363,6 +363,8 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
   "scratch": [{ "path": "/var/cache/full", "min_mb": 64, "max_mb": 512 }],
   "backup": {
     "prepare": "dump.service",
+    "after": "after-backup.service",
+    "restored": "post-restore.service",
     "folders": [
       { "label": "State", "path": "/var/lib/full", "exclude": [{ "pattern": "/cache/**", "reason": "Cache." }] },
       { "label": "Data", "variable": "DATA" }

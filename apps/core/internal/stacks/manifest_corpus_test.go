@@ -31,15 +31,17 @@ type corpusVariable struct {
 }
 
 type corpusSnapshot struct {
-	Version       string           `json:"version"`
-	Name          string           `json:"name"`
-	Description   string           `json:"description,omitempty"`
-	Grants        []corpusGrant    `json:"grants"`
-	Services      []ServiceMeta    `json:"services"`
-	HealthUnits   []string         `json:"health_units"`
-	Variables     []corpusVariable `json:"variables"`
-	BackupFolders []string         `json:"backup_folders"`
-	Scratch       []ScratchDir     `json:"scratch,omitempty"`
+	Version        string           `json:"version"`
+	Name           string           `json:"name"`
+	Description    string           `json:"description,omitempty"`
+	Grants         []corpusGrant    `json:"grants"`
+	Services       []ServiceMeta    `json:"services"`
+	HealthUnits    []string         `json:"health_units"`
+	Variables      []corpusVariable `json:"variables"`
+	BackupAfter    string           `json:"backup_after,omitempty"`
+	BackupRestored string           `json:"backup_restored,omitempty"`
+	BackupFolders  []string         `json:"backup_folders"`
+	Scratch        []ScratchDir     `json:"scratch,omitempty"`
 }
 
 func snapshotManifest(m Manifest) corpusSnapshot {
@@ -72,21 +74,26 @@ func snapshotManifest(m Manifest) corpusSnapshot {
 		}
 	}
 	folders := []string{}
+	var backupAfter, backupRestored string
 	if m.Backup != nil {
+		backupAfter = m.Backup.After
+		backupRestored = m.Backup.Restored
 		for _, f := range m.Backup.Folders {
 			folders = append(folders, f.Key())
 		}
 	}
 	return corpusSnapshot{
-		Version:       m.Version,
-		Name:          m.Name,
-		Description:   m.Description,
-		Grants:        cg,
-		Services:      svcs,
-		HealthUnits:   units,
-		Variables:     vars,
-		BackupFolders: folders,
-		Scratch:       slices.Clone(m.Scratch),
+		Version:        m.Version,
+		Name:           m.Name,
+		Description:    m.Description,
+		Grants:         cg,
+		Services:       svcs,
+		HealthUnits:    units,
+		Variables:      vars,
+		BackupAfter:    backupAfter,
+		BackupRestored: backupRestored,
+		BackupFolders:  folders,
+		Scratch:        slices.Clone(m.Scratch),
 	}
 }
 

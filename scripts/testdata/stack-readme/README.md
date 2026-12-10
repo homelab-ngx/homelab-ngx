@@ -51,6 +51,10 @@ The stack recommends these folders. None is backed up until you add it to a back
 
 A backup run starts `dump.service` in the stack and waits for it before it copies.
 
+A backup run starts `after-backup.service` in the stack and waits for it after its snapshots finish.
+
+A restore starts `post-restore.service` once after the stack is running.
+
 ## Health
 
 An update is kept when all of this holds, and rolled back when it does not.
@@ -59,7 +63,7 @@ An update is kept when all of this holds, and rolled back when it does not.
 - `postgresql.service` is active.
 - Port 2283 answers at `/ping`.
 
-Manifest version 1.1, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
+Manifest version 1.4, built with nixpkgs `nixos-25.11`. Runs on [homelab-ngx](https://github.com/homelab-ngx/homelab-ngx).
 
 <!-- manifest:end -->
 

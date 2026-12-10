@@ -208,8 +208,19 @@ type Backup struct {
 	// Prepare is a oneshot unit inside the stack (its dump job) that is
 	// started and waited for before the stack's folders are copied.
 	Prepare string
+	// After is a oneshot unit inside the stack that is started and waited
+	// for after the stack's snapshots finish, whether they succeeded or
+	// failed.
+	After string
+	// Restored is a oneshot unit inside the stack that is started once
+	// after a restore, once the stack is running.
+	Restored string
 	// Folders are the directories worth backing up.
 	Folders []BackupDir
+}
+
+func (b *Backup) empty() bool {
+	return b == nil || (b.Prepare == "" && b.After == "" && b.Restored == "" && len(b.Folders) == 0)
 }
 
 // BackupDir is one recommended folder: a path inside the stack, or the host
@@ -586,7 +597,7 @@ func manifestToAPI(m Manifest) StackManifest {
 		}
 	}
 	var backup *StackManifestBackup
-	if m.Backup != nil && (m.Backup.Prepare != "" || len(m.Backup.Folders) > 0) {
+	if !m.Backup.empty() {
 		var folders []StackManifestBackupFolder
 		if len(m.Backup.Folders) > 0 {
 			folders = make([]StackManifestBackupFolder, len(m.Backup.Folders))
@@ -601,7 +612,12 @@ func manifestToAPI(m Manifest) StackManifest {
 				folders[i] = StackManifestBackupFolder{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
 			}
 		}
-		backup = &StackManifestBackup{Prepare: m.Backup.Prepare, Folders: folders}
+		backup = &StackManifestBackup{
+			Prepare:  m.Backup.Prepare,
+			After:    m.Backup.After,
+			Restored: m.Backup.Restored,
+			Folders:  folders,
+		}
 	}
 	var services []StackManifestService
 	if len(m.Services) > 0 {

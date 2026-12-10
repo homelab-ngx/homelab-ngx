@@ -3,7 +3,7 @@
   "$id": "https://homelab-ngx.com/schema/stack-1.json",
   "title": "homelab-stack.json",
   "description": "A stack's manifest, version 1.x: what the stack asks of the host. Everything under grants, plus each path variable, is a grant the operator approves. The host's Check is the authority; this schema is for the editor.",
-  "x-minor": "1.3",
+  "x-minor": "1.4",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "nixpkgs"],
@@ -16,7 +16,7 @@
     "version": {
       "description": "The manifest format version (major.minor). Write \"1.0\"; homelab stacks fmt sets the minor to match the fields and rules used.",
       "type": "string",
-      "enum": ["1.0", "1.1", "1.2", "1.3"],
+      "enum": ["1.0", "1.1", "1.2", "1.3", "1.4"],
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
       "x-since": "1.0"
     },
@@ -107,6 +107,18 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9:_.@-]+\\.service$",
           "x-since": "1.0"
+        },
+        "after": {
+          "description": "A oneshot unit in the stack started and waited for after the stack's folders are backed up, whether the backup succeeded or failed.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9:_.@-]+\\.service$",
+          "x-since": "1.4"
+        },
+        "restored": {
+          "description": "A oneshot unit in the stack started once after a restore, once the stack is running.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9:_.@-]+\\.service$",
+          "x-since": "1.4"
         },
         "folders": {
           "description": "Data worth keeping, not caches.",

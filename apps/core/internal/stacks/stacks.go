@@ -173,6 +173,9 @@ type Service struct {
 	// backupAdded hears of recommended backup folders a healthy install or
 	// update brought (OnBackupFoldersAdded); guarded by mu.
 	backupAdded func(ctx context.Context, stack string, keys []string)
+	// checkBackupUnits verifies backup.after and backup.restored against a
+	// built system; a seam for tests, nil uses CheckBackupUnits.
+	checkBackupUnits func(system string, m Manifest) error
 
 	trees   *treeCache // each commit's tree in the store (tree.go)
 	icons   *iconCache // the stacks' and services' icons (iconserve.go)

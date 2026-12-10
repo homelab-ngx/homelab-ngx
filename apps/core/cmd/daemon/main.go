@@ -589,7 +589,7 @@ func (a storageSnapshots) ListSubvolumesRecursive(ctx context.Context, mountpoin
 }
 
 // stackBackups adapts the stacks service to the backups: the folders the
-// stacks recommend, grouped per stack, and their prepare units.
+// stacks recommend, grouped per stack, and their backup and restore hook units.
 type stackBackups struct{ *stacks.Service }
 
 func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders, error) {
@@ -604,7 +604,10 @@ func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders
 		if !ok {
 			i = len(out)
 			at[f.Stack] = i
-			out = append(out, backups.StackFolders{Stack: f.Stack, Running: f.Running, Prepare: f.Prepare})
+			out = append(out, backups.StackFolders{
+				Stack: f.Stack, Running: f.Running,
+				Prepare: f.Prepare, After: f.After, Restored: f.Restored,
+			})
 		}
 		ex := make([]backups.Exclude, 0, len(f.Excludes))
 		for _, e := range f.Excludes {
@@ -615,6 +618,14 @@ func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders
 		})
 	}
 	return out, nil
+}
+
+func (a stackBackups) BackupHooks(ctx context.Context, stack string) (backups.StackBackupHooks, error) {
+	h, err := a.Service.BackupHooks(ctx, stack)
+	if err != nil {
+		return backups.StackBackupHooks{}, err
+	}
+	return backups.StackBackupHooks{Prepare: h.Prepare, After: h.After, Restored: h.Restored}, nil
 }
 
 // logSources adapts the stacks, backups and optional host units to the log viewer.

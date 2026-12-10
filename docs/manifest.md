@@ -59,6 +59,7 @@ Three checks in `make verify` guard the `1.x` contract:
 - `"1.1"`: optional `description` on the stack, and optional `description` and `upstream` on `services[]` (200 bytes, one line; `https://` without user info).
 - `"1.2"`: `grants.ports` accepts host port `53` (TCP and UDP); loopback CIDRs (`127.0.0.0/8`) are refused in `grants.ports[].from` and port forwarding skips loopback traffic so a stack cannot shadow the host's own resolver.
 - `"1.3"`: optional `scratch`, folders for files nothing keeps: `[{ "path": "/var/cache/transcode", "min_mb": 1024, "max_mb": 8192 }]`. At each start the host makes each one a tmpfs of its own, sized from what its memory profile lends (at most `max_mb` MiB, and only when it can lend `min_mb`), or a folder on disk beside the stack's root. Either way the folder starts empty and is never backed up. A host older than 1.3 ignores the field, so the folder is part of the stack's root there.
+- `"1.4"`: optional `backup.after` (a `.service` unit started and waited for after the stack's snapshots finish, whether they succeeded or failed) and `backup.restored` (a `.service` unit started once after a restore, once the stack is running). Each must name an unmasked unit in the stack's built system; a host older than 1.4 ignores them.
 
 ## Deprecating a field
 

@@ -14,20 +14,26 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-// A stack's manifest may recommend folders worth backing up and name a unit
-// that prepares them (version 6). This file is what the backups package
-// reads of that: where each recommended folder is on the host, the prepare
-// unit and how to run it, and a call when a stack gains folders.
+// A stack's manifest may recommend folders worth backing up and name units
+// that run before backup (prepare), after backup (after) and after restore
+// (restored). This file is what the backups and restore code read of that:
+// where each recommended folder is on the host, the hook units and how to run
+// them, built-system validation of the hook units, and a call when a stack
+// gains folders.
 
 // BackupFolder is one folder a stack recommends backing up, resolved to the
 // host directory that holds it.
 type BackupFolder struct {
 	Stack string
-	// Running reports whether the stack's container is up; the prepare unit
-	// can only run in a running stack.
+	// Running reports whether the stack's container is up; the backup hook
+	// units can only run in a running stack.
 	Running bool
-	// Prepare is the stack's prepare unit, empty when it has none.
+	// Prepare is the stack's pre-backup unit, empty when it has none.
 	Prepare string
+	// After is the stack's post-backup unit, empty when it has none.
+	After string
+	// Restored is the stack's post-restore unit, empty when it has none.
+	Restored string
 	// Key names the folder within its stack: the declared path, or the name
 	// of the path variable.
 	Key   string
@@ -38,6 +44,15 @@ type BackupFolder struct {
 	// Error says why the folder has no host path; the other folders are
 	// still listed.
 	Error string
+}
+
+// BackupHooks are the lifecycle units a stack's manifest declares for backup
+// and restore: Prepare before copying, After after snapshots finish, and
+// Restored once after a restore when the stack is running.
+type BackupHooks struct {
+	Prepare  string
+	After    string
+	Restored string
 }
 
 // BackupExclude is a pattern a stack leaves out of a recommended folder.
@@ -74,7 +89,9 @@ func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
 		running := s.isRunning(ctx, r.Name)
 		for _, d := range dirs {
 			f := BackupFolder{
-				Stack: r.Name, Running: running, Prepare: m.Backup.Prepare, Key: d.Key(), Label: d.Label,
+				Stack: r.Name, Running: running,
+				Prepare: m.Backup.Prepare, After: m.Backup.After, Restored: m.Backup.Restored,
+				Key: d.Key(), Label: d.Label,
 				Excludes: make([]BackupExclude, 0, len(d.Exclude)),
 			}
 			for _, x := range d.Exclude {
@@ -204,20 +221,116 @@ func resolveExisting(p string) (string, error) {
 	}
 }
 
+// BackupHooks returns the backup and restore hook units of stack, from the
+// manifest of its current generation (the approved one while nothing is built).
+func (s *Service) BackupHooks(ctx context.Context, stack string) (BackupHooks, error) {
+	r, err := s.row(ctx, stack)
+	if err != nil {
+		return BackupHooks{}, err
+	}
+	m, err := s.folderManifest(ctx, r)
+	if err != nil {
+		return BackupHooks{}, err
+	}
+	if m.Backup == nil {
+		return BackupHooks{}, nil
+	}
+	return BackupHooks{
+		Prepare:  m.Backup.Prepare,
+		After:    m.Backup.After,
+		Restored: m.Backup.Restored,
+	}, nil
+}
+
+// CheckBackupUnits verifies that any backup.after and backup.restored units m
+// declares exist as unmasked, startable units in the built NixOS system at
+// systemPath.
+func CheckBackupUnits(systemPath string, m Manifest) error {
+	if m.Backup == nil {
+		return nil
+	}
+	for _, h := range []struct{ field, unit string }{
+		{"backup.after", m.Backup.After},
+		{"backup.restored", m.Backup.Restored},
+	} {
+		if h.unit == "" {
+			continue
+		}
+		if strings.HasSuffix(h.unit, "@.service") {
+			return fmt.Errorf("%s: %q is a template unit without an instance name", h.field, h.unit)
+		}
+		if !systemHasUnit(systemPath, h.unit) {
+			return fmt.Errorf("%s: unit %q does not exist in the stack's system", h.field, h.unit)
+		}
+	}
+	return nil
+}
+
+// systemHasUnit reports whether unit is an unmasked .service unit in the built
+// NixOS system at systemPath. A template instance such as foo@bar.service
+// matches either the instance unit or the template foo@.service.
+func systemHasUnit(systemPath, unit string) bool {
+	etcDir := filepath.Join(systemPath, "etc", "systemd", "system")
+	libDir := filepath.Join(systemPath, "systemd", "lib", "systemd", "system")
+	if unitMasked(etcDir, unit) {
+		return false
+	}
+	if unitFileExists(etcDir, unit) || unitFileExists(libDir, unit) {
+		return true
+	}
+	if prefix, _, ok := strings.Cut(unit, "@"); ok && prefix != "" {
+		tmpl := prefix + "@.service"
+		if unitMasked(etcDir, tmpl) {
+			return false
+		}
+		return unitFileExists(etcDir, tmpl) || unitFileExists(libDir, tmpl)
+	}
+	return false
+}
+
+func unitMasked(dir, unit string) bool {
+	target, err := os.Readlink(filepath.Join(dir, unit))
+	return err == nil && target == "/dev/null"
+}
+
+func unitFileExists(dir, unit string) bool {
+	if unitMasked(dir, unit) {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, unit))
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // RunPrepare starts unit inside the running stack and waits for it to
 // finish. The unit is a oneshot, so start returns when its job is done and
 // fails when the job did.
 func (s *Service) RunPrepare(ctx context.Context, stack, unit string) error {
+	return s.runBackupUnit(ctx, "prepare", stack, unit)
+}
+
+// RunAfter starts the stack's post-backup unit inside the running stack and
+// waits for it to finish.
+func (s *Service) RunAfter(ctx context.Context, stack, unit string) error {
+	return s.runBackupUnit(ctx, "post-backup", stack, unit)
+}
+
+// RunRestored starts the stack's post-restore unit inside the running stack
+// and waits for it to finish.
+func (s *Service) RunRestored(ctx context.Context, stack, unit string) error {
+	return s.runBackupUnit(ctx, "post-restore", stack, unit)
+}
+
+func (s *Service) runBackupUnit(ctx context.Context, kind, stack, unit string) error {
 	if !ValidName(stack) || !unitRE.MatchString(unit) {
-		return fmt.Errorf("prepare unit %q in stack %q: not a stack and a .service unit name", unit, stack)
+		return fmt.Errorf("%s unit %q in stack %q: not a stack and a .service unit name", kind, unit, stack)
 	}
 	if s.frozen(ctx, stack) {
-		return fmt.Errorf("prepare unit %s in stack %s: the stack is frozen", unit, stack)
+		return fmt.Errorf("%s unit %s in stack %s: the stack is frozen", kind, unit, stack)
 	}
 	if _, err := s.run(ctx, prepareTimeout, "systemctl", "--machine="+stack, "start", "--", unit); err != nil {
-		return fmt.Errorf("prepare unit %s in stack %s failed: %w", unit, stack, err)
+		return fmt.Errorf("%s unit %s in stack %s failed: %w", kind, unit, stack, err)
 	}
-	s.log.Info("stack prepare unit ran", "stack", stack, "unit", unit)
+	s.log.Info("stack "+kind+" unit ran", "stack", stack, "unit", unit)
 	return nil
 }
 

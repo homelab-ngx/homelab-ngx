@@ -1,0 +1,17 @@
+{
+  "$schema": "https://homelab-ngx.com/schema/stack-1.json",
+  "version": "1.4",
+  "name": "example-hooks",
+  "description": "An example stack with post-backup and post-restore hook units.",
+  "nixpkgs": "nixos-unstable",
+  "services": [{ "unit": "example-hooks.service", "label": "Example Hooks" }],
+  "grants": {
+    "routes": [{ "host": "hooks", "port": 8080 }]
+  },
+  "backup": {
+    "prepare": "example-dump.service",
+    "after": "example-after.service",
+    "restored": "example-restored.service",
+    "folders": [{ "label": "State", "path": "/var/lib/example-hooks" }]
+  }
+}

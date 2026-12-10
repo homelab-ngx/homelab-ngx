@@ -126,14 +126,31 @@ type StackFolders struct {
 	// Prepare is the unit to run inside the stack before its folders are
 	// copied; empty for none.
 	Prepare string
-	Folders []StackFolder
+	// After is the unit to run inside the stack after its snapshots finish,
+	// success or not; empty for none.
+	After string
+	// Restored is the unit to run once inside the stack after a restore,
+	// when the stack is running; empty for none.
+	Restored string
+	Folders  []StackFolder
 }
 
-// Stacks is what backups needs from the stacks: the recommended folders and
-// a way to run a stack's prepare unit.
+// StackBackupHooks are the lifecycle units a stack's manifest declares for
+// backup and restore.
+type StackBackupHooks struct {
+	Prepare  string
+	After    string
+	Restored string
+}
+
+// Stacks is what backups needs from the stacks: the recommended folders,
+// each stack's backup/restore hook units, and ways to run them.
 type Stacks interface {
 	BackupFolders(ctx context.Context) ([]StackFolders, error)
+	BackupHooks(ctx context.Context, stack string) (StackBackupHooks, error)
 	RunPrepare(ctx context.Context, stack, unit string) error
+	RunAfter(ctx context.Context, stack, unit string) error
+	RunRestored(ctx context.Context, stack, unit string) error
 }
 
 // StackVarsLocation is where one stack's variables.age lives for Core backups.

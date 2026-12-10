@@ -1,0 +1,33 @@
+{
+  "version": "1.4",
+  "name": "example-hooks",
+  "description": "An example stack with post-backup and post-restore hook units.",
+  "grants": [
+    {
+      "key": "route:hooks",
+      "kind": "route"
+    }
+  ],
+  "services": [
+    {
+      "Unit": "example-hooks.service",
+      "Icon": "example-hooks",
+      "Package": "",
+      "Label": "Example Hooks",
+      "Description": "",
+      "Upstream": "",
+      "Units": null,
+      "Needs": null,
+      "Required": false
+    }
+  ],
+  "health_units": [
+    "example-hooks.service"
+  ],
+  "variables": [],
+  "backup_after": "example-after.service",
+  "backup_restored": "example-restored.service",
+  "backup_folders": [
+    "/var/lib/example-hooks"
+  ]
+}

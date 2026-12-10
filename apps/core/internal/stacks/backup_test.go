@@ -73,6 +73,8 @@ func TestParseManifestRefusesABadBackupSection(t *testing.T) {
 	folder := func(f string) string { return `{"folders": [` + f + `]}` }
 	for name, tc := range map[string]struct{ manifest, want string }{
 		"prepare":       {backupManifest("", `{"prepare": "dump.timer"}`), "backup.prepare"},
+		"after":         {backupManifest("", `{"after": "cleanup.timer"}`), "backup.after"},
+		"restored":      {backupManifest("", `{"restored": "reindex.socket"}`), "backup.restored"},
 		"no label":      {backupManifest("", folder(`{"path": "/var/lib/x"}`)), "label"},
 		"blank label":   {backupManifest("", folder(`{"label": "  ", "path": "/var/lib/x"}`)), "label"},
 		"both":          {backupManifest("", folder(`{"label": "a", "path": "/var/lib/x", "variable": "UPLOAD_DIR"}`)), "not both"},
@@ -146,6 +148,8 @@ func TestBackupFoldersResolveToHostPaths(t *testing.T) {
 	svc.statDir = func(string) error { return nil }
 	installed(t, svc, fs, backupManifest("", `{
 	  "prepare": "postgresqlBackup.service",
+	  "after": "postgresqlBackup-cleanup.service",
+	  "restored": "postgresql-restore.service",
 	  "folders": [
 	    {"label": "Database dumps", "path": "/var/backup/postgresql"},
 	    {"label": "Library", "variable": "UPLOAD_DIR", "exclude": [{"pattern": "/thumbs/**", "reason": "regenerated"}]},
@@ -160,7 +164,8 @@ func TestBackupFoldersResolveToHostPaths(t *testing.T) {
 	}
 	root := filepath.Join(evalPath(t, svc.stateDir("immich")), "root")
 	if f := folderByKey(t, got, "/var/backup/postgresql"); f.HostPath != filepath.Join(root, "var/backup/postgresql") || f.Error != "" ||
-		f.Stack != "immich" || f.Running || f.Prepare != "postgresqlBackup.service" || f.Label != "Database dumps" {
+		f.Stack != "immich" || f.Running || f.Prepare != "postgresqlBackup.service" ||
+		f.After != "postgresqlBackup-cleanup.service" || f.Restored != "postgresql-restore.service" || f.Label != "Database dumps" {
 		t.Errorf("root folder = %+v", f)
 	}
 	if f := folderByKey(t, got, "UPLOAD_DIR"); f.HostPath != "" || !strings.Contains(f.Error, "UPLOAD_DIR has no value") {
@@ -275,6 +280,204 @@ func TestRunPrepareStartsTheUnitInsideTheStack(t *testing.T) {
 	// Nothing that is not a unit name reaches systemctl.
 	if err := svc.RunPrepare(ctx, "immich", "--now"); err == nil {
 		t.Error("a unit name that is an option was accepted")
+	}
+}
+
+func TestParseAndFormatBackupHooks(t *testing.T) {
+	t.Parallel()
+	raw := backupManifest("", `{
+	  "prepare": "dump.service",
+	  "after": "after.service",
+	  "restored": "restored.service",
+	  "folders": [{"label": "State", "path": "/var/lib/app"}]
+	}`)
+	m := mustParse(t, raw)
+	if m.Backup == nil || m.Backup.Prepare != "dump.service" || m.Backup.After != "after.service" || m.Backup.Restored != "restored.service" {
+		t.Fatalf("backup = %+v", m.Backup)
+	}
+	again, err := ParseManifest([]byte(encode(m)), "example.com")
+	if err != nil || !reflect.DeepEqual(again, m) {
+		t.Fatalf("decode(encode) = %+v, %v", again, err)
+	}
+	am := revision("r", "u", m, 0).Manifest
+	if am.Backup == nil || am.Backup.Prepare != "dump.service" || am.Backup.After != "after.service" || am.Backup.Restored != "restored.service" {
+		t.Fatalf("API manifest backup = %+v", am.Backup)
+	}
+
+	// FormatManifest bumps version to 1.4 when after or restored is set, and
+	// keeps hook-only backup sections without folders.
+	for _, tc := range []struct {
+		name   string
+		backup string
+		want   string
+	}{
+		{"both", `{"prepare":"dump.service","after":"after.service","restored":"restored.service"}`, `"after": "after.service"`},
+		{"after only", `{"after":"after.service"}`, `"after": "after.service"`},
+		{"restored only", `{"restored":"restored.service"}`, `"restored": "restored.service"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := FormatManifest([]byte(backupManifest("", tc.backup)))
+			if err != nil {
+				t.Fatalf("FormatManifest: %v", err)
+			}
+			s := string(out)
+			if !strings.Contains(s, `"version": "1.4"`) || !strings.Contains(s, tc.want) {
+				t.Errorf("formatted = \n%s", s)
+			}
+			// Idempotent.
+			again, err := FormatManifest(out)
+			if err != nil || string(again) != s {
+				t.Errorf("second FormatManifest differed: err=%v\n%s", err, again)
+			}
+		})
+	}
+}
+
+func TestCheckBackupUnits(t *testing.T) {
+	t.Parallel()
+	sys := t.TempDir()
+	etcDir := filepath.Join(sys, "etc", "systemd", "system")
+	libDir := filepath.Join(sys, "systemd", "lib", "systemd", "system")
+	storeDir := filepath.Join(sys, "store-units")
+	must(t, os.MkdirAll(etcDir, 0o755))
+	must(t, os.MkdirAll(libDir, 0o755))
+	must(t, os.MkdirAll(storeDir, 0o755))
+
+	// Regular unit in etc/systemd/system.
+	must(t, os.WriteFile(filepath.Join(etcDir, "after.service"), []byte("[Unit]\n"), 0o644))
+	// Symlinked unit (the NixOS etc/systemd/system layout).
+	target := filepath.Join(storeDir, "restored.service")
+	must(t, os.WriteFile(target, []byte("[Unit]\n"), 0o644))
+	must(t, os.Symlink(target, filepath.Join(etcDir, "restored.service")))
+	// Unit in systemd/lib/systemd/system.
+	must(t, os.WriteFile(filepath.Join(libDir, "lib-hook.service"), []byte("[Unit]\n"), 0o644))
+	// Template unit and a masked instance of it.
+	must(t, os.WriteFile(filepath.Join(etcDir, "hook@.service"), []byte("[Unit]\n"), 0o644))
+	must(t, os.Symlink("/dev/null", filepath.Join(etcDir, "hook@masked.service")))
+	// Masked regular unit.
+	must(t, os.Symlink("/dev/null", filepath.Join(etcDir, "masked.service")))
+
+	mk := func(after, restored string) Manifest {
+		return Manifest{Backup: &Backup{Prepare: "missing-prepare.service", After: after, Restored: restored}}
+	}
+
+	// No hooks: passes even on an empty path (prepare is not checked here).
+	if err := CheckBackupUnits("/nonexistent", mk("", "")); err != nil {
+		t.Errorf("no hooks: %v", err)
+	}
+	// Present units (regular, symlinked, lib, template instance) pass.
+	for _, tc := range []struct{ after, restored string }{
+		{"after.service", "restored.service"},
+		{"lib-hook.service", "hook@db.service"},
+		{"after.service", ""},
+		{"", "restored.service"},
+	} {
+		if err := CheckBackupUnits(sys, mk(tc.after, tc.restored)); err != nil {
+			t.Errorf("CheckBackupUnits(%q, %q) = %v, want nil", tc.after, tc.restored, err)
+		}
+	}
+
+	// Missing, masked, masked template instance, and bare template are refused.
+	for _, tc := range []struct {
+		name, after, restored, want string
+	}{
+		{"missing after", "nope.service", "restored.service", "backup.after"},
+		{"missing restored", "after.service", "nope.service", "backup.restored"},
+		{"masked after", "masked.service", "", "backup.after"},
+		{"masked template instance", "hook@masked.service", "", "backup.after"},
+		{"bare template", "hook@.service", "", "template unit without an instance name"},
+		{"missing template", "other@db.service", "", "backup.after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckBackupUnits(sys, mk(tc.after, tc.restored))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildRejectsMissingBackupHookUnits(t *testing.T) {
+	t.Parallel()
+	svc, fs, _ := newServiceOn(t)
+
+	// Build produces a store path without the declared after unit: install fails.
+	m := backupManifest("", `{"after": "after-backup.service", "restored": "post-restore.service"}`)
+	installed(t, svc, fs, m)
+	s := finished(t, svc, svc.Start)
+	if s.Operation == nil || !strings.Contains(s.Operation.Error, "backup.after") || !strings.Contains(s.Operation.Error, "after-backup.service") {
+		t.Fatalf("install with missing hook unit: op = %+v", s.Operation)
+	}
+	if s.Generation != 0 {
+		t.Errorf("generation = %d, want 0 after failed hook check", s.Generation)
+	}
+
+	// Once both hook units exist in the built system, install succeeds.
+	goodSys := t.TempDir()
+	etcDir := filepath.Join(goodSys, "etc", "systemd", "system")
+	must(t, os.MkdirAll(etcDir, 0o755))
+	must(t, os.WriteFile(filepath.Join(etcDir, "after-backup.service"), []byte("[Unit]\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(etcDir, "post-restore.service"), []byte("[Unit]\n"), 0o644))
+	svc.checkBackupUnits = func(_ string, manifest Manifest) error {
+		return CheckBackupUnits(goodSys, manifest)
+	}
+
+	s = finished(t, svc, svc.Start)
+	if s.Operation == nil || s.Operation.Error != "" || s.Generation != 1 {
+		t.Fatalf("install with present hook units: gen=%d op=%+v", s.Generation, s.Operation)
+	}
+}
+
+func TestBackupHooksAndRunAfterAndRestored(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newServiceOn(t)
+	ctx := context.Background()
+
+	// Hook-only backup section (no folders): BackupHooks still returns them.
+	installed(t, svc, fs, backupManifest("", `{"prepare": "dump.service", "after": "after.service", "restored": "restored.service"}`))
+	hooks, err := svc.BackupHooks(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := BackupHooks{Prepare: "dump.service", After: "after.service", Restored: "restored.service"}
+	if hooks != want {
+		t.Fatalf("BackupHooks = %+v, want %+v", hooks, want)
+	}
+
+	// Unknown stack returns not found.
+	if _, err := svc.BackupHooks(ctx, "nope"); err == nil {
+		t.Error("BackupHooks on unknown stack succeeded")
+	}
+
+	// RunAfter and RunRestored call systemctl --machine=<stack> start -- <unit>.
+	h.On("systemctl", "--machine=immich", "start").Reply("")
+	if err := svc.RunAfter(ctx, "immich", "after.service"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunRestored(ctx, "immich", "restored.service"); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.CallsMatching("systemctl", "--machine=immich", "start")
+	if len(calls) != 2 ||
+		argv(calls[0]) != "systemctl --machine=immich start -- after.service" ||
+		argv(calls[1]) != "systemctl --machine=immich start -- restored.service" {
+		t.Fatalf("calls = %+v", calls)
+	}
+
+	h.On("systemctl", "--machine=media", "start").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		return fail(1, "Job failed.")
+	})
+	if err := svc.RunAfter(ctx, "media", "after.service"); err == nil || !strings.Contains(err.Error(), "post-backup") || !strings.Contains(err.Error(), "after.service") || !strings.Contains(err.Error(), "media") {
+		t.Errorf("RunAfter err = %v", err)
+	}
+	if err := svc.RunRestored(ctx, "media", "restored.service"); err == nil || !strings.Contains(err.Error(), "post-restore") || !strings.Contains(err.Error(), "restored.service") || !strings.Contains(err.Error(), "media") {
+		t.Errorf("RunRestored err = %v", err)
+	}
+	if err := svc.RunAfter(ctx, "immich", "--now"); err == nil {
+		t.Error("RunAfter accepted an option as unit name")
+	}
+	if err := svc.RunRestored(ctx, "immich", "bad.timer"); err == nil {
+		t.Error("RunRestored accepted a non-.service unit")
 	}
 }
 

@@ -75,6 +75,12 @@ func TestAFrozenStackRefusesWhatWouldCallIntoIt(t *testing.T) {
 	if err := svc.RunPrepare(ctx, "immich", "immich-dump.service"); err == nil {
 		t.Error("a prepare unit ran in a frozen stack")
 	}
+	if err := svc.RunAfter(ctx, "immich", "immich-after.service"); err == nil {
+		t.Error("a post-backup unit ran in a frozen stack")
+	}
+	if err := svc.RunRestored(ctx, "immich", "immich-restored.service"); err == nil {
+		t.Error("a post-restore unit ran in a frozen stack")
+	}
 
 	// The units are listed without asking the container.
 	before := len(h.CallsMatching("systemctl", "--machine=immich"))

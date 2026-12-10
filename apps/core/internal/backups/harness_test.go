@@ -52,12 +52,17 @@ func (f *fakePinger) all() []string {
 
 // fakeStacks is the stacks as backups sees them.
 type fakeStacks struct {
-	mu       sync.Mutex
-	folders  []StackFolders
-	err      error
-	prepErr  map[string]error // by stack
-	prepared []string         // "stack/unit"
-	reads    int
+	mu          sync.Mutex
+	folders     []StackFolders
+	hooks       map[string]StackBackupHooks
+	err         error
+	prepErr     map[string]error // by stack
+	afterErr    map[string]error // by stack
+	restoredErr map[string]error // by stack
+	prepared    []string         // "stack/unit"
+	after       []string         // "stack/unit"
+	restored    []string         // "stack/unit"
+	reads       int
 }
 
 func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
@@ -67,11 +72,42 @@ func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
 	return f.folders, f.err
 }
 
+func (f *fakeStacks) BackupHooks(_ context.Context, stack string) (StackBackupHooks, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return StackBackupHooks{}, f.err
+	}
+	if h, ok := f.hooks[stack]; ok {
+		return h, nil
+	}
+	for _, sf := range f.folders {
+		if sf.Stack == stack {
+			return StackBackupHooks{Prepare: sf.Prepare, After: sf.After, Restored: sf.Restored}, nil
+		}
+	}
+	return StackBackupHooks{}, nil
+}
+
 func (f *fakeStacks) RunPrepare(_ context.Context, stack, unit string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.prepared = append(f.prepared, stack+"/"+unit)
 	return f.prepErr[stack]
+}
+
+func (f *fakeStacks) RunAfter(_ context.Context, stack, unit string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.after = append(f.after, stack+"/"+unit)
+	return f.afterErr[stack]
+}
+
+func (f *fakeStacks) RunRestored(_ context.Context, stack, unit string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restored = append(f.restored, stack+"/"+unit)
+	return f.restoredErr[stack]
 }
 
 type harness struct {

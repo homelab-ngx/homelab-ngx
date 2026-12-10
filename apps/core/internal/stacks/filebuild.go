@@ -169,5 +169,12 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 		}
 		return "", fmt.Errorf("nix build: %w", err)
 	}
-	return buildPath(res.Stdout)
+	system, err := buildPath(res.Stdout)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckBackupUnits(system, m); err != nil {
+		return "", err
+	}
+	return system, nil
 }

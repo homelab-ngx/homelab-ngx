@@ -732,6 +732,12 @@ type StackManifestBackup struct {
 
 	// Prepare Unit inside the stack started before its folders are copied.
 	Prepare string `json:"prepare,omitempty" doc:"A oneshot unit inside the stack that is started and waited for before its folders are copied."`
+
+	// After Unit inside the stack started after its folders are backed up.
+	After string `json:"after,omitempty" doc:"A oneshot unit inside the stack that is started and waited for after its folders are backed up, whether the backup succeeded or failed."`
+
+	// Restored Unit inside the stack started once after a restore.
+	Restored string `json:"restored,omitempty" doc:"A oneshot unit inside the stack that is started once after a restore, once the stack is running."`
 }
 
 // StackManifestBackupFolder is a recommended folder: exactly one of path

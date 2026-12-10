@@ -162,10 +162,18 @@ func (s *Service) buildWrapped(ctx context.Context, o *operation, r store.Stack,
 		return "", "", fmt.Errorf("building: %w", err)
 	}
 	system, err = s.buildLogged(ctx, o, r.SshKey, "path:"+dir, "#"+WrapperSystem, "--no-write-lock-file")
-	if err == nil {
-		s.rootNixpkgs(ctx, nixpkgsRev)
+	if err != nil {
+		return "", ids, err
 	}
-	return system, ids, err
+	check := s.checkBackupUnits
+	if check == nil {
+		check = CheckBackupUnits
+	}
+	if err := check(system, m); err != nil {
+		return "", ids, err
+	}
+	s.rootNixpkgs(ctx, nixpkgsRev)
+	return system, ids, nil
 }
 
 // refreshHostIDs stores the ids the approved manifest's folder owners have

@@ -6527,10 +6527,14 @@ export interface components {
             under: string;
         };
         StackManifestBackup: {
+            /** @description A oneshot unit inside the stack that is started and waited for after its folders are backed up, whether the backup succeeded or failed. */
+            after?: string;
             /** @description Directories worth backing up. None is backed up until it is added to a backup. */
             folders?: components["schemas"]["StackManifestBackupFolder"][];
             /** @description A oneshot unit inside the stack that is started and waited for before its folders are copied. */
             prepare?: string;
+            /** @description A oneshot unit inside the stack that is started once after a restore, once the stack is running. */
+            restored?: string;
         };
         StackManifestBackupExclude: {
             /** @description Starts with / (the folder itself) or **\/ (any depth); only literal characters, *, ** and ?. */

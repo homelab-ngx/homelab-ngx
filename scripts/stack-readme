@@ -184,6 +184,12 @@ jq -r --arg project "$project_url" '
      "",
      (if .backup.prepare then
         "A backup run starts \(.backup.prepare | code) in the stack and waits for it before it copies.", ""
+      else empty end),
+     (if .backup.after then
+        "A backup run starts \(.backup.after | code) in the stack and waits for it after its snapshots finish.", ""
+      else empty end),
+     (if .backup.restored then
+        "A restore starts \(.backup.restored | code) once after the stack is running.", ""
       else empty end)
    end),
   (health_units as $hu

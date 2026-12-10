@@ -78,8 +78,10 @@ type v1AddedFoldersHint struct {
 }
 
 type v1Backup struct {
-	Prepare string        `json:"prepare,omitempty"`
-	Folders []v1BackupDir `json:"folders,omitempty"`
+	Prepare  string        `json:"prepare,omitempty"`
+	After    string        `json:"after,omitempty"`
+	Restored string        `json:"restored,omitempty"`
+	Folders  []v1BackupDir `json:"folders,omitempty"`
 }
 
 type v1BackupDir struct {
@@ -326,7 +328,7 @@ func (v *v1Manifest) normalize() {
 		}
 	}
 	if b := v.Backup; b != nil {
-		if b.Prepare == "" && len(b.Folders) == 0 {
+		if b.Prepare == "" && b.After == "" && b.Restored == "" && len(b.Folders) == 0 {
 			v.Backup = nil
 		} else {
 			if len(b.Folders) == 0 {
@@ -384,7 +386,12 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 				folders[i] = BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
 			}
 		}
-		backup = &Backup{Prepare: v.Backup.Prepare, Folders: folders}
+		backup = &Backup{
+			Prepare:  v.Backup.Prepare,
+			After:    v.Backup.After,
+			Restored: v.Backup.Restored,
+			Folders:  folders,
+		}
 	}
 
 	icon := v.Icon
@@ -564,7 +571,7 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 	}
 
 	var backup *v1Backup
-	if m.Backup != nil && (m.Backup.Prepare != "" || len(m.Backup.Folders) > 0) {
+	if !m.Backup.empty() {
 		var folders []v1BackupDir
 		if len(m.Backup.Folders) > 0 {
 			folders = make([]v1BackupDir, len(m.Backup.Folders))
@@ -579,7 +586,12 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 				folders[i] = v1BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
 			}
 		}
-		backup = &v1Backup{Prepare: m.Backup.Prepare, Folders: folders}
+		backup = &v1Backup{
+			Prepare:  m.Backup.Prepare,
+			After:    m.Backup.After,
+			Restored: m.Backup.Restored,
+			Folders:  folders,
+		}
 	}
 
 	var health *v1Health
@@ -791,6 +803,12 @@ func (v v1Manifest) validateBackup(m Manifest) error {
 	}
 	if b.Prepare != "" && !unitRE.MatchString(b.Prepare) {
 		return fmt.Errorf("backup.prepare: %q is not a .service unit name", b.Prepare)
+	}
+	if b.After != "" && !unitRE.MatchString(b.After) {
+		return fmt.Errorf("backup.after: %q is not a .service unit name", b.After)
+	}
+	if b.Restored != "" && !unitRE.MatchString(b.Restored) {
+		return fmt.Errorf("backup.restored: %q is not a .service unit name", b.Restored)
 	}
 	for i, d := range b.Folders {
 		f := fmt.Sprintf("backup.folders[%d]", i)

@@ -1,6 +1,6 @@
 {
   "$schema": "https://homelab-ngx.com/schema/stack-1.json",
-  "version": "1.1",
+  "version": "1.4",
   "name": "example",
   "description": "Self-hosted photo and video library with a PostgreSQL database.",
   "nixpkgs": "nixos-25.11",
@@ -41,6 +41,8 @@
   ],
   "backup": {
     "prepare": "dump.service",
+    "after": "after-backup.service",
+    "restored": "post-restore.service",
     "folders": [
       {
         "label": "Library",

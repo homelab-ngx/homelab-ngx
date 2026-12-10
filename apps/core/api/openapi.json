@@ -9694,6 +9694,10 @@
       "StackManifestBackup": {
         "additionalProperties": false,
         "properties": {
+          "after": {
+            "description": "A oneshot unit inside the stack that is started and waited for after its folders are backed up, whether the backup succeeded or failed.",
+            "type": "string"
+          },
           "folders": {
             "description": "Directories worth backing up. None is backed up until it is added to a backup.",
             "items": {
@@ -9703,6 +9707,10 @@
           },
           "prepare": {
             "description": "A oneshot unit inside the stack that is started and waited for before its folders are copied.",
+            "type": "string"
+          },
+          "restored": {
+            "description": "A oneshot unit inside the stack that is started once after a restore, once the stack is running.",
             "type": "string"
           }
         },

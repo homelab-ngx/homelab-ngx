@@ -261,7 +261,7 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 	}
 
 	// Backup.
-	if b := v.Backup; b != nil && (b.Prepare != "" || len(b.Folders) > 0) {
+	if b := v.Backup; b != nil && (b.Prepare != "" || b.After != "" || b.Restored != "" || len(b.Folders) > 0) {
 		folders := make([]BackupDir, len(b.Folders))
 		for i, f := range b.Folders {
 			ex := make([]BackupIgnore, len(f.Exclude))
@@ -270,7 +270,7 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 			}
 			folders[i] = BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
 		}
-		add("backup", backupNode(Backup{Prepare: b.Prepare, Folders: folders}))
+		add("backup", backupNode(Backup{Prepare: b.Prepare, After: b.After, Restored: b.Restored, Folders: folders}))
 	}
 
 	// Health (units omitted when equal to the services default).
@@ -388,6 +388,12 @@ func backupNode(b Backup) jsonNode {
 	var fields []jsonField
 	if b.Prepare != "" {
 		fields = append(fields, jsonField{key: "prepare", val: strNode(b.Prepare)})
+	}
+	if b.After != "" {
+		fields = append(fields, jsonField{key: "after", val: strNode(b.After)})
+	}
+	if b.Restored != "" {
+		fields = append(fields, jsonField{key: "restored", val: strNode(b.Restored)})
 	}
 	if len(b.Folders) > 0 {
 		items := make([]jsonNode, len(b.Folders))
