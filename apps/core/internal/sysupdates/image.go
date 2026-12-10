@@ -50,7 +50,8 @@ var (
 	sysupdateBin  = "/usr/lib/systemd/systemd-sysupdate"
 	githubTokens  = []string{"/var/lib/homelab/github-token", "/run/secrets/nix/GITHUB_TOKEN"}
 	// coreMinImageBin prints the oldest image version a core extension
-	// runs on; an image from before the rule has no such program. A core
+	// runs on, or with --level the lowest image level; an image from before
+	// the rule has no such program. A core
 	// that did not start is listed in coreFailedFile, and no boot uses it
 	// again by itself (the image's usr/lib/homelab/core-at-boot).
 	coreMinImageBin = "/usr/lib/homelab/core-min-image"
@@ -583,27 +584,85 @@ func moveFile(from, to string) error {
 	return os.Remove(from)
 }
 
-// coreWaits is the newest staged core when it is newer than the active one
-// and needs a newer image than the host runs, with that image's version;
-// "" when the staged core can be used now. An image without
+// coreNeed is what a staged core needs of the image and the booted image
+// does not have: a level on an image with one, a version on an image from
+// before the level.
+type coreNeed struct {
+	core  string
+	level int
+	image string
+}
+
+func (n coreNeed) String() string {
+	if n.image != "" {
+		return fmt.Sprintf("core %s needs image %s or newer", n.core, n.image)
+	}
+	return fmt.Sprintf("core %s needs image level %d or higher", n.core, n.level)
+}
+
+// metBy reports whether the newer image version, just installed, takes
+// the core. A level is met by the image of the core's own release: a core
+// and its image are built from one tree, and its minimum is at most the
+// level there (nix/pkgs/core-extension.nix). The image's first boot checks
+// it again (core-at-boot).
+func (n coreNeed) metBy(image string) bool {
+	if n.image != "" {
+		return compareVersions(n.image, image) <= 0
+	}
+	return true
+}
+
+var imageLevelRE = regexp.MustCompile(`(?m)^HOMELAB_IMAGE_LEVEL="?([0-9]+)"?$`)
+
+// imageLevel is the booted image's level (HOMELAB_IMAGE_LEVEL in
+// os-release); ok is false for an image from before the level.
+func imageLevel() (level int, ok bool) {
+	b, _ := os.ReadFile(osRelease)
+	m := imageLevelRE.FindSubmatch(b)
+	if m == nil {
+		return 0, false
+	}
+	level, err := strconv.Atoi(string(m[1]))
+	return level, err == nil
+}
+
+// coreWaits says what the newest staged core needs of the image, when it is
+// newer than the active one and the booted image does not meet it; the
+// zero coreNeed when the staged core can be used now. An image without
 // coreMinImageBin knows no minimum, and a core is tried on it as before.
-func (x *deployRun) coreWaits(ctx context.Context) (core, image string) {
+func (x *deployRun) coreWaits(ctx context.Context) coreNeed {
 	staged := versionsIn(filepath.Join(imageUpdates, "core"), coreFileRE)
 	if len(staged) == 0 || compareVersions(staged[0], activeCore()) <= 0 {
-		return "", ""
+		return coreNeed{}
 	}
 	if _, err := os.Stat(coreMinImageBin); err != nil {
-		return "", ""
+		return coreNeed{}
 	}
-	cctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	res, err := x.r.Run(cctx, cmdrunner.Cmd{Module: "sysupdates", Name: coreMinImageBin,
-		Args: []string{filepath.Join(imageUpdates, "core", "homelab-core_"+staged[0]+".raw")}})
-	min := strings.TrimSpace(res.Stdout)
-	if err != nil || min == "" || compareVersions(min, bootedVersion()) <= 0 {
-		return "", ""
+	file := filepath.Join(imageUpdates, "core", "homelab-core_"+staged[0]+".raw")
+	minimum := func(args ...string) string {
+		cctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		res, err := x.r.Run(cctx, cmdrunner.Cmd{Module: "sysupdates", Name: coreMinImageBin, Args: append(args, file)})
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(res.Stdout)
 	}
-	return staged[0], min
+	// An image with a level reads only the core's level: a version cannot
+	// name an image that is not released yet, and a build of main is named
+	// below the next release.
+	if level, ok := imageLevel(); ok {
+		need, err := strconv.Atoi(minimum("--level"))
+		if err != nil || need <= level {
+			return coreNeed{}
+		}
+		return coreNeed{core: staged[0], level: need}
+	}
+	min := minimum()
+	if min == "" || compareVersions(min, bootedVersion()) <= 0 {
+		return coreNeed{}
+	}
+	return coreNeed{core: staged[0], image: min}
 }
 
 // coreFailed lists the cores that did not start.
@@ -633,9 +692,9 @@ func markCoreFailed(v string, failed bool) {
 // newer image than the host runs is refused.
 func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 	prev := activeCore()
-	if v, min := x.coreWaits(ctx); v != "" {
-		x.d.Version = v
-		return DeployFailed, fmt.Sprintf("core %s needs image %s or newer, and the host runs %s: install the image and restart", v, min, bootedVersion())
+	if need := x.coreWaits(ctx); need.core != "" {
+		x.d.Version = need.core
+		return DeployFailed, fmt.Sprintf("%s, and the host runs image %s: install the image and restart", need, bootedVersion())
 	}
 	x.step(StepApply)
 	if out, err := x.cmd(ctx, 10*time.Minute, nil, sysupdateBin, "--component=homelab-core", "--verify=no", "update"); err != nil {
@@ -712,8 +771,8 @@ func (x *deployRun) install(ctx context.Context) (string, string) {
 		x.logf("the core is applied when image %s starts", image)
 		return x.rebootChoice(ctx)
 	}
-	if v, min := x.coreWaits(ctx); image != "" && v != "" && compareVersions(min, image) <= 0 {
-		x.logf("core %s needs image %s or newer: it is applied when image %s starts", v, min, image)
+	if need := x.coreWaits(ctx); image != "" && need.core != "" && need.metBy(image) {
+		x.logf("%s: it is applied when image %s starts", need, image)
 		return x.rebootChoice(ctx)
 	}
 	result, reason := x.coreUpdate(ctx)

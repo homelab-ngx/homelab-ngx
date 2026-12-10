@@ -152,7 +152,9 @@ func sum(path string) (string, error) {
 func Sum(path string) (string, error) { return sum(path) }
 
 // CoreNeeding makes out a copy of the core extension file core whose
-// HOMELAB_MIN_IMAGE is need: a core for an image the host does not run.
+// HOMELAB_MIN_IMAGE is need, and whose HOMELAB_MIN_IMAGE_LEVEL is need too
+// when it names one: a core for an image the host does not run. need is a
+// whole number, so it reads as either.
 func CoreNeeding(core, need, out, work string) error {
 	dir := filepath.Join(work, "core")
 	_ = os.RemoveAll(dir)
@@ -171,6 +173,9 @@ func CoreNeeding(core, need, out, work string) error {
 		if strings.HasPrefix(l, "HOMELAB_MIN_IMAGE=") {
 			lines[i] = "HOMELAB_MIN_IMAGE=" + need
 			found = true
+		}
+		if strings.HasPrefix(l, "HOMELAB_MIN_IMAGE_LEVEL=") {
+			lines[i] = "HOMELAB_MIN_IMAGE_LEVEL=" + need
 		}
 	}
 	if !found {

@@ -4,11 +4,14 @@
 # after a restart, whichever way the host was restarted, and an image the
 # boot loader went back to gets a core that runs on it.
 #
-# A core takes an image when the image is at least the core's minimum
+# A core takes an image when the image meets the core's minimum
 # (usr/lib/homelab/core-min-image) and the core did not fail before
 # (/var/lib/homelab/core-failed, written by the boot check and by a core
-# update that was rolled back). The candidates are the installed cores and
-# the newest staged one, which is all systemd-sysupdate installs.
+# update that was rolled back). An image with a level (HOMELAB_IMAGE_LEVEL)
+# meets a core whose HOMELAB_MIN_IMAGE_LEVEL is at most that; an image
+# without one meets a core whose HOMELAB_MIN_IMAGE version it is at least.
+# The candidates are the installed cores and the newest staged one, which
+# is all systemd-sysupdate installs.
 #
 # Nothing here fails the boot: what it could not do is logged, and the core
 # from before stays.
@@ -27,6 +30,8 @@ le() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]; }
 
 image=$(sed -n 's/^IMAGE_VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$osrelease" | head -n1)
 [ -n "$image" ] || { log "the image has no version"; exit 0; }
+level=$(sed -n 's/^HOMELAB_IMAGE_LEVEL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$osrelease" | head -n1)
+case $level in *[!0-9]*) log "the image level $level is not a number"; level=0 ;; esac
 current=
 [ -L "$link" ] && current=$(basename "$(readlink "$link")" | sed -n 's/^homelab-core_\(.*\)\.raw$/\1/p')
 
@@ -34,6 +39,15 @@ current=
 takes() {
   if [ -e "$failed" ] && grep -qFx "$1" "$failed"; then
     return 1
+  fi
+  if [ -n "$level" ]; then
+    need=$("$minimum" --level "$2")
+    case $need in
+      '') return 0 ;;
+      *[!0-9]*) return 1 ;;
+    esac
+    [ "$need" -le "$level" ]
+    return
   fi
   min=$("$minimum" "$2")
   [ -z "$min" ] || le "$min" "$image"

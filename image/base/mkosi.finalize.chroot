@@ -2,6 +2,10 @@
 set -euxo pipefail
 # The core extension (daemon + dashboard) is compatible with any image of the same level.
 echo 'SYSEXT_LEVEL=1' >> /usr/lib/os-release
+# The image level: a whole number raised when the image brings something a
+# core cannot do without. A core names the lowest level it runs on
+# (minImageLevel in nix/pkgs/core-extension.nix, which reads this line).
+echo 'HOMELAB_IMAGE_LEVEL=1' >> /usr/lib/os-release
 # The product's name; ID and IMAGE_ID stay as they are.
 sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Homelab-ngx"/' /usr/lib/os-release
 # Mount points: the root file system is read-only, so they exist in the

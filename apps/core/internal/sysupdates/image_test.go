@@ -235,6 +235,60 @@ func TestACoreThatNeedsANewerImageWaitsForIt(t *testing.T) {
 	}
 }
 
+// On an image with a level, a core names the lowest level it runs on, and
+// its version minimum is not read: a build of main is named below the next
+// release.
+func TestACoreThatNeedsAHigherImageLevelWaitsForIt(t *testing.T) {
+	imageHost(t, "1")
+	_ = os.WriteFile(osRelease, []byte("IMAGE_VERSION=1\nHOMELAB_IMAGE_LEVEL=1\n"), 0o644)
+	touch(t, filepath.Join(coreExtDir, "homelab-core_1.raw"), filepath.Join(imageUpdates, "core", "homelab-core_2.raw"),
+		filepath.Join(imageESPs[0], "homelab_1.efi"), coreMinImageBin)
+	useCore(t, "1")
+	f := cmdrunnertest.NewFake()
+	f.On(coreMinImageBin, "--level").Reply("2\n")
+	f.On(coreMinImageBin).Reply("9999\n")
+	x := newRun(t, f, KindCoreUpdate, func() error { return nil })
+	if err := x.run(context.Background()); err == nil {
+		t.Fatal("a core that needs a higher image level was applied")
+	}
+	d := record(t, x)
+	if d.Result != DeployFailed || !strings.Contains(d.Reason, "core 2 needs image level 2 or higher, and the host runs image 1") || activeCore() != "1" {
+		t.Fatalf("record = %+v, active %s", d, activeCore())
+	}
+	if n := len(f.CallsMatching(sysupdateBin)); n != 0 {
+		t.Fatalf("sysupdate ran %d times for a core that was refused", n)
+	}
+
+	// With its image: the image goes into the free slot, the core waits
+	// for that image's first boot.
+	f.On(sysupdateBin, "--verify=no", "update").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		touch(t, filepath.Join(imageESPs[0], "homelab_2+3-0.efi"))
+		return cmdrunner.Result{}, nil
+	})
+	x = newRun(t, f, KindInstall, func() error { return nil })
+	if err := x.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := record(t, x); d.Result != DeployHealthy || d.Version != "2" || activeCore() != "1" {
+		t.Fatalf("record = %+v, active %s", d, activeCore())
+	}
+	if n := len(f.CallsMatching(sysupdateBin, "--component=homelab-core")); n != 0 {
+		t.Fatal("the core was applied before its image started")
+	}
+
+	// A core of the image's level is applied, whatever version it names.
+	f2 := cmdrunnertest.NewFake()
+	f2.On(coreMinImageBin, "--level").Reply("1\n")
+	f2.On(coreMinImageBin).Reply("9999\n")
+	sysupdateMoves(t, f2, "2")
+	f2.On("systemctl", "restart").Reply("")
+	f2.On("systemctl", "is-active", "caddy.service").Reply("active\n")
+	x = newRun(t, f2, KindCoreUpdate, func() error { return nil })
+	if err := x.run(context.Background()); err != nil || activeCore() != "2" {
+		t.Fatalf("a core the image's level meets: %v, active %s", err, activeCore())
+	}
+}
+
 func TestImageUpdateReboots(t *testing.T) {
 	imageHost(t, "1")
 	touch(t, filepath.Join(imageESPs[0], "homelab_1.efi"))

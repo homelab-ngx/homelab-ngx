@@ -92,9 +92,18 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 **A core runs on older images.** Image and core update apart, so a new core
 meets hosts whose image is older. When the daemon uses something of the
 image (a program, a unit, a file), it treats its absence as that feature
-being unavailable and still starts. When it cannot do without, raise
-`minImage` in `nix/pkgs/core-extension.nix` to the image version that brings
-it: hosts then apply that core only on such an image.
+being unavailable and still starts. When it cannot do without, raise the
+image level in one commit:
+
+- add 1 to `HOMELAB_IMAGE_LEVEL` in `image/base/mkosi.finalize.chroot`;
+- set `minImageLevel` in `nix/pkgs/core-extension.nix` to the new level;
+- the first time the level goes above 0, set `minImage` there to the first
+  released image that has a level. Images from before the level read only
+  that version.
+
+Hosts then apply that core only on an image of that level, and install the
+image first. The core extension does not build when `minImageLevel` is above
+the level in the tree.
 
 ## Writing
 

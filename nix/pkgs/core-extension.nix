@@ -19,14 +19,38 @@ let
   # needs from the image is said by minImage.
   sysextLevel = "1";
 
-  # The oldest image version this core runs on; empty for any. Raise it to
-  # the version of the image that brings what the core cannot do without.
-  # A host applies a core only on an image that new (the image's
+  # The lowest image level this core runs on (HOMELAB_IMAGE_LEVEL in the
+  # image's os-release, set in image/base/mkosi.finalize.chroot; an image
+  # without it has level 0). When the core needs something new of the
+  # image, raise the level there and this to it in the same commit. A host
+  # applies a core only on an image of that level (the image's
   # usr/lib/homelab/core-at-boot, the daemon's core update), so a release
   # with a higher minimum installs its image first and the core at the
   # restart. What the core can do without, it does without: an older image
   # must not stop it from starting.
+  minImageLevel = 0;
+
+  # The oldest image version this core runs on, for images from before the
+  # level, which read only this; empty for any. When minImageLevel is
+  # raised above 0, set it to the first released image with a level.
   minImage = "";
+
+  # The level the image in this tree has.
+  imageLevel =
+    let
+      lines = lib.splitString "\n" (builtins.readFile ../../image/base/mkosi.finalize.chroot);
+      found = lib.concatMap (
+        l:
+        let
+          m = builtins.match "echo 'HOMELAB_IMAGE_LEVEL=([0-9]+)' >> /usr/lib/os-release" l;
+        in
+        lib.optional (m != null) (lib.toInt (builtins.head m))
+      ) lines;
+    in
+    if builtins.length found == 1 then
+      builtins.head found
+    else
+      throw "image/base/mkosi.finalize.chroot must set HOMELAB_IMAGE_LEVEL once";
 
   static =
     drv:
@@ -127,6 +151,10 @@ let
   # Fixed, so two builds of the same inputs give the same image.
   uuid = "6f6d6d6f-6c61-4e62-8c6f-726500000001";
 in
+assert lib.assertMsg (minImageLevel <= imageLevel)
+  "minImageLevel ${toString minImageLevel} is above the image level ${toString imageLevel} in image/base/mkosi.finalize.chroot";
+assert lib.assertMsg (minImageLevel == 0 || minImage != "")
+  "minImageLevel is above 0: set minImage to the first released image with a level, for images from before the level";
 pkgs.runCommand "homelab-core-extension"
   {
     nativeBuildInputs = [
@@ -141,6 +169,8 @@ pkgs.runCommand "homelab-core-extension"
         bcdu
         defaultConfig
         sysextLevel
+        minImageLevel
+        imageLevel
         ;
     };
   }
@@ -181,6 +211,7 @@ pkgs.runCommand "homelab-core-extension"
     SYSEXT_ID=homelab-core
     SYSEXT_VERSION_ID=${daemon.version}
     HOMELAB_MIN_IMAGE=${minImage}
+    HOMELAB_MIN_IMAGE_LEVEL=${toString minImageLevel}
     EXTENSION_RELOAD_MANAGER=1
     EOF
     chmod -R u+w,go-w $root
