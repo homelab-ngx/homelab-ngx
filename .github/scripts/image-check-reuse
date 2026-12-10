@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/image-check-reuse <sha> <prev> <fallback> <only>
+#
+# Decides whether a release of commit <sha> can use an image check that
+# already passed instead of booting the VMs again. <prev>, <fallback> and
+# <only> are the release's own: the previous release it updates from (empty
+# for none) and its scope from release-check-scope.
+#
+# A run of image-check.yml counts when it ran on main, passed, and its
+# image-check-record artifact says it checked the same commit, updated from
+# the same previous release, and covered the release's scope:
+#   fallback=true   the record ran every scenario and built the broken variant
+#   only=<list>     the record ran every scenario, or each one in the list
+#   neither         the record ran every scenario
+# That run built the commit under another version number (<tag>.<commit
+# time>). The core extension does not carry that number, and the image only
+# in its names and os-release; reproducible.yml checks that a commit and a
+# version always build the same files.
+#
+# Needs GH_TOKEN (actions: read) and GITHUB_REPOSITORY.
+# Output (key=value lines for GITHUB_OUTPUT):
+#   reused=true|false
+#   run=<url of the run used>|
+#   reason=<single-line explanation>
+set -euo pipefail
+
+if [ "$#" -ne 4 ]; then
+  echo "usage: $0 <sha> <prev> <fallback> <only>" >&2
+  exit 2
+fi
+sha=$1 prev=$2 fallback=$3 only=$4
+repo=${GITHUB_REPOSITORY:?}
+
+emit() { printf 'reused=%s\nrun=%s\nreason=%s\n' "$1" "$2" "$3"; }
+
+# covers <record only> <record variant>: the record's scope holds the release's.
+covers() {
+  local ronly=$1 rvariant=$2 s
+  if [ "$fallback" = true ]; then
+    [ -z "$ronly" ] && [ "$rvariant" = true ]
+    return
+  fi
+  [ -z "$ronly" ] && return 0
+  [ -n "$only" ] || return 1
+  for s in ${only//,/ }; do
+    case ",$ronly," in *",$s,"*) ;; *) return 1 ;; esac
+  done
+}
+
+ids=$(gh api "repos/$repo/actions/workflows/image-check.yml/runs?head_sha=$sha&branch=main&status=success&per_page=20" \
+  --jq '.workflow_runs[].id')
+for id in $ids; do
+  d=$(mktemp -d)
+  if ! gh run download "$id" -R "$repo" -n image-check-record -D "$d" >/dev/null 2>&1; then
+    rm -rf "$d"
+    continue
+  fi
+  rec=$d/image-check-record
+  rsha=$(sed -n 's/^sha=//p' "$rec")
+  rprev=$(sed -n 's/^prev=//p' "$rec")
+  ronly=$(sed -n 's/^only=//p' "$rec")
+  rvariant=$(sed -n 's/^variant=//p' "$rec")
+  rm -rf "$d"
+  [ "$rsha" = "$sha" ] || continue
+  [ "$rprev" = "$prev" ] || continue
+  covers "$ronly" "$rvariant" || continue
+  emit true "https://github.com/$repo/actions/runs/$id" \
+    "image check passed on ${sha:0:12}, updating from ${prev:-no previous release}, ${ronly:-every scenario}"
+  exit 0
+done
+emit false "" "no passed image check on main for ${sha:0:12} updating from ${prev:-no previous release} that covers this scope"

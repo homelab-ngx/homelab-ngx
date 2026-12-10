@@ -38,7 +38,9 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 - `make verify-changed` runs the checks the changed files call for.
   `make verify` runs all of them.
 - `make image-check` boots the image in VMs and checks it end to end. Run it
-  for anything that changes the image or the daemon's start.
+  for anything that changes the image or the daemon's start. It needs KVM.
+  Without KVM, push a branch and run the image check workflow on it (see
+  "Releasing").
 - `image/build.sh` reads Arch snapshot packages from `https://dl.homelab-ngx.com/arch`
   (`HOMELAB_ARCH_MIRROR`) with fallback to `archive.archlinux.org`; `scripts/sync-arch-mirror`
   populates the mirror.
@@ -248,7 +250,19 @@ The **image check** workflow (`.github/workflows/image-check.yml`) runs all 19 s
 on main twice a week and by hand as a dry run without publishing or tagging,
 and runs the routine scope (`release-check-scope`) on pushes to main that
 change storage, stacks, backups, the API or the check. Runs on main fill the
-Nix store and Arch build root caches that releases read.
+Nix store and Arch build root caches that releases read. To check a branch,
+run it there: `gh workflow run image-check.yml --ref <branch>`, with
+`-f only=updates,under` for some scenarios or `-f build=true` for step 12.
+
+A release does not boot the VMs again when the image check already passed
+on main for the same commit, updating from the same previous release, over
+at least the release's scope. The run's `image-check-record` artifact says
+what it checked (`.github/scripts/image-check-reuse`). The release still
+builds `X.Y.Z`, signs and uploads it. Pass `rerun_check=true` to run the
+check anyway.
+
+The **verify** workflow (`.github/workflows/verify.yml`) runs `make verify`
+on every push to main.
 
 The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if

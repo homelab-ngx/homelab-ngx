@@ -5,7 +5,11 @@
 # Arch snapshot or boot/fallback changes since the release before, or
 # full_check=true, add variant X.Y.Z.1 and run all steps 1-19), signs
 # SHA256SUMS, publishes to B2 behind dl.homelab-ngx.com, and pushes tag
-# vX.Y.Z. Nothing is uploaded or tagged when the check fails. Runs on main
+# vX.Y.Z. Nothing is uploaded or tagged when the check fails. The VM check
+# is not run again when image-check.yml already passed on main for this
+# commit, from the same previous release and over at least this scope
+# (.github/scripts/image-check-reuse); rerun_check=true runs it anyway. The
+# build, the signature and the upload always run. Runs on main
 # also sync missing Arch snapshot packages and update the build caches.
 #
 # Layout on RELEASE_URL (https://dl.homelab-ngx.com):
@@ -50,6 +54,10 @@ on:
         required: true
       full_check:
         description: Run the full 19-step image check (including step 11 fallback checks) even when no Arch snapshot or boot/fallback files changed
+        type: boolean
+        default: false
+      rerun_check:
+        description: Run the VM check even when the image check already passed on this commit
         type: boolean
         default: false
 
@@ -216,6 +224,27 @@ jobs:
             echo "Image check: single-version (steps 1-8, 13-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Image check passed already?
+        id: reuse
+        if: ${{ steps.uploaded.outputs.already != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RERUN: ${{ inputs.rerun_check }}
+          PREV: ${{ steps.prev.outputs.prev }}
+          FALLBACK: ${{ steps.scope.outputs.fallback }}
+          ONLY: ${{ steps.scope.outputs.only }}
+        run: |
+          if [ "$RERUN" = true ]; then
+            out=$(printf 'reused=false\nrun=\nreason=rerun_check is set\n')
+          else
+            out=$(.github/scripts/image-check-reuse "$GITHUB_SHA" "$PREV" "$FALLBACK" "$ONLY")
+          fi
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          if [ "$(printf '%s\n' "$out" | sed -n 's/^reused=//p')" = true ]; then
+            echo "Image check: not run again, $(printf '%s\n' "$out" | sed -n 's/^reason=//p'): $(printf '%s\n' "$out" | sed -n 's/^run=//p')" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: make image
         id: image
         if: ${{ steps.uploaded.outputs.already != 'true' }}
@@ -233,11 +262,11 @@ jobs:
       # The check only installs and breaks this one: a copy of the build
       # with a root hash of its own (image/variant.sh), not a second build.
       - name: make image-variant (broken by the check)
-        if: ${{ steps.uploaded.outputs.already != 'true' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true' }}
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true' }}
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
-        if: ${{ steps.uploaded.outputs.already != 'true' }}
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' }}
         env:
           ONLY: ${{ steps.scope.outputs.only }}
           GOPROXY: https://proxy.golang.org|direct

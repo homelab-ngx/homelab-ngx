@@ -2,7 +2,9 @@
 # from the release server boots, updates to a build of this commit, and a
 # third, broken version (a copy of that build) falls back by itself. It runs
 # twice a week on main and can be started by hand as a dry run without
-# publishing or tagging; pushes to main touching storage, stacks, backups,
+# publishing or tagging, on main or on a branch with work not yet on main
+# (inputs: only, the scenarios to run; build, step 12 too); pushes to main
+# touching storage, stacks, backups,
 # the API or the check run the routine scope via release-check-scope (usually
 # ONLY=updates,under). release.yml skips step 11 (fallback) and step 13
 # unless Arch snapshot or boot/fallback files changed or full_check is set
@@ -33,14 +35,25 @@ on:
       - 'apps/backup-runner/**'
       - '.github/workflows/image-check.yml'
   workflow_dispatch:
+    inputs:
+      only:
+        description: Scenarios to run (ONLY, e.g. updates,host); empty runs every step
+        required: false
+        default: ''
+      build:
+        description: Run step 12 too, the host building an update from main (BUILD=1)
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * 1,4'
 
 permissions:
   contents: read
 
+# A run started on a branch has a group of its own, so runs on several
+# branches do not cancel each other's queued runs.
 concurrency:
-  group: image-check-${{ github.event_name == 'push' && 'push' || 'full' }}
+  group: image-check-${{ github.event_name == 'push' && 'push' || github.ref_name == 'main' && 'full' || github.ref_name }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
@@ -162,14 +175,36 @@ jobs:
       # The check only installs and breaks this one: a copy of the build
       # with a root hash of its own (image/variant.sh), not a second build.
       - name: make image-variant (broken by the check)
-        if: ${{ github.event_name != 'push' || (steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true') }}
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true') }}
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
         env:
-          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || '' }}
+          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
+          BUILD: ${{ inputs.build && '1' || '' }}
           GOPROXY: https://proxy.golang.org|direct
-        run: make image-check CPUS="$(nproc)" ONLY="$ONLY"
+        run: make image-check CPUS="$(nproc)" ONLY="$ONLY" BUILD="$BUILD"
+
+      # What this run checked, for release.yml: a release of this commit
+      # that would run the same scope from the same previous release reuses
+      # this result instead of booting the VMs again.
+      - name: Record the check
+        if: ${{ success() }}
+        env:
+          PREV: ${{ steps.prev.outputs.prev }}
+          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
+          VARIANT: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/record"
+          printf 'sha=%s\nprev=%s\nonly=%s\nvariant=%s\n' "$GITHUB_SHA" "$PREV" "$ONLY" "$VARIANT" | tee "$RUNNER_TEMP/record/image-check-record"
+
+      - name: Keep the record
+        if: ${{ success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-check-record
+          path: ${{ runner.temp }}/record/image-check-record
+          retention-days: 30
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per
       # scenario): each boot's serial log, QEMU's log with the machine's
