@@ -90,7 +90,7 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 	}
 	p := &plan{spec: &runfile.Spec{
 		Version: runfile.Version, Backup: b.Name, ServerID: s.cfg.ServerID,
-		Bwlimit: b.Bwlimit, Transfers: int(b.Transfers), CacheDir: s.cfg.CacheDir,
+		Bwlimit: b.Bwlimit, Transfers: int(b.Transfers), CacheDir: s.cfg.CacheDir, ReadSummary: true,
 	}}
 	if s.cfg.PoolMounts != nil {
 		p.spec.PoolMounts = s.cfg.PoolMounts()
@@ -786,6 +786,13 @@ func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg s
 		s.log.Error("failed to record backup result", "backup", run.BackupName, "run_id", run.ID, "error", err)
 	} else {
 		_ = os.Remove(s.statePath(run.ID))
+	}
+	for _, it := range items {
+		if it.Kind == runfile.ItemDestination && it.Summary != nil && it.DestinationID != 0 {
+			if serr := s.saveDestinationSummary(ctx, it.DestinationID, serversFromRunfile(*it.Summary)); serr != nil {
+				s.log.Warn("save destination summary after run", "destination", it.Destination, "error", serr)
+			}
+		}
 	}
 	_ = os.RemoveAll(s.runDir(run.ID))
 	s.sweepSnapshots(ctx, run.ID)

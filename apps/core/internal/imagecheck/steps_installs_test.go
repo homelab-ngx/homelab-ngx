@@ -136,6 +136,7 @@ func underSteps(s *S) {
 			s.die("/boot is not the other disk's ESP: %s", s.out("findmnt -no SOURCE /boot"))
 		}
 		s.installedLogin(" with the stick in")
+		s.backupDestinationProbeCheck()
 		s.nofailed("")
 		s.ok("runs from its own disk and the other disk's ESP, the stick (%s) unused", s.stickName())
 	})

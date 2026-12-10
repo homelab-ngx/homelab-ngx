@@ -1976,6 +1976,17 @@
           "s3": {
             "$ref": "#/components/schemas/S3Settings"
           },
+          "summary": {
+            "description": "restic: the latest cached per-server snapshot summary; null when none has been read yet.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DestinationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -1997,6 +2008,7 @@
           "password_confirmed",
           "used_by",
           "last_check",
+          "summary",
           "created_at",
           "updated_at"
         ],
@@ -2045,7 +2057,11 @@
             "$ref": "#/components/schemas/Destination"
           },
           "generated_password": {
-            "description": "Shown once. Without it the repository cannot be read; confirm it is saved before the first run.",
+            "description": "Shown once. Without it the repository cannot be read; confirm the recovery kit is saved before the first run.",
+            "type": "string"
+          },
+          "recovery_kit": {
+            "description": "Text file holding the repository location, backend credentials and password for a newly created restic destination.",
             "type": "string"
           }
         },
@@ -2093,10 +2109,78 @@
         "properties": {
           "password": {
             "type": "string"
+          },
+          "recovery_kit": {
+            "type": "string"
           }
         },
         "required": [
-          "password"
+          "password",
+          "recovery_kit"
+        ],
+        "type": "object"
+      },
+      "DestinationProbe": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "repo_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "already_exists",
+              "not_found",
+              "wrong_password",
+              "old_format",
+              "no_snapshots",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "description": "Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DestinationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "status",
+          "detail",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "DestinationProbeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "s3",
+              "restic"
+            ],
+            "type": "string"
+          },
+          "restic": {
+            "$ref": "#/components/schemas/ResticInput"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -2127,6 +2211,56 @@
           "name",
           "kind",
           "ready"
+        ],
+        "type": "object"
+      },
+      "DestinationServerSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "core_version": {
+            "type": "string"
+          },
+          "last_backup": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "server_id": {
+            "type": "string"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "stacks": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "server_id",
+          "server_name",
+          "stacks",
+          "last_backup",
+          "core_version"
+        ],
+        "type": "object"
+      },
+      "DestinationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationServerSummary"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updated_at",
+          "servers"
         ],
         "type": "object"
       },
@@ -7181,8 +7315,16 @@
             "description": "Backend credentials as environment variables (AWS_ACCESS_KEY_ID, B2_ACCOUNT_KEY, ...). On update an absent value keeps the stored ones.",
             "type": "object"
           },
+          "intent": {
+            "description": "Required on create: new or existing.",
+            "enum": [
+              "new",
+              "existing"
+            ],
+            "type": "string"
+          },
           "password": {
-            "description": "Only to add a repository that already exists. Leave it out and the daemon generates one, returned once by the create call.",
+            "description": "Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit.",
             "type": "string"
           },
           "repository": {
@@ -13350,7 +13492,7 @@
         ]
       },
       "post": {
-        "description": "For a restic repository without a password the daemon generates one and returns it in `generated_password`, this once. Errors: `400` with a code naming the field; `409 name_taken`.",
+        "description": "For a restic destination `restic.intent` is required (`new` or `existing`). `new` verifies the location is empty, initializes a format-2 repository with a generated password and returns `generated_password` and `recovery_kit`, this once. `existing` verifies format 2 and `homelab-ngx` snapshots and caches the per-server summary. Errors: `400` with a code naming the field or probe failure (`invalid_intent`, `repository_not_found`, `wrong_password`, `unsupported_repository_format`, `no_homelab_snapshots`, `destination_unreachable`, ...); `409 name_taken`; `409 repository_exists`.",
         "operationId": "createBackupDestination",
         "requestBody": {
           "content": {
@@ -13527,6 +13669,152 @@
           }
         },
         "summary": "Add a destination.",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/backup-destinations/probe": {
+      "post": {
+        "description": "Answers 200 with `ok`, `status`, `detail` and, for an existing repository, the per-server `summary`. Does not initialize or save anything. Errors: `400` on invalid input.",
+        "operationId": "probeBackupDestination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationProbeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationProbe"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Probe a restic location as new or existing before saving it.",
         "tags": [
           "backups"
         ]
@@ -14342,7 +14630,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Record that a restic repository's password is saved, so runs may use it.",
+        "summary": "Record that a restic repository's recovery kit is saved, so runs may use it.",
         "tags": [
           "backups"
         ]
@@ -14528,6 +14816,191 @@
           }
         },
         "summary": "Copy a destination.",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/backup-destinations/{id}/refresh": {
+      "post": {
+        "description": "Reads `restic snapshots --json --tag homelab-ngx` while holding the destination's lock and updates the cached summary.",
+        "operationId": "refreshBackupDestinationSummary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Refresh a restic destination's cached per-server snapshot summary.",
         "tags": [
           "backups"
         ]
@@ -14722,7 +15195,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Show a restic repository's password.",
+        "summary": "Show a restic repository's password and recovery kit.",
         "tags": [
           "backups"
         ]

@@ -5,42 +5,84 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import PathInput from "#lib/components/PathInput.svelte";
+  import { ago, stamp } from "#lib/format.ts";
   import {
     destinationDraft,
     destinationInput,
+    destinationProbeInput,
+    destinationProbeProblem,
     destinationProblem,
     describeKeep,
     KEEP_PRESETS,
     KIND_LABEL,
+    parseRecoveryKit,
     presetOf,
+    probeKey,
     type Destination,
+    type DestinationIntent,
+    type DestinationProbe,
     type KeepPreset,
   } from "#lib/backups.ts";
 
   interface Props {
     /** The destination to change; null adds one. */
     destination: Destination | null;
+    /** Starting intent when adding a destination. */
+    initialIntent?: DestinationIntent;
     onSaved: (created: Schema<"DestinationCreated">) => void;
     onClose: () => void;
   }
-  let { destination, onSaved, onClose }: Props = $props();
+  let { destination, initialIntent = "new", onSaved, onClose }: Props = $props();
 
   const id = $props.id();
   const creating = $derived(destination === null);
   /** The editable copy; the form is mounted anew for each destination. */
-  let draft = $state(untrack(() => destinationDraft(destination)));
+  let draft = $state(untrack(() => destinationDraft(destination, initialIntent)));
   let error = $state("");
   let pending = $state(false);
+  let probe = $state<DestinationProbe | null>(null);
+  let probedKey = $state("");
+  let kitInput: HTMLInputElement | undefined = $state();
 
-  const problem = $derived(destinationProblem(draft, creating));
+  const currentProbeKey = $derived(probeKey(draft));
+  const validProbe = $derived(probe && probe.ok && probedKey === currentProbeKey ? probe : null);
+  const needsProbe = $derived(creating && draft.kind === "restic" && draft.intent === "existing" && !validProbe);
+  const problem = $derived(needsProbe ? destinationProbeProblem(draft) : destinationProblem(draft, creating));
   const preset = $derived(presetOf(draft.keep));
   /** The numbers show from the start when no preset has them. */
   let keepOpen = $state(untrack(() => presetOf(draft.keep) === "custom"));
 
+  const INTENTS: { intent: DestinationIntent; label: string; about: string }[] = [
+    { intent: "new", label: "New Backup Location", about: "Start a new repository or S3 mirror" },
+    { intent: "existing", label: "Existing Backup", about: "Open an existing homelab-ngx restic repository" },
+  ];
+
   const KINDS: { kind: Destination["kind"]; about: string }[] = [
     { kind: "restic", about: "Encrypted snapshots with history" },
-    { kind: "s3", about: "Backblaze B2, Cloudflare R2, Wasabi, AWS, MinIO" },
+    { kind: "s3", about: "Cannot be restored" },
   ];
+
+  function pickIntent(intent: DestinationIntent) {
+    draft.intent = intent;
+    if (intent === "existing") draft.kind = "restic";
+    error = "";
+  }
+
+  async function loadKitFile(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const parsed = parseRecoveryKit(await file.text());
+      if (parsed.repository) draft.repository = parsed.repository;
+      if (parsed.password) draft.password = parsed.password;
+      if (parsed.env.length > 0) draft.env = parsed.env;
+      error = "";
+    } catch {
+      error = "Could not read the recovery kit file.";
+    } finally {
+      if (kitInput) kitInput.value = "";
+    }
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -48,7 +90,17 @@
     pending = true;
     error = "";
     try {
-      const body = destinationInput(draft);
+      if (needsProbe) {
+        const res = await call(api.POST("/backup-destinations/probe", { body: destinationProbeInput(draft) }));
+        if (!res.ok) {
+          error = res.detail || "Could not open this backup location.";
+          return;
+        }
+        probe = res;
+        probedKey = currentProbeKey;
+        return;
+      }
+      const body = destinationInput(draft, creating);
       if (destination) {
         const d = await call(api.PUT("/backup-destinations/{id}", { params: { path: { id: destination.id } }, body }));
         onSaved({ destination: d });
@@ -77,24 +129,50 @@
   open={true}
   onOpenChange={(o) => !o && onClose()}
   title={destination ? `Edit Destination "${destination.name}"` : "Add Destination"}
-  description={destination ? KIND_LABEL[destination.kind] : "Keys are stored encrypted on this host."}
+  description={destination ? (destination.kind === "s3" ? `${KIND_LABEL.s3}, cannot be restored.` : KIND_LABEL[destination.kind]) : "Keys are stored encrypted on this host."}
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     {#if creating}
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">
-          <Help label="Kind">restic keeps encrypted snapshots, so an earlier day can be restored. S3 copies files as they are.</Help>
+          <Help label="Backup Location">
+            Choose New Backup Location to initialize an empty repository, or Existing Backup to inspect and attach a homelab-ngx restic repository.
+          </Help>
         </legend>
-        {#each KINDS as k (k.kind)}
-          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.kind === k.kind ? 'border-accent bg-accent-soft' : 'border-line'}">
-            <input type="radio" class="mt-0.5 accent-accent" name="{id}-kind" value={k.kind} bind:group={draft.kind} />
+        {#each INTENTS as opt (opt.intent)}
+          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.intent === opt.intent ? 'border-accent bg-accent-soft' : 'border-line'}">
+            <input
+              type="radio"
+              class="mt-0.5 accent-accent"
+              name="{id}-intent"
+              value={opt.intent}
+              checked={draft.intent === opt.intent}
+              onchange={() => pickIntent(opt.intent)}
+            />
             <span>
-              {KIND_LABEL[k.kind]}
-              <span class="block text-xs text-muted">{k.about}</span>
+              {opt.label}
+              <span class="block text-xs text-muted">{opt.about}</span>
             </span>
           </label>
         {/each}
       </fieldset>
+
+      {#if draft.intent === "new"}
+        <fieldset class="grid gap-2">
+          <legend class="mb-1 text-muted">
+            <Help label="Kind">restic keeps encrypted snapshots that can be restored. S3 copies files as a plain mirror and cannot be restored.</Help>
+          </legend>
+          {#each KINDS as k (k.kind)}
+            <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.kind === k.kind ? 'border-accent bg-accent-soft' : 'border-line'}">
+              <input type="radio" class="mt-0.5 accent-accent" name="{id}-kind" value={k.kind} bind:group={draft.kind} />
+              <span>
+                {KIND_LABEL[k.kind]}
+                <span class="block text-xs text-muted">{k.about}</span>
+              </span>
+            </label>
+          {/each}
+        </fieldset>
+      {/if}
     {/if}
 
     <div class="grid gap-1">
@@ -138,8 +216,16 @@
         <input id="{id}-secret" class="input" type="password" autocomplete="new-password" placeholder={creating ? "" : "Leave empty to keep the stored key"} bind:value={draft.secretAccessKey} />
       </div>
       {@render deleteSwitch()}
-      <p class="text-xs text-muted">Earlier versions of changed files are kept only if the bucket has versioning on.</p>
+      <p class="text-xs text-muted">S3 mirrors cannot be restored from the dashboard.</p>
     {:else}
+      {#if creating && draft.intent === "existing"}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-muted">Fill from a saved recovery kit file.</span>
+          <input bind:this={kitInput} type="file" accept=".txt,text/plain" class="sr-only" onchange={loadKitFile} />
+          <button type="button" class="btn btn-sm" onclick={() => kitInput?.click()}>Load Recovery Kit</button>
+        </div>
+      {/if}
+
       <div class="grid gap-1">
         <label for="{id}-repo" class="text-muted">
           <Help label="Repository">
@@ -178,28 +264,43 @@
         {/if}
       </fieldset>
 
-      {#if creating}
-        <div class="grid gap-2">
-          <div class="flex flex-wrap items-center gap-x-2">
-            <input type="checkbox" class="accent-accent" aria-label="Existing Repository" bind:checked={draft.existing} />
-            <Help label="Existing Repository">
-              Tick for a repository that already holds snapshots, and give its password. For a new one the host generates a strong password and shows
-              it to be saved.
-            </Help>
-          </div>
-          <div class="grid gap-1">
-            <label for="{id}-password" class="text-muted">Repository Password</label>
-            <input
-              id="{id}-password"
-              class="input"
-              type="password"
-              autocomplete="new-password"
-              disabled={!draft.existing}
-              placeholder={draft.existing ? "" : "Generated for a new repository"}
-              bind:value={draft.password}
-            />
-          </div>
+      {#if creating && draft.intent === "existing"}
+        <div class="grid gap-1">
+          <label for="{id}-password" class="text-muted">Repository Password</label>
+          <input
+            id="{id}-password"
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            bind:value={draft.password}
+          />
         </div>
+
+        {#if validProbe?.summary}
+          <section class="rounded-md border border-line bg-surface" aria-label="Found in backup">
+            <div class="border-b border-line bg-sunken px-3 py-1.5 text-xs font-medium text-muted">Found in Backup</div>
+            <table class="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr class="border-b border-line">
+                  <th scope="col" class="label px-3 py-1.5">Server</th>
+                  <th scope="col" class="label px-3 py-1.5">Stacks</th>
+                  <th scope="col" class="label px-3 py-1.5">Last Backup</th>
+                  <th scope="col" class="label px-3 py-1.5">Core</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each validProbe.summary.servers as srv (srv.server_id)}
+                  <tr class="border-b border-line last:border-0">
+                    <td class="px-3 py-1.5 font-medium">{srv.server_name}</td>
+                    <td class="px-3 py-1.5 tabular-nums">{srv.stacks}</td>
+                    <td class="px-3 py-1.5 whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</td>
+                    <td class="px-3 py-1.5 tabular-nums">{srv.core_version || "–"}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </section>
+        {/if}
       {/if}
 
       <fieldset class="grid gap-2">
@@ -236,7 +337,13 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || !!problem} title={problem}>
-      {destination ? "Save" : "Add Destination"}
+      {#if destination}
+        Save
+      {:else if needsProbe}
+        {pending ? "Checking…" : "Check Backup"}
+      {:else}
+        {pending ? "Adding…" : "Add Destination"}
+      {/if}
     </button>
   {/snippet}
 </Modal>

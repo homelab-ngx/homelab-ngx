@@ -62,6 +62,15 @@ func (q *Queries) DeleteBackupDestinationCheck(ctx context.Context, destinationI
 	return err
 }
 
+const deleteBackupDestinationSummary = `-- name: DeleteBackupDestinationSummary :exec
+DELETE FROM backup_destination_summaries WHERE destination_id = ?
+`
+
+func (q *Queries) DeleteBackupDestinationSummary(ctx context.Context, destinationID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBackupDestinationSummary, destinationID)
+	return err
+}
+
 const deleteBackupPreview = `-- name: DeleteBackupPreview :exec
 DELETE FROM backup_previews WHERE backup_id = ?
 `
@@ -236,6 +245,17 @@ func (q *Queries) GetBackupDestinationCheck(ctx context.Context, destinationID i
 		&i.Result,
 		&i.Error,
 	)
+	return i, err
+}
+
+const getBackupDestinationSummary = `-- name: GetBackupDestinationSummary :one
+SELECT destination_id, updated_at, servers FROM backup_destination_summaries WHERE destination_id = ?
+`
+
+func (q *Queries) GetBackupDestinationSummary(ctx context.Context, destinationID int64) (BackupDestinationSummary, error) {
+	row := q.db.QueryRowContext(ctx, getBackupDestinationSummary, destinationID)
+	var i BackupDestinationSummary
+	err := row.Scan(&i.DestinationID, &i.UpdatedAt, &i.Servers)
 	return i, err
 }
 
@@ -598,6 +618,33 @@ func (q *Queries) ListBackupDestinationChecks(ctx context.Context) ([]BackupDest
 			&i.Result,
 			&i.Error,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackupDestinationSummaries = `-- name: ListBackupDestinationSummaries :many
+SELECT destination_id, updated_at, servers FROM backup_destination_summaries ORDER BY destination_id
+`
+
+func (q *Queries) ListBackupDestinationSummaries(ctx context.Context) ([]BackupDestinationSummary, error) {
+	rows, err := q.db.QueryContext(ctx, listBackupDestinationSummaries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BackupDestinationSummary
+	for rows.Next() {
+		var i BackupDestinationSummary
+		if err := rows.Scan(&i.DestinationID, &i.UpdatedAt, &i.Servers); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1255,5 +1302,26 @@ type UpdateBackupSourcePathParams struct {
 
 func (q *Queries) UpdateBackupSourcePath(ctx context.Context, arg UpdateBackupSourcePathParams) error {
 	_, err := q.db.ExecContext(ctx, updateBackupSourcePath, arg.Path, arg.ID)
+	return err
+}
+
+const upsertBackupDestinationSummary = `-- name: UpsertBackupDestinationSummary :exec
+
+INSERT INTO backup_destination_summaries (destination_id, updated_at, servers) VALUES (?, ?, ?)
+ON CONFLICT (destination_id) DO UPDATE SET
+    updated_at = excluded.updated_at, servers = excluded.servers
+`
+
+type UpsertBackupDestinationSummaryParams struct {
+	DestinationID int64
+	UpdatedAt     int64
+	Servers       string
+}
+
+// ---- destination summaries ----
+// UpsertBackupDestinationSummary replaces a restic destination's cached
+// per-server snapshot summary.
+func (q *Queries) UpsertBackupDestinationSummary(ctx context.Context, arg UpsertBackupDestinationSummaryParams) error {
+	_, err := q.db.ExecContext(ctx, upsertBackupDestinationSummary, arg.DestinationID, arg.UpdatedAt, arg.Servers)
 	return err
 }

@@ -159,12 +159,15 @@ type harness struct {
 	dir    string // holds every directory of the service
 	data   string // a folder to back up
 
-	mu       sync.Mutex
-	now      time.Time
-	specs    []*runfile.Spec                    // every spec a launch carried
-	launches []cmdrunner.Cmd                    // every systemd-run call
-	state    func(*runfile.Spec) *runfile.State // what the "runner" leaves; nil leaves nothing
-	active   bool                               // what systemctl show says about the unit
+	mu            sync.Mutex
+	now           time.Time
+	specs         []*runfile.Spec                    // every non-probe spec a launch carried
+	launches      []cmdrunner.Cmd                    // every non-probe systemd-run call
+	probeSpecs    []*runfile.Spec                    // every probe spec a launch carried
+	probeLaunches []cmdrunner.Cmd                    // every probe systemd-run call
+	state         func(*runfile.Spec) *runfile.State // what the "runner" leaves; nil leaves nothing
+	probeState    func(*runfile.Spec) *runfile.State // overrides default probe result when non-nil
+	active        bool                               // what systemctl show says about the unit
 }
 
 type testWriter struct{ t *testing.T }
@@ -231,6 +234,43 @@ func newHarness(t *testing.T) *harness {
 			return cmdrunner.Result{}, err
 		}
 		_ = os.Remove(specPath)
+		if spec.Probe != nil {
+			h.mu.Lock()
+			h.probeSpecs = append(h.probeSpecs, spec)
+			h.probeLaunches = append(h.probeLaunches, c)
+			mk := h.probeState
+			now := h.now
+			h.mu.Unlock()
+			var st *runfile.State
+			if mk != nil {
+				st = mk(spec)
+			} else {
+				res := &runfile.ProbeResult{
+					Status:      runfile.ProbeStatusOK,
+					RepoVersion: 2,
+					Initialized: spec.Probe.Init,
+				}
+				if spec.Probe.Mode == runfile.ProbeExisting {
+					res.Servers = []runfile.ServerSummary{{
+						ServerID:    "srv-1",
+						ServerName:  "homelab",
+						Stacks:      2,
+						LastBackup:  now.Add(-time.Hour),
+						CoreVersion: "0.7.10",
+					}}
+				}
+				st = &runfile.State{
+					Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+					Result: runfile.ResultSuccess, Probe: res,
+				}
+			}
+			if st != nil {
+				if err := runfile.WriteState(statePath, st); err != nil {
+					return cmdrunner.Result{}, err
+				}
+			}
+			return cmdrunner.Result{}, nil
+		}
 		h.mu.Lock()
 		h.specs = append(h.specs, spec)
 		h.launches = append(h.launches, c)
@@ -281,6 +321,28 @@ func (h *harness) setState(fn func(*runfile.Spec) *runfile.State) {
 	h.mu.Lock()
 	h.state = fn
 	h.mu.Unlock()
+}
+
+func (h *harness) setProbeState(fn func(*runfile.Spec) *runfile.State) {
+	h.mu.Lock()
+	h.probeState = fn
+	h.mu.Unlock()
+}
+
+func (h *harness) probeCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.probeSpecs)
+}
+
+func (h *harness) lastProbeSpec() *runfile.Spec {
+	h.t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.probeSpecs) == 0 {
+		h.t.Fatal("no probe was launched")
+	}
+	return h.probeSpecs[len(h.probeSpecs)-1]
 }
 
 func (h *harness) setActive(v bool) {
@@ -366,8 +428,12 @@ func s3Input(name string) DestinationInput {
 
 func resticInput(name, repo, password string) DestinationInput {
 	env := map[string]string{"AWS_SECRET_ACCESS_KEY": resticEnv}
+	intent := IntentNew
+	if password != "" {
+		intent = IntentExisting
+	}
 	return DestinationInput{Name: name, Kind: KindRestic, Keep: Keep{Daily: 7, Weekly: 4},
-		Restic: &ResticInput{Repository: repo, Password: password, Env: &env}}
+		Restic: &ResticInput{Intent: intent, Repository: repo, Password: password, Env: &env}}
 }
 
 func (h *harness) dest(in DestinationInput) Destination {

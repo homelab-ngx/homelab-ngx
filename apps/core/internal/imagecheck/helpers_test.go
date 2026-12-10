@@ -1026,10 +1026,10 @@ func (s *S) backupSnapshotLifecycle() {
 		stackName  = "pgcheck"
 		srcRepo    = "/var/lib/stack-src/pgcheck"
 		resticRepo = "/var/bk-snap-repo"
-		resticPass = "snap-check-pass"
 		liveDir    = "/var/bk-snap-live"
 		restoreDir = "/var/bk-snap-restore"
 	)
+	resticPass := "snap-check-pass"
 	pgSubvol := pool + "/pgcheck"
 	parentSubvol := pool + "/snap-parent"
 	nestedSubvol := parentSubvol + "/sub/nested"
@@ -1174,13 +1174,31 @@ func (s *S) backupSnapshotLifecycle() {
 		" && bcachefs subvolume create " + nestedSubvol +
 		" && echo nested-orig > " + nestedSubvol + "/n.txt")
 
-	// Pre-initialize local restic repository and register it.
-	s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " init >/dev/null")
-	d := s.post("backup-destinations", map[string]any{
-		"name": "snap-repo", "kind": "restic",
-		"restic": map[string]any{"repository": resticRepo, "password": resticPass},
-	}, "snap-repo destination refused")
-	destID = int(nAt(d, "destination.id"))
+	destProbe, err := s.hasDestProbe()
+	if err != nil {
+		s.die("probe backup destination probe API: %v", err)
+	}
+	var d any
+	if destProbe {
+		d = s.post("backup-destinations", map[string]any{
+			"name": "snap-repo", "kind": "restic",
+			"restic": map[string]any{"intent": "new", "repository": resticRepo},
+		}, "snap-repo destination refused")
+		destID = int(nAt(d, "destination.id"))
+		resticPass = sAt(d, "generated_password")
+		if resticPass == "" {
+			s.die("snap-repo did not return generated_password")
+		}
+		s.ask(http.MethodPost, fmt.Sprintf("backup-destinations/%d/confirm-password", destID), nil, "snap-repo confirm refused")
+	} else {
+		// Pre-initialize local restic repository and register it (older release).
+		s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " init >/dev/null")
+		d = s.post("backup-destinations", map[string]any{
+			"name": "snap-repo", "kind": "restic",
+			"restic": map[string]any{"repository": resticRepo, "password": resticPass},
+		}, "snap-repo destination refused")
+		destID = int(nAt(d, "destination.id"))
+	}
 
 	stackModel, err := s.hasStackBackupSources()
 	if err != nil {
@@ -1343,10 +1361,10 @@ func (s *S) backupStackSnapshotLifecycle() {
 		stackName  = "pgcheck"
 		srcRepo    = "/var/lib/stack-src/pgcheck"
 		resticRepo = "/var/bk-snap-repo"
-		resticPass = "snap-check-pass"
 		liveDir    = "/var/bk-snap-live"
 		restoreDir = "/var/bk-snap-restore"
 	)
+	resticPass := "snap-check-pass"
 	pgSubvol := pool + "/pgcheck"
 	parentSubvol := pool + "/snap-parent"
 	nestedSubvol := parentSubvol + "/sub/nested"
@@ -1520,14 +1538,33 @@ func (s *S) backupStackSnapshotLifecycle() {
 		s.die("/version missing server_id")
 	}
 
-	// Pre-initialize local restic repository (v2) and register it with keep rules.
-	s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " init --repository-version 2 >/dev/null")
-	d := s.post("backup-destinations", map[string]any{
-		"name": "snap-repo", "kind": "restic",
-		"keep":   map[string]int{"daily": 7, "weekly": 0, "monthly": 0, "yearly": 0},
-		"restic": map[string]any{"repository": resticRepo, "password": resticPass},
-	}, "snap-repo destination refused")
-	destID = int(nAt(d, "destination.id"))
+	destProbe, err := s.hasDestProbe()
+	if err != nil {
+		s.die("probe backup destination probe API: %v", err)
+	}
+	var d any
+	if destProbe {
+		d = s.post("backup-destinations", map[string]any{
+			"name": "snap-repo", "kind": "restic",
+			"keep":   map[string]int{"daily": 7, "weekly": 0, "monthly": 0, "yearly": 0},
+			"restic": map[string]any{"intent": "new", "repository": resticRepo},
+		}, "snap-repo destination refused")
+		destID = int(nAt(d, "destination.id"))
+		resticPass = sAt(d, "generated_password")
+		if resticPass == "" {
+			s.die("snap-repo did not return generated_password")
+		}
+		s.ask(http.MethodPost, fmt.Sprintf("backup-destinations/%d/confirm-password", destID), nil, "snap-repo confirm refused")
+	} else {
+		// Pre-initialize local restic repository (v2) and register it with keep rules.
+		s.must("RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo + " init --repository-version 2 >/dev/null")
+		d = s.post("backup-destinations", map[string]any{
+			"name": "snap-repo", "kind": "restic",
+			"keep":   map[string]int{"daily": 7, "weekly": 0, "monthly": 0, "yearly": 0},
+			"restic": map[string]any{"repository": resticRepo, "password": resticPass},
+		}, "snap-repo destination refused")
+		destID = int(nAt(d, "destination.id"))
+	}
 
 	b := s.post("backups", map[string]any{
 		"name": "snap-check", "destination_ids": []int{destID},
@@ -1728,6 +1765,159 @@ func (s *S) backupStackSnapshotLifecycle() {
 
 	s.st.BackupStackSnapshots = true
 	s.ok("restic backed up pgcheck as one stack snapshot (/homelab/stack.json + /stack/PGDATA + /stack/var/backup/pgcheck), server as /homelab/server.json, and custom paths with path= tags under --host %s; backup.after ran on success and cancel; Postgres restored cleanly from /stack/PGDATA", serverID)
+}
+
+func (s *S) hasDestProbe() (bool, error) {
+	r, err := s.try(http.MethodGet, "openapi.json", nil)
+	if err != nil {
+		return false, err
+	}
+	if r.Status == http.StatusNotFound {
+		return false, nil
+	}
+	if r.Status/100 != 2 {
+		return false, fmt.Errorf("GET /api/openapi.json: %s", r)
+	}
+	paths, _ := at(parse(r.Body), "paths").(map[string]any)
+	return paths["/backup-destinations/probe"] != nil, nil
+}
+
+// backupDestinationProbeCheck runs on a fresh VM (zero stacks, zero
+// destinations) to verify new vs existing restic destinations: format-2 init,
+// recovery kit + reveal, format-1 refusal, mismatch errors, and adding an
+// existing homelab-ngx repository with its per-server summary.
+func (s *S) backupDestinationProbeCheck() {
+	s.t.Helper()
+	if !s.has("restic destination probe and summary", s.hasDestProbe) {
+		return
+	}
+	const (
+		newRepo      = "/var/bk-probe-new"
+		emptyRepo    = "/var/bk-probe-empty"
+		v1Repo       = "/var/bk-probe-v1"
+		existingRepo = "/var/bk-probe-existing"
+		stageDir     = "/var/bk-probe-stage"
+		existingPass = "existing-pass-123"
+		oldServerID  = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	)
+	var newID, oldID int
+	clean := func() {
+		if newID != 0 {
+			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", newID), nil)
+		}
+		if oldID != 0 {
+			_, _ = s.try(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", oldID), nil)
+		}
+		_ = s.test("rm -rf " + newRepo + " " + emptyRepo + " " + v1Repo + " " + existingRepo + " " + stageDir)
+	}
+	defer clean()
+
+	s.must("rm -rf " + newRepo + " " + emptyRepo + " " + v1Repo + " " + existingRepo + " " + stageDir +
+		" && mkdir -p " + newRepo + " " + emptyRepo + " " + v1Repo + " " + existingRepo + " " + stageDir + "/homelab " + stageDir + "/stack/data")
+
+	// 1. New restic destination: initializes format 2, returns recovery kit,
+	// blocks runs until confirmed, and refuses re-adding as new.
+	created := s.post("backup-destinations", map[string]any{
+		"name": "probe-new", "kind": "restic",
+		"restic": map[string]any{"intent": "new", "repository": newRepo},
+	}, "new restic destination refused")
+	newID = int(nAt(created, "destination.id"))
+	genPass := sAt(created, "generated_password")
+	kit := sAt(created, "recovery_kit")
+	if genPass == "" || bAt(created, "destination.password_confirmed") ||
+		!strings.Contains(kit, "RESTIC_REPOSITORY="+newRepo+"\n") ||
+		!strings.Contains(kit, "RESTIC_PASSWORD="+genPass+"\n") {
+		s.die("new destination response missing generated password or recovery kit: %s", compact(created))
+	}
+	cfgJSON := s.must("RESTIC_PASSWORD=" + genPass + " restic -r " + newRepo + " cat config --json")
+	if nAt(parse([]byte(cfgJSON)), "version") != 2 {
+		s.die("new restic repository is not format 2: %s", cfgJSON)
+	}
+	if r := s.call(http.MethodPost, "backup-destinations", map[string]any{
+		"name": "probe-new-dup", "kind": "restic",
+		"restic": map[string]any{"intent": "new", "repository": newRepo},
+	}); r.Status != http.StatusConflict || r.Problem() != "repository_exists" {
+		s.die("adding an existing repo as new answered %s, want 409 repository_exists", r)
+	}
+	revealed := s.post(fmt.Sprintf("backup-destinations/%d/reveal-password", newID),
+		map[string]string{"confirm": "probe-new"}, "reveal recovery kit refused")
+	if sAt(revealed, "password") != genPass || sAt(revealed, "recovery_kit") != kit {
+		s.die("revealed recovery kit did not match created kit")
+	}
+	confirmed := s.post(fmt.Sprintf("backup-destinations/%d/confirm-password", newID), nil, "confirm recovery kit refused")
+	if !bAt(confirmed, "password_confirmed") {
+		s.die("confirm-password did not set password_confirmed")
+	}
+	s.ask(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", newID), nil, "delete probe-new refused")
+	newID = 0
+
+	// 2. Existing probe error cases: empty location, wrong password, no homelab-ngx snapshots, format 1.
+	pEmpty := s.post("backup-destinations/probe", map[string]any{
+		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": emptyRepo, "password": "pw"},
+	}, "probe empty failed")
+	if bAt(pEmpty, "ok") || sAt(pEmpty, "status") != "not_found" {
+		s.die("probe empty = %s, want not_found", compact(pEmpty))
+	}
+	pWrong := s.post("backup-destinations/probe", map[string]any{
+		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": newRepo, "password": "wrong"},
+	}, "probe wrong password failed")
+	if bAt(pWrong, "ok") || sAt(pWrong, "status") != "wrong_password" {
+		s.die("probe wrong password = %s, want wrong_password", compact(pWrong))
+	}
+	pNoSnaps := s.post("backup-destinations/probe", map[string]any{
+		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": newRepo, "password": genPass},
+	}, "probe no snapshots failed")
+	if bAt(pNoSnaps, "ok") || sAt(pNoSnaps, "status") != "no_snapshots" {
+		s.die("probe no snapshots = %s, want no_snapshots", compact(pNoSnaps))
+	}
+	s.must("RESTIC_PASSWORD=v1pass restic -r " + v1Repo + " init --repository-version 1 >/dev/null")
+	pV1 := s.post("backup-destinations/probe", map[string]any{
+		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": v1Repo, "password": "v1pass"},
+	}, "probe v1 failed")
+	if bAt(pV1, "ok") || sAt(pV1, "status") != "old_format" || !strings.Contains(sAt(pV1, "detail"), "restic migrate upgrade_repo_v2") {
+		s.die("probe format 1 = %s, want old_format naming restic migrate upgrade_repo_v2", compact(pV1))
+	}
+
+	// 3. Existing format-2 repository with homelab-ngx snapshots on a fresh VM -> shows summary and saves via CLI.
+	s.must("RESTIC_PASSWORD=" + existingPass + " restic -r " + existingRepo + " init --repository-version 2 >/dev/null")
+	s.putData(stageDir+"/stack/data/hello.txt", "hello\n")
+	for _, stack := range []string{"immich", "paperless"} {
+		s.putData(stageDir+"/homelab/stack.json", fmt.Sprintf(
+			`{"format":1,"stack":%q,"core_version":"0.7.3","server_id":%q,"server_name":"oldbox","taken_at":"2026-12-09T04:00:00Z"}`,
+			stack, oldServerID,
+		))
+		s.must("cd " + stageDir + " && RESTIC_PASSWORD=" + existingPass + " restic -r " + existingRepo +
+			" backup --host " + oldServerID + " --tag homelab-ngx --tag stack=" + stack + " --tag backup=Daily homelab stack >/dev/null")
+	}
+
+	pOK := s.post("backup-destinations/probe", map[string]any{
+		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": existingRepo, "password": existingPass},
+	}, "probe existing failed")
+	if !bAt(pOK, "ok") || sAt(pOK, "status") != "ok" || nAt(pOK, "repo_version") != 2 {
+		s.die("probe existing = %s, want ok format 2", compact(pOK))
+	}
+	srv := at(pOK, "summary.servers.0")
+	if sAt(srv, "server_id") != oldServerID || sAt(srv, "server_name") != "oldbox" || nAt(srv, "stacks") != 2 || sAt(srv, "core_version") != "0.7.3" {
+		s.die("probe existing summary = %s", compact(pOK))
+	}
+
+	cliOut := s.must("printf 'RESTIC_PASSWORD=" + existingPass + "\\n' | homelab backup dest add --existing --repository " + existingRepo + " --value-stdin OldBox")
+	if !strings.Contains(cliOut, "oldbox: 2 stacks") || !strings.Contains(cliOut, "core 0.7.3") {
+		s.die("CLI dest add --existing output missing summary:\n%s", cliOut)
+	}
+	oldDest := find(s.getJ("backup-destinations"), "", "name", "OldBox")
+	if oldDest == nil || !bAt(oldDest, "password_confirmed") || sAt(oldDest, "summary.servers.0.server_name") != "oldbox" || nAt(oldDest, "summary.servers.0.stacks") != 2 {
+		s.die("stored OldBox destination missing summary: %s", compact(oldDest))
+	}
+	oldID = int(nAt(oldDest, "id"))
+	refreshed := s.post(fmt.Sprintf("backup-destinations/%d/refresh", oldID), nil, "refresh summary refused")
+	if sAt(refreshed, "summary.servers.0.server_name") != "oldbox" || nAt(refreshed, "summary.servers.0.stacks") != 2 {
+		s.die("refreshed summary mismatch: %s", compact(refreshed))
+	}
+	s.ask(http.MethodDelete, fmt.Sprintf("backup-destinations/%d", oldID), nil, "delete OldBox refused")
+	oldID = 0
+
+	s.ok("restic destination probe initialized format 2 with recovery kit, refused format 1 and mismatches, and added an existing repository on a fresh VM with its per-server summary (oldbox, 2 stacks, core 0.7.3)")
 }
 
 func (s *S) op(path string, body any, wait time.Duration) deploy {

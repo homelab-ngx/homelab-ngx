@@ -637,6 +637,18 @@ function seedBackups(now: number): {
         result: "success",
         error: "",
       },
+      summary: {
+        updated_at: iso(now - 8 * HOUR),
+        servers: [
+          {
+            server_id: "00000000-0000-4000-8000-000000000001",
+            server_name: "homelab",
+            stacks: 3,
+            last_backup: iso(now - 8 * HOUR),
+            core_version: "0.7.10",
+          },
+        ],
+      },
       created_at: iso(now - 110 * DAY),
       updated_at: iso(now - 30 * DAY),
     },
@@ -656,6 +668,7 @@ function seedBackups(now: number): {
       },
       used_by: [],
       last_check: null,
+      summary: null,
       created_at: iso(now - 90 * DAY),
       updated_at: iso(now - 90 * DAY),
     },

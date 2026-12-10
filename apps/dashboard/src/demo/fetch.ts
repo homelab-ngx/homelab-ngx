@@ -867,6 +867,65 @@ const posts: Acts<"post"> = {
     cancelBackup(h, Number(c.path.id)),
     { status: 204 }
   ),
+  "/backup-destinations/probe": (h, c) => {
+    const restic = (c.body.restic ?? {}) as Record<string, unknown>;
+    const intent = String(restic.intent ?? "");
+    const now = iso(h.now());
+    if (intent === "new") {
+      return {
+        status: 200,
+        body: { ok: true, status: "ok", detail: "This location is empty and ready for a new repository.", summary: null },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: "ok",
+        detail: "",
+        repo_version: 2,
+        summary: {
+          updated_at: now,
+          servers: [
+            {
+              server_id: "00000000-0000-4000-8000-000000000001",
+              server_name: "homelab",
+              stacks: 3,
+              last_backup: iso(h.now() - 8 * 60 * MIN),
+              core_version: h.image.core.active,
+            },
+          ],
+        },
+      },
+    };
+  },
+  "/backup-destinations/{id}/refresh": (h, c) => {
+    const d = h.destinations.find((x) => x.id === Number(c.path.id));
+    if (!d) throw missing("destination");
+    if (d.kind !== "restic")
+      throw new DemoProblem(400, "invalid_destination", "only a restic destination has a snapshot summary");
+    const now = iso(h.now());
+    d.summary = {
+      updated_at: now,
+      servers: d.summary?.servers ?? [],
+    };
+    return { status: 200, body: d };
+  },
+  "/backup-destinations/{id}/reveal-password": (h, c) => {
+    const d = h.destinations.find((x) => x.id === Number(c.path.id));
+    if (!d) throw missing("destination");
+    if (String(c.body.confirm ?? "").trim() !== d.name)
+      throw new DemoProblem(400, "confirm_mismatch", "confirmation does not match the destination's name");
+    const password = "demo-restic-password-not-a-real-secret";
+    const repo = d.restic?.repository ?? "";
+    return {
+      status: 200,
+      body: {
+        password,
+        recovery_kit: `# homelab-ngx backup recovery kit: ${d.name}\n# Without this repository location, credentials and password, the backup cannot be read.\nRESTIC_REPOSITORY=${repo}\nRESTIC_PASSWORD=${password}\n`,
+      },
+    };
+  },
   "/backup-destinations/{id}/check": (h, c) => {
     const d = h.destinations.find((x) => x.id === Number(c.path.id));
     if (!d) throw missing("destination");

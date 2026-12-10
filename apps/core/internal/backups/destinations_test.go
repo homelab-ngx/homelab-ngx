@@ -115,6 +115,11 @@ func TestResticGeneratedPasswordMustBeConfirmed(t *testing.T) {
 	if len(pw) < 40 || created.Destination.PasswordConfirmed {
 		t.Fatalf("created = %+v", created)
 	}
+	if !strings.Contains(created.RecoveryKit, "RESTIC_REPOSITORY=/mnt/disk/repo\n") ||
+		!strings.Contains(created.RecoveryKit, "RESTIC_PASSWORD="+pw+"\n") ||
+		!strings.Contains(created.RecoveryKit, "AWS_SECRET_ACCESS_KEY="+resticEnv+"\n") {
+		t.Fatalf("recovery kit missing fields:\n%s", created.RecoveryKit)
+	}
 	if list, _ := h.svc.Destinations(ctx); strings.Contains(mustJSON(t, list), pw) {
 		t.Error("the generated password shows in the list")
 	}
@@ -132,12 +137,12 @@ func TestResticGeneratedPasswordMustBeConfirmed(t *testing.T) {
 	if h.launchCount() != 0 {
 		t.Fatal("a run was launched for an unconfirmed destination")
 	}
-	// Reveal needs the destination's name.
+	// Reveal needs the destination's name and returns both password and recovery kit.
 	if _, err := h.svc.RevealPassword(ctx, created.Destination.Id, "repo"); !errors.Is(err, ErrConfirm) {
 		t.Errorf("reveal with the wrong name = %v", err)
 	}
-	if got, err := h.svc.RevealPassword(ctx, created.Destination.Id, " Repo "); err != nil || got != pw {
-		t.Errorf("reveal = %q %v", got, err)
+	if got, err := h.svc.RevealPassword(ctx, created.Destination.Id, " Repo "); err != nil || got.Password != pw || got.RecoveryKit != created.RecoveryKit {
+		t.Errorf("reveal = %+v %v", got, err)
 	}
 	d, err := h.svc.ConfirmPassword(ctx, created.Destination.Id)
 	if err != nil || !d.PasswordConfirmed {
@@ -147,11 +152,11 @@ func TestResticGeneratedPasswordMustBeConfirmed(t *testing.T) {
 		t.Fatalf("run after confirm = %+v", r)
 	}
 	spec := h.lastSpec().Destinations[0]
-	if spec.Kind != runfile.KindRestic || !spec.Init || spec.Password != pw || spec.Repository != "/mnt/disk/repo" ||
+	if spec.Kind != runfile.KindRestic || spec.Init || spec.Password != pw || spec.Repository != "/mnt/disk/repo" ||
 		spec.Env["AWS_SECRET_ACCESS_KEY"] != resticEnv || spec.Keep != (runfile.Keep{Daily: 7, Weekly: 4}) {
 		t.Errorf("spec destination = %+v", spec)
 	}
-	// An update keeps the password and the right to create the repository.
+	// An update keeps the password and credentials.
 	in := resticInput("Repo", "/mnt/disk/repo2", "")
 	in.Restic.Env = nil
 	if _, err := h.svc.UpdateDestination(ctx, d.Id, in); err != nil {
@@ -159,7 +164,7 @@ func TestResticGeneratedPasswordMustBeConfirmed(t *testing.T) {
 	}
 	row, _ := h.svc.destination(ctx, d.Id)
 	spec, write, _ := h.svc.destinationSpec(row)
-	if !spec.Init || spec.Password != pw || spec.Env["AWS_SECRET_ACCESS_KEY"] != resticEnv || spec.Repository != "/mnt/disk/repo2" {
+	if spec.Init || spec.Password != pw || spec.Env["AWS_SECRET_ACCESS_KEY"] != resticEnv || spec.Repository != "/mnt/disk/repo2" {
 		t.Errorf("spec after update = %+v", spec)
 	}
 	if !reflect.DeepEqual(write, []string{"/mnt/disk/repo2"}) {
@@ -235,6 +240,10 @@ func TestDestinationValidation(t *testing.T) {
 		{"restic lowercase credential", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Env = env("aws_key", "x") }), "invalid_credential"},
 		{"restic multi-line credential", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Env = env("AWS_KEY", "a\nb") }), "invalid_credential"},
 		{"restic keep too large", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Keep.Daily = 10000 }), "invalid_keep"},
+		{"restic missing intent", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Intent = "" }), "invalid_intent"},
+		{"restic bad intent", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Intent = "other" }), "invalid_intent"},
+		{"restic new with password", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Password = "secret" }), "invalid_destination"},
+		{"restic existing without password", mod(resticInput("x", "/r", "secret"), func(d *DestinationInput) { d.Restic.Password = "" }), "invalid_destination"},
 	}
 	for _, c := range cases {
 		if _, err := h.svc.CreateDestination(ctx, c.in); invalidCode(err) != c.code {

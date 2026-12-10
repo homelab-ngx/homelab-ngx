@@ -130,6 +130,10 @@ func fakeRestic(args []string) int {
 	_, statErr := os.Stat(filepath.Join(repo, "config"))
 	switch args[0] {
 	case "cat":
+		if os.Getenv("FAKE_RESTIC") == "unreachable" {
+			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: unable to open config file: AccessDenied: Access Denied"}`)
+			return 1
+		}
 		if statErr != nil {
 			fmt.Println(`{"message_type":"exit_error","code":10,"message":"Fatal: repository does not exist"}`)
 			return 10
@@ -138,13 +142,45 @@ func fakeRestic(args []string) int {
 			fmt.Println(`{"message_type":"exit_error","code":12,"message":"Fatal: wrong password or no key found"}`)
 			return 12
 		}
-		fmt.Println(`{"version":2,"id":"abc","chunker_polynomial":"x"}`)
+		ver := 2
+		if os.Getenv("FAKE_RESTIC_VERSION") == "1" {
+			ver = 1
+		}
+		fmt.Printf(`{"version":%d,"id":"abc","chunker_polynomial":"x"}`+"\n", ver)
 		return 0
 	case "init":
+		if os.Getenv("FAKE_RESTIC") == "initfail" {
+			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: create repository failed: permission denied"}`)
+			return 1
+		}
 		os.MkdirAll(repo, 0o700)
 		os.WriteFile(filepath.Join(repo, "config"), nil, 0o600)
 		fmt.Println(`{"message_type":"initialized","id":"abc","repository":"r"}`)
 		return 0
+	case "snapshots":
+		if raw := os.Getenv("FAKE_RESTIC_SNAPSHOTS"); raw != "" {
+			fmt.Println(raw)
+		} else {
+			fmt.Println("[]")
+		}
+		return 0
+	case "dump":
+		if len(args) >= 3 {
+			// args: dump [--no-lock] <snapID> <filePath>
+			snapID := args[len(args)-2]
+			filePath := args[len(args)-1]
+			if raw := os.Getenv("FAKE_RESTIC_META"); raw != "" {
+				var m map[string]string
+				if json.Unmarshal([]byte(raw), &m) == nil {
+					if v, ok := m[snapID+":"+filePath]; ok {
+						fmt.Println(v)
+						return 0
+					}
+				}
+			}
+		}
+		fmt.Fprintln(os.Stderr, "Fatal: path not found in snapshot")
+		return 1
 	case "backup":
 		fmt.Println(`{"message_type":"status","percent_done":0.5,"total_files":4,"files_done":2,"total_bytes":4000,"bytes_done":2000}`)
 		if os.Getenv("FAKE_RESTIC") == "partial" {

@@ -38,6 +38,8 @@ type runIn struct {
 
 type destCreateIn struct{ Body DestinationInput }
 
+type destProbeIn struct{ Body DestinationProbeInput }
+
 type destUpdateIn struct {
 	Id   int64 `path:"id"`
 	Body DestinationInput
@@ -64,6 +66,7 @@ type coverageOut struct{ Body Coverage }
 type destsOut struct{ Body []Destination }
 type destOut struct{ Body Destination }
 type destCreatedOut struct{ Body DestinationCreated }
+type destProbeOut struct{ Body DestinationProbe }
 type previewOut struct{ Body BackupPreview }
 type destTestOut struct{ Body DestinationTest }
 type destCheckOut struct{ Body DestinationCheck }
@@ -168,10 +171,20 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, read("listBackupDestinations", http.MethodGet, "/backup-destinations",
 		"Backup destinations, without their secrets."), h.listDestinations)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "probeBackupDestination", Method: http.MethodPost, Path: "/backup-destinations/probe", Tags: tags,
+		Summary: "Probe a restic location as new or existing before saving it.",
+		Description: "Answers 200 with `ok`, `status`, `detail` and, for an existing repository, the per-server `summary`. " +
+			"Does not initialize or save anything. Errors: `400` on invalid input.",
+		Errors: []int{http.StatusBadRequest},
+	}, h.probeDestination)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "createBackupDestination", Method: http.MethodPost, Path: "/backup-destinations", Tags: tags,
 		Summary: "Add a destination.", DefaultStatus: http.StatusCreated,
-		Description: "For a restic repository without a password the daemon generates one and returns it in " +
-			"`generated_password`, this once. Errors: `400` with a code naming the field; `409 name_taken`.",
+		Description: "For a restic destination `restic.intent` is required (`new` or `existing`). `new` verifies the location is empty, " +
+			"initializes a format-2 repository with a generated password and returns `generated_password` and `recovery_kit`, this once. " +
+			"`existing` verifies format 2 and `homelab-ngx` snapshots and caches the per-server summary. " +
+			"Errors: `400` with a code naming the field or probe failure (`invalid_intent`, `repository_not_found`, `wrong_password`, " +
+			"`unsupported_repository_format`, `no_homelab_snapshots`, `destination_unreachable`, ...); `409 name_taken`; `409 repository_exists`.",
 		Errors: []int{http.StatusBadRequest, http.StatusConflict},
 	}, h.createDestination)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
@@ -207,14 +220,20 @@ func (h *HTTP) Register(a httpx.APIs) {
 			"`409 already_running`; `409 not_ready` when the password is not confirmed; `409 shutting_down`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.checkDestination)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "refreshBackupDestinationSummary", Method: http.MethodPost, Path: "/backup-destinations/{id}/refresh", Tags: tags,
+		Summary:     "Refresh a restic destination's cached per-server snapshot summary.",
+		Description: "Reads `restic snapshots --json --tag homelab-ngx` while holding the destination's lock and updates the cached summary.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.refreshDestinationSummary)
 	httpx.Register(a, httpx.ScopeOperator, read("confirmBackupDestinationPassword", http.MethodPost,
 		"/backup-destinations/{id}/confirm-password",
-		"Record that a restic repository's password is saved, so runs may use it.",
+		"Record that a restic repository's recovery kit is saved, so runs may use it.",
 		http.StatusBadRequest, http.StatusNotFound), h.confirmPassword)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "revealBackupDestinationPassword", Method: http.MethodPost,
 		Path: "/backup-destinations/{id}/reveal-password", Tags: tags,
-		Summary:     "Show a restic repository's password.",
+		Summary:     "Show a restic repository's password and recovery kit.",
 		Description: "`confirm` must be the destination's name (`400 confirm_mismatch` otherwise). Every reveal is logged.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.revealPassword)
@@ -248,6 +267,8 @@ func problem(err error) error {
 		return httpx.Conflict("name_taken", "%s", err)
 	case errors.Is(err, ErrDestinationInUse):
 		return httpx.Conflict("destination_in_use", "%s", err)
+	case errors.Is(err, ErrRepositoryExists):
+		return httpx.Conflict("repository_exists", "%s", err)
 	case errors.Is(err, ErrConfirm):
 		return httpx.BadRequest("confirm_mismatch", "%s", err)
 	}
@@ -362,6 +383,14 @@ func (h *HTTP) listDestinations(ctx context.Context, _ *struct{}) (*destsOut, er
 	return &destsOut{Body: list}, nil
 }
 
+func (h *HTTP) probeDestination(ctx context.Context, in *destProbeIn) (*destProbeOut, error) {
+	p, err := h.svc.ProbeDestination(ctx, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &destProbeOut{Body: p}, nil
+}
+
 func (h *HTTP) createDestination(ctx context.Context, in *destCreateIn) (*destCreatedOut, error) {
 	d, err := h.svc.CreateDestination(ctx, in.Body)
 	if err != nil {
@@ -406,6 +435,14 @@ func (h *HTTP) checkDestination(ctx context.Context, in *idIn) (*destCheckOut, e
 	return &destCheckOut{Body: chk}, nil
 }
 
+func (h *HTTP) refreshDestinationSummary(ctx context.Context, in *idIn) (*destOut, error) {
+	d, err := h.svc.RefreshDestinationSummary(ctx, in.Id)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &destOut{Body: d}, nil
+}
+
 func (h *HTTP) confirmPassword(ctx context.Context, in *idIn) (*destOut, error) {
 	d, err := h.svc.ConfirmPassword(ctx, in.Id)
 	if err != nil {
@@ -419,7 +456,7 @@ func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*passwordOut, 
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &passwordOut{Body: DestinationPassword{Password: pw}}, nil
+	return &passwordOut{Body: pw}, nil
 }
 
 func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {

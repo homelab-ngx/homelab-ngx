@@ -68,7 +68,7 @@
   /** Open dialogs. */
   let form = $state<{ backup: Backup | null; preselect: string[] } | null>(null);
   let destForm = $state<{ destination: Destination | null } | null>(null);
-  let password = $state<{ destination: Destination; generated: string } | null>(null);
+  let password = $state<{ destination: Destination; generated: string; recoveryKit: string } | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let tests = $state<Record<number, Schema<"DestinationTest"> | "running">>({});
   /** Where the not-backed-up folders are added: a backup's id, or "new". */
@@ -118,6 +118,7 @@
 
   const duplicate = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/duplicate", at(d.id))));
   const checkDest = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/check", at(d.id))));
+  const refreshDestSummary = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/refresh", at(d.id))));
   const ignoreStack = (stack: string) =>
     op.mutate(() => call(api.POST("/backup-coverage/ignored", { body: { stack } })));
   const unignoreStack = (stack: string) =>
@@ -143,7 +144,13 @@
   function destinationSaved(created: Schema<"DestinationCreated">) {
     destForm = null;
     void refresh();
-    if (created.generated_password) password = { destination: created.destination, generated: created.generated_password };
+    if (created.generated_password) {
+      password = {
+        destination: created.destination,
+        generated: created.generated_password,
+        recoveryKit: created.recovery_kit ?? "",
+      };
+    }
   }
 
   const goesTo = (b: Backup) => b.destinations.map((d) => d.name).join(", ");
@@ -155,7 +162,7 @@
     );
     return [
       b.destinations.length === 0 ? "No destination is set." : "",
-      b.destinations.some((d) => !d.ready) ? "A destination password is not saved." : "",
+      b.destinations.some((d) => !d.ready) ? "A destination recovery kit is not saved." : "",
       lost === 1 ? "1 source is not found." : lost > 1 ? `${lost} sources are not found.` : "",
     ].filter(Boolean);
   }
@@ -401,6 +408,34 @@
   {/if}
 {/snippet}
 
+{#snippet destSummary(d: Destination)}
+  {#if d.kind !== "restic"}
+    <span class="text-muted">–</span>
+  {:else if !d.summary}
+    <span class="text-muted">–</span>
+  {:else if d.summary.servers.length === 0}
+    <span class="text-muted">Empty</span>
+  {:else}
+    <div class="grid gap-1.5">
+      {#each d.summary.servers as srv (srv.server_id)}
+        <div class="text-xs">
+          <div class="font-medium">{srv.server_name}</div>
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 tabular-nums">
+            <dt class="text-muted">Stacks</dt>
+            <dd>{srv.stacks}</dd>
+            <dt class="text-muted">Last Backup</dt>
+            <dd class="whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
+            {#if srv.core_version}
+              <dt class="text-muted">Core</dt>
+              <dd>{srv.core_version}</dd>
+            {/if}
+          </dl>
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet lastCheck(d: Destination)}
   {#if d.kind !== "restic"}
     <span class="text-muted">–</span>
@@ -451,6 +486,7 @@
             <th scope="col" class="label px-3 py-2">Destination</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
             <th scope="col" class="label px-3 py-2">State</th>
+            <th scope="col" class="label px-3 py-2 max-md:hidden">Contents</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">
               <Help label="Last Check">
                 Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
@@ -469,11 +505,18 @@
             <tr class="border-b border-line align-top last:border-0">
               <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
                 {d.name}
-                {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The password is not saved.</div>{/if}
+                {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
                 <!-- On a phone the columns sit under the name as labelled lines. -->
                 <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
                   <dt class="text-muted">Kind</dt>
-                  <dd>{KIND_LABEL[d.kind]}</dd>
+                  <dd>
+                    {KIND_LABEL[d.kind]}
+                    {#if d.kind === "s3"}<span class="block text-muted">Cannot be restored</span>{/if}
+                  </dd>
+                  {#if d.kind === "restic" && d.summary}
+                    <dt class="text-muted">Contents</dt>
+                    <dd>{@render destSummary(d)}</dd>
+                  {/if}
                   <dt class="text-muted">Where</dt>
                   <dd class="truncate" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
                   <dt class="text-muted">Retention</dt>
@@ -488,11 +531,15 @@
                   {/if}
                 </dl>
               </td>
-              <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">{KIND_LABEL[d.kind]}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">
+                {KIND_LABEL[d.kind]}
+                {#if d.kind === "s3"}<div class="text-xs text-muted">Cannot be restored</div>{/if}
+              </td>
               <td class="px-3 py-2.5">
                 <Pill tone={st.tone}>{st.label}</Pill>
                 {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
               </td>
+              <td class="px-3 py-2.5 max-md:hidden">{@render destSummary(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">{@render lastCheck(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">
                 <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
@@ -515,12 +562,20 @@
                       ...(d.kind === "restic"
                         ? [
                             {
+                              label: "Refresh Summary",
+                              disabled: op.isPending,
+                              onSelect: () => refreshDestSummary(d),
+                            },
+                            {
                               label: "Check Repository",
                               disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
-                              title: !d.password_confirmed ? "Confirm the password first." : undefined,
+                              title: !d.password_confirmed ? "Confirm the recovery kit first." : undefined,
                               onSelect: () => checkDest(d),
                             },
-                            { label: d.password_confirmed ? "Show Password" : "Show and Save Password", onSelect: () => (password = { destination: d, generated: "" }) },
+                            {
+                              label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
+                              onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
+                            },
                           ]
                         : []),
                       { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
@@ -537,7 +592,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="px-3 py-3 text-muted">Loading…</td></tr>
+            <tr><td colspan="9" class="px-3 py-3 text-muted">Loading…</td></tr>
           {/each}
         </tbody>
       </table>
@@ -559,7 +614,7 @@
       }}
       onClose={() => (form = null)}
       onDelete={askDeleteBackup}
-      onConfirmPassword={(d) => (password = { destination: d, generated: "" })}
+      onConfirmPassword={(d) => (password = { destination: d, generated: "", recoveryKit: "" })}
     />
   {/key}
 {/if}
@@ -572,6 +627,7 @@
   <PasswordDialog
     destination={password.destination}
     generated={password.generated}
+    recoveryKit={password.recoveryKit}
     onDone={() => {
       password = null;
       void refresh();

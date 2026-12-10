@@ -166,9 +166,29 @@ export interface paths {
         put?: never;
         /**
          * Add a destination.
-         * @description For a restic repository without a password the daemon generates one and returns it in `generated_password`, this once. Errors: `400` with a code naming the field; `409 name_taken`.
+         * @description For a restic destination `restic.intent` is required (`new` or `existing`). `new` verifies the location is empty, initializes a format-2 repository with a generated password and returns `generated_password` and `recovery_kit`, this once. `existing` verifies format 2 and `homelab-ngx` snapshots and caches the per-server summary. Errors: `400` with a code naming the field or probe failure (`invalid_intent`, `repository_not_found`, `wrong_password`, `unsupported_repository_format`, `no_homelab_snapshots`, `destination_unreachable`, ...); `409 name_taken`; `409 repository_exists`.
          */
         post: operations["createBackupDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-destinations/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe a restic location as new or existing before saving it.
+         * @description Answers 200 with `ok`, `status`, `detail` and, for an existing repository, the per-server `summary`. Does not initialize or save anything. Errors: `400` on invalid input.
+         */
+        post: operations["probeBackupDestination"];
         delete?: never;
         options?: never;
         head?: never;
@@ -228,7 +248,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record that a restic repository's password is saved, so runs may use it. */
+        /** Record that a restic repository's recovery kit is saved, so runs may use it. */
         post: operations["confirmBackupDestinationPassword"];
         delete?: never;
         options?: never;
@@ -256,6 +276,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh a restic destination's cached per-server snapshot summary.
+         * @description Reads `restic snapshots --json --tag homelab-ngx` while holding the destination's lock and updates the cached summary.
+         */
+        post: operations["refreshBackupDestinationSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/reveal-password": {
         parameters: {
             query?: never;
@@ -266,7 +306,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show a restic repository's password.
+         * Show a restic repository's password and recovery kit.
          * @description `confirm` must be the destination's name (`400 confirm_mismatch` otherwise). Every reveal is logged.
          */
         post: operations["revealBackupDestinationPassword"];
@@ -3841,6 +3881,8 @@ export interface components {
             password_confirmed: boolean;
             restic?: components["schemas"]["ResticSettings"];
             s3?: components["schemas"]["S3Settings"];
+            /** @description restic: the latest cached per-server snapshot summary; null when none has been read yet. */
+            summary: components["schemas"]["DestinationSummary"] | null;
             /** Format: date-time */
             updated_at: string;
             /** @description The names of the backups that copy to this destination. */
@@ -3857,8 +3899,10 @@ export interface components {
         };
         DestinationCreated: {
             destination: components["schemas"]["Destination"];
-            /** @description Shown once. Without it the repository cannot be read; confirm it is saved before the first run. */
+            /** @description Shown once. Without it the repository cannot be read; confirm the recovery kit is saved before the first run. */
             generated_password?: string;
+            /** @description Text file holding the repository location, backend credentials and password for a newly created restic destination. */
+            recovery_kit?: string;
         };
         DestinationInput: {
             delete_removed?: boolean;
@@ -3871,6 +3915,22 @@ export interface components {
         };
         DestinationPassword: {
             password: string;
+            recovery_kit: string;
+        };
+        DestinationProbe: {
+            detail: string;
+            ok: boolean;
+            /** Format: int64 */
+            repo_version?: number;
+            /** @enum {string} */
+            status: "ok" | "already_exists" | "not_found" | "wrong_password" | "old_format" | "no_snapshots" | "unreachable";
+            /** @description Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise. */
+            summary: components["schemas"]["DestinationSummary"] | null;
+        };
+        DestinationProbeInput: {
+            /** @enum {string} */
+            kind: "s3" | "restic";
+            restic?: components["schemas"]["ResticInput"];
         };
         DestinationRef: {
             /** Format: int64 */
@@ -3880,6 +3940,20 @@ export interface components {
             name: string;
             /** @description False for a restic destination whose password is not confirmed yet. */
             ready: boolean;
+        };
+        DestinationServerSummary: {
+            core_version: string;
+            /** Format: date-time */
+            last_backup: string;
+            server_id: string;
+            server_name: string;
+            /** Format: int64 */
+            stacks: number;
+        };
+        DestinationSummary: {
+            servers: components["schemas"]["DestinationServerSummary"][];
+            /** Format: date-time */
+            updated_at: string;
         };
         DestinationTest: {
             detail: string;
@@ -5629,7 +5703,12 @@ export interface components {
             env?: {
                 [key: string]: string;
             };
-            /** @description Only to add a repository that already exists. Leave it out and the daemon generates one, returned once by the create call. */
+            /**
+             * @description Required on create: new or existing.
+             * @enum {string}
+             */
+            intent?: "new" | "existing";
+            /** @description Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit. */
             password?: string;
             repository: string;
         };
@@ -8313,6 +8392,87 @@ export interface operations {
             };
         };
     };
+    probeBackupDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DestinationProbeInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationProbe"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     updateBackupDestination: {
         parameters: {
             query?: never;
@@ -8786,6 +8946,104 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    refreshBackupDestinationSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Destination"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

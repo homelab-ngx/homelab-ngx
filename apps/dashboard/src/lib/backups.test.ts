@@ -8,15 +8,19 @@ import {
   describeKeep,
   destinationDraft,
   destinationInput,
+  destinationProbeInput,
+  destinationProbeProblem,
   destinationProblem,
   draftOf,
   draftProblem,
   ignoredStacks,
   inputOf,
   KEEP_PRESETS,
+  parseRecoveryKit,
   parseSchedule,
   percent,
   presetOf,
+  probeKey,
   scheduleInfo,
   toCron,
   timeLimitLabel,
@@ -264,6 +268,7 @@ describe("destination draft", () => {
     password_confirmed: false,
     used_by: [],
     last_check: null,
+    summary: null,
     created_at: "",
     updated_at: "",
   } as Destination;
@@ -271,21 +276,54 @@ describe("destination draft", () => {
   it("leaves a blank secret out on an edit, so the stored one stays", () => {
     const d = destinationDraft(stored);
     expect(destinationProblem(d, false)).toBe("");
-    expect(destinationInput(d).s3).toEqual({ endpoint: "https://s3.example.com", region: "", bucket: "bk", prefix: "", access_key_id: "AK" });
-    expect(destinationInput(d).delete_removed).toBe(true);
+    expect(destinationInput(d, false).s3).toEqual({ endpoint: "https://s3.example.com", region: "", bucket: "bk", prefix: "", access_key_id: "AK" });
+    expect(destinationInput(d, false).delete_removed).toBe(true);
     expect(destinationProblem(d, true)).toMatch(/Secret access key/);
   });
 
-  it("sends a restic password only for an existing repository, and credentials only when edited", () => {
+  it("sends restic intent on create, password only for existing, and omits both on edit", () => {
     const d = destinationDraft(null);
     Object.assign(d, { name: "disk", kind: "restic", repository: "/mnt/repo", password: "typed" });
     d.env = [{ name: "B2_ACCOUNT_KEY", value: "k" }, { name: " ", value: "x" }];
-    expect(destinationInput(d).restic).toEqual({ repository: "/mnt/repo", env: { B2_ACCOUNT_KEY: "k" } });
-    expect(destinationInput(d).keep).toEqual(KEEP_PRESETS.standard.keep);
-    d.existing = true;
-    expect(destinationInput(d).restic?.password).toBe("typed");
+    expect(destinationInput(d, true).restic).toEqual({ intent: "new", repository: "/mnt/repo", env: { B2_ACCOUNT_KEY: "k" } });
+    expect(destinationInput(d, true).keep).toEqual(KEEP_PRESETS.standard.keep);
+    d.intent = "existing";
+    expect(destinationInput(d, true).restic).toEqual({ intent: "existing", repository: "/mnt/repo", password: "typed", env: { B2_ACCOUNT_KEY: "k" } });
+    expect(destinationProbeInput(d)).toEqual({
+      kind: "restic",
+      restic: { intent: "existing", repository: "/mnt/repo", password: "typed", env: { B2_ACCOUNT_KEY: "k" } },
+    });
+    expect(destinationInput(d, false).restic).toEqual({ repository: "/mnt/repo", env: { B2_ACCOUNT_KEY: "k" } });
     d.env = null;
-    expect(destinationInput(d).restic).not.toHaveProperty("env");
+    expect(destinationInput(d, false).restic).not.toHaveProperty("env");
+  });
+
+  it("parses a recovery kit and validates probe inputs", () => {
+    const kit = [
+      "# homelab-ngx backup recovery kit: Offsite",
+      "# Without this repository location, credentials and password, the backup cannot be read.",
+      "RESTIC_REPOSITORY=b2:bucket:repo",
+      "RESTIC_PASSWORD=pw=with=equals",
+      "B2_ACCOUNT_ID=id1",
+      "B2_ACCOUNT_KEY=key1",
+    ].join("\n");
+    expect(parseRecoveryKit(kit)).toEqual({
+      repository: "b2:bucket:repo",
+      password: "pw=with=equals",
+      env: [
+        { name: "B2_ACCOUNT_ID", value: "id1" },
+        { name: "B2_ACCOUNT_KEY", value: "key1" },
+      ],
+    });
+    const d = destinationDraft(null, "existing");
+    expect(destinationProbeProblem(d)).toMatch(/Repository/);
+    d.repository = "/mnt/repo";
+    expect(destinationProbeProblem(d)).toMatch(/password/i);
+    d.password = "pw";
+    expect(destinationProbeProblem(d)).toBe("");
+    const k1 = probeKey(d);
+    d.password = "pw2";
+    expect(probeKey(d)).not.toBe(k1);
   });
 });
 

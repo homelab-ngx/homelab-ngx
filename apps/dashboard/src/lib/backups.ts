@@ -14,6 +14,11 @@ export type PreviewItem = Schema<"BackupPreviewItem">;
 export type Destination = Schema<"Destination">;
 export type DestinationCheck = Schema<"DestinationCheck">;
 export type DestinationInput = Schema<"DestinationInput">;
+export type DestinationIntent = NonNullable<Schema<"ResticInput">["intent"]>;
+export type DestinationProbe = Schema<"DestinationProbe">;
+export type DestinationProbeInput = Schema<"DestinationProbeInput">;
+export type DestinationSummary = Schema<"DestinationSummary">;
+export type DestinationServerSummary = Schema<"DestinationServerSummary">;
 export type Coverage = Schema<"Coverage">;
 export type Exclude = Schema<"Exclude">;
 export type Keep = Schema<"Keep">;
@@ -503,6 +508,7 @@ export function ignoredStacks(c: Coverage | undefined): { stack: string }[] {
 export interface DestinationDraft {
   name: string;
   kind: Destination["kind"];
+  intent: DestinationIntent;
   endpoint: string;
   region: string;
   bucket: string;
@@ -510,7 +516,6 @@ export interface DestinationDraft {
   accessKeyId: string;
   secretAccessKey: string;
   repository: string;
-  existing: boolean;
   password: string;
   /** null leaves the stored credentials as they are. */
   env: { name: string; value: string }[] | null;
@@ -518,10 +523,11 @@ export interface DestinationDraft {
   keep: Keep;
 }
 
-export function destinationDraft(d: Destination | null): DestinationDraft {
+export function destinationDraft(d: Destination | null, initialIntent: DestinationIntent = "new"): DestinationDraft {
   return {
     name: d?.name ?? "",
     kind: d?.kind ?? "restic",
+    intent: initialIntent,
     endpoint: d?.s3?.endpoint ?? "",
     region: d?.s3?.region ?? "",
     bucket: d?.s3?.bucket ?? "",
@@ -529,7 +535,6 @@ export function destinationDraft(d: Destination | null): DestinationDraft {
     accessKeyId: d?.s3?.access_key_id ?? "",
     secretAccessKey: "",
     repository: d?.restic?.repository ?? "",
-    existing: false,
     password: "",
     env: d ? null : [],
     deleteRemoved: d?.delete_removed ?? false,
@@ -537,8 +542,13 @@ export function destinationDraft(d: Destination | null): DestinationDraft {
   };
 }
 
+function resticEnvMap(env: { name: string; value: string }[] | null): Record<string, string> | undefined {
+  if (!env) return undefined;
+  return Object.fromEntries(env.filter((e) => e.name.trim()).map((e) => [e.name.trim(), e.value]));
+}
+
 /** The request body a destination draft stands for. Secrets left blank on an edit are left out, so the stored ones stay. */
-export function destinationInput(d: DestinationDraft): DestinationInput {
+export function destinationInput(d: DestinationDraft, creating = true): DestinationInput {
   const out: DestinationInput = { name: d.name.trim(), kind: d.kind };
   if (d.kind === "s3") {
     out.delete_removed = d.deleteRemoved;
@@ -558,12 +568,59 @@ export function destinationInput(d: DestinationDraft): DestinationInput {
       yearly: Number(d.keep.yearly) || 0,
     };
     out.restic = { repository: d.repository.trim() };
-    if (d.existing && d.password) out.restic.password = d.password;
-    if (d.env) {
-      out.restic.env = Object.fromEntries(d.env.filter((e) => e.name.trim()).map((e) => [e.name.trim(), e.value]));
+    if (creating) {
+      out.restic.intent = d.intent;
+      if (d.intent === "existing" && d.password) out.restic.password = d.password;
     }
+    const env = resticEnvMap(d.env);
+    if (env) out.restic.env = env;
   }
   return out;
+}
+
+/** The request body to probe a restic destination before saving it. */
+export function destinationProbeInput(d: DestinationDraft): DestinationProbeInput {
+  const env = resticEnvMap(d.env);
+  return {
+    kind: "restic",
+    restic: {
+      intent: d.intent,
+      repository: d.repository.trim(),
+      ...(d.intent === "existing" && d.password ? { password: d.password } : {}),
+      ...(env ? { env } : {}),
+    },
+  };
+}
+
+/** A key for the fields a restic probe inspects; changes invalidate an earlier probe. */
+export function probeKey(d: DestinationDraft): string {
+  return JSON.stringify([d.intent, d.repository.trim(), d.password, (d.env ?? []).map((e) => [e.name.trim(), e.value])]);
+}
+
+/** Parses a recovery kit text file into repository, password and backend credentials. */
+export function parseRecoveryKit(text: string): { repository: string; password: string; env: { name: string; value: string }[] } {
+  let repository = "";
+  let password = "";
+  const env: { name: string; value: string }[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const k = line.slice(0, eq).trim();
+    const v = line.slice(eq + 1);
+    if (k === "RESTIC_REPOSITORY") repository = v;
+    else if (k === "RESTIC_PASSWORD") password = v;
+    else env.push({ name: k, value: v });
+  }
+  return { repository, password, env };
+}
+
+/** Why an existing restic repository cannot be probed yet; "" when it can. */
+export function destinationProbeProblem(d: DestinationDraft): string {
+  if (!d.repository.trim()) return "Repository is required.";
+  if (d.intent === "existing" && !d.password) return "Repository password is required.";
+  return "";
 }
 
 /** Why a destination draft cannot be saved yet; "" when it can. creating is false on an edit. */
@@ -574,7 +631,7 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
     if (creating && !d.secretAccessKey) return "Secret access key is required.";
   } else {
     if (!d.repository.trim()) return "Repository is required.";
-    if (creating && d.existing && !d.password) return "Repository password is required.";
+    if (creating && d.intent === "existing" && !d.password) return "Repository password is required.";
   }
   return "";
 }

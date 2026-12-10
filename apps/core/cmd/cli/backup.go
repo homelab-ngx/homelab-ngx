@@ -426,7 +426,7 @@ func destCmd() *cli.Command {
 		&cli.IntFlag{Name: "keep-monthly", Usage: "restic: monthly snapshots to keep"},
 		&cli.IntFlag{Name: "keep-yearly", Usage: "restic: yearly snapshots to keep"},
 		&cli.BoolFlag{Name: "value-stdin", Usage: "read the secret from stdin: s3 the secret access key; " +
-			"restic KEY=value lines of backend credentials (a RESTIC_PASSWORD line adds an existing repository)"},
+			"restic KEY=value lines (a recovery kit or RESTIC_PASSWORD + backend credentials)"},
 	}
 	// overlay applies the flags that were given onto in.
 	overlay := func(c *cli.Context, in *backups.DestinationInput) error {
@@ -485,16 +485,21 @@ func destCmd() *cli.Command {
 					if !ok {
 						return fmt.Errorf("stdin: expected KEY=value lines")
 					}
-					if k == "RESTIC_PASSWORD" {
+					switch k {
+					case "RESTIC_REPOSITORY":
+						if in.Restic.Repository == "" {
+							in.Restic.Repository = v
+						}
+					case "RESTIC_PASSWORD":
 						in.Restic.Password = v
-						continue
+					default:
+						env[k] = v
 					}
-					env[k] = v
 				}
 				in.Restic.Env = &env
 			}
 		default:
-			return fmt.Errorf("--kind is s3 or restic")
+			return fmt.Errorf("--kind is restic or s3")
 		}
 		return nil
 	}
@@ -526,30 +531,92 @@ func destCmd() *cli.Command {
 						return printJSON(list)
 					}
 					w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-					fmt.Fprintln(w, "NAME\tKIND\tWHERE\tLAST CHECK\tUSED BY")
+					fmt.Fprintln(w, "NAME\tKIND\tWHERE\tSUMMARY\tLAST CHECK\tUSED BY")
 					for _, d := range *list {
-						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", d.Name, d.Kind, destWhere(d), destLastCheck(d), dash(strings.Join(d.UsedBy, ", ")))
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, destKindLabel(d.Kind), destWhere(d), destSummaryOneLine(d), destLastCheck(d), dash(strings.Join(d.UsedBy, ", ")))
 					}
 					return w.Flush()
 				},
 			},
 			{
 				Name: "add", Usage: "Add a destination (flags go before the name)", ArgsUsage: "<name>",
-				Flags: append([]cli.Flag{&cli.StringFlag{Name: "kind", Usage: "s3 or restic", Required: true}}, settings[1:]...),
+				Flags: append([]cli.Flag{
+					&cli.StringFlag{Name: "kind", Value: "restic", Usage: "restic or s3 (s3 cannot be restored)"},
+					&cli.BoolFlag{Name: "new", Usage: "restic: initialize a new empty repository (format 2)"},
+					&cli.BoolFlag{Name: "existing", Usage: "restic: add an existing homelab-ngx backup repository"},
+					&cli.BoolFlag{Name: "yes", Usage: "save an existing repository without prompting after showing its summary"},
+					&cli.StringFlag{Name: "kit-out", Usage: "restic --new: write the recovery kit to this file (mode 0600)"},
+				}, settings[1:]...),
 				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 1, "homelab backup dest add --kind <kind> [flags] <name>"); err != nil {
+					if err := requireArgs(c, 1, "homelab backup dest add [--new|--existing] [--kind restic|s3] [flags] <name>"); err != nil {
 						return err
 					}
 					in := backups.DestinationInput{Name: c.Args().First(), Kind: backups.DestinationKind(c.String("kind"))}
 					if err := overlay(c, &in); err != nil {
 						return err
 					}
+					switch in.Kind {
+					case backups.KindRestic:
+						isNew, isExisting := c.Bool("new"), c.Bool("existing")
+						if isNew == isExisting {
+							return fmt.Errorf("pass either --new or --existing for a restic destination")
+						}
+						if isNew {
+							in.Restic.Intent = backups.IntentNew
+						} else {
+							in.Restic.Intent = backups.IntentExisting
+						}
+					case backups.KindS3:
+						if c.Bool("new") || c.Bool("existing") {
+							return fmt.Errorf("--new and --existing apply to restic destinations only (s3 cannot be restored)")
+						}
+					}
+					if in.Kind == backups.KindRestic && in.Restic.Intent == backups.IntentExisting {
+						probe, err := call[backups.DestinationProbe](c.Context, http.MethodPost, "/backup-destinations/probe",
+							backups.DestinationProbeInput{Kind: backups.KindRestic, Restic: in.Restic})
+						if err != nil {
+							return err
+						}
+						if !probe.Ok {
+							return fmt.Errorf("%s", probe.Detail)
+						}
+						if !jsonFlag(c) && probe.Summary != nil {
+							fmt.Fprintf(os.Stdout, "Found backups in %s:\n", in.Restic.Repository)
+							for _, srv := range probe.Summary.Servers {
+								fmt.Fprintf(os.Stdout, "  %s\n", formatServerSummary(srv, time.Now()))
+							}
+							if !c.Bool("yes") && !c.Bool("value-stdin") && stdinIsTTY() {
+								fmt.Fprintf(os.Stdout, "Add destination %q? [y/N]: ", in.Name)
+								line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+								ans := strings.ToLower(strings.TrimSpace(line))
+								if ans != "y" && ans != "yes" {
+									return fmt.Errorf("cancelled")
+								}
+							}
+						}
+					}
 					created, err := call[backups.DestinationCreated](c.Context, http.MethodPost, "/backup-destinations", in)
 					if err != nil {
 						return err
 					}
+					kit := created.RecoveryKit
+					if kitOut := c.String("kit-out"); kitOut != "" && kit != "" {
+						if err := os.WriteFile(kitOut, []byte(kit), 0o600); err != nil {
+							return fmt.Errorf("destination %s was added, but writing recovery kit to %s failed: %w", in.Name, kitOut, err)
+						}
+					}
 					human := "Added destination " + in.Name
-					if created.GeneratedPassword != "" {
+					if in.Kind == backups.KindS3 {
+						human += " (s3, cannot be restored)"
+					}
+					if kit != "" {
+						if kitOut := c.String("kit-out"); kitOut != "" {
+							human += "\n\nRecovery kit saved to " + kitOut
+						} else {
+							human += "\n\nRecovery kit (save somewhere off this host):\n\n" + strings.TrimRight(kit, "\n")
+						}
+						human += "\n\nThen confirm it: homelab backup dest confirm " + in.Name
+					} else if created.GeneratedPassword != "" {
 						human += "\n\nRepository password (shown once, save it somewhere off this host):\n\n  " + created.GeneratedPassword +
 							"\n\nThen confirm it: homelab backup dest confirm " + in.Name
 					}
@@ -625,7 +692,25 @@ func destCmd() *cli.Command {
 					return followDestCheck(c, d.Id, d.Name, started.StartedAt)
 				},
 			},
-			{Name: "confirm", Usage: "Confirm a restic repository's password is saved, so runs may use it", ArgsUsage: "<destination>",
+			{Name: "refresh", Usage: "Refresh a restic destination's cached per-server backup summary", ArgsUsage: "<destination>",
+				Action: one("homelab backup dest refresh <destination>", func(c *cli.Context, d backups.Destination) error {
+					out, err := call[backups.Destination](c.Context, http.MethodPost, destPath(d.Id, "/refresh"), nil)
+					if err != nil {
+						return err
+					}
+					if jsonFlag(c) {
+						return printJSON(out)
+					}
+					if out.Summary == nil || len(out.Summary.Servers) == 0 {
+						fmt.Fprintf(os.Stdout, "%s holds no homelab-ngx backups yet.\n", out.Name)
+						return nil
+					}
+					for _, srv := range out.Summary.Servers {
+						fmt.Fprintln(os.Stdout, formatServerSummary(srv, time.Now()))
+					}
+					return nil
+				})},
+			{Name: "confirm", Usage: "Confirm a restic repository's recovery kit is saved, so runs may use it", ArgsUsage: "<destination>",
 				Action: one("homelab backup dest confirm <destination>", func(c *cli.Context, d backups.Destination) error {
 					out, err := call[backups.Destination](c.Context, http.MethodPost, destPath(d.Id, "/confirm-password"), nil)
 					if err != nil {
@@ -633,8 +718,17 @@ func destCmd() *cli.Command {
 					}
 					return emit(c, out, "Confirmed. Backups can now use "+d.Name)
 				})},
-			{Name: "reveal", Usage: "Print a restic repository's password", ArgsUsage: "<destination>",
-				Action: one("homelab backup dest reveal <destination>", func(c *cli.Context, d backups.Destination) error {
+			{Name: "reveal", Usage: "Print a restic repository's password (or --kit for the full recovery kit)", ArgsUsage: "<destination>",
+				Flags: []cli.Flag{&cli.BoolFlag{Name: "kit", Usage: "print the full recovery kit file"}},
+				Action: func(c *cli.Context) error {
+					args, flags := argsAndBools(c, "kit")
+					if len(args) < 1 {
+						return fmt.Errorf("usage: homelab backup dest reveal <destination> [--kit]")
+					}
+					d, err := destinationByRef(c, args[0])
+					if err != nil {
+						return err
+					}
 					out, err := call[backups.DestinationPassword](c.Context, http.MethodPost, destPath(d.Id, "/reveal-password"),
 						backups.RevealRequest{Confirm: d.Name})
 					if err != nil {
@@ -643,9 +737,13 @@ func destCmd() *cli.Command {
 					if jsonFlag(c) {
 						return printJSON(out)
 					}
+					if flags["kit"] {
+						fmt.Fprint(os.Stdout, out.RecoveryKit)
+						return nil
+					}
 					fmt.Fprintln(os.Stdout, out.Password)
 					return nil
-				})},
+				}},
 		},
 	}
 }
@@ -698,6 +796,77 @@ func followDestCheck(c *cli.Context, id int64, name string, started time.Time) e
 		}
 		return nil
 	}
+}
+
+func destKindLabel(kind backups.DestinationKind) string {
+	if kind == backups.KindS3 {
+		return "s3 (cannot be restored)"
+	}
+	return string(kind)
+}
+
+func formatServerSummary(s backups.DestinationServerSummary, now time.Time) string {
+	stacks := fmt.Sprintf("%d stacks", s.Stacks)
+	if s.Stacks == 1 {
+		stacks = "1 stack"
+	}
+	parts := []string{
+		fmt.Sprintf("%s: %s", s.ServerName, stacks),
+		"last backup " + relAge(s.LastBackup, now),
+	}
+	if s.CoreVersion != "" {
+		parts = append(parts, "core "+s.CoreVersion)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func destSummaryOneLine(d backups.Destination) string {
+	if d.Summary == nil || len(d.Summary.Servers) == 0 {
+		return "-"
+	}
+	now := time.Now()
+	parts := make([]string, 0, len(d.Summary.Servers))
+	for _, s := range d.Summary.Servers {
+		parts = append(parts, formatServerSummary(s, now))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func relAge(t, now time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		return t.Local().Format(time.RFC3339)
+	}
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		m := int(d / time.Minute)
+		if m == 1 {
+			return "1 minute ago"
+		}
+		return fmt.Sprintf("%d minutes ago", m)
+	case d < 24*time.Hour:
+		h := int(d / time.Hour)
+		if h == 1 {
+			return "1 hour ago"
+		}
+		return fmt.Sprintf("%d hours ago", h)
+	default:
+		days := int(d / (24 * time.Hour))
+		if days == 1 {
+			return "1 day ago"
+		}
+		return fmt.Sprintf("%d days ago", days)
+	}
+}
+
+func stdinIsTTY() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && (fi.Mode()&os.ModeCharDevice) != 0
 }
 
 func destWhere(d backups.Destination) string {

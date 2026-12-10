@@ -34,6 +34,56 @@ func (DestinationKind) Schema(huma.Registry) *huma.Schema {
 	return enumSchema(KindS3, KindRestic)
 }
 
+// DestinationIntent says whether a new restic destination is an empty location
+// to initialize or an existing homelab-ngx backup repository.
+type DestinationIntent string
+
+const (
+	IntentNew      DestinationIntent = "new"
+	IntentExisting DestinationIntent = "existing"
+)
+
+// Schema documents DestinationIntent as its enum.
+func (DestinationIntent) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(IntentNew, IntentExisting)
+}
+
+// ProbeStatus classifies what the daemon found at a restic repository location.
+type ProbeStatus string
+
+const (
+	ProbeOK            ProbeStatus = "ok"
+	ProbeAlreadyExists ProbeStatus = "already_exists"
+	ProbeNotFound      ProbeStatus = "not_found"
+	ProbeWrongPassword ProbeStatus = "wrong_password"
+	ProbeOldFormat     ProbeStatus = "old_format"
+	ProbeNoSnapshots   ProbeStatus = "no_snapshots"
+	ProbeUnreachable   ProbeStatus = "unreachable"
+)
+
+// Schema documents ProbeStatus as its enum.
+func (ProbeStatus) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(ProbeOK, ProbeAlreadyExists, ProbeNotFound, ProbeWrongPassword,
+		ProbeOldFormat, ProbeNoSnapshots, ProbeUnreachable)
+}
+
+// DestinationServerSummary summarizes one server's homelab-ngx snapshots in a
+// restic repository.
+type DestinationServerSummary struct {
+	ServerId    string    `json:"server_id"`
+	ServerName  string    `json:"server_name"`
+	Stacks      int       `json:"stacks"`
+	LastBackup  time.Time `json:"last_backup"`
+	CoreVersion string    `json:"core_version"`
+}
+
+// DestinationSummary is the cached per-server summary of a restic repository's
+// homelab-ngx snapshots.
+type DestinationSummary struct {
+	UpdatedAt time.Time                  `json:"updated_at"`
+	Servers   []DestinationServerSummary `json:"servers"`
+}
+
 // S3Settings are an S3 destination's settings that are not secret.
 type S3Settings struct {
 	Endpoint    string `json:"endpoint" doc:"The provider's S3 endpoint, e.g. https://s3.eu-central-003.backblazeb2.com."`
@@ -69,8 +119,10 @@ type Destination struct {
 	UsedBy []string `json:"used_by" doc:"The names of the backups that copy to this destination."`
 	// LastCheck restic: the latest repository check; null if it has never been checked.
 	LastCheck *DestinationCheck `json:"last_check" doc:"restic: the latest repository check; null if it has never been checked."`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	// Summary restic: the latest cached per-server snapshot summary; null when none has been read yet.
+	Summary   *DestinationSummary `json:"summary" doc:"restic: the latest cached per-server snapshot summary; null when none has been read yet."`
+	CreatedAt time.Time           `json:"created_at"`
+	UpdatedAt time.Time           `json:"updated_at"`
 }
 
 // DestinationCheckResult is how a restic repository check ended.
@@ -112,9 +164,11 @@ type S3Input struct {
 
 // ResticInput is a restic destination as the operator enters it.
 type ResticInput struct {
-	Repository string `json:"repository" minLength:"1"`
-	// Password Only to add a repository that already exists. Leave it out and the daemon generates one, returned once by the create call.
-	Password string `json:"password,omitempty" doc:"Only to add a repository that already exists. Leave it out and the daemon generates one, returned once by the create call."`
+	// Intent Required on create: "new" initializes an empty location at format 2 with a generated password; "existing" opens an existing homelab-ngx repository. Ignored on update.
+	Intent     DestinationIntent `json:"intent,omitempty" doc:"Required on create: new or existing."`
+	Repository string            `json:"repository" minLength:"1"`
+	// Password Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit.
+	Password string `json:"password,omitempty" doc:"Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit."`
 	// Env Backend credentials as environment variables (AWS_ACCESS_KEY_ID, B2_ACCOUNT_KEY, ...). On update an absent value keeps the stored ones.
 	Env *map[string]string `json:"env,omitempty" doc:"Backend credentials as environment variables (AWS_ACCESS_KEY_ID, B2_ACCOUNT_KEY, ...). On update an absent value keeps the stored ones."`
 }
@@ -130,12 +184,29 @@ type DestinationInput struct {
 	Keep          Keep            `json:"keep,omitzero"`
 }
 
-// DestinationCreated is a new destination and, once, the password the
-// daemon generated for a new restic repository.
+// DestinationCreated is a new destination and, once, the generated password
+// and recovery kit for a new restic repository.
 type DestinationCreated struct {
 	Destination Destination `json:"destination"`
-	// GeneratedPassword Shown once. Without it the repository cannot be read; confirm it is saved before the first run.
-	GeneratedPassword string `json:"generated_password,omitempty" doc:"Shown once. Without it the repository cannot be read; confirm it is saved before the first run."`
+	// GeneratedPassword Shown once. Without it the repository cannot be read; confirm the recovery kit is saved before the first run.
+	GeneratedPassword string `json:"generated_password,omitempty" doc:"Shown once. Without it the repository cannot be read; confirm the recovery kit is saved before the first run."`
+	// RecoveryKit Text file holding the repository location, backend credentials and password for a newly created restic destination.
+	RecoveryKit string `json:"recovery_kit,omitempty" doc:"Text file holding the repository location, backend credentials and password for a newly created restic destination."`
+}
+
+// DestinationProbeInput checks a restic repository location before saving it.
+type DestinationProbeInput struct {
+	Kind   DestinationKind `json:"kind"`
+	Restic *ResticInput    `json:"restic,omitempty"`
+}
+
+// DestinationProbe is the outcome of probing a restic location as new or existing.
+type DestinationProbe struct {
+	Ok          bool                `json:"ok"`
+	Status      ProbeStatus         `json:"status"`
+	Detail      string              `json:"detail"`
+	RepoVersion int                 `json:"repo_version,omitempty"`
+	Summary     *DestinationSummary `json:"summary" doc:"Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise."`
 }
 
 // DestinationTest is the outcome of trying a destination.
@@ -144,14 +215,15 @@ type DestinationTest struct {
 	Detail string `json:"detail"`
 }
 
-// RevealRequest confirms a password reveal by repeating the destination's name.
+// RevealRequest confirms a recovery kit reveal by repeating the destination's name.
 type RevealRequest struct {
 	Confirm string `json:"confirm" doc:"The destination's name."`
 }
 
-// DestinationPassword is a restic repository's password.
+// DestinationPassword is a restic repository's password and recovery kit.
 type DestinationPassword struct {
-	Password string `json:"password"`
+	Password    string `json:"password"`
+	RecoveryKit string `json:"recovery_kit"`
 }
 
 // SourceKind is what a backup source is.
@@ -544,9 +616,16 @@ func nullable(s *huma.Schema, prop, doc string) {
 	}
 }
 
-// TransformSchema makes last_check nullable.
+// TransformSchema makes last_check and summary nullable.
 func (Destination) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	nullable(s, "last_check", "restic: the latest repository check; null if it has never been checked.")
+	nullable(s, "summary", "restic: the latest cached per-server snapshot summary; null when none has been read yet.")
+	return s
+}
+
+// TransformSchema makes summary nullable.
+func (DestinationProbe) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	nullable(s, "summary", "Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise.")
 	return s
 }
 

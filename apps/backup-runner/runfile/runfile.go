@@ -80,6 +80,14 @@ type Spec struct {
 	// there. The runner does it only when it is also started with --preview,
 	// so a runner that does not know the mode refuses instead of copying.
 	Preview bool `json:"preview,omitempty"`
+	// Probe inspects one destination (empty vs existing, format version,
+	// homelab-ngx snapshot summary) and optionally initializes a new format-2
+	// restic repository. The runner does it only when started with --probe.
+	Probe *ProbeSpec `json:"probe,omitempty"`
+	// ReadSummary reads the per-server homelab-ngx snapshot summary from each
+	// restic destination after a backup run finishes and attaches it to the
+	// destination's Item.
+	ReadSummary bool `json:"read_summary,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
 	// Folders are custom path sources (sent to both restic, tagged path=<Path>,
@@ -137,6 +145,51 @@ type Server struct {
 	StageDir string `json:"stage_dir,omitempty"`
 	Fail     string `json:"fail,omitempty"`
 	Note     string `json:"note,omitempty"`
+}
+
+// Probe modes for ProbeSpec.Mode.
+const (
+	ProbeNew      = "new"
+	ProbeExisting = "existing"
+	ProbeSummary  = "summary"
+)
+
+// ProbeSpec configures --probe mode.
+type ProbeSpec struct {
+	Mode string `json:"mode"`
+	// Init runs `restic init --repository-version 2` when Mode is ProbeNew and
+	// the location is empty.
+	Init bool `json:"init,omitempty"`
+}
+
+// Probe status values for ProbeResult.Status.
+const (
+	ProbeStatusOK            = "ok"
+	ProbeStatusAlreadyExists = "already_exists"
+	ProbeStatusNotFound      = "not_found"
+	ProbeStatusWrongPassword = "wrong_password"
+	ProbeStatusOldFormat     = "old_format"
+	ProbeStatusNoSnapshots   = "no_snapshots"
+	ProbeStatusUnreachable   = "unreachable"
+)
+
+// ServerSummary summarizes one server's homelab-ngx snapshots in a restic
+// repository.
+type ServerSummary struct {
+	ServerID    string    `json:"server_id"`
+	ServerName  string    `json:"server_name"`
+	Stacks      int       `json:"stacks"`
+	LastBackup  time.Time `json:"last_backup"`
+	CoreVersion string    `json:"core_version"`
+}
+
+// ProbeResult is the structured outcome of --probe mode.
+type ProbeResult struct {
+	Status      string          `json:"status"`
+	Error       string          `json:"error,omitempty"`
+	RepoVersion int             `json:"repo_version,omitempty"`
+	Initialized bool            `json:"initialized,omitempty"`
+	Servers     []ServerSummary `json:"servers,omitempty"`
 }
 
 // Destination is where the folders are copied.
@@ -210,6 +263,8 @@ type State struct {
 	Error  string `json:"error,omitempty"`
 	// Preview marks the state of a preview: nothing was copied.
 	Preview bool `json:"preview,omitempty"`
+	// Probe carries the structured outcome of --probe mode.
+	Probe *ProbeResult `json:"probe,omitempty"`
 
 	Items    []Item    `json:"items"`
 	Progress *Progress `json:"progress,omitempty"`
@@ -236,6 +291,9 @@ type Item struct {
 	Note       string     `json:"note,omitempty"`
 	// Preview is what a run would do to this folder; set by a preview only.
 	Preview *Preview `json:"preview,omitempty"`
+	// Summary is the refreshed per-server snapshot summary of a restic
+	// destination after a run (when ReadSummary is set). Nil when not read.
+	Summary *[]ServerSummary `json:"summary,omitempty"`
 }
 
 // SampleSize is how many paths of each kind a preview keeps.

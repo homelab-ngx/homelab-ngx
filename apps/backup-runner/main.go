@@ -48,6 +48,7 @@ func realMain(args []string, stderr io.Writer) int {
 	statePath := fs.String("state", "", "path of the state file to write")
 	preview := fs.Bool("preview", false, "compare the folders with their destinations and change nothing there")
 	checkRepo := fs.Bool("check-repo", false, "verify each restic destination's repository")
+	probe := fs.Bool("probe", false, "probe a restic destination (and optionally initialize a new format-2 repository)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -75,7 +76,11 @@ func realMain(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "the spec and --check-repo do not agree")
 		return exitUsage
 	}
-	if spec.CheckOnly || spec.CheckRepo {
+	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo)) {
+		fmt.Fprintln(stderr, "the spec and --probe do not agree")
+		return exitUsage
+	}
+	if spec.CheckOnly || spec.CheckRepo || spec.Probe != nil {
 		spec.Folders = nil
 		spec.Stacks = nil
 		spec.Server = nil
@@ -345,6 +350,31 @@ func (r *runner) destination(ctx context.Context, d int) {
 	di := plan.destIdx
 	r.start(di)
 
+	if r.spec.Probe != nil {
+		if dest.Kind != runfile.KindRestic {
+			res := runfile.ProbeResult{
+				Status: runfile.ProbeStatusUnreachable,
+				Error:  "only restic destinations can be probed",
+			}
+			r.track.do(func(st *runfile.State) { st.Probe = &res })
+			r.fail(di, res.Error)
+			return
+		}
+		rt := &resticTool{r: r, dest: dest}
+		defer rt.cleanup()
+		res := rt.probe(ctx, *r.spec.Probe)
+		if ctx.Err() != nil {
+			return
+		}
+		r.track.do(func(st *runfile.State) { st.Probe = &res })
+		if res.Status != runfile.ProbeStatusOK {
+			r.fail(di, res.Error)
+			return
+		}
+		r.end(di, outcome{result: runfile.ResultSuccess})
+		return
+	}
+
 	if r.spec.CheckRepo {
 		if dest.Kind != runfile.KindRestic {
 			r.fail(di, "only restic destinations support repository checks")
@@ -439,6 +469,15 @@ func (r *runner) destination(ctx context.Context, d int) {
 		}
 		out.result, out.err = runfile.ResultFailure, err.Error()
 	}
+	if r.spec.ReadSummary && dest.Kind == runfile.KindRestic {
+		if rt, ok := tool.(*resticTool); ok {
+			if servers, err := rt.readSummary(ctx); err == nil {
+				out.summary = &servers
+			} else if ctx.Err() == nil {
+				r.log.printf("restic: read summary after run: %v", err)
+			}
+		}
+	}
 	r.end(di, out)
 }
 
@@ -451,6 +490,8 @@ type outcome struct {
 	note   string
 	// preview is what a run would do; a preview's folders only.
 	preview *runfile.Preview
+	// summary is the refreshed per-server snapshot summary of a restic destination.
+	summary *[]runfile.ServerSummary
 }
 
 func failed(format string, a ...any) outcome {
@@ -542,6 +583,7 @@ func (r *runner) end(i int, out outcome) {
 		it := &st.Items[i]
 		it.Result, it.Files, it.Bytes, it.Error = out.result, out.files, out.bytes, out.err
 		it.Preview = out.preview
+		it.Summary = out.summary
 		if out.note != "" {
 			it.Note = out.note
 		}

@@ -63,6 +63,8 @@ var (
 	ErrNoPreview = errors.New("backup has no preview")
 	// ErrShuttingDown means the host is shutting down and no new run may start.
 	ErrShuttingDown = errors.New("the host is shutting down")
+	// ErrRepositoryExists means a new destination location already holds a restic repository.
+	ErrRepositoryExists = errors.New("This location already holds a backup. Add it as an existing backup.")
 )
 
 // InvalidError is a request the service refuses, with the field at fault.

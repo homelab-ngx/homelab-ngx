@@ -53,6 +53,12 @@ type BackupDestinationCheck struct {
 	Error         string
 }
 
+type BackupDestinationSummary struct {
+	DestinationID int64
+	UpdatedAt     int64
+	Servers       string
+}
+
 type BackupIgnoredStack struct {
 	Stack     string
 	IgnoredAt int64

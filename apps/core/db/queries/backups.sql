@@ -193,3 +193,21 @@ SELECT * FROM backup_destination_checks WHERE result = 'running' ORDER BY destin
 
 -- name: DeleteBackupDestinationCheck :exec
 DELETE FROM backup_destination_checks WHERE destination_id = ?;
+
+-- ---- destination summaries ----
+
+-- UpsertBackupDestinationSummary replaces a restic destination's cached
+-- per-server snapshot summary.
+-- name: UpsertBackupDestinationSummary :exec
+INSERT INTO backup_destination_summaries (destination_id, updated_at, servers) VALUES (?, ?, ?)
+ON CONFLICT (destination_id) DO UPDATE SET
+    updated_at = excluded.updated_at, servers = excluded.servers;
+
+-- name: GetBackupDestinationSummary :one
+SELECT * FROM backup_destination_summaries WHERE destination_id = ?;
+
+-- name: ListBackupDestinationSummaries :many
+SELECT * FROM backup_destination_summaries ORDER BY destination_id;
+
+-- name: DeleteBackupDestinationSummary :exec
+DELETE FROM backup_destination_summaries WHERE destination_id = ?;

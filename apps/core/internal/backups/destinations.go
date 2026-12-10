@@ -164,10 +164,18 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 		}
 		cfg.Restic = &resticConfig{Repository: repo}
 		if old == nil {
-			if in.Restic.Password != "" {
+			switch in.Restic.Intent {
+			case IntentNew:
+				if in.Restic.Password != "" {
+					return cfg, sec, invalid("invalid_destination", "leave the password empty for a new repository; the server generates one")
+				}
+			case IntentExisting:
+				if in.Restic.Password == "" {
+					return cfg, sec, invalid("invalid_destination", "the repository password is required for an existing backup")
+				}
 				sec.Password = in.Restic.Password
-			} else {
-				cfg.Restic.Init = true
+			default:
+				return cfg, sec, invalid("invalid_intent", "choose new or existing for a restic destination")
 			}
 		}
 		for _, n := range []int{in.Keep.Daily, in.Keep.Weekly, in.Keep.Monthly, in.Keep.Yearly} {
@@ -198,7 +206,7 @@ func (s *Service) destination(ctx context.Context, id int64) (store.BackupDestin
 	return row, err
 }
 
-func destinationView(row store.BackupDestination, usedBy []string, chk *store.BackupDestinationCheck) Destination {
+func destinationView(row store.BackupDestination, usedBy []string, chk *store.BackupDestinationCheck, sum *store.BackupDestinationSummary) Destination {
 	cfg := parseDestConfig(row)
 	d := Destination{
 		Id: row.ID, Name: row.Name, Kind: DestinationKind(row.Kind), DeleteRemoved: row.DeleteRemoved,
@@ -207,7 +215,8 @@ func destinationView(row store.BackupDestination, usedBy []string, chk *store.Ba
 		},
 		PasswordConfirmed: row.PasswordConfirmedAt != nil,
 		S3:                cfg.S3,
-		UsedBy:            usedBy, LastCheck: checkView(chk), CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
+		UsedBy:            usedBy, LastCheck: checkView(chk), Summary: summaryView(sum),
+		CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
 	}
 	if d.UsedBy == nil {
 		d.UsedBy = []string{}
@@ -266,9 +275,17 @@ func (s *Service) Destinations(ctx context.Context) ([]Destination, error) {
 	for i := range checks {
 		checkByDest[checks[i].DestinationID] = &checks[i]
 	}
+	summaries, err := s.q.ListBackupDestinationSummaries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	summaryByDest := make(map[int64]*store.BackupDestinationSummary, len(summaries))
+	for i := range summaries {
+		summaryByDest[summaries[i].DestinationID] = &summaries[i]
+	}
 	out := make([]Destination, 0, len(rows))
 	for _, row := range rows {
-		d := destinationView(row, used[row.ID], checkByDest[row.ID])
+		d := destinationView(row, used[row.ID], checkByDest[row.ID], summaryByDest[row.ID])
 		if d.Restic != nil {
 			// The names of the stored credentials help the operator see what is
 			// set; the secret is only opened for them.
@@ -301,8 +318,10 @@ func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-// CreateDestination stores a new destination. For a restic repository
-// without a password it generates one and returns it, this once.
+// CreateDestination stores a new destination. For a restic destination it
+// probes the location first: "new" verifies the location is empty, initializes
+// a format-2 repository with a generated password and returns the recovery kit;
+// "existing" verifies format 2 and homelab-ngx snapshots and caches the summary.
 func (s *Service) CreateDestination(ctx context.Context, in DestinationInput) (DestinationCreated, error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
@@ -312,18 +331,52 @@ func (s *Service) CreateDestination(ctx context.Context, in DestinationInput) (D
 	if err != nil {
 		return DestinationCreated{}, err
 	}
+	// Check duplicate name before probing/initializing a restic repository.
+	existingRows, err := s.q.ListBackupDestinations(ctx)
+	if err != nil {
+		return DestinationCreated{}, err
+	}
+	for _, r := range existingRows {
+		if r.Name == name {
+			return DestinationCreated{}, fmt.Errorf("%w: %q", ErrNameTaken, name)
+		}
+	}
+
 	now := s.now().UnixMilli()
 	generated := ""
+	recoveryKit := ""
 	var confirmed *int64
+	var summaryServers []DestinationServerSummary
+	var hasSummary bool
 	if in.Kind == KindRestic {
-		if cfg.Restic.Init {
+		switch in.Restic.Intent {
+		case IntentNew:
 			if generated, err = newPassword(); err != nil {
 				return DestinationCreated{}, err
 			}
 			sec.Password = generated
-		} else {
-			// The operator typed the password of a repository they already have.
+			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, generated, sec.Env, runfile.ProbeNew, true)
+			if err != nil {
+				return DestinationCreated{}, err
+			}
+			if !probe.Ok {
+				return DestinationCreated{}, probeError(probe)
+			}
+			recoveryKit = FormatRecoveryKit(name, cfg.Restic.Repository, generated, sec.Env)
+		case IntentExisting:
+			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeExisting, false)
+			if err != nil {
+				return DestinationCreated{}, err
+			}
+			if !probe.Ok {
+				return DestinationCreated{}, probeError(probe)
+			}
+			// The operator already has the recovery kit / password for an existing backup.
 			confirmed = &now
+			if probe.Summary != nil {
+				summaryServers = probe.Summary.Servers
+				hasSummary = true
+			}
 		}
 	}
 	sealed, err := s.seal(sec)
@@ -343,12 +396,17 @@ func (s *Service) CreateDestination(ctx context.Context, in DestinationInput) (D
 	if err != nil {
 		return DestinationCreated{}, err
 	}
+	if hasSummary {
+		if err := s.saveDestinationSummary(ctx, id, summaryServers); err != nil {
+			s.log.Warn("save destination summary", "destination", name, "error", err)
+		}
+	}
 	d, err := s.destinationByID(ctx, id)
 	if err != nil {
 		return DestinationCreated{}, err
 	}
 	s.log.Info("backup destination created", "destination", name, "kind", in.Kind)
-	return DestinationCreated{Destination: d, GeneratedPassword: generated}, nil
+	return DestinationCreated{Destination: d, GeneratedPassword: generated, RecoveryKit: recoveryKit}, nil
 }
 
 // DuplicateDestination stores a copy of a destination under the first free
@@ -435,6 +493,7 @@ func (s *Service) UpdateDestination(ctx context.Context, id int64, in Destinatio
 	}
 	if cfg.Restic != nil && oldCfg.Restic != nil && cfg.Restic.Repository != oldCfg.Restic.Repository {
 		_ = s.q.DeleteBackupDestinationCheck(ctx, id)
+		_ = s.q.DeleteBackupDestinationSummary(ctx, id)
 		s.resolve(ctx, destCheckKey(id))
 	}
 	return s.destinationByID(ctx, id)
@@ -488,25 +547,33 @@ func (s *Service) ConfirmPassword(ctx context.Context, id int64) (Destination, e
 	return s.destinationByID(ctx, id)
 }
 
-// RevealPassword returns a restic repository's password. confirm must be the
-// destination's name; every reveal is logged.
-func (s *Service) RevealPassword(ctx context.Context, id int64, confirm string) (string, error) {
+// RevealPassword returns a restic repository's password and recovery kit.
+// confirm must be the destination's name; every reveal is logged.
+func (s *Service) RevealPassword(ctx context.Context, id int64, confirm string) (DestinationPassword, error) {
 	row, err := s.destination(ctx, id)
 	if err != nil {
-		return "", err
+		return DestinationPassword{}, err
 	}
 	if row.Kind != string(KindRestic) {
-		return "", invalid("invalid_destination", "only a restic destination has a password")
+		return DestinationPassword{}, invalid("invalid_destination", "only a restic destination has a password")
 	}
 	if strings.TrimSpace(confirm) != row.Name {
-		return "", ErrConfirm
+		return DestinationPassword{}, ErrConfirm
 	}
 	sec, err := s.open(row)
 	if err != nil {
-		return "", err
+		return DestinationPassword{}, err
+	}
+	cfg := parseDestConfig(row)
+	repo := ""
+	if cfg.Restic != nil {
+		repo = cfg.Restic.Repository
 	}
 	s.log.Info("restic repository password revealed", "destination", row.Name)
-	return sec.Password, nil
+	return DestinationPassword{
+		Password:    sec.Password,
+		RecoveryKit: FormatRecoveryKit(row.Name, repo, sec.Password, sec.Env),
+	}, nil
 }
 
 // destinationSpec turns a stored destination into the runner's terms, and

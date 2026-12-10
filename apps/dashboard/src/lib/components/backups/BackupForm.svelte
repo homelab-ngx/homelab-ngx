@@ -259,11 +259,11 @@
           <label class="flex items-center gap-2">
             <input type="checkbox" class="accent-accent" checked={draft.destinations.includes(d.id)} onchange={(e) => setDestination(d.id, e.currentTarget.checked)} />
             {d.name}
-            <span class="text-muted">{KIND_LABEL[d.kind]}</span>
+            <span class="text-muted">{d.kind === "s3" ? `${KIND_LABEL.s3}, cannot be restored` : KIND_LABEL[d.kind]}</span>
           </label>
           {#if !ready}
             <Pill tone="warn">skipped</Pill>
-            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Password…</button>
+            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Recovery Kit…</button>
           {/if}
         </div>
       {:else}
