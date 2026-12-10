@@ -7,8 +7,7 @@
 #
 # The Makefile runs its heavy targets through it: gen, gen-check, verify,
 # verify-changed, daemon-test, dashboard-test, demo, demo-check, screenshots,
-# image and image-check. scripts/builder takes it on the build machine, around
-# its checkout and its make. Use it by hand for another heavy command, such as
+# image and image-check. Use it by hand for another heavy command, such as
 # a bare go test.
 #
 # The convention, shared with other repos that use a build lock:

@@ -46,11 +46,10 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
   populates the mirror.
 - `scripts/run -- <cmd>` runs a long command and keeps its full output in a
   log under `~/.local/state/homelab/runs/`.
-- `make image` and `make image-check` are heavy. `scripts/builder <target>`
-  runs them on another machine over SSH.
+- `make image` and `make image-check` are heavy. Run them on a machine kept
+  for building, not on a homelab host.
 - They refuse to run on a host that runs homelab-daemon, unless
   `/var/lib/homelab/build-machine` marks it as kept for building.
-- The builder's settings are in `~/.config/homelab/builder.env`.
 
 ## Changing the code
 
