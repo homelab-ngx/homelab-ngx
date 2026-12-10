@@ -86,13 +86,6 @@ func (s *Service) previewPlan(ctx context.Context, b store.Backup) (*plan, error
 			}
 		}
 	}
-	if p.core {
-		for i := range p.spec.Folders {
-			if p.spec.Folders[i].Path == s.cfg.DBBackupDir {
-				p.spec.Folders[i].Note = "a preview does not take a new database snapshot"
-			}
-		}
-	}
 	p.prepares = nil
 	return p, nil
 }

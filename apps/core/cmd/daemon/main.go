@@ -104,6 +104,12 @@ func run(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
 	}
+	serverID, err := st.EnsureServerID(ctx)
+	if err != nil {
+		_ = st.Close()
+		return fmt.Errorf("ensure server id: %w", err)
+	}
+	log.Info("server identity ready", "server_id", serverID)
 
 	cfg := config.NewManager(configPath, configstore.New(st))
 	if err := cfg.Load(ctx); err != nil {
@@ -214,32 +220,11 @@ func run(configPath string) error {
 	bkCfg := backups.DefaultConfig()
 	bkCfg.Runner = nix.Paths.BackupRunner
 	bkCfg.KeyFile = stackHost.AgeKeyFile
+	bkCfg.ServerID = serverID
+	bkCfg.ServerName = hostSvc.ServerName
 	assistant := llm.NewSettings(st, stackHost.AgeKeyFile, logging.Logger("llm"))
 	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
-	bkCfg.DBBackupDir, bkCfg.StacksDir, bkCfg.DraftsDir = nix.Paths.DBBackupDir, stackHost.StateDir, draftsSvc.Dir()
-	bkCfg.StackVars = func(ctx context.Context) ([]backups.StackVarsLocation, error) {
-		in, err := stacksSvc.VarsLocations(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]backups.StackVarsLocation, len(in))
-		for i, loc := range in {
-			out[i] = backups.StackVarsLocation{
-				Stack:            loc.Stack,
-				BaseDir:          loc.BaseDir,
-				RelFile:          loc.RelFile,
-				Exists:           loc.Exists,
-				UnavailableArray: loc.UnavailableArray,
-				UnavailablePath:  loc.UnavailablePath,
-			}
-		}
-		return out, nil
-	}
-	bkCfg.Snapshot = func(ctx context.Context) error {
-		_, err := st.Snapshot(ctx, nix.Paths.DBBackupDir, nix.DB.SnapshotKeep)
-		return err
-	}
 	bkCfg.PoolMounts = func() []string {
 		var out []string
 		for _, p := range cfg.Current().Pools {
@@ -326,6 +311,7 @@ func run(configPath string) error {
 		sysupdates: sysMod, notifications: notify, channels: channels, hostcfg: hostSvc, config: cfg, runner: r, metrics: met,
 		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc,
 		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, memoryProfile: mp, powerMeter: pm,
+		serverID: serverID, serverName: hostSvc.ServerName,
 	})
 
 	// ── Run ─────────────────────────────────────────────────────────────
@@ -553,7 +539,12 @@ func (u poolUsers) PoolUsers(ctx context.Context, mountpoint string) ([]string, 
 	}
 	for _, b := range list {
 		if slices.ContainsFunc(b.Sources, func(src backups.Source) bool {
-			return (src.HostPath != "" && under(src.HostPath)) || (src.Path != "" && under(src.Path))
+			if (src.HostPath != "" && under(src.HostPath)) || (src.Path != "" && under(src.Path)) {
+				return true
+			}
+			return slices.ContainsFunc(src.Folders, func(f backups.SourceFolder) bool {
+				return !f.Skipped && f.HostPath != "" && under(f.HostPath)
+			})
 		}) {
 			out = append(out, "the backup "+b.Name)
 		}
@@ -593,29 +584,30 @@ func (a storageSnapshots) ListSubvolumesRecursive(ctx context.Context, mountpoin
 type stackBackups struct{ *stacks.Service }
 
 func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders, error) {
-	in, err := a.Service.BackupFolders(ctx)
+	in, err := a.Service.BackupStacks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []backups.StackFolders
-	at := map[string]int{}
-	for _, f := range in {
-		i, ok := at[f.Stack]
-		if !ok {
-			i = len(out)
-			at[f.Stack] = i
-			out = append(out, backups.StackFolders{
-				Stack: f.Stack, Running: f.Running,
-				Prepare: f.Prepare, After: f.After, Restored: f.Restored,
+	out := make([]backups.StackFolders, 0, len(in))
+	for _, st := range in {
+		sf := backups.StackFolders{
+			Stack:    st.Stack,
+			Running:  st.Running,
+			Prepare:  st.Prepare,
+			After:    st.After,
+			Restored: st.Restored,
+			Folders:  make([]backups.StackFolder, 0, len(st.Folders)),
+		}
+		for _, f := range st.Folders {
+			ex := make([]backups.Exclude, 0, len(f.Excludes))
+			for _, e := range f.Excludes {
+				ex = append(ex, backups.Exclude{Pattern: e.Pattern, Reason: e.Reason})
+			}
+			sf.Folders = append(sf.Folders, backups.StackFolder{
+				Key: f.Key, Label: f.Label, HostPath: f.HostPath, Excludes: ex, Problem: f.Error,
 			})
 		}
-		ex := make([]backups.Exclude, 0, len(f.Excludes))
-		for _, e := range f.Excludes {
-			ex = append(ex, backups.Exclude{Pattern: e.Pattern, Reason: e.Reason})
-		}
-		out[i].Folders = append(out[i].Folders, backups.StackFolder{
-			Key: f.Key, Label: f.Label, HostPath: f.HostPath, Excludes: ex, Problem: f.Error,
-		})
+		out = append(out, sf)
 	}
 	return out, nil
 }

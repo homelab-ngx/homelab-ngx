@@ -218,7 +218,7 @@ func TestSnapshotSetOrderAndBinds(t *testing.T) {
 	b, err := h.svc.Create(context.Background(), BackupInput{
 		Name: "Nightly", DestinationIds: []int64{d.Id},
 		Sources: []SourceInput{
-			{Kind: SourceStack, Stack: "pg", Folder: "data"},
+			{Kind: SourceStack, Stack: "pg"},
 			{Kind: SourcePath, Path: filepath.Join(pool, "media", "photos")},
 			{Kind: SourcePath, Path: filepath.Join(pool, "media", "videos")},
 			{Kind: SourcePath, Path: filepath.Join(pool, "data")},

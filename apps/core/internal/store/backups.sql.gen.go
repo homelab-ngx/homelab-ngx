@@ -89,17 +89,12 @@ func (q *Queries) DeleteBackupTargets(ctx context.Context, backupID int64) error
 	return err
 }
 
-const deleteIgnoredBackupFolder = `-- name: DeleteIgnoredBackupFolder :exec
-DELETE FROM backup_ignored_folders WHERE stack = ? AND folder_key = ?
+const deleteIgnoredBackupStack = `-- name: DeleteIgnoredBackupStack :exec
+DELETE FROM backup_ignored_stacks WHERE stack = ?
 `
 
-type DeleteIgnoredBackupFolderParams struct {
-	Stack     string
-	FolderKey string
-}
-
-func (q *Queries) DeleteIgnoredBackupFolder(ctx context.Context, arg DeleteIgnoredBackupFolderParams) error {
-	_, err := q.db.ExecContext(ctx, deleteIgnoredBackupFolder, arg.Stack, arg.FolderKey)
+func (q *Queries) DeleteIgnoredBackupStack(ctx context.Context, stack string) error {
+	_, err := q.db.ExecContext(ctx, deleteIgnoredBackupStack, stack)
 	return err
 }
 
@@ -383,20 +378,20 @@ func (q *Queries) InsertBackupRunItem(ctx context.Context, arg InsertBackupRunIt
 }
 
 const insertBackupSource = `-- name: InsertBackupSource :exec
-INSERT INTO backup_sources (backup_id, kind, stack, folder, path, remote_path, excludes, size_only, position)
+INSERT INTO backup_sources (backup_id, kind, stack, skip_folders, path, remote_path, excludes, size_only, position)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertBackupSourceParams struct {
-	BackupID   int64
-	Kind       string
-	Stack      string
-	Folder     string
-	Path       string
-	RemotePath *string
-	Excludes   string
-	SizeOnly   bool
-	Position   int64
+	BackupID    int64
+	Kind        string
+	Stack       string
+	SkipFolders string
+	Path        string
+	RemotePath  *string
+	Excludes    string
+	SizeOnly    bool
+	Position    int64
 }
 
 func (q *Queries) InsertBackupSource(ctx context.Context, arg InsertBackupSourceParams) error {
@@ -404,7 +399,7 @@ func (q *Queries) InsertBackupSource(ctx context.Context, arg InsertBackupSource
 		arg.BackupID,
 		arg.Kind,
 		arg.Stack,
-		arg.Folder,
+		arg.SkipFolders,
 		arg.Path,
 		arg.RemotePath,
 		arg.Excludes,
@@ -429,18 +424,17 @@ func (q *Queries) InsertBackupTarget(ctx context.Context, arg InsertBackupTarget
 	return err
 }
 
-const insertIgnoredBackupFolder = `-- name: InsertIgnoredBackupFolder :exec
-INSERT OR IGNORE INTO backup_ignored_folders (stack, folder_key, ignored_at) VALUES (?, ?, ?)
+const insertIgnoredBackupStack = `-- name: InsertIgnoredBackupStack :exec
+INSERT OR IGNORE INTO backup_ignored_stacks (stack, ignored_at) VALUES (?, ?)
 `
 
-type InsertIgnoredBackupFolderParams struct {
+type InsertIgnoredBackupStackParams struct {
 	Stack     string
-	FolderKey string
 	IgnoredAt int64
 }
 
-func (q *Queries) InsertIgnoredBackupFolder(ctx context.Context, arg InsertIgnoredBackupFolderParams) error {
-	_, err := q.db.ExecContext(ctx, insertIgnoredBackupFolder, arg.Stack, arg.FolderKey, arg.IgnoredAt)
+func (q *Queries) InsertIgnoredBackupStack(ctx context.Context, arg InsertIgnoredBackupStackParams) error {
+	_, err := q.db.ExecContext(ctx, insertIgnoredBackupStack, arg.Stack, arg.IgnoredAt)
 	return err
 }
 
@@ -695,7 +689,7 @@ func (q *Queries) ListBackupRuns(ctx context.Context, arg ListBackupRunsParams) 
 }
 
 const listBackupSources = `-- name: ListBackupSources :many
-SELECT id, backup_id, kind, stack, folder, path, remote_path, excludes, size_only, position FROM backup_sources ORDER BY backup_id, position, id
+SELECT id, backup_id, kind, stack, skip_folders, path, remote_path, excludes, size_only, position FROM backup_sources ORDER BY backup_id, position, id
 `
 
 func (q *Queries) ListBackupSources(ctx context.Context) ([]BackupSource, error) {
@@ -712,7 +706,7 @@ func (q *Queries) ListBackupSources(ctx context.Context) ([]BackupSource, error)
 			&i.BackupID,
 			&i.Kind,
 			&i.Stack,
-			&i.Folder,
+			&i.SkipFolders,
 			&i.Path,
 			&i.RemotePath,
 			&i.Excludes,
@@ -733,7 +727,7 @@ func (q *Queries) ListBackupSources(ctx context.Context) ([]BackupSource, error)
 }
 
 const listBackupSourcesOf = `-- name: ListBackupSourcesOf :many
-SELECT id, backup_id, kind, stack, folder, path, remote_path, excludes, size_only, position FROM backup_sources WHERE backup_id = ? ORDER BY position, id
+SELECT id, backup_id, kind, stack, skip_folders, path, remote_path, excludes, size_only, position FROM backup_sources WHERE backup_id = ? ORDER BY position, id
 `
 
 func (q *Queries) ListBackupSourcesOf(ctx context.Context, backupID int64) ([]BackupSource, error) {
@@ -750,7 +744,7 @@ func (q *Queries) ListBackupSourcesOf(ctx context.Context, backupID int64) ([]Ba
 			&i.BackupID,
 			&i.Kind,
 			&i.Stack,
-			&i.Folder,
+			&i.SkipFolders,
 			&i.Path,
 			&i.RemotePath,
 			&i.Excludes,
@@ -863,22 +857,22 @@ func (q *Queries) ListBackups(ctx context.Context) ([]Backup, error) {
 	return items, nil
 }
 
-const listIgnoredBackupFolders = `-- name: ListIgnoredBackupFolders :many
+const listIgnoredBackupStacks = `-- name: ListIgnoredBackupStacks :many
 
-SELECT stack, folder_key, ignored_at FROM backup_ignored_folders ORDER BY stack, folder_key
+SELECT stack, ignored_at FROM backup_ignored_stacks ORDER BY stack
 `
 
-// ---- ignored recommended folders ----
-func (q *Queries) ListIgnoredBackupFolders(ctx context.Context) ([]BackupIgnoredFolder, error) {
-	rows, err := q.db.QueryContext(ctx, listIgnoredBackupFolders)
+// ---- ignored stacks ----
+func (q *Queries) ListIgnoredBackupStacks(ctx context.Context) ([]BackupIgnoredStack, error) {
+	rows, err := q.db.QueryContext(ctx, listIgnoredBackupStacks)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []BackupIgnoredFolder
+	var items []BackupIgnoredStack
 	for rows.Next() {
-		var i BackupIgnoredFolder
-		if err := rows.Scan(&i.Stack, &i.FolderKey, &i.IgnoredAt); err != nil {
+		var i BackupIgnoredStack
+		if err := rows.Scan(&i.Stack, &i.IgnoredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

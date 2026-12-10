@@ -1,6 +1,7 @@
 package system
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -67,6 +68,11 @@ func TestVersion(t *testing.T) {
 	var v Version
 	if serve(t, New(&fakeCfg{}, nil, nil), "/api/version", &v); v.Version != "dev" {
 		t.Fatalf("version = %+v", v)
+	}
+	s := New(&fakeCfg{}, nil, nil).SetServer("11111111-2222-4333-8444-555555555555", func(context.Context) string { return "atlas" })
+	var v2 Version
+	if serve(t, s, "/api/version", &v2); v2.ServerId != "11111111-2222-4333-8444-555555555555" || v2.ServerName != "atlas" {
+		t.Fatalf("version with server identity = %+v", v2)
 	}
 }
 

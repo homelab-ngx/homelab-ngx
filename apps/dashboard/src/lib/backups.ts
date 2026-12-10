@@ -221,8 +221,8 @@ export const STEP_STATE: Record<RunStep["result"], State> = {
 /** A run or a preview is in flight: the backup can be stopped, and nothing else started. */
 export const busy = (b: Backup) => b.running || b.previewing;
 
-/** A preview compares S3 and rclone destinations only. */
-export const canPreview = (b: Backup) => b.destinations.some((d) => d.kind !== "restic");
+/** A preview compares S3 destinations only. */
+export const canPreview = (b: Backup) => b.destinations.some((d) => d.kind === "s3");
 
 // ---- the strip of days ----
 
@@ -297,22 +297,21 @@ export function covers(sources: { kind: SourceInput["kind"] }[]): string {
   const stack = sources.filter((s) => s.kind === "stack").length;
   const path = sources.filter((s) => s.kind === "path").length;
   const parts = [
-    sources.some((s) => s.kind === "core") ? "Server settings" : "",
-    stack ? plural(stack, "stack folder") : "",
+    sources.some((s) => s.kind === "server") ? "Server settings" : "",
+    stack ? plural(stack, "stack") : "",
     path ? plural(path, "other folder") : "",
   ].filter(Boolean);
   return parts.join(", ") || "Nothing yet";
 }
 
-/** Where a destination is, as one address: endpoint/bucket/prefix, remote:path or the repository. */
+/** Where a destination is, as one address: endpoint/bucket/prefix or the repository. */
 export function destinationWhere(d: Destination): string {
   if (d.s3) return [d.s3.endpoint.replace(/^https?:\/\//, "").replace(/\/+$/, ""), d.s3.bucket, d.s3.prefix].filter(Boolean).join("/");
-  if (d.rclone) return `${d.rclone.remote}:${d.rclone.path}`;
   if (d.restic) return d.restic.repository;
   return "–";
 }
 
-export const KIND_LABEL: Record<Destination["kind"], string> = { s3: "S3 storage", rclone: "rclone remote", restic: "restic repository" };
+export const KIND_LABEL: Record<Destination["kind"], string> = { s3: "S3 storage", restic: "restic repository" };
 
 /** How far a copy has come, 0 to 100; null while the tool is still counting. */
 export function percent(done: number, total: number): number | null {
@@ -337,52 +336,43 @@ export function byDestination<T extends { kind: RunItem["kind"]; destination: st
 export interface SourceDraft {
   kind: SourceInput["kind"];
   stack: string;
-  folder: string;
+  skipFolders: string[];
   path: string;
-  /** Folder at the destination. "" keeps the path the folder has on the host; "/" is the top of the destination. */
+  /** Folder at an S3 destination (custom paths only). "" keeps the path the folder has on the host; "/" is the top. */
   remote: string;
-  /** Compare by size only (S3 and rclone destinations). */
+  /** Compare by size only (S3 destinations). */
   sizeOnly: boolean;
   excludes: Exclude[];
 }
 
-/** A recommended folder, as the form ticks it. */
-export interface FolderRef {
-  stack: string;
-  key: string;
+/** The stacks a backup can include. */
+export function selectableStacks(stacks: Coverage["stacks"]): string[] {
+  return stacks.map((s) => s.stack);
 }
 
-const refKey = (stack: string, key: string) => `${stack}\u0000${key}`;
-
-/** The recommended folders a backup can include: the ones that resolve to a folder on the server. */
-export function selectableFolders(stacks: Coverage["stacks"]): FolderRef[] {
-  return stacks.flatMap((s) => s.folders.filter((f) => !f.problem).map((f) => ({ stack: s.stack, key: f.key })));
-}
-
-/** Whether every one of these folders is ticked; false for none to tick. */
-export function allTicked(sources: SourceDraft[], folders: FolderRef[]): boolean {
-  const ticked = new Set(sources.filter((s) => s.kind === "stack").map((s) => refKey(s.stack, s.folder)));
-  return folders.length > 0 && folders.every((f) => ticked.has(refKey(f.stack, f.key)));
+/** Whether every one of these stacks is ticked; false for none to tick. */
+export function allTicked(sources: SourceDraft[], stacks: string[]): boolean {
+  const ticked = new Set(sources.filter((s) => s.kind === "stack").map((s) => s.stack));
+  return stacks.length > 0 && stacks.every((st) => ticked.has(st));
 }
 
 /**
- * Ticks or unticks recommended folders. Sources that stay keep their object, and so their settings and
- * place in the list. An unticked folder's settings are parked, and come back when it is ticked again.
+ * Ticks or unticks stacks. Sources that stay keep their object, and so their settings (skipped folders,
+ * excludes, sizeOnly) and place in the list. An unticked stack's settings are parked, and come back when ticked again.
  */
-export function tickFolders(sources: SourceDraft[], folders: FolderRef[], on: boolean, parked: Map<string, SourceDraft>): SourceDraft[] {
-  const wanted = new Set(folders.map((f) => refKey(f.stack, f.key)));
+export function tickStacks(sources: SourceDraft[], stacks: string[], on: boolean, parked: Map<string, SourceDraft>): SourceDraft[] {
+  const wanted = new Set(stacks);
   if (!on) {
     return sources.filter((s) => {
-      const k = refKey(s.stack, s.folder);
-      if (s.kind !== "stack" || !wanted.has(k)) return true;
-      parked.set(k, s);
+      if (s.kind !== "stack" || !wanted.has(s.stack)) return true;
+      parked.set(s.stack, s);
       return false;
     });
   }
-  const have = new Set(sources.filter((s) => s.kind === "stack").map((s) => refKey(s.stack, s.folder)));
-  const added = folders
-    .filter((f) => !have.has(refKey(f.stack, f.key)))
-    .map((f) => parked.get(refKey(f.stack, f.key)) ?? newSource("stack", { stack: f.stack, folder: f.key }));
+  const have = new Set(sources.filter((s) => s.kind === "stack").map((s) => s.stack));
+  const added = stacks
+    .filter((st) => !have.has(st))
+    .map((st) => parked.get(st) ?? newSource("stack", { stack: st }));
   return [...sources, ...added];
 }
 
@@ -397,13 +387,13 @@ export interface BackupDraft {
   destinations: number[];
 }
 
-export const sourceKey = (s: Pick<SourceDraft, "kind" | "stack" | "folder" | "path">) =>
-  `${s.kind}\u0000${s.stack}\u0000${s.folder}\u0000${s.path}`;
+export const sourceKey = (s: Pick<SourceDraft, "kind" | "stack" | "path">) =>
+  `${s.kind}\u0000${s.stack}\u0000${s.path}`;
 
 export const newSource = (kind: SourceInput["kind"], over: Partial<SourceDraft> = {}): SourceDraft => ({
   kind,
   stack: "",
-  folder: "",
+  skipFolders: [],
   path: "",
   remote: "",
   sizeOnly: false,
@@ -435,7 +425,7 @@ export function draftOf(b: Backup | null): BackupDraft {
     sources: b.sources.map((s) => ({
       kind: s.kind,
       stack: s.stack,
-      folder: s.folder,
+      skipFolders: [...s.skip_folders],
       path: s.path,
       remote: s.remote_path === null ? "" : s.remote_path || "/",
       sizeOnly: s.size_only,
@@ -458,13 +448,19 @@ export function inputOf(d: BackupDraft): Schema<"BackupInput"> {
     sources: d.sources
       .filter((s) => s.kind !== "path" || s.path.trim() !== "")
       .map((s) => {
+        if (s.kind === "server") return { kind: "server", excludes: [], size_only: false };
         const excludes = s.excludes
           .map((e) => ({ pattern: e.pattern.trim(), reason: e.reason.trim() }))
           .filter((e) => e.pattern !== "");
         const out: SourceInput = { kind: s.kind, excludes, size_only: s.sizeOnly };
-        if (s.kind === "stack") Object.assign(out, { stack: s.stack, folder: s.folder });
-        if (s.kind === "path") out.path = s.path.trim();
-        if (s.remote.trim()) out.remote_path = s.remote.trim().replace(/^\/+|\/+$/g, "");
+        if (s.kind === "stack") {
+          out.stack = s.stack;
+          if (s.skipFolders.length > 0) out.skip_folders = [...s.skipFolders];
+        }
+        if (s.kind === "path") {
+          out.path = s.path.trim();
+          if (s.remote.trim()) out.remote_path = s.remote.trim().replace(/^\/+|\/+$/g, "");
+        }
         return out;
       }),
   };
@@ -480,21 +476,17 @@ export function draftProblem(d: BackupDraft): string {
   return "";
 }
 
-/** The recommended folders of running stacks that no backup includes and that are not ignored; none when the warning is off. */
-export function uncovered(c: Coverage | undefined): { stack: string; key: string; label: string }[] {
+/** Running stacks that no backup includes and that are not ignored; none when the warning is off. */
+export function uncovered(c: Coverage | undefined): { stack: string; folders: number }[] {
   if (c && !c.warn) return [];
   return (c?.stacks ?? [])
-    .filter((s) => s.running)
-    .flatMap((s) =>
-      s.folders.filter((f) => !f.ignored && f.covered_by.length === 0).map((f) => ({ stack: s.stack, key: f.key, label: f.label })),
-    );
+    .filter((s) => s.running && !s.ignored && s.covered_by.length === 0)
+    .map((s) => ({ stack: s.stack, folders: s.folders.length }));
 }
 
-/** Recommended folders the operator chose to permanently ignore. */
-export function ignoredFolders(c: Coverage | undefined): { stack: string; key: string; label: string }[] {
-  return (c?.stacks ?? []).flatMap((s) =>
-    s.folders.filter((f) => f.ignored).map((f) => ({ stack: s.stack, key: f.key, label: f.label })),
-  );
+/** Stacks the operator chose to permanently ignore. */
+export function ignoredStacks(c: Coverage | undefined): { stack: string }[] {
+  return (c?.stacks ?? []).filter((s) => s.ignored).map((s) => ({ stack: s.stack }));
 }
 
 // ---- the destination form's draft ----
@@ -508,8 +500,6 @@ export interface DestinationDraft {
   prefix: string;
   accessKeyId: string;
   secretAccessKey: string;
-  rcloneConfig: string;
-  rclonePath: string;
   repository: string;
   existing: boolean;
   password: string;
@@ -522,15 +512,13 @@ export interface DestinationDraft {
 export function destinationDraft(d: Destination | null): DestinationDraft {
   return {
     name: d?.name ?? "",
-    kind: d?.kind ?? "s3",
+    kind: d?.kind ?? "restic",
     endpoint: d?.s3?.endpoint ?? "",
     region: d?.s3?.region ?? "",
     bucket: d?.s3?.bucket ?? "",
     prefix: d?.s3?.prefix ?? "",
     accessKeyId: d?.s3?.access_key_id ?? "",
     secretAccessKey: "",
-    rcloneConfig: "",
-    rclonePath: d?.rclone?.path ?? "",
     repository: d?.restic?.repository ?? "",
     existing: false,
     password: "",
@@ -553,9 +541,6 @@ export function destinationInput(d: DestinationDraft): DestinationInput {
       access_key_id: d.accessKeyId.trim(),
       ...(d.secretAccessKey ? { secret_access_key: d.secretAccessKey } : {}),
     };
-  } else if (d.kind === "rclone") {
-    out.delete_removed = d.deleteRemoved;
-    out.rclone = { path: d.rclonePath.trim(), ...(d.rcloneConfig.trim() ? { config: d.rcloneConfig } : {}) };
   } else {
     out.keep = {
       daily: Number(d.keep.daily) || 0,
@@ -578,8 +563,6 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
   if (d.kind === "s3") {
     if (!d.endpoint.trim() || !d.bucket.trim() || !d.accessKeyId.trim()) return "Endpoint, bucket and access key id are required.";
     if (creating && !d.secretAccessKey) return "Secret access key is required.";
-  } else if (d.kind === "rclone") {
-    if (creating && !d.rcloneConfig.trim()) return "Remote config is required.";
   } else {
     if (!d.repository.trim()) return "Repository is required.";
     if (creating && d.existing && !d.password) return "Repository password is required.";

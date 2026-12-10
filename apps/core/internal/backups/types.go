@@ -26,13 +26,12 @@ type DestinationKind string
 
 const (
 	KindS3     DestinationKind = "s3"
-	KindRclone DestinationKind = "rclone"
 	KindRestic DestinationKind = "restic"
 )
 
 // Schema documents DestinationKind as its enum.
 func (DestinationKind) Schema(huma.Registry) *huma.Schema {
-	return enumSchema(KindS3, KindRclone, KindRestic)
+	return enumSchema(KindS3, KindRestic)
 }
 
 // S3Settings are an S3 destination's settings that are not secret.
@@ -42,15 +41,6 @@ type S3Settings struct {
 	Bucket      string `json:"bucket"`
 	Prefix      string `json:"prefix" doc:"Folder inside the bucket; empty for the bucket's root."`
 	AccessKeyId string `json:"access_key_id"`
-}
-
-// RcloneSettings are an rclone destination's settings that are not secret.
-type RcloneSettings struct {
-	// Remote The remote's name, from the pasted config section.
-	Remote string `json:"remote" doc:"The remote's name, from the pasted config section."`
-	// Type The remote's rclone backend, from the pasted config section.
-	Type string `json:"type" doc:"The remote's rclone backend, from the pasted config section."`
-	Path string `json:"path" doc:"Bucket or folder on the remote that the backup is copied under."`
 }
 
 // ResticSettings are a restic destination's settings that are not secret.
@@ -67,11 +57,10 @@ type Destination struct {
 	Kind DestinationKind `json:"kind"`
 
 	S3     *S3Settings     `json:"s3,omitempty"`
-	Rclone *RcloneSettings `json:"rclone,omitempty"`
 	Restic *ResticSettings `json:"restic,omitempty"`
 
-	// DeleteRemoved s3 and rclone: files removed on the host, or left out by a skip pattern, are removed at the destination too.
-	DeleteRemoved bool `json:"delete_removed" doc:"s3 and rclone: files removed on the host, or left out by a skip pattern, are removed at the destination too."`
+	// DeleteRemoved s3: files removed on the host, or left out by a skip pattern, are removed at the destination too.
+	DeleteRemoved bool `json:"delete_removed" doc:"s3: files removed on the host, or left out by a skip pattern, are removed at the destination too."`
 	// Keep restic: the snapshots to keep.
 	Keep Keep `json:"keep" doc:"restic: the snapshots to keep."`
 	// PasswordConfirmed restic: the operator confirmed the repository password is saved. A run refuses the destination until then.
@@ -93,13 +82,6 @@ type S3Input struct {
 	SecretAccessKey string `json:"secret_access_key,omitempty" doc:"Required on create; on update an absent or empty value keeps the stored one."`
 }
 
-// RcloneInput is an rclone destination as the operator enters it.
-type RcloneInput struct {
-	// Config One section of an rclone config file ([name] and its lines). Required on create; on update an absent or empty value keeps the stored one.
-	Config string `json:"config,omitempty" doc:"One section of an rclone config file ([name] and its lines). Required on create; on update an absent or empty value keeps the stored one."`
-	Path   string `json:"path,omitempty"`
-}
-
 // ResticInput is a restic destination as the operator enters it.
 type ResticInput struct {
 	Repository string `json:"repository" minLength:"1"`
@@ -115,7 +97,6 @@ type DestinationInput struct {
 	Name          string          `json:"name" minLength:"1" maxLength:"64"`
 	Kind          DestinationKind `json:"kind"`
 	S3            *S3Input        `json:"s3,omitempty"`
-	Rclone        *RcloneInput    `json:"rclone,omitempty"`
 	Restic        *ResticInput    `json:"restic,omitempty"`
 	DeleteRemoved bool            `json:"delete_removed,omitempty"`
 	Keep          Keep            `json:"keep,omitzero"`
@@ -149,14 +130,14 @@ type DestinationPassword struct {
 type SourceKind string
 
 const (
-	SourceStack SourceKind = "stack"
-	SourcePath  SourceKind = "path"
-	SourceCore  SourceKind = "core"
+	SourceStack  SourceKind = "stack"
+	SourcePath   SourceKind = "path"
+	SourceServer SourceKind = "server"
 )
 
 // Schema documents SourceKind as its enum.
 func (SourceKind) Schema(huma.Registry) *huma.Schema {
-	return enumSchema(SourceStack, SourcePath, SourceCore)
+	return enumSchema(SourceStack, SourcePath, SourceServer)
 }
 
 // SourceInput is one thing a backup includes.
@@ -164,33 +145,44 @@ type SourceInput struct {
 	Kind SourceKind `json:"kind"`
 	// Stack kind stack: the stack.
 	Stack string `json:"stack,omitempty" doc:"kind stack: the stack."`
-	// Folder kind stack: the key of one of the stack's recommended folders.
-	Folder string `json:"folder,omitempty" doc:"kind stack: the key of one of the stack's recommended folders."`
+	// SkipFolders kind stack: keys of recommended folders of the stack to leave out.
+	SkipFolders []string `json:"skip_folders,omitempty" doc:"kind stack: keys of recommended folders of the stack to leave out."`
 	// Path kind path: an absolute folder on the host.
 	Path string `json:"path,omitempty" doc:"kind path: an absolute folder on the host."`
-	// RemotePath Folder at an s3 or rclone destination. Absent mirrors the host path; an empty string is the destination's root.
-	RemotePath *string `json:"remote_path,omitempty" doc:"Folder at an s3 or rclone destination. Absent mirrors the host path; an empty string is the destination's root."`
+	// RemotePath kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root.
+	RemotePath *string `json:"remote_path,omitempty" doc:"kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root."`
 	// Excludes Extra skip patterns, on top of the ones a stack declares.
 	Excludes []Exclude `json:"excludes,omitempty" doc:"Extra skip patterns, on top of the ones a stack declares."`
-	// SizeOnly s3 and rclone: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded.
-	SizeOnly bool `json:"size_only,omitempty" doc:"s3 and rclone: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded."`
+	// SizeOnly s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded.
+	SizeOnly bool `json:"size_only,omitempty" doc:"s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded."`
+}
+
+// SourceFolder is one recommended folder resolved under a stack source.
+type SourceFolder struct {
+	Key      string    `json:"key"`
+	Label    string    `json:"label"`
+	HostPath string    `json:"host_path"`
+	Skipped  bool      `json:"skipped"`
+	Excludes []Exclude `json:"excludes"`
+	// Problem Why the folder cannot be backed up right now; empty when it can.
+	Problem string `json:"problem" doc:"Why the folder cannot be backed up right now; empty when it can."`
 }
 
 // Source is a backup source with what it resolves to right now.
 type Source struct {
-	Kind       SourceKind `json:"kind"`
-	Stack      string     `json:"stack"`
-	Folder     string     `json:"folder"`
-	Path       string     `json:"path"`
-	RemotePath *string    `json:"remote_path"`
-	Excludes   []Exclude  `json:"excludes"`
-	SizeOnly   bool       `json:"size_only"`
+	Kind        SourceKind `json:"kind"`
+	Stack       string     `json:"stack"`
+	SkipFolders []string   `json:"skip_folders"`
+	Path        string     `json:"path"`
+	RemotePath  *string    `json:"remote_path"`
+	Excludes    []Exclude  `json:"excludes"`
+	SizeOnly    bool       `json:"size_only"`
 
 	Label string `json:"label"`
-	// HostPath The folder on the host; empty when it cannot be resolved.
-	HostPath string `json:"host_path" doc:"The folder on the host; empty when it cannot be resolved."`
-	// DeclaredExcludes kind stack: the skip patterns the stack declares.
-	DeclaredExcludes []Exclude `json:"declared_excludes" doc:"kind stack: the skip patterns the stack declares."`
+	// HostPath kind path: the folder on the host; empty for stack and server sources.
+	HostPath string `json:"host_path" doc:"kind path: the folder on the host; empty for stack and server sources."`
+	// Folders kind stack: the stack's recommended folders right now, with skipped ones marked.
+	Folders []SourceFolder `json:"folders" doc:"kind stack: the stack's recommended folders right now, with skipped ones marked."`
 	// Problem Why the source cannot be backed up right now; empty when it can.
 	Problem string `json:"problem" doc:"Why the source cannot be backed up right now; empty when it can."`
 }
@@ -414,23 +406,27 @@ type BackupProgress struct {
 	Speed float64 `json:"speed" doc:"Bytes per second."`
 }
 
-// Coverage is every stack's recommended folders with the backups that
-// include them.
+// Coverage is every installed stack and its recommended folders with the
+// backups that include them.
 type Coverage struct {
 	Stacks []StackCoverage `json:"stacks"`
-	// Uncovered How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.
-	Uncovered int `json:"uncovered" doc:"How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination."`
-	// Warn The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders.
-	Warn bool `json:"warn" doc:"The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders."`
+	// Uncovered How many running stacks are neither ignored nor included in an enabled backup with a destination.
+	Uncovered int `json:"uncovered" doc:"How many running stacks are neither ignored nor included in an enabled backup with a destination."`
+	// Warn The backup settings' warn_uncovered: whether the dashboard warns about uncovered stacks.
+	Warn bool `json:"warn" doc:"The backup settings' warn_uncovered: whether the dashboard warns about uncovered stacks."`
 }
 
-// StackCoverage is one stack's recommended folders.
+// StackCoverage is one installed stack and its recommended folders.
 type StackCoverage struct {
 	Stack string `json:"stack"`
 	// Running Whether the stack's container is running.
 	Running bool `json:"running" doc:"Whether the stack's container is running."`
 	// Prepare The unit the stack asks to run before its folders are copied; empty for none.
-	Prepare string           `json:"prepare" doc:"The unit the stack asks to run before its folders are copied; empty for none."`
+	Prepare string `json:"prepare" doc:"The unit the stack asks to run before its folders are copied; empty for none."`
+	// CoveredBy The enabled backups with a destination that include this stack; empty means not backed up.
+	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack; empty means not backed up."`
+	// Ignored The operator chose to permanently ignore warnings for this stack.
+	Ignored bool             `json:"ignored" doc:"The operator chose to permanently ignore warnings for this stack."`
 	Folders []FolderCoverage `json:"folders"`
 }
 
@@ -442,16 +438,13 @@ type FolderCoverage struct {
 	Excludes []Exclude `json:"excludes"`
 	// Problem Why the folder cannot be resolved; empty when it can.
 	Problem string `json:"problem" doc:"Why the folder cannot be resolved; empty when it can."`
-	// CoveredBy The enabled backups with a destination that include the folder; empty means not backed up.
-	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include the folder; empty means not backed up."`
-	// Ignored The operator chose to permanently ignore warnings for this folder.
-	Ignored bool `json:"ignored" doc:"The operator chose to permanently ignore warnings for this folder."`
+	// CoveredBy The enabled backups with a destination that include this stack without skipping this folder.
+	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack without skipping this folder."`
 }
 
-// IgnoredFolderInput identifies one recommended stack folder to ignore.
-type IgnoredFolderInput struct {
-	Stack  string `json:"stack" minLength:"1"`
-	Folder string `json:"folder" minLength:"1"`
+// IgnoredStackInput identifies one stack to ignore for backup coverage warnings.
+type IgnoredStackInput struct {
+	Stack string `json:"stack" minLength:"1"`
 }
 
 // BackupRunTrigger is what started a run.

@@ -137,7 +137,7 @@ func TestHaltCancelsPrepareBeforeLaunch(t *testing.T) {
 	d := h.dest(s3Input("Bucket"))
 	b, err := h.svc.Create(ctx, BackupInput{
 		Name: "PrepareTest", DestinationIds: []int64{d.Id},
-		Sources: []SourceInput{{Kind: SourceStack, Stack: "immich", Folder: "/dump"}},
+		Sources: []SourceInput{{Kind: SourceStack, Stack: "immich"}},
 	})
 	if err != nil {
 		t.Fatal(err)

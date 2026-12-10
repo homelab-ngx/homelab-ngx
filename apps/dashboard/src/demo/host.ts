@@ -76,7 +76,7 @@ export interface Host {
   services: Schema<"ServiceInfo">[];
   updates: Schema<"StackUpdate">[];
   backups: Backup[];
-  ignoredFolders: Set<string>;
+  ignoredStacks: Set<string>;
   backupSettings: Schema<"BackupSettings">;
   storageSettings: Schema<"StorageSettings">;
   destinations: Schema<"Destination">[];
@@ -637,11 +637,17 @@ function seedBackups(now: number): {
     {
       id: 2,
       name: "NAS in the cellar",
-      kind: "rclone",
+      kind: "s3",
       keep,
       delete_removed: true,
       password_confirmed: true,
-      rclone: { remote: "cellar", type: "sftp", path: "backups/homelab" },
+      s3: {
+        endpoint: "https://s3.cellar.example",
+        region: "local",
+        bucket: "homelab-mirror",
+        prefix: "backups",
+        access_key_id: "CELLARKEY",
+      },
       used_by: [],
       created_at: iso(now - 90 * DAY),
       updated_at: iso(now - 90 * DAY),
@@ -651,22 +657,41 @@ function seedBackups(now: number): {
     const d = destinations.find((x) => x.id === id)!;
     return { id: d.id, kind: d.kind, name: d.name, ready: true };
   };
-  const source = (
+  const stackSource = (
     stack: string,
-    label: string,
-    path: string,
+    folders: { key: string; label: string; host_path: string; skipped?: boolean }[],
   ): Schema<"Source"> => ({
     kind: "stack",
     stack,
-    folder: label.toLowerCase().replaceAll(" ", "-"),
-    label,
+    skip_folders: folders.filter((f) => f.skipped).map((f) => f.key),
+    label: stack,
+    host_path: "",
+    path: "",
+    problem: "",
+    remote_path: null,
+    size_only: false,
+    excludes: [],
+    folders: folders.map((f) => ({
+      key: f.key,
+      label: f.label,
+      host_path: f.host_path,
+      skipped: !!f.skipped,
+      excludes: [],
+      problem: "",
+    })),
+  });
+  const pathSource = (path: string): Schema<"Source"> => ({
+    kind: "path",
+    stack: "",
+    skip_folders: [],
+    label: path,
     host_path: path,
     path,
     problem: "",
     remote_path: null,
     size_only: false,
-    declared_excludes: [],
     excludes: [],
+    folders: [],
   });
   const make = (
     id: number,
@@ -712,9 +737,18 @@ function seedBackups(now: number): {
       updated_at: iso(now - 12 * DAY),
     };
   };
-  const core: Schema<"Source"> = {
-    ...source("", "Core", "/var/lib/homelab"),
-    kind: "core",
+  const server: Schema<"Source"> = {
+    kind: "server",
+    stack: "",
+    skip_folders: [],
+    label: "Server",
+    host_path: "",
+    path: "",
+    problem: "",
+    remote_path: null,
+    size_only: false,
+    excludes: [],
+    folders: [],
   };
   const backups: Backup[] = [
     make(
@@ -723,8 +757,10 @@ function seedBackups(now: number): {
       "0 2 * * *",
       [1, 2],
       [
-        source("photos", "Library", "/pool/photos"),
-        source("photos", "Database dump", "/var/backup"),
+        stackSource("photos", [
+          { key: "LIBRARY", label: "Library", host_path: "/pool/photos" },
+          { key: "/var/backup", label: "Database dump", host_path: "/var/backup" },
+        ]),
       ],
       2.4 * GB,
       9 * HOUR,
@@ -735,25 +771,23 @@ function seedBackups(now: number): {
       "30 2 * * *",
       [1],
       [
-        source("documents", "Documents", "/pool/documents"),
-        source("git", "Repositories", "/var/lib/forgejo"),
+        stackSource("documents", [
+          { key: "DOCUMENTS", label: "Documents", host_path: "/pool/documents" },
+        ]),
+        stackSource("git", [
+          { key: "/var/lib/forgejo", label: "Repositories", host_path: "/var/lib/forgejo" },
+        ]),
       ],
       310 * 1024 ** 2,
       8.5 * HOUR,
     ),
-    make(3, "Core", "0 3 * * *", [2], [core], 48 * 1024 ** 2, 8 * HOUR),
+    make(3, "Server", "0 3 * * *", [1], [server], 48 * 1024 ** 2, 8 * HOUR),
     make(
       4,
       "Media, weekly",
       "0 4 * * 0",
       [2],
-      [
-        {
-          ...source("media", "Media", "/pool/media"),
-          kind: "path",
-          stack: "",
-        },
-      ],
+      [pathSource("/pool/media")],
       38 * GB,
       3 * DAY,
       true,
@@ -1507,7 +1541,7 @@ export function newHost(now: () => number = Date.now): Host {
         ],
       },
     ],
-    ignoredFolders: new Set<string>(),
+    ignoredStacks: new Set<string>(["media"]),
     backupSettings: { priority: "low", warn_uncovered: true, time_limit_hours: 72 },
     storageSettings: { check_every_hours: 6, error_hold_hours: 24 },
     downUntil: 0,
@@ -2905,6 +2939,27 @@ export function restart(h: Host, name: string): Stack {
   return s;
 }
 
+/** Expand a backup's sources to the folders the runner actually copies. */
+export function sourceTargets(
+  sources: Schema<"Source">[],
+): { label: string; path: string }[] {
+  const out: { label: string; path: string }[] = [];
+  for (const s of sources) {
+    if (s.kind === "stack") {
+      const skipped = new Set(s.skip_folders);
+      for (const f of s.folders) {
+        if (skipped.has(f.key)) continue;
+        out.push({ label: `${s.label} — ${f.label}`, path: f.host_path });
+      }
+    } else if (s.kind === "server") {
+      out.push({ label: "Server", path: "" });
+    } else {
+      out.push({ label: s.label, path: s.host_path });
+    }
+  }
+  return out;
+}
+
 /** Flow 3: a backup runs, and its run is in the history. */
 export function runBackup(h: Host, id: number): { run_id: number } {
   const b = h.backups.find((x) => x.id === id);
@@ -2932,15 +2987,16 @@ export function runBackup(h: Host, id: number): { run_id: number } {
     result: "running",
     trigger: "manual",
   };
-  const snaps = b.sources.filter((s) => s.host_path.startsWith("/pool") || s.host_path.startsWith("/cache")).length;
-  const live = b.sources.length - snaps;
+  const targets = sourceTargets(b.sources);
+  const snaps = targets.filter((t) => t.path.startsWith("/pool") || t.path.startsWith("/cache")).length;
+  const live = targets.length - snaps;
   const detail: Schema<"BackupRunDetail"> = {
     ...r,
     steps: [
       ...(snaps > 0
         ? [{ kind: "snapshots" as const, result: "success" as const, count: snaps, live_count: 0, started_at: r.started_at, finished_at: r.started_at, error: "" }]
         : []),
-      { kind: "copy" as const, result: "running" as const, count: b.sources.length, live_count: live, started_at: r.started_at, finished_at: null, error: "" },
+      { kind: "copy" as const, result: "running" as const, count: targets.length, live_count: live, started_at: r.started_at, finished_at: null, error: "" },
       ...(snaps > 0
         ? [{ kind: "cleanup" as const, result: "pending" as const, count: snaps, live_count: 0, started_at: null, finished_at: null, error: "" }]
         : []),
@@ -2951,13 +3007,13 @@ export function runBackup(h: Host, id: number): { run_id: number } {
       files_done: 0,
       files_total: Math.round(size / (3.2 * 1024 ** 2)),
       destination: b.destinations[0]?.name ?? "",
-      folder: b.sources[0]?.label ?? "",
+      folder: targets[0]?.label ?? "",
       speed: 0,
     },
-    items: b.sources.map((s) => ({
+    items: targets.map((t) => ({
       kind: "folder" as const,
-      label: s.label,
-      path: s.host_path,
+      label: t.label,
+      path: t.path,
       destination: b.destinations[0]?.name ?? "",
       bytes: 0,
       files: 0,
@@ -3002,7 +3058,7 @@ export function runBackup(h: Host, id: number): { run_id: number } {
     detail.items = detail.items.map((i) => ({
       ...i,
       result: "success" as const,
-      bytes: Math.round(size / detail.items.length),
+      bytes: detail.items.length ? Math.round(size / detail.items.length) : 0,
       finished_at: end,
       started_at: r.started_at,
     }));
@@ -3030,14 +3086,15 @@ export function previewBackup(h: Host, id: number): void {
       "nothing_to_preview",
       `${b.name} copies to restic only.`,
     );
+  const targets = sourceTargets(b.sources).filter((t) => t.path !== "");
   const item = (
-    s: Schema<"Source">,
+    t: { label: string; path: string },
     done: boolean,
   ): Schema<"BackupPreviewItem"> => ({
     kind: "folder",
     destination: dest.name,
-    label: s.label,
-    path: s.host_path,
+    label: t.label,
+    path: t.path,
     error: "",
     note: "",
     errors: 0,
@@ -3059,10 +3116,10 @@ export function previewBackup(h: Host, id: number): void {
     finished_at: null,
     result: "running",
     error: "",
-    items: b.sources.map((s) => item(s, false)),
+    items: targets.map((t) => item(t, false)),
     progress: {
       destination: dest.name,
-      folder: b.sources[0]?.label ?? "",
+      folder: targets[0]?.label ?? "",
       files_done: 0,
       files_total: 0,
       bytes_done: 0,
@@ -3078,7 +3135,7 @@ export function previewBackup(h: Host, id: number): void {
       result: "success",
       finished_at: iso(h.now()),
       progress: null,
-      items: b.sources.map((s) => item(s, true)),
+      items: targets.map((t) => item(t, true)),
     });
     b.previewing = false;
   });

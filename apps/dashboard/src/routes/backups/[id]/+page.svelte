@@ -128,7 +128,7 @@
           type="button"
           class="btn"
           disabled={!canPreview(b) || preview.isPending || run.isPending}
-          title={canPreview(b) ? "Compares the folders with the destinations and copies nothing." : "Only S3 and rclone destinations can be previewed."}
+          title={canPreview(b) ? "Compares the folders with the destinations and copies nothing." : "Only S3 destinations can be previewed."}
           onclick={() => preview.mutate()}
         >
           Preview Run
@@ -182,15 +182,28 @@
   <section class="card mt-4" aria-label="Sources">
     <Disclosure section label="Sources" summary={covers(b.sources)} remember="backup-what">
       <ul class="divide-y divide-line">
-        {#each b.sources as s (s.kind + s.stack + s.folder + s.path)}
+        {#each b.sources as s (s.kind + s.stack + s.path)}
           <li class="py-1.5">
-            {#if s.kind === "core"}
+            {#if s.kind === "server"}
               Server Settings
             {:else if s.kind === "path"}
               <span class="block truncate" title={s.path}>{s.path}</span>
             {:else}
-              {s.label}
-              {#if s.host_path}<span class="block truncate text-xs text-muted" title={s.host_path}>{s.host_path}</span>{/if}
+              <span class="font-semibold">{s.label}</span>
+              {#if s.folders.length > 0}
+                <ul class="mt-1 grid gap-0.5 pl-4 text-xs">
+                  {#each s.folders as f (f.key)}
+                    <li>
+                      <span class={f.skipped ? "text-muted line-through" : ""}>{f.label}</span>
+                      {#if f.skipped}<span class="ml-1 text-muted">Skipped</span>{/if}
+                      {#if !f.skipped && f.host_path}<span class="ml-2 text-muted">{f.host_path}</span>{/if}
+                      {#if !f.skipped && f.problem}<div class="text-warn">{f.problem}</div>{/if}
+                    </li>
+                  {/each}
+                </ul>
+              {:else if !s.problem}
+                <span class="block text-xs text-muted">Settings only</span>
+              {/if}
             {/if}
             {#if s.problem}<div class="text-xs text-warn">{s.problem}</div>{/if}
           </li>

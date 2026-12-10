@@ -47,7 +47,7 @@
       case "core-update":
         return "Core update ready";
       case "uncovered-backups":
-        return `${plural("folder")} not backed up`;
+        return `${plural("stack")} not backed up`;
     }
   }
   import { profileMarks } from "#lib/power-meter.ts";

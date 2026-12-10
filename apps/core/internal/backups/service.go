@@ -153,16 +153,6 @@ type Stacks interface {
 	RunRestored(ctx context.Context, stack, unit string) error
 }
 
-// StackVarsLocation is where one stack's variables.age lives for Core backups.
-type StackVarsLocation struct {
-	Stack            string
-	BaseDir          string
-	RelFile          string
-	Exists           bool
-	UnavailableArray string
-	UnavailablePath  string
-}
-
 // Subvolume is one bcachefs subvolume on a mounted array.
 type Subvolume struct {
 	ID   string
@@ -201,18 +191,10 @@ type Config struct {
 	RunDir string
 	// CacheDir is restic's cache.
 	CacheDir string
-	// DBBackupDir is where database snapshots are written; StacksDir holds
-	// stacks.lock.json, links.json and any stack state still on /var; DraftsDir
-	// holds the stacks written in the dashboard. Together they are the Core source.
-	DBBackupDir string
-	StacksDir   string
-	DraftsDir   string
-	// StackVars resolves each installed stack's variables.age location through
-	// the single stack state resolver. Nil falls back to /*/variables.age in
-	// StacksDir.
-	StackVars func(ctx context.Context) ([]StackVarsLocation, error)
-	// Snapshot writes a fresh database snapshot into DBBackupDir.
-	Snapshot func(ctx context.Context) error
+	// ServerID is this server's stable random UUID (used as restic --host).
+	ServerID string
+	// ServerName returns this server's current name (its hostname).
+	ServerName func(ctx context.Context) string
 	// PoolMounts returns the pools' mountpoints.
 	PoolMounts func() []string
 	// Snapshots takes and deletes bcachefs run snapshots. Nil disables
@@ -221,7 +203,7 @@ type Config struct {
 }
 
 // DefaultConfig is the layout on the host; the caller fills Runner, KeyFile,
-// DBBackupDir, StacksDir, Snapshot and PoolMounts.
+// ServerID, ServerName and PoolMounts.
 func DefaultConfig() Config {
 	return Config{
 		StateDir: "/var/lib/homelab-daemon/backup-runs",
@@ -294,6 +276,19 @@ func (s *Service) SetSnapshots(sn Snapshots) {
 	s.mu.Lock()
 	s.cfg.Snapshots = sn
 	s.mu.Unlock()
+}
+
+// ServerID returns this server's stable UUID (used as restic --host).
+func (s *Service) ServerID() string { return s.cfg.ServerID }
+
+// ServerName returns this server's current name (its host name).
+func (s *Service) ServerName(ctx context.Context) string {
+	if s.cfg.ServerName != nil {
+		if name := strings.TrimSpace(s.cfg.ServerName(ctx)); name != "" {
+			return name
+		}
+	}
+	return "homelab"
 }
 
 func (s *Service) snapshots() Snapshots {

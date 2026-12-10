@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -142,6 +143,57 @@ func (s *Store) CheckpointTruncate(ctx context.Context) error {
 // MetaCleanShutdown holds the time of the last clean daemon exit (unix ms).
 // It is blanked while the daemon runs, so a crash leaves it blank.
 const MetaCleanShutdown = "clean_shutdown_at"
+
+// MetaServerID holds this server's stable random UUID, created on first start.
+// It is never overwritten, even when settings from another server are restored.
+const MetaServerID = "server_id"
+
+// EnsureServerID returns this server's stable UUID, creating and storing one
+// on first start.
+func (s *Store) EnsureServerID(ctx context.Context) (string, error) {
+	if v, ok, err := s.Meta(ctx, MetaServerID); err != nil {
+		return "", err
+	} else if ok && v != "" {
+		return v, nil
+	}
+	var id string
+	err := s.Tx(ctx, func(q *Queries) error {
+		v, err := q.GetMeta(ctx, MetaServerID)
+		if err == nil && v != "" {
+			id = v
+			return nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		id, err = newUUID()
+		if err != nil {
+			return err
+		}
+		return q.SetMeta(ctx, SetMetaParams{Key: MetaServerID, Value: id})
+	})
+	return id, err
+}
+
+// ServerID returns the stored server UUID, or "" if none has been created yet.
+func (s *Store) ServerID(ctx context.Context) (string, error) {
+	v, ok, err := s.Meta(ctx, MetaServerID)
+	if err != nil || !ok {
+		return "", err
+	}
+	return v, nil
+}
+
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
 
 // Meta returns the meta value for key; ok is false if unset.
 func (s *Store) Meta(ctx context.Context, key string) (string, bool, error) {

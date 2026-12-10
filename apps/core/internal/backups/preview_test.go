@@ -184,7 +184,7 @@ func TestCancelDuringAPrepareStep(t *testing.T) {
 	d := h.dest(s3Input("Bucket"))
 	b, err := h.svc.Create(ctx, BackupInput{
 		Name: "Photos", DestinationIds: []int64{d.Id},
-		Sources: []SourceInput{{Kind: SourceStack, Stack: "immich", Folder: "/dump"}},
+		Sources: []SourceInput{{Kind: SourceStack, Stack: "immich"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,12 +240,12 @@ func TestPreview(t *testing.T) {
 		Folders: []StackFolder{{Key: "/dump", Label: "Dump", HostPath: dump}},
 	}}
 	d := h.dest(s3Input("Bucket"))
-	local := h.dest(rcloneInput("Disk", "[disk]\ntype = local\n", filepath.Join(h.dir, "usb")))
+	second := h.dest(s3Input("Second"))
 	b, err := h.svc.Create(ctx, BackupInput{
 		Name: "Photos", Schedule: "0 4 * * *", HealthcheckUrl: "https://ping.example/x",
-		DestinationIds: []int64{d.Id, local.Id},
+		DestinationIds: []int64{d.Id, second.Id},
 		Sources: []SourceInput{
-			{Kind: SourceStack, Stack: "immich", Folder: "/dump"}, {Kind: SourceCore}, {Kind: SourcePath, Path: h.data},
+			{Kind: SourceStack, Stack: "immich"}, {Kind: SourceServer}, {Kind: SourcePath, Path: h.data},
 		},
 	})
 	if err != nil {
@@ -262,7 +262,7 @@ func TestPreview(t *testing.T) {
 	h.svc.Wait()
 
 	spec := h.lastSpec()
-	if !spec.Preview || len(spec.Folders) < 3 {
+	if !spec.Preview || len(spec.Folders) != 2 {
 		t.Fatalf("spec: preview %v, %d folders", spec.Preview, len(spec.Folders))
 	}
 	h.mu.Lock()
@@ -274,10 +274,10 @@ func TestPreview(t *testing.T) {
 	if !slices.Contains(args, "--unit=homelab-backup-1") {
 		t.Errorf("a preview runs as the backup's own unit: %v", args)
 	}
-	// Nothing outside the comparison happens: no prepare step, no database
-	// snapshot, no path made writable for a local destination.
-	if len(h.stacks.prepared) != 0 || h.snaps != 0 {
-		t.Errorf("prepare steps %v, snapshots %d", h.stacks.prepared, h.snaps)
+	// Nothing outside the comparison happens: no prepare step, no path made
+	// writable for a destination.
+	if len(h.stacks.prepared) != 0 {
+		t.Errorf("prepare steps %v", h.stacks.prepared)
 	}
 	for _, a := range args {
 		if strings.Contains(a, "ReadWritePaths=-") {
@@ -290,8 +290,8 @@ func TestPreview(t *testing.T) {
 			notes++
 		}
 	}
-	if notes != 2 {
-		t.Errorf("%d folders say what the preview left out, want 2 (the stack's and the database)", notes)
+	if notes != 1 {
+		t.Errorf("%d folders say what the preview left out, want 1 (the stack's)", notes)
 	}
 
 	p, err := h.svc.PreviewDetail(ctx, b.Id)

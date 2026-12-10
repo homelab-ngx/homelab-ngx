@@ -64,49 +64,90 @@ type BackupExclude struct {
 // prepareTimeout bounds a stack's prepare unit.
 const prepareTimeout = 30 * time.Minute
 
-// BackupFolders lists the folders every installed stack recommends, from the
-// manifest of its current generation (the approved one while nothing is
-// built). A folder that cannot be resolved carries an Error; the call fails
-// only when the stacks cannot be read at all.
-func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
+// BackupStack is one installed stack and its recommended backup folders
+// (possibly empty when the manifest declares none).
+type BackupStack struct {
+	Stack    string
+	Running  bool
+	Prepare  string
+	After    string
+	Restored string
+	Folders  []BackupFolder
+}
+
+// BackupStacks lists every installed stack with its recommended folders, from
+// the manifest of its current generation (the approved one while nothing is
+// built). Stacks without a backup section are included with empty Folders so
+// they can still be backed up as a stack unit.
+func (s *Service) BackupStacks(ctx context.Context) ([]BackupStack, error) {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []BackupFolder{}
+	out := make([]BackupStack, 0, len(rows))
 	for _, r := range rows {
 		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			s.log.Warn("stack manifest not readable for its backup folders", "stack", r.Name, "error", err)
 			continue
 		}
-		dirs := m.BackupDirs()
-		if len(dirs) == 0 {
-			continue
-		}
-		ev := viewEnabledRow(r, m)
-		vars, folders, verr := s.loadBinds(r.Name)
 		running := s.isRunning(ctx, r.Name)
-		for _, d := range dirs {
-			f := BackupFolder{
-				Stack: r.Name, Running: running,
-				Prepare: m.Backup.Prepare, After: m.Backup.After, Restored: m.Backup.Restored,
-				Key: d.Key(), Label: d.Label,
-				Excludes: make([]BackupExclude, 0, len(d.Exclude)),
-			}
-			for _, x := range d.Exclude {
-				f.Excludes = append(f.Excludes, BackupExclude(x))
-			}
-			if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
-				// Without the stored values a path's host directory is unknown.
-				f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
-			} else if p, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
-				f.Error = err.Error()
-			} else {
-				f.HostPath = p
-			}
-			out = append(out, f)
+		var prepare, after, restored string
+		if m.Backup != nil {
+			prepare = m.Backup.Prepare
+			after = m.Backup.After
+			restored = m.Backup.Restored
 		}
+		bs := BackupStack{
+			Stack:    r.Name,
+			Running:  running,
+			Prepare:  prepare,
+			After:    after,
+			Restored: restored,
+			Folders:  []BackupFolder{},
+		}
+		dirs := m.BackupDirs()
+		if len(dirs) > 0 {
+			ev := viewEnabledRow(r, m)
+			vars, folders, verr := s.loadBinds(r.Name)
+			for _, d := range dirs {
+				f := BackupFolder{
+					Stack: r.Name, Running: running,
+					Prepare: prepare, After: after, Restored: restored,
+					Key: d.Key(), Label: d.Label,
+					Excludes: make([]BackupExclude, 0, len(d.Exclude)),
+				}
+				for _, x := range d.Exclude {
+					f.Excludes = append(f.Excludes, BackupExclude(x))
+				}
+				if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
+					// Without the stored values a path's host directory is unknown.
+					f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
+				} else if p, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
+					f.Error = err.Error()
+				} else {
+					f.HostPath = p
+				}
+				bs.Folders = append(bs.Folders, f)
+			}
+		}
+		out = append(out, bs)
+	}
+	return out, nil
+}
+
+// BackupFolders lists the folders every installed stack recommends, from the
+// manifest of its current generation (the approved one while nothing is
+// built). A folder that cannot be resolved carries an Error; the call fails
+// only when the stacks cannot be read at all.
+func (s *Service) BackupFolders(ctx context.Context) ([]BackupFolder, error) {
+	list, err := s.BackupStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []BackupFolder{}
+	for _, bs := range list {
+		out = append(out, bs.Folders...)
 	}
 	return out, nil
 }

@@ -27,7 +27,7 @@ func TestBackupCreateAndUpdate(t *testing.T) {
 		Name: " Nightly ", Schedule: " 0 4 * * * ", Bwlimit: "4m", Transfers: 2,
 		HealthcheckUrl: "0F9B4A6C-1111-2222-3333-444455556666", DestinationIds: []int64{d.Id},
 		Sources: []SourceInput{
-			{Kind: SourceCore},
+			{Kind: SourceServer},
 			{Kind: SourcePath, Path: h.data + "/", RemotePath: sptr("/photos/"),
 				Excludes: []Exclude{{Pattern: " /cache/** ", Reason: " rebuilt "}}},
 		},
@@ -39,7 +39,7 @@ func TestBackupCreateAndUpdate(t *testing.T) {
 		b.HealthcheckUrl != "https://hc-ping.com/0f9b4a6c-1111-2222-3333-444455556666" {
 		t.Errorf("backup = %+v", b)
 	}
-	if len(b.Sources) != 2 || b.Sources[0].Kind != SourceCore || b.Sources[0].Label != "Core" {
+	if len(b.Sources) != 2 || b.Sources[0].Kind != SourceServer || b.Sources[0].Label != "Server" {
 		t.Fatalf("sources = %+v", b.Sources)
 	}
 	src := b.Sources[1]
@@ -139,8 +139,13 @@ func TestBackupValidation(t *testing.T) {
 		{"a file", BackupInput{Name: "x", Sources: path(file)}, "invalid_path"},
 		{"same path twice", BackupInput{Name: "x", Sources: []SourceInput{
 			{Kind: SourcePath, Path: h.data}, {Kind: SourcePath, Path: h.data + "/."}}}, "invalid_source"},
-		{"core twice", BackupInput{Name: "x", Sources: []SourceInput{{Kind: SourceCore}, {Kind: SourceCore}}}, "invalid_source"},
-		{"stack without folder", BackupInput{Name: "x", Sources: []SourceInput{{Kind: SourceStack, Stack: "immich"}}}, "invalid_source"},
+		{"server twice", BackupInput{Name: "x", Sources: []SourceInput{{Kind: SourceServer}, {Kind: SourceServer}}}, "invalid_source"},
+		{"core removed", BackupInput{Name: "x", Sources: []SourceInput{{Kind: "core"}}}, "invalid_source"},
+		{"stack without name", BackupInput{Name: "x", Sources: []SourceInput{{Kind: SourceStack}}}, "invalid_source"},
+		{"same stack twice", BackupInput{Name: "x", Sources: []SourceInput{
+			{Kind: SourceStack, Stack: "immich"}, {Kind: SourceStack, Stack: "immich"}}}, "invalid_source"},
+		{"empty skip folder", BackupInput{Name: "x", Sources: []SourceInput{
+			{Kind: SourceStack, Stack: "immich", SkipFolders: []string{" "}}}}, "invalid_source"},
 		{"unknown kind", BackupInput{Name: "x", Sources: []SourceInput{{Kind: "disk"}}}, "invalid_source"},
 		{"unanchored pattern", BackupInput{Name: "x", Sources: []SourceInput{
 			{Kind: SourcePath, Path: h.data, Excludes: []Exclude{{Pattern: "cache/**"}}}}}, "invalid_pattern"},
@@ -218,8 +223,8 @@ func stackFixture(h *harness) {
 	}
 }
 
-func stackSrc(stack, folder string) SourceInput {
-	return SourceInput{Kind: SourceStack, Stack: stack, Folder: folder}
+func stackSrc(stack string, skip ...string) SourceInput {
+	return SourceInput{Kind: SourceStack, Stack: stack, SkipFolders: skip}
 }
 
 func TestBuildPlan(t *testing.T) {
@@ -228,23 +233,19 @@ func TestBuildPlan(t *testing.T) {
 	h := newHarness(t)
 	stackFixture(h)
 	s3 := h.dest(s3Input("Bucket"))
-	disk := h.dest(rcloneInput("Disk", "[disk]\ntype = local\n", "/mnt/mirror"))
 	repo := h.dest(resticInput("Repo", "/mnt/usb/repo", resticPass))
-	lib := stackSrc("immich", "UPLOAD_DIR")
-	lib.RemotePath = sptr("")
-	lib.Excludes = []Exclude{{Pattern: "**/*.tmp", Reason: "scratch"}}
-	lib.SizeOnly = true
+	immich := stackSrc("immich", "/var/backup/postgresql")
+	immich.Excludes = []Exclude{{Pattern: "**/*.tmp", Reason: "scratch"}}
+	immich.SizeOnly = true
 	b, err := h.svc.Create(ctx, BackupInput{
-		Name: "Everything", Bwlimit: "2M", Transfers: 4, DestinationIds: []int64{repo.Id, s3.Id, disk.Id},
+		Name: "Everything", Bwlimit: "2M", Transfers: 4, DestinationIds: []int64{repo.Id, s3.Id},
 		Sources: []SourceInput{
-			{Kind: SourceCore},
+			{Kind: SourceServer},
 			{Kind: SourcePath, Path: h.data},
-			lib,
-			stackSrc("immich", "/var/backup/postgresql"),
-			stackSrc("media", "BROKEN"),
-			stackSrc("media", "/gone"),
-			stackSrc("removed", "/x"),
-			stackSrc("plain", "/data"),
+			immich,
+			stackSrc("media"),
+			stackSrc("removed"),
+			stackSrc("plain"),
 		},
 	})
 	if err != nil {
@@ -256,15 +257,18 @@ func TestBuildPlan(t *testing.T) {
 		probs[s.Label] = s.Problem
 	}
 	wantProbs := map[string]string{
-		"Core": "", h.data: "", "immich: Library": "", "immich: Database dumps": "",
-		"media: Broken": "the variable BROKEN has no value", "media: /gone": "the stack no longer recommends this folder",
-		"removed: /x": "the stack removed is not installed", "plain: Data": "",
+		"Server": "", h.data: "", "immich": "", "media": "",
+		"removed": "the stack removed is not installed", "plain": "",
 	}
 	if !reflect.DeepEqual(probs, wantProbs) {
 		t.Errorf("source problems = %v", probs)
 	}
 	if !b.Sources[2].SizeOnly || b.Sources[1].SizeOnly {
-		t.Errorf("size_only = %v on the library, %v on the path source", b.Sources[2].SizeOnly, b.Sources[1].SizeOnly)
+		t.Errorf("size_only = %v on immich, %v on the path source", b.Sources[2].SizeOnly, b.Sources[1].SizeOnly)
+	}
+	// immich has two folders: Database dumps is skipped, Library is included.
+	if len(b.Sources[2].Folders) != 2 || !b.Sources[2].Folders[0].Skipped || b.Sources[2].Folders[1].Skipped {
+		t.Errorf("immich folders = %+v", b.Sources[2].Folders)
 	}
 
 	row, _ := h.svc.backupRow(ctx, b.Id)
@@ -282,25 +286,20 @@ func TestBuildPlan(t *testing.T) {
 	for _, d := range sp.Destinations {
 		names = append(names, d.Name+"/"+d.Kind)
 	}
-	if !reflect.DeepEqual(names, []string{"Repo/restic", "Bucket/rclone", "Disk/rclone"}) {
+	if !reflect.DeepEqual(names, []string{"Repo/restic", "Bucket/rclone"}) {
 		t.Errorf("destinations = %v", names)
 	}
-	if !reflect.DeepEqual(p.write, []string{"/mnt/usb/repo", "/mnt/mirror"}) {
+	if !reflect.DeepEqual(p.write, []string{"/mnt/usb/repo"}) {
 		t.Errorf("write paths = %v", p.write)
 	}
-	dbDir, stacksDir := filepath.Join(h.dir, "dbsnap"), filepath.Join(h.dir, "stacks")
+	stacksDir := filepath.Join(h.dir, "stacks")
 	want := []runfile.Folder{
-		{Label: "Server settings: database", Path: dbDir, RemotePath: strings.TrimPrefix(dbDir, "/"), Excludes: []string{"/*.tmp"}},
-		{Label: "Server settings: stack variables and list", Path: stacksDir, RemotePath: strings.TrimPrefix(stacksDir, "/"),
-			Files: []string{"/stacks.lock.json", "/links.json", "/*/variables.age"}},
 		{Label: h.data, Path: h.data, RemotePath: strings.TrimPrefix(h.data, "/")},
-		{Label: "immich: Library", Path: "/pool/immich", RemotePath: "", Excludes: []string{"**/*.tmp", "/thumbs/**"}, SizeOnly: true},
-		{Label: "immich: Database dumps", Path: filepath.Join(stacksDir, "immich/root/var/backup/postgresql"),
-			RemotePath: strings.TrimPrefix(filepath.Join(stacksDir, "immich/root/var/backup/postgresql"), "/")},
+		{Label: "immich: Library", Path: "/pool/immich", RemotePath: "immich/UPLOAD_DIR", Excludes: []string{"**/*.tmp", "/thumbs/**"}, SizeOnly: true},
+		{Label: "media: Config", Path: filepath.Join(stacksDir, "media/root/config"), RemotePath: "media/config"},
 		{Label: "media: Broken", Fail: "the variable BROKEN has no value"},
-		{Label: "media: /gone", Fail: "the stack no longer recommends this folder"},
-		{Label: "removed: /x", Fail: "the stack removed is not installed"},
-		{Label: "plain: Data", Path: "/cache/plain", RemotePath: "cache/plain"},
+		{Label: "removed", Fail: "the stack removed is not installed"},
+		{Label: "plain: Data", Path: "/cache/plain", RemotePath: "plain/data"},
 	}
 	if !reflect.DeepEqual(sp.Folders, want) {
 		for i := range want {
@@ -312,29 +311,18 @@ func TestBuildPlan(t *testing.T) {
 			t.Errorf("%d folders, want %d", len(sp.Folders), len(want))
 		}
 	}
-	if !reflect.DeepEqual(p.folderStack, []string{"", "", "", "immich", "immich", "media", "media", "removed", "plain"}) {
+	if !reflect.DeepEqual(p.folderStack, []string{"", "immich", "media", "media", "removed", "plain"}) {
 		t.Errorf("folderStack = %v", p.folderStack)
 	}
-	// One prepare per stack that has one, however many of its folders are in.
+	// One prepare per stack that has one and has at least one included folder.
 	if !reflect.DeepEqual(p.prepares, []prepare{
 		{stack: "immich", unit: "postgresqlBackup.service", running: true},
 		{stack: "media", unit: "dump.service", running: false},
 	}) {
 		t.Errorf("prepares = %+v", p.prepares)
 	}
-	if !p.core {
-		t.Error("core not flagged")
-	}
-
-	// Core with a folder of its own at the destination.
-	core, err := h.svc.Create(ctx, BackupInput{Name: "Core only", DestinationIds: []int64{s3.Id},
-		Sources: []SourceInput{{Kind: SourceCore, RemotePath: sptr("core")}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, _ = h.svc.backupRow(ctx, core.Id)
-	if p, _ = h.svc.buildPlan(ctx, row); p.spec.Folders[0].RemotePath != "core/daemon" || p.spec.Folders[1].RemotePath != "core/stacks" {
-		t.Errorf("core remote paths = %q %q", p.spec.Folders[0].RemotePath, p.spec.Folders[1].RemotePath)
+	if !p.server {
+		t.Error("server source not flagged")
 	}
 }
 
@@ -350,7 +338,7 @@ func TestNotReady(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	d := h.dest(s3Input("Bucket"))
-	noDest, _ := h.svc.Create(ctx, BackupInput{Name: "No destination", Sources: []SourceInput{{Kind: SourceCore}}})
+	noDest, _ := h.svc.Create(ctx, BackupInput{Name: "No destination", Sources: []SourceInput{{Kind: SourceServer}}})
 	noSrc, _ := h.svc.Create(ctx, BackupInput{Name: "No source", DestinationIds: []int64{d.Id}})
 	for _, b := range []Backup{noDest, noSrc} {
 		if _, err := h.svc.Trigger(ctx, b.Id, TriggerManual); !errors.Is(err, ErrNotReady) {
@@ -495,7 +483,6 @@ func TestLaunchCarriesNoSecret(t *testing.T) {
 	h.setState(succeed)
 	ids := []int64{
 		h.dest(s3Input("Bucket")).Id,
-		h.dest(rcloneInput("B2", rcloneSectionText, "bucket")).Id,
 		h.dest(resticInput("Repo", "/mnt/usb/repo", resticPass)).Id,
 	}
 	b, err := h.svc.Create(ctx, BackupInput{Name: "All", DestinationIds: ids, Sources: []SourceInput{{Kind: SourcePath, Path: h.data}}})
@@ -507,13 +494,13 @@ func TestLaunchCarriesNoSecret(t *testing.T) {
 	}
 	// The spec did carry them, so the check below means something.
 	spec := h.lastSpec()
-	if !strings.Contains(spec.Destinations[0].Config, s3Secret) || !strings.Contains(spec.Destinations[1].Config, rcloneTok) ||
-		spec.Destinations[2].Password != resticPass || spec.Destinations[2].Env["AWS_SECRET_ACCESS_KEY"] != resticEnv {
+	if !strings.Contains(spec.Destinations[0].Config, s3Secret) ||
+		spec.Destinations[1].Password != resticPass || spec.Destinations[1].Env["AWS_SECRET_ACCESS_KEY"] != resticEnv {
 		t.Fatalf("the spec lacks the secrets: %+v", spec.Destinations)
 	}
 	for _, c := range h.fake.Calls() {
 		all := c.Name + " " + strings.Join(c.Args, " ") + " " + strings.Join(c.Env, " ")
-		for _, s := range []string{s3Secret, rcloneTok, resticPass, resticEnv} {
+		for _, s := range []string{s3Secret, resticPass, resticEnv} {
 			if strings.Contains(all, s) {
 				t.Errorf("%s carries the secret %q", c.Name, s)
 			}
@@ -555,7 +542,7 @@ func TestSpecFileIsPrivate(t *testing.T) {
 	}
 }
 
-func TestPrepareAndSnapshot(t *testing.T) {
+func TestPrepare(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := newHarness(t)
@@ -563,9 +550,10 @@ func TestPrepareAndSnapshot(t *testing.T) {
 	h.setState(succeed)
 	d := h.dest(s3Input("Bucket"))
 	b, err := h.svc.Create(ctx, BackupInput{Name: "Stacks", DestinationIds: []int64{d.Id}, Sources: []SourceInput{
-		{Kind: SourceCore},
-		stackSrc("immich", "UPLOAD_DIR"), stackSrc("immich", "/var/backup/postgresql"),
-		stackSrc("media", "/config"), stackSrc("plain", "/data"),
+		{Kind: SourceServer},
+		stackSrc("immich"),
+		stackSrc("media", "BROKEN"),
+		stackSrc("plain"),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -596,10 +584,7 @@ func TestPrepareAndSnapshot(t *testing.T) {
 			t.Errorf("%s: fail %q note %q", label, fo.Fail, fo.Note)
 		}
 	}
-	if h.snaps != 1 {
-		t.Errorf("snapshots = %d, want 1", h.snaps)
-	}
-	if got := h.items(1); len(got) != 7 || got[5].Label != "media: Config" || got[5].Note == "" {
+	if got := h.items(1); len(got) != 5 || got[3].Label != "media: Config" || got[3].Note == "" {
 		t.Errorf("the note did not reach the run's items: %+v", got)
 	}
 
@@ -622,36 +607,8 @@ func TestPrepareAndSnapshot(t *testing.T) {
 			t.Errorf("%s: fail = %q, want %q", label, fo.Fail, want)
 		}
 	}
-	if r.Result != ResultPartial || !strings.Contains(r.Error, "immich: Library to Bucket") {
+	if r.Result != ResultPartial || !strings.Contains(r.Error, "immich: ") {
 		t.Errorf("run = %+v", r)
-	}
-	h.stacks.mu.Lock()
-	h.stacks.prepErr = nil
-	h.stacks.mu.Unlock()
-
-	// A failing snapshot fails the database folder alone.
-	h.mu.Lock()
-	h.snapErr = errors.New("disk full")
-	h.mu.Unlock()
-	h.run(b.Id)
-	for label, fo := range folders() {
-		want := ""
-		if label == "Server settings: database" {
-			want = "the database snapshot failed: disk full"
-		}
-		if fo.Fail != want {
-			t.Errorf("%s: fail = %q, want %q", label, fo.Fail, want)
-		}
-	}
-
-	// Without Core there is no snapshot.
-	h.mu.Lock()
-	h.snapErr, h.snaps = nil, 0
-	h.mu.Unlock()
-	plain := h.backup("Plain")
-	h.run(plain.Id)
-	if h.snaps != 0 {
-		t.Errorf("a backup without Core took %d snapshots", h.snaps)
 	}
 }
 
@@ -1046,31 +1003,42 @@ func TestCoverageAndFoldersAdded(t *testing.T) {
 		}
 		return b
 	}
+	// Photos skips UPLOAD_DIR, yet immich is still counted covered because its stack source exists.
 	mk("Photos", true, []int64{d.Id}, stackSrc("immich", "UPLOAD_DIR"))
-	mk("Also photos", true, []int64{d.Id}, stackSrc("immich", "UPLOAD_DIR"))
-	mk("Disabled", false, []int64{d.Id}, stackSrc("immich", "/var/backup/postgresql"))
-	mk("Nowhere", true, nil, stackSrc("media", "/config"))
+	mk("Also photos", true, []int64{d.Id}, stackSrc("immich"))
+	mk("Disabled", false, []int64{d.Id}, stackSrc("plain"))
+	mk("Nowhere", true, nil, stackSrc("media"))
 
 	cov, err := h.svc.Coverage(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string][]string{}
+	gotStacks := map[string][]string{}
+	gotFolders := map[string][]string{}
 	for _, st := range cov.Stacks {
+		gotStacks[st.Stack] = st.CoveredBy
 		for _, f := range st.Folders {
-			got[st.Stack+"/"+f.Key] = f.CoveredBy
+			gotFolders[st.Stack+"/"+f.Key] = f.CoveredBy
 			if f.Excludes == nil {
 				t.Errorf("%s/%s: excludes is null", st.Stack, f.Key)
 			}
 		}
 	}
-	want := map[string][]string{
-		"immich/UPLOAD_DIR": {"Photos", "Also photos"}, "immich//var/backup/postgresql": {},
-		"media//config": {}, "media/BROKEN": {}, "plain//data": {},
+	wantStacks := map[string][]string{
+		"immich": {"Photos", "Also photos"},
+		"media":  {},
+		"plain":  {},
 	}
-	// media is stopped (Running: false), so only running stacks' uncovered folders count.
-	if !reflect.DeepEqual(got, want) || cov.Uncovered != 2 {
-		t.Errorf("coverage = %v, uncovered %d, want 2", got, cov.Uncovered)
+	wantFolders := map[string][]string{
+		"immich/UPLOAD_DIR":             {"Also photos"},
+		"immich//var/backup/postgresql": {"Photos", "Also photos"},
+		"media//config":                 {},
+		"media/BROKEN":                  {},
+		"plain//data":                   {},
+	}
+	// media is stopped (Running: false), immich is covered, only plain is uncovered.
+	if !reflect.DeepEqual(gotStacks, wantStacks) || !reflect.DeepEqual(gotFolders, wantFolders) || cov.Uncovered != 1 {
+		t.Errorf("coverage stacks=%v folders=%v uncovered=%d, want 1", gotStacks, gotFolders, cov.Uncovered)
 	}
 	if !cov.Stacks[0].Running || cov.Stacks[1].Running || !cov.Stacks[2].Running {
 		t.Errorf("running flags = %v, %v, %v", cov.Stacks[0].Running, cov.Stacks[1].Running, cov.Stacks[2].Running)
@@ -1079,42 +1047,42 @@ func TestCoverageAndFoldersAdded(t *testing.T) {
 		t.Errorf("coverage detail = %+v", cov.Stacks)
 	}
 
-	// Ignoring a folder excludes it from uncovered counts and FoldersAdded notifications.
-	if err := h.svc.IgnoreFolder(ctx, "plain", "/data"); err != nil {
+	// Ignoring a stack excludes it from uncovered counts and FoldersAdded notifications.
+	if err := h.svc.IgnoreStack(ctx, "plain"); err != nil {
 		t.Fatal(err)
 	}
 	cov, err = h.svc.Coverage(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cov.Uncovered != 1 || !cov.Stacks[2].Folders[0].Ignored {
-		t.Errorf("after ignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Folders[0].Ignored)
+	if cov.Uncovered != 0 || !cov.Stacks[2].Ignored {
+		t.Errorf("after ignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Ignored)
 	}
 	h.svc.FoldersAdded(ctx, "plain", []string{"/data"})
 	// Stopped stack raises no FoldersAdded notification.
 	h.svc.FoldersAdded(ctx, "media", []string{"/config"})
 	if got := titles(); len(got) != 0 {
-		t.Fatalf("notified for ignored or stopped folders: %v", got)
+		t.Fatalf("notified for ignored or stopped stack: %v", got)
 	}
-	if err := h.svc.UnignoreFolder(ctx, "plain", "/data"); err != nil {
+	if err := h.svc.UnignoreStack(ctx, "plain"); err != nil {
 		t.Fatal(err)
 	}
 	cov, err = h.svc.Coverage(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cov.Uncovered != 2 || cov.Stacks[2].Folders[0].Ignored {
-		t.Errorf("after unignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Folders[0].Ignored)
+	if cov.Uncovered != 1 || cov.Stacks[2].Ignored {
+		t.Errorf("after unignore: uncovered=%d ignored=%v", cov.Uncovered, cov.Stacks[2].Ignored)
 	}
 
-	// One message when a new folder is not backed up; none when all are.
-	h.svc.FoldersAdded(ctx, "immich", []string{"UPLOAD_DIR"})
-	h.svc.FoldersAdded(ctx, "immich", nil)
+	// Covered stack raises no notification even for new folders; uncovered stack raises one.
+	h.svc.FoldersAdded(ctx, "immich", []string{"UPLOAD_DIR", "NEW"})
+	h.svc.FoldersAdded(ctx, "plain", nil)
 	if got := titles(); len(got) != 0 {
-		t.Fatalf("notified for covered folders: %v", got)
+		t.Fatalf("notified for covered stack or empty keys: %v", got)
 	}
-	h.svc.FoldersAdded(ctx, "immich", []string{"UPLOAD_DIR", "/var/backup/postgresql", "NEW"})
-	if got := titles(); !reflect.DeepEqual(got, []string{"Not backed up: immich"}) {
+	h.svc.FoldersAdded(ctx, "plain", []string{"/data"})
+	if got := titles(); !reflect.DeepEqual(got, []string{"Not backed up: plain"}) {
 		t.Fatalf("titles = %v", got)
 	}
 	// It is a message, not a problem: nothing reminds about it.

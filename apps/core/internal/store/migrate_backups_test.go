@@ -132,10 +132,14 @@ func TestMigrateBackups(t *testing.T) {
 		t.Errorf("backup_overrides after down: %d %v", n, err)
 	}
 
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.UpTo(ctx, 19); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	if got := read(); len(got) != 6 || got[1] != want[1] {
 		t.Errorf("after up again: %d rows, run 1 = %+v", len(got), got[1])
+	}
+	// Remaining migrations apply cleanly on top of 00019.
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up to latest: %v", err)
 	}
 }

@@ -832,13 +832,46 @@ type deploy = sysupdates.CoreDeploy
 
 // op starts an operation and waits for its result (the daemon may restart
 // on the way): polled every 5 s, up to wait.
-// backupLifecycle: a backup of a folder to a folder that already holds
-// files, previewed, stopped mid-run and run to its end, through the daemon
-// and the real runner, rclone and systemd. It runs once, on the first version
-// that can preview.
+// hasStackBackupSources reports whether the daemon under test uses the
+// stack-unit source model (and has dropped the rclone destination kind).
+func (s *S) hasStackBackupSources() (bool, error) {
+	r, err := s.try(http.MethodGet, "openapi.json", nil)
+	if err != nil {
+		return false, err
+	}
+	if r.Status == http.StatusNotFound {
+		return false, nil
+	}
+	if r.Status/100 != 2 {
+		return false, fmt.Errorf("GET /api/openapi.json: %s", r)
+	}
+	return at(parse(r.Body), "components.schemas.SourceInput.properties.skip_folders") != nil, nil
+}
+
+// backupLifecycle: on older releases (before rclone removal), previews, stops
+// mid-file and completes a local rclone mirror; on the stack-unit model,
+// verifies that rclone destinations are rejected and server_id is stable.
 func (s *S) backupLifecycle() {
 	s.t.Helper()
 	if s.st.Backups {
+		return
+	}
+	stackModel, err := s.hasStackBackupSources()
+	if err != nil {
+		s.die("probe backup source model: %v", err)
+	}
+	if stackModel {
+		if c := s.call(http.MethodPost, "backup-destinations", map[string]any{
+			"name": "old-rclone", "kind": "rclone",
+		}).Status; c != http.StatusBadRequest && c != http.StatusUnprocessableEntity {
+			s.die("rclone destination was not refused: HTTP %d", c)
+		}
+		v := s.getJ("version")
+		if sAt(v, "server_id") == "" || sAt(v, "server_name") == "" {
+			s.die("/version missing server_id or server_name: %s", compact(v))
+		}
+		s.st.Backups = true
+		s.ok("rclone destination refused and /version reports server_id %s (%s)", sAt(v, "server_id"), sAt(v, "server_name"))
 		return
 	}
 	const src, dst = "/var/bkcheck/src", "/var/bkcheck/dst"
@@ -1144,14 +1177,22 @@ func (s *S) backupSnapshotLifecycle() {
 	}, "snap-repo destination refused")
 	destID = int(nAt(d, "destination.id"))
 
-	pgFolderKey := sAt(find(s.getJ("backup-coverage"), "stacks", "stack", stackName), "folders.0.key")
-	if pgFolderKey == "" {
-		s.die("pgcheck has no backup folder in backup-coverage")
+	stackModel, err := s.hasStackBackupSources()
+	if err != nil {
+		s.die("probe backup source model: %v", err)
+	}
+	stackSource := map[string]any{"kind": "stack", "stack": stackName}
+	if !stackModel {
+		pgFolderKey := sAt(find(s.getJ("backup-coverage"), "stacks", "stack", stackName), "folders.0.key")
+		if pgFolderKey == "" {
+			s.die("pgcheck has no backup folder in backup-coverage")
+		}
+		stackSource["folder"] = pgFolderKey
 	}
 	b := s.post("backups", map[string]any{
 		"name": "snap-check", "destination_ids": []int{destID},
 		"sources": []any{
-			map[string]any{"kind": "stack", "stack": stackName, "folder": pgFolderKey},
+			stackSource,
 			map[string]any{"kind": "path", "path": parentSubvol},
 			map[string]any{"kind": "path", "path": liveDir},
 		},

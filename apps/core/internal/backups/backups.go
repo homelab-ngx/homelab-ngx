@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,19 +68,30 @@ func (s *Service) stackFolders(ctx context.Context) []StackFolders {
 	return list
 }
 
-func findFolder(all []StackFolders, stack, key string) (StackFolders, StackFolder, bool) {
+func findStack(all []StackFolders, stack string) (StackFolders, bool) {
 	for _, sf := range all {
-		if sf.Stack != stack {
+		if sf.Stack == stack {
+			return sf, true
+		}
+	}
+	return StackFolders{}, false
+}
+
+func cleanSkipFolders(in []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		k := strings.TrimSpace(raw)
+		if k == "" || hasControl(k) {
+			return nil, invalid("invalid_source", "skip_folders entries must be non-empty folder keys")
+		}
+		if seen[k] {
 			continue
 		}
-		for _, f := range sf.Folders {
-			if f.Key == key {
-				return sf, f, true
-			}
-		}
-		return sf, StackFolder{}, false
+		seen[k] = true
+		out = append(out, k)
 	}
-	return StackFolders{}, StackFolder{}, false
+	return out, nil
 }
 
 func cleanExcludes(in []Exclude) ([]Exclude, error) {
@@ -103,13 +115,21 @@ func cleanSources(in []SourceInput) ([]store.InsertBackupSourceParams, error) {
 	seen := map[string]bool{}
 	out := make([]store.InsertBackupSourceParams, 0, len(in))
 	for i, src := range in {
-		row := store.InsertBackupSourceParams{Kind: string(src.Kind), Position: int64(i), SizeOnly: src.SizeOnly}
+		row := store.InsertBackupSourceParams{
+			Kind: string(src.Kind), SkipFolders: "[]", Excludes: "[]", Position: int64(i),
+		}
 		switch src.Kind {
 		case SourceStack:
-			if src.Stack == "" || src.Folder == "" {
-				return nil, invalid("invalid_source", "a stack source names the stack and one of its recommended folders")
+			st := strings.TrimSpace(src.Stack)
+			if st == "" || hasControl(st) {
+				return nil, invalid("invalid_source", "a stack source names the stack")
 			}
-			row.Stack, row.Folder = src.Stack, src.Folder
+			skips, err := cleanSkipFolders(src.SkipFolders)
+			if err != nil {
+				return nil, err
+			}
+			b, _ := json.Marshal(skips)
+			row.Stack, row.SkipFolders, row.SizeOnly = st, string(b), src.SizeOnly
 		case SourcePath:
 			p := storage.Canonical(filepath.Clean(strings.TrimSpace(src.Path)))
 			if !filepath.IsAbs(p) || p == "/" || hasControl(p) {
@@ -123,29 +143,31 @@ func cleanSources(in []SourceInput) ([]store.InsertBackupSourceParams, error) {
 			if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
 				return nil, invalid("invalid_path", "%s is not a folder on this host", p)
 			}
-			row.Path = p
-		case SourceCore:
+			row.Path, row.SizeOnly = p, src.SizeOnly
+			if src.RemotePath != nil {
+				rp := strings.Trim(strings.TrimSpace(*src.RemotePath), "/")
+				if hasControl(rp) || strings.Contains("/"+rp+"/", "/../") {
+					return nil, invalid("invalid_remote_path", "%q is not a folder at the destination", *src.RemotePath)
+				}
+				row.RemotePath = &rp
+			}
+		case SourceServer:
 		default:
-			return nil, invalid("invalid_source", "a source's kind is stack, path or core")
+			return nil, invalid("invalid_source", "a source's kind is stack, path or server")
 		}
-		key := row.Kind + "\x00" + row.Stack + "\x00" + row.Folder + "\x00" + row.Path
+		key := row.Kind + "\x00" + row.Stack + "\x00" + row.Path
 		if seen[key] {
 			return nil, invalid("invalid_source", "the same source is listed twice")
 		}
 		seen[key] = true
-		if src.RemotePath != nil {
-			rp := strings.Trim(strings.TrimSpace(*src.RemotePath), "/")
-			if hasControl(rp) || strings.Contains("/"+rp+"/", "/../") {
-				return nil, invalid("invalid_remote_path", "%q is not a folder at the destination", *src.RemotePath)
+		if src.Kind != SourceServer {
+			ex, err := cleanExcludes(src.Excludes)
+			if err != nil {
+				return nil, err
 			}
-			row.RemotePath = &rp
+			b, _ := json.Marshal(ex)
+			row.Excludes = string(b)
 		}
-		ex, err := cleanExcludes(src.Excludes)
-		if err != nil {
-			return nil, err
-		}
-		b, _ := json.Marshal(ex)
-		row.Excludes = string(b)
 		out = append(out, row)
 	}
 	return out, nil
@@ -403,37 +425,50 @@ func parseExcludes(raw string) []Exclude {
 	return out
 }
 
-// coreLabel names the built-in source.
-const coreLabel = "Core"
+func parseSkipFolders(raw string) []string {
+	out := []string{}
+	_ = json.Unmarshal([]byte(raw), &out)
+	return out
+}
+
+// serverLabel names the built-in server source.
+const serverLabel = "Server"
 
 // sourceView resolves a stored source against the stacks as they are now.
-func (s *Service) sourceView(row store.BackupSource, folders []StackFolders) Source {
+func (s *Service) sourceView(row store.BackupSource, stacks []StackFolders) Source {
 	src := Source{
-		Kind: SourceKind(row.Kind), Stack: row.Stack, Folder: row.Folder, Path: row.Path,
-		RemotePath: row.RemotePath, Excludes: parseExcludes(row.Excludes), DeclaredExcludes: []Exclude{},
-		SizeOnly: row.SizeOnly,
+		Kind: SourceKind(row.Kind), Stack: row.Stack, SkipFolders: parseSkipFolders(row.SkipFolders),
+		Path: row.Path, RemotePath: row.RemotePath, Excludes: parseExcludes(row.Excludes),
+		SizeOnly: row.SizeOnly, Folders: []SourceFolder{},
 	}
 	switch src.Kind {
-	case SourceCore:
-		src.Label = coreLabel
+	case SourceServer:
+		src.Label = serverLabel
 	case SourcePath:
 		src.Label, src.HostPath = row.Path, row.Path
 		if fi, err := os.Stat(row.Path); err != nil || !fi.IsDir() {
 			src.Problem = "this folder does not exist on the host"
 		}
 	case SourceStack:
-		src.Label = row.Stack + ": " + row.Folder
-		sf, f, ok := findFolder(folders, row.Stack, row.Folder)
-		switch {
-		case sf.Stack == "":
+		src.Label = row.Stack
+		sf, ok := findStack(stacks, row.Stack)
+		if !ok {
 			src.Problem = "the stack " + row.Stack + " is not installed"
-		case !ok:
-			src.Problem = "the stack no longer recommends this folder"
-		default:
-			src.Label, src.HostPath, src.Problem = row.Stack+": "+f.Label, f.HostPath, f.Problem
-			if f.Excludes != nil {
-				src.DeclaredExcludes = f.Excludes
+			break
+		}
+		for _, f := range sf.Folders {
+			ex := f.Excludes
+			if ex == nil {
+				ex = []Exclude{}
 			}
+			src.Folders = append(src.Folders, SourceFolder{
+				Key:      f.Key,
+				Label:    f.Label,
+				HostPath: f.HostPath,
+				Skipped:  slices.Contains(src.SkipFolders, f.Key),
+				Excludes: ex,
+				Problem:  f.Problem,
+			})
 		}
 	}
 	return src
@@ -596,10 +631,12 @@ func (s *Service) Logs(ctx context.Context, id int64) (string, error) {
 	return s.sd.JournalTail(ctx, unitName(id), 200), nil
 }
 
-// Coverage lists every stack's recommended folders with the enabled backups
-// that include them and have somewhere to copy to.
+// Coverage lists every installed stack and its recommended folders with the
+// enabled backups that include them and have somewhere to copy to. A stack is
+// covered when a stack source for it exists, even if individual folders are
+// skipped.
 func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
-	covered, err := s.coveredBy(ctx)
+	stackCov, folderCov, err := s.coverageMaps(ctx)
 	if err != nil {
 		return Coverage{}, err
 	}
@@ -609,12 +646,17 @@ func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
 	}
 	out := Coverage{Stacks: []StackCoverage{}, Warn: s.settingsOrDefault(ctx).WarnUncovered}
 	for _, sf := range s.stackFolders(ctx) {
-		sc := StackCoverage{Stack: sf.Stack, Running: sf.Running, Prepare: sf.Prepare, Folders: []FolderCoverage{}}
+		sc := StackCoverage{
+			Stack: sf.Stack, Running: sf.Running, Prepare: sf.Prepare,
+			CoveredBy: stackCov[sf.Stack], Ignored: ignored[sf.Stack], Folders: []FolderCoverage{},
+		}
+		if sc.CoveredBy == nil {
+			sc.CoveredBy = []string{}
+		}
 		for _, f := range sf.Folders {
-			k := sf.Stack + "\x00" + f.Key
 			fc := FolderCoverage{
 				Key: f.Key, Label: f.Label, HostPath: f.HostPath, Excludes: f.Excludes, Problem: f.Problem,
-				CoveredBy: covered[k], Ignored: ignored[k],
+				CoveredBy: folderCov[sf.Stack+"\x00"+f.Key],
 			}
 			if fc.Excludes == nil {
 				fc.Excludes = []Exclude{}
@@ -622,66 +664,61 @@ func (s *Service) Coverage(ctx context.Context) (Coverage, error) {
 			if fc.CoveredBy == nil {
 				fc.CoveredBy = []string{}
 			}
-			if sf.Running && !fc.Ignored && len(fc.CoveredBy) == 0 {
-				out.Uncovered++
-			}
 			sc.Folders = append(sc.Folders, fc)
 		}
-		if len(sc.Folders) > 0 {
-			out.Stacks = append(out.Stacks, sc)
+		if sf.Running && !sc.Ignored && len(sc.CoveredBy) == 0 {
+			out.Uncovered++
 		}
+		out.Stacks = append(out.Stacks, sc)
 	}
 	return out, nil
 }
 
 func (s *Service) ignoredSet(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.q.ListIgnoredBackupFolders(ctx)
+	rows, err := s.q.ListIgnoredBackupStacks(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		out[r.Stack+"\x00"+r.FolderKey] = true
+		out[r.Stack] = true
 	}
 	return out, nil
 }
 
-// IgnoreFolder permanently suppresses "Not backed up" warnings and
-// notifications for one recommended stack folder.
-func (s *Service) IgnoreFolder(ctx context.Context, stack, folder string) error {
+// IgnoreStack permanently suppresses "Not backed up" warnings and
+// notifications for one stack.
+func (s *Service) IgnoreStack(ctx context.Context, stack string) error {
 	stack = strings.TrimSpace(stack)
-	folder = strings.TrimSpace(folder)
-	if stack == "" || folder == "" {
-		return invalid("invalid_folder", "stack and folder are required")
+	if stack == "" {
+		return invalid("invalid_stack", "stack is required")
 	}
-	return s.q.InsertIgnoredBackupFolder(ctx, store.InsertIgnoredBackupFolderParams{
-		Stack: stack, FolderKey: folder, IgnoredAt: s.now().UnixMilli(),
+	return s.q.InsertIgnoredBackupStack(ctx, store.InsertIgnoredBackupStackParams{
+		Stack: stack, IgnoredAt: s.now().UnixMilli(),
 	})
 }
 
-// UnignoreFolder restores "Not backed up" warnings for a previously ignored
-// recommended stack folder.
-func (s *Service) UnignoreFolder(ctx context.Context, stack, folder string) error {
+// UnignoreStack restores "Not backed up" warnings for a previously ignored
+// stack.
+func (s *Service) UnignoreStack(ctx context.Context, stack string) error {
 	stack = strings.TrimSpace(stack)
-	folder = strings.TrimSpace(folder)
-	if stack == "" || folder == "" {
-		return invalid("invalid_folder", "stack and folder are required")
+	if stack == "" {
+		return invalid("invalid_stack", "stack is required")
 	}
-	return s.q.DeleteIgnoredBackupFolder(ctx, store.DeleteIgnoredBackupFolderParams{
-		Stack: stack, FolderKey: folder,
-	})
+	return s.q.DeleteIgnoredBackupStack(ctx, stack)
 }
 
-// coveredBy maps "stack\x00folder" to the names of the enabled backups with a
-// destination that include it.
-func (s *Service) coveredBy(ctx context.Context) (map[string][]string, error) {
+// coverageMaps returns:
+//   - byStack: stack -> names of enabled backups with a destination that have a stack source for it;
+//   - byFolder: "stack\x00folder" -> names of those backups that do not skip that folder.
+func (s *Service) coverageMaps(ctx context.Context) (byStack, byFolder map[string][]string, err error) {
 	rows, err := s.q.ListBackups(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	targets, err := s.q.ListBackupTargets(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hasTarget := map[int64]bool{}
 	for _, t := range targets {
@@ -695,21 +732,34 @@ func (s *Service) coveredBy(ctx context.Context) (map[string][]string, error) {
 	}
 	sources, err := s.q.ListBackupSources(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string][]string{}
+	allStacks := s.stackFolders(ctx)
+	byStack = map[string][]string{}
+	byFolder = map[string][]string{}
 	for _, src := range sources {
-		if name, ok := names[src.BackupID]; ok && src.Kind == string(SourceStack) {
-			k := src.Stack + "\x00" + src.Folder
-			out[k] = append(out[k], name)
+		name, ok := names[src.BackupID]
+		if !ok || src.Kind != string(SourceStack) {
+			continue
+		}
+		byStack[src.Stack] = append(byStack[src.Stack], name)
+		skips := parseSkipFolders(src.SkipFolders)
+		if sf, found := findStack(allStacks, src.Stack); found {
+			for _, f := range sf.Folders {
+				if slices.Contains(skips, f.Key) {
+					continue
+				}
+				k := src.Stack + "\x00" + f.Key
+				byFolder[k] = append(byFolder[k], name)
+			}
 		}
 	}
-	return out, nil
+	return byStack, byFolder, nil
 }
 
 // FoldersAdded tells the operator, once, that a running stack now recommends
-// non-ignored folders no backup includes. The stacks service calls it after an
-// install or update.
+// folders and is not included in any enabled backup. The stacks service calls
+// it after an install or update.
 func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string) {
 	s.mu.Lock()
 	s.folders = nil
@@ -724,26 +774,23 @@ func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string)
 			}
 		}
 	}
-	covered, err := s.coveredBy(ctx)
+	covered, _, err := s.coverageMaps(ctx)
 	if err != nil {
 		s.log.Warn("read backup coverage", "error", err)
 		return
 	}
+	if len(covered[stack]) > 0 {
+		return
+	}
 	ignored, err := s.ignoredSet(ctx)
 	if err != nil {
-		s.log.Warn("read ignored backup folders", "error", err)
+		s.log.Warn("read ignored backup stacks", "error", err)
 		return
 	}
-	n := 0
-	for _, k := range keys {
-		full := stack + "\x00" + k
-		if len(covered[full]) == 0 && !ignored[full] {
-			n++
-		}
-	}
-	if n == 0 {
+	if ignored[stack] {
 		return
 	}
+	n := len(keys)
 	body := fmt.Sprintf("%s recommends %d folders that no backup includes yet.", stack, n)
 	if n == 1 {
 		body = stack + " recommends a folder that no backup includes yet."

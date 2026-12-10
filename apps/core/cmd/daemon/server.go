@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -62,6 +63,8 @@ type deps struct {
 	powerProfile  *powerprofile.Service
 	memoryProfile *memprofile.Service
 	powerMeter    *powermeter.Service
+	serverID      string
+	serverName    func(context.Context) string
 }
 
 func features(d deps) []feature {
@@ -74,7 +77,7 @@ func features(d deps) []feature {
 		sysupdates.NewHTTP(d.sysupdates),
 		notifications.NewHTTP(d.notifications, d.channels),
 		hostcfg.NewHTTP(d.hostcfg),
-		system.NewHTTP(d.config, d.runner, logSources{stackUnits{d.stacks}, d.backups, d.hostcfg}),
+		system.NewHTTP(d.config, d.runner, logSources{stackUnits{d.stacks}, d.backups, d.hostcfg}).SetServer(d.serverID, d.serverName),
 		metrics.NewHTTP(d.metrics),
 		drafts.NewHTTP(d.drafts),
 		llm.NewHTTP(d.assistant),

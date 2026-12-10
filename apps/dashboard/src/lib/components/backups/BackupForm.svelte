@@ -14,14 +14,13 @@
     newSource,
     allTicked,
     parseSchedule,
-    selectableFolders,
-    tickFolders,
+    selectableStacks,
+    tickStacks,
     toCron,
     WEEKDAYS,
     type Backup,
     type Coverage,
     type Destination,
-    type FolderRef,
     type SourceDraft,
   } from "#lib/backups.ts";
 
@@ -30,8 +29,8 @@
     backup: Backup | null;
     coverage: Coverage | undefined;
     destinations: Destination[];
-    /** Recommended folders to tick when the form opens. */
-    preselect?: { stack: string; key: string }[];
+    /** Stacks to tick when the form opens. */
+    preselect?: string[];
     onSaved: () => void;
     onClose: () => void;
     onDelete?: (b: Backup) => void;
@@ -48,9 +47,10 @@
   let draft = $state(
     untrack(() => {
       const d = draftOf(backup);
-      for (const p of preselect) {
-        if (!d.sources.some((s) => s.kind === "stack" && s.stack === p.stack && s.folder === p.key))
-          d.sources.push(newSource("stack", { stack: p.stack, folder: p.key }));
+      for (const stack of preselect) {
+        if (!d.sources.some((s) => s.kind === "stack" && s.stack === stack)) {
+          d.sources.push(newSource("stack", { stack }));
+        }
       }
       return d;
     }),
@@ -60,56 +60,59 @@
 
   const problem = $derived(draftProblem(draft));
   const allStacks = $derived(coverage?.stacks ?? []);
-  const folderOf = (stack: string, key: string) => allStacks.find((s) => s.stack === stack)?.folders.find((f) => f.key === key);
-  /** Stack folders this backup already included when opened: kept visible even when their stack is stopped. */
-  const initialStackFolders = untrack(
-    () => new Set(draft.sources.filter((s) => s.kind === "stack").map((s) => `${s.stack}\u0000${s.folder}`)),
-  );
-  /** Stack folders this backup includes that their stack no longer recommends, or whose stack is gone. */
-  const orphans = $derived(draft.sources.filter((s) => s.kind === "stack" && !folderOf(s.stack, s.folder)));
+  const stackOf = (name: string) => allStacks.find((s) => s.stack === name);
+  /** Stacks this backup already included when opened: kept visible even when stopped. */
+  const initialStacks = untrack(() => new Set(draft.sources.filter((s) => s.kind === "stack").map((s) => s.stack)));
+  /** Stacks this backup includes that are no longer installed. */
+  const orphans = $derived(draft.sources.filter((s) => s.kind === "stack" && !stackOf(s.stack)));
   const custom = $derived(draft.sources.filter((s) => s.kind === "path"));
-  const hasCore = $derived(draft.sources.some((s) => s.kind === "core"));
-  const has = (stack: string, key: string) => draft.sources.some((s) => s.kind === "stack" && s.stack === stack && s.folder === key);
-  /** Running stacks, plus any folder of a stopped stack that this backup already includes. */
-  const stacks = $derived(
-    allStacks
-      .map((st) => ({
-        ...st,
-        folders: st.running
-          ? st.folders
-          : st.folders.filter((f) => initialStackFolders.has(`${st.stack}\u0000${f.key}`) || has(st.stack, f.key)),
-      }))
-      .filter((st) => st.folders.length > 0),
-  );
+  const hasServer = $derived(draft.sources.some((s) => s.kind === "server"));
+  const stackSource = (name: string) => draft.sources.find((s) => s.kind === "stack" && s.stack === name);
+  /** Running stacks, plus any stopped stack that this backup already includes. */
+  const stacks = $derived(allStacks.filter((st) => st.running || initialStacks.has(st.stack) || !!stackSource(st.stack)));
 
-  function setCore(on: boolean) {
-    if (on && !hasCore) draft.sources.unshift(newSource("core"));
-    if (!on) draft.sources = draft.sources.filter((s) => s.kind !== "core");
+  function setServer(on: boolean) {
+    if (on && !hasServer) draft.sources.unshift(newSource("server"));
+    if (!on) draft.sources = draft.sources.filter((s) => s.kind !== "server");
   }
-  /** Settings of folders unticked in this dialog, so ticking one again brings them back. */
+  /** Settings of stacks unticked in this dialog, so ticking one again brings them back. */
   const parked = new Map<string, SourceDraft>();
-  const setFolders = (folders: FolderRef[], on: boolean) => (draft.sources = tickFolders(draft.sources, folders, on, parked));
-  const setFolder = (stack: string, key: string, on: boolean) => setFolders([{ stack, key }], on);
-  /** The folders that can be ticked: one that cannot be found on the server stays out of Select all. */
-  const selectable = $derived(selectableFolders(stacks));
+  function setStacks(names: string[], on: boolean) {
+    draft.sources = tickStacks(draft.sources, names, on, parked);
+  }
+  const setStack = (name: string, on: boolean) => setStacks([name], on);
+  function setFolderIncluded(src: SourceDraft, key: string, include: boolean) {
+    if (include) src.skipFolders = src.skipFolders.filter((k) => k !== key);
+    else if (!src.skipFolders.includes(key)) src.skipFolders.push(key);
+  }
+  const selectable = $derived(selectableStacks(stacks));
   const everything = $derived(allTicked(draft.sources, selectable));
-  const remove = (s: SourceDraft) => (draft.sources = draft.sources.filter((x) => x !== s));
+  function remove(s: SourceDraft) {
+    draft.sources = draft.sources.filter((x) => x !== s);
+  }
   function setDestination(destId: number, on: boolean) {
     if (on && !draft.destinations.includes(destId)) draft.destinations.push(destId);
     if (!on) draft.destinations = draft.destinations.filter((d) => d !== destId);
   }
 
-  /** Others that already include a folder, leaving this backup out. */
+  /** Others that already include a stack, leaving this backup out. */
   const alsoIn = (names: string[]) => names.filter((n) => n !== backup?.name);
 
   function sourceLabel(s: SourceDraft): string {
-    if (s.kind === "core") return "Server settings";
+    if (s.kind === "server") return "Server Settings";
     if (s.kind === "path") return s.path;
-    return `${stackTitle(s.stack)}: ${folderOf(s.stack, s.folder)?.label ?? s.folder}`;
+    return stackTitle(s.stack);
   }
   function defaultRemote(s: SourceDraft): string {
-    const host = s.kind === "path" ? s.path : s.kind === "stack" ? (folderOf(s.stack, s.folder)?.host_path ?? "") : "";
-    return host.replace(/^\/+/, "");
+    return s.kind === "path" ? s.path.replace(/^\/+/, "") : "";
+  }
+  function declaredExcludes(s: SourceDraft) {
+    if (s.kind !== "stack") return [];
+    const st = stackOf(s.stack);
+    if (!st) return [];
+    return st.folders
+      .filter((f) => !s.skipFolders.includes(f.key))
+      .flatMap((f) => f.excludes.map((e) => ({ folder: f.label, ...e })));
   }
 
   async function submit(e: SubmitEvent) {
@@ -141,74 +144,89 @@
       <legend class="mb-2 font-semibold">What to Back Up</legend>
 
       <div class="flex flex-wrap items-center gap-x-2">
-        <input type="checkbox" class="accent-accent" aria-label="Server Settings" checked={hasCore} onchange={(e) => setCore(e.currentTarget.checked)} />
+        <input type="checkbox" class="accent-accent" aria-label="Server Settings" checked={hasServer} onchange={(e) => setServer(e.currentTarget.checked)} />
         <Help label="Server Settings">
-          The dashboard's database, the values filled in for the stacks (encrypted) and the list of installed stacks. With these a rebuilt host can bring
-          its stacks back. Small.
+          Backup jobs, destinations, notification channels, host settings, array roles and stack deploy keys. Needed to restore settings on a rebuilt server.
         </Help>
       </div>
 
       {#if selectable.length > 1}
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-muted">Recommended Folders</span>
-          <button type="button" class="btn btn-sm" aria-label="{everything ? 'Deselect' : 'Select'} all recommended folders" onclick={() => setFolders(selectable, !everything)}>
+          <span class="text-muted">Stacks</span>
+          <button type="button" class="btn btn-sm" aria-label="{everything ? 'Deselect' : 'Select'} all stacks" onclick={() => setStacks(selectable, !everything)}>
             {everything ? "Deselect All" : "Select All"}
           </button>
         </div>
       {/if}
 
-      {#each stacks as st (st.stack)}
-        {@const mine = selectable.filter((f) => f.stack === st.stack)}
-        {@const whole = allTicked(draft.sources, mine)}
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 class="font-semibold">{stackTitle(st.stack)}</h3>
-            {#if mine.length > 1}
-              <button type="button" class="btn btn-sm" aria-label="{whole ? 'Deselect' : 'Select'} all folders of {stackTitle(st.stack)}" onclick={() => setFolders(mine, !whole)}>
-                {whole ? "Deselect All" : "Select All"}
-              </button>
-            {/if}
-          </div>
-          <ul class="mt-1 grid gap-1.5">
-            {#each st.folders as f (f.key)}
-              {@const others = alsoIn(f.covered_by)}
-              <li>
-                <label class="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5 accent-accent"
-                    checked={has(st.stack, f.key)}
-                    disabled={!!f.problem && !has(st.stack, f.key)}
-                    onchange={(e) => setFolder(st.stack, f.key, e.currentTarget.checked)}
-                  />
-                  <span class="min-w-0 flex-1">
-                    {f.label}
-                    <span class="block truncate text-xs text-muted" title={f.host_path || undefined}>{f.host_path || "–"}</span>
-                    {#if others.length > 0}<span class="block text-xs text-muted">Also in {others.join(", ")}</span>{/if}
-                    {#if f.problem}<span class="block text-xs text-warn">{f.problem}</span>{/if}
-                  </span>
-                </label>
-              </li>
-            {/each}
-          </ul>
-        </div>
+      {#if stacks.length > 0}
+        <ul class="grid gap-2">
+          {#each stacks as st (st.stack)}
+            {@const src = stackSource(st.stack)}
+            {@const others = alsoIn(st.covered_by)}
+            <li class="rounded-md border border-line px-3 py-2">
+              <label class="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  class="mt-0.5 accent-accent"
+                  aria-label={stackTitle(st.stack)}
+                  checked={!!src}
+                  onchange={(e) => setStack(st.stack, e.currentTarget.checked)}
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="font-semibold">{stackTitle(st.stack)}</span>
+                  {#if st.folders.length === 0}
+                    <span class="block text-xs text-muted">Settings only</span>
+                  {:else if !src}
+                    <span class="block truncate text-xs text-muted">{st.folders.map((f) => f.label).join(", ")}</span>
+                  {/if}
+                  {#if others.length > 0}<span class="block text-xs text-muted">Also in {others.join(", ")}</span>{/if}
+                </span>
+              </label>
+              {#if src && st.folders.length > 0}
+                <ul class="mt-2 ml-6 grid gap-1.5 border-l border-line pl-3">
+                  {#each st.folders as f (f.key)}
+                    {@const included = !src.skipFolders.includes(f.key)}
+                    <li>
+                      <label class="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          class="mt-0.5 accent-accent"
+                          aria-label="{stackTitle(st.stack)}: {f.label}"
+                          checked={included}
+                          onchange={(e) => setFolderIncluded(src, f.key, e.currentTarget.checked)}
+                        />
+                        <span class="min-w-0 flex-1">
+                          <span class={included ? "" : "text-muted line-through"}>{f.label}</span>
+                          {#if !included}<span class="ml-1.5 text-xs text-muted">Skipped</span>{/if}
+                          <span class="block truncate text-xs text-muted" title={f.host_path || undefined}>{f.host_path || "–"}</span>
+                          {#if f.problem && included}<span class="block text-xs text-warn">{f.problem}</span>{/if}
+                        </span>
+                      </label>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </li>
+          {/each}
+        </ul>
       {:else}
-        <p class="text-muted">No stack recommends folders yet.</p>
-      {/each}
+        <p class="text-muted">No stacks installed yet.</p>
+      {/if}
 
       {#if orphans.length > 0}
         <div>
           <h3 class="font-semibold">
-            <Help label="No Longer Recommended">
-              The stack was removed or no longer recommends these folders. Each run reports them as failed until they are removed here.
+            <Help label="Removed Stacks">
+              These stacks are no longer installed. Each run reports them as failed until they are removed here.
             </Help>
           </h3>
           <ul class="mt-1 grid gap-1.5">
-            {#each orphans as s (s.stack + s.folder)}
+            {#each orphans as s (s.stack)}
               <li class="flex flex-wrap items-center gap-3">
-                <span class="min-w-0 truncate" title="{s.stack}: {s.folder}">{s.stack}: {s.folder}</span>
+                <span class="min-w-0 truncate" title={s.stack}>{s.stack}</span>
                 <Pill tone="warn">missing</Pill>
-                <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove Folder</button>
+                <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove Stack</button>
               </li>
             {/each}
           </ul>
@@ -318,68 +336,67 @@
           />
         </div>
 
-        {#if draft.sources.some((s) => s.kind !== "path" || s.path.trim())}
+        {#if draft.sources.some((s) => s.kind === "stack" || (s.kind === "path" && s.path.trim()))}
           <div class="grid gap-3">
-            <h3 class="font-semibold">Per Folder</h3>
+            <h3 class="font-semibold">Per Source</h3>
             {#each draft.sources as s, i (i)}
-              {#if s.kind !== "path" || s.path.trim()}
-                {@const declared = s.kind === "stack" ? (folderOf(s.stack, s.folder)?.excludes ?? []) : []}
+              {#if s.kind === "stack" || (s.kind === "path" && s.path.trim())}
+                {@const declared = declaredExcludes(s)}
                 <div class="grid gap-2 rounded-md border border-line px-3 py-2">
                   <h4 class="truncate font-semibold" title={sourceLabel(s)}>{sourceLabel(s)}</h4>
-                  <div class="grid gap-1">
-                    <div class="flex items-baseline justify-between gap-2">
-                      <label for="{id}-remote-{i}" class="text-muted">
-                        <Help label="Folder at the Destination">
-                          Where this folder goes at an S3 or rclone destination. Empty keeps the path it has on the host; / is the top of the destination.
-                        </Help>
-                      </label>
-                      <span class="text-xs text-muted">optional</span>
+                  {#if s.kind === "path"}
+                    <div class="grid gap-1">
+                      <div class="flex items-baseline justify-between gap-2">
+                        <label for="{id}-remote-{i}" class="text-muted">
+                          <Help label="Folder at the Destination">
+                            Where this folder goes at an S3 destination. Empty keeps the path it has on the host; / is the top of the destination.
+                          </Help>
+                        </label>
+                        <span class="text-xs text-muted">optional</span>
+                      </div>
+                      <input id="{id}-remote-{i}" class="input" autocomplete="off" placeholder={defaultRemote(s) || "Same as on the host"} bind:value={s.remote} />
                     </div>
-                    <input id="{id}-remote-{i}" class="input" autocomplete="off" placeholder={defaultRemote(s) || "Same as on the host"} bind:value={s.remote} />
-                  </div>
+                  {/if}
                   <div class="flex flex-wrap items-center gap-x-2">
                     <input type="checkbox" class="accent-accent" aria-label="Compare by Size Only" bind:checked={s.sizeOnly} />
                     <Help label="Compare by Size Only">
-                      Treats a file as unchanged when its size is the same, whatever its date. For a folder first uploaded with another tool. S3 and rclone
-                      only.
+                      Treats a file as unchanged when its size is the same, whatever its date. For a folder first uploaded with another tool. S3 only.
                     </Help>
                   </div>
-                  {#if s.kind !== "core"}
-                    <div class="grid gap-1.5">
-                      <span class="text-muted">
-                        <Help label="Skip Patterns">
-                          Leaves files out, such as caches. A pattern starts with / (top of the folder) or **/ (anywhere) and may use * and ?. A destination
-                          that deletes removed files deletes skipped ones too.
-                        </Help>
-                      </span>
-                      {#if declared.length > 0}
-                        <table class="w-full border-collapse text-left text-xs">
-                          <thead>
-                            <tr class="border-b border-line">
-                              <th scope="col" class="label py-1 pr-3">Set by the Stack</th>
-                              <th scope="col" class="label py-1">Reason</th>
+                  <div class="grid gap-1.5">
+                    <span class="text-muted">
+                      <Help label="Skip Patterns">
+                        Leaves files out, such as caches. A pattern starts with / (top of the folder) or **/ (anywhere) and may use * and ?. A destination
+                        that deletes removed files deletes skipped ones too.
+                      </Help>
+                    </span>
+                    {#if declared.length > 0}
+                      <table class="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr class="border-b border-line">
+                            <th scope="col" class="label py-1 pr-3">Set by the Stack</th>
+                            <th scope="col" class="label py-1">Reason</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {#each declared as e, j (`${e.folder}-${e.pattern}-${j}`)}
+                            <tr class="align-baseline">
+                              <td class="py-0.5 pr-3">{e.pattern}</td>
+                              <td class="py-0.5 text-muted">{e.reason || "–"}</td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {#each declared as e (e.pattern)}
-                              <tr class="align-baseline">
-                                <td class="py-0.5 pr-3">{e.pattern}</td>
-                                <td class="py-0.5 text-muted">{e.reason || "–"}</td>
-                              </tr>
-                            {/each}
-                          </tbody>
-                        </table>
-                      {/if}
-                      {#each s.excludes as e, j (j)}
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <input class="input min-w-0 flex-1 basis-28" aria-label="Skip pattern" autocomplete="off" placeholder="/cache/**" bind:value={e.pattern} />
-                          <input class="input min-w-0 flex-1 basis-28" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason" bind:value={e.reason} />
-                          <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove Pattern</button>
-                        </div>
-                      {/each}
-                      <div><button type="button" class="btn btn-sm" onclick={() => s.excludes.push({ pattern: "", reason: "" })}>Add Skip Pattern</button></div>
-                    </div>
-                  {/if}
+                          {/each}
+                        </tbody>
+                      </table>
+                    {/if}
+                    {#each s.excludes as e, j (j)}
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <input class="input min-w-0 flex-1 basis-28" aria-label="Skip pattern" autocomplete="off" placeholder="/cache/**" bind:value={e.pattern} />
+                        <input class="input min-w-0 flex-1 basis-28" aria-label="Why it is skipped" autocomplete="off" placeholder="Reason" bind:value={e.reason} />
+                        <button type="button" class="btn btn-sm" aria-label="Remove the pattern {e.pattern}" onclick={() => s.excludes.splice(j, 1)}>Remove Pattern</button>
+                      </div>
+                    {/each}
+                    <div><button type="button" class="btn btn-sm" onclick={() => s.excludes.push({ pattern: "", reason: "" })}>Add Skip Pattern</button></div>
+                  </div>
                 </div>
               {/if}
             {/each}

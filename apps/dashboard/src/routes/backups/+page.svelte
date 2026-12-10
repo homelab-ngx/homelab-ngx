@@ -23,7 +23,7 @@
     dayMarks,
     describeKeep,
     destinationWhere,
-    ignoredFolders,
+    ignoredStacks,
     KIND_LABEL,
     uncovered,
     type Backup,
@@ -54,7 +54,7 @@
   const backupIdByName = $derived(new Map(list.map((b) => [b.name, b.id])));
   const dests = $derived(destinations.data ?? []);
   const missing = $derived(uncovered(coverage.data));
-  const ignored = $derived(ignoredFolders(coverage.data));
+  const ignored = $derived(ignoredStacks(coverage.data));
   const summary = $derived.by(() => {
     if (backups.isPending) return "Loading…";
     if (list.length === 0) return "No backups";
@@ -65,7 +65,7 @@
 
   let error = $state("");
   /** Open dialogs. */
-  let form = $state<{ backup: Backup | null; preselect: { stack: string; key: string }[] } | null>(null);
+  let form = $state<{ backup: Backup | null; preselect: string[] } | null>(null);
   let destForm = $state<{ destination: Destination | null } | null>(null);
   let password = $state<{ destination: Destination; generated: string } | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
@@ -116,10 +116,10 @@
     });
 
   const duplicate = (d: Destination) => op.mutate(() => call(api.POST("/backup-destinations/{id}/duplicate", at(d.id))));
-  const ignoreFolder = (stack: string, folder: string) =>
-    op.mutate(() => call(api.POST("/backup-coverage/ignored", { body: { stack, folder } })));
-  const unignoreFolder = (stack: string, folder: string) =>
-    op.mutate(() => call(api.DELETE("/backup-coverage/ignored", { params: { query: { stack, folder } } })));
+  const ignoreStack = (stack: string) =>
+    op.mutate(() => call(api.POST("/backup-coverage/ignored", { body: { stack } })));
+  const unignoreStack = (stack: string) =>
+    op.mutate(() => call(api.DELETE("/backup-coverage/ignored", { params: { query: { stack } } })));
 
   async function test(d: Destination) {
     tests[d.id] = "running";
@@ -147,11 +147,14 @@
   const goesTo = (b: Backup) => b.destinations.map((d) => d.name).join(", ");
   /** A backup's setup problems, one sentence each under its name. */
   function setupProblems(b: Backup): string[] {
-    const lost = b.sources.filter((s) => s.problem).length;
+    const lost = b.sources.reduce(
+      (n, s) => n + (s.problem ? 1 : 0) + s.folders.filter((f) => !f.skipped && !!f.problem).length,
+      0,
+    );
     return [
       b.destinations.length === 0 ? "No destination is set." : "",
       b.destinations.some((d) => !d.ready) ? "A destination password is not saved." : "",
-      lost === 1 ? "1 folder is not found." : lost > 1 ? `${lost} folders are not found.` : "",
+      lost === 1 ? "1 source is not found." : lost > 1 ? `${lost} sources are not found.` : "",
     ].filter(Boolean);
   }
 </script>
@@ -191,22 +194,21 @@
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Pill tone="warn">not backed up</Pill>
           <p>
-            <Help label="{missing.length} recommended folder{missing.length === 1 ? '' : 's'}">
-              Each stack lists the folders worth keeping, such as database copies or photos. None is copied until it is added to a backup, so a large folder
-              never uploads unasked.
+            <Help label="{missing.length} stack{missing.length === 1 ? '' : 's'}">
+              Running stacks are not copied until they are added to a backup, so nothing uploads unasked.
             </Help>
           </p>
         </div>
         <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-          {#each missing as m (m.stack + m.key)}
+          {#each missing as m (m.stack)}
             <li class="inline-flex items-center gap-1.5">
-              <span>{title(m.stack)}: {m.label}</span>
+              <span>{title(m.stack)}</span>
               <button
                 type="button"
                 class="link text-xs"
                 disabled={op.isPending}
-                aria-label="Ignore {title(m.stack)}: {m.label}"
-                onclick={() => ignoreFolder(m.stack, m.key)}
+                aria-label="Ignore {title(m.stack)}"
+                onclick={() => ignoreStack(m.stack)}
               >
                 Ignore
               </button>
@@ -227,9 +229,9 @@
           class="btn"
           disabled={dests.length === 0}
           title={dests.length === 0 ? "Add a destination first." : ""}
-          onclick={() => (form = { backup: targetBackup, preselect: missing })}
+          onclick={() => (form = { backup: targetBackup, preselect: missing.map((m) => m.stack) })}
         >
-          Review Folders
+          Review Stacks
         </button>
       </div>
     </div>
@@ -238,17 +240,17 @@
 
 {#if ignored.length > 0}
   <div class="mt-3">
-    <Disclosure label="Ignored Folders" summary="{ignored.length} folder{ignored.length === 1 ? '' : 's'}">
+    <Disclosure label="Ignored Stacks" summary="{ignored.length} stack{ignored.length === 1 ? '' : 's'}">
       <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
-        {#each ignored as m (m.stack + m.key)}
+        {#each ignored as m (m.stack)}
           <li class="inline-flex items-center gap-1.5">
-            <span>{title(m.stack)}: {m.label}</span>
+            <span>{title(m.stack)}</span>
             <button
               type="button"
               class="link text-xs"
               disabled={op.isPending}
-              aria-label="Restore {title(m.stack)}: {m.label}"
-              onclick={() => unignoreFolder(m.stack, m.key)}
+              aria-label="Restore {title(m.stack)}"
+              onclick={() => unignoreStack(m.stack)}
             >
               Restore
             </button>
@@ -284,7 +286,7 @@
       {#if dests.length === 0}
         <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>Add Destination</button>
       {:else}
-        <button type="button" class="btn btn-primary" onclick={() => (form = { backup: null, preselect: missing })}>Add Backup</button>
+        <button type="button" class="btn btn-primary" onclick={() => (form = { backup: null, preselect: missing.map((m) => m.stack) })}>Add Backup</button>
       {/if}
     </div>
   </div>

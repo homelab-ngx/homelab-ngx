@@ -32,13 +32,12 @@ func TestRewritePaths(t *testing.T) {
 	}
 
 	seed := []store.InsertBackupSourceParams{
-		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/photos", Excludes: "[]", Position: 0},
-		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/docs", RemotePath: sptr("custom/docs"), Excludes: "[]", Position: 1},
-		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/root", RemotePath: sptr(""), Excludes: "[]", Position: 2},
-		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank2/other", Excludes: "[]", Position: 3},
-		{BackupID: b.Id, Kind: string(SourceStack), Stack: "immich", Folder: "library", Excludes: "[]", Position: 4},
-		{BackupID: b.Id, Kind: string(SourceStack), Stack: "immich", Folder: "thumbs", RemotePath: sptr("immich-custom"), Excludes: "[]", Position: 5},
-		{BackupID: b.Id, Kind: string(SourceCore), Excludes: "[]", Position: 6},
+		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/photos", SkipFolders: "[]", Excludes: "[]", Position: 0},
+		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/docs", RemotePath: sptr("custom/docs"), SkipFolders: "[]", Excludes: "[]", Position: 1},
+		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank/root", RemotePath: sptr(""), SkipFolders: "[]", Excludes: "[]", Position: 2},
+		{BackupID: b.Id, Kind: string(SourcePath), Path: "/var/mnt/tank2/other", SkipFolders: "[]", Excludes: "[]", Position: 3},
+		{BackupID: b.Id, Kind: string(SourceStack), Stack: "immich", SkipFolders: "[]", Excludes: "[]", Position: 4},
+		{BackupID: b.Id, Kind: string(SourceServer), SkipFolders: "[]", Excludes: "[]", Position: 5},
 	}
 	for _, row := range seed {
 		if err := h.q.InsertBackupSource(ctx, row); err != nil {
@@ -61,8 +60,8 @@ func TestRewritePaths(t *testing.T) {
 	if len(rows) != len(seed) {
 		t.Fatalf("rows = %d, want %d", len(rows), len(seed))
 	}
-	wantPath := []string{"/pool/photos", "/pool/docs", "/pool/root", "/var/mnt/tank2/other", "", "", ""}
-	wantRemote := []*string{nil, sptr("custom/docs"), sptr(""), nil, nil, sptr("immich-custom"), nil}
+	wantPath := []string{"/pool/photos", "/pool/docs", "/pool/root", "/var/mnt/tank2/other", "", ""}
+	wantRemote := []*string{nil, sptr("custom/docs"), sptr(""), nil, nil, nil}
 	for i, row := range rows {
 		if row.Path != wantPath[i] {
 			t.Errorf("row %d path = %q, want %q", i, row.Path, wantPath[i])
@@ -76,7 +75,7 @@ func TestRewritePaths(t *testing.T) {
 	}
 
 	// After the stack rewrites its own path variables, buildPlan uses the new
-	// host path for both Path and mirrored RemotePath.
+	// host path and places stack folders under <stack>/<folder-key> on s3.
 	h.stacks.folders[0].Folders[0].HostPath = "/pool/immich"
 	h.stacks.folders[0].Folders[1].HostPath = "/pool/immich-thumbs"
 	row, err := h.q.GetBackup(ctx, b.Id)
@@ -96,8 +95,8 @@ func TestRewritePaths(t *testing.T) {
 		"/pool/docs":           "custom/docs",
 		"/pool/root":           "",
 		"/var/mnt/tank2/other": "var/mnt/tank2/other",
-		"/pool/immich":         "pool/immich",
-		"/pool/immich-thumbs":  "immich-custom",
+		"/pool/immich":         "immich/library",
+		"/pool/immich-thumbs":  "immich/thumbs",
 	} {
 		if got := gotByPath[path]; got != want {
 			t.Errorf("plan remote path for %q = %q, want %q", path, got, want)

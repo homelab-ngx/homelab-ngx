@@ -42,6 +42,7 @@ import {
   runBackup,
   searchMarketplace,
   setStackEgress,
+  sourceTargets,
   stackOf,
   startStop,
   tick,
@@ -147,15 +148,16 @@ function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
   for (const b of h.backups) {
     const r = b.recent_runs.find((x) => x.id === id);
     if (!r) continue;
-    const snaps = b.sources.filter((s) => s.host_path.startsWith("/pool") || s.host_path.startsWith("/cache")).length;
-    const live = b.sources.length - snaps;
+    const targets = sourceTargets(b.sources);
+    const snaps = targets.filter((t) => t.path.startsWith("/pool") || t.path.startsWith("/cache")).length;
+    const live = targets.length - snaps;
     const stepResult =
       r.result === "failure" ? ("failure" as const) : r.result === "cancelled" ? ("cancelled" as const) : ("success" as const);
     const steps: Schema<"BackupRunStep">[] = [];
     if (snaps > 0) {
       steps.push({ kind: "snapshots", result: "success", count: snaps, live_count: 0, started_at: r.started_at, finished_at: r.started_at, error: "" });
     }
-    steps.push({ kind: "copy", result: stepResult, count: b.sources.length, live_count: live, started_at: r.started_at, finished_at: r.finished_at, error: r.error });
+    steps.push({ kind: "copy", result: stepResult, count: targets.length, live_count: live, started_at: r.started_at, finished_at: r.finished_at, error: r.error });
     if (snaps > 0) {
       steps.push({ kind: "cleanup", result: "success", count: snaps, live_count: 0, started_at: r.finished_at, finished_at: r.finished_at, error: "" });
     }
@@ -163,13 +165,13 @@ function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
       ...r,
       steps,
       progress: null,
-      items: b.sources.map((s) => ({
+      items: targets.map((t) => ({
         kind: "folder" as const,
-        label: s.label,
-        path: s.host_path,
+        label: t.label,
+        path: t.path,
         destination: b.destinations[0]?.name ?? "",
-        bytes: Math.round(r.bytes / b.sources.length),
-        files: Math.round(r.files / b.sources.length),
+        bytes: targets.length ? Math.round(r.bytes / targets.length) : 0,
+        files: targets.length ? Math.round(r.files / targets.length) : 0,
         error: r.error,
         note: "",
         result:
@@ -184,36 +186,42 @@ function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
 
 function coverage(h: Host): Schema<"Coverage"> {
   const stacks = h.stacks
-    .filter((s) => s.approved?.manifest.backup?.folders?.length)
-    .map((s) => ({
-      stack: s.name,
-      running: s.running,
-      prepare: s.approved!.manifest.backup!.prepare ?? "",
-      folders: s.approved!.manifest.backup!.folders!.map((f) => {
-        const key = `${s.name}/${f.label}`;
-        return {
-          key,
-          label: f.label,
-          host_path:
-            f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
-          covered_by: h.backups
-            .filter((b) =>
-              b.sources.some((x) => x.stack === s.name && x.label === f.label),
-            )
-            .map((b) => b.name),
-          excludes: [],
-          problem: "",
-          ignored: h.ignoredFolders.has(`${s.name}\0${key}`),
-        };
-      }),
-    }));
+    .filter((s) => s.approved)
+    .map((s) => {
+      const coveredBy = h.backups
+        .filter((b) => b.enabled && b.destinations.length > 0 && b.sources.some((x) => x.kind === "stack" && x.stack === s.name))
+        .map((b) => b.name);
+      return {
+        stack: s.name,
+        running: s.running,
+        prepare: s.approved!.manifest.backup?.prepare ?? "",
+        covered_by: coveredBy,
+        ignored: h.ignoredStacks.has(s.name),
+        folders: (s.approved!.manifest.backup?.folders ?? []).map((f) => {
+          const key = f.variable ?? f.path ?? f.label;
+          return {
+            key,
+            label: f.label,
+            host_path:
+              f.path ?? s.variables.find((v) => v.name === f.variable)?.value ?? "",
+            covered_by: h.backups
+              .filter(
+                (b) =>
+                  b.enabled &&
+                  b.destinations.length > 0 &&
+                  b.sources.some((x) => x.kind === "stack" && x.stack === s.name && !x.skip_folders.includes(key)),
+              )
+              .map((b) => b.name),
+            excludes: [],
+            problem: "",
+          };
+        }),
+      };
+    });
   return {
     stacks,
     warn: h.backupSettings.warn_uncovered,
-    uncovered: stacks
-      .filter((s) => s.running)
-      .flatMap((s) => s.folders)
-      .filter((f) => !f.ignored && f.covered_by.length === 0).length,
+    uncovered: stacks.filter((s) => s.running && !s.ignored && s.covered_by.length === 0).length,
   };
 }
 
@@ -785,7 +793,13 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       c.query.get("range") ?? "7d",
       c.query.get("idle_only") === "true",
     ),
-  "/version": (h) => ({ version: h.image.core.active, commit: "demo", booted_at: Math.floor(h.now() / 1000) - 6 * 86400 }),
+  "/version": (h) => ({
+    version: h.image.core.active,
+    commit: "demo",
+    booted_at: Math.floor(h.now() / 1000) - 6 * 86400,
+    server_id: "00000000-0000-4000-8000-000000000001",
+    server_name: "homelab",
+  }),
 };
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
@@ -855,9 +869,8 @@ const posts: Acts<"post"> = {
   ),
   "/backup-coverage/ignored": (h, c) => {
     const stack = String(c.body.stack ?? "").trim();
-    const folder = String(c.body.folder ?? "").trim();
-    if (!stack || !folder) throw new DemoProblem(400, "invalid_folder", "stack and folder are required");
-    h.ignoredFolders.add(`${stack}\0${folder}`);
+    if (!stack) throw new DemoProblem(400, "invalid_stack", "stack is required");
+    h.ignoredStacks.add(stack);
     return { status: 204 };
   },
   "/system-updates/image/download": (h) => ({
@@ -1086,9 +1099,8 @@ const deletes: Acts<"delete"> = {
   ),
   "/backup-coverage/ignored": (h, c) => {
     const stack = (c.query.get("stack") ?? "").trim();
-    const folder = (c.query.get("folder") ?? "").trim();
-    if (!stack || !folder) throw new DemoProblem(400, "invalid_folder", "stack and folder are required");
-    h.ignoredFolders.delete(`${stack}\0${folder}`);
+    if (!stack) throw new DemoProblem(400, "invalid_stack", "stack is required");
+    h.ignoredStacks.delete(stack);
     return { status: 204 };
   },
   "/storage/pools/{uuid}": (h, c) => (

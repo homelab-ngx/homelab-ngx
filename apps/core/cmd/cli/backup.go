@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -113,6 +114,137 @@ func backupCmd() *cli.Command {
 					}
 					return printJSON(b)
 				})},
+			{
+				Name: "add", Usage: "Create a backup (flags go before the name)", ArgsUsage: "<name>",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs only by hand"},
+					&cli.BoolFlag{Name: "disabled", Usage: "create the backup turned off"},
+					&cli.StringSliceFlag{Name: "dest", Usage: "destination name or id (repeatable)"},
+					&cli.StringSliceFlag{Name: "stack", Usage: "include a stack (repeatable)"},
+					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended folder of an included stack as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "path", Usage: "include a custom host folder (repeatable)"},
+					&cli.BoolFlag{Name: "server", Usage: "include the server snapshot"},
+					&cli.StringFlag{Name: "bwlimit", Usage: "upload limit, e.g. 4M"},
+					&cli.IntFlag{Name: "transfers", Usage: "parallel transfers; 0 keeps the tool's default"},
+					&cli.StringFlag{Name: "healthcheck", Usage: "healthcheck ping URL or check id"},
+				},
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 1, "homelab backup add [flags] <name>"); err != nil {
+						return err
+					}
+					destIDs, err := resolveDestIDs(c, c.StringSlice("dest"))
+					if err != nil {
+						return err
+					}
+					sources, err := buildSourcesFromFlags(c.Bool("server"), c.StringSlice("stack"), c.StringSlice("skip-folder"), c.StringSlice("path"))
+					if err != nil {
+						return err
+					}
+					enabled := !c.Bool("disabled")
+					in := backups.BackupInput{
+						Name:           c.Args().First(),
+						Enabled:        &enabled,
+						Schedule:       c.String("schedule"),
+						Bwlimit:        c.String("bwlimit"),
+						Transfers:      c.Int("transfers"),
+						HealthcheckUrl: c.String("healthcheck"),
+						Sources:        sources,
+						DestinationIds: destIDs,
+					}
+					b, err := call[backups.Backup](c.Context, http.MethodPost, "/backups", in)
+					if err != nil {
+						return err
+					}
+					return emit(c, b, "Created backup "+b.Name)
+				},
+			},
+			{
+				Name: "set", Usage: "Change a backup's settings, destinations or sources (flags go before the name)", ArgsUsage: "<backup>",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "name", Usage: "rename the backup"},
+					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs only by hand"},
+					&cli.StringSliceFlag{Name: "dest", Usage: "replace destinations with these names or ids (repeatable)"},
+					&cli.StringSliceFlag{Name: "add-stack", Usage: "add a stack source (repeatable)"},
+					&cli.StringSliceFlag{Name: "rm-stack", Usage: "remove a stack source (repeatable)"},
+					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended folder as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "unskip-folder", Usage: "stop skipping a recommended folder as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "add-path", Usage: "add a custom host folder (repeatable)"},
+					&cli.StringSliceFlag{Name: "rm-path", Usage: "remove a custom host folder (repeatable)"},
+					&cli.BoolFlag{Name: "server", Usage: "include (--server) or remove (--server=false) the server snapshot"},
+					&cli.StringFlag{Name: "bwlimit", Usage: "upload limit, e.g. 4M"},
+					&cli.IntFlag{Name: "transfers", Usage: "parallel transfers; 0 keeps the tool's default"},
+					&cli.StringFlag{Name: "healthcheck", Usage: "healthcheck ping URL or check id"},
+				},
+				Action: one("homelab backup set [flags] <backup>", func(c *cli.Context, id int64, _ string) error {
+					var patch backups.BackupPatch
+					if c.IsSet("name") {
+						v := c.String("name")
+						patch.Name = &v
+					}
+					if c.IsSet("schedule") {
+						v := c.String("schedule")
+						patch.Schedule = &v
+					}
+					if c.IsSet("bwlimit") {
+						v := c.String("bwlimit")
+						patch.Bwlimit = &v
+					}
+					if c.IsSet("transfers") {
+						v := c.Int("transfers")
+						patch.Transfers = &v
+					}
+					if c.IsSet("healthcheck") {
+						v := c.String("healthcheck")
+						patch.HealthcheckUrl = &v
+					}
+					if c.IsSet("dest") {
+						destIDs, err := resolveDestIDs(c, c.StringSlice("dest"))
+						if err != nil {
+							return err
+						}
+						patch.DestinationIds = &destIDs
+					}
+					editSources := c.IsSet("add-stack") || c.IsSet("rm-stack") ||
+						c.IsSet("skip-folder") || c.IsSet("unskip-folder") ||
+						c.IsSet("add-path") || c.IsSet("rm-path") || c.IsSet("server")
+					if editSources {
+						cur, err := call[backups.Backup](c.Context, http.MethodGet, backupPath(id, ""), nil)
+						if err != nil {
+							return err
+						}
+						var serverOpt *bool
+						if c.IsSet("server") {
+							v := c.Bool("server")
+							serverOpt = &v
+						}
+						next, err := applySourceEdits(cur.Sources, sourceEdits{
+							addStacks:     c.StringSlice("add-stack"),
+							rmStacks:      c.StringSlice("rm-stack"),
+							skipFolders:   c.StringSlice("skip-folder"),
+							unskipFolders: c.StringSlice("unskip-folder"),
+							addPaths:      c.StringSlice("add-path"),
+							rmPaths:       c.StringSlice("rm-path"),
+							server:        serverOpt,
+						})
+						if err != nil {
+							return err
+						}
+						patch.Sources = &next
+					}
+					b, err := call[backups.Backup](c.Context, http.MethodPatch, backupPath(id, ""), patch)
+					if err != nil {
+						return err
+					}
+					return emit(c, b, "Updated backup "+b.Name)
+				}),
+			},
+			{Name: "rm", Usage: "Delete a backup; its runs stay in the history", ArgsUsage: "<backup>",
+				Action: one("homelab backup rm <backup>", func(c *cli.Context, id int64, ref string) error {
+					if err := send(c.Context, http.MethodDelete, backupPath(id, ""), nil); err != nil {
+						return err
+					}
+					return emit(c, nil, "Deleted backup "+ref)
+				})},
 			{Name: "run", Usage: "Start a backup now", ArgsUsage: "<backup>",
 				Action: one("homelab backup run <backup>", func(c *cli.Context, id int64, ref string) error {
 					started, err := call[backups.BackupRunStarted](c.Context, http.MethodPost, backupPath(id, "/run"), nil)
@@ -129,7 +261,7 @@ func backupCmd() *cli.Command {
 					}
 					return emit(c, map[string]any{"cancelled": ref}, "Stopped backup "+ref)
 				})},
-			{Name: "preview", Usage: "Compare a backup with its destinations and copy nothing (S3 and rclone only)", ArgsUsage: "<backup>",
+			{Name: "preview", Usage: "Compare a backup with its destinations and copy nothing (S3 only)", ArgsUsage: "<backup>",
 				Action: one("homelab backup preview <backup>", func(c *cli.Context, id int64, ref string) error {
 					if err := send(c.Context, http.MethodPost, backupPath(id, "/preview"), nil); err != nil {
 						return err
@@ -241,7 +373,7 @@ func backupCmd() *cli.Command {
 			},
 			{
 				Name:  "coverage",
-				Usage: "List the folders the stacks recommend and the backups that include them",
+				Usage: "List every installed stack and the backups that include it",
 				Action: func(c *cli.Context) error {
 					cov, err := call[backups.Coverage](c.Context, http.MethodGet, "/backup-coverage", nil)
 					if err != nil {
@@ -251,15 +383,23 @@ func backupCmd() *cli.Command {
 						return printJSON(cov)
 					}
 					w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-					fmt.Fprintln(w, "STACK\tFOLDER\tPATH\tBACKED UP BY")
+					fmt.Fprintln(w, "STACK\tSTATE\tBACKED UP BY\tFOLDERS")
 					for _, st := range cov.Stacks {
-						for _, f := range st.Folders {
-							by := "not backed up"
-							if len(f.CoveredBy) > 0 {
-								by = strings.Join(f.CoveredBy, ", ")
-							}
-							fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", st.Stack, f.Label, dash(f.HostPath), by)
+						state := "stopped"
+						if st.Running {
+							state = "running"
 						}
+						by := "not backed up"
+						if len(st.CoveredBy) > 0 {
+							by = strings.Join(st.CoveredBy, ", ")
+						} else if st.Ignored {
+							by = "ignored"
+						}
+						labels := make([]string, 0, len(st.Folders))
+						for _, f := range st.Folders {
+							labels = append(labels, f.Label)
+						}
+						fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", st.Stack, state, by, dash(strings.Join(labels, ", ")))
 					}
 					return w.Flush()
 				},
@@ -277,14 +417,13 @@ func destCmd() *cli.Command {
 		&cli.StringFlag{Name: "bucket", Usage: "s3: bucket"},
 		&cli.StringFlag{Name: "prefix", Usage: "s3: folder inside the bucket"},
 		&cli.StringFlag{Name: "access-key-id", Usage: "s3: access key id"},
-		&cli.StringFlag{Name: "path", Usage: "rclone: bucket or folder on the remote"},
 		&cli.StringFlag{Name: "repository", Usage: "restic: the repository"},
-		&cli.BoolFlag{Name: "delete-removed", Usage: "s3, rclone: also remove files that are gone on the host"},
+		&cli.BoolFlag{Name: "delete-removed", Usage: "s3: also remove files that are gone on the host"},
 		&cli.IntFlag{Name: "keep-daily", Usage: "restic: daily snapshots to keep"},
 		&cli.IntFlag{Name: "keep-weekly", Usage: "restic: weekly snapshots to keep"},
 		&cli.IntFlag{Name: "keep-monthly", Usage: "restic: monthly snapshots to keep"},
 		&cli.IntFlag{Name: "keep-yearly", Usage: "restic: yearly snapshots to keep"},
-		&cli.BoolFlag{Name: "value-stdin", Usage: "read the secret from stdin: s3 the secret access key; rclone the remote's config section; " +
+		&cli.BoolFlag{Name: "value-stdin", Usage: "read the secret from stdin: s3 the secret access key; " +
 			"restic KEY=value lines of backend credentials (a RESTIC_PASSWORD line adds an existing repository)"},
 	}
 	// overlay applies the flags that were given onto in.
@@ -325,14 +464,6 @@ func destCmd() *cli.Command {
 				}
 			}
 			in.S3.SecretAccessKey = strings.TrimSpace(secret)
-		case backups.KindRclone:
-			if in.Rclone == nil {
-				in.Rclone = &backups.RcloneInput{}
-			}
-			if c.IsSet("path") {
-				in.Rclone.Path = c.String("path")
-			}
-			in.Rclone.Config = secret
 		case backups.KindRestic:
 			if in.Restic == nil {
 				in.Restic = &backups.ResticInput{}
@@ -361,7 +492,7 @@ func destCmd() *cli.Command {
 				in.Restic.Env = &env
 			}
 		default:
-			return fmt.Errorf("--kind is s3, rclone or restic")
+			return fmt.Errorf("--kind is s3 or restic")
 		}
 		return nil
 	}
@@ -402,7 +533,7 @@ func destCmd() *cli.Command {
 			},
 			{
 				Name: "add", Usage: "Add a destination (flags go before the name)", ArgsUsage: "<name>",
-				Flags: append([]cli.Flag{&cli.StringFlag{Name: "kind", Usage: "s3, rclone or restic", Required: true}}, settings[1:]...),
+				Flags: append([]cli.Flag{&cli.StringFlag{Name: "kind", Usage: "s3 or restic", Required: true}}, settings[1:]...),
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 1, "homelab backup dest add --kind <kind> [flags] <name>"); err != nil {
 						return err
@@ -431,9 +562,6 @@ func destCmd() *cli.Command {
 					if d.S3 != nil {
 						in.S3 = &backups.S3Input{Endpoint: d.S3.Endpoint, Region: d.S3.Region, Bucket: d.S3.Bucket,
 							Prefix: d.S3.Prefix, AccessKeyId: d.S3.AccessKeyId}
-					}
-					if d.Rclone != nil {
-						in.Rclone = &backups.RcloneInput{Path: d.Rclone.Path}
 					}
 					if d.Restic != nil {
 						in.Restic = &backups.ResticInput{Repository: d.Restic.Repository}
@@ -502,12 +630,158 @@ func destWhere(d backups.Destination) string {
 	switch {
 	case d.S3 != nil:
 		return strings.TrimSuffix(d.S3.Bucket+"/"+d.S3.Prefix, "/") + " at " + d.S3.Endpoint
-	case d.Rclone != nil:
-		return d.Rclone.Remote + ":" + d.Rclone.Path + " (" + d.Rclone.Type + ")"
 	case d.Restic != nil:
 		return d.Restic.Repository
 	}
 	return "-"
+}
+
+func resolveDestIDs(c *cli.Context, refs []string) ([]int64, error) {
+	ids := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		d, err := destinationByRef(c, ref)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, d.Id)
+	}
+	return ids, nil
+}
+
+func parseStackFolder(spec string) (stack, key string, err error) {
+	stack, key, ok := strings.Cut(spec, ":")
+	stack, key = strings.TrimSpace(stack), strings.TrimSpace(key)
+	if !ok || stack == "" || key == "" {
+		return "", "", fmt.Errorf("expected <stack>:<folder-key>, got %q", spec)
+	}
+	return stack, key, nil
+}
+
+func buildSourcesFromFlags(server bool, stackNames, skipSpecs, paths []string) ([]backups.SourceInput, error) {
+	sources := make([]backups.SourceInput, 0, len(stackNames)+len(paths)+1)
+	if server {
+		sources = append(sources, backups.SourceInput{Kind: backups.SourceServer})
+	}
+	stackIdx := map[string]int{}
+	for _, raw := range stackNames {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return nil, fmt.Errorf("--stack cannot be empty")
+		}
+		if _, dup := stackIdx[name]; dup {
+			continue
+		}
+		stackIdx[name] = len(sources)
+		sources = append(sources, backups.SourceInput{Kind: backups.SourceStack, Stack: name})
+	}
+	for _, spec := range skipSpecs {
+		st, key, err := parseStackFolder(spec)
+		if err != nil {
+			return nil, err
+		}
+		idx, ok := stackIdx[st]
+		if !ok {
+			return nil, fmt.Errorf("--skip-folder %q: stack %q is not included (pass --stack %s)", spec, st, st)
+		}
+		if !slices.Contains(sources[idx].SkipFolders, key) {
+			sources[idx].SkipFolders = append(sources[idx].SkipFolders, key)
+		}
+	}
+	for _, p := range paths {
+		sources = append(sources, backups.SourceInput{Kind: backups.SourcePath, Path: p})
+	}
+	return sources, nil
+}
+
+type sourceEdits struct {
+	addStacks     []string
+	rmStacks      []string
+	skipFolders   []string
+	unskipFolders []string
+	addPaths      []string
+	rmPaths       []string
+	server        *bool
+}
+
+func sourceInputsOf(cur []backups.Source) []backups.SourceInput {
+	out := make([]backups.SourceInput, 0, len(cur))
+	for _, s := range cur {
+		in := backups.SourceInput{
+			Kind:        s.Kind,
+			Stack:       s.Stack,
+			SkipFolders: slices.Clone(s.SkipFolders),
+			Path:        s.Path,
+			RemotePath:  s.RemotePath,
+			Excludes:    slices.Clone(s.Excludes),
+			SizeOnly:    s.SizeOnly,
+		}
+		out = append(out, in)
+	}
+	return out
+}
+
+func applySourceEdits(cur []backups.Source, e sourceEdits) ([]backups.SourceInput, error) {
+	out := sourceInputsOf(cur)
+	if e.server != nil {
+		if *e.server {
+			if !slices.ContainsFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceServer }) {
+				out = append([]backups.SourceInput{{Kind: backups.SourceServer}}, out...)
+			}
+		} else {
+			out = slices.DeleteFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceServer })
+		}
+	}
+	for _, raw := range e.rmStacks {
+		name := strings.TrimSpace(raw)
+		out = slices.DeleteFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceStack && s.Stack == name })
+	}
+	for _, raw := range e.addStacks {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return nil, fmt.Errorf("--add-stack cannot be empty")
+		}
+		if !slices.ContainsFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceStack && s.Stack == name }) {
+			out = append(out, backups.SourceInput{Kind: backups.SourceStack, Stack: name})
+		}
+	}
+	for _, spec := range e.skipFolders {
+		st, key, err := parseStackFolder(spec)
+		if err != nil {
+			return nil, err
+		}
+		idx := slices.IndexFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceStack && s.Stack == st })
+		if idx < 0 {
+			return nil, fmt.Errorf("--skip-folder %q: stack %q is not in this backup", spec, st)
+		}
+		if !slices.Contains(out[idx].SkipFolders, key) {
+			out[idx].SkipFolders = append(out[idx].SkipFolders, key)
+		}
+	}
+	for _, spec := range e.unskipFolders {
+		st, key, err := parseStackFolder(spec)
+		if err != nil {
+			return nil, err
+		}
+		idx := slices.IndexFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourceStack && s.Stack == st })
+		if idx < 0 {
+			return nil, fmt.Errorf("--unskip-folder %q: stack %q is not in this backup", spec, st)
+		}
+		out[idx].SkipFolders = slices.DeleteFunc(out[idx].SkipFolders, func(k string) bool { return k == key })
+	}
+	for _, raw := range e.rmPaths {
+		p := strings.TrimSpace(raw)
+		out = slices.DeleteFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourcePath && s.Path == p })
+	}
+	for _, raw := range e.addPaths {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return nil, fmt.Errorf("--add-path cannot be empty")
+		}
+		if !slices.ContainsFunc(out, func(s backups.SourceInput) bool { return s.Kind == backups.SourcePath && s.Path == p }) {
+			out = append(out, backups.SourceInput{Kind: backups.SourcePath, Path: p})
+		}
+	}
+	return out, nil
 }
 
 // printRun prints a run's items as a table.

@@ -57,7 +57,7 @@ SELECT * FROM backup_sources WHERE backup_id = ? ORDER BY position, id;
 DELETE FROM backup_sources WHERE backup_id = ?;
 
 -- name: InsertBackupSource :exec
-INSERT INTO backup_sources (backup_id, kind, stack, folder, path, remote_path, excludes, size_only, position)
+INSERT INTO backup_sources (backup_id, kind, stack, skip_folders, path, remote_path, excludes, size_only, position)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListBackupTargets :many
@@ -157,16 +157,16 @@ DELETE FROM backup_previews WHERE backup_id = ?;
 -- name: ListBackupPreviewIDs :many
 SELECT backup_id FROM backup_previews;
 
--- ---- ignored recommended folders ----
+-- ---- ignored stacks ----
 
--- name: ListIgnoredBackupFolders :many
-SELECT stack, folder_key, ignored_at FROM backup_ignored_folders ORDER BY stack, folder_key;
+-- name: ListIgnoredBackupStacks :many
+SELECT stack, ignored_at FROM backup_ignored_stacks ORDER BY stack;
 
--- name: InsertIgnoredBackupFolder :exec
-INSERT OR IGNORE INTO backup_ignored_folders (stack, folder_key, ignored_at) VALUES (?, ?, ?);
+-- name: InsertIgnoredBackupStack :exec
+INSERT OR IGNORE INTO backup_ignored_stacks (stack, ignored_at) VALUES (?, ?);
 
--- name: DeleteIgnoredBackupFolder :exec
-DELETE FROM backup_ignored_folders WHERE stack = ? AND folder_key = ?;
+-- name: DeleteIgnoredBackupStack :exec
+DELETE FROM backup_ignored_stacks WHERE stack = ?;
 
 -- name: UpdateBackupSourcePath :exec
 UPDATE backup_sources SET path = ? WHERE id = ?;

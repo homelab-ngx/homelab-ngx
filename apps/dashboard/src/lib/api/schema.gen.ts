@@ -126,7 +126,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every stack's recommended folders and the backups that include them. */
+        /** Every installed stack, its recommended folders and the backups that include them. */
         get: operations["getBackupCoverage"];
         put?: never;
         post?: never;
@@ -145,10 +145,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Permanently ignore a recommended stack folder for backup coverage warnings. */
-        post: operations["ignoreBackupFolder"];
-        /** Restore backup coverage warnings for an ignored recommended stack folder. */
-        delete: operations["unignoreBackupFolder"];
+        /** Permanently ignore a stack for backup coverage warnings. */
+        post: operations["ignoreBackupStack"];
+        /** Restore backup coverage warnings for an ignored stack. */
+        delete: operations["unignoreBackupStack"];
         options?: never;
         head?: never;
         patch?: never;
@@ -412,7 +412,7 @@ export interface paths {
         put?: never;
         /**
          * Start a preview: what a run would do, without copying.
-         * @description Compares every folder with its S3 and rclone destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.
+         * @description Compares every folder with its S3 destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.
          */
         post: operations["previewBackup"];
         delete?: never;
@@ -3769,10 +3769,10 @@ export interface components {
             stacks: components["schemas"]["StackCoverage"][];
             /**
              * Format: int64
-             * @description How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.
+             * @description How many running stacks are neither ignored nor included in an enabled backup with a destination.
              */
             uncovered: number;
-            /** @description The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders. */
+            /** @description The backup settings' warn_uncovered: whether the dashboard warns about uncovered stacks. */
             warn: boolean;
         };
         DDNS: {
@@ -3806,18 +3806,17 @@ export interface components {
         Destination: {
             /** Format: date-time */
             created_at: string;
-            /** @description s3 and rclone: files removed on the host, or left out by a skip pattern, are removed at the destination too. */
+            /** @description s3: files removed on the host, or left out by a skip pattern, are removed at the destination too. */
             delete_removed: boolean;
             /** Format: int64 */
             id: number;
             /** @description restic: the snapshots to keep. */
             keep: components["schemas"]["Keep"];
             /** @enum {string} */
-            kind: "s3" | "rclone" | "restic";
+            kind: "s3" | "restic";
             name: string;
             /** @description restic: the operator confirmed the repository password is saved. A run refuses the destination until then. */
             password_confirmed: boolean;
-            rclone?: components["schemas"]["RcloneSettings"];
             restic?: components["schemas"]["ResticSettings"];
             s3?: components["schemas"]["S3Settings"];
             /** Format: date-time */
@@ -3834,9 +3833,8 @@ export interface components {
             delete_removed?: boolean;
             keep?: components["schemas"]["Keep"];
             /** @enum {string} */
-            kind: "s3" | "rclone" | "restic";
+            kind: "s3" | "restic";
             name: string;
-            rclone?: components["schemas"]["RcloneInput"];
             restic?: components["schemas"]["ResticInput"];
             s3?: components["schemas"]["S3Input"];
         };
@@ -3847,7 +3845,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "s3" | "rclone" | "restic";
+            kind: "s3" | "restic";
             name: string;
             /** @description False for a restic destination whose password is not confirmed yet. */
             ready: boolean;
@@ -4176,12 +4174,10 @@ export interface components {
             openings: components["schemas"]["Opening"][];
         };
         FolderCoverage: {
-            /** @description The enabled backups with a destination that include the folder; empty means not backed up. */
+            /** @description The enabled backups with a destination that include this stack without skipping this folder. */
             covered_by: string[];
             excludes: components["schemas"]["Exclude"][];
             host_path: string;
-            /** @description The operator chose to permanently ignore warnings for this folder. */
-            ignored: boolean;
             key: string;
             label: string;
             /** @description Why the folder cannot be resolved; empty when it can. */
@@ -4316,8 +4312,7 @@ export interface components {
              */
             mode: "dhcp" | "static";
         };
-        IgnoredFolderInput: {
-            folder: string;
+        IgnoredStackInput: {
             stack: string;
         };
         ImageStatus: {
@@ -5564,19 +5559,6 @@ export interface components {
             /** @description The home's public IPv4 address. Behind carrier-grade NAT it is the carrier's, and a port forwarded at home is not reached through it. */
             ip: string;
         };
-        RcloneInput: {
-            /** @description One section of an rclone config file ([name] and its lines). Required on create; on update an absent or empty value keeps the stored one. */
-            config?: string;
-            path?: string;
-        };
-        RcloneSettings: {
-            /** @description Bucket or folder on the remote that the backup is copied under. */
-            path: string;
-            /** @description The remote's name, from the pasted config section. */
-            remote: string;
-            /** @description The remote's rclone backend, from the pasted config section. */
-            type: string;
-        };
         ReleaseChange: {
             area: string;
             text: string;
@@ -5801,35 +5783,44 @@ export interface components {
             };
         };
         Source: {
-            /** @description kind stack: the skip patterns the stack declares. */
-            declared_excludes: components["schemas"]["Exclude"][];
             excludes: components["schemas"]["Exclude"][];
-            folder: string;
-            /** @description The folder on the host; empty when it cannot be resolved. */
+            /** @description kind stack: the stack's recommended folders right now, with skipped ones marked. */
+            folders: components["schemas"]["SourceFolder"][];
+            /** @description kind path: the folder on the host; empty for stack and server sources. */
             host_path: string;
             /** @enum {string} */
-            kind: "stack" | "path" | "core";
+            kind: "stack" | "path" | "server";
             label: string;
             path: string;
             /** @description Why the source cannot be backed up right now; empty when it can. */
             problem: string;
             remote_path: string | null;
             size_only: boolean;
+            skip_folders: string[];
             stack: string;
+        };
+        SourceFolder: {
+            excludes: components["schemas"]["Exclude"][];
+            host_path: string;
+            key: string;
+            label: string;
+            /** @description Why the folder cannot be backed up right now; empty when it can. */
+            problem: string;
+            skipped: boolean;
         };
         SourceInput: {
             /** @description Extra skip patterns, on top of the ones a stack declares. */
             excludes?: components["schemas"]["Exclude"][];
-            /** @description kind stack: the key of one of the stack's recommended folders. */
-            folder?: string;
             /** @enum {string} */
-            kind: "stack" | "path" | "core";
+            kind: "stack" | "path" | "server";
             /** @description kind path: an absolute folder on the host. */
             path?: string;
-            /** @description Folder at an s3 or rclone destination. Absent mirrors the host path; an empty string is the destination's root. */
+            /** @description kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root. */
             remote_path?: string;
-            /** @description s3 and rclone: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded. */
+            /** @description s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded. */
             size_only?: boolean;
+            /** @description kind stack: keys of recommended folders of the stack to leave out. */
+            skip_folders?: string[];
             /** @description kind stack: the stack. */
             stack?: string;
         };
@@ -6079,7 +6070,11 @@ export interface components {
             subject: string;
         };
         StackCoverage: {
+            /** @description The enabled backups with a destination that include this stack; empty means not backed up. */
+            covered_by: string[];
             folders: components["schemas"]["FolderCoverage"][];
+            /** @description The operator chose to permanently ignore warnings for this stack. */
+            ignored: boolean;
             /** @description The unit the stack asks to run before its folders are copied; empty for none. */
             prepare: string;
             /** @description Whether the stack's container is running. */
@@ -7286,6 +7281,10 @@ export interface components {
              */
             booted_at: number;
             commit: string;
+            /** @description Stable UUID created on this server's first start; omitted on the installer stick. */
+            server_id?: string;
+            /** @description The server's current name (its host name). */
+            server_name?: string;
             version: string;
         };
         WireGuard: {
@@ -7988,7 +7987,7 @@ export interface operations {
             };
         };
     };
-    ignoreBackupFolder: {
+    ignoreBackupStack: {
         parameters: {
             query?: never;
             header?: never;
@@ -7997,7 +7996,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IgnoredFolderInput"];
+                "application/json": components["schemas"]["IgnoredStackInput"];
             };
         };
         responses: {
@@ -8067,11 +8066,10 @@ export interface operations {
             };
         };
     };
-    unignoreBackupFolder: {
+    unignoreBackupStack: {
         parameters: {
             query: {
                 stack: string;
-                folder: string;
             };
             header?: never;
             path?: never;

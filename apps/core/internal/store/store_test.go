@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,49 @@ func TestMetaAndTx(t *testing.T) {
 	})
 	if _, ok, _ := s.Meta(ctx, "rb"); ok {
 		t.Fatal("tx not rolled back")
+	}
+}
+
+func TestServerID(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	uuidV4 := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+	p1 := filepath.Join(t.TempDir(), "a.db")
+	s1, err := store.Open(ctx, p1, store.Options{Migrate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s1.ServerID(ctx); err != nil || got != "" {
+		t.Fatalf("before ensure: got=%q err=%v", got, err)
+	}
+	id1, err := s1.EnsureServerID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uuidV4.MatchString(id1) {
+		t.Fatalf("server id %q is not a UUID v4", id1)
+	}
+	if idAgain, err := s1.EnsureServerID(ctx); err != nil || idAgain != id1 {
+		t.Fatalf("second ensure = %q %v, want %q", idAgain, err, id1)
+	}
+	s1.Close()
+
+	// Reopening keeps the same server id.
+	s1Reopened, err := store.Open(ctx, p1, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s1Reopened.Close()
+	if got, err := s1Reopened.ServerID(ctx); err != nil || got != id1 {
+		t.Fatalf("after reopen: got=%q err=%v, want %q", got, err, id1)
+	}
+
+	// A fresh server gets its own distinct id.
+	s2, _ := storetest.Open(t)
+	id2, err := s2.EnsureServerID(ctx)
+	if err != nil || !uuidV4.MatchString(id2) || id2 == id1 {
+		t.Fatalf("second server id = %q %v, want distinct UUID v4 from %q", id2, err, id1)
 	}
 }
 

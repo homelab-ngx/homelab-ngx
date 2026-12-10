@@ -311,6 +311,24 @@ func (s *Service) Get(ctx context.Context) (HostSettings, error) {
 	return snap.HostSettings, nil
 }
 
+// ServerName returns this server's current name: its configured host name on
+// an image host, else the OS host name, else "homelab".
+func (s *Service) ServerName(ctx context.Context) string {
+	if s != nil && s.managed == ManagedImage {
+		if snap, err := s.snapshot(ctx); err == nil {
+			if name := strings.TrimSpace(snap.Host.Hostname); name != "" {
+				return name
+			}
+		}
+	}
+	if name, err := os.Hostname(); err == nil {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+	return "homelab"
+}
+
 // Values returns what the rest of the daemon reads.
 func (s *Service) Values(ctx context.Context) (Values, error) {
 	if s.managed == ManagedNixOS {

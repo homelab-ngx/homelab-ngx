@@ -12,17 +12,21 @@ const coverage: Coverage = {
       stack: "immich",
       running: true,
       prepare: "",
+      covered_by: ["Other"],
+      ignored: false,
       folders: [
-        { key: "UPLOAD_DIR", label: "Library", host_path: "/pool/immich", excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], problem: "", covered_by: ["Other"], ignored: false },
-        { key: "/var/backup", label: "Database dumps", host_path: "/cache/appdata/stacks/immich/root/var/backup", excludes: [], problem: "", covered_by: [], ignored: true },
+        { key: "UPLOAD_DIR", label: "Library", host_path: "/pool/immich", excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], problem: "", covered_by: ["Other"] },
+        { key: "/var/backup", label: "Database dumps", host_path: "/cache/appdata/stacks/immich/root/var/backup", excludes: [], problem: "", covered_by: [] },
       ],
     },
     {
       stack: "stopped-app",
       running: false,
       prepare: "",
+      covered_by: [],
+      ignored: false,
       folders: [
-        { key: "/data", label: "Stopped data", host_path: "/pool/stopped", excludes: [], problem: "", covered_by: [], ignored: false },
+        { key: "/data", label: "Stopped data", host_path: "/pool/stopped", excludes: [], problem: "", covered_by: [] },
       ],
     },
   ],
@@ -38,16 +42,22 @@ afterEach(() => {
 });
 
 describe("BackupForm", () => {
-  it("creates a backup from the ticked folders, the server settings and a destination", async () => {
+  it("creates a backup from whole stacks with skipped folders, server settings and a destination", async () => {
     const post = vi.spyOn(api, "POST").mockResolvedValue({ data: {}, response: new Response() } as never);
     const onSaved = vi.fn();
     const onConfirmPassword = vi.fn();
     render(BackupForm, {
-      props: { backup: null, coverage, destinations, preselect: [{ stack: "immich", key: "/var/backup" }], onSaved, onClose: () => {}, onConfirmPassword },
+      props: { backup: null, coverage, destinations, preselect: ["immich"], onSaved, onClose: () => {}, onConfirmPassword },
     });
 
     expect(screen.getByText(/Also in Other/)).toBeTruthy();
-    expect((screen.getByLabelText(/Database dumps/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("immich") as HTMLInputElement).checked).toBe(true);
+    // Untick Library to skip it while keeping Database dumps.
+    const libraryBox = screen.getByLabelText("immich: Library") as HTMLInputElement;
+    expect(libraryBox.checked).toBe(true);
+    await fireEvent.click(libraryBox);
+    expect(libraryBox.checked).toBe(false);
+
     const save = screen.getByRole("button", { name: "Create Backup" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
@@ -71,16 +81,16 @@ describe("BackupForm", () => {
         healthcheck_url: "",
         destination_ids: [3],
         sources: [
-          { kind: "core", excludes: [], size_only: false },
-          { kind: "stack", stack: "immich", folder: "/var/backup", excludes: [], size_only: false },
+          { kind: "server", excludes: [], size_only: false },
+          { kind: "stack", stack: "immich", skip_folders: ["UPLOAD_DIR"], excludes: [], size_only: false },
         ],
       },
     });
   });
 
-  it("selects every folder that can be found, per stack and for all, and posts what is left ticked", async () => {
+  it("selects all running stacks and posts what is left ticked", async () => {
     const wide: Coverage = {
-      uncovered: 4,
+      uncovered: 2,
       warn: true,
       stacks: [
         ...coverage.stacks,
@@ -88,56 +98,44 @@ describe("BackupForm", () => {
           stack: "media",
           running: true,
           prepare: "",
-          folders: [
-            { key: "/cache/appdata", label: "App settings", host_path: "/x/appdata", excludes: [], problem: "", covered_by: [], ignored: false },
-            { key: "/var/lib/qui", label: "qui settings", host_path: "/x/qui", excludes: [], problem: "", covered_by: [], ignored: false },
-            { key: "MISSING_DIR", label: "Lost folder", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [], ignored: false },
-          ],
+          covered_by: [],
+          ignored: false,
+          folders: [],
         },
       ],
     };
     const post = vi.spyOn(api, "POST").mockResolvedValue({ data: {}, response: new Response() } as never);
     const onSaved = vi.fn();
     render(BackupForm, { props: { backup: null, coverage: wide, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} } });
-    const box = (name: RegExp) => screen.getByLabelText(name) as HTMLInputElement;
+    const box = (name: string | RegExp) => screen.getByLabelText(name) as HTMLInputElement;
 
-    // One stack.
-    await fireEvent.click(screen.getByRole("button", { name: "Select all folders of media" }));
-    expect(box(/App settings/).checked && box(/qui settings/).checked).toBe(true);
-    expect(box(/Lost folder/).checked).toBe(false);
-    expect(box(/Lost folder/).disabled).toBe(true);
-    expect(box(/Library/).checked).toBe(false);
-    await fireEvent.click(screen.getByRole("button", { name: "Deselect all folders of media" }));
-    expect(box(/App settings/).checked).toBe(false);
-
-    // Everything, then one off again.
-    await fireEvent.click(screen.getByRole("button", { name: "Select all recommended folders" }));
-    expect(screen.getByRole("button", { name: "Deselect all recommended folders" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Select all stacks" }));
+    expect(screen.getByRole("button", { name: "Deselect all stacks" })).toBeTruthy();
     expect(box(/^Server Settings/).checked).toBe(false);
-    await fireEvent.click(box(/qui settings/));
-    expect(screen.getByRole("button", { name: "Select all recommended folders" })).toBeTruthy();
+    expect(box("immich").checked && box("media").checked).toBe(true);
+    await fireEvent.click(box("media"));
+    expect(screen.getByRole("button", { name: "Select all stacks" })).toBeTruthy();
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "All of it" } });
     await fireEvent.click(screen.getByLabelText(/Backblaze/));
     await fireEvent.click(screen.getByRole("button", { name: "Create Backup" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const sent = post.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string; folder?: string }[] } };
-    expect(sent.body.sources.map((s) => `${s.stack}:${s.folder}`)).toEqual(["immich:UPLOAD_DIR", "immich:/var/backup", "media:/cache/appdata"]);
+    const sent = post.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string }[] } };
+    expect(sent.body.sources.map((s) => s.stack)).toEqual(["immich"]);
   });
 
-  it("hides stopped stacks from a new backup while keeping already-selected stopped folders intact when editing", async () => {
+  it("hides stopped stacks from a new backup while keeping already-selected stopped stacks intact when editing", async () => {
     const patch = vi.spyOn(api, "PATCH").mockResolvedValue({ data: {}, response: new Response() } as never);
     const onSaved = vi.fn();
 
-    // New backup: stopped-app is hidden, ignored folder on running immich stays selectable.
+    // New backup: stopped-app is hidden.
     const first = render(BackupForm, {
       props: { backup: null, coverage, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} },
     });
-    expect(screen.queryByText(/Stopped data/)).toBeNull();
-    expect(screen.getByLabelText(/Database dumps/)).toBeTruthy();
+    expect(screen.queryByText(/stopped-app/)).toBeNull();
     first.unmount();
 
-    // Existing backup including stopped-app:/data keeps it intact and not as an orphan.
+    // Existing backup including stopped-app keeps it intact and not as an orphan.
     const existing = {
       id: 7,
       name: "Nightly",
@@ -151,14 +149,14 @@ describe("BackupForm", () => {
         {
           kind: "stack",
           stack: "stopped-app",
-          folder: "/data",
+          skip_folders: [],
           path: "",
           remote_path: null,
           excludes: [],
-          declared_excludes: [],
           size_only: false,
-          label: "stopped-app: Stopped data",
-          host_path: "/pool/stopped",
+          label: "stopped-app",
+          host_path: "",
+          folders: [{ key: "/data", label: "Stopped data", host_path: "/pool/stopped", skipped: false, excludes: [], problem: "" }],
           problem: "",
         },
       ],
@@ -177,11 +175,11 @@ describe("BackupForm", () => {
     render(BackupForm, {
       props: { backup: existing, coverage, destinations, onSaved, onClose: () => {}, onConfirmPassword: () => {} },
     });
-    expect(screen.queryByText("No Longer Recommended")).toBeNull();
-    expect((screen.getByLabelText(/Stopped data/) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText("Removed Stacks")).toBeNull();
+    expect((screen.getByLabelText("stopped-app") as HTMLInputElement).checked).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    const sent = patch.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string; folder?: string }[] } };
-    expect(sent.body.sources.map((s) => `${s.stack}:${s.folder}`)).toEqual(["stopped-app:/data"]);
+    const sent = patch.mock.calls.at(-1)?.[1] as unknown as { body: { sources: { stack?: string }[] } };
+    expect(sent.body.sources.map((s) => s.stack)).toEqual(["stopped-app"]);
   });
 });

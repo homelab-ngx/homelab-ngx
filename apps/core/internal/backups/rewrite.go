@@ -9,8 +9,8 @@ import (
 
 // RewritePaths moves path backup sources under from to to, when an array made
 // before roles moves from /var/mnt/<name> to its mount path. remote_path stays
-// as stored: NULL follows the new host path at an s3 or rclone destination, and
-// an explicit remote_path is kept. Stack sources follow their stack's rewritten
+// as stored: NULL follows the new host path at an s3 destination, and an
+// explicit remote_path is kept. Stack sources follow their stack's rewritten
 // path variables.
 func (s *Service) RewritePaths(ctx context.Context, from, to string) error {
 	rows, err := s.q.ListBackupSources(ctx)

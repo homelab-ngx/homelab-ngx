@@ -233,6 +233,11 @@ func TestBackupFoldersMapAStorageBindAndSkipStacksWithoutASection(t *testing.T) 
 	if got, err := svc.BackupFolders(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("folders of a stack without a backup section = %+v, %v", got, err)
 	}
+	// BackupStacks still includes stacks with no backup section so they can be
+	// selected as whole-stack backup sources.
+	if stacks, err := svc.BackupStacks(ctx); err != nil || len(stacks) != 1 || stacks[0].Stack != "immich" || len(stacks[0].Folders) != 0 {
+		t.Fatalf("BackupStacks = %+v, %v", stacks, err)
+	}
 	// A path variable's default host folder maps like a stored path bind.
 	// The bind's host folder is the test's own: the host's real /pool/immich
 	// may exist and be unreadable.

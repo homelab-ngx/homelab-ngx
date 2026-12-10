@@ -128,8 +128,6 @@ type harness struct {
 	launches []cmdrunner.Cmd                    // every systemd-run call
 	state    func(*runfile.Spec) *runfile.State // what the "runner" leaves; nil leaves nothing
 	active   bool                               // what systemctl show says about the unit
-	snapErr  error
-	snaps    int
 }
 
 type testWriter struct{ t *testing.T }
@@ -169,7 +167,7 @@ func newHarness(t *testing.T) *harness {
 		t: t, fake: cmdrunnertest.NewFake(), st: st, q: st.Queries(), hc: &fakePinger{}, stacks: &fakeStacks{},
 		dir: dir, data: filepath.Join(dir, "data"), now: time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC),
 	}
-	for _, d := range []string{h.data, filepath.Join(dir, "dbsnap"), filepath.Join(dir, "stacks")} {
+	for _, d := range []string{h.data, filepath.Join(dir, "stacks")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -177,13 +175,8 @@ func newHarness(t *testing.T) *harness {
 	cfg := Config{
 		Runner: "/nix/store/x-runner/bin/homelab-backup-runner", KeyFile: newKeyFile(t),
 		StateDir: filepath.Join(dir, "state"), RunDir: filepath.Join(dir, "run"), CacheDir: filepath.Join(dir, "cache"),
-		DBBackupDir: filepath.Join(dir, "dbsnap"), StacksDir: filepath.Join(dir, "stacks"),
-		Snapshot: func(context.Context) error {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			h.snaps++
-			return h.snapErr
-		},
+		ServerID:   "11111111-2222-4333-8444-555555555555",
+		ServerName: func(context.Context) string { return "testbox" },
 		PoolMounts: func() []string { return []string{"/pool"} },
 	}
 	h.svc = New(cfg, systemd.New(h.fake, systemd.WithPollInterval(time.Millisecond)), h.fake, st, h.stacks, nil, h.hc,
@@ -313,7 +306,6 @@ func (h *harness) open(key string) bool {
 
 const (
 	s3Secret   = "s3-SECRET-key-value"
-	rcloneTok  = "rclone-SECRET-token"
 	resticPass = "restic-SECRET-password"
 	resticEnv  = "restic-SECRET-env-value"
 )
@@ -323,10 +315,6 @@ func s3Input(name string) DestinationInput {
 		Endpoint: "https://s3.example.com", Region: "eu", Bucket: "bucket", Prefix: "/host/", AccessKeyId: "AKID",
 		SecretAccessKey: s3Secret,
 	}}
-}
-
-func rcloneInput(name, section, path string) DestinationInput {
-	return DestinationInput{Name: name, Kind: KindRclone, Rclone: &RcloneInput{Config: section, Path: path}}
 }
 
 func resticInput(name, repo, password string) DestinationInput {

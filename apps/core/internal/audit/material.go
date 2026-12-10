@@ -424,8 +424,6 @@ func (s *Service) secretsAndBackups(ctx context.Context) string {
 				fmt.Fprintf(&b, ", endpoint %s, bucket %s", scrubURL(d.S3.Endpoint), d.S3.Bucket)
 			case d.Restic != nil:
 				fmt.Fprintf(&b, ", repository %s, credentials in %s", scrubURL(d.Restic.Repository), list0(d.Restic.EnvNames))
-			case d.Rclone != nil:
-				fmt.Fprintf(&b, ", rclone %s %s:%s", d.Rclone.Type, d.Rclone.Remote, d.Rclone.Path)
 			}
 			fmt.Fprintf(&b, "; deletes removed files: %t; restic password confirmed saved: %t; used by %s\n",
 				d.DeleteRemoved, d.PasswordConfirmed, list0(d.UsedBy))

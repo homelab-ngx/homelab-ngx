@@ -48,11 +48,10 @@ type revealIn struct {
 	Body RevealRequest
 }
 
-type ignoreFolderIn struct{ Body IgnoredFolderInput }
+type ignoreStackIn struct{ Body IgnoredStackInput }
 
-type unignoreFolderIn struct {
-	Stack  string `query:"stack" required:"true" minLength:"1"`
-	Folder string `query:"folder" required:"true" minLength:"1"`
+type unignoreStackIn struct {
+	Stack string `query:"stack" required:"true" minLength:"1"`
 }
 
 type listOut struct{ Body []Backup }
@@ -118,7 +117,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "previewBackup", Method: http.MethodPost, Path: "/backups/{id}/preview", Tags: tags,
 		Summary: "Start a preview: what a run would do, without copying.", DefaultStatus: http.StatusAccepted,
-		Description: "Compares every folder with its S3 and rclone destinations and changes nothing there. " +
+		Description: "Compares every folder with its S3 destinations and changes nothing there. " +
 			"Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier " +
 			"preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; " +
 			"`409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when " +
@@ -144,17 +143,17 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Errors: []int{http.StatusNotFound},
 	}, h.getBackupRun)
 	httpx.Register(a, httpx.ScopeRead, read("getBackupCoverage", http.MethodGet, "/backup-coverage",
-		"Every stack's recommended folders and the backups that include them."), h.getBackupCoverage)
+		"Every installed stack, its recommended folders and the backups that include them."), h.getBackupCoverage)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "ignoreBackupFolder", Method: http.MethodPost, Path: "/backup-coverage/ignored", Tags: tags,
-		Summary: "Permanently ignore a recommended stack folder for backup coverage warnings.", DefaultStatus: http.StatusNoContent,
+		OperationID: "ignoreBackupStack", Method: http.MethodPost, Path: "/backup-coverage/ignored", Tags: tags,
+		Summary: "Permanently ignore a stack for backup coverage warnings.", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusBadRequest},
-	}, h.ignoreBackupFolder)
+	}, h.ignoreBackupStack)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "unignoreBackupFolder", Method: http.MethodDelete, Path: "/backup-coverage/ignored", Tags: tags,
-		Summary: "Restore backup coverage warnings for an ignored recommended stack folder.", DefaultStatus: http.StatusNoContent,
+		OperationID: "unignoreBackupStack", Method: http.MethodDelete, Path: "/backup-coverage/ignored", Tags: tags,
+		Summary: "Restore backup coverage warnings for an ignored stack.", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusBadRequest},
-	}, h.unignoreBackupFolder)
+	}, h.unignoreBackupStack)
 
 	httpx.Register(a, httpx.ScopeRead, read("getBackupSettings", http.MethodGet, "/backup-settings",
 		"The settings every backup shares."), h.getSettings)
@@ -337,12 +336,12 @@ func (h *HTTP) getBackupCoverage(ctx context.Context, _ *struct{}) (*coverageOut
 	return &coverageOut{Body: c}, nil
 }
 
-func (h *HTTP) ignoreBackupFolder(ctx context.Context, in *ignoreFolderIn) (*struct{}, error) {
-	return nil, problem(h.svc.IgnoreFolder(ctx, in.Body.Stack, in.Body.Folder))
+func (h *HTTP) ignoreBackupStack(ctx context.Context, in *ignoreStackIn) (*struct{}, error) {
+	return nil, problem(h.svc.IgnoreStack(ctx, in.Body.Stack))
 }
 
-func (h *HTTP) unignoreBackupFolder(ctx context.Context, in *unignoreFolderIn) (*struct{}, error) {
-	return nil, problem(h.svc.UnignoreFolder(ctx, in.Stack, in.Folder))
+func (h *HTTP) unignoreBackupStack(ctx context.Context, in *unignoreStackIn) (*struct{}, error) {
+	return nil, problem(h.svc.UnignoreStack(ctx, in.Stack))
 }
 
 func (h *HTTP) listDestinations(ctx context.Context, _ *struct{}) (*destsOut, error) {

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +53,7 @@ type plan struct {
 	prepares []prepare // one per stack with a prepare unit
 	// folderStack is the stack each spec folder belongs to; "" for the rest.
 	folderStack []string
-	core        bool
+	server      bool
 }
 
 // buildPlan resolves a backup into a plan. ErrNotReady means it cannot run
@@ -115,111 +114,43 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 			extra = append(extra, e.Pattern)
 		}
 		switch view.Kind {
-		case SourceCore:
-			p.core = true
-			base := func(host, sub string) string {
-				if src.RemotePath != nil {
-					return path.Join(*src.RemotePath, sub)
-				}
-				return strings.TrimPrefix(host, "/")
-			}
-			add(runfile.Folder{
-				Label: "Server settings: database", Path: s.cfg.DBBackupDir,
-				RemotePath: base(s.cfg.DBBackupDir, "daemon"), Excludes: []string{"/*.tmp"},
-			}, "")
-			if s.cfg.StackVars == nil {
-				add(runfile.Folder{
-					Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
-					RemotePath: base(s.cfg.StacksDir, "stacks"),
-					Files:      []string{"/stacks.lock.json", "/links.json", "/*/variables.age"},
-				}, "")
-			} else {
-				locs, err := s.cfg.StackVars(ctx)
-				if err != nil {
-					return nil, err
-				}
-				sysFiles := []string{"/stacks.lock.json", "/links.json"}
-				extraByBase := map[string][]string{}
-				unavailByArr := map[string][]string{}
-				unavailPath := map[string]string{}
-				for _, loc := range locs {
-					if loc.UnavailableArray != "" {
-						unavailByArr[loc.UnavailableArray] = append(unavailByArr[loc.UnavailableArray], loc.Stack)
-						if loc.UnavailablePath != "" {
-							unavailPath[loc.UnavailableArray] = loc.UnavailablePath
-						}
-						continue
-					}
-					if !loc.Exists || loc.RelFile == "" {
-						continue
-					}
-					if filepath.Clean(loc.BaseDir) == filepath.Clean(s.cfg.StacksDir) {
-						sysFiles = append(sysFiles, loc.RelFile)
-					} else {
-						extraByBase[loc.BaseDir] = append(extraByBase[loc.BaseDir], loc.RelFile)
-					}
-				}
-				add(runfile.Folder{
-					Label: "Server settings: stack variables and list", Path: s.cfg.StacksDir,
-					RemotePath: base(s.cfg.StacksDir, "stacks"),
-					Files:      sysFiles,
-				}, "")
-				extraBases := make([]string, 0, len(extraByBase))
-				for dir := range extraByBase {
-					extraBases = append(extraBases, dir)
-				}
-				slices.Sort(extraBases)
-				for _, dir := range extraBases {
-					files := extraByBase[dir]
-					slices.Sort(files)
-					add(runfile.Folder{
-						Label: "Server settings: stack variables (" + dir + ")", Path: dir,
-						RemotePath: base(dir, "stacks"),
-						Files:      files,
-					}, "")
-				}
-				unavailArrays := make([]string, 0, len(unavailByArr))
-				for arr := range unavailByArr {
-					unavailArrays = append(unavailArrays, arr)
-				}
-				slices.Sort(unavailArrays)
-				for _, arr := range unavailArrays {
-					stks := unavailByArr[arr]
-					slices.Sort(stks)
-					add(runfile.Folder{
-						Label: "Server settings: stack variables (" + arr + ")",
-						Path:  unavailPath[arr],
-						Fail:  fmt.Sprintf("%s is not mounted (waiting stacks: %s)", arr, strings.Join(stks, ", ")),
-					}, "")
-				}
-			}
-			if s.cfg.DraftsDir != "" {
-				if _, err := os.Stat(s.cfg.DraftsDir); err == nil {
-					add(runfile.Folder{
-						Label: "Server settings: stacks written in the dashboard", Path: s.cfg.DraftsDir,
-						RemotePath: base(s.cfg.DraftsDir, "drafts"),
-					}, "")
-				}
-			}
+		case SourceServer:
+			p.server = true
 		case SourcePath:
 			add(runfile.Folder{
 				Label: view.Label, Path: view.Path, RemotePath: remote(view.Path), Excludes: extra, SizeOnly: view.SizeOnly,
 			}, "")
 		case SourceStack:
-			f := runfile.Folder{Label: view.Label, Path: view.HostPath, Excludes: extra, SizeOnly: view.SizeOnly}
-			for _, e := range view.DeclaredExcludes {
-				f.Excludes = append(f.Excludes, e.Pattern)
-			}
 			if view.Problem != "" {
-				f.Fail = view.Problem
-			} else {
-				f.RemotePath = remote(view.HostPath)
+				add(runfile.Folder{Label: view.Label, Fail: view.Problem}, src.Stack)
+				continue
 			}
-			if sf, _, ok := findFolder(folders, src.Stack, src.Folder); ok && sf.Prepare != "" && !seenPrepare[sf.Stack] {
-				seenPrepare[sf.Stack] = true
-				p.prepares = append(p.prepares, prepare{stack: sf.Stack, unit: sf.Prepare, running: sf.Running})
+			added := 0
+			for _, sf := range view.Folders {
+				if sf.Skipped {
+					continue
+				}
+				f := runfile.Folder{
+					Label: src.Stack + ": " + sf.Label, Path: sf.HostPath, SizeOnly: view.SizeOnly,
+				}
+				f.Excludes = append(f.Excludes, extra...)
+				for _, e := range sf.Excludes {
+					f.Excludes = append(f.Excludes, e.Pattern)
+				}
+				if sf.Problem != "" {
+					f.Fail = sf.Problem
+				} else {
+					f.RemotePath = path.Join(src.Stack, strings.TrimPrefix(sf.Key, "/"))
+				}
+				add(f, src.Stack)
+				added++
 			}
-			add(f, src.Stack)
+			if added > 0 {
+				if st, ok := findStack(folders, src.Stack); ok && st.Prepare != "" && !seenPrepare[st.Stack] {
+					seenPrepare[st.Stack] = true
+					p.prepares = append(p.prepares, prepare{stack: st.Stack, unit: st.Prepare, running: st.Running})
+				}
+			}
 		}
 	}
 	return p, nil
@@ -492,16 +423,6 @@ func (s *Service) start(ctx context.Context, run store.BackupRun, b store.Backup
 			Error:      firstErr,
 		})
 		s.saveSteps(ctx, run.ID, steps)
-	}
-	if p.core && s.cfg.Snapshot != nil {
-		if err := s.cfg.Snapshot(startCtx); err != nil {
-			log.Warn("database snapshot failed", "error", err)
-			for i := range p.spec.Folders {
-				if p.spec.Folders[i].Path == s.cfg.DBBackupDir {
-					p.spec.Folders[i].Fail = "the database snapshot failed: " + err.Error()
-				}
-			}
-		}
 	}
 	if ctx.Err() != nil {
 		return false

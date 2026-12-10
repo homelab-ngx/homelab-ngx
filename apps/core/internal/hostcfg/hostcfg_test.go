@@ -766,3 +766,26 @@ func TestTunnelRefusesDashboard(t *testing.T) {
 		t.Errorf("TunnelConfig dropped non-dashboard route:\n%s", cfg)
 	}
 }
+
+func TestServerName(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newService(t)
+	ctx := context.Background()
+
+	// Before Hostname is set, falls back to os.Hostname() or "homelab".
+	wantFallback, err := os.Hostname()
+	if err != nil || strings.TrimSpace(wantFallback) == "" {
+		wantFallback = "homelab"
+	}
+	if got := s.ServerName(ctx); got != wantFallback {
+		t.Fatalf("ServerName fallback = %q, want %q", got, wantFallback)
+	}
+
+	// Configured Host.Hostname wins on an image host.
+	if _, err := s.SetHost(ctx, Host{Hostname: "atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ServerName(ctx); got != "atlas" {
+		t.Fatalf("ServerName configured = %q, want %q", got, "atlas")
+	}
+}

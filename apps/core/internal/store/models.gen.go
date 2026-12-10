@@ -45,9 +45,8 @@ type BackupDestination struct {
 	UpdatedAt           int64
 }
 
-type BackupIgnoredFolder struct {
+type BackupIgnoredStack struct {
 	Stack     string
-	FolderKey string
 	IgnoredAt int64
 }
 
@@ -93,16 +92,16 @@ type BackupRunItem struct {
 }
 
 type BackupSource struct {
-	ID         int64
-	BackupID   int64
-	Kind       string
-	Stack      string
-	Folder     string
-	Path       string
-	RemotePath *string
-	Excludes   string
-	SizeOnly   bool
-	Position   int64
+	ID          int64
+	BackupID    int64
+	Kind        string
+	Stack       string
+	SkipFolders string
+	Path        string
+	RemotePath  *string
+	Excludes    string
+	SizeOnly    bool
+	Position    int64
 }
 
 type BackupTarget struct {

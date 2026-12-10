@@ -11,7 +11,7 @@ import {
   destinationProblem,
   draftOf,
   draftProblem,
-  ignoredFolders,
+  ignoredStacks,
   inputOf,
   KEEP_PRESETS,
   parseSchedule,
@@ -28,8 +28,8 @@ import {
   type RunItem,
   allTicked,
   newSource,
-  selectableFolders,
-  tickFolders,
+  selectableStacks,
+  tickStacks,
   type SourceDraft,
 } from "./backups.ts";
 
@@ -125,7 +125,7 @@ describe("backupState", () => {
 
 describe("covers", () => {
   it("counts by kind", () => {
-    expect(covers([{ kind: "core" }, { kind: "stack" }, { kind: "stack" }, { kind: "path" }])).toBe("Server settings, 2 stack folders, 1 other folder");
+    expect(covers([{ kind: "server" }, { kind: "stack" }, { kind: "stack" }, { kind: "path" }])).toBe("Server settings, 2 stacks, 1 other folder");
     expect(covers([])).toBe("Nothing yet");
   });
 });
@@ -152,8 +152,8 @@ describe("backup draft", () => {
       schedule: "0 4 * * 1",
       destinations: [{ id: 3, name: "b2", kind: "s3", ready: true }],
       sources: [
-        { kind: "core", stack: "", folder: "", path: "", remote_path: null, size_only: false, excludes: [], declared_excludes: [], label: "Core", host_path: "", problem: "" },
-        { kind: "stack", stack: "immich", folder: "UPLOAD_DIR", path: "", remote_path: "", size_only: true, excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], declared_excludes: [], label: "", host_path: "", problem: "" },
+        { kind: "server", stack: "", skip_folders: [], path: "", remote_path: null, size_only: false, excludes: [], folders: [], label: "Server", host_path: "", problem: "" },
+        { kind: "stack", stack: "immich", skip_folders: ["UPLOAD_DIR"], path: "", remote_path: null, size_only: true, excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }], folders: [], label: "immich", host_path: "", problem: "" },
       ],
     });
     expect(inputOf(draftOf(b))).toEqual({
@@ -165,19 +165,19 @@ describe("backup draft", () => {
       healthcheck_url: "",
       destination_ids: [3],
       sources: [
-        { kind: "core", excludes: [], size_only: false },
-        { kind: "stack", stack: "immich", folder: "UPLOAD_DIR", remote_path: "", size_only: true, excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }] },
+        { kind: "server", excludes: [], size_only: false },
+        { kind: "stack", stack: "immich", skip_folders: ["UPLOAD_DIR"], size_only: true, excludes: [{ pattern: "/thumbs/**", reason: "rebuilt" }] },
       ],
     });
   });
 
   it("keeps the host's path for an empty folder at the destination, and reads / as its top", () => {
     const d = draftOf(null);
-    const at = (remote: string) => inputOf({ ...d, sources: [{ kind: "path", stack: "", folder: "", path: "/pool/x", remote, sizeOnly: false, excludes: [] }] }).sources?.[0]?.remote_path;
+    const at = (remote: string) => inputOf({ ...d, sources: [{ kind: "path", stack: "", skipFolders: [], path: "/pool/x", remote, sizeOnly: false, excludes: [] }] }).sources?.[0]?.remote_path;
     expect(at(" ")).toBeUndefined();
     expect(at("/")).toBe("");
     expect(at("/photos/")).toBe("photos");
-    const stored = backup({ sources: [{ kind: "path", stack: "", folder: "", path: "/pool/x", remote_path: "", size_only: false, excludes: [], declared_excludes: [], label: "", host_path: "", problem: "" }] });
+    const stored = backup({ sources: [{ kind: "path", stack: "", skip_folders: [], path: "/pool/x", remote_path: "", size_only: false, excludes: [], folders: [], label: "", host_path: "", problem: "" }] });
     expect(draftOf(stored).sources[0]!.remote).toBe("/");
   });
 
@@ -185,8 +185,8 @@ describe("backup draft", () => {
     const d = draftOf(null);
     expect(toCron(d.schedule)).toBe("0 4 * * *");
     d.name = " Photos ";
-    d.sources.push({ kind: "path", stack: "", folder: "", path: " ", remote: "", sizeOnly: false, excludes: [] });
-    d.sources.push({ kind: "path", stack: "", folder: "", path: "/pool/x", remote: "", sizeOnly: false, excludes: [{ pattern: " ", reason: "" }] });
+    d.sources.push({ kind: "path", stack: "", skipFolders: [], path: " ", remote: "", sizeOnly: false, excludes: [] });
+    d.sources.push({ kind: "path", stack: "", skipFolders: [], path: "/pool/x", remote: "", sizeOnly: false, excludes: [{ pattern: " ", reason: "" }] });
     expect(inputOf(d).sources).toEqual([{ kind: "path", path: "/pool/x", excludes: [], size_only: false }]);
     expect(inputOf(d).name).toBe("Photos");
   });
@@ -202,7 +202,7 @@ describe("backup draft", () => {
 });
 
 describe("uncovered and ignored", () => {
-  it("excludes stopped stacks and ignored folders from uncovered and lists ignored folders", () => {
+  it("excludes stopped stacks, covered stacks and ignored stacks from uncovered and lists ignored stacks", () => {
     const c: Coverage = {
       uncovered: 1,
       warn: true,
@@ -211,24 +211,43 @@ describe("uncovered and ignored", () => {
           stack: "immich",
           running: true,
           prepare: "",
+          covered_by: ["Homelab"],
+          ignored: false,
           folders: [
-            { key: "A", label: "Library", host_path: "/p", excludes: [], problem: "", covered_by: [], ignored: false },
-            { key: "B", label: "Dumps", host_path: "/d", excludes: [], problem: "", covered_by: ["Homelab"], ignored: false },
-            { key: "C", label: "Cache", host_path: "/c", excludes: [], problem: "", covered_by: [], ignored: true },
+            { key: "A", label: "Library", host_path: "/p", excludes: [], problem: "", covered_by: [] },
+            { key: "B", label: "Dumps", host_path: "/d", excludes: [], problem: "", covered_by: ["Homelab"] },
           ],
+        },
+        {
+          stack: "notes",
+          running: true,
+          prepare: "",
+          covered_by: [],
+          ignored: false,
+          folders: [{ key: "/data", label: "Data", host_path: "/n", excludes: [], problem: "", covered_by: [] }],
+        },
+        {
+          stack: "scratch",
+          running: true,
+          prepare: "",
+          covered_by: [],
+          ignored: true,
+          folders: [],
         },
         {
           stack: "stopped",
           running: false,
           prepare: "",
-          folders: [{ key: "S", label: "State", host_path: "/s", excludes: [], problem: "", covered_by: [], ignored: false }],
+          covered_by: [],
+          ignored: false,
+          folders: [{ key: "S", label: "State", host_path: "/s", excludes: [], problem: "", covered_by: [] }],
         },
       ],
     };
-    expect(uncovered(c)).toEqual([{ stack: "immich", key: "A", label: "Library" }]);
-    expect(ignoredFolders(c)).toEqual([{ stack: "immich", key: "C", label: "Cache" }]);
+    expect(uncovered(c)).toEqual([{ stack: "notes", folders: 1 }]);
+    expect(ignoredStacks(c)).toEqual([{ stack: "scratch" }]);
     expect(uncovered(undefined)).toEqual([]);
-    expect(ignoredFolders(undefined)).toEqual([]);
+    expect(ignoredStacks(undefined)).toEqual([]);
     // With the warning off in the backup settings, nothing is reported missing.
     expect(uncovered({ ...c, warn: false })).toEqual([]);
   });
@@ -376,54 +395,50 @@ describe("dayMarks", () => {
   });
 });
 
-describe("ticking recommended folders", () => {
+describe("ticking stacks", () => {
   const stacks: Coverage["stacks"] = [
     {
       stack: "media",
       running: true,
       prepare: "",
+      covered_by: [],
+      ignored: false,
       folders: [
-        { key: "/a", label: "A", host_path: "/x/a", excludes: [], problem: "", covered_by: [], ignored: false },
-        { key: "/b", label: "B", host_path: "/x/b", excludes: [], problem: "", covered_by: [], ignored: false },
-        { key: "GONE", label: "Gone", host_path: "", excludes: [], problem: "the variable has no value", covered_by: [], ignored: false },
+        { key: "/a", label: "A", host_path: "/x/a", excludes: [], problem: "", covered_by: [] },
+        { key: "/b", label: "B", host_path: "/x/b", excludes: [], problem: "", covered_by: [] },
       ],
     },
-    { stack: "peer", running: true, prepare: "", folders: [{ key: "/p", label: "P", host_path: "/x/p", excludes: [], problem: "", covered_by: [], ignored: false }] },
+    { stack: "peer", running: true, prepare: "", covered_by: [], ignored: false, folders: [] },
   ];
-  const keys = (list: SourceDraft[]) => list.map((s) => (s.kind === "stack" ? `${s.stack}:${s.folder}` : s.kind));
+  const keys = (list: SourceDraft[]) => list.map((s) => (s.kind === "stack" ? `stack:${s.stack}` : s.kind));
 
-  it("leaves out a folder that cannot be found", () => {
-    expect(selectableFolders(stacks)).toEqual([
-      { stack: "media", key: "/a" },
-      { stack: "media", key: "/b" },
-      { stack: "peer", key: "/p" },
-    ]);
+  it("lists every stack", () => {
+    expect(selectableStacks(stacks)).toEqual(["media", "peer"]);
   });
 
   it("selects all, keeping what was ticked and the other sources", () => {
-    const core = newSource("core");
-    const a = newSource("stack", { stack: "media", folder: "/a", sizeOnly: true });
+    const server = newSource("server");
+    const m = newSource("stack", { stack: "media", skipFolders: ["/b"], sizeOnly: true });
     const path = newSource("path", { path: "/pool/docs" });
-    const all = selectableFolders(stacks);
-    const out = tickFolders([core, a, path], all, true, new Map());
-    expect(keys(out)).toEqual(["core", "media:/a", "path", "media:/b", "peer:/p"]);
-    expect(out[1]).toBe(a);
+    const all = selectableStacks(stacks);
+    const out = tickStacks([server, m, path], all, true, new Map());
+    expect(keys(out)).toEqual(["server", "stack:media", "path", "stack:peer"]);
+    expect(out[1]).toBe(m);
     expect(allTicked(out, all)).toBe(true);
-    expect(allTicked([core, a], all)).toBe(false);
+    expect(allTicked([server, m], all)).toBe(false);
     expect(allTicked(out, [])).toBe(false);
   });
 
-  it("deselects one stack and gives a folder its settings back when it is ticked again", () => {
+  it("deselects one stack and gives its settings and skipped folders back when ticked again", () => {
     const parked = new Map<string, SourceDraft>();
-    const a = newSource("stack", { stack: "media", folder: "/a", excludes: [{ pattern: "/tmp/**", reason: "scratch" }] });
-    const p = newSource("stack", { stack: "peer", folder: "/p" });
-    const core = newSource("core");
-    const media = selectableFolders(stacks).filter((f) => f.stack === "media");
-    const off = tickFolders([core, a, p], media, false, parked);
-    expect(keys(off)).toEqual(["core", "peer:/p"]);
-    const on = tickFolders(off, media, true, parked);
-    expect(on.find((s) => s.folder === "/a")).toBe(a);
-    expect(keys(on)).toEqual(["core", "peer:/p", "media:/a", "media:/b"]);
+    const m = newSource("stack", { stack: "media", skipFolders: ["/b"], excludes: [{ pattern: "/tmp/**", reason: "scratch" }] });
+    const p = newSource("stack", { stack: "peer" });
+    const server = newSource("server");
+    const off = tickStacks([server, m, p], ["media"], false, parked);
+    expect(keys(off)).toEqual(["server", "stack:peer"]);
+    const on = tickStacks(off, ["media"], true, parked);
+    expect(on.find((s) => s.stack === "media")).toBe(m);
+    expect(keys(on)).toEqual(["server", "stack:peer", "stack:media"]);
   });
 });
 

@@ -6,12 +6,16 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Version is the daemon's build identity and host boot time.
+// Version is the daemon's build identity, host boot time and server identity.
 type Version struct {
 	// BootedAt Host boot time as Unix seconds; 0 when unknown.
 	BootedAt int64  `json:"booted_at" doc:"Host boot time as Unix seconds; 0 when unknown."`
 	Commit   string `json:"commit"`
 	Version  string `json:"version"`
+	// ServerId Stable UUID created on this server's first start; omitted on the installer stick.
+	ServerId string `json:"server_id,omitempty" doc:"Stable UUID created on this server's first start; omitted on the installer stick."`
+	// ServerName The server's current name (its host name).
+	ServerName string `json:"server_name,omitempty" doc:"The server's current name (its host name)."`
 }
 
 // LogViewerConfig is the Logs page's unit list.

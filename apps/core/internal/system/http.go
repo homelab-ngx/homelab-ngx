@@ -17,21 +17,31 @@ type logsOut struct{ Body LogPage }
 // RegisterVersion adds the version operation: every daemon has it, the
 // installer stick's too (the image's boot check asks it).
 func RegisterVersion(a httpx.APIs) {
+	registerVersion(a, "", nil)
+}
+
+func registerVersion(a httpx.APIs, serverID string, serverName func(context.Context) string) {
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getVersion", Method: http.MethodGet, Path: "/version", Tags: []string{"system"},
 		Summary: "Daemon build version.",
 		Description: "The version and commit the daemon started as. After a core update it " +
 			"changes when the daemon restarts into the new core.",
-	}, func(context.Context, *struct{}) (*versionOut, error) {
+	}, func(ctx context.Context, _ *struct{}) (*versionOut, error) {
 		v, c := Running()
-		return &versionOut{Body: Version{Version: v, Commit: c, BootedAt: BootedAt()}}, nil
+		name := ""
+		if serverName != nil {
+			name = serverName(ctx)
+		}
+		return &versionOut{Body: Version{
+			Version: v, Commit: c, BootedAt: BootedAt(), ServerId: serverID, ServerName: name,
+		}}, nil
 	})
 }
 
 // Register adds the system operations, all of them reads.
 func (s *System) Register(a httpx.APIs) {
 	tags := []string{"system"}
-	RegisterVersion(a)
+	registerVersion(a, s.serverID, s.serverName)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getConfig", Method: http.MethodGet, Path: "/config", Tags: tags,
 		Summary: "Effective configuration with provenance.",

@@ -25,9 +25,8 @@ import (
 // destConfig is a destination's settings that are not secret, as stored in
 // backup_destinations.config. Only the members of its kind are set.
 type destConfig struct {
-	S3     *S3Settings     `json:"s3,omitempty"`
-	Rclone *RcloneSettings `json:"rclone,omitempty"`
-	Restic *resticConfig   `json:"restic,omitempty"`
+	S3     *S3Settings   `json:"s3,omitempty"`
+	Restic *resticConfig `json:"restic,omitempty"`
 }
 
 type resticConfig struct {
@@ -40,7 +39,6 @@ type resticConfig struct {
 // destSecret is a destination's secrets, stored age-encrypted.
 type destSecret struct {
 	SecretAccessKey string            `json:"secret_access_key,omitempty"`
-	Section         string            `json:"section,omitempty"`
 	Password        string            `json:"password,omitempty"`
 	Env             map[string]string `json:"env,omitempty"`
 }
@@ -73,7 +71,6 @@ func parseDestConfig(row store.BackupDestination) destConfig {
 
 var (
 	envNameRE   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	sectionRE   = regexp.MustCompile(`^\[([A-Za-z0-9_][A-Za-z0-9_ .+@-]*)\]$`)
 	bwlimitRE   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[KMG]?$`)
 	urlSecretRE = regexp.MustCompile(`://[^/@\s]*:[^/@\s]+@`)
 )
@@ -97,41 +94,6 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
-}
-
-// rcloneSection checks a pasted rclone config section: one [name] header
-// followed by key = value lines, one of them the type.
-func rcloneSection(text string) (name, typ, clean string, err error) {
-	var b strings.Builder
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(raw)
-		switch {
-		case line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";"):
-			continue
-		case strings.HasPrefix(line, "["):
-			m := sectionRE.FindStringSubmatch(line)
-			if m == nil {
-				return "", "", "", invalid("invalid_rclone_config", "%q is not a valid remote name", line)
-			}
-			if name != "" {
-				return "", "", "", invalid("invalid_rclone_config", "paste one remote only; found [%s] and [%s]", name, m[1])
-			}
-			name = m[1]
-		default:
-			k, v, ok := strings.Cut(line, "=")
-			if !ok || name == "" {
-				return "", "", "", invalid("invalid_rclone_config", "expected a [name] line followed by key = value lines")
-			}
-			if strings.TrimSpace(k) == "type" {
-				typ = strings.TrimSpace(v)
-			}
-		}
-		b.WriteString(line + "\n")
-	}
-	if name == "" || typ == "" {
-		return "", "", "", invalid("invalid_rclone_config", "the config needs a [name] line and a type")
-	}
-	return name, typ, b.String(), nil
 }
 
 // build validates in against the destination's kind and returns what to
@@ -174,29 +136,6 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 			Endpoint: u.String(), Region: strings.TrimSpace(v.Region), Bucket: bucket,
 			Prefix: strings.Trim(strings.TrimSpace(v.Prefix), "/"), AccessKeyId: strings.TrimSpace(v.AccessKeyId),
 		}
-	case KindRclone:
-		if in.Rclone == nil {
-			return cfg, sec, invalid("invalid_destination", "an rclone destination needs its rclone settings")
-		}
-		if strings.TrimSpace(in.Rclone.Config) != "" {
-			_, _, clean, err := rcloneSection(in.Rclone.Config)
-			if err != nil {
-				return cfg, sec, err
-			}
-			sec.Section = clean
-		}
-		if sec.Section == "" {
-			return cfg, sec, invalid("invalid_rclone_config", "paste the remote's rclone config section")
-		}
-		name, typ, _, err := rcloneSection(sec.Section)
-		if err != nil {
-			return cfg, sec, err
-		}
-		p := strings.TrimSpace(in.Rclone.Path)
-		if hasControl(p) {
-			return cfg, sec, invalid("invalid_destination", "the path cannot contain control characters")
-		}
-		cfg.Rclone = &RcloneSettings{Remote: name, Type: typ, Path: p}
 	case KindRestic:
 		if in.Restic == nil {
 			return cfg, sec, invalid("invalid_destination", "a restic destination needs its restic settings")
@@ -237,7 +176,7 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 			}
 		}
 	default:
-		return cfg, sec, invalid("invalid_destination", "kind is s3, rclone or restic")
+		return cfg, sec, invalid("invalid_destination", "kind is s3 or restic")
 	}
 	return cfg, sec, nil
 }
@@ -267,8 +206,8 @@ func destinationView(row store.BackupDestination, usedBy []string) Destination {
 			Daily: int(row.KeepDaily), Weekly: int(row.KeepWeekly), Monthly: int(row.KeepMonthly), Yearly: int(row.KeepYearly),
 		},
 		PasswordConfirmed: row.PasswordConfirmedAt != nil,
-		S3:                cfg.S3, Rclone: cfg.Rclone,
-		UsedBy: usedBy, CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
+		S3:                cfg.S3,
+		UsedBy:            usedBy, CreatedAt: ms(row.CreatedAt), UpdatedAt: ms(row.UpdatedAt),
 	}
 	if d.UsedBy == nil {
 		d.UsedBy = []string{}
@@ -575,15 +514,6 @@ func (s *Service) destinationSpec(row store.BackupDestination) (runfile.Destinat
 		d.Kind, d.Config, d.DeleteRemoved = runfile.KindRclone, b.String(), row.DeleteRemoved
 		d.Remote = "dest:" + strings.TrimSuffix(cfg.S3.Bucket+"/"+cfg.S3.Prefix, "/")
 		d.Bucket = "dest:" + cfg.S3.Bucket
-	case KindRclone:
-		if cfg.Rclone == nil {
-			return d, nil, fmt.Errorf("destination %q has no rclone settings", row.Name)
-		}
-		d.Kind, d.Config, d.DeleteRemoved = runfile.KindRclone, sec.Section, row.DeleteRemoved
-		d.Remote = cfg.Rclone.Remote + ":" + cfg.Rclone.Path
-		if cfg.Rclone.Type == "local" && filepath.IsAbs(cfg.Rclone.Path) {
-			write = append(write, filepath.Clean(cfg.Rclone.Path))
-		}
 	case KindRestic:
 		if cfg.Restic == nil {
 			return d, nil, fmt.Errorf("destination %q has no restic settings", row.Name)

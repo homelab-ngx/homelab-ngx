@@ -48,15 +48,24 @@ type ConfigSource interface {
 
 // System serves the system operations.
 type System struct {
-	cfg    ConfigSource
-	r      cmdrunner.Runner
-	stacks StackUnits
+	cfg        ConfigSource
+	r          cmdrunner.Runner
+	stacks     StackUnits
+	serverID   string
+	serverName func(context.Context) string
 }
 
 // New builds the system endpoints. r runs journalctl for the Logs page;
 // stacks (nil: none) adds the stacks' units to it.
 func New(cfg ConfigSource, r cmdrunner.Runner, stacks StackUnits) *System {
 	return &System{cfg: cfg, r: r, stacks: stacks}
+}
+
+// SetServer sets the server's stable id and name resolver reported by /version.
+func (s *System) SetServer(id string, name func(context.Context) string) *System {
+	s.serverID = id
+	s.serverName = name
+	return s
 }
 
 // HTTP is the adapter type every feature package exports; System is its own.

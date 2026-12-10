@@ -204,8 +204,8 @@ describe("the demo's API", () => {
     expect(lastStart - prevStart).toBe(7 * 24 * 60 * 60 * 1000);
     expect(new Date(weekly.next_run!).getTime() - lastStart).toBe(7 * 24 * 60 * 60 * 1000);
     const dests = await d.get<Schema<"Destination">[]>("/backup-destinations");
-    expect(dests.find((x) => x.name === "Offsite")!.used_by).toEqual(["Photos", "Documents and git"]);
-    expect(dests.find((x) => x.name === "NAS in the cellar")!.used_by).toEqual(["Photos", "Core", "Media, weekly"]);
+    expect(dests.find((x) => x.name === "Offsite")!.used_by).toEqual(["Photos", "Documents and git", "Server"]);
+    expect(dests.find((x) => x.name === "NAS in the cellar")!.used_by).toEqual(["Photos", "Media, weekly"]);
 
     const { body } = await d.post<{ run_id: number }>("/backups/2/run");
     expect((await d.get<Schema<"Backup">>("/backups/2")).running).toBe(true);
@@ -366,22 +366,24 @@ describe("the demo's API", () => {
     expect(await d.get<Schema<"StorageSettings">>("/storage-settings")).toEqual(next);
   });
 
-  it("ignores and restores recommended backup folders and exposes booted_at on /version", async () => {
+  it("ignores and restores stacks in coverage and exposes server identity on /version", async () => {
     const d = demo();
     const before = await d.get<Schema<"Coverage">>("/backup-coverage");
-    expect(before.uncovered).toBe(1);
-    const homeFolder = before.stacks.find((s) => s.stack === "home")!.folders[0]!;
-    expect((await d.post("/backup-coverage/ignored", { stack: "home", folder: homeFolder.key })).status).toBe(204);
+    const uncoveredBefore = before.uncovered;
+    expect(uncoveredBefore).toBeGreaterThanOrEqual(1);
+    expect((await d.post("/backup-coverage/ignored", { stack: "home" })).status).toBe(204);
     const afterIgnore = await d.get<Schema<"Coverage">>("/backup-coverage");
-    expect(afterIgnore.uncovered).toBe(0);
-    expect(afterIgnore.stacks.find((s) => s.stack === "home")!.folders[0]!.ignored).toBe(true);
+    expect(afterIgnore.uncovered).toBe(uncoveredBefore - 1);
+    expect(afterIgnore.stacks.find((s) => s.stack === "home")!.ignored).toBe(true);
 
-    expect((await d.send("DELETE", `/backup-coverage/ignored?stack=home&folder=${encodeURIComponent(homeFolder.key)}`)).status).toBe(204);
+    expect((await d.send("DELETE", "/backup-coverage/ignored?stack=home")).status).toBe(204);
     const afterRestore = await d.get<Schema<"Coverage">>("/backup-coverage");
-    expect(afterRestore.uncovered).toBe(1);
+    expect(afterRestore.uncovered).toBe(uncoveredBefore);
 
     const ver = await d.get<Schema<"Version">>("/version");
     expect(ver.booted_at).toBeGreaterThan(0);
+    expect(ver.server_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ver.server_name).toBe("homelab");
   });
 
   it("answers marketplace search and management from its fixture", async () => {

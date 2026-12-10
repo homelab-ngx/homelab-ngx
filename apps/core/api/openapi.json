@@ -1830,12 +1830,12 @@
             "type": "array"
           },
           "uncovered": {
-            "description": "How many recommended folders of running stacks are neither ignored nor included in an enabled backup with a destination.",
+            "description": "How many running stacks are neither ignored nor included in an enabled backup with a destination.",
             "format": "int64",
             "type": "integer"
           },
           "warn": {
-            "description": "The backup settings' warn_uncovered: whether the dashboard warns about the uncovered folders.",
+            "description": "The backup settings' warn_uncovered: whether the dashboard warns about uncovered stacks.",
             "type": "boolean"
           }
         },
@@ -1934,7 +1934,7 @@
             "type": "string"
           },
           "delete_removed": {
-            "description": "s3 and rclone: files removed on the host, or left out by a skip pattern, are removed at the destination too.",
+            "description": "s3: files removed on the host, or left out by a skip pattern, are removed at the destination too.",
             "type": "boolean"
           },
           "id": {
@@ -1948,7 +1948,6 @@
           "kind": {
             "enum": [
               "s3",
-              "rclone",
               "restic"
             ],
             "type": "string"
@@ -1959,9 +1958,6 @@
           "password_confirmed": {
             "description": "restic: the operator confirmed the repository password is saved. A run refuses the destination until then.",
             "type": "boolean"
-          },
-          "rclone": {
-            "$ref": "#/components/schemas/RcloneSettings"
           },
           "restic": {
             "$ref": "#/components/schemas/ResticSettings"
@@ -2022,7 +2018,6 @@
           "kind": {
             "enum": [
               "s3",
-              "rclone",
               "restic"
             ],
             "type": "string"
@@ -2031,9 +2026,6 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
-          },
-          "rclone": {
-            "$ref": "#/components/schemas/RcloneInput"
           },
           "restic": {
             "$ref": "#/components/schemas/ResticInput"
@@ -2070,7 +2062,6 @@
           "kind": {
             "enum": [
               "s3",
-              "rclone",
               "restic"
             ],
             "type": "string"
@@ -3011,7 +3002,7 @@
         "additionalProperties": false,
         "properties": {
           "covered_by": {
-            "description": "The enabled backups with a destination that include the folder; empty means not backed up.",
+            "description": "The enabled backups with a destination that include this stack without skipping this folder.",
             "items": {
               "type": "string"
             },
@@ -3025,10 +3016,6 @@
           },
           "host_path": {
             "type": "string"
-          },
-          "ignored": {
-            "description": "The operator chose to permanently ignore warnings for this folder.",
-            "type": "boolean"
           },
           "key": {
             "type": "string"
@@ -3047,8 +3034,7 @@
           "host_path",
           "excludes",
           "problem",
-          "covered_by",
-          "ignored"
+          "covered_by"
         ],
         "type": "object"
       },
@@ -3406,21 +3392,16 @@
         ],
         "type": "object"
       },
-      "IgnoredFolderInput": {
+      "IgnoredStackInput": {
         "additionalProperties": false,
         "properties": {
-          "folder": {
-            "minLength": 1,
-            "type": "string"
-          },
           "stack": {
             "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "stack",
-          "folder"
+          "stack"
         ],
         "type": "object"
       },
@@ -7042,42 +7023,6 @@
         ],
         "type": "object"
       },
-      "RcloneInput": {
-        "additionalProperties": false,
-        "properties": {
-          "config": {
-            "description": "One section of an rclone config file ([name] and its lines). Required on create; on update an absent or empty value keeps the stored one.",
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "RcloneSettings": {
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "description": "Bucket or folder on the remote that the backup is copied under.",
-            "type": "string"
-          },
-          "remote": {
-            "description": "The remote's name, from the pasted config section.",
-            "type": "string"
-          },
-          "type": {
-            "description": "The remote's rclone backend, from the pasted config section.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "remote",
-          "type",
-          "path"
-        ],
-        "type": "object"
-      },
       "ReleaseChange": {
         "additionalProperties": false,
         "properties": {
@@ -7717,31 +7662,28 @@
       "Source": {
         "additionalProperties": false,
         "properties": {
-          "declared_excludes": {
-            "description": "kind stack: the skip patterns the stack declares.",
-            "items": {
-              "$ref": "#/components/schemas/Exclude"
-            },
-            "type": "array"
-          },
           "excludes": {
             "items": {
               "$ref": "#/components/schemas/Exclude"
             },
             "type": "array"
           },
-          "folder": {
-            "type": "string"
+          "folders": {
+            "description": "kind stack: the stack's recommended folders right now, with skipped ones marked.",
+            "items": {
+              "$ref": "#/components/schemas/SourceFolder"
+            },
+            "type": "array"
           },
           "host_path": {
-            "description": "The folder on the host; empty when it cannot be resolved.",
+            "description": "kind path: the folder on the host; empty for stack and server sources.",
             "type": "string"
           },
           "kind": {
             "enum": [
               "stack",
               "path",
-              "core"
+              "server"
             ],
             "type": "string"
           },
@@ -7764,6 +7706,12 @@
           "size_only": {
             "type": "boolean"
           },
+          "skip_folders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "stack": {
             "type": "string"
           }
@@ -7771,14 +7719,50 @@
         "required": [
           "kind",
           "stack",
-          "folder",
+          "skip_folders",
           "path",
           "remote_path",
           "excludes",
           "size_only",
           "label",
           "host_path",
-          "declared_excludes",
+          "folders",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "SourceFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "excludes": {
+            "items": {
+              "$ref": "#/components/schemas/Exclude"
+            },
+            "type": "array"
+          },
+          "host_path": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the folder cannot be backed up right now; empty when it can.",
+            "type": "string"
+          },
+          "skipped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "host_path",
+          "skipped",
+          "excludes",
           "problem"
         ],
         "type": "object"
@@ -7793,15 +7777,11 @@
             },
             "type": "array"
           },
-          "folder": {
-            "description": "kind stack: the key of one of the stack's recommended folders.",
-            "type": "string"
-          },
           "kind": {
             "enum": [
               "stack",
               "path",
-              "core"
+              "server"
             ],
             "type": "string"
           },
@@ -7810,12 +7790,19 @@
             "type": "string"
           },
           "remote_path": {
-            "description": "Folder at an s3 or rclone destination. Absent mirrors the host path; an empty string is the destination's root.",
+            "description": "kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root.",
             "type": "string"
           },
           "size_only": {
-            "description": "s3 and rclone: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded.",
+            "description": "s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded.",
             "type": "boolean"
+          },
+          "skip_folders": {
+            "description": "kind stack: keys of recommended folders of the stack to leave out.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "stack": {
             "description": "kind stack: the stack.",
@@ -8458,11 +8445,22 @@
       "StackCoverage": {
         "additionalProperties": false,
         "properties": {
+          "covered_by": {
+            "description": "The enabled backups with a destination that include this stack; empty means not backed up.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "folders": {
             "items": {
               "$ref": "#/components/schemas/FolderCoverage"
             },
             "type": "array"
+          },
+          "ignored": {
+            "description": "The operator chose to permanently ignore warnings for this stack.",
+            "type": "boolean"
           },
           "prepare": {
             "description": "The unit the stack asks to run before its folders are copied; empty for none.",
@@ -8480,6 +8478,8 @@
           "stack",
           "running",
           "prepare",
+          "covered_by",
+          "ignored",
           "folders"
         ],
         "type": "object"
@@ -11624,6 +11624,14 @@
           "commit": {
             "type": "string"
           },
+          "server_id": {
+            "description": "Stable UUID created on this server's first start; omitted on the installer stick.",
+            "type": "string"
+          },
+          "server_name": {
+            "description": "The server's current name (its host name).",
+            "type": "string"
+          },
           "version": {
             "type": "string"
           }
@@ -12947,7 +12955,7 @@
             "description": "Error"
           }
         },
-        "summary": "Every stack's recommended folders and the backups that include them.",
+        "summary": "Every installed stack, its recommended folders and the backups that include them.",
         "tags": [
           "backups"
         ]
@@ -12955,22 +12963,12 @@
     },
     "/backup-coverage/ignored": {
       "delete": {
-        "operationId": "unignoreBackupFolder",
+        "operationId": "unignoreBackupStack",
         "parameters": [
           {
             "explode": false,
             "in": "query",
             "name": "stack",
-            "required": true,
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "explode": false,
-            "in": "query",
-            "name": "folder",
             "required": true,
             "schema": {
               "minLength": 1,
@@ -13097,18 +13095,18 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Restore backup coverage warnings for an ignored recommended stack folder.",
+        "summary": "Restore backup coverage warnings for an ignored stack.",
         "tags": [
           "backups"
         ]
       },
       "post": {
-        "operationId": "ignoreBackupFolder",
+        "operationId": "ignoreBackupStack",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IgnoredFolderInput"
+                "$ref": "#/components/schemas/IgnoredStackInput"
               }
             }
           },
@@ -13233,7 +13231,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Permanently ignore a recommended stack folder for backup coverage warnings.",
+        "summary": "Permanently ignore a stack for backup coverage warnings.",
         "tags": [
           "backups"
         ]
@@ -16220,7 +16218,7 @@
         ]
       },
       "post": {
-        "description": "Compares every folder with its S3 and rclone destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.",
+        "description": "Compares every folder with its S3 destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.",
         "operationId": "previewBackup",
         "parameters": [
           {

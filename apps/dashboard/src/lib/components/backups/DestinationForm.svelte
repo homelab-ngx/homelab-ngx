@@ -38,9 +38,8 @@
   let keepOpen = $state(untrack(() => presetOf(draft.keep) === "custom"));
 
   const KINDS: { kind: Destination["kind"]; about: string }[] = [
-    { kind: "s3", about: "Backblaze B2, Cloudflare R2, Wasabi, AWS, MinIO" },
     { kind: "restic", about: "Encrypted snapshots with history" },
-    { kind: "rclone", about: "Google Drive, SFTP, a NAS share and more" },
+    { kind: "s3", about: "Backblaze B2, Cloudflare R2, Wasabi, AWS, MinIO" },
   ];
 
   async function submit(e: SubmitEvent) {
@@ -84,7 +83,7 @@
     {#if creating}
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">
-          <Help label="Kind">S3 and rclone copy files as they are. restic keeps encrypted snapshots, so an earlier day can be restored.</Help>
+          <Help label="Kind">restic keeps encrypted snapshots, so an earlier day can be restored. S3 copies files as they are.</Help>
         </legend>
         {#each KINDS as k (k.kind)}
           <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.kind === k.kind ? 'border-accent bg-accent-soft' : 'border-line'}">
@@ -140,28 +139,6 @@
       </div>
       {@render deleteSwitch()}
       <p class="text-xs text-muted">Earlier versions of changed files are kept only if the bucket has versioning on.</p>
-    {:else if draft.kind === "rclone"}
-      <div class="grid gap-1">
-        <label for="{id}-config" class="text-muted">
-          <Help label="Remote Config">
-            One remote's section from an rclone config file: its name in square brackets, then its settings. rclone config makes one on any computer;
-            rclone config show prints it.
-          </Help>
-        </label>
-        <textarea
-          id="{id}-config"
-          class="input min-h-28"
-          spellcheck="false"
-          autocomplete="off"
-          placeholder={creating ? "[mydrive]\ntype = drive\ntoken = …" : "Leave empty to keep the stored config"}
-          bind:value={draft.rcloneConfig}
-        ></textarea>
-      </div>
-      <div class="grid gap-1">
-        <label for="{id}-path" class="text-muted">Folder on the Remote</label>
-        <input id="{id}-path" class="input" autocomplete="off" placeholder="backups/homelab" bind:value={draft.rclonePath} />
-      </div>
-      {@render deleteSwitch()}
     {:else}
       <div class="grid gap-1">
         <label for="{id}-repo" class="text-muted">

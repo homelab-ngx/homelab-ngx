@@ -34,16 +34,20 @@ describe("attentionItems", () => {
               stack: "media",
               running: true,
               prepare: "",
+              covered_by: ["daily"],
+              ignored: false,
               folders: [
-                { key: "d", label: "Data", host_path: "/pool/data", covered_by: ["daily"], excludes: [], problem: "", ignored: false },
-                { key: "c", label: "Cache", host_path: "/pool/cache", covered_by: [], excludes: [], problem: "", ignored: true },
+                { key: "d", label: "Data", host_path: "/pool/data", covered_by: ["daily"], excludes: [], problem: "" },
+                { key: "c", label: "Cache", host_path: "/pool/cache", covered_by: [], excludes: [], problem: "" },
               ],
             },
             {
               stack: "stopped",
               running: false,
               prepare: "",
-              folders: [{ key: "s", label: "State", host_path: "/pool/s", covered_by: [], excludes: [], problem: "", ignored: false }],
+              covered_by: [],
+              ignored: false,
+              folders: [{ key: "s", label: "State", host_path: "/pool/s", covered_by: [], excludes: [], problem: "" }],
             },
           ],
           uncovered: 0,
@@ -71,7 +75,7 @@ describe("attentionItems", () => {
         pools: [{ label: "Tank", disks: [disk("sdb", "rw", { passed: true, bad_sectors: 4 })] } as Schema<"Pool">],
         unassigned: [disk("sdc", "", { passed: false, bad_sectors: 0 })],
       } as unknown as Schema<"StorageStatus">,
-      coverage: { stacks: [{ stack: "home", running: true, prepare: "", folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "", ignored: false }] }], uncovered: 1, warn: true },
+      coverage: { stacks: [{ stack: "home", running: true, prepare: "", covered_by: [], ignored: false, folders: [{ key: "cfg", label: "Config", host_path: "/pool/cfg", covered_by: [], excludes: [], problem: "" }] }], uncovered: 1, warn: true },
     });
 
     expect(items).toEqual([
