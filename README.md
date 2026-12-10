@@ -95,12 +95,12 @@ comes as a stack where it can, as SMB shares do.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/stack-dark.png">
-  <img src="docs/images/stack-light.png" alt="A stack's page: units, grants, variables and updates">
+  <img src="docs/images/stack-light.png" alt="A stack's page: its services, controls and details">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/storage-dark.png">
-  <img src="docs/images/storage-light.png" alt="A bcachefs pool on the storage page">
+  <img src="docs/images/storage-light.png" alt="A Cache and a Pool on the storage page">
 </picture>
 
 <picture>
