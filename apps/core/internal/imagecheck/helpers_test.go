@@ -538,7 +538,9 @@ func (s *S) bcachefsLoop() {
 	const dir = "/var/tmp/bcachefs-loop"
 	s.must("rm -rf " + dir + " && mkdir -p " + dir + "/mnt && truncate -s 1G " + dir + "/a.img")
 	dev := s.must("losetup -f --show " + dir + "/a.img")
-	defer func() { _, _ = s.g.Run(bg(), "umount -R "+dir+"/mnt 2>/dev/null; losetup -d "+dev+"; rm -rf "+dir, nil) }()
+	defer func() {
+		_, _ = s.g.Run(bg(), "umount -R "+dir+"/mnt 2>/dev/null; losetup -d "+dev+"; rm -rf "+dir, nil)
+	}()
 	s.must("bcachefs format -q " + dev + " >/dev/null")
 	s.must("udevadm settle")
 	uuid := s.must("blkid -s UUID -o value " + dev)
