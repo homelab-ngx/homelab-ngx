@@ -41,11 +41,15 @@
   updated and rolled back alone.
 - The daemon, dashboard, CLI and Caddy update together, without a reboot or
   a stack restart.
-- A stack is a git repo with a `flake.nix` and a manifest. Install it by
-  URL.
+- A stack is a git repo with a `flake.nix` and a manifest. Add it by URL,
+  or search a marketplace's apps on the Add Stack page.
+- A marketplace is a public repo that lists stacks. The host starts with
+  `homelab-ngx/marketplace`.
 - Container images run inside a stack, with Podman.
 - A stack gets a hostname, a path, the GPU or a port only when you approve
   it.
+- A stack can relay SSDP, WSD and GDM discovery from the LAN and be announced
+  by mDNS.
 - Secrets are set on the host and encrypted with age, never kept in a
   stack's repo.
 - bcachefs Pools for bulk storage, from one to three copies, with SSDs in
@@ -58,6 +62,9 @@
 - Remote access from the dashboard: wildcard certificate, WireGuard,
   Cloudflare tunnel, Tailscale.
 - Backups to S3, rclone or restic. Alerts through ntfy or a webhook.
+- Logs of the core, backups and each stack in the dashboard.
+- A memory profile, in Settings › System, adds zram swap. Generous also
+  caches stack files in RAM and builds there when RAM is spare.
 - No screen or keyboard: install from a USB stick, run it from a browser.
 - 264 packages. A 1.3 GB installer.
 
@@ -72,8 +79,12 @@ commit you chose, so you can read what runs, pin it and roll it back.
 
 It is for the job you would give Unraid or TrueNAS SCALE. Both manage
 arrays in the web UI, share folders over SMB and NFS, and have an app
-catalogue. homelab-ngx manages its arrays in the dashboard and does not do
-the other two yet (see [Roadmap](#roadmap)).
+catalogue. homelab-ngx manages its arrays in the dashboard, shares folders
+over SMB with the [Samba stack](https://github.com/homelab-ngx/stack-samba),
+and adds stacks from a marketplace. It has no NFS.
+
+The host and the core stay small and make few choices for you. A feature
+comes as a stack where it can, as SMB shares do.
 
 ## Screenshots
 
@@ -124,6 +135,9 @@ MegaRAID disks in a VM; the rest are untested.
    install.
 5. Restart. Open `<hostname>.local` and set the dashboard's password.
 
+When at least 64 GiB of the disk is left after the system, step 4 offers to
+split it into the system and a Cache for app data ([storage](docs/storage.md)).
+
 On Linux, step 2 with the stick at `/dev/sdX`:
 
 ```bash
@@ -172,20 +186,21 @@ sha256sum -c --ignore-missing SHA256SUMS
 What is planned:
 
 - [ ] Secure Boot support
-- [ ] Homepage ( w/ docs and demo subdomain)
-- [ ] Replacing a failed disk and modifying a bcachefs array via frontend
-  Today these are done with `bcachefs` via ssh.
+- [ ] A homepage, with docs and the demo on a subdomain
+- [ ] Replacing a failed disk and changing a bcachefs array from the
+  dashboard. Today these are done with `bcachefs` over SSH.
 - [ ] Encrypted partitions. Today we refuse to create or import an encrypted bcachefs.
-- [ ] Make backup and restore even easier.
+- [ ] Easier backup and restore.
 
-Recently done
-- [x] App marketplace repo
-- [x] Automatic snapshots of each subvolume prior to backup, and backups made from snapshot
-- [x] Concepts of /cache and /pool for appdata and actual data respectively, both bcachefs.
-- [x] Network shares over SMB.
-- [x] Opt-in relay of mDNS, SSDP, GDM per stack, for Samba, Plex discovery.
-- [x] CI job that verifies reproducability
-- [x] CI job that ensures each release works as update from prior and that it can rollback on a failed release.
+Recently done:
+
+- [x] A marketplace repo for apps
+- [x] A snapshot of each subvolume before a backup, which the backup reads
+- [x] `/cache` and `/pool`, both bcachefs, for app data and bulk data
+- [x] Network shares over SMB
+- [x] Opt-in discovery relay (SSDP, GDM) and mDNS announcements per stack, for Samba and Plex
+- [x] A CI job that checks the build is reproducible
+- [x] A CI job that checks each release updates from the one before, and rolls back from a failed one
 
 ## Build your own
 
@@ -200,7 +215,8 @@ make image-check   # boot the built image in a VM
 ## Documentation
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): build, test, change and release it.
-- [docs/manifest.md](docs/manifest.md): stack manifest version 1.0 and its compatibility promise.
+- [docs/manifest.md](docs/manifest.md): stack manifest version 1.3 and its compatibility promise.
+- [docs/marketplace.md](docs/marketplace.md): the marketplace format and how a host reads it.
 - [docs/storage.md](docs/storage.md): Caches, Pools, the app-data folder, and moving a stack by hand.
 - [docs/backups.md](docs/backups.md): what a backup run reads, and restoring a stack by hand.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
