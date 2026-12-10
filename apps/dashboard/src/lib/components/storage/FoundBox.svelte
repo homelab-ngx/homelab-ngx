@@ -23,7 +23,7 @@
 
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="found-h">
   <h2 id="found-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
-    <Help label="Found">
+    <Help label="Unimported Arrays">
       bcachefs file systems on these disks that are not a Cache or Pool yet. Import keeps their files and settings. Erase makes a new
       one from the disks.
     </Help>
