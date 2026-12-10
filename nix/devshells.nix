@@ -80,10 +80,13 @@ in
       # Scripts import playwright-core from nixpkgs, not npm: an npm copy
       # expects the browser revisions of its own version and breaks whenever
       # a nixpkgs bump moves playwright-driver.browsers. ESM ignores
-      # NODE_PATH, so link it where resolution from apps/dashboard/ finds it.
-      if [ -d apps/dashboard ]; then
-        mkdir -p node_modules
-        ln -sfn ${pkgs.playwright-driver} node_modules/playwright-core
+      # NODE_PATH, so link it where resolution from apps/dashboard/ finds it:
+      # the repo root's node_modules, wherever in the repo the shell starts
+      # (make demo-check enters it from apps/dashboard).
+      repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+      if [ -d "$repo_root/apps/dashboard" ]; then
+        mkdir -p "$repo_root/node_modules"
+        ln -sfn ${pkgs.playwright-driver} "$repo_root/node_modules/playwright-core"
       fi
       # typescript-language-server looks for tsserver under the LSP workspace
       # root (the repo root), but the only typescript lives in the dashboard's
@@ -93,6 +96,7 @@ in
         mkdir -p node_modules
         ln -sfn ../apps/dashboard/node_modules/typescript node_modules/typescript
       fi
+      unset repo_root
       cd apps/dashboard 2>/dev/null || true
     '';
   };
