@@ -13,7 +13,7 @@
     nix_store: "Nix Store",
     stack_data: "Stack Data",
     logs: "Logs",
-    caches: "Caches",
+    caches: "Cache Files",
     machines: "Machines",
     updates: "Updates",
     used: "Used",

@@ -36,7 +36,7 @@ describe("SystemDisk", () => {
     render(Harness, { props: { client: new QueryClient() } });
     expect(await screen.findByText("Stack Data")).toBeTruthy();
     expect(screen.getByText("Nix Store")).toBeTruthy();
-    expect(screen.getByText("Caches")).toBeTruthy();
+    expect(screen.getByText("Cache Files")).toBeTruthy();
     expect(screen.getByText("Other")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pre-built Stack Base Images" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Prepared" })).toBeNull();
