@@ -538,7 +538,7 @@ func (s *S) bcachefsLoop() {
 	const dir = "/var/tmp/bcachefs-loop"
 	s.must("rm -rf " + dir + " && mkdir -p " + dir + "/mnt && truncate -s 1G " + dir + "/a.img")
 	dev := s.must("losetup -f --show " + dir + "/a.img")
-	defer func() { _, _ = s.g.Run(bg(), "umount "+dir+"/mnt 2>/dev/null; losetup -d "+dev+"; rm -rf "+dir, nil) }()
+	defer func() { _, _ = s.g.Run(bg(), "umount -R "+dir+"/mnt 2>/dev/null; losetup -d "+dev+"; rm -rf "+dir, nil) }()
 	s.must("bcachefs format -q " + dev + " >/dev/null")
 	s.must("udevadm settle")
 	uuid := s.must("blkid -s UUID -o value " + dev)
@@ -563,7 +563,30 @@ func (s *S) bcachefsLoop() {
 	if s.test("test -e " + m + "/snap") {
 		s.die("the deleted snapshot is still there")
 	}
-	s.ok("bcachefs %s on a loop device: formatted, mounted by UUID=, a read-only snapshot taken and deleted", s.out("cat /sys/module/bcachefs/version"))
+	idmap := ""
+	if s.has("bcachefs whiteouts owned through an idmapped mount", s.idmapWhiteout(m)) {
+		idmap = "; an overlay through an idmapped mount leaves no file the mount cannot map"
+	}
+	s.ok("bcachefs %s on a loop device: formatted, mounted by UUID=, a read-only snapshot taken and deleted%s", s.out("cat /sys/module/bcachefs/version"), idmap)
+}
+
+// idmapWhiteout is a probe for has: an overlay whose upper and work dirs are
+// reached through an idmapped mount of the bcachefs at m, as podman's are in
+// a stack, leaves every file it makes owned by the mapped ids. A bcachefs
+// that gives RENAME_WHITEOUT's whiteout the caller's unmapped ids leaves one
+// in the work dir that nothing through the mount can remove (EOVERFLOW), and
+// a stack's podman then fails on every command (image/base/mkosi.build.chroot).
+func (s *S) idmapWhiteout(m string) func() (bool, error) {
+	return func() (bool, error) {
+		d := m + "/idmap"
+		s.must("mkdir -p " + d + "/src/l " + d + "/src/u " + d + "/src/w " + d + "/mnt " + d + "/ovl && echo x > " + d + "/src/l/f && chown -R 5000:5000 " + d + "/src")
+		s.must(`mount --bind -o X-mount.idmap="u:5000:0:1 g:5000:0:1" ` + d + "/src " + d + "/mnt")
+		s.must("mount -t overlay overlay -o lowerdir=" + d + "/mnt/l,upperdir=" + d + "/mnt/u,workdir=" + d + "/mnt/w " + d + "/ovl")
+		s.must("rm " + d + "/ovl/f && test -c " + d + "/src/u/f && umount " + d + "/ovl " + d + "/mnt")
+		ok, err := s.g.Probe(bg(), `test -z "$(find `+d+`/src \( ! -uid 5000 -o ! -gid 5000 \))"`)
+		s.must("rm -rf " + d)
+		return ok, err
+	}
 }
 
 // importPool imports the bcachefs step 5 formatted on vdb and vdc by hand,

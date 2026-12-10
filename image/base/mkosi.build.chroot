@@ -3,12 +3,34 @@
 # copy only the .ko into the image; headers, dkms and gcc stay in the build overlay.
 set -euxo pipefail
 kver=$(ls /usr/lib/modules | head -n1)
-# pacman's version carries an epoch (3:1.39.7-1); dkms wants 1.39.7.
-ver=$(pacman -Q bcachefs-dkms | awk '{print $2}' | sed 's/^[0-9]*://' | cut -d- -f1)
-ko=$(find /usr/lib/modules/$kver -name 'bcachefs.ko*' | head -n1 || true)
-if [ -z "$ko" ]; then
-  dkms build "bcachefs/$ver" -k "$kver"
-  dkms install --force "bcachefs/$ver" -k "$kver"
-  ko=$(find /usr/lib/modules/$kver -name 'bcachefs.ko*' | head -n1)
+# The package's source tree, /usr/src/bcachefs-<dkms version> (v1.39.7).
+src=$(ls -d /usr/src/bcachefs-* | head -n1)
+ver=${src#/usr/src/bcachefs-}
+
+# bcachefs gives the whiteout a RENAME_WHITEOUT leaves behind the caller's
+# own uid and gid, not the ones the mount's idmap maps them to, as its other
+# creates do (bch2_mknod). A stack's root is an idmapped mount, so in a stack
+# that file belongs to an id outside the stack's range: nothing in the stack
+# can remove it (EOVERFLOW). overlayfs leaves one in its work dir at every
+# mount, and once podman fails to remove a layer that holds one, every podman
+# command in the stack fails. Map the ids here until bcachefs does. When the
+# line is gone from a new bcachefs, the grep fails the build: check the new
+# source by hand.
+fs_c=$src/src/fs/bcachefs/vfs/fs.c
+mapped='mapped_fsuid(idmap, i_user_ns(&src_dir->v))'
+if ! grep -qF "$mapped" "$fs_c"; then
+  grep -qF 'from_kuid(i_user_ns(&src_dir->v), current_fsuid()),' "$fs_c"
+  grep -qF 'from_kgid(i_user_ns(&src_dir->v), current_fsgid()),' "$fs_c"
+  sed -i \
+    -e 's/from_kuid(i_user_ns(&src_dir->v), current_fsuid()),/from_kuid(i_user_ns(\&src_dir->v), mapped_fsuid(idmap, i_user_ns(\&src_dir->v))),/' \
+    -e 's/from_kgid(i_user_ns(&src_dir->v), current_fsgid()),/from_kgid(i_user_ns(\&src_dir->v), mapped_fsgid(idmap, i_user_ns(\&src_dir->v))),/' \
+    "$fs_c"
+  grep -qF "$mapped" "$fs_c"
 fi
+
+# Always build: pacman's dkms hook may have built the module from the
+# unpatched source when the packages went in.
+dkms build --force "bcachefs/$ver" -k "$kver"
+dkms install --force "bcachefs/$ver" -k "$kver"
+ko=$(find /usr/lib/modules/$kver -name 'bcachefs.ko*' | head -n1)
 install -D -m644 "$ko" "$DESTDIR/usr/lib/modules/$kver/updates/$(basename "$ko")"
