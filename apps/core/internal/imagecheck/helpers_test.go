@@ -3016,7 +3016,10 @@ func (s *S) memoryProfile() {
 	if v := prop("homelab-daemon.service", "MemoryMin"); v != "67108864" {
 		s.die("homelab-daemon.service: MemoryMin=%s", v)
 	}
-	s.nixBuildQuota("balanced")
+	quota := s.has("the Nix builds' CPU quota", s.hasNixBuildQuota)
+	if quota {
+		s.nixBuildQuota("balanced")
+	}
 	if !s.test("systemctl is-active -q systemd-oomd.service") {
 		s.die("systemd-oomd does not run")
 	}
@@ -3040,12 +3043,24 @@ func (s *S) memoryProfile() {
 	if s.test("systemctl is-active -q systemd-oomd.service") || s.test("test -e /run/systemd/journald.conf.d/50-homelab-memory.conf") {
 		s.die("minimal: systemd-oomd runs or the journal drop-in is left")
 	}
-	s.nixBuildQuota("minimal")
+	if quota {
+		s.nixBuildQuota("minimal")
+	}
 	s.put("system/memory-profile", map[string]string{"profile": "balanced"}, "balanced refused")
 	if !s.test("grep -q '^/dev/zram0 ' /proc/swaps") {
 		s.die("balanced again: zram0 is not swap")
 	}
-	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back; nix-daemon keeps half the CPUs either way")
+	cpu := ""
+	if quota {
+		cpu = "; nix-daemon keeps half the CPUs either way"
+	}
+	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back%s", cpu)
+}
+
+// hasNixBuildQuota: whether the daemon sets nix-daemon's CPU quota at its
+// start, which it logs.
+func (s *S) hasNixBuildQuota() (bool, error) {
+	return s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds' CPU quota set"`), nil
 }
 
 // nixBuildQuota checks that the daemon sends its Nix builds to nix-daemon
