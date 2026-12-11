@@ -3967,7 +3967,7 @@ func (s *S) memoryProfile() {
 	if quota {
 		cpu = "; nix-daemon keeps half the CPUs either way"
 		if evalSlice {
-			cpu = "; nix-daemon and nixeval.slice keep half the CPUs and weigh less than the stacks either way"
+			cpu = "; nix.slice keeps half the CPUs, weighs less than the stacks and holds nix-daemon either way"
 		}
 	}
 	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back%s", cpu)
@@ -3979,15 +3979,16 @@ func (s *S) hasNixBuildQuota() (bool, error) {
 	return s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds' CPU quota set"`), nil
 }
 
-// hasNixEvalSlice: whether the daemon runs its nix clients in
-// nixeval.slice, which its start line names.
+// hasNixEvalSlice: whether the daemon runs its Nix work in nix.slice,
+// which its start line names (nix-eval.slice).
 func (s *S) hasNixEvalSlice() (bool, error) {
 	return s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -F "nix builds' CPU quota set" | grep -qF ` + nixbuild.EvalSlice), nil
 }
 
 // nixBuildQuota checks that the daemon sends its Nix builds to nix-daemon
 // and that nix-daemon.service has half the CPUs, whatever the memory
-// profile; with evalSlice, nixeval.slice too, and the CPU weights.
+// profile. With evalSlice: nix.slice has them and the low weight, and
+// nix-daemon runs in it, the next start included.
 func (s *S) nixBuildQuota(when string, evalSlice bool) {
 	s.t.Helper()
 	n, err := strconv.Atoi(s.out("nproc"))
@@ -3997,7 +3998,7 @@ func (s *S) nixBuildQuota(when string, evalSlice bool) {
 	want, _ := strconv.ParseFloat(strings.TrimSuffix(nixbuild.CPUQuota(n), "%"), 64)
 	units := []string{nixbuild.Unit}
 	if evalSlice {
-		units = append(units, nixbuild.EvalSlice)
+		units = append(units, nixbuild.Slice)
 	}
 	for _, u := range units {
 		v := s.out("systemctl show -p CPUQuotaPerSecUSec --value " + u)
@@ -4012,8 +4013,19 @@ func (s *S) nixBuildQuota(when string, evalSlice bool) {
 			s.die("%s: %s CPUWeight=%s, want %s", when, u, v, nixbuild.Weight)
 		}
 	}
-	if v := s.out("systemctl show -p CPUWeight --value " + nixbuild.StacksSlice); evalSlice && v != nixbuild.StacksWeight {
-		s.die("%s: %s CPUWeight=%s, want %s", when, nixbuild.StacksSlice, v, nixbuild.StacksWeight)
+	if evalSlice {
+		if v := s.out("systemctl show -p Slice --value " + nixbuild.Unit); v != nixbuild.Slice {
+			s.die("%s: nix-daemon.service is in %s, want %s", when, v, nixbuild.Slice)
+		}
+		// The daemon stopped an idle nix-daemon left in system.slice; a
+		// client starts it again, in nix.slice.
+		if cg := s.out("systemctl show -p ControlGroup --value " + nixbuild.Unit); strings.HasPrefix(cg, "/system.slice/") {
+			s.die("%s: nix-daemon still runs in %s", when, cg)
+		}
+		s.out(`p=$(find /nix/store -mindepth 1 -maxdepth 1 ! -name '*.drv' ! -name '.*' | head -n1); NIX_REMOTE=daemon nix-store -q --hash "$p"`)
+		if cg := s.out("systemctl show -p ControlGroup --value " + nixbuild.Unit); !strings.HasPrefix(cg, "/"+nixbuild.Slice+"/") {
+			s.die("%s: nix-daemon started in %q, want %s", when, cg, nixbuild.Slice)
+		}
 	}
 	if s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds run outside nix-daemon"`) {
 		s.die("%s: the daemon's nix builds do not go through nix-daemon", when)

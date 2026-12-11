@@ -311,7 +311,7 @@ func TestBalancedThenMinimalRestoresBoot(t *testing.T) {
 		t.Errorf("nix-daemon: %+v", n)
 	}
 	if e, n := sd.props[nixEval], sd.props[nixDaemon]; e["ManagedOOMMemoryPressure"] != "kill" || e["MemoryMax"] != n["MemoryMax"] || e["MemoryHigh"] != n["MemoryHigh"] {
-		t.Errorf("nixeval.slice: %+v, nix-daemon: %+v", e, n)
+		t.Errorf("nix-eval.slice: %+v, nix-daemon: %+v", e, n)
 	}
 	for _, u := range coreUnits {
 		if v := sd.props[u]["MemoryMin"]; v != "67108864" {

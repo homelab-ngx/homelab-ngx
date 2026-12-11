@@ -34,9 +34,8 @@ func TestCapCPUSetsOnlyTheCPU(t *testing.T) {
 		t.Fatalf("CapCPU = %q, %v", q, err)
 	}
 	want := [][]string{
+		{"set-property", "--runtime", "nix.slice", "CPUQuota=400%", "CPUWeight=20"},
 		{"set-property", "--runtime", "nix-daemon.service", "CPUQuota=400%", "CPUWeight=20"},
-		{"set-property", "--runtime", "nixeval.slice", "CPUQuota=400%", "CPUWeight=20"},
-		{"set-property", "--runtime", "machine.slice", "CPUWeight=200"},
 	}
 	calls := r.Calls()
 	if len(calls) != len(want) {
@@ -129,5 +128,46 @@ func TestUseDaemon(t *testing.T) {
 	t.Setenv(remoteEnv, "local")
 	if got := UseDaemon(sock); got != "local" || os.Getenv(remoteEnv) != "local" {
 		t.Errorf("kept: %q", got)
+	}
+}
+
+func TestMoveDaemon(t *testing.T) {
+	root := t.TempDir()
+	cg := func(path, procs string) {
+		t.Helper()
+		dir := filepath.Join(root, path)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(procs), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cg("system.slice/nix-daemon.service", "100\n")
+	cg("system.slice/busy.service", "100\n101\n")
+	for _, c := range []struct {
+		name, show string
+		want       Moved
+		stop       bool
+	}{
+		{"idle in system.slice", "Slice=nix.slice\nActiveState=active\nControlGroup=/system.slice/nix-daemon.service\n", Stopped, true},
+		{"serving a client", "Slice=nix.slice\nActiveState=active\nControlGroup=/system.slice/busy.service\n", Busy, false},
+		{"already in nix.slice", "Slice=nix.slice\nActiveState=active\nControlGroup=/nix.slice/nix-daemon.service\n", AlreadyIn, false},
+		{"not running", "Slice=nix.slice\nActiveState=inactive\nControlGroup=\n", AlreadyIn, false},
+		{"no drop-in", "Slice=system.slice\nActiveState=active\nControlGroup=/system.slice/nix-daemon.service\n", NoDropIn, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := cmdrunnertest.NewFake()
+			r.On("systemctl", "show").Reply(c.show)
+			r.On("systemctl", "stop").Reply("")
+			got, err := MoveDaemon(context.Background(), r, root)
+			if err != nil || got != c.want {
+				t.Fatalf("MoveDaemon = %q, %v; want %q", got, err, c.want)
+			}
+			stops := r.CallsMatching("systemctl", "stop", "nix-daemon.service")
+			if (len(stops) == 1) != c.stop {
+				t.Errorf("stops: %v", stops)
+			}
+		})
 	}
 }

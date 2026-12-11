@@ -18,7 +18,7 @@ const (
 	machineSlice = "machine.slice"      // the stacks
 	backupSlice  = "backup.slice"       // backup runs and previews
 	nixDaemon    = "nix-daemon.service" // every Nix build (see nixbuild)
-	nixEval      = "nixeval.slice"      // the daemon's nix clients (nixbuild.EvalSlice)
+	nixEval      = "nix-eval.slice"     // the daemon's nix clients (nixbuild.EvalSlice)
 	oomdService  = "systemd-oomd.service"
 	oomdSocket   = "systemd-oomd.socket"
 	journald     = "systemd-journald.service"
@@ -63,7 +63,7 @@ func backupHigh(total int64) int64 { return min(max(total/8, gib), 2*gib) }
 
 // nixMax is nix-daemon.service's MemoryMax: the spare RAM and 2 GiB, at
 // least 2 GiB and at most 60% of RAM. Its MemoryHigh is four fifths of it.
-// nixeval.slice, where the daemon's nix clients evaluate, gets the same
+// nix-eval.slice, where the daemon's nix clients evaluate, gets the same
 // limits of its own: an evaluation (1–3 GiB) holds its memory while its
 // build runs, and systemd-oomd stops either one under pressure.
 func nixMax(total, spare int64) int64 {
