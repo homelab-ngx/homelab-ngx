@@ -6,6 +6,7 @@
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RestoreInstalledDialog from "#lib/components/RestoreInstalledDialog.svelte";
+  import RestoreSettingsDialog from "#lib/components/RestoreSettingsDialog.svelte";
   import { ago, bytes, stamp } from "#lib/format.ts";
   import {
     backupKeys,
@@ -97,6 +98,7 @@
   }));
 
   let restoringInstalled = $state(false);
+  let restoringSettings = $state(false);
 
   const baseHref = $derived(`/backups/destinations/${id}`);
   const serverHref = (srv: string) => `${baseHref}?server=${encodeURIComponent(srv)}`;
@@ -628,7 +630,14 @@
 
       {#if snap.sections.length > 0}
         <section class="mt-5" aria-labelledby="sections-heading">
-          <h2 id="sections-heading" class="font-semibold">Sections</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="sections-heading" class="font-semibold">Sections</h2>
+            {#if snap.kind === "server"}
+              <button type="button" class="btn btn-primary" onclick={() => (restoringSettings = true)}>
+                Restore Settings…
+              </button>
+            {/if}
+          </div>
           <div class="relative mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
             <table class="w-full border-collapse text-left">
               <thead>
@@ -648,6 +657,14 @@
             </table>
           </div>
         </section>
+        {#if snap.kind === "server"}
+          <RestoreSettingsDialog
+            open={restoringSettings}
+            destinationId={id}
+            snapshot={snap}
+            onClose={() => (restoringSettings = false)}
+          />
+        {/if}
       {/if}
     {/if}
   {/if}

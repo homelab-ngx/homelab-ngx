@@ -518,12 +518,21 @@ const (
 // RestoreSpec configures --restore mode.
 type RestoreSpec struct {
 	Snapshot string `json:"snapshot"`
-	// MetaPath, when non-empty, writes /homelab/stack.json from the snapshot
-	// to this path (mode 0600, inside tmpfs WorkDir).
+	// MetaPath, when non-empty, writes MetaFile from the snapshot to this
+	// path (mode 0600, inside tmpfs WorkDir).
 	MetaPath string `json:"meta_path,omitempty"`
+	// MetaFile is the snapshot file MetaPath receives: MetaStackFile (the
+	// default when empty) or MetaServerFile.
+	MetaFile string `json:"meta_file,omitempty"`
 	// Folders are the snapshot subtrees to extract with restic restore.
 	Folders []RestoreFolder `json:"folders,omitempty"`
 }
+
+// The snapshot files RestoreSpec.MetaFile can name.
+const (
+	MetaStackFile  = "/homelab/stack.json"
+	MetaServerFile = "/homelab/server.json"
+)
 
 // RestoreFolder is one subtree of a snapshot to restore into TargetPath.
 type RestoreFolder struct {

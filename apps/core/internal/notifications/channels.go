@@ -246,6 +246,50 @@ func (c *Channels) Create(ctx context.Context, in ChannelInput) (Channel, error)
 	return view(row, strings.TrimSpace(in.Token) != ""), nil
 }
 
+// Replace swaps every stored channel for in, as one change: when one of in
+// does not check, the stored channels stay as they are. A server snapshot's
+// restore uses it (its tokens arrive in plain text).
+func (c *Channels) Replace(ctx context.Context, in []ChannelInput) error {
+	rows := make([]store.InsertNotificationChannelParams, 0, len(in))
+	now := c.now().UnixMilli()
+	for _, ch := range in {
+		name, cfg, err := check(ch.Kind, ch, ChannelFilter{})
+		if err != nil {
+			return err
+		}
+		sealed, err := c.seal(channelSecret{Token: strings.TrimSpace(ch.Token)})
+		if err != nil {
+			return err
+		}
+		raw, _ := json.Marshal(cfg)
+		rows = append(rows, store.InsertNotificationChannelParams{
+			Name: name, Kind: string(ch.Kind), Config: string(raw), Secret: sealed,
+			Enabled: ch.Enabled == nil || *ch.Enabled, CreatedAt: now,
+		})
+	}
+	err := c.st.Tx(ctx, func(q *store.Queries) error {
+		old, err := q.ListNotificationChannels(ctx)
+		if err != nil {
+			return err
+		}
+		for _, r := range old {
+			if _, err := q.DeleteNotificationChannel(ctx, r.ID); err != nil {
+				return err
+			}
+		}
+		for _, r := range rows {
+			if _, err := q.InsertNotificationChannel(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if isUnique(err) {
+		return ErrChannelExists
+	}
+	return err
+}
+
 func (c *Channels) get(ctx context.Context, id int64) (store.NotificationChannel, error) {
 	row, err := c.st.Queries().GetNotificationChannel(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

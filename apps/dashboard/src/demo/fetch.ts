@@ -1165,6 +1165,33 @@ const posts: Acts<"post"> = {
       },
     };
   },
+  "/backup-destinations/{id}/restore-settings": (h, c) => {
+    const id = Number(c.path.id);
+    const snap = demoBrowseSnapshot(h, id, String(c.body.snapshot ?? ""));
+    const picked = new Set((c.body.sections as string[] | undefined) ?? []);
+    return {
+      status: 200,
+      body: {
+        destination_id: id,
+        snapshot_id: snap.id,
+        server_id: snap.server_id,
+        server_name: snap.server_name,
+        core_version: snap.core_version,
+        taken_at: snap.time,
+        result: "restored",
+        sections: snap.sections
+          .filter((s) => picked.has(s.kind))
+          .map((s) => ({
+            kind: s.kind,
+            result: "restored",
+            error: "",
+            count: s.count,
+            kept: s.kind === "host_settings" ? ["network"] : [],
+            arrays: [],
+          })),
+      },
+    };
+  },
   "/backup-restores/installed/{job}/cancel": (h, c) => ({
     status: 200,
     body: {

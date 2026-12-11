@@ -253,6 +253,8 @@ type Service struct {
 	checkStopped      map[int64]bool               // host shutdown stopped the check
 	checkSchedRunning bool                         // weekly due-check sweep in flight
 	installedRestores map[string]*installedRestoreRun
+	settingsTargets   SettingsTargets // where a settings restore writes (restore_settings.go)
+	settingsMu        sync.Mutex      // held by the settings restore in flight
 	cron              *cron.Cron
 	sig               string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that

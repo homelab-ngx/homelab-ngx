@@ -157,3 +157,46 @@ func TestRestoreFailureReportedInState(t *testing.T) {
 		t.Fatalf("state.Restore = %+v", st.Restore)
 	}
 }
+
+func TestRestoreMetaServerFile(t *testing.T) {
+	meta := `{"format":1,"server_id":"s1"}`
+	fakeRestic, logPath := setupRestoreFakeRestic(t, meta, false)
+	t.Setenv("RESTIC_BIN", fakeRestic)
+
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "spec.json")
+	statePath := filepath.Join(dir, "state.json")
+	metaOut := filepath.Join(dir, "out-server.json")
+	spec := &runfile.Spec{
+		Version: runfile.Version,
+		Backup:  "restore-meta",
+		WorkDir: dir,
+		Restore: &runfile.RestoreSpec{Snapshot: "abcdef12", MetaPath: metaOut, MetaFile: runfile.MetaServerFile},
+		Destinations: []runfile.Destination{
+			{ID: 1, Name: "repo", Kind: runfile.KindRestic, Remote: "/tmp/repo", Password: "secret"},
+		},
+	}
+	if err := runfile.WriteSpec(specPath, spec); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--restore"}, &stderr); code != exitOK {
+		t.Fatalf("code = %d; stderr=%s", code, stderr.String())
+	}
+	if got, err := os.ReadFile(metaOut); err != nil || string(got) != meta {
+		t.Fatalf("meta = %q (err %v)", got, err)
+	}
+	logged, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(logged), "dump --no-lock abcdef12 /homelab/server.json") {
+		t.Fatalf("unexpected restic argv:\n%s", logged)
+	}
+
+	// Any other file is refused before restic runs.
+	spec.Restore.MetaFile = "/etc/shadow"
+	if err := runfile.WriteSpec(specPath, spec); err != nil {
+		t.Fatal(err)
+	}
+	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--restore"}, &stderr); code == exitOK {
+		t.Fatal("an unknown meta file was read")
+	}
+}

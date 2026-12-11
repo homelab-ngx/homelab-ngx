@@ -25,6 +25,7 @@ homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, a
 homelab backup status            # each backup's last and next run
 homelab backup browse <dest> [server] [stack]  # list servers, stacks, snapshots and folder sizes in a restic destination
 homelab backup restore-stack <dest> <snapshot> # restore a snapshot onto an installed stack (keeps old state as <name>.old)
+homelab backup restore-settings <dest> <snapshot> --section <name>|--all # replace this server's arrays, ssh_keys, host_settings, notifications or backups with a server snapshot's
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay
 ```

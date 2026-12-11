@@ -715,3 +715,53 @@ func TestExportSSHKeys(t *testing.T) {
 		t.Errorf("repo key mismatch: %+v", k)
 	}
 }
+
+// Keys exported on one host come back on another with the same names, so a
+// private-repo stack's key is the one its forge trusts; the new host's other
+// keys stay and known_hosts gains the old host's lines.
+func TestImportSSHKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old, _, _ := newServiceOn(t)
+	old.sshKeys = newSSHKeyStore(t.TempDir())
+	repoKey, err := old.sshKeys.ensureRepoKey("owner", "private-stack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.sshKeys.ensureKnownHosts(); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := old.ExportSSHKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported.KnownHosts += "git.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n"
+
+	fresh, _, _ := newServiceOn(t)
+	fresh.sshKeys = newSSHKeyStore(t.TempDir())
+	own, err := fresh.sshKeys.ensureHostKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.ImportSSHKeys(ctx, exported); err != nil {
+		t.Fatal(err)
+	}
+	got, err := fresh.sshKeys.readKey(repoKey.Name)
+	if err != nil || got.PublicKey != repoKey.PublicKey || got.Fingerprint != repoKey.Fingerprint {
+		t.Fatalf("restored repo key = %+v %v, want %+v", got, err, repoKey)
+	}
+	if k, err := fresh.sshKeys.readKey(HostSSHKeyName); err != nil || k.PublicKey != own.PublicKey {
+		t.Fatalf("the new host's own key changed: %+v %v", k, err)
+	}
+	kh, _ := os.ReadFile(filepath.Join(fresh.sshKeys.dir, knownHostsFileName))
+	if !strings.Contains(string(kh), "git.example.com") || !strings.Contains(string(kh), "github.com") {
+		t.Fatalf("known_hosts = %q", kh)
+	}
+
+	if err := fresh.ImportSSHKeys(ctx, ExportedSSHKeys{Keys: []ExportedSSHKey{{Name: "../x", PrivateKey: "x"}}}); err == nil {
+		t.Fatal("a key name outside the directory was taken")
+	}
+	if err := fresh.ImportSSHKeys(ctx, ExportedSSHKeys{Keys: []ExportedSSHKey{{Name: "bad", PrivateKey: "not a key"}}}); err == nil {
+		t.Fatal("a key that does not parse was taken")
+	}
+}

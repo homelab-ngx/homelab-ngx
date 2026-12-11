@@ -75,7 +75,7 @@ func runRestore(ctx context.Context, spec *runfile.Spec, statePath string, stder
 	}
 
 	if rs.MetaPath != "" {
-		if err := t.restoreMeta(ctx, rs.Snapshot, rs.MetaPath); err != nil {
+		if err := t.restoreMeta(ctx, rs.Snapshot, rs.MetaFile, rs.MetaPath); err != nil {
 			if ctx.Err() != nil {
 				res = runfile.RestoreResult{Status: runfile.RestoreStatusCancelled, Error: "restore cancelled"}
 				return exitFailed
@@ -133,11 +133,18 @@ func mapBrowseToRestoreStatus(s string) string {
 	}
 }
 
-func (t *resticTool) restoreMeta(ctx context.Context, snapshot, metaPath string) error {
+func (t *resticTool) restoreMeta(ctx context.Context, snapshot, file, metaPath string) error {
+	switch file {
+	case "":
+		file = runfile.MetaStackFile
+	case runfile.MetaStackFile, runfile.MetaServerFile:
+	default:
+		return fmt.Errorf("meta file %q is not %s or %s", file, runfile.MetaStackFile, runfile.MetaServerFile)
+	}
 	cctx, cancel := context.WithTimeout(ctx, browseDumpTimeout)
 	defer cancel()
 	stdout, stderr, code, err := runBrowseCapture(cctx, t.bin,
-		[]string{"dump", "--no-lock", snapshot, "/homelab/stack.json"},
+		[]string{"dump", "--no-lock", snapshot, file},
 		t.env, browseMaxMetaOut)
 	if err != nil {
 		return err
@@ -147,7 +154,7 @@ func (t *resticTool) restoreMeta(ctx context.Context, snapshot, metaPath string)
 		if msg == "" {
 			msg = fmt.Sprintf("restic dump exited with code %d", code)
 		}
-		return fmt.Errorf("read /homelab/stack.json from snapshot %s: %s", snapshot, msg)
+		return fmt.Errorf("read %s from snapshot %s: %s", file, snapshot, msg)
 	}
 	if err := os.MkdirAll(filepath.Dir(metaPath), 0o700); err != nil {
 		return err

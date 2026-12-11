@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,27 +362,75 @@ func EncodeServerSnapshot(s ServerSnapshot) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// DecodeServerSnapshot parses server.json and refuses formats newer than this
-// core supports (D17).
+// DecodeServerSnapshot parses server.json, migrating an older format forward
+// and refusing formats newer than this core supports (D17).
 func DecodeServerSnapshot(data []byte) (ServerSnapshot, error) {
+	out, _, err := decodeServerSnapshot(data)
+	return out, err
+}
+
+// serverSnapshotSteps[n] turns a format-n server.json document into format
+// n+1 (D17). A core keeps every step it ever had, so each format a core
+// wrote stays readable by every later one. Format 1 is the first.
+var serverSnapshotSteps = map[int]func(doc map[string]json.RawMessage) error{}
+
+// migrateServerSnapshot runs steps on doc from format from up to format to.
+func migrateServerSnapshot(doc map[string]json.RawMessage, from, to int, steps map[int]func(map[string]json.RawMessage) error) error {
+	for f := from; f < to; f++ {
+		step, ok := steps[f]
+		if !ok {
+			return fmt.Errorf("no migration from server.json format %d", f)
+		}
+		if err := step(doc); err != nil {
+			return fmt.Errorf("migrate server.json from format %d: %w", f, err)
+		}
+	}
+	doc["format"] = json.RawMessage(strconv.Itoa(to))
+	return nil
+}
+
+// decodeServerSnapshot is DecodeServerSnapshot, and which sections the
+// (migrated) document holds: a section an older core did not write is absent,
+// and a restore leaves that area as it is.
+func decodeServerSnapshot(data []byte) (ServerSnapshot, map[BrowseServerSectionKind]bool, error) {
 	var header struct {
 		Format      int    `json:"format"`
 		CoreVersion string `json:"core_version"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
-		return ServerSnapshot{}, fmt.Errorf("parse server.json: %w", err)
+		return ServerSnapshot{}, nil, fmt.Errorf("parse server.json: %w", err)
 	}
 	if header.Format < 1 {
-		return ServerSnapshot{}, fmt.Errorf("invalid server.json format %d", header.Format)
+		return ServerSnapshot{}, nil, fmt.Errorf("invalid server.json format %d", header.Format)
 	}
 	if header.Format > ServerSnapshotFormat {
-		return ServerSnapshot{}, &NewerFormatError{
+		return ServerSnapshot{}, nil, &NewerFormatError{
 			Kind: "server", Format: header.Format, MaxFormat: ServerSnapshotFormat, CoreVersion: header.CoreVersion,
+		}
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return ServerSnapshot{}, nil, fmt.Errorf("parse server.json: %w", err)
+	}
+	if header.Format < ServerSnapshotFormat {
+		if err := migrateServerSnapshot(doc, header.Format, ServerSnapshotFormat, serverSnapshotSteps); err != nil {
+			return ServerSnapshot{}, nil, err
+		}
+		b, err := json.Marshal(doc)
+		if err != nil {
+			return ServerSnapshot{}, nil, err
+		}
+		data = b
+	}
+	present := map[BrowseServerSectionKind]bool{}
+	for _, k := range serverSectionOrder {
+		if v, ok := doc[string(k)]; ok && string(v) != "null" {
+			present[k] = true
 		}
 	}
 	var out ServerSnapshot
 	if err := json.Unmarshal(data, &out); err != nil {
-		return ServerSnapshot{}, fmt.Errorf("parse server.json: %w", err)
+		return ServerSnapshot{}, nil, fmt.Errorf("parse server.json: %w", err)
 	}
 	if out.Backups.Destinations == nil {
 		out.Backups.Destinations = []ServerSnapshotDestination{}
@@ -404,7 +453,7 @@ func DecodeServerSnapshot(data []byte) (ServerSnapshot, error) {
 	if out.SSHKeys.Keys == nil {
 		out.SSHKeys.Keys = []ServerSnapshotSSHKey{}
 	}
-	return out, nil
+	return out, present, nil
 }
 
 func (s *Service) coreVersion() string {

@@ -37,6 +37,7 @@ export type InstalledRestorePlan = Schema<"InstalledRestorePlan">;
 export type InstalledRestorePlanFolder = Schema<"InstalledRestorePlanFolder">;
 export type InstalledRestoreJob = Schema<"InstalledRestoreJob">;
 export type InstalledRestoreRequest = Schema<"InstalledRestoreRequest">;
+export type ServerSettingsRestore = Schema<"ServerSettingsRestore">;
 
 export const FOLDER_KIND_LABEL: Record<string, string> = {
   state: "State",

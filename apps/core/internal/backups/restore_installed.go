@@ -525,14 +525,32 @@ func (s *Service) pathOnMissingPool(p string) bool {
 }
 
 func (s *Service) readStackSnapshotMeta(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID string) (StackSnapshot, error) {
+	raw, err := s.readSnapshotMetaFile(ctx, row, d, snapshotID, runfile.MetaStackFile)
+	if err != nil {
+		return StackSnapshot{}, err
+	}
+	snap, err := DecodeStackSnapshot(raw)
+	if err != nil {
+		var nf *NewerFormatError
+		if errors.As(err, &nf) {
+			return StackSnapshot{}, invalid("unsupported_snapshot_format", "%s", nf.Error())
+		}
+		return StackSnapshot{}, invalid("invalid_snapshot", "%v", err)
+	}
+	return snap, nil
+}
+
+// readSnapshotMetaFile reads one metadata file (runfile.MetaStackFile or
+// runfile.MetaServerFile) of a snapshot inside the runner's sandbox.
+func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID, file string) ([]byte, error) {
 	seq := restoreSeq.Add(1)
 	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("restore-meta-%d-%d-%d", row.ID, s.now().UnixNano(), seq))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return StackSnapshot{}, err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
 
-	metaPath := filepath.Join(dir, "stack.json")
+	metaPath := filepath.Join(dir, "meta.json")
 	spec := &runfile.Spec{
 		Version:  runfile.Version,
 		Backup:   "restore-meta",
@@ -541,12 +559,13 @@ func (s *Service) readStackSnapshotMeta(ctx context.Context, row store.BackupDes
 		Restore: &runfile.RestoreSpec{
 			Snapshot: snapshotID,
 			MetaPath: metaPath,
+			MetaFile: file,
 		},
 		Destinations: []runfile.Destination{d},
 	}
 	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
 	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return StackSnapshot{}, err
+		return nil, err
 	}
 	rctx, cancel := context.WithTimeout(ctx, restoreMetaTimeout)
 	defer cancel()
@@ -558,31 +577,23 @@ func (s *Service) readStackSnapshotMeta(ctx context.Context, row store.BackupDes
 		if runErr != nil {
 			msg = "reading snapshot metadata failed: " + runErr.Error()
 		}
-		return StackSnapshot{}, &BrowseUnreachableError{Msg: msg}
+		return nil, &BrowseUnreachableError{Msg: msg}
 	}
 	if st.Restore == nil {
 		msg := st.Error
 		if msg == "" {
 			msg = "reading snapshot metadata left no result"
 		}
-		return StackSnapshot{}, &BrowseUnreachableError{Msg: msg}
+		return nil, &BrowseUnreachableError{Msg: msg}
 	}
 	if st.Restore.Status != runfile.RestoreStatusOK {
-		return StackSnapshot{}, restoreStatusError(*st.Restore)
+		return nil, restoreStatusError(*st.Restore)
 	}
 	raw, err := os.ReadFile(metaPath)
 	if err != nil {
-		return StackSnapshot{}, fmt.Errorf("read restored stack.json: %w", err)
+		return nil, fmt.Errorf("read restored %s: %w", path.Base(file), err)
 	}
-	snap, err := DecodeStackSnapshot(raw)
-	if err != nil {
-		var nf *NewerFormatError
-		if errors.As(err, &nf) {
-			return StackSnapshot{}, invalid("unsupported_snapshot_format", "%s", nf.Error())
-		}
-		return StackSnapshot{}, invalid("invalid_snapshot", "%v", err)
-	}
-	return snap, nil
+	return raw, nil
 }
 
 func (s *Service) runRestoreFolders(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID string, folders []runfile.RestoreFolder, rwPaths []string) error {

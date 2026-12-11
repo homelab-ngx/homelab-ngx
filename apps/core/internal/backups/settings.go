@@ -114,11 +114,8 @@ func (s *Service) settingsOrDefault(ctx context.Context) BackupSettings {
 
 // SetSettings saves the settings.
 func (s *Service) SetSettings(ctx context.Context, in BackupSettings) (BackupSettings, error) {
-	if in.Priority != PriorityLow && in.Priority != PriorityNormal {
-		return BackupSettings{}, invalid("invalid_priority", "priority must be low or normal")
-	}
-	if in.TimeLimitHours < 0 || in.TimeLimitHours > maxTimeLimitHours {
-		return BackupSettings{}, invalid("invalid_time_limit", "time_limit_hours must be 0 to %d", maxTimeLimitHours)
+	if err := checkSettings(in); err != nil {
+		return BackupSettings{}, err
 	}
 	v, err := json.Marshal(in)
 	if err != nil {
@@ -130,6 +127,16 @@ func (s *Service) SetSettings(ctx context.Context, in BackupSettings) (BackupSet
 		return BackupSettings{}, err
 	}
 	return in, nil
+}
+
+func checkSettings(in BackupSettings) error {
+	if in.Priority != PriorityLow && in.Priority != PriorityNormal {
+		return invalid("invalid_priority", "priority must be low or normal")
+	}
+	if in.TimeLimitHours < 0 || in.TimeLimitHours > maxTimeLimitHours {
+		return invalid("invalid_time_limit", "time_limit_hours must be 0 to %d", maxTimeLimitHours)
+	}
+	return nil
 }
 
 // unitProperties are the systemd-run properties the settings set on a run's

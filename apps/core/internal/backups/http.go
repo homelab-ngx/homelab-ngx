@@ -331,6 +331,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Summary: "Cancel an in-flight installed-stack restore job.",
 		Errors:  []int{http.StatusNotFound},
 	}, h.cancelInstalledRestore)
+	h.registerSettingsRestore(a, tags)
 }
 
 // problem maps a domain error to a problem.

@@ -265,3 +265,37 @@ func TestChannelFilterPersistenceValidationAndPreservation(t *testing.T) {
 		}
 	}
 }
+
+// Replace swaps every channel at once, and a channel that does not check
+// leaves the stored ones as they are.
+func TestChannelReplace(t *testing.T) {
+	t.Parallel()
+	ch, _ := newChannels(t)
+	ctx := context.Background()
+	if _, err := ch.Create(ctx, ChannelInput{Name: "Old", Kind: KindNtfy, Topic: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	err := ch.Replace(ctx, []ChannelInput{
+		{Name: "Phone", Kind: KindNtfy, Topic: "homelab-x", Token: "tk_secret"},
+		{Name: "Hook", Kind: KindWebhook, URL: "https://hooks.example.com/x", Enabled: &off},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := ch.List(ctx)
+	if len(list) != 2 || list[0].Name != "Hook" || list[0].Enabled || list[1].Name != "Phone" || !list[1].HasToken {
+		t.Fatalf("after replace: %+v", list)
+	}
+	if err := ch.Replace(ctx, []ChannelInput{{Name: "Bad", Kind: KindNtfy}}); err == nil {
+		t.Fatal("a channel without a topic was stored")
+	}
+	if err := ch.Replace(ctx, []ChannelInput{
+		{Name: "Same", Kind: KindNtfy, Topic: "a"}, {Name: "Same", Kind: KindNtfy, Topic: "b"},
+	}); err == nil {
+		t.Fatal("two channels with one name were stored")
+	}
+	if list, _ = ch.List(ctx); len(list) != 2 {
+		t.Fatalf("a refused replace changed the channels: %+v", list)
+	}
+}

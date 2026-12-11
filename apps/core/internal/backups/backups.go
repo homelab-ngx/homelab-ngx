@@ -112,6 +112,13 @@ func cleanExcludes(in []Exclude) ([]Exclude, error) {
 
 // cleanSources validates a backup's sources and returns them as rows.
 func cleanSources(in []SourceInput) ([]store.InsertBackupSourceParams, error) {
+	return cleanSourcesOn(in, true)
+}
+
+// cleanSourcesOn checks in; statPaths also requires a custom path to be a
+// folder on this host now, which a restore leaves out (its folder can come
+// back with an array or a later restore).
+func cleanSourcesOn(in []SourceInput, statPaths bool) ([]store.InsertBackupSourceParams, error) {
 	seen := map[string]bool{}
 	out := make([]store.InsertBackupSourceParams, 0, len(in))
 	for i, src := range in {
@@ -140,7 +147,7 @@ func cleanSources(in []SourceInput) ([]store.InsertBackupSourceParams, error) {
 					return nil, invalid("invalid_path", "%s cannot be backed up: it is under %s", p, d)
 				}
 			}
-			if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			if fi, err := os.Stat(p); statPaths && (err != nil || !fi.IsDir()) {
 				return nil, invalid("invalid_path", "%s is not a folder on this host", p)
 			}
 			row.Path, row.SizeOnly = p, src.SizeOnly

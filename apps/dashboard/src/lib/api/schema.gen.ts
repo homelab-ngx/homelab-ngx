@@ -416,6 +416,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/restore-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore picked sections of a server snapshot onto this server.
+         * @description Reads the snapshot's server.json through the runner's sandbox; each picked section replaces what is on this server, in the order arrays, ssh_keys, host_settings, notifications, backups. Restored destinations keep their recovery kit confirmed. A section that fails does not stop the others. Errors: `400 invalid_snapshot`, `400 invalid_section`, `400 unsupported_snapshot_format`, `404 unknown_destination`, `404 unknown_snapshot`, `409 already_running`, `502 destination_unreachable`.
+         */
+        post: operations["restoreServerSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/reveal-password": {
         parameters: {
             query?: never;
@@ -6249,6 +6269,54 @@ export interface components {
             /** @description What the audit's answers cost in all, as far as the server says. An attempt a daemon restart cut off is not counted: the server never reported it. */
             usage: components["schemas"]["AnswerUsage"];
         };
+        ServerSettingsArray: {
+            error: string;
+            label: string;
+            /** @enum {string} */
+            outcome: "relabelled" | "imported" | "not_found" | "failed";
+            uuid: string;
+        };
+        ServerSettingsRestore: {
+            core_version: string;
+            /** Format: int64 */
+            destination_id: number;
+            /**
+             * @description restored, partial (some sections failed) or failed.
+             * @enum {string}
+             */
+            result: "restored" | "partial" | "missing" | "failed";
+            sections: components["schemas"]["ServerSettingsSection"][];
+            server_id: string;
+            server_name: string;
+            snapshot_id: string;
+            /** Format: date-time */
+            taken_at: string;
+        };
+        ServerSettingsRestoreRequest: {
+            /** @description The sections to restore; each one replaces what is on this server. */
+            sections: ("backups" | "notifications" | "host_settings" | "arrays" | "ssh_keys")[];
+            /** @description A server snapshot's id or short id. */
+            snapshot: string;
+        };
+        ServerSettingsSection: {
+            /** @description arrays: what happened to each. */
+            arrays: components["schemas"]["ServerSettingsArray"][];
+            /**
+             * Format: int64
+             * @description Items written: arrays, keys, host settings sections, channels or backup jobs.
+             */
+            count: number;
+            error: string;
+            /** @description host_settings: the sections left as they are (network, and any this core does not restore). */
+            kept: string[];
+            /** @enum {string} */
+            kind: "backups" | "notifications" | "host_settings" | "arrays" | "ssh_keys";
+            /**
+             * @description missing: the snapshot has no such section, and this server's stays as it is.
+             * @enum {string}
+             */
+            result: "restored" | "partial" | "missing" | "failed";
+        };
         ServiceInfo: {
             active_state: string;
             description: string;
@@ -10121,6 +10189,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstalledRestoreJob"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    restoreServerSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerSettingsRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerSettingsRestore"];
                 };
             };
             /** @description Bad Request */

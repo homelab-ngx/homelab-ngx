@@ -224,6 +224,59 @@ func (s *Service) Import(ctx context.Context, in ImportRequest) (Pool, error) {
 	return s.statusPool(ctx, fs.UUID)
 }
 
+// RestoredArray is one array a server snapshot recorded.
+type RestoredArray struct {
+	UUID  string
+	Role  string
+	Label string
+}
+
+// What RestoreArrays did with one array.
+const (
+	ArrayRelabelled = "relabelled"
+	ArrayImported   = "imported"
+	ArrayNotFound   = "not_found"
+	ArrayFailed     = "failed"
+)
+
+// RestoredArrayResult is what RestoreArrays did with one array, and why it
+// failed.
+type RestoredArrayResult struct {
+	UUID    string
+	Label   string
+	Outcome string
+	Error   string
+}
+
+// RestoreArrays brings back a server snapshot's array names: an array this
+// server records takes the snapshot's label (its role and mount path stay);
+// a file system no array records, such as the old server's disks in a
+// rebuilt one, is imported with the snapshot's role and label; an array not
+// on this server is reported. Arrays the snapshot does not name stay as they
+// are.
+func (s *Service) RestoreArrays(ctx context.Context, in []RestoredArray) []RestoredArrayResult {
+	out := make([]RestoredArrayResult, 0, len(in))
+	for _, a := range in {
+		r := RestoredArrayResult{UUID: a.UUID, Label: a.Label}
+		var err error
+		if _, ok := s.cfg.Current().Pool(a.UUID); ok {
+			r.Outcome = ArrayRelabelled
+			err = s.Rename(ctx, a.UUID, a.Label)
+		} else {
+			r.Outcome = ArrayImported
+			_, err = s.Import(ctx, ImportRequest{Uuid: a.UUID, Role: a.Role, Label: a.Label})
+		}
+		switch {
+		case errors.Is(err, ErrUnknownPool):
+			r.Outcome = ArrayNotFound
+		case err != nil:
+			r.Outcome, r.Error = ArrayFailed, err.Error()
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // statusPool is the array uuid as the status shows it.
 func (s *Service) statusPool(ctx context.Context, uuid string) (Pool, error) {
 	s.invalidate()

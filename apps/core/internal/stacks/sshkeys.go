@@ -484,6 +484,75 @@ func (s *Service) ExportSSHKeys(_ context.Context) (ExportedSSHKeys, error) {
 	return out, nil
 }
 
+// ImportSSHKeys writes in's deploy key pairs into the host's SSH keys
+// directory, replacing a key of the same name, and adds in's known_hosts
+// lines to the file. Keys not in in stay: one may be in use by a stack
+// installed here. A server snapshot's restore uses it, so a private-repo
+// stack installs with the key its forge already trusts.
+func (s *Service) ImportSSHKeys(_ context.Context, in ExportedSSHKeys) error {
+	if s.sshKeys == nil {
+		return errors.New("this host keeps no ssh keys")
+	}
+	for _, k := range in.Keys {
+		if !sshKeyNameRE.MatchString(k.Name) || k.Name == knownHostsFileName {
+			return fmt.Errorf("invalid ssh key name %q", k.Name)
+		}
+		if _, err := ssh.ParseRawPrivateKey([]byte(k.PrivateKey)); err != nil {
+			return fmt.Errorf("ssh key %q: %w", k.Name, err)
+		}
+	}
+	st := s.sshKeys
+	st.mu.Lock()
+	err := func() error {
+		if err := os.MkdirAll(st.dir, 0o700); err != nil {
+			return err
+		}
+		for _, k := range in.Keys {
+			priv, pub, _ := st.keyPaths(k.Name)
+			if err := writeAtomic(priv, []byte(strings.TrimRight(k.PrivateKey, "\n")+"\n"), 0o600); err != nil {
+				return err
+			}
+			pubLine := strings.TrimSpace(k.PublicKey)
+			if pubLine == "" {
+				signer, err := ssh.ParsePrivateKey([]byte(k.PrivateKey))
+				if err != nil {
+					return fmt.Errorf("ssh key %q: %w", k.Name, err)
+				}
+				pubLine = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+			}
+			if err := writeAtomic(pub, []byte(pubLine+"\n"), 0o644); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(in.KnownHosts) == "" {
+			return nil
+		}
+		path := filepath.Join(st.dir, knownHostsFileName)
+		existing, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		have := map[string]bool{}
+		var out bytes.Buffer
+		for _, line := range strings.Split(string(existing)+"\n"+in.KnownHosts, "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || have[t] {
+				continue
+			}
+			have[t] = true
+			out.WriteString(t)
+			out.WriteByte('\n')
+		}
+		return writeAtomic(path, out.Bytes(), 0o644)
+	}()
+	st.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	_, err = st.ensureKnownHosts()
+	return err
+}
+
 // repoOf is a stored source's repo for a message, or the source as it is
 // when the host cannot read it.
 func repoOf(stored string) string {

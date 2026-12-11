@@ -303,6 +303,9 @@ func run(configPath string) error {
 		}, logging.Logger("memprofile"))
 	stacksSvc.UseJournald(mp.StackJournald)
 	stacksSvc.UseMemory(mp)
+	// A server snapshot's settings restore writes through the services that
+	// own each section.
+	bk.SetSettingsTargets(settingsTargets(stor, hostSvc, channels, stacksSvc, pp, mp, pm))
 
 	// Ask reads the same log viewer list the Logs page does.
 	logs := system.New(cfg, r, logSources{stackUnits{stacksSvc}, bk, hostSvc})

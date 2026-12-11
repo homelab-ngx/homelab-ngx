@@ -214,3 +214,33 @@ func TestMoveLegacyLeavesAMountedOne(t *testing.T) {
 		t.Fatalf("a mounted array moved: %+v %v", sp, r.got)
 	}
 }
+
+// A restore relabels an array this server records, imports the old
+// server's file system with its role and label, and reports an array that is
+// not here.
+func TestRestoreArrays(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const uuid = "7a7a7a7a-0000-0000-0000-000000000001"
+	w := tankWorld(t, tankSuper)
+	if _, err := w.cfg.UpsertPool(ctx, config.Pool{UUID: "other", Mountpoint: "/pool", Role: RolePool, Label: "Pool"}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.svc.RestoreArrays(ctx, []RestoredArray{
+		{UUID: "other", Role: RoleCache, Label: "Fast"},
+		{UUID: uuid, Role: RolePool, Label: "Media"},
+		{UUID: "gone", Role: RolePool, Label: "Old"},
+	})
+	want := []string{ArrayRelabelled, ArrayImported, ArrayNotFound}
+	for i, r := range got {
+		if r.Outcome != want[i] || r.Error != "" {
+			t.Fatalf("result %d = %+v, want %s", i, r, want[i])
+		}
+	}
+	if sp, _ := w.cfg.Current().Pool("other"); sp.Label != "Fast" || sp.Role != RolePool || sp.Mountpoint != "/pool" {
+		t.Fatalf("relabelled array = %+v", sp)
+	}
+	if sp, ok := w.cfg.Current().Pool(uuid); !ok || sp.Label != "Media" || sp.Role != RolePool || sp.Mountpoint != "/pool2" {
+		t.Fatalf("imported array = %+v", sp)
+	}
+}
