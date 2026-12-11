@@ -26,17 +26,66 @@ func TestCPUQuota(t *testing.T) {
 	}
 }
 
-func TestCapCPUSetsOnlyTheQuota(t *testing.T) {
+func TestCapCPUSetsOnlyTheCPU(t *testing.T) {
 	r := cmdrunnertest.NewFake()
 	r.On("systemctl").Reply("")
 	q, err := CapCPU(context.Background(), r, 8)
 	if err != nil || q != "400%" {
 		t.Fatalf("CapCPU = %q, %v", q, err)
 	}
+	want := [][]string{
+		{"set-property", "--runtime", "nix-daemon.service", "CPUQuota=400%", "CPUWeight=20"},
+		{"set-property", "--runtime", "nixeval.slice", "CPUQuota=400%", "CPUWeight=20"},
+		{"set-property", "--runtime", "machine.slice", "CPUWeight=200"},
+	}
 	calls := r.Calls()
-	want := []string{"set-property", "--runtime", "nix-daemon.service", "CPUQuota=400%"}
-	if len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
-		t.Errorf("calls: %v", calls)
+	if len(calls) != len(want) {
+		t.Fatalf("calls: %v", calls)
+	}
+	for i, c := range calls {
+		if !slices.Equal(c.Args, want[i]) {
+			t.Errorf("call %d: %v, want %v", i, c.Args, want[i])
+		}
+	}
+}
+
+func TestCapCPUStopsAtAFailure(t *testing.T) {
+	r := cmdrunnertest.NewFake()
+	r.On("systemctl").Fail("Access denied")
+	if _, err := CapCPU(context.Background(), r, 2); err == nil {
+		t.Fatal("no error")
+	}
+	if n := len(r.Calls()); n != 1 {
+		t.Errorf("%d calls after a failure", n)
+	}
+}
+
+func TestInSliceMovesOnlyNixClients(t *testing.T) {
+	f := cmdrunnertest.NewFake()
+	f.On().Reply("")
+	r := InSlice(f)
+	ctx := context.Background()
+	for _, c := range []cmdrunner.Cmd{
+		{Module: "stacks", Name: "nix", Args: []string{"build"}},
+		{Module: "stacks", Name: "nix-store", Args: []string{"--query"}},
+		{Module: "drafts", Name: "nix-instantiate"},
+		{Module: "stacks", Name: "/run/current-system/sw/bin/nix-build"},
+		{Module: "stacks", Name: "git", Args: []string{"fetch"}},
+		{Module: "stacks", Name: "systemctl"},
+		{Module: "stacks", Name: "nix", AsUser: "nobody"},
+		{Module: "stacks", Name: "nix", Slice: "other.slice"},
+	} {
+		if _, err := r.Run(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for _, c := range f.Calls() {
+		got = append(got, c.Slice)
+	}
+	want := []string{EvalSlice, EvalSlice, EvalSlice, EvalSlice, "", "", "", "other.slice"}
+	if !slices.Equal(got, want) {
+		t.Errorf("slices %q, want %q", got, want)
 	}
 }
 

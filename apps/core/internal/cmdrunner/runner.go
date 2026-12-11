@@ -30,6 +30,9 @@ type Cmd struct {
 	// ExpectExit lists non-zero exit codes logged at DEBUG instead of WARN
 	// (Builder.ExpectExit).
 	ExpectExit []int
+	// Slice, when set, runs the command in a transient scope in that
+	// slice (Builder.InSlice).
+	Slice string
 }
 
 // OS runs commands on the host through Builder.
@@ -58,6 +61,9 @@ func (OS) Run(ctx context.Context, c Cmd) (Result, error) {
 	}
 	if len(c.ExpectExit) > 0 {
 		b.ExpectExit(c.ExpectExit...)
+	}
+	if c.Slice != "" {
+		b.InSlice(c.Slice)
 	}
 	return b.Run()
 }

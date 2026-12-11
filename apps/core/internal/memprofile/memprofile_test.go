@@ -145,7 +145,7 @@ func newFakeSystemd() *fakeSystemd {
 		}
 	}
 	f := &fakeSystemd{props: map[string]map[string]string{}}
-	for _, u := range []string{machineSlice, backupSlice, nixDaemon, oomdService, oomdSocket, journald, "homelab-daemon.service", "sshd.service"} {
+	for _, u := range []string{machineSlice, backupSlice, nixDaemon, nixEval, oomdService, oomdSocket, journald, "homelab-daemon.service", "sshd.service"} {
 		f.props[u] = def()
 	}
 	f.props[oomdService]["ActiveState"] = "inactive"
@@ -309,6 +309,9 @@ func TestBalancedThenMinimalRestoresBoot(t *testing.T) {
 	}
 	if n := sd.props[nixDaemon]; n["ManagedOOMMemoryPressure"] != "kill" || n["MemoryMax"] == "infinity" {
 		t.Errorf("nix-daemon: %+v", n)
+	}
+	if e, n := sd.props[nixEval], sd.props[nixDaemon]; e["ManagedOOMMemoryPressure"] != "kill" || e["MemoryMax"] != n["MemoryMax"] || e["MemoryHigh"] != n["MemoryHigh"] {
+		t.Errorf("nixeval.slice: %+v, nix-daemon: %+v", e, n)
 	}
 	for _, u := range coreUnits {
 		if v := sd.props[u]["MemoryMin"]; v != "67108864" {

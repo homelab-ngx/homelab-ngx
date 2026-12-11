@@ -3908,7 +3908,12 @@ func (s *S) memoryProfile() {
 	if v := prop("machine.slice", "MemoryLow"); v == "0" || v == "" {
 		s.die("machine.slice has no MemoryLow")
 	}
-	for _, u := range []string{"backup.slice", "nix-daemon.service"} {
+	evalSlice := s.has("the Nix evaluation slice", s.hasNixEvalSlice)
+	limited := []string{"backup.slice", "nix-daemon.service"}
+	if evalSlice {
+		limited = append(limited, nixbuild.EvalSlice)
+	}
+	for _, u := range limited {
 		if v := prop(u, "ManagedOOMMemoryPressure"); v != "kill" {
 			s.die("%s: ManagedOOMMemoryPressure=%s", u, v)
 		}
@@ -3926,7 +3931,7 @@ func (s *S) memoryProfile() {
 	}
 	quota := s.has("the Nix builds' CPU quota", s.hasNixBuildQuota)
 	if quota {
-		s.nixBuildQuota("balanced")
+		s.nixBuildQuota("balanced", evalSlice)
 	}
 	if !s.test("systemctl is-active -q systemd-oomd.service") {
 		s.die("systemd-oomd does not run")
@@ -3952,7 +3957,7 @@ func (s *S) memoryProfile() {
 		s.die("minimal: systemd-oomd runs or the journal drop-in is left")
 	}
 	if quota {
-		s.nixBuildQuota("minimal")
+		s.nixBuildQuota("minimal", evalSlice)
 	}
 	s.put("system/memory-profile", map[string]string{"profile": "balanced"}, "balanced refused")
 	if !s.test("grep -q '^/dev/zram0 ' /proc/swaps") {
@@ -3961,6 +3966,9 @@ func (s *S) memoryProfile() {
 	cpu := ""
 	if quota {
 		cpu = "; nix-daemon keeps half the CPUs either way"
+		if evalSlice {
+			cpu = "; nix-daemon and nixeval.slice keep half the CPUs and weigh less than the stacks either way"
+		}
 	}
 	s.ok("memory profile: balanced swaps on zram, protects the stacks, lets systemd-oomd stop only backups and builds; minimal puts it back%s", cpu)
 }
@@ -3971,20 +3979,41 @@ func (s *S) hasNixBuildQuota() (bool, error) {
 	return s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds' CPU quota set"`), nil
 }
 
+// hasNixEvalSlice: whether the daemon runs its nix clients in
+// nixeval.slice, which its start line names.
+func (s *S) hasNixEvalSlice() (bool, error) {
+	return s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -F "nix builds' CPU quota set" | grep -qF ` + nixbuild.EvalSlice), nil
+}
+
 // nixBuildQuota checks that the daemon sends its Nix builds to nix-daemon
 // and that nix-daemon.service has half the CPUs, whatever the memory
-// profile.
-func (s *S) nixBuildQuota(when string) {
+// profile; with evalSlice, nixeval.slice too, and the CPU weights.
+func (s *S) nixBuildQuota(when string, evalSlice bool) {
 	s.t.Helper()
 	n, err := strconv.Atoi(s.out("nproc"))
 	if err != nil {
 		s.die("nproc: %v", err)
 	}
 	want, _ := strconv.ParseFloat(strings.TrimSuffix(nixbuild.CPUQuota(n), "%"), 64)
-	v := s.out("systemctl show -p CPUQuotaPerSecUSec --value nix-daemon.service")
-	got, err := strconv.ParseFloat(strings.TrimSuffix(v, "s"), 64)
-	if err != nil || math.Abs(got*100-want) > 0.5 {
-		s.die("%s: nix-daemon.service CPUQuotaPerSecUSec=%s on %d CPUs, want %s", when, v, n, nixbuild.CPUQuota(n))
+	units := []string{nixbuild.Unit}
+	if evalSlice {
+		units = append(units, nixbuild.EvalSlice)
+	}
+	for _, u := range units {
+		v := s.out("systemctl show -p CPUQuotaPerSecUSec --value " + u)
+		got, err := strconv.ParseFloat(strings.TrimSuffix(v, "s"), 64)
+		if err != nil || math.Abs(got*100-want) > 0.5 {
+			s.die("%s: %s CPUQuotaPerSecUSec=%s on %d CPUs, want %s", when, u, v, n, nixbuild.CPUQuota(n))
+		}
+		if !evalSlice {
+			continue
+		}
+		if v := s.out("systemctl show -p CPUWeight --value " + u); v != nixbuild.Weight {
+			s.die("%s: %s CPUWeight=%s, want %s", when, u, v, nixbuild.Weight)
+		}
+	}
+	if v := s.out("systemctl show -p CPUWeight --value " + nixbuild.StacksSlice); evalSlice && v != nixbuild.StacksWeight {
+		s.die("%s: %s CPUWeight=%s, want %s", when, nixbuild.StacksSlice, v, nixbuild.StacksWeight)
 	}
 	if s.test(`journalctl -b -u homelab-daemon -o cat --no-pager | grep -qF "nix builds run outside nix-daemon"`) {
 		s.die("%s: the daemon's nix builds do not go through nix-daemon", when)

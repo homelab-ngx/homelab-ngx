@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -274,5 +277,33 @@ func TestDropStderrStillFeedsLineHandler(t *testing.T) {
 	}
 	if res.Stderr != "" || strings.TrimSpace(res.Stdout) != "out" {
 		t.Errorf("Stderr = %d bytes, Stdout = %q; want none and \"out\"", len(res.Stderr), res.Stdout)
+	}
+}
+
+// TestInSliceRunsThroughSystemdRun: the command, resolved, follows
+// systemd-run's scope arguments; its output and exit code come back.
+func TestInSliceRunsThroughSystemdRun(t *testing.T) {
+	dir := t.TempDir()
+	// A stand-in for systemd-run that prints its arguments and exits as
+	// the command would.
+	script := "#!/bin/sh\necho \"$@\"\nexit 3\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemd-run"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	echo, err := exec.LookPath("echo")
+	if err != nil {
+		t.Skip("no echo:", err)
+	}
+	res, err := OS{}.Run(context.Background(), Cmd{Module: "stacks", Name: "echo", Args: []string{"a", "b"}, Slice: "x.slice"})
+	if res.ExitCode != 3 || err == nil {
+		t.Errorf("exit %d, %v", res.ExitCode, err)
+	}
+	want := "--scope --quiet --collect --slice=x.slice -- " + echo + " a b"
+	if got := strings.TrimSpace(res.Stdout); got != want {
+		t.Errorf("systemd-run got %q, want %q", got, want)
+	}
+	if res.Cmd != filepath.Join(dir, "systemd-run") {
+		t.Errorf("Cmd = %s", res.Cmd)
 	}
 }

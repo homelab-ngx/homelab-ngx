@@ -110,6 +110,10 @@ func updateSteps(s *S) {
 				s.stackRefused("site")
 				signed = "; the dashboard behind its sign-in, refused to the stack"
 			}
+			if s.has("the Nix evaluation slice", s.hasNixEvalSlice) {
+				s.nixBuildQuota("after the core update", true)
+				signed += "; nix-daemon and nixeval.slice capped and weighing less than the stacks"
+			}
 			if !r.coreOnly() {
 				s.running = v
 			}

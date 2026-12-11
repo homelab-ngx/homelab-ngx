@@ -65,6 +65,7 @@ type Builder struct {
 	outputMode     OutputMode
 	dropStderr     bool
 	expectExit     []int
+	slice          string
 	callerCanceled bool // set by logAndError; logs the failure at DEBUG
 }
 
@@ -253,6 +254,20 @@ func (b *Builder) ExpectExit(codes ...int) *Builder {
 	return b
 }
 
+// InSlice runs the command in a transient scope in slice (systemd-run
+// --scope), under the slice's limits instead of the caller's unit. The
+// command keeps its process (systemd-run execs it), environment, stdio
+// and exit code. Ignored with AsUser: systemd-run needs root.
+func (b *Builder) InSlice(slice string) *Builder {
+	b.slice = slice
+	return b
+}
+
+// scopeArgs are systemd-run's arguments before the command.
+func scopeArgs(slice string) []string {
+	return []string{"--scope", "--quiet", "--collect", "--slice=" + slice, "--"}
+}
+
 func (b *Builder) Output(mode OutputMode) *Builder {
 	b.outputMode = mode
 	return b
@@ -305,9 +320,20 @@ func (b *Builder) Run() (Result, error) {
 		}
 	}
 
+	args := b.args
+	if b.slice != "" && b.escalation == EscalateNone {
+		run, err := exec.LookPath("systemd-run")
+		if err != nil {
+			return b.logAndError(Result{ExitCode: -1}, start,
+				fmt.Errorf("command %q not found in PATH: %w", "systemd-run", err), b.ctx)
+		}
+		args = append(append(scopeArgs(b.slice), absCmd), b.args...)
+		absCmd = run
+	}
+
 	res := Result{
 		Cmd:      absCmd,
-		Args:     append([]string{absCmd}, b.args...),
+		Args:     append([]string{absCmd}, args...),
 		ExitCode: -1,
 	}
 
@@ -321,7 +347,7 @@ func (b *Builder) Run() (Result, error) {
 		defer cancel()
 	}
 
-	cmd := exec.CommandContext(ctx, absCmd, b.args...)
+	cmd := exec.CommandContext(ctx, absCmd, args...)
 	if b.cwd != "" {
 		cmd.Dir = b.cwd
 	}

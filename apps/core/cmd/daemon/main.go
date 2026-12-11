@@ -128,9 +128,10 @@ func run(configPath string) error {
 	}
 
 	// ── Build ───────────────────────────────────────────────────────────
-	r := cmdrunner.OS{}
+	var r cmdrunner.Runner = cmdrunner.OS{}
 	// Nix builds go through nix-daemon, so they run in its unit, under its
 	// limits (the memory profile's, and half the CPUs), not in this one.
+	// The nix clients' evaluation runs in nixeval.slice, under the same.
 	if store := nixbuild.UseDaemon(nixbuild.Socket); store != "daemon" {
 		log.Warn("nix builds run outside nix-daemon", "nix_remote", store)
 	}
@@ -138,7 +139,9 @@ func run(configPath string) error {
 		if q, err := nixbuild.CapCPU(ctx, r, runtime.NumCPU()); err != nil {
 			log.Warn("nix builds' CPU quota not set", "error", err)
 		} else {
-			log.Info("nix builds' CPU quota set", "unit", nixbuild.Unit, "cpu_quota", q)
+			r = nixbuild.InSlice(r)
+			log.Info("nix builds' CPU quota set", "unit", nixbuild.Unit, "eval_slice", nixbuild.EvalSlice,
+				"cpu_quota", q, "cpu_weight", nixbuild.Weight, "stacks_cpu_weight", nixbuild.StacksWeight)
 		}
 	}
 	stackLog := logging.Logger("stacks")
