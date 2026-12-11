@@ -11,12 +11,9 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-// nixConfigPath is the read-only config the daemon module renders. The CLI
-// reads it directly so notify and doctor work with the daemon down.
-const nixConfigPath = "/etc/homelab-daemon/config.json"
-
-// loadNix reads nixConfigPath.
-func loadNix() (*config.Nix, error) { return config.LoadNix(nixConfigPath) }
+// loadNix reads the daemon's read-only config, the one the daemon runs with.
+// The CLI reads it directly so notify and doctor work with the daemon down.
+func loadNix() (*config.Nix, error) { return config.LoadHostNix(config.HostNixPaths...) }
 
 // openStore opens the runtime DB without migrating it. The CLI touches the
 // DB only for the notify fallback and the doctor streaks.

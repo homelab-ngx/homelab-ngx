@@ -190,6 +190,7 @@ func hostSteps(s *S) {
 			}
 			s.ok("doctor: %s; %s", sAt(find(doc, "results", "name", "bcachefs"), "detail"), sAt(find(doc, "results", "name", "arrays"), "detail"))
 		}
+		s.imageDoctor()
 
 		// A partition: a file system that is not a pool (vdd, formatted
 		// here). Only it is offered, not the ESP, the root slots, /var or
@@ -473,4 +474,23 @@ func (r *Run) template(v, f string) ([]byte, error) {
 		return exec.Command("git", "-C", r.Root, "show", "v"+v+":"+path).Output()
 	}
 	return os.ReadFile(filepath.Join(r.Root, path))
+}
+
+// imageDoctor: the doctor reads the image's config and systemctl, and leaves
+// the read-only root out of the disk check: none of its host checks is
+// unknown for want of a NixOS path.
+func (s *S) imageDoctor() {
+	s.t.Helper()
+	if s.has("a doctor that checks the image's own paths", s.probe("homelab doctor --check disk --json | grep -q '/: read-only'")) {
+		doc := parse([]byte(s.must("homelab doctor --check disk,caddy,systemd-units,cloudflare-tunnel,db-snapshot --json")))
+		if res := find(doc, "results", "name", "disk"); sAt(res, "status") != "ok" {
+			s.die("doctor disk on the image: %s", compact(res))
+		}
+		for _, c := range []string{"caddy", "systemd-units", "cloudflare-tunnel", "db-snapshot"} {
+			if res := find(doc, "results", "name", c); sAt(res, "status") == "unknown" {
+				s.die("doctor %s on the image: %s", c, compact(res))
+			}
+		}
+		s.ok("doctor's host checks answer on the image: %s", sAt(find(doc, "results", "name", "disk"), "detail"))
+	}
 }

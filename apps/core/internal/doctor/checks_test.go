@@ -174,7 +174,8 @@ func TestDiskCheck(t *testing.T) {
 			return 100 << 30, (100 << 30) - used[p]<<30, nil
 		}
 	}
-	d := Deps{Mounts: []string{"/", "/pool"}}
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	d := Deps{Mounts: []string{"/", "/pool"}, Mountinfo: mi}
 
 	d.Statfs = statfsOf(map[string]uint64{"/": 40, "/pool": 89}, nil)
 	status(t, byName(t, d, "disk"), OK)
@@ -190,6 +191,19 @@ func TestDiskCheck(t *testing.T) {
 
 	d.Statfs = statfsOf(map[string]uint64{"/": 40}, map[string]error{"/pool": errors.New("EIO")})
 	status(t, byName(t, d, "disk"), Unknown)
+
+	// The image's root is read-only and always reads full: it is skipped.
+	mountinfo := "1 0 259:3 / / ro,relatime - erofs /dev/nvme0n1p3 ro\n" +
+		"2 1 259:4 / /pool rw,relatime - bcachefs /dev/sda rw\n"
+	if err := os.WriteFile(mi, []byte(mountinfo), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.Statfs = statfsOf(map[string]uint64{"/": 100, "/pool": 40}, nil)
+	if res := status(t, byName(t, d, "disk"), OK); !strings.Contains(res.Detail, "/: read-only") {
+		t.Fatalf("detail = %q", res.Detail)
+	}
+	d.Statfs = statfsOf(map[string]uint64{"/": 100, "/pool": 95}, nil)
+	status(t, byName(t, d, "disk"), Fail)
 }
 
 // ── systemd-units ──
@@ -216,6 +230,15 @@ func TestSystemdUnitsOKWhenOnlySupervisedUnitsFailed(t *testing.T) {
 	t.Parallel()
 	fake := cmdrunnertest.NewFake()
 	fake.On(systemctl, "list-units", "--failed").Reply("homelab-health-audit.service loaded failed failed Audit\n")
+	status(t, byName(t, Deps{Runner: fake}, "systemd-units"), OK)
+}
+
+// systemctl is looked up on PATH: the image has it in /usr/bin, not in a
+// NixOS system profile.
+func TestSystemdUnitsRunsSystemctlFromPath(t *testing.T) {
+	t.Parallel()
+	fake := cmdrunnertest.NewFake()
+	fake.On("systemctl", "list-units", "--failed").Reply("")
 	status(t, byName(t, Deps{Runner: fake}, "systemd-units"), OK)
 }
 

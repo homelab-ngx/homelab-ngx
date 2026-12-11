@@ -75,3 +75,33 @@ func TestLoadNixMissingFile(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// The image has only its default config; a host's own config wins over it.
+func TestLoadHostNixTakesTheFirstThatExists(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	own, image := filepath.Join(dir, "etc.json"), filepath.Join(dir, "usr.json")
+	if err := os.WriteFile(image, []byte(minimal(`,"stacks":{"domain":"image.test"}`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, err := LoadHostNix(own, image)
+	if err != nil || n.Stacks.Domain != "image.test" {
+		t.Fatalf("image default: %v, %+v", err, n)
+	}
+	if err := os.WriteFile(own, []byte(minimal(`,"stacks":{"domain":"own.test"}`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, err = LoadHostNix(own, image); err != nil || n.Stacks.Domain != "own.test" {
+		t.Fatalf("own config: %v, %+v", err, n)
+	}
+	// A config that exists but is broken is an error, not a fall-through.
+	if err := os.WriteFile(own, []byte(`{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = LoadHostNix(own, image); err == nil {
+		t.Fatal("broken own config loaded")
+	}
+	if _, err = LoadHostNix(filepath.Join(dir, "a"), filepath.Join(dir, "b")); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "a")) {
+		t.Fatalf("none exists: err = %v", err)
+	}
+}

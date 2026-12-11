@@ -11,6 +11,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -104,6 +105,26 @@ type CloudflareTunnel struct {
 	// Connectors is how many connections a healthy tunnel holds; 0 is 4,
 	// cloudflared's default.
 	Connectors int `json:"connectors"`
+}
+
+// HostNixPaths are where the daemon's config is found, in the order
+// homelab-daemon.service looks: a host's own config (NixOS renders it there),
+// then the image's default.
+var HostNixPaths = []string{"/etc/homelab-daemon/config.json", "/usr/share/homelab/config.json"}
+
+// LoadHostNix loads the first of paths that exists. When none does, the error
+// names the first.
+func LoadHostNix(paths ...string) (*Nix, error) {
+	for _, p := range paths {
+		if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		return LoadNix(p)
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("open nix config: no path given")
+	}
+	return LoadNix(paths[0])
 }
 
 // LoadNix reads and validates the nix-rendered config file.

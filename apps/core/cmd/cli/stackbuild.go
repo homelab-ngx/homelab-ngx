@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
-	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/stacks"
 )
 
@@ -55,7 +54,7 @@ func buildStack(ctx context.Context, source, name, nixpkgs string) (string, erro
 	// for a version 8 route label to read; any one will do.
 	var gpu stacks.GPU
 	domain := "example.invalid"
-	if n, err := config.LoadNix("/etc/homelab-daemon/config.json"); err == nil {
+	if n, err := loadNix(); err == nil {
 		gpu = stacks.GPU{Packages: n.Stacks.GPU.Packages, LibvaDriver: n.Stacks.GPU.LibvaDriver}
 		if n.Stacks.Domain != "" {
 			domain = n.Stacks.Domain

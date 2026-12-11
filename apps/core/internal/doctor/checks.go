@@ -23,7 +23,9 @@ import (
 )
 
 const (
-	systemctl = "/run/current-system/sw/bin/systemctl"
+	// systemctl is found on PATH: /usr/bin on the image, the system profile
+	// on NixOS.
+	systemctl = "systemctl"
 	// defaultDaemonURL's host is a placeholder: the CLI's client dials the
 	// socket whatever the host.
 	defaultDaemonURL = "http://unix/api/version"
@@ -114,7 +116,7 @@ func (d *Deps) defaults() {
 		d.Root = func() bool { return os.Geteuid() == 0 }
 	}
 	if d.Nix == nil {
-		d.Nix = func() (*config.Nix, error) { return config.LoadNix("/etc/homelab-daemon/config.json") }
+		d.Nix = func() (*config.Nix, error) { return config.LoadHostNix(config.HostNixPaths...) }
 	}
 	if d.Tunnel == nil {
 		d.Tunnel = func(ctx context.Context, cf config.CloudflareTunnel) cloudflare.Report {
@@ -295,20 +297,38 @@ func (d Deps) mounts() []string {
 // filesystem type (the last mount on a point wins, as it is the one seen).
 func mountTypes(mountinfo string) map[string]string {
 	out := map[string]string{}
+	for p, m := range readMountinfo(mountinfo) {
+		out[p] = m.fstype
+	}
+	return out
+}
+
+type mount struct {
+	fstype   string
+	readOnly bool
+}
+
+// readMountinfo is the mount table: each mount point with its filesystem type
+// and whether it is mounted read-only. The last mount on a point wins.
+func readMountinfo(mountinfo string) map[string]mount {
+	out := map[string]mount{}
 	b, err := os.ReadFile(mountinfo)
 	if err != nil {
 		return out
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 5 {
+		if len(f) < 6 {
 			continue
 		}
 		fstype := "unknown"
 		if i := slices.Index(f[6:], "-"); i >= 0 && 6+i+1 < len(f) {
 			fstype = f[6+i+1]
 		}
-		out[strings.ReplaceAll(f[4], "\\040", " ")] = fstype
+		out[strings.ReplaceAll(f[4], "\\040", " ")] = mount{
+			fstype:   fstype,
+			readOnly: slices.Contains(strings.Split(f[5], ","), "ro"),
+		}
 	}
 	return out
 }
@@ -317,7 +337,14 @@ func (d Deps) disk(ctx context.Context) Result {
 	const fix = "prune container images, clear system logs, or clean pool restore trees"
 	var details []string
 	var full, missing bool
+	mounted := readMountinfo(d.Mountinfo)
 	for _, mnt := range d.mounts() {
+		// A read-only filesystem (the image's root) is always full and
+		// takes no writes: its numbers say nothing.
+		if mounted[mnt].readOnly {
+			details = append(details, fmt.Sprintf("%s: read-only", mnt))
+			continue
+		}
 		total, free, err := d.Statfs(mnt)
 		switch {
 		case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):

@@ -494,6 +494,7 @@ func (s *S) postUpdateChecks() {
 	s.backupLifecycle()
 	s.backupSnapshotLifecycle()
 	s.backupStackSnapshotLifecycle()
+	s.imageDoctor()
 	if !s.st.SMTPRelay {
 		s.testSMTPRelay()
 		if s.st.SMTPRelay {
