@@ -23,6 +23,35 @@ export type Coverage = Schema<"Coverage">;
 export type Exclude = Schema<"Exclude">;
 export type Keep = Schema<"Keep">;
 export type SourceInput = Schema<"SourceInput">;
+export type DestinationBrowse = Schema<"DestinationBrowse">;
+export type BrowseServer = Schema<"BrowseServer">;
+export type BrowseServerDetail = Schema<"BrowseServerDetail">;
+export type BrowseStack = Schema<"BrowseStack">;
+export type BrowseCustomPath = Schema<"BrowseCustomPath">;
+export type BrowseStackDetail = Schema<"BrowseStackDetail">;
+export type BrowseSnapshot = Schema<"BrowseSnapshot">;
+export type BrowseSnapshotDetail = Schema<"BrowseSnapshotDetail">;
+export type BrowseSnapshotFolder = Schema<"BrowseSnapshotFolder">;
+export type BrowseServerSection = Schema<"BrowseServerSection">;
+
+export const FOLDER_KIND_LABEL: Record<string, string> = {
+  state: "State",
+  path_variable: "Path variable",
+};
+
+export const SERVER_SECTION_LABEL: Record<BrowseServerSection["kind"], string> = {
+  backups: "Backups",
+  notifications: "Notification Channels",
+  host_settings: "Host Settings",
+  arrays: "Arrays",
+  ssh_keys: "SSH Deploy Keys",
+};
+
+export function shortRev(rev: string): string {
+  const s = rev.trim();
+  if (!s) return "–";
+  return s.length > 7 ? s.slice(0, 7) : s;
+}
 
 export const backupKeys = keys.backups;
 

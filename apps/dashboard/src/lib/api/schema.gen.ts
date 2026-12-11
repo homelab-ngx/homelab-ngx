@@ -219,6 +219,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers that have homelab-ngx backups in a restic destination.
+         * @description Reads the repository through the runner's sandbox without modifying it. Snapshots without the `homelab-ngx` tag are omitted. Errors: `400 invalid_destination`, `400 repository_not_found`, `400 wrong_password`, `400 unsupported_repository_format`, `404 unknown_destination`, `502 destination_unreachable`.
+         */
+        get: operations["browseBackupDestination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-destinations/{id}/browse/servers/{server}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List one server's stacks, server settings snapshots and custom paths in a restic destination.
+         * @description Reads the repository through the runner's sandbox. Errors: `400`, `404 unknown_destination`, `404 unknown_server`, `502 destination_unreachable`.
+         */
+        get: operations["browseBackupDestinationServer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-destinations/{id}/browse/servers/{server}/stacks/{stack}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a stack's snapshots by date in a restic destination.
+         * @description Reads the repository through the runner's sandbox. Snapshots are returned newest first. Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `502 destination_unreachable`.
+         */
+        get: operations["browseBackupDestinationStack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-destinations/{id}/browse/snapshots/{snapshot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect one homelab-ngx snapshot: metadata and, for a stack, its folders with sizes.
+         * @description Reads the repository through the runner's sandbox without returning secrets or individual file listings. Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.
+         */
+        get: operations["browseBackupDestinationSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/check": {
         parameters: {
             query?: never;
@@ -3682,6 +3762,134 @@ export interface components {
             /** @description An installed image version; empty with mode default: the newest again. */
             version: string;
         };
+        BrowseCustomPath: {
+            /** Format: date-time */
+            last_backup: string;
+            latest_snapshot_id: string;
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            snapshot_count: number;
+            snapshots: components["schemas"]["BrowseSnapshot"][];
+        };
+        BrowseServer: {
+            core_version: string;
+            /** Format: date-time */
+            last_backup: string;
+            /** Format: int64 */
+            path_count: number;
+            server_id: string;
+            server_name: string;
+            /** Format: int64 */
+            server_snapshots: number;
+            /** Format: int64 */
+            stack_count: number;
+            /** Format: int64 */
+            total_snapshots: number;
+        };
+        BrowseServerDetail: {
+            core_version: string;
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            /** Format: date-time */
+            last_backup: string;
+            paths: components["schemas"]["BrowseCustomPath"][];
+            server_id: string;
+            server_name: string;
+            server_snapshots: components["schemas"]["BrowseSnapshot"][];
+            stacks: components["schemas"]["BrowseStack"][];
+        };
+        BrowseServerSection: {
+            /** Format: int64 */
+            count: number;
+            /** @enum {string} */
+            kind: "backups" | "notifications" | "host_settings" | "arrays" | "ssh_keys";
+        };
+        BrowseSnapshot: {
+            backup: string;
+            /** Format: int64 */
+            files: number;
+            id: string;
+            short_id: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            time: string;
+        };
+        BrowseSnapshotDetail: {
+            backup: string;
+            commit: string;
+            core_version: string;
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            /** Format: int64 */
+            files: number;
+            folders: components["schemas"]["BrowseSnapshotFolder"][];
+            /** Format: int64 */
+            format: number;
+            id: string;
+            /** @enum {string} */
+            kind: "stack" | "server" | "path";
+            label: string;
+            min_version: string;
+            newer_format: boolean;
+            nixpkgs: string;
+            nixpkgs_rev: string;
+            path: string;
+            sections: components["schemas"]["BrowseServerSection"][];
+            server_id: string;
+            server_name: string;
+            short_id: string;
+            /** Format: int64 */
+            size: number;
+            skipped_folders: string[];
+            source: string;
+            stack: string;
+            /** Format: date-time */
+            time: string;
+        };
+        BrowseSnapshotFolder: {
+            container_path: string;
+            /** Format: int64 */
+            files: number;
+            host_path: string;
+            key: string;
+            kind: string;
+            label: string;
+            /** Format: int64 */
+            size: number;
+            snapshot_path: string;
+            variable: string;
+        };
+        BrowseStack: {
+            commit: string;
+            core_version: string;
+            label: string;
+            /** Format: date-time */
+            last_backup: string;
+            latest_snapshot_id: string;
+            newer_format: boolean;
+            nixpkgs: string;
+            nixpkgs_rev: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            snapshot_count: number;
+            stack: string;
+        };
+        BrowseStackDetail: {
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            label: string;
+            server_id: string;
+            server_name: string;
+            snapshots: components["schemas"]["BrowseSnapshot"][];
+            stack: string;
+        };
         BuildInBody: {
             /** @description Rebuild even when main HEAD is already running, installed or staged on this host. */
             force?: boolean;
@@ -3887,6 +4095,12 @@ export interface components {
             updated_at: string;
             /** @description The names of the backups that copy to this destination. */
             used_by: string[];
+        };
+        DestinationBrowse: {
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            servers: components["schemas"]["BrowseServer"][];
         };
         DestinationCheck: {
             error: string;
@@ -8671,6 +8885,478 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    browseBackupDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationBrowse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    browseBackupDestinationServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                server: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseServerDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    browseBackupDestinationStack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                server: string;
+                stack: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseStackDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    browseBackupDestinationSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                snapshot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseSnapshotDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

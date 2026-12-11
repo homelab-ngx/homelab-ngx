@@ -406,6 +406,7 @@ func backupCmd() *cli.Command {
 					return w.Flush()
 				},
 			},
+			browseCmd(),
 			destCmd(),
 		},
 	}

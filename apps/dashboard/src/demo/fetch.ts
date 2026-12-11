@@ -142,6 +142,223 @@ const DAY = 24 * 60 * MIN;
 const missing = (what: string) =>
   new DemoProblem(404, "not_found", `There is no such ${what}.`);
 
+const DEMO_SERVER_ID = "00000000-0000-4000-8000-000000000001";
+
+function demoResticDest(h: Host, id: number): Schema<"Destination"> {
+  const d = h.destinations.find((x) => x.id === id);
+  if (!d) throw missing("destination");
+  if (d.kind !== "restic") {
+    throw new DemoProblem(400, "invalid_destination", "only a restic destination can be browsed");
+  }
+  return d;
+}
+
+function demoStackSnapshots(h: Host, stack: string): Schema<"BrowseSnapshot">[] {
+  const base = stack.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const idFor = (dayOffset: number) =>
+    `${(base + dayOffset * 17).toString(16).padStart(8, "0")}${"a1b2c3d4".repeat(7)}`;
+  return [0, 1, 2].map((d) => {
+    const id = idFor(d);
+    return {
+      id,
+      short_id: id.slice(0, 8),
+      time: iso(h.now() - (d * DAY + 4 * 60 * MIN)),
+      backup: "Nightly",
+      size: (d === 0 ? 12 : 11) * GB,
+      files: 4200 - d * 30,
+    };
+  });
+}
+
+function demoBrowseDestination(h: Host, id: number): Schema<"DestinationBrowse"> {
+  const d = demoResticDest(h, id);
+  const stacks = h.stacks.filter((s) => s.approved);
+  return {
+    destination_id: d.id,
+    destination_name: d.name,
+    servers: [
+      {
+        server_id: DEMO_SERVER_ID,
+        server_name: "homelab",
+        core_version: h.image.core.active,
+        last_backup: iso(h.now() - 4 * 60 * MIN),
+        stack_count: stacks.length,
+        path_count: 1,
+        server_snapshots: 2,
+        total_snapshots: stacks.length * 3 + 3,
+      },
+    ],
+  };
+}
+
+function demoBrowseServer(h: Host, id: number, serverId: string): Schema<"BrowseServerDetail"> {
+  const d = demoResticDest(h, id);
+  if (serverId !== DEMO_SERVER_ID) throw missing("server");
+  const stacks: Schema<"BrowseStack">[] = h.stacks
+    .filter((s) => s.approved)
+    .map((s) => {
+      const snaps = demoStackSnapshots(h, s.name);
+      return {
+        stack: s.name,
+        label: s.label || s.name,
+        commit: s.approved!.rev,
+        core_version: h.image.core.active,
+        nixpkgs: s.nixpkgs ?? "",
+        nixpkgs_rev: s.nixpkgs_rev ?? "",
+        last_backup: snaps[0]!.time,
+        size: snaps[0]!.size,
+        snapshot_count: snaps.length,
+        latest_snapshot_id: snaps[0]!.id,
+        newer_format: false,
+      };
+    });
+  const serverSnaps: Schema<"BrowseSnapshot">[] = [0, 1].map((n) => {
+    const sid = `5e40000${n}${"c0ffee12".repeat(7)}`;
+    return {
+      id: sid,
+      short_id: sid.slice(0, 8),
+      time: iso(h.now() - (n * DAY + 4 * 60 * MIN)),
+      backup: "Nightly",
+      size: 16384,
+      files: 1,
+    };
+  });
+  const pathSnapId = `7a700001${"deadbeef".repeat(7)}`;
+  return {
+    destination_id: d.id,
+    destination_name: d.name,
+    server_id: DEMO_SERVER_ID,
+    server_name: "homelab",
+    core_version: h.image.core.active,
+    last_backup: iso(h.now() - 4 * 60 * MIN),
+    stacks,
+    server_snapshots: serverSnaps,
+    paths: [
+      {
+        path: "/pool/documents",
+        last_backup: iso(h.now() - 4 * 60 * MIN),
+        size: 41 * GB,
+        snapshot_count: 1,
+        latest_snapshot_id: pathSnapId,
+        snapshots: [
+          {
+            id: pathSnapId,
+            short_id: pathSnapId.slice(0, 8),
+            time: iso(h.now() - 4 * 60 * MIN),
+            backup: "Nightly",
+            size: 41 * GB,
+            files: 840,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function demoBrowseStack(h: Host, id: number, serverId: string, stackName: string): Schema<"BrowseStackDetail"> {
+  const d = demoResticDest(h, id);
+  if (serverId !== DEMO_SERVER_ID) throw missing("server");
+  const st = h.stacks.find((s) => s.approved && s.name === stackName);
+  if (!st) throw missing("stack");
+  return {
+    destination_id: d.id,
+    destination_name: d.name,
+    server_id: DEMO_SERVER_ID,
+    server_name: "homelab",
+    stack: st.name,
+    label: st.label || st.name,
+    snapshots: demoStackSnapshots(h, st.name),
+  };
+}
+
+function demoBrowseSnapshot(h: Host, id: number, snapRef: string): Schema<"BrowseSnapshotDetail"> {
+  const d = demoResticDest(h, id);
+  const srv = demoBrowseServer(h, id, DEMO_SERVER_ID);
+  const srvSnap = srv.server_snapshots.find((s) => s.id === snapRef || s.short_id === snapRef);
+  if (srvSnap) {
+    return {
+      destination_id: d.id,
+      destination_name: d.name,
+      id: srvSnap.id,
+      short_id: srvSnap.short_id,
+      kind: "server",
+      time: srvSnap.time,
+      backup: srvSnap.backup,
+      server_id: DEMO_SERVER_ID,
+      server_name: "homelab",
+      core_version: h.image.core.active,
+      format: 1,
+      newer_format: false,
+      size: srvSnap.size,
+      files: srvSnap.files,
+      stack: "",
+      label: "",
+      source: "",
+      commit: "",
+      nixpkgs: "",
+      nixpkgs_rev: "",
+      min_version: "",
+      skipped_folders: [],
+      folders: [],
+      sections: [
+        { kind: "backups", count: h.backups.length },
+        { kind: "notifications", count: 2 },
+        { kind: "host_settings", count: 6 },
+        { kind: "arrays", count: h.storage.pools.length },
+        { kind: "ssh_keys", count: 1 },
+      ],
+      path: "",
+    };
+  }
+  for (const st of h.stacks.filter((s) => s.approved)) {
+    const snap = demoStackSnapshots(h, st.name).find((s) => s.id === snapRef || s.short_id === snapRef);
+    if (!snap) continue;
+    const folders: Schema<"BrowseSnapshotFolder">[] = (st.approved!.manifest.backup?.folders ?? []).map((f, idx) => {
+      const key = f.variable ?? f.path ?? f.label;
+      const hostPath = f.path ?? st.variables.find((v) => v.name === f.variable)?.value ?? `/cache/${st.name}`;
+      return {
+        key,
+        label: f.label,
+        kind: f.variable ? "path_variable" : "state",
+        host_path: hostPath,
+        variable: f.variable ?? "",
+        container_path: f.path ?? "",
+        snapshot_path: `/stack/${key}`,
+        size: (idx + 1) * 4 * GB,
+        files: (idx + 1) * 1200,
+      };
+    });
+    return {
+      destination_id: d.id,
+      destination_name: d.name,
+      id: snap.id,
+      short_id: snap.short_id,
+      kind: "stack",
+      time: snap.time,
+      backup: snap.backup,
+      server_id: DEMO_SERVER_ID,
+      server_name: "homelab",
+      core_version: h.image.core.active,
+      format: 1,
+      newer_format: false,
+      size: snap.size,
+      files: snap.files,
+      stack: st.name,
+      label: st.label || st.name,
+      source: st.source,
+      commit: st.approved!.rev,
+      nixpkgs: st.nixpkgs ?? "",
+      nixpkgs_rev: st.nixpkgs_rev ?? "",
+      min_version: "1.4",
+      skipped_folders: [],
+      folders,
+      sections: [],
+      path: "",
+    };
+  }
+  throw missing("snapshot");
+}
+
 function runDetail(h: Host, id: number): Schema<"BackupRunDetail"> {
   const live = h.runs.find((r) => r.id === id);
   if (live) return live;
@@ -410,6 +627,13 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/backup-settings": (h) => h.backupSettings,
   "/storage-settings": (h) => h.storageSettings,
   "/backup-destinations": (h) => h.destinations,
+  "/backup-destinations/{id}/browse": (h, c) => demoBrowseDestination(h, Number(c.path.id)),
+  "/backup-destinations/{id}/browse/servers/{server}": (h, c) =>
+    demoBrowseServer(h, Number(c.path.id), c.path.server!),
+  "/backup-destinations/{id}/browse/servers/{server}/stacks/{stack}": (h, c) =>
+    demoBrowseStack(h, Number(c.path.id), c.path.server!, c.path.stack!),
+  "/backup-destinations/{id}/browse/snapshots/{snapshot}": (h, c) =>
+    demoBrowseSnapshot(h, Number(c.path.id), c.path.snapshot!),
   "/backup-runs/{run}": (h, c) => runDetail(h, Number(c.path.run)),
   "/backups": (h) => h.backups,
   "/backups/{id}": (h, c) => {

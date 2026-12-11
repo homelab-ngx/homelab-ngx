@@ -504,7 +504,11 @@
             {@const st = destinationState(d, t)}
             <tr class="border-b border-line align-top last:border-0">
               <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
-                {d.name}
+                {#if d.kind === "restic"}
+                  <a class="link" href="/backups/destinations/{d.id}">{d.name}</a>
+                {:else}
+                  {d.name}
+                {/if}
                 {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
                 <!-- On a phone the columns sit under the name as labelled lines. -->
                 <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
@@ -554,10 +558,15 @@
               </td>
               <td class="w-px px-3 py-2.5 whitespace-nowrap">
                 <div class="flex flex-nowrap items-center justify-end gap-2">
-                  <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
+                  {#if d.kind === "restic"}
+                    <a class="btn btn-sm whitespace-nowrap" href="/backups/destinations/{d.id}">Browse Backups</a>
+                  {:else}
+                    <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
+                  {/if}
                   <RowMenu
                     name={d.name}
                     items={[
+                      ...(d.kind === "restic" ? [{ label: "Edit Destination", onSelect: () => (destForm = { destination: d }) }] : []),
                       { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
                       ...(d.kind === "restic"
                         ? [

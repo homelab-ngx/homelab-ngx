@@ -88,6 +88,10 @@ type Spec struct {
 	// restic destination after a backup run finishes and attaches it to the
 	// destination's Item.
 	ReadSummary bool `json:"read_summary,omitempty"`
+	// Browse inspects one restic destination read-only (servers, stacks,
+	// snapshots, and a snapshot's folders with sizes). The runner does it only
+	// when started with --browse.
+	Browse *BrowseSpec `json:"browse,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
 	// Folders are custom path sources (sent to both restic, tagged path=<Path>,
@@ -265,6 +269,8 @@ type State struct {
 	Preview bool `json:"preview,omitempty"`
 	// Probe carries the structured outcome of --probe mode.
 	Probe *ProbeResult `json:"probe,omitempty"`
+	// Browse carries the structured outcome of --browse mode.
+	Browse *BrowseResult `json:"browse,omitempty"`
 
 	Items    []Item    `json:"items"`
 	Progress *Progress `json:"progress,omitempty"`
@@ -332,6 +338,164 @@ type Progress struct {
 	FilesTotal int64 `json:"files_total"`
 	// Speed is bytes per second.
 	Speed float64 `json:"speed"`
+}
+
+// Browse modes for BrowseSpec.Mode.
+const (
+	BrowseModeServers  = "servers"
+	BrowseModeServer   = "server"
+	BrowseModeStack    = "stack"
+	BrowseModeSnapshot = "snapshot"
+)
+
+// Browse status values for BrowseResult.Status.
+const (
+	BrowseStatusOK           = "ok"
+	BrowseStatusNotFound     = "not_found"
+	BrowseStatusRepoNotFound = "repo_not_found"
+	BrowseStatusWrongPass    = "wrong_password"
+	BrowseStatusOldFormat    = "old_format"
+	BrowseStatusUnreachable  = "unreachable"
+)
+
+// Browse snapshot kinds.
+const (
+	BrowseKindStack  = "stack"
+	BrowseKindServer = "server"
+	BrowseKindPath   = "path"
+)
+
+// BrowseSpec configures --browse mode (read-only repository inspection).
+type BrowseSpec struct {
+	Mode     string `json:"mode"`
+	ServerID string `json:"server_id,omitempty"`
+	Stack    string `json:"stack,omitempty"`
+	Snapshot string `json:"snapshot,omitempty"`
+}
+
+// BrowseResult is the structured outcome of --browse mode.
+type BrowseResult struct {
+	Status   string                `json:"status"`
+	Error    string                `json:"error,omitempty"`
+	Servers  []BrowseServer        `json:"servers,omitempty"`
+	Server   *BrowseServerDetail   `json:"server,omitempty"`
+	Stack    *BrowseStackDetail    `json:"stack,omitempty"`
+	Snapshot *BrowseSnapshotDetail `json:"snapshot,omitempty"`
+}
+
+// BrowseServer summarizes one server found in a restic destination.
+type BrowseServer struct {
+	ServerID        string    `json:"server_id"`
+	ServerName      string    `json:"server_name"`
+	CoreVersion     string    `json:"core_version"`
+	LastBackup      time.Time `json:"last_backup"`
+	StackCount      int       `json:"stack_count"`
+	PathCount       int       `json:"path_count"`
+	ServerSnapshots int       `json:"server_snapshots"`
+	TotalSnapshots  int       `json:"total_snapshots"`
+}
+
+// BrowseServerDetail lists one server's stacks, server settings snapshots, and
+// custom paths in a restic destination.
+type BrowseServerDetail struct {
+	ServerID        string             `json:"server_id"`
+	ServerName      string             `json:"server_name"`
+	CoreVersion     string             `json:"core_version"`
+	LastBackup      time.Time          `json:"last_backup"`
+	Stacks          []BrowseStack      `json:"stacks"`
+	ServerSnapshots []BrowseSnapshot   `json:"server_snapshots"`
+	Paths           []BrowseCustomPath `json:"paths"`
+}
+
+// BrowseStack summarizes one stack backed up from a server.
+type BrowseStack struct {
+	Stack            string    `json:"stack"`
+	Label            string    `json:"label"`
+	Commit           string    `json:"commit"`
+	CoreVersion      string    `json:"core_version"`
+	Nixpkgs          string    `json:"nixpkgs"`
+	NixpkgsRev       string    `json:"nixpkgs_rev"`
+	LastBackup       time.Time `json:"last_backup"`
+	Size             int64     `json:"size"`
+	SnapshotCount    int       `json:"snapshot_count"`
+	LatestSnapshotID string    `json:"latest_snapshot_id"`
+	NewerFormat      bool      `json:"newer_format,omitempty"`
+}
+
+// BrowseCustomPath summarizes one custom path backed up from a server.
+type BrowseCustomPath struct {
+	Path             string           `json:"path"`
+	LastBackup       time.Time        `json:"last_backup"`
+	Size             int64            `json:"size"`
+	SnapshotCount    int              `json:"snapshot_count"`
+	LatestSnapshotID string           `json:"latest_snapshot_id"`
+	Snapshots        []BrowseSnapshot `json:"snapshots"`
+}
+
+// BrowseStackDetail lists a stack's snapshots by date.
+type BrowseStackDetail struct {
+	ServerID   string           `json:"server_id"`
+	ServerName string           `json:"server_name"`
+	Stack      string           `json:"stack"`
+	Label      string           `json:"label"`
+	Snapshots  []BrowseSnapshot `json:"snapshots"`
+}
+
+// BrowseSnapshot is one homelab-ngx snapshot entry.
+type BrowseSnapshot struct {
+	ID      string    `json:"id"`
+	ShortID string    `json:"short_id"`
+	Time    time.Time `json:"time"`
+	Backup  string    `json:"backup"`
+	Size    int64     `json:"size"`
+	Files   int64     `json:"files"`
+}
+
+// BrowseSnapshotDetail holds non-secret metadata and folder sizes for one
+// snapshot.
+type BrowseSnapshotDetail struct {
+	ID             string                 `json:"id"`
+	ShortID        string                 `json:"short_id"`
+	Kind           string                 `json:"kind"`
+	Time           time.Time              `json:"time"`
+	Backup         string                 `json:"backup"`
+	ServerID       string                 `json:"server_id"`
+	ServerName     string                 `json:"server_name"`
+	CoreVersion    string                 `json:"core_version"`
+	Format         int                    `json:"format"`
+	NewerFormat    bool                   `json:"newer_format,omitempty"`
+	Size           int64                  `json:"size"`
+	Files          int64                  `json:"files"`
+	Stack          string                 `json:"stack,omitempty"`
+	Label          string                 `json:"label,omitempty"`
+	Source         string                 `json:"source,omitempty"`
+	Commit         string                 `json:"commit,omitempty"`
+	Nixpkgs        string                 `json:"nixpkgs,omitempty"`
+	NixpkgsRev     string                 `json:"nixpkgs_rev,omitempty"`
+	MinVersion     string                 `json:"min_version,omitempty"`
+	SkippedFolders []string               `json:"skipped_folders,omitempty"`
+	Folders        []BrowseSnapshotFolder `json:"folders,omitempty"`
+	Sections       []BrowseServerSection  `json:"sections,omitempty"`
+	Path           string                 `json:"path,omitempty"`
+}
+
+// BrowseSnapshotFolder is one folder inside a stack snapshot with its size.
+type BrowseSnapshotFolder struct {
+	Key           string `json:"key"`
+	Label         string `json:"label"`
+	Kind          string `json:"kind"`
+	HostPath      string `json:"host_path"`
+	Variable      string `json:"variable,omitempty"`
+	ContainerPath string `json:"container_path,omitempty"`
+	SnapshotPath  string `json:"snapshot_path"`
+	Size          int64  `json:"size"`
+	Files         int64  `json:"files"`
+}
+
+// BrowseServerSection is one section present in a server settings snapshot.
+type BrowseServerSection struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
 }
 
 // ReadSpec loads a spec and checks its version.

@@ -82,6 +82,10 @@ export const keys = {
     run: (id: number) => ["daemon", "backups", "run", id] as const,
     logs: (id: number) => ["daemon", "backups", "logs", id] as const,
     preview: (id: number) => ["daemon", "backups", "preview", id] as const,
+    browse: (id: number) => ["daemon", "backups", "browse", id] as const,
+    browseServer: (id: number, server: string) => ["daemon", "backups", "browse", id, "server", server] as const,
+    browseStack: (id: number, server: string, stack: string) => ["daemon", "backups", "browse", id, "stack", server, stack] as const,
+    browseSnapshot: (id: number, snapshot: string) => ["daemon", "backups", "browse", id, "snapshot", snapshot] as const,
   },
   notifications: {
     snapshot: ["daemon", "notifications"] as const,

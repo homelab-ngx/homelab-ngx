@@ -23,6 +23,7 @@ homelab stacks grants <stack>    # grants by key, approved/declined status, live
 homelab services status          # every service unit of every stack, as <stack>-<unit>, with its state
 homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, arrays, failed units, SMART, tunnel
 homelab backup status            # each backup's last and next run
+homelab backup browse <dest> [server] [stack]  # list servers, stacks, snapshots and folder sizes in a restic destination
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay
 ```

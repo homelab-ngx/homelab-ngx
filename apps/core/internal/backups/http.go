@@ -50,6 +50,22 @@ type revealIn struct {
 	Body RevealRequest
 }
 
+type browseServerIn struct {
+	Id     int64  `path:"id"`
+	Server string `path:"server"`
+}
+
+type browseStackIn struct {
+	Id     int64  `path:"id"`
+	Server string `path:"server"`
+	Stack  string `path:"stack"`
+}
+
+type browseSnapshotIn struct {
+	Id       int64  `path:"id"`
+	Snapshot string `path:"snapshot"`
+}
+
 type ignoreStackIn struct{ Body IgnoredStackInput }
 
 type unignoreStackIn struct {
@@ -73,6 +89,10 @@ type destCheckOut struct{ Body DestinationCheck }
 type passwordOut struct{ Body DestinationPassword }
 type settingsIn struct{ Body BackupSettings }
 type settingsOut struct{ Body BackupSettings }
+type destBrowseOut struct{ Body DestinationBrowse }
+type browseServerOut struct{ Body BrowseServerDetail }
+type browseStackOut struct{ Body BrowseStackDetail }
+type browseSnapshotOut struct{ Body BrowseSnapshotDetail }
 
 // Register adds the backups operations. Reading backups, runs and coverage
 // is read; destinations and every change are operator.
@@ -237,14 +257,54 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Description: "`confirm` must be the destination's name (`400 confirm_mismatch` otherwise). Every reveal is logged.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.revealPassword)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "browseBackupDestination", Method: http.MethodGet,
+		Path: "/backup-destinations/{id}/browse", Tags: tags,
+		Summary: "List the servers that have homelab-ngx backups in a restic destination.",
+		Description: "Reads the repository through the runner's sandbox without modifying it. " +
+			"Snapshots without the `homelab-ngx` tag are omitted. " +
+			"Errors: `400 invalid_destination`, `400 repository_not_found`, `400 wrong_password`, " +
+			"`400 unsupported_repository_format`, `404 unknown_destination`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
+	}, h.browseDestination)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "browseBackupDestinationServer", Method: http.MethodGet,
+		Path: "/backup-destinations/{id}/browse/servers/{server}", Tags: tags,
+		Summary: "List one server's stacks, server settings snapshots and custom paths in a restic destination.",
+		Description: "Reads the repository through the runner's sandbox. " +
+			"Errors: `400`, `404 unknown_destination`, `404 unknown_server`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
+	}, h.browseServer)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "browseBackupDestinationStack", Method: http.MethodGet,
+		Path: "/backup-destinations/{id}/browse/servers/{server}/stacks/{stack}", Tags: tags,
+		Summary: "List a stack's snapshots by date in a restic destination.",
+		Description: "Reads the repository through the runner's sandbox. Snapshots are returned newest first. " +
+			"Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
+	}, h.browseStack)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "browseBackupDestinationSnapshot", Method: http.MethodGet,
+		Path: "/backup-destinations/{id}/browse/snapshots/{snapshot}", Tags: tags,
+		Summary: "Inspect one homelab-ngx snapshot: metadata and, for a stack, its folders with sizes.",
+		Description: "Reads the repository through the runner's sandbox without returning secrets or individual file listings. " +
+			"Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
+	}, h.browseSnapshot)
 }
 
 // problem maps a domain error to a problem.
 func problem(err error) error {
 	var inv *InvalidError
+	var bnf *BrowseNotFoundError
+	var bu *BrowseUnreachableError
 	switch {
 	case errors.As(err, &inv):
 		return httpx.BadRequest(inv.Code, "%s", inv.Msg)
+	case errors.As(err, &bnf):
+		return httpx.NotFound(bnf.Code, "%s", bnf.Msg)
+	case errors.As(err, &bu):
+		return httpx.BadGateway("destination_unreachable", "%s", bu.Msg)
 	case errors.Is(err, ErrUnknownBackup):
 		return httpx.NotFound("unknown_backup", "%s", err)
 	case errors.Is(err, ErrUnknownDestination):
@@ -473,4 +533,36 @@ func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*settingsOut, e
 		return nil, problem(err)
 	}
 	return &settingsOut{Body: v}, nil
+}
+
+func (h *HTTP) browseDestination(ctx context.Context, in *idIn) (*destBrowseOut, error) {
+	v, err := h.svc.BrowseDestination(ctx, in.Id)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &destBrowseOut{Body: v}, nil
+}
+
+func (h *HTTP) browseServer(ctx context.Context, in *browseServerIn) (*browseServerOut, error) {
+	v, err := h.svc.BrowseServer(ctx, in.Id, in.Server)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &browseServerOut{Body: v}, nil
+}
+
+func (h *HTTP) browseStack(ctx context.Context, in *browseStackIn) (*browseStackOut, error) {
+	v, err := h.svc.BrowseStack(ctx, in.Id, in.Server, in.Stack)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &browseStackOut{Body: v}, nil
+}
+
+func (h *HTTP) browseSnapshot(ctx context.Context, in *browseSnapshotIn) (*browseSnapshotOut, error) {
+	v, err := h.svc.BrowseSnapshot(ctx, in.Id, in.Snapshot)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &browseSnapshotOut{Body: v}, nil
 }

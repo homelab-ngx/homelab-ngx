@@ -20,7 +20,16 @@ function demo() {
   };
 }
 
-const fill: Record<string, string> = { name: "photos", id: "1", run: "100", unit: "x", uuid: "x" };
+const fill: Record<string, string> = {
+  name: "photos",
+  id: "1",
+  run: "100",
+  unit: "x",
+  uuid: "x",
+  server: "00000000-0000-4000-8000-000000000001",
+  stack: "photos",
+  snapshot: "5e400000",
+};
 
 describe("the demo's API", () => {
   it("answers every GET the daemon's document describes", async () => {

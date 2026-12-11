@@ -49,6 +49,7 @@ func realMain(args []string, stderr io.Writer) int {
 	preview := fs.Bool("preview", false, "compare the folders with their destinations and change nothing there")
 	checkRepo := fs.Bool("check-repo", false, "verify each restic destination's repository")
 	probe := fs.Bool("probe", false, "probe a restic destination (and optionally initialize a new format-2 repository)")
+	browse := fs.Bool("browse", false, "read servers, stacks, snapshots and folder sizes from a restic destination")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -76,9 +77,18 @@ func realMain(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "the spec and --check-repo do not agree")
 		return exitUsage
 	}
-	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo)) {
+	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Browse != nil)) {
 		fmt.Fprintln(stderr, "the spec and --probe do not agree")
 		return exitUsage
+	}
+	if (spec.Browse != nil) != *browse || (*browse && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil)) {
+		fmt.Fprintln(stderr, "the spec and --browse do not agree")
+		return exitUsage
+	}
+	if *browse {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return runBrowse(ctx, spec, *statePath, stderr)
 	}
 	if spec.CheckOnly || spec.CheckRepo || spec.Probe != nil {
 		spec.Folders = nil

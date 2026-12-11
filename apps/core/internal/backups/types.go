@@ -646,3 +646,161 @@ func (BackupRunDetail) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Sc
 	nullable(s, "progress", "The copy in flight; null when the run is not copying.")
 	return s
 }
+
+// BrowseSnapshotKind identifies what kind of homelab-ngx snapshot is being inspected.
+type BrowseSnapshotKind string
+
+const (
+	BrowseSnapshotStack  BrowseSnapshotKind = "stack"
+	BrowseSnapshotServer BrowseSnapshotKind = "server"
+	BrowseSnapshotPath   BrowseSnapshotKind = "path"
+)
+
+// Schema documents BrowseSnapshotKind as its enum.
+func (BrowseSnapshotKind) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(BrowseSnapshotStack, BrowseSnapshotServer, BrowseSnapshotPath)
+}
+
+// BrowseServerSectionKind identifies one section of a server settings snapshot.
+type BrowseServerSectionKind string
+
+const (
+	BrowseSectionBackups       BrowseServerSectionKind = "backups"
+	BrowseSectionNotifications BrowseServerSectionKind = "notifications"
+	BrowseSectionHostSettings  BrowseServerSectionKind = "host_settings"
+	BrowseSectionArrays        BrowseServerSectionKind = "arrays"
+	BrowseSectionSSHKeys       BrowseServerSectionKind = "ssh_keys"
+)
+
+// Schema documents BrowseServerSectionKind as its enum.
+func (BrowseServerSectionKind) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(BrowseSectionBackups, BrowseSectionNotifications,
+		BrowseSectionHostSettings, BrowseSectionArrays, BrowseSectionSSHKeys)
+}
+
+// DestinationBrowse lists the servers found in a restic destination.
+type DestinationBrowse struct {
+	DestinationId   int64          `json:"destination_id"`
+	DestinationName string         `json:"destination_name"`
+	Servers         []BrowseServer `json:"servers"`
+}
+
+// BrowseServer summarizes one server found in a restic destination.
+type BrowseServer struct {
+	ServerId        string    `json:"server_id"`
+	ServerName      string    `json:"server_name"`
+	CoreVersion     string    `json:"core_version"`
+	LastBackup      time.Time `json:"last_backup"`
+	StackCount      int       `json:"stack_count"`
+	PathCount       int       `json:"path_count"`
+	ServerSnapshots int       `json:"server_snapshots"`
+	TotalSnapshots  int       `json:"total_snapshots"`
+}
+
+// BrowseServerDetail lists one server's stacks, server settings snapshots and
+// custom paths in a restic destination.
+type BrowseServerDetail struct {
+	DestinationId   int64              `json:"destination_id"`
+	DestinationName string             `json:"destination_name"`
+	ServerId        string             `json:"server_id"`
+	ServerName      string             `json:"server_name"`
+	CoreVersion     string             `json:"core_version"`
+	LastBackup      time.Time          `json:"last_backup"`
+	Stacks          []BrowseStack      `json:"stacks"`
+	ServerSnapshots []BrowseSnapshot   `json:"server_snapshots"`
+	Paths           []BrowseCustomPath `json:"paths"`
+}
+
+// BrowseStack summarizes one stack backed up from a server.
+type BrowseStack struct {
+	Stack            string    `json:"stack"`
+	Label            string    `json:"label"`
+	Commit           string    `json:"commit"`
+	CoreVersion      string    `json:"core_version"`
+	Nixpkgs          string    `json:"nixpkgs"`
+	NixpkgsRev       string    `json:"nixpkgs_rev"`
+	LastBackup       time.Time `json:"last_backup"`
+	Size             int64     `json:"size"`
+	SnapshotCount    int       `json:"snapshot_count"`
+	LatestSnapshotId string    `json:"latest_snapshot_id"`
+	NewerFormat      bool      `json:"newer_format"`
+}
+
+// BrowseCustomPath summarizes one custom path backed up from a server.
+type BrowseCustomPath struct {
+	Path             string           `json:"path"`
+	LastBackup       time.Time        `json:"last_backup"`
+	Size             int64            `json:"size"`
+	SnapshotCount    int              `json:"snapshot_count"`
+	LatestSnapshotId string           `json:"latest_snapshot_id"`
+	Snapshots        []BrowseSnapshot `json:"snapshots"`
+}
+
+// BrowseStackDetail lists a stack's snapshots by date (newest first).
+type BrowseStackDetail struct {
+	DestinationId   int64            `json:"destination_id"`
+	DestinationName string           `json:"destination_name"`
+	ServerId        string           `json:"server_id"`
+	ServerName      string           `json:"server_name"`
+	Stack           string           `json:"stack"`
+	Label           string           `json:"label"`
+	Snapshots       []BrowseSnapshot `json:"snapshots"`
+}
+
+// BrowseSnapshot is one homelab-ngx snapshot entry.
+type BrowseSnapshot struct {
+	Id      string    `json:"id"`
+	ShortId string    `json:"short_id"`
+	Time    time.Time `json:"time"`
+	Backup  string    `json:"backup"`
+	Size    int64     `json:"size"`
+	Files   int64     `json:"files"`
+}
+
+// BrowseSnapshotDetail holds non-secret metadata and folder sizes for one snapshot.
+type BrowseSnapshotDetail struct {
+	DestinationId   int64                  `json:"destination_id"`
+	DestinationName string                 `json:"destination_name"`
+	Id              string                 `json:"id"`
+	ShortId         string                 `json:"short_id"`
+	Kind            BrowseSnapshotKind     `json:"kind"`
+	Time            time.Time              `json:"time"`
+	Backup          string                 `json:"backup"`
+	ServerId        string                 `json:"server_id"`
+	ServerName      string                 `json:"server_name"`
+	CoreVersion     string                 `json:"core_version"`
+	Format          int                    `json:"format"`
+	NewerFormat     bool                   `json:"newer_format"`
+	Size            int64                  `json:"size"`
+	Files           int64                  `json:"files"`
+	Stack           string                 `json:"stack"`
+	Label           string                 `json:"label"`
+	Source          string                 `json:"source"`
+	Commit          string                 `json:"commit"`
+	Nixpkgs         string                 `json:"nixpkgs"`
+	NixpkgsRev      string                 `json:"nixpkgs_rev"`
+	MinVersion      string                 `json:"min_version"`
+	SkippedFolders  []string               `json:"skipped_folders"`
+	Folders         []BrowseSnapshotFolder `json:"folders"`
+	Sections        []BrowseServerSection  `json:"sections"`
+	Path            string                 `json:"path"`
+}
+
+// BrowseSnapshotFolder is one folder inside a stack snapshot with its size.
+type BrowseSnapshotFolder struct {
+	Key           string `json:"key"`
+	Label         string `json:"label"`
+	Kind          string `json:"kind"`
+	HostPath      string `json:"host_path"`
+	Variable      string `json:"variable"`
+	ContainerPath string `json:"container_path"`
+	SnapshotPath  string `json:"snapshot_path"`
+	Size          int64  `json:"size"`
+	Files         int64  `json:"files"`
+}
+
+// BrowseServerSection is one section present in a server settings snapshot.
+type BrowseServerSection struct {
+	Kind  BrowseServerSectionKind `json:"kind"`
+	Count int                     `json:"count"`
+}
