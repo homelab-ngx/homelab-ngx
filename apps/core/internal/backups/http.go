@@ -75,6 +75,16 @@ type restoreJobIn struct {
 	Job string `path:"job"`
 }
 
+type restorePlanIn struct {
+	Id   int64 `path:"id"`
+	Body RestorePlanInput
+}
+
+type restoreStartIn struct {
+	Id   int64 `path:"id"`
+	Body RestoreStartInput
+}
+
 type ignoreStackIn struct{ Body IgnoredStackInput }
 
 type unignoreStackIn struct {
@@ -96,6 +106,9 @@ type previewOut struct{ Body BackupPreview }
 type destTestOut struct{ Body DestinationTest }
 type destCheckOut struct{ Body DestinationCheck }
 type passwordOut struct{ Body DestinationPassword }
+type restorePlanOut struct{ Body RestorePlan }
+type restoreOut struct{ Body BackupRestoreOperation }
+type restoresOut struct{ Body []BackupRestoreOperation }
 type settingsIn struct{ Body BackupSettings }
 type settingsOut struct{ Body BackupSettings }
 type destBrowseOut struct{ Body DestinationBrowse }
@@ -332,6 +345,34 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Errors:  []int{http.StatusNotFound},
 	}, h.cancelInstalledRestore)
 	h.registerSettingsRestore(a, tags)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "planBackupRestore", Method: http.MethodPost,
+		Path: "/backup-destinations/{id}/restore-plan", Tags: tags,
+		Summary:     "Inspect selected stack snapshots and build the restore folder checklist.",
+		Description: "Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core or targets on a missing array.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+	}, h.planRestore)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "startBackupRestore", Method: http.MethodPost,
+		Path: "/backup-destinations/{id}/restore", Tags: tags,
+		Summary:       "Restore one, several or all stacks from a restic destination.",
+		DefaultStatus: http.StatusAccepted,
+		Description: "Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. " +
+			"Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running` or `409 shutting_down`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
+	}, h.startRestore)
+	httpx.Register(a, httpx.ScopeRead, read("listBackupRestores", http.MethodGet, "/backup-restores",
+		"Active and recent backup restore operations, newest first."), h.listRestores)
+	httpx.Register(a, httpx.ScopeRead, read("getBackupRestore", http.MethodGet, "/backup-restores/{id}",
+		"One backup restore operation with per-stack progress.", http.StatusNotFound), h.getRestore)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "cancelBackupRestore", Method: http.MethodPost,
+		Path: "/backup-restores/{id}/cancel", Tags: tags,
+		Summary:       "Stop a running backup restore operation.",
+		DefaultStatus: http.StatusNoContent,
+		Description:   "Stops the current extraction or start and marks remaining stacks as cancelled. Errors: `404 unknown_restore`; `409 not_running`.",
+		Errors:        []int{http.StatusNotFound, http.StatusConflict},
+	}, h.cancelRestore)
 }
 
 // problem maps a domain error to a problem.
@@ -374,6 +415,12 @@ func problem(err error) error {
 		return httpx.Conflict("repository_exists", "%s", err)
 	case errors.Is(err, ErrConfirm):
 		return httpx.BadRequest("confirm_mismatch", "%s", err)
+	case errors.Is(err, ErrUnknownRestore):
+		return httpx.NotFound("unknown_restore", "%s", err)
+	case errors.Is(err, ErrRestoreRunning):
+		return httpx.Conflict("already_running", "%s", err)
+	case errors.Is(err, ErrRestoreNotRunning):
+		return httpx.Conflict("not_running", "%s", err)
 	}
 	return err
 }
@@ -560,6 +607,38 @@ func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*passwordOut, 
 		return nil, problem(err)
 	}
 	return &passwordOut{Body: pw}, nil
+}
+
+func (h *HTTP) planRestore(ctx context.Context, in *restorePlanIn) (*restorePlanOut, error) {
+	p, err := h.svc.PlanRestore(ctx, in.Id, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &restorePlanOut{Body: p}, nil
+}
+
+func (h *HTTP) startRestore(ctx context.Context, in *restoreStartIn) (*restoreOut, error) {
+	op, err := h.svc.StartRestore(ctx, in.Id, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &restoreOut{Body: op}, nil
+}
+
+func (h *HTTP) listRestores(ctx context.Context, _ *struct{}) (*restoresOut, error) {
+	return &restoresOut{Body: h.svc.ListRestores(ctx)}, nil
+}
+
+func (h *HTTP) getRestore(ctx context.Context, in *idIn) (*restoreOut, error) {
+	op, err := h.svc.GetRestore(ctx, in.Id)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &restoreOut{Body: op}, nil
+}
+
+func (h *HTTP) cancelRestore(ctx context.Context, in *idIn) (*struct{}, error) {
+	return nil, problem(h.svc.CancelRestore(ctx, in.Id))
 }
 
 func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {

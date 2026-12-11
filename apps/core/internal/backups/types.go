@@ -882,3 +882,195 @@ type InstalledRestoreJob struct {
 	RestoredFolders  []string               `json:"restored_folders"`
 	SkippedFolders   []string               `json:"skipped_folders"`
 }
+
+// ---- Restore types (D11, D12, D17) ----
+
+// RestorePlanErrorCode classifies why a stack snapshot cannot be restored.
+type RestorePlanErrorCode string
+
+const (
+	RestorePlanErrNone             RestorePlanErrorCode = ""
+	RestorePlanErrUpdateRequired   RestorePlanErrorCode = "update_required"
+	RestorePlanErrAlreadyInstalled RestorePlanErrorCode = "already_installed"
+	RestorePlanErrNotFound         RestorePlanErrorCode = "not_found"
+	RestorePlanErrInvalidSnapshot  RestorePlanErrorCode = "invalid_snapshot"
+)
+
+// Schema documents RestorePlanErrorCode as its enum.
+func (RestorePlanErrorCode) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(RestorePlanErrNone, RestorePlanErrUpdateRequired, RestorePlanErrAlreadyInstalled,
+		RestorePlanErrNotFound, RestorePlanErrInvalidSnapshot)
+}
+
+// RestoreStackSelection picks one stack and optionally a specific snapshot id
+// (empty or "latest" selects the newest snapshot of that stack).
+type RestoreStackSelection struct {
+	Stack      string `json:"stack" minLength:"1"`
+	SnapshotId string `json:"snapshot_id,omitempty"`
+}
+
+// RestorePlanInput asks the daemon to inspect selected stack snapshots from a
+// restic destination before starting a restore.
+type RestorePlanInput struct {
+	ServerId  string                  `json:"server_id,omitempty"`
+	AllStacks bool                    `json:"all_stacks,omitempty"`
+	Stacks    []RestoreStackSelection `json:"stacks,omitempty"`
+}
+
+// RestorePlanFolder is one folder entry in the restore folder checklist (D12).
+type RestorePlanFolder struct {
+	Key              string `json:"key"`
+	Label            string `json:"label"`
+	Kind             string `json:"kind"`
+	Variable         string `json:"variable,omitempty"`
+	OriginalPath     string `json:"original_path"`
+	DefaultTarget    string `json:"default_target"`
+	SizeBytes        int64  `json:"size_bytes"`
+	MissingArray     bool   `json:"missing_array"`
+	MissingArrayPath string `json:"missing_array_path,omitempty"`
+}
+
+// RestorePlanStack is one stack snapshot prepared for restore.
+type RestorePlanStack struct {
+	Stack          string               `json:"stack"`
+	SnapshotId     string               `json:"snapshot_id"`
+	ShortId        string               `json:"short_id"`
+	TakenAt        time.Time            `json:"taken_at"`
+	CoreVersion    string               `json:"core_version"`
+	Commit         string               `json:"commit"`
+	NixpkgsRev     string               `json:"nixpkgs_rev"`
+	Installed      bool                 `json:"installed"`
+	UpdateRequired string               `json:"update_required,omitempty"`
+	ErrorCode      RestorePlanErrorCode `json:"error_code"`
+	Error          string               `json:"error"`
+	Folders        []RestorePlanFolder  `json:"folders"`
+}
+
+// RestorePlan is the folder checklist and compatibility check for a restore.
+type RestorePlan struct {
+	DestinationId   int64              `json:"destination_id"`
+	DestinationName string             `json:"destination_name"`
+	ServerId        string             `json:"server_id"`
+	AppDataPath     string             `json:"app_data_path"`
+	Arrays          []string           `json:"arrays"`
+	Stacks          []RestorePlanStack `json:"stacks"`
+}
+
+// RestoreFolderOverride changes a folder's target path or skips restoring it.
+type RestoreFolderOverride struct {
+	Key    string `json:"key" minLength:"1"`
+	Target string `json:"target,omitempty"`
+	Skip   bool   `json:"skip,omitempty"`
+}
+
+// RestoreStackRequest picks one stack snapshot and any per-folder overrides.
+type RestoreStackRequest struct {
+	Stack      string                  `json:"stack" minLength:"1"`
+	SnapshotId string                  `json:"snapshot_id,omitempty"`
+	Folders    []RestoreFolderOverride `json:"folders,omitempty"`
+}
+
+// RestoreStartInput starts restoring one, several or all stacks from a restic
+// destination (D11, D12).
+type RestoreStartInput struct {
+	ServerId  string                `json:"server_id,omitempty"`
+	AllStacks bool                  `json:"all_stacks,omitempty"`
+	Stacks    []RestoreStackRequest `json:"stacks,omitempty"`
+}
+
+// BackupRestoreResult is how a restore operation ended (or "running").
+type BackupRestoreResult string
+
+const (
+	RestoreResultRunning   BackupRestoreResult = "running"
+	RestoreResultSuccess   BackupRestoreResult = "success"
+	RestoreResultPartial   BackupRestoreResult = "partial"
+	RestoreResultFailure   BackupRestoreResult = "failure"
+	RestoreResultCancelled BackupRestoreResult = "cancelled"
+)
+
+// Schema documents BackupRestoreResult as its enum.
+func (BackupRestoreResult) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(RestoreResultRunning, RestoreResultSuccess, RestoreResultPartial,
+		RestoreResultFailure, RestoreResultCancelled)
+}
+
+// BackupRestoreItemResult is the outcome of one stack in a restore operation.
+type BackupRestoreItemResult string
+
+const (
+	RestoreItemPending   BackupRestoreItemResult = "pending"
+	RestoreItemRunning   BackupRestoreItemResult = "running"
+	RestoreItemSuccess   BackupRestoreItemResult = "success"
+	RestoreItemFailure   BackupRestoreItemResult = "failure"
+	RestoreItemCancelled BackupRestoreItemResult = "cancelled"
+)
+
+// Schema documents BackupRestoreItemResult as its enum.
+func (BackupRestoreItemResult) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(RestoreItemPending, RestoreItemRunning, RestoreItemSuccess,
+		RestoreItemFailure, RestoreItemCancelled)
+}
+
+// BackupRestorePhase is the current stage of one stack being restored.
+type BackupRestorePhase string
+
+const (
+	RestorePhaseNone          BackupRestorePhase = ""
+	RestorePhasePreparing     BackupRestorePhase = "preparing"
+	RestorePhaseRestoringData BackupRestorePhase = "restoring_data"
+	RestorePhaseInstalling    BackupRestorePhase = "installing"
+	RestorePhaseStarting      BackupRestorePhase = "starting"
+	RestorePhaseRunningHook   BackupRestorePhase = "running_hook"
+	RestorePhaseDone          BackupRestorePhase = "done"
+)
+
+// Schema documents BackupRestorePhase as its enum.
+func (BackupRestorePhase) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(RestorePhaseNone, RestorePhasePreparing, RestorePhaseRestoringData,
+		RestorePhaseInstalling, RestorePhaseStarting, RestorePhaseRunningHook, RestorePhaseDone)
+}
+
+// BackupRestoreFolderItem is the outcome of one folder inside a restored stack.
+type BackupRestoreFolderItem struct {
+	Key        string           `json:"key"`
+	Label      string           `json:"label"`
+	TargetPath string           `json:"target_path"`
+	Skipped    bool             `json:"skipped"`
+	Result     BackupItemResult `json:"result"`
+	Files      int64            `json:"files"`
+	Bytes      int64            `json:"bytes"`
+	Error      string           `json:"error"`
+}
+
+// BackupRestoreStackItem is one stack's progress line in a restore operation.
+type BackupRestoreStackItem struct {
+	Stack      string                    `json:"stack"`
+	SnapshotId string                    `json:"snapshot_id"`
+	Result     BackupRestoreItemResult   `json:"result"`
+	Phase      BackupRestorePhase        `json:"phase"`
+	StartedAt  *time.Time                `json:"started_at"`
+	FinishedAt *time.Time                `json:"finished_at"`
+	Error      string                    `json:"error"`
+	Folders    []BackupRestoreFolderItem `json:"folders"`
+	Progress   *BackupProgress           `json:"progress" doc:"Live extraction progress while restoring_data; null otherwise."`
+}
+
+// TransformSchema makes progress nullable.
+func (BackupRestoreStackItem) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	nullable(s, "progress", "Live extraction progress while restoring_data; null otherwise.")
+	return s
+}
+
+// BackupRestoreOperation is one multi-stack restore operation (D11).
+type BackupRestoreOperation struct {
+	Id              int64                    `json:"id"`
+	DestinationId   int64                    `json:"destination_id"`
+	DestinationName string                   `json:"destination_name"`
+	ServerId        string                   `json:"server_id"`
+	StartedAt       time.Time                `json:"started_at"`
+	FinishedAt      *time.Time               `json:"finished_at"`
+	Result          BackupRestoreResult      `json:"result"`
+	Error           string                   `json:"error"`
+	Stacks          []BackupRestoreStackItem `json:"stacks"`
+}

@@ -181,6 +181,51 @@ func fakeRestic(args []string) int {
 		}
 		fmt.Fprintln(os.Stderr, "Fatal: path not found in snapshot")
 		return 1
+	case "ls":
+		if len(args) >= 3 {
+			// args: ls --no-lock --json <snapID> <path>
+			snapID := args[len(args)-2]
+			target := args[len(args)-1]
+			if raw := os.Getenv("FAKE_RESTIC_LS"); raw != "" {
+				var m map[string]string
+				if json.Unmarshal([]byte(raw), &m) == nil {
+					if v, ok := m[snapID+":"+target]; ok {
+						fmt.Println(v)
+						return 0
+					}
+					if v, ok := m[snapID]; ok {
+						fmt.Println(v)
+						return 0
+					}
+				}
+			}
+		}
+		return 0
+	case "restore":
+		if statErr != nil {
+			fmt.Fprintln(os.Stderr, "Fatal: repository does not exist")
+			return 10
+		}
+		if string(pw) != "restic-secret" {
+			fmt.Fprintln(os.Stderr, "Fatal: wrong password or no key found")
+			return 12
+		}
+		if os.Getenv("FAKE_RESTIC") == "restorefail" {
+			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: restore failed: disk full"}`)
+			return 1
+		}
+		target := ""
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "--target" {
+				target = args[i+1]
+			}
+		}
+		if target != "" {
+			_ = os.WriteFile(filepath.Join(target, "restored.txt"), []byte("restored-data\n"), 0o644)
+		}
+		fmt.Println(`{"message_type":"status","percent_done":0.5,"total_files":2,"files_restored":1,"total_bytes":2048,"bytes_restored":1024}`)
+		fmt.Println(`{"message_type":"summary","total_files":2,"files_restored":2,"total_bytes":2048,"bytes_restored":2048}`)
+		return 0
 	case "backup":
 		fmt.Println(`{"message_type":"status","percent_done":0.5,"total_files":4,"files_done":2,"total_bytes":4000,"bytes_done":2000}`)
 		if os.Getenv("FAKE_RESTIC") == "partial" {

@@ -105,7 +105,7 @@ func TestStackSnapshotEncodeDecodeAndForwardRefusal(t *testing.T) {
 	newer := []byte(`{"format":2,"stack":"immich","core_version":"0.9.0"}`)
 	_, err = DecodeStackSnapshot(newer)
 	var nf *NewerFormatError
-	if !errors.As(err, &nf) || nf.CoreVersion != "0.9.0" || nf.Format != 2 || !strings.Contains(err.Error(), "update this server to core 0.9.0 or later first") {
+	if !errors.As(err, &nf) || nf.CoreVersion != "0.9.0" || nf.Format != 2 || !strings.Contains(err.Error(), "Update this server to core 0.9.0 or later first") {
 		t.Errorf("newer format err = %v, want NewerFormatError for 0.9.0", err)
 	}
 
@@ -243,7 +243,7 @@ func TestServerSnapshotBuildEncodeDecodeAndForwardRefusal(t *testing.T) {
 	// Format 2 is refused with NewerFormatError.
 	_, err = DecodeServerSnapshot([]byte(`{"format":2,"core_version":"0.9.0"}`))
 	var nf *NewerFormatError
-	if !errors.As(err, &nf) || nf.Kind != "server" || nf.CoreVersion != "0.9.0" || !strings.Contains(err.Error(), "update this server to core 0.9.0 or later first") {
+	if !errors.As(err, &nf) || nf.Kind != "server" || nf.CoreVersion != "0.9.0" || !strings.Contains(err.Error(), "Update this server to core 0.9.0 or later first") {
 		t.Errorf("newer server format err = %v", err)
 	}
 }

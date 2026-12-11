@@ -1,8 +1,10 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe } from "#lib/api/client.ts";
-  import { poll, reread } from "#lib/api/queries.ts";
+  import { markStale, poll, reread } from "#lib/api/queries.ts";
+  import RestoreDialog from "#lib/components/backups/RestoreDialog.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RestoreInstalledDialog from "#lib/components/RestoreInstalledDialog.svelte";
@@ -129,6 +131,8 @@
       stackQuery.isFetching ||
       snapshotQuery.isFetching,
   );
+
+  let restoreReq = $state<{ serverId: string; stacks?: { stack: string; snapshot_id?: string }[] } | null>(null);
 
   function refreshView() {
     if (!isRestic) return;
@@ -274,7 +278,18 @@
       </dl>
 
       <section class="mt-5" aria-labelledby="stacks-heading">
-        <h2 id="stacks-heading" class="font-semibold">Stacks</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="stacks-heading" class="font-semibold">Stacks</h2>
+          {#if srv.stacks.length > 0}
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick={() => (restoreReq = { serverId: srv.server_id })}
+            >
+              Restore Stacks
+            </button>
+          {/if}
+        </div>
         {#if srv.stacks.length === 0}
           <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
             No stack backups for this server.
@@ -503,6 +518,16 @@
               <button type="button" class="btn btn-primary" onclick={() => (restoringInstalled = true)}>
                 Restore…
               </button>
+            {:else if snapshotQuery.data?.kind === "stack" && installedPlanQuery.data && !installedPlanQuery.data.installed}
+              <button
+                type="button"
+                class="btn btn-primary"
+                disabled={snapshotQuery.data.newer_format}
+                title={snapshotQuery.data.newer_format ? "Update this server before restoring." : ""}
+                onclick={() => (restoreReq = { serverId, stacks: [{ stack: stackName, snapshot_id: selectedSnapshot }] })}
+              >
+                Restore Snapshot
+              </button>
             {/if}
           </div>
 
@@ -667,5 +692,19 @@
         {/if}
       {/if}
     {/if}
+  {/if}
+
+  {#if restoreReq && destination}
+    <RestoreDialog
+      {destination}
+      initialServerId={restoreReq.serverId}
+      initialStacks={restoreReq.stacks}
+      onStarted={() => {
+        restoreReq = null;
+        void markStale(client, "backups", "stacks");
+        void goto("/backups");
+      }}
+      onClose={() => (restoreReq = null)}
+    />
   {/if}
 {/if}

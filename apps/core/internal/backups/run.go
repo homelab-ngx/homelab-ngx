@@ -238,6 +238,9 @@ func (s *Service) launchWithCaps(ctx context.Context, unit, desc, specPath, stat
 	if wait {
 		args = append(args, "--wait")
 	}
+	if caps == "" {
+		caps = "CAP_DAC_READ_SEARCH"
+	}
 	args = append(args,
 		"-p", "ProtectSystem=strict",
 		"-p", "CapabilityBoundingSet="+caps,
@@ -1012,6 +1015,9 @@ func (s *Service) Busy(ctx context.Context) []string {
 		}
 	}
 	out = append(out, s.runningInstalledRestores()...)
+	if name := s.runningRestoreName(); name != "" {
+		out = append(out, name)
+	}
 	return out
 }
 

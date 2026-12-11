@@ -7,6 +7,8 @@
   import BackupForm from "#lib/components/backups/BackupForm.svelte";
   import DestinationForm from "#lib/components/backups/DestinationForm.svelte";
   import PasswordDialog from "#lib/components/backups/PasswordDialog.svelte";
+  import RestoreDialog from "#lib/components/backups/RestoreDialog.svelte";
+  import RestoreStatusCard from "#lib/components/backups/RestoreStatusCard.svelte";
   import LiveProgress from "#lib/components/backups/LiveProgress.svelte";
   import RunStrip from "#lib/components/backups/RunStrip.svelte";
   import Disclosure from "#lib/components/Disclosure.svelte";
@@ -16,7 +18,7 @@
   import RowMenu from "#lib/components/RowMenu.svelte";
   import Schedule from "#lib/components/backups/Schedule.svelte";
   import { ago, bytes, duration, stamp } from "#lib/format.ts";
-  import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
+  import { fetchStacks, keys, markStale, poll, pollWhile } from "#lib/api/queries.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import {
     backupKeys,
@@ -34,6 +36,7 @@
     type Coverage,
     type Destination,
     type DestinationIntent,
+    type RestoreOperation,
   } from "#lib/backups.ts";
 
   const client = useQueryClient();
@@ -54,10 +57,16 @@
     queryFn: () => call<Coverage>(api.GET("/backup-coverage")),
     refetchInterval: poll.slow,
   }));
+  const restores = createQuery(() => ({
+    queryKey: backupKeys.restores,
+    queryFn: () => call<RestoreOperation[]>(api.GET("/backup-restores")),
+    refetchInterval: pollWhile((ops: RestoreOperation[]) => ops.some((o) => o.result === "running"), poll.slow),
+  }));
 
   const list = $derived(backups.data ?? []);
   const backupIdByName = $derived(new Map(list.map((b) => [b.name, b.id])));
   const dests = $derived(destinations.data ?? []);
+  const latestRestore = $derived((restores.data ?? [])[0] ?? null);
   const missing = $derived(uncovered(coverage.data));
   const ignored = $derived(ignoredStacks(coverage.data));
   const summary = $derived.by(() => {
@@ -72,6 +81,8 @@
   /** Open dialogs. */
   let form = $state<{ backup: Backup | null; preselect: string[] } | null>(null);
   let destForm = $state<{ destination: Destination | null; intent?: DestinationIntent } | null>(null);
+  let restoreDest = $state<Destination | null>(null);
+  let dismissedRestoreId = $state<number>(0);
   // The overview's "Restore from a Backup" links here with ?add=existing.
   onMount(() => {
     if (page.url.searchParams.get("add") !== "existing") return;
@@ -86,6 +97,26 @@
   const targetBackup = $derived(list.find((b) => b.id === target) ?? null);
 
   const refresh = () => markStale(client, "backups");
+  const visibleRestore = $derived(
+    latestRestore && (latestRestore.result === "running" || latestRestore.id !== dismissedRestoreId) ? latestRestore : null,
+  );
+
+  let sawRunningRestore = false;
+  $effect(() => {
+    const running = latestRestore?.result === "running";
+    if (sawRunningRestore && !running) {
+      void markStale(client, "stacks", "backups");
+    }
+    sawRunningRestore = running;
+  });
+
+  const askCancelRestore = (id: number) =>
+    (confirm = {
+      title: "Stop Restore",
+      body: "The current stack restore stops and remaining stacks are cancelled. Stacks already restored stay installed.",
+      label: "Stop",
+      run: () => call(api.POST("/backup-restores/{id}/cancel", at(id))),
+    });
 
   /** Runs one change; every change reads the page again. */
   const op = createMutation(() => ({
@@ -202,9 +233,18 @@
 {#if error && !confirm}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
 {/if}
-{#each [backups.error, destinations.error, coverage.error] as e, i (i)}
+{#each [backups.error, destinations.error, coverage.error, restores.error] as e, i (i)}
   {#if e}<p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(e)}</p>{/if}
 {/each}
+
+{#if visibleRestore}
+  <RestoreStatusCard
+    operation={visibleRestore}
+    cancelling={op.isPending}
+    onCancel={askCancelRestore}
+    onDismiss={() => (dismissedRestoreId = visibleRestore.id)}
+  />
+{/if}
 
 {#if missing.length > 0}
   <section class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5" aria-label="Not backed up">
@@ -581,6 +621,12 @@
                       ...(d.kind === "restic"
                         ? [
                             {
+                              label: "Restore Stacks",
+                              disabled: latestRestore?.result === "running" || op.isPending,
+                              title: latestRestore?.result === "running" ? "Another restore is running." : undefined,
+                              onSelect: () => (restoreDest = d),
+                            },
+                            {
                               label: "Refresh Summary",
                               disabled: op.isPending,
                               onSelect: () => refreshDestSummary(d),
@@ -640,6 +686,18 @@
 
 {#if destForm}
   <DestinationForm destination={destForm.destination} initialIntent={destForm.intent} onSaved={destinationSaved} onClose={() => (destForm = null)} />
+{/if}
+
+{#if restoreDest}
+  <RestoreDialog
+    destination={restoreDest}
+    onStarted={() => {
+      restoreDest = null;
+      dismissedRestoreId = 0;
+      void markStale(client, "backups", "stacks");
+    }}
+    onClose={() => (restoreDest = null)}
+  />
 {/if}
 
 {#if password}

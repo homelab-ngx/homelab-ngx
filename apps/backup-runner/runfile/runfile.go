@@ -95,6 +95,14 @@ type Spec struct {
 	// Restore reads snapshot metadata and/or extracts snapshot folders from a
 	// restic destination. The runner does it only when started with --restore.
 	Restore *RestoreSpec `json:"restore,omitempty"`
+	// RestorePlan inspects selected stack snapshots in one restic destination
+	// (resolving latest/all stacks, reading /homelab/stack.json and per-folder
+	// sizes) without modifying anything. Requires --restore-plan.
+	RestorePlan *RestorePlanSpec `json:"restore_plan,omitempty"`
+	// RestoreStacks extracts selected folders from one restic stack snapshot to
+	// their host target directories for a fresh-install restore. Requires
+	// --restore-stacks.
+	RestoreStacks *RestoreStacksSpec `json:"restore_stacks,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
 	// Folders are custom path sources (sent to both restic, tagged path=<Path>,
@@ -199,6 +207,55 @@ type ProbeResult struct {
 	Servers     []ServerSummary `json:"servers,omitempty"`
 }
 
+// RestorePlanStackReq selects one stack (and optional snapshot id; empty or
+// "latest" picks the newest snapshot for that stack) to inspect for restore.
+type RestorePlanStackReq struct {
+	Stack      string `json:"stack"`
+	SnapshotID string `json:"snapshot_id,omitempty"`
+}
+
+// RestorePlanSpec configures --restore-plan mode.
+type RestorePlanSpec struct {
+	ServerID  string                `json:"server_id,omitempty"`
+	AllStacks bool                  `json:"all_stacks,omitempty"`
+	Stacks    []RestorePlanStackReq `json:"stacks,omitempty"`
+}
+
+// RestorePlanStack is the raw stack.json and per-folder byte sizes of one
+// resolved stack snapshot.
+type RestorePlanStack struct {
+	Stack       string           `json:"stack"`
+	SnapshotID  string           `json:"snapshot_id,omitempty"`
+	ShortID     string           `json:"short_id,omitempty"`
+	ServerID    string           `json:"server_id,omitempty"`
+	TakenAt     time.Time        `json:"taken_at,omitzero"`
+	StackJSON   json.RawMessage  `json:"stack_json,omitempty"`
+	FolderSizes map[string]int64 `json:"folder_sizes,omitempty"`
+	Error       string           `json:"error,omitempty"`
+}
+
+// RestorePlanResult is the structured outcome of --restore-plan mode.
+type RestorePlanResult struct {
+	ServerID string             `json:"server_id,omitempty"`
+	Stacks   []RestorePlanStack `json:"stacks"`
+	Error    string             `json:"error,omitempty"`
+}
+
+// RestoreStackFolderSpec is one folder to extract from a stack snapshot into TargetPath.
+type RestoreStackFolderSpec struct {
+	Key          string `json:"key"`
+	Label        string `json:"label"`
+	SnapshotPath string `json:"snapshot_path"`
+	TargetPath   string `json:"target_path"`
+}
+
+// RestoreStacksSpec configures --restore-stacks mode for one stack snapshot.
+type RestoreStacksSpec struct {
+	Stack      string                   `json:"stack"`
+	SnapshotID string                   `json:"snapshot_id"`
+	Folders    []RestoreStackFolderSpec `json:"folders"`
+}
+
 // Destination is where the folders are copied.
 type Destination struct {
 	ID   int64  `json:"id"`
@@ -276,6 +333,8 @@ type State struct {
 	Browse *BrowseResult `json:"browse,omitempty"`
 	// Restore carries the structured outcome of --restore mode.
 	Restore *RestoreResult `json:"restore,omitempty"`
+	// RestorePlan carries the structured outcome of --restore-plan mode.
+	RestorePlan *RestorePlanResult `json:"restore_plan,omitempty"`
 
 	Items    []Item    `json:"items"`
 	Progress *Progress `json:"progress,omitempty"`

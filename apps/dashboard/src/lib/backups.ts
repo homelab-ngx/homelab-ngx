@@ -38,6 +38,14 @@ export type InstalledRestorePlanFolder = Schema<"InstalledRestorePlanFolder">;
 export type InstalledRestoreJob = Schema<"InstalledRestoreJob">;
 export type InstalledRestoreRequest = Schema<"InstalledRestoreRequest">;
 export type ServerSettingsRestore = Schema<"ServerSettingsRestore">;
+export type RestorePlan = Schema<"RestorePlan">;
+export type RestorePlanStack = Schema<"RestorePlanStack">;
+export type RestorePlanFolder = Schema<"RestorePlanFolder">;
+export type RestoreStartInput = Schema<"RestoreStartInput">;
+export type RestoreStackRequest = Schema<"RestoreStackRequest">;
+export type RestoreFolderOverride = Schema<"RestoreFolderOverride">;
+export type RestoreOperation = Schema<"BackupRestoreOperation">;
+export type RestoreStackItem = Schema<"BackupRestoreStackItem">;
 
 export const FOLDER_KIND_LABEL: Record<string, string> = {
   state: "State",
@@ -264,6 +272,32 @@ export const CHECK_STATE: Record<DestinationCheck["result"], State> = {
   failure: { tone: "bad", label: "failed" },
   cancelled: { tone: "warn", label: "stopped" },
   unknown: { tone: "idle", label: "unknown" },
+};
+
+export const RESTORE_STATE: Record<RestoreOperation["result"], State> = {
+  running: { tone: "info", label: "restoring" },
+  success: { tone: "ok", label: "ok" },
+  partial: { tone: "warn", label: "partial" },
+  failure: { tone: "bad", label: "failed" },
+  cancelled: { tone: "warn", label: "stopped" },
+};
+
+export const RESTORE_ITEM_STATE: Record<RestoreStackItem["result"], State> = {
+  pending: { tone: "idle", label: "waiting" },
+  running: { tone: "info", label: "restoring" },
+  success: { tone: "ok", label: "ok" },
+  failure: { tone: "bad", label: "failed" },
+  cancelled: { tone: "warn", label: "stopped" },
+};
+
+export const RESTORE_PHASE_LABEL: Record<RestoreStackItem["phase"], string> = {
+  "": "–",
+  preparing: "Preparing",
+  restoring_data: "Restoring Data",
+  installing: "Installing",
+  starting: "Starting",
+  running_hook: "Post-Restore Hook",
+  done: "Done",
 };
 
 /** A run or a preview is in flight: the backup can be stopped, and nothing else started. */

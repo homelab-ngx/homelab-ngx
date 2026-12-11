@@ -410,6 +410,9 @@ func backupCmd() *cli.Command {
 			restoreInstalledCmd(),
 			restoreSettingsCmd(),
 			destCmd(),
+			restoreCmd(),
+			restoreStatusCmd(),
+			restoreCancelCmd(),
 		},
 	}
 }

@@ -51,6 +51,8 @@ func realMain(args []string, stderr io.Writer) int {
 	probe := fs.Bool("probe", false, "probe a restic destination (and optionally initialize a new format-2 repository)")
 	browse := fs.Bool("browse", false, "read servers, stacks, snapshots and folder sizes from a restic destination")
 	restore := fs.Bool("restore", false, "restore metadata or folders from a restic destination")
+	restorePlan := fs.Bool("restore-plan", false, "inspect selected stack snapshots in a restic destination without modifying anything")
+	restoreStacks := fs.Bool("restore-stacks", false, "restore selected folders from a restic stack snapshot")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -78,16 +80,24 @@ func realMain(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "the spec and --check-repo do not agree")
 		return exitUsage
 	}
-	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Browse != nil || spec.Restore != nil)) {
+	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Browse != nil || spec.Restore != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
 		fmt.Fprintln(stderr, "the spec and --probe do not agree")
 		return exitUsage
 	}
-	if (spec.Browse != nil) != *browse || (*browse && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Restore != nil)) {
+	if (spec.Browse != nil) != *browse || (*browse && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Restore != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
 		fmt.Fprintln(stderr, "the spec and --browse do not agree")
 		return exitUsage
 	}
-	if (spec.Restore != nil) != *restore || (*restore && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil)) {
+	if (spec.Restore != nil) != *restore || (*restore && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
 		fmt.Fprintln(stderr, "the spec and --restore do not agree")
+		return exitUsage
+	}
+	if (spec.RestorePlan != nil) != *restorePlan || (spec.RestorePlan != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.Restore != nil || spec.RestoreStacks != nil)) {
+		fmt.Fprintln(stderr, "the spec and --restore-plan do not agree")
+		return exitUsage
+	}
+	if (spec.RestoreStacks != nil) != *restoreStacks || (spec.RestoreStacks != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.Restore != nil || spec.RestorePlan != nil)) {
+		fmt.Fprintln(stderr, "the spec and --restore-stacks do not agree")
 		return exitUsage
 	}
 	if *browse {
@@ -100,7 +110,7 @@ func realMain(args []string, stderr io.Writer) int {
 		defer stop()
 		return runRestore(ctx, spec, *statePath, stderr)
 	}
-	if spec.CheckOnly || spec.CheckRepo || spec.Probe != nil {
+	if spec.CheckOnly || spec.CheckRepo || spec.Probe != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil {
 		spec.Folders = nil
 		spec.Stacks = nil
 		spec.Server = nil
@@ -153,15 +163,17 @@ const (
 	taskStack
 	taskServer
 	taskSkip
+	taskRestoreFolder
 )
 
 type destTask struct {
-	itemIdx  int
-	kind     taskKind
-	folder   runfile.Folder
-	stack    runfile.Stack
-	server   runfile.Server
-	skipNote string
+	itemIdx       int
+	kind          taskKind
+	folder        runfile.Folder
+	stack         runfile.Stack
+	server        runfile.Server
+	restoreFolder runfile.RestoreStackFolderSpec
+	skipNote      string
 }
 
 type destPlan struct {
@@ -194,7 +206,12 @@ func initialState(spec *runfile.Spec, now time.Time) (*runfile.State, []destPlan
 			})
 			p.tasks = append(p.tasks, t)
 		}
-		if !spec.CheckOnly {
+		if spec.RestoreStacks != nil {
+			for _, rf := range spec.RestoreStacks.Folders {
+				label := firstNonEmpty(rf.Label, rf.Key)
+				addTask(destTask{kind: taskRestoreFolder, restoreFolder: rf}, label, rf.TargetPath, "")
+			}
+		} else if !spec.CheckOnly {
 			if d.Kind == runfile.KindRestic {
 				for _, sk := range spec.Stacks {
 					label := firstNonEmpty(sk.Label, sk.Name)
@@ -392,6 +409,67 @@ func (r *runner) destination(ctx context.Context, d int) {
 			return
 		}
 		r.end(di, outcome{result: runfile.ResultSuccess})
+		return
+	}
+
+	if r.spec.RestorePlan != nil {
+		if dest.Kind != runfile.KindRestic {
+			res := runfile.RestorePlanResult{
+				Stacks: []runfile.RestorePlanStack{},
+				Error:  "only restic destinations can be restored",
+			}
+			r.track.do(func(st *runfile.State) { st.RestorePlan = &res })
+			r.fail(di, res.Error)
+			return
+		}
+		rt := &resticTool{r: r, dest: dest}
+		defer rt.cleanup()
+		res := rt.restorePlan(ctx, *r.spec.RestorePlan)
+		if ctx.Err() != nil {
+			return
+		}
+		r.track.do(func(st *runfile.State) { st.RestorePlan = &res })
+		if res.Error != "" {
+			r.fail(di, res.Error)
+			return
+		}
+		r.end(di, outcome{result: runfile.ResultSuccess})
+		return
+	}
+
+	if r.spec.RestoreStacks != nil {
+		if dest.Kind != runfile.KindRestic {
+			r.fail(di, "only restic destinations can be restored")
+			r.skipTasks(plan, "only restic destinations can be restored")
+			return
+		}
+		rt := &resticTool{r: r, dest: dest}
+		defer rt.cleanup()
+		if err := rt.setup(); err != nil {
+			r.fail(di, err.Error())
+			r.skipTasks(plan, "the destination could not be prepared")
+			return
+		}
+		var files, bytes int64
+		for _, tk := range plan.tasks {
+			if ctx.Err() != nil {
+				return
+			}
+			r.start(tk.itemIdx)
+			rf := tk.restoreFolder
+			label := firstNonEmpty(rf.Label, rf.Key)
+			r.track.progress(func(st *runfile.State) {
+				st.Progress = &runfile.Progress{Destination: dest.Name, Folder: label}
+			})
+			out := rt.restoreStackFolder(ctx, r.spec.RestoreStacks.SnapshotID, rf)
+			if ctx.Err() != nil {
+				return
+			}
+			files += out.files
+			bytes += out.bytes
+			r.end(tk.itemIdx, out)
+		}
+		r.end(di, outcome{result: runfile.ResultSuccess, files: files, bytes: bytes})
 		return
 	}
 

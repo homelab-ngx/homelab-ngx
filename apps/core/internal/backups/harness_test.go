@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -52,21 +53,31 @@ func (f *fakePinger) all() []string {
 
 // fakeStacks is the stacks as backups sees them.
 type fakeStacks struct {
-	mu          sync.Mutex
-	folders     []StackFolders
-	hooks       map[string]StackBackupHooks
-	snapData    map[string]StackSnapshotData
-	snapErr     map[string]error
-	sshKeys     ServerSnapshotSSHKeys
-	sshErr      error
-	err         error
-	prepErr     map[string]error // by stack
-	afterErr    map[string]error // by stack
-	restoredErr map[string]error // by stack
-	prepared    []string         // "stack/unit"
-	after       []string         // "stack/unit"
-	restored    []string         // "stack/unit"
-	reads       int
+	mu              sync.Mutex
+	folders         []StackFolders
+	hooks           map[string]StackBackupHooks
+	snapData        map[string]StackSnapshotData
+	snapErr         map[string]error
+	sshKeys         ServerSnapshotSSHKeys
+	sshErr          error
+	err             error
+	prepErr         map[string]error // by stack
+	afterErr        map[string]error // by stack
+	restoredErr     map[string]error // by stack
+	prepared        []string         // "stack/unit"
+	after           []string         // "stack/unit"
+	restored        []string         // "stack/unit"
+	reads           int
+	installed       map[string]bool
+	stateRoot       string
+	stateMissingArr string
+	checkManifest   func(raw json.RawMessage, minVersion, coreVersion string) error
+	installedSnaps  []StackSnapshot
+	installErr      map[string]error
+	startedStacks   []string
+	startErr        map[string]error
+	startBlock      map[string]chan struct{}
+	restoredLinks   []StackSnapshotLink
 }
 
 func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
@@ -145,6 +156,94 @@ func (f *fakeStacks) RunRestored(_ context.Context, stack, unit string) error {
 	defer f.mu.Unlock()
 	f.restored = append(f.restored, stack+"/"+unit)
 	return f.restoredErr[stack]
+}
+
+func (f *fakeStacks) IsInstalled(_ context.Context, stack string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.installed[stack], nil
+}
+
+func (f *fakeStacks) DefaultRestoreStateDir(_ context.Context, stack string) (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stateMissingArr != "" {
+		return "", f.stateMissingArr, nil
+	}
+	root := f.stateRoot
+	if root == "" {
+		root = "/var/lib/homelab/appdata/stacks"
+	}
+	return filepath.Join(root, stack), "", nil
+}
+
+func (f *fakeStacks) CheckRestoreManifest(raw json.RawMessage, minVersion, coreVersion string) error {
+	f.mu.Lock()
+	fn := f.checkManifest
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(raw, minVersion, coreVersion)
+	}
+	var head struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &head) == nil && strings.HasPrefix(head.Version, "2.") {
+		return fmt.Errorf("Update this server to core %s or later first", coreVersion)
+	}
+	return nil
+}
+
+func (f *fakeStacks) PrepareRestoreStateDir(_ context.Context, stack string) (string, bool, error) {
+	dir, miss, err := f.DefaultRestoreStateDir(context.Background(), stack)
+	if err != nil {
+		return "", false, err
+	}
+	if miss != "" {
+		return "", false, fmt.Errorf("array %s is not mounted", miss)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", false, err
+	}
+	return dir, true, nil
+}
+
+func (f *fakeStacks) InstallFromBackup(_ context.Context, snap StackSnapshot) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.installErr[snap.Stack]; err != nil {
+		return err
+	}
+	if f.installed == nil {
+		f.installed = map[string]bool{}
+	}
+	f.installed[snap.Stack] = true
+	f.installedSnaps = append(f.installedSnaps, snap)
+	return nil
+}
+
+func (f *fakeStacks) StartAndWait(ctx context.Context, stack string) error {
+	f.mu.Lock()
+	ch := f.startBlock[stack]
+	err := f.startErr[stack]
+	f.mu.Unlock()
+	if ch != nil {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	f.startedStacks = append(f.startedStacks, stack)
+	f.mu.Unlock()
+	return err
+}
+
+func (f *fakeStacks) RestoreLinks(_ context.Context, links []StackSnapshotLink) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restoredLinks = append(f.restoredLinks, links...)
+	return nil
 }
 
 type harness struct {

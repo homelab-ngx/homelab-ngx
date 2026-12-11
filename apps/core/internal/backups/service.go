@@ -2,6 +2,7 @@ package backups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,6 +66,10 @@ var (
 	ErrShuttingDown = errors.New("the host is shutting down")
 	// ErrRepositoryExists means a new destination location already holds a restic repository.
 	ErrRepositoryExists = errors.New("This location already holds a backup. Add it as an existing backup.")
+	// ErrRestoreRunning means another restore operation is already in progress.
+	ErrRestoreRunning = errors.New("a restore is already in progress")
+	// ErrRestoreNotRunning means the restore operation is not running and cannot be cancelled.
+	ErrRestoreNotRunning = errors.New("restore operation is not running")
 )
 
 // InvalidError is a request the service refuses, with the field at fault.
@@ -149,8 +154,8 @@ type StackBackupHooks struct {
 }
 
 // Stacks is what backups needs from the stacks: the recommended folders,
-// each stack's backup/restore hook units, ways to run them, and metadata/key
-// exports for stack.json and server.json.
+// each stack's backup/restore hook units, ways to run them, metadata/key
+// exports for stack.json and server.json, and restore install/start hooks.
 type Stacks interface {
 	BackupFolders(ctx context.Context) ([]StackFolders, error)
 	BackupHooks(ctx context.Context, stack string) (StackBackupHooks, error)
@@ -159,6 +164,14 @@ type Stacks interface {
 	RunPrepare(ctx context.Context, stack, unit string) error
 	RunAfter(ctx context.Context, stack, unit string) error
 	RunRestored(ctx context.Context, stack, unit string) error
+
+	IsInstalled(ctx context.Context, stack string) (bool, error)
+	DefaultRestoreStateDir(ctx context.Context, stack string) (dir, missingArray string, err error)
+	CheckRestoreManifest(rawManifest json.RawMessage, minVersion, coreVersion string) error
+	PrepareRestoreStateDir(ctx context.Context, stack string) (dir string, created bool, err error)
+	InstallFromBackup(ctx context.Context, snap StackSnapshot) error
+	StartAndWait(ctx context.Context, stack string) error
+	RestoreLinks(ctx context.Context, links []StackSnapshotLink) error
 }
 
 // Subvolume is one bcachefs subvolume on a mounted array.
@@ -253,8 +266,12 @@ type Service struct {
 	checkStopped      map[int64]bool               // host shutdown stopped the check
 	checkSchedRunning bool                         // weekly due-check sweep in flight
 	installedRestores map[string]*installedRestoreRun
-	settingsTargets   SettingsTargets // where a settings restore writes (restore_settings.go)
-	settingsMu        sync.Mutex      // held by the settings restore in flight
+	settingsTargets   SettingsTargets      // where a settings restore writes (restore_settings.go)
+	settingsMu        sync.Mutex           // held by the settings restore in flight
+	restoreSeq        int64                // monotonic restore operation id
+	activeRestore     int64                // currently running restore op id (0 when idle)
+	restores          map[int64]*restoreOp // active and recent restore operations
+	restoreOrder      []int64              // restore op ids in creation order
 	cron              *cron.Cron
 	sig               string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that
@@ -284,6 +301,7 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
 		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
 		installedRestores: map[string]*installedRestoreRun{},
+		restores:          map[int64]*restoreOp{},
 		started:           time.Now(), runReady: make(chan struct{}),
 		now: time.Now, pollEvery: 2 * time.Second, retryEvery: 30 * time.Second,
 	}

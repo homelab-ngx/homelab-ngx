@@ -680,6 +680,36 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     restored_folders: ["/var/lib/photos"],
     skipped_folders: [],
   }),
+  "/backup-restores": () => [],
+  "/backup-restores/{id}": (h, c) => {
+    const id = Number(c.path.id);
+    if (id !== 1) throw missing("restore");
+    const started = iso(h.now() - 10 * MIN);
+    const finished = iso(h.now() - 8 * MIN);
+    return {
+      id: 1,
+      destination_id: h.destinations[0]?.id ?? 1,
+      destination_name: h.destinations[0]?.name ?? "Offsite",
+      server_id: "demo-server",
+      started_at: started,
+      finished_at: finished,
+      result: "success",
+      error: "",
+      stacks: [
+        {
+          stack: "paperless",
+          snapshot_id: "demo1234567890",
+          result: "success",
+          phase: "done",
+          started_at: started,
+          finished_at: finished,
+          error: "",
+          folders: [],
+          progress: null,
+        },
+      ],
+    };
+  },
   "/backup-runs/{run}": (h, c) => runDetail(h, Number(c.path.run)),
   "/backups": (h) => h.backups,
   "/backups/{id}": (h, c) => {
@@ -1287,6 +1317,55 @@ const posts: Acts<"post"> = {
     const now = iso(h.now());
     d.last_check = { started_at: now, finished_at: now, result: "success", error: "" };
     return { status: 202, body: { started_at: now, finished_at: null, result: "running", error: "" } };
+  },
+  "/backup-destinations/{id}/restore-plan": (h, c) => {
+    const d = h.destinations.find((x) => x.id === Number(c.path.id));
+    if (!d) throw missing("destination");
+    if (d.kind !== "restic")
+      throw new DemoProblem(400, "invalid_destination", "only a restic destination can be restored");
+    const now = iso(h.now() - 8 * 60 * MIN);
+    return {
+      status: 200,
+      body: {
+        destination_id: d.id,
+        destination_name: d.name,
+        server_id: d.summary?.servers[0]?.server_id ?? "demo-server",
+        app_data_path: "/var/lib/homelab/appdata/stacks",
+        arrays: h.storage.pools.map((p) => p.mount_path),
+        stacks: [
+          {
+            stack: "paperless",
+            snapshot_id: "demo1234567890",
+            short_id: "demo1234",
+            taken_at: now,
+            core_version: h.image.core.active,
+            commit: "0123456789abcdef0123456789abcdef01234567",
+            nixpkgs_rev: "fedcba9876543210fedcba9876543210fedcba98",
+            installed: false,
+            error_code: "",
+            error: "",
+            folders: [
+              {
+                key: "PAPERLESS_DATA",
+                label: "Documents",
+                kind: "path_variable",
+                variable: "PAPERLESS_DATA",
+                original_path: "/pool/paperless",
+                default_target: "/pool/paperless",
+                size_bytes: 256 * 1024 * 1024,
+                missing_array: false,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  },
+  "/backup-destinations/{id}/restore": () => {
+    throw new DemoProblem(403, "not_in_demo", "Restoring stacks is turned off in the demo.");
+  },
+  "/backup-restores/{id}/cancel": () => {
+    throw new DemoProblem(403, "not_in_demo", "Restoring stacks is turned off in the demo.");
   },
   "/backup-coverage/ignored": (h, c) => {
     const stack = String(c.body.stack ?? "").trim();

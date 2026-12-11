@@ -486,6 +486,10 @@ type resticLine struct {
 	TotalBytes int64 `json:"total_bytes"`
 	BytesDone  int64 `json:"bytes_done"`
 
+	// restore status / summary
+	FilesRestored int64 `json:"files_restored"`
+	BytesRestored int64 `json:"bytes_restored"`
+
 	// summary
 	FilesNew     int64 `json:"files_new"`
 	FilesChanged int64 `json:"files_changed"`

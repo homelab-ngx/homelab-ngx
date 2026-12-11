@@ -396,6 +396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore one, several or all stacks from a restic destination.
+         * @description Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running` or `409 shutting_down`.
+         */
+        post: operations["startBackupRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/restore-installed": {
         parameters: {
             query?: never;
@@ -410,6 +430,26 @@ export interface paths {
          * @description Restores data into a fresh subvolume (or folder on /var), keeps the old state as `<name>.old`, optionally restores settings and version, follows Start at Boot and runs `backup.restored`. Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `409 previous_copy_exists`, `409 newer_stack_version`, `409 already_running`, `502 destination_unreachable`.
          */
         post: operations["startInstalledRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-destinations/{id}/restore-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect selected stack snapshots and build the restore folder checklist.
+         * @description Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core or targets on a missing array.
+         */
+        post: operations["planBackupRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,6 +516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-restores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active and recent backup restore operations, newest first. */
+        get: operations["listBackupRestores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-restores/installed/{job}": {
         parameters: {
             query?: never;
@@ -504,6 +561,43 @@ export interface paths {
         put?: never;
         /** Cancel an in-flight installed-stack restore job. */
         post: operations["cancelInstalledRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-restores/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One backup restore operation with per-stack progress. */
+        get: operations["getBackupRestore"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup-restores/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a running backup restore operation.
+         * @description Stops the current extraction or start and marks remaining stacks as cancelled. Errors: `404 unknown_restore`; `409 not_running`.
+         */
+        post: operations["cancelBackupRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3771,6 +3865,51 @@ export interface components {
              */
             speed: number;
         };
+        BackupRestoreFolderItem: {
+            /** Format: int64 */
+            bytes: number;
+            error: string;
+            /** Format: int64 */
+            files: number;
+            key: string;
+            label: string;
+            /** @enum {string} */
+            result: "pending" | "running" | "success" | "partial" | "failure" | "skipped" | "cancelled";
+            skipped: boolean;
+            target_path: string;
+        };
+        BackupRestoreOperation: {
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            result: "running" | "success" | "partial" | "failure" | "cancelled";
+            server_id: string;
+            stacks: components["schemas"]["BackupRestoreStackItem"][];
+            /** Format: date-time */
+            started_at: string;
+        };
+        BackupRestoreStackItem: {
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            folders: components["schemas"]["BackupRestoreFolderItem"][];
+            /** @enum {string} */
+            phase: "" | "preparing" | "restoring_data" | "installing" | "starting" | "running_hook" | "done";
+            /** @description Live extraction progress while restoring_data; null otherwise. */
+            progress: components["schemas"]["BackupProgress"] | null;
+            /** @enum {string} */
+            result: "pending" | "running" | "success" | "failure" | "cancelled";
+            snapshot_id: string;
+            stack: string;
+            /** Format: date-time */
+            started_at: string | null;
+        };
         BackupRun: {
             /**
              * Format: int64
@@ -6127,6 +6266,67 @@ export interface components {
             env_names: string[];
             /** @description A restic repository, e.g. s3:https://host/bucket/path, b2:bucket:path or /mnt/disk/repo. No password in the URL. */
             repository: string;
+        };
+        RestoreFolderOverride: {
+            key: string;
+            skip?: boolean;
+            target?: string;
+        };
+        RestorePlan: {
+            app_data_path: string;
+            arrays: string[];
+            /** Format: int64 */
+            destination_id: number;
+            destination_name: string;
+            server_id: string;
+            stacks: components["schemas"]["RestorePlanStack"][];
+        };
+        RestorePlanFolder: {
+            default_target: string;
+            key: string;
+            kind: string;
+            label: string;
+            missing_array: boolean;
+            missing_array_path?: string;
+            original_path: string;
+            /** Format: int64 */
+            size_bytes: number;
+            variable?: string;
+        };
+        RestorePlanInput: {
+            all_stacks?: boolean;
+            server_id?: string;
+            stacks?: components["schemas"]["RestoreStackSelection"][];
+        };
+        RestorePlanStack: {
+            commit: string;
+            core_version: string;
+            error: string;
+            /** @enum {string} */
+            error_code: "" | "update_required" | "already_installed" | "not_found" | "invalid_snapshot";
+            folders: components["schemas"]["RestorePlanFolder"][];
+            installed: boolean;
+            nixpkgs_rev: string;
+            short_id: string;
+            snapshot_id: string;
+            stack: string;
+            /** Format: date-time */
+            taken_at: string;
+            update_required?: string;
+        };
+        RestoreStackRequest: {
+            folders?: components["schemas"]["RestoreFolderOverride"][];
+            snapshot_id?: string;
+            stack: string;
+        };
+        RestoreStackSelection: {
+            snapshot_id?: string;
+            stack: string;
+        };
+        RestoreStartInput: {
+            all_stacks?: boolean;
+            server_id?: string;
+            stacks?: components["schemas"]["RestoreStackRequest"][];
         };
         RevealRequest: {
             /** @description The destination's name. */
@@ -10167,6 +10367,127 @@ export interface operations {
             };
         };
     };
+    startBackupRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreStartInput"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreOperation"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     startInstalledRestore: {
         parameters: {
             query?: never;
@@ -10288,6 +10609,108 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    planBackupRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestorePlanInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePlan"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10628,6 +11051,45 @@ export interface operations {
             };
         };
     };
+    listBackupRestores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreOperation"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     getInstalledRestore: {
         parameters: {
             query?: never;
@@ -10729,6 +11191,181 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getBackupRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreOperation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    cancelBackupRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

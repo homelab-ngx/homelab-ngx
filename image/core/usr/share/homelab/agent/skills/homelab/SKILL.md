@@ -28,6 +28,7 @@ homelab backup restore-stack <dest> <snapshot> # restore a snapshot onto an inst
 homelab backup restore-settings <dest> <snapshot> --section <name>|--all # replace this server's arrays, ssh_keys, host_settings, notifications or backups with a server snapshot's
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay
+homelab backup restore <dest>    # restore one, several or all stacks from a restic destination (--plan, --stack, --all, --target, --skip)
 ```
 
 `update_state` is `up_to_date`, `commits_available` (an approved commit is

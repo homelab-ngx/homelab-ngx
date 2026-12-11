@@ -796,6 +796,57 @@ func (a stackBackups) AbortInstalledRestore(ctx context.Context, prep *backups.P
 	a.Service.AbortInstalledRestore(ctx, raw)
 }
 
+func (a stackBackups) InstallFromBackup(ctx context.Context, snap backups.StackSnapshot) error {
+	in := stacks.RestoreStackInput{
+		Name:           snap.Stack,
+		Source:         snap.Source,
+		URL:            snap.URL,
+		Commit:         snap.Commit,
+		Manifest:       snap.Manifest,
+		MinVersion:     snap.MinVersion,
+		CoreVersion:    snap.CoreVersion,
+		Subnet:         snap.Subnet,
+		Autostart:      snap.Autostart,
+		WantRunning:    snap.WantRunning,
+		Label:          snap.Label,
+		QuietUpdates:   snap.QuietUpdates,
+		MaskedUnits:    snap.MaskedUnits,
+		DeclinedGrants: snap.DeclinedGrants,
+		Nixpkgs:        snap.Nixpkgs,
+		NixpkgsRev:     snap.NixpkgsRev,
+		SSHKey:         snap.SSHKey,
+		Variables:      make([]stacks.BackupStackVar, 0, len(snap.Variables)),
+		AddedFolders:   make([]stacks.BackupStackAddedFolder, 0, len(snap.AddedFolders)),
+		Egress:         make([]stacks.BackupStackEgress, 0, len(snap.Egress)),
+	}
+	for _, v := range snap.Variables {
+		in.Variables = append(in.Variables, stacks.BackupStackVar{
+			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
+		})
+	}
+	for _, af := range snap.AddedFolders {
+		in.AddedFolders = append(in.AddedFolders, stacks.BackupStackAddedFolder{
+			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
+		})
+	}
+	for _, eg := range snap.Egress {
+		in.Egress = append(in.Egress, stacks.BackupStackEgress{
+			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
+		})
+	}
+	return a.Service.InstallFromBackup(ctx, in)
+}
+
+func (a stackBackups) RestoreLinks(ctx context.Context, links []backups.StackSnapshotLink) error {
+	in := make([]stacks.BackupStackLink, 0, len(links))
+	for _, l := range links {
+		in = append(in, stacks.BackupStackLink{
+			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
+		})
+	}
+	return a.Service.RestoreLinks(ctx, in)
+}
+
 // logSources adapts the stacks, backups and optional host units to the log viewer.
 type logSources struct {
 	stackUnits

@@ -63,6 +63,10 @@ func (s *Service) Running(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
+	if name := s.runningRestoreName(); name != "" && !seen[name] {
+		seen[name] = true
+		out = append(out, name)
+	}
 	sort.Strings(out)
 	return out, nil
 }
@@ -99,8 +103,11 @@ func (s *Service) stopUnit(ctx context.Context, unit string) error {
 	return nil
 }
 
-// Halt stops the named running backup or destination check before pool mounts are released.
+// Halt stops the named running backup, destination check or restore before pool mounts are released.
 func (s *Service) Halt(ctx context.Context, name string) error {
+	if handled, err := s.haltRestore(ctx, name); handled {
+		return err
+	}
 	if handled, err := s.haltCheck(ctx, name); handled {
 		return err
 	}
