@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import BackupForm from "#lib/components/backups/BackupForm.svelte";
@@ -30,6 +33,7 @@
     type Backup,
     type Coverage,
     type Destination,
+    type DestinationIntent,
   } from "#lib/backups.ts";
 
   const client = useQueryClient();
@@ -67,7 +71,13 @@
   let error = $state("");
   /** Open dialogs. */
   let form = $state<{ backup: Backup | null; preselect: string[] } | null>(null);
-  let destForm = $state<{ destination: Destination | null } | null>(null);
+  let destForm = $state<{ destination: Destination | null; intent?: DestinationIntent } | null>(null);
+  // The overview's "Restore from a Backup" links here with ?add=existing.
+  onMount(() => {
+    if (page.url.searchParams.get("add") !== "existing") return;
+    destForm = { destination: null, intent: "existing" };
+    void goto("/backups", { replaceState: true });
+  });
   let password = $state<{ destination: Destination; generated: string; recoveryKit: string } | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let tests = $state<Record<number, Schema<"DestinationTest"> | "running">>({});
@@ -629,7 +639,7 @@
 {/if}
 
 {#if destForm}
-  <DestinationForm destination={destForm.destination} onSaved={destinationSaved} onClose={() => (destForm = null)} />
+  <DestinationForm destination={destForm.destination} initialIntent={destForm.intent} onSaved={destinationSaved} onClose={() => (destForm = null)} />
 {/if}
 
 {#if password}

@@ -1,6 +1,6 @@
 /** Overview page logic: surfacing what needs attention across the host and first-run setup. */
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { uncovered, type Backup, type Coverage } from "./backups.ts";
+import { uncovered, type Backup, type Coverage, type Destination } from "./backups.ts";
 import type { Tone } from "./components/Pill.svelte";
 import type { HostSettings } from "./host.ts";
 import { failingOf, openOf, type Snapshot } from "./notifications.ts";
@@ -168,4 +168,12 @@ export function setupChecklist(input: SetupInput): SetupStep[] {
     { id: "backup", href: "/backups", done: input.backups.length > 0 },
   ];
   return steps.every((s) => s.done) ? [] : steps;
+}
+
+/** Where the overview's "Restore from a Backup" link goes: Add Destination with Existing Backup chosen. */
+export const RESTORE_HREF = "/backups?add=existing";
+
+/** A server with no stacks and no destinations offers to restore from a backup; false until both load. */
+export function offersRestore(input: { stacks?: Stack[]; destinations?: Destination[] }): boolean {
+  return input.stacks !== undefined && input.destinations !== undefined && input.stacks.length === 0 && input.destinations.length === 0;
 }

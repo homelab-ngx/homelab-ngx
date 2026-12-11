@@ -218,7 +218,7 @@ make image-check   # boot the built image in a VM
 - [docs/manifest.md](docs/manifest.md): stack manifest version 1.3 and its compatibility promise.
 - [docs/marketplace.md](docs/marketplace.md): the marketplace format and how a host reads it.
 - [docs/storage.md](docs/storage.md): Caches, Pools, the app-data folder, and moving a stack by hand.
-- [docs/backups.md](docs/backups.md): what a backup run reads, and restoring a stack by hand.
+- [docs/backups.md](docs/backups.md): what a backup run reads, the recovery kit, and restoring stacks onto a new or running server.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 

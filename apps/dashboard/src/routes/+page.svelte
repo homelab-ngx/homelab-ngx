@@ -8,12 +8,12 @@
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import UpdatedDialog from "#lib/components/core/UpdatedDialog.svelte";
-  import { backupKeys, type Backup, type Coverage } from "#lib/backups.ts";
+  import { backupKeys, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
   import { bytes } from "#lib/format.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import { notificationKeys, type Snapshot } from "#lib/notifications.ts";
   import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
-  import { attentionItems, setupChecklist, type AttentionItem, type SetupStepId } from "#lib/overview.ts";
+  import { attentionItems, offersRestore, RESTORE_HREF, setupChecklist, type AttentionItem, type SetupStepId } from "#lib/overview.ts";
 
   const SETUP_LABEL: Record<SetupStepId, string> = {
     storage: "Create a Storage Pool",
@@ -140,6 +140,11 @@
     queryFn: () => call<Backup[]>(api.GET("/backups")),
     refetchInterval: poll.slow,
   }));
+  const destinations = createQuery(() => ({
+    queryKey: backupKeys.destinations,
+    queryFn: () => call<Destination[]>(api.GET("/backup-destinations")),
+    refetchInterval: poll.slow,
+  }));
   const coverage = createQuery(() => ({
     queryKey: backupKeys.coverage,
     queryFn: () => call<Coverage>(api.GET("/backup-coverage")),
@@ -163,6 +168,9 @@
       // A private window keeps dismissal for this load only.
     }
   }
+
+  // A fresh server, or one rebuilt after a loss, can start from a backup.
+  const restore = $derived(offersRestore({ stacks: stacks.data, destinations: destinations.data }));
 
   const checklist = $derived(
     onboardingDismissed
@@ -319,6 +327,16 @@
         {/each}
       </ul>
     </div>
+  </section>
+{/if}
+
+{#if restore}
+  <section aria-label="Restore from a Backup" class="card mt-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="font-semibold">Restore from a Backup</h2>
+      <p class="mt-0.5 text-muted">Open an earlier server's backup with its recovery kit, then pick the stacks to bring back.</p>
+    </div>
+    <a href={RESTORE_HREF} class="btn">Restore from a Backup</a>
   </section>
 {/if}
 

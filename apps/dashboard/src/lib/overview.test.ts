@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import type { Backup } from "./backups.ts";
+import type { Backup, Destination } from "./backups.ts";
 import type { HostSettings } from "./host.ts";
-import { attentionItems, setupChecklist } from "./overview.ts";
+import { attentionItems, offersRestore, setupChecklist } from "./overview.ts";
 
 const svc = (unit_name: string, active_state: string, extra: Partial<ServiceInfo> = {}): ServiceInfo =>
   ({ name: unit_name, unit_name, active_state, sub_state: "", type: "Native", description: "", masked: false, skipped: false, started_at: null, ...extra }) as ServiceInfo;
@@ -175,5 +175,20 @@ describe("setupChecklist", () => {
     expect(running.map((i) => i.id)).not.toContain("appdata-on-system");
     const failed = attentionItems({ storage: { ...base, app_data: { stacks_on_app_data: 0, stacks_on_system: 0, setup: "failed", setup_error: "no partition" } } });
     expect(failed.map((i) => i.id)).toEqual(["appdata-on-system"]);
+  });
+});
+
+describe("offersRestore", () => {
+  const dest = { id: 1, name: "offsite", kind: "restic" } as unknown as Destination;
+  it("offers a restore on a server with no stacks and no destinations", () => {
+    expect(offersRestore({ stacks: [], destinations: [] })).toBe(true);
+  });
+  it("waits until both lists load", () => {
+    expect(offersRestore({ stacks: [] })).toBe(false);
+    expect(offersRestore({ destinations: [] })).toBe(false);
+  });
+  it("stops once a stack or a destination exists", () => {
+    expect(offersRestore({ stacks: [stack("media", "up_to_date")], destinations: [] })).toBe(false);
+    expect(offersRestore({ stacks: [], destinations: [dest] })).toBe(false);
   });
 });
