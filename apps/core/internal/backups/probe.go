@@ -16,8 +16,11 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-// probeTimeout bounds a destination probe, init, or summary refresh.
-const probeTimeout = 2 * time.Minute
+// probeTimeout bounds a destination probe, init, or summary refresh. It is
+// longer than the runner's own limit for each restic call (two minutes), so
+// the runner reports a slow repository in its state and the daemon's limit
+// is only a backstop for a runner that hangs.
+const probeTimeout = 6 * time.Minute
 
 var probeSeq atomic.Int64
 
@@ -142,10 +145,19 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 	defer cancel()
 	unit := fmt.Sprintf("homelab-backup-probe-%d", seq)
 	_, runErr := s.launch(pctx, unit, "Homelab backup destination probe: "+name, specPath, statePath, write, nil, true, "--probe")
+	if pctx.Err() != nil {
+		// The unit outlives systemd-run --wait; stop it before its folder goes.
+		if err := s.stopUnit(context.WithoutCancel(ctx), unit+".service"); err != nil {
+			s.log.Warn("stop the destination probe", "unit", unit, "error", err)
+		}
+	}
 	st, err := runfile.ReadState(statePath)
 	if err != nil {
 		detail := "the probe left no result"
-		if runErr != nil {
+		switch {
+		case errors.Is(pctx.Err(), context.DeadlineExceeded):
+			detail = fmt.Sprintf("no answer from the repository within %d minutes", int(probeTimeout.Minutes()))
+		case runErr != nil:
 			detail = "the probe could not run: " + runErr.Error()
 		}
 		return DestinationProbe{Ok: false, Status: ProbeUnreachable, Detail: detail}, nil

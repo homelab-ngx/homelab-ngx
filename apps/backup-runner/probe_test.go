@@ -91,6 +91,31 @@ func TestProbeNewRepository(t *testing.T) {
 	})
 }
 
+// restic retries a request the storage refuses for minutes. The probe stops
+// it after a few retries and reports restic's error, so the form does not
+// wait out the time limit with nothing to show.
+func TestProbeStopsRetriedRequests(t *testing.T) {
+	for _, mode := range []string{runfile.ProbeNew, runfile.ProbeExisting} {
+		t.Run(mode, func(t *testing.T) {
+			e := newEnv(t)
+			t.Setenv("FAKE_RESTIC", "retrying")
+			e.spec.Probe = &runfile.ProbeSpec{Mode: mode, Init: mode == runfile.ProbeNew}
+			e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
+			start := time.Now()
+			code, st, _ := e.runProbe(e.spec)
+			if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusUnreachable {
+				t.Fatalf("probe = exit %d probe %+v", code, st.Probe)
+			}
+			if want := "The key '0000000000000000000000000' is not valid"; !strings.Contains(st.Probe.Error, want) {
+				t.Errorf("error = %q, want restic's %q", st.Probe.Error, want)
+			}
+			if d := time.Since(start); d > 30*time.Second {
+				t.Errorf("probe took %s, want it to stop after %d retries", d, probeRetries)
+			}
+		})
+	}
+}
+
 func TestProbeExistingRepository(t *testing.T) {
 	mkRepo := func(e *env) runfile.Destination {
 		d := e.restic(1, "repo", false)

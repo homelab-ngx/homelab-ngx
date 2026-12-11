@@ -134,6 +134,14 @@ func fakeRestic(args []string) int {
 			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: unable to open config file: AccessDenied: Access Denied"}`)
 			return 1
 		}
+		if os.Getenv("FAKE_RESTIC") == "retrying" {
+			// restic's way with a bad key: retry for minutes, saying so on stderr.
+			for i := 0; i < 600; i++ {
+				fmt.Fprintf(os.Stderr, "Stat(<config/>) returned error, retrying after 1.5s: Stat: The key '0000000000000000000000000' is not valid\n")
+				time.Sleep(100 * time.Millisecond)
+			}
+			return 1
+		}
 		if statErr != nil {
 			fmt.Println(`{"message_type":"exit_error","code":10,"message":"Fatal: repository does not exist"}`)
 			return 10

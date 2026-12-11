@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,15 +48,96 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// probeRetries is how many failed backend requests a probe lets restic retry
+// before it gives up. restic retries a failing request for minutes (a wrong
+// key, a bucket that does not exist, a host that does not resolve) and says
+// so only on stderr; the operator waiting on the form wants that error now.
+const probeRetries = 3
+
+// resticRetryRE matches restic's line for a backend request it will retry:
+// "Stat(<config/>) returned error, retrying after 2.3s: <error>".
+var resticRetryRE = regexp.MustCompile(`returned error, retrying after [^:]+: (.+)$`)
+
+// retryWatch reads restic's stderr and stops it after probeRetries retried
+// requests, keeping the last error restic gave.
+type retryWatch struct {
+	mu      sync.Mutex
+	partial []byte
+	n       int
+	last    string
+	stop    context.CancelFunc
+}
+
+func (w *retryWatch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.partial = append(w.partial, p...)
+	for {
+		i := bytes.IndexByte(w.partial, '\n')
+		if i < 0 {
+			break
+		}
+		line := strings.TrimSpace(string(w.partial[:i]))
+		w.partial = w.partial[i+1:]
+		if m := resticRetryRE.FindStringSubmatch(line); m != nil {
+			w.n++
+			w.last = m[1]
+			if w.n >= probeRetries && w.stop != nil {
+				w.stop()
+				w.stop = nil
+			}
+		}
+	}
+	if len(w.partial) > maxProbeStderr {
+		w.partial = nil
+	}
+	return len(p), nil
+}
+
+// gaveUp returns the backend error when the watch stopped restic.
+func (w *retryWatch) gaveUp() (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last, w.n >= probeRetries
+}
+
+// errRetried is the probe's error after restic kept retrying a failed request.
+func errRetried(last string) string {
+	if len(last) > 1000 {
+		last = last[:1000] + "…"
+	}
+	return "restic could not reach the repository: " + last
+}
+
+// runProbeCapture is runCapture for a probe: restic is stopped after
+// probeRetries retried requests, and gaveUp holds restic's error then.
+func runProbeCapture(ctx context.Context, bin string, args, env []string, maxOut int) (stdout, stderr []byte, code int, gaveUp string, err error) {
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := &retryWatch{stop: cancel}
+	stdout, stderr, code, err = runCaptureWatch(wctx, bin, args, env, maxOut, w)
+	if last, ok := w.gaveUp(); ok {
+		return stdout, stderr, code, errRetried(last), nil
+	}
+	return stdout, stderr, code, "", err
+}
+
 // runCapture runs bin with separate bounded stdout and stderr buffers so JSON
 // output on stdout is never mixed with diagnostic lines on stderr.
 func runCapture(ctx context.Context, bin string, args, env []string, maxOut int) (stdout, stderr []byte, code int, err error) {
+	return runCaptureWatch(ctx, bin, args, env, maxOut, nil)
+}
+
+func runCaptureWatch(ctx context.Context, bin string, args, env []string, maxOut int, watch io.Writer) (stdout, stderr []byte, code int, err error) {
 	out := &limitedBuffer{max: maxOut}
 	errBuf := &limitedBuffer{max: maxProbeStderr}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout = out
 	cmd.Stderr = errBuf
+	if watch != nil {
+		cmd.Stderr = io.MultiWriter(errBuf, watch)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = killAfter
@@ -161,8 +244,10 @@ func (t *resticTool) probe(ctx context.Context, ps runfile.ProbeSpec) runfile.Pr
 
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	stdout, stderr, code, err := runCapture(cctx, t.bin, []string{"cat", "config", "--json"}, t.env, maxMetaStdout)
+	stdout, stderr, code, gaveUp, err := runProbeCapture(cctx, t.bin, []string{"cat", "config", "--json"}, t.env, maxMetaStdout)
 	switch {
+	case gaveUp != "":
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: gaveUp}
 	case err != nil:
 		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: err.Error()}
 	case cctx.Err() != nil && ctx.Err() == nil:
@@ -248,8 +333,10 @@ func (t *resticTool) probeNew(ctx context.Context, doInit bool, stdout, stderr [
 		t.r.log.printf("restic: initializing format 2 repository")
 		ictx, cancel := context.WithTimeout(ctx, checkTimeout)
 		defer cancel()
-		out, errOut, icode, err := runCapture(ictx, t.bin, []string{"init", "--repository-version", "2", "--json"}, t.env, maxMetaStdout)
+		out, errOut, icode, gaveUp, err := runProbeCapture(ictx, t.bin, []string{"init", "--repository-version", "2", "--json"}, t.env, maxMetaStdout)
 		switch {
+		case gaveUp != "":
+			return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: gaveUp}
 		case err != nil:
 			return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: err.Error()}
 		case ictx.Err() != nil && ctx.Err() == nil:
@@ -284,9 +371,11 @@ func (t *resticTool) probeNew(ctx context.Context, doInit bool, stdout, stderr [
 func (t *resticTool) readSummary(ctx context.Context) ([]runfile.ServerSummary, error) {
 	sctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	stdout, stderr, code, err := runCapture(sctx, t.bin,
+	stdout, stderr, code, gaveUp, err := runProbeCapture(sctx, t.bin,
 		[]string{"snapshots", "--no-lock", "--json", "--tag", resticTagHomelab}, t.env, maxProbeStdout)
 	switch {
+	case gaveUp != "":
+		return nil, errors.New(gaveUp)
 	case err != nil:
 		return nil, err
 	case sctx.Err() != nil && ctx.Err() == nil:

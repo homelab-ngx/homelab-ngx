@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LoaderCircle } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
@@ -54,6 +55,29 @@
   const validProbe = $derived(probe && probe.ok && probedKey === currentProbeKey ? probe : null);
   const needsProbe = $derived(creating && draft.kind === "restic" && draft.intent === "existing" && !validProbe);
   const problem = $derived(needsProbe ? destinationProbeProblem(draft) : destinationProblem(draft, creating));
+  /** When the pending request started and the clock it is measured against, for the wait line. */
+  let startedAt = $state(0);
+  let now = $state(0);
+  const waited = $derived(Math.max(0, Math.floor((now - startedAt) / 1000)));
+  /** What the server is doing while the request is pending; a restic location is reached over the network. */
+  const working = $derived(
+    !pending || draft.kind !== "restic"
+      ? ""
+      : needsProbe
+        ? "Checking the backup at this location."
+        : creating && draft.intent === "new"
+          ? "Connecting to the storage and creating the repository."
+          : creating
+            ? "Connecting to the storage."
+            : "",
+  );
+
+  // A ticking clock while a request is pending, so a slow storage shows it is still being worked on.
+  $effect(() => {
+    if (!pending) return;
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
   const preset = $derived(presetOf(draft.keep));
   /** The numbers show from the start when no preset has them. */
   let keepOpen = $state(untrack(() => presetOf(draft.keep) === "custom"));
@@ -150,6 +174,7 @@
     e.preventDefault();
     if (problem) return;
     pending = true;
+    startedAt = now = Date.now();
     error = "";
     try {
       if (needsProbe) {
@@ -433,6 +458,12 @@
       </fieldset>
     {/if}
 
+    {#if working}
+      <p role="status" class="flex items-center gap-2 text-muted">
+        <LoaderCircle class="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span>{working}{#if waited >= 3}<span class="tabular-nums"> {waited} seconds so far.</span>{/if}</span>
+      </p>
+    {/if}
     {#if error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
     {#if problem}<p class="text-muted">{problem}</p>{/if}
   </form>

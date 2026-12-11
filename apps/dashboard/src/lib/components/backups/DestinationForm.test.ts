@@ -150,6 +150,27 @@ describe("DestinationForm", () => {
     });
   });
 
+  it("says what it is doing and how long it has waited while the storage answers", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api, "POST").mockReturnValue(new Promise((r) => (answer = r)) as never);
+    render(Harness, { props: { client: client(), destination: null, onSaved: () => {}, onClose: () => {} } });
+
+    await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Offsite" } });
+    await fireEvent.change(screen.getByRole("combobox"), { target: { value: "local" } });
+    await fireEvent.input(screen.getByPlaceholderText("/mnt/usb/backups"), { target: { value: "/mnt/repo" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add Destination" }));
+
+    expect(screen.getByRole("status").textContent).toContain("creating the repository");
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(screen.getByRole("status").textContent).toContain("12 seconds so far");
+
+    answer({ data: undefined, error: { status: 422, detail: "restic could not reach the repository: Stat: The key is not valid" }, response: new Response(null, { status: 422 }) });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("The key is not valid"));
+    expect(screen.queryByRole("status")).toBeNull();
+    vi.useRealTimers();
+  });
+
   it("shows the probe error and does not save when the existing backup fails verification", async () => {
     vi.spyOn(api, "POST").mockResolvedValue({
       data: {
