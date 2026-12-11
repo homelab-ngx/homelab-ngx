@@ -172,9 +172,13 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 		if old == nil {
 			switch in.Restic.Intent {
 			case IntentNew:
+				// Empty: CreateDestination generates one.
 				if in.Restic.Password != "" {
-					return cfg, sec, invalid("invalid_destination", "leave the password empty for a new repository; the server generates one")
+					if err := checkNewPassword(in.Restic.Password); err != nil {
+						return cfg, sec, err
+					}
 				}
+				sec.Password = in.Restic.Password
 			case IntentExisting:
 				if in.Restic.Password == "" {
 					return cfg, sec, invalid("invalid_destination", "the repository password is required for an existing backup")
@@ -193,6 +197,29 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 		return cfg, sec, invalid("invalid_destination", "kind is s3 or restic")
 	}
 	return cfg, sec, nil
+}
+
+// newPasswordRE is what an operator may choose as a new repository password:
+// characters a shell reads as they are, so the recovery kit's
+// RESTIC_PASSWORD=<password> line can be sourced (`set -a; . kit.txt`).
+var newPasswordRE = regexp.MustCompile(`^[A-Za-z0-9._+=@%:,/-]+$`)
+
+const (
+	minPasswordLen = 12
+	maxPasswordLen = 128
+)
+
+// checkNewPassword refuses a password the operator chose for a new repository
+// or a new key that is short, long, or holds characters a shell would read
+// differently. An existing repository's password is taken as it is.
+func checkNewPassword(pw string) error {
+	if n := len(pw); n < minPasswordLen || n > maxPasswordLen {
+		return invalid("invalid_password", "a password has %d to %d characters", minPasswordLen, maxPasswordLen)
+	}
+	if !newPasswordRE.MatchString(pw) {
+		return invalid("invalid_password", "a password uses letters, digits and - _ . + = @ %% : , / only, no spaces")
+	}
+	return nil
 }
 
 // newPassword returns 32 random bytes as text that survives being typed.
@@ -326,7 +353,8 @@ func isUnique(err error) bool {
 
 // CreateDestination stores a new destination. For a restic destination it
 // probes the location first: "new" verifies the location is empty, initializes
-// a format-2 repository with a generated password and returns the recovery kit;
+// a format-2 repository with the operator's password, or a generated one when
+// none is given, and returns the recovery kit;
 // "existing" verifies format 2 and homelab-ngx snapshots and caches the summary.
 func (s *Service) CreateDestination(ctx context.Context, in DestinationInput) (DestinationCreated, error) {
 	name, err := cleanName(in.Name)
@@ -357,20 +385,22 @@ func (s *Service) CreateDestination(ctx context.Context, in DestinationInput) (D
 	if in.Kind == KindRestic {
 		switch in.Restic.Intent {
 		case IntentNew:
-			if generated, err = newPassword(); err != nil {
-				return DestinationCreated{}, err
+			if sec.Password == "" {
+				if generated, err = newPassword(); err != nil {
+					return DestinationCreated{}, err
+				}
+				sec.Password = generated
 			}
-			sec.Password = generated
-			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, generated, sec.Env, runfile.ProbeNew, true)
+			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeSpec{Mode: runfile.ProbeNew, Init: true})
 			if err != nil {
 				return DestinationCreated{}, err
 			}
 			if !probe.Ok {
 				return DestinationCreated{}, probeError(probe)
 			}
-			recoveryKit = FormatRecoveryKit(name, cfg.Restic.Repository, generated, sec.Env)
+			recoveryKit = FormatRecoveryKit(name, cfg.Restic.Repository, sec.Password, sec.Env)
 		case IntentExisting:
-			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeExisting, false)
+			probe, err := s.runProbe(ctx, name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeSpec{Mode: runfile.ProbeExisting})
 			if err != nil {
 				return DestinationCreated{}, err
 			}
@@ -452,7 +482,8 @@ func (s *Service) DuplicateDestination(ctx context.Context, id int64) (Destinati
 }
 
 // UpdateDestination replaces a destination's settings. Its kind stays, a
-// secret left empty is kept, and a restic password never changes.
+// secret left empty is kept, and a restic password changes only through
+// ChangePassword.
 func (s *Service) UpdateDestination(ctx context.Context, id int64, in DestinationInput) (Destination, error) {
 	row, err := s.destination(ctx, id)
 	if err != nil {
@@ -462,7 +493,7 @@ func (s *Service) UpdateDestination(ctx context.Context, id int64, in Destinatio
 		return Destination{}, invalid("invalid_destination", "a destination's kind cannot change; add a new destination")
 	}
 	if in.Restic != nil && in.Restic.Password != "" {
-		return Destination{}, invalid("invalid_destination", "a repository's password cannot be changed here")
+		return Destination{}, invalid("invalid_destination", "a repository's password is changed with change-password, not here")
 	}
 	name, err := cleanName(in.Name)
 	if err != nil {

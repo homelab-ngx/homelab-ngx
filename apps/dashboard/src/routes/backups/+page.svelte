@@ -7,6 +7,7 @@
   import BackupForm from "#lib/components/backups/BackupForm.svelte";
   import DestinationForm from "#lib/components/backups/DestinationForm.svelte";
   import PasswordDialog from "#lib/components/backups/PasswordDialog.svelte";
+  import ChangePasswordDialog from "#lib/components/backups/ChangePasswordDialog.svelte";
   import RestoreDialog from "#lib/components/backups/RestoreDialog.svelte";
   import RestoreStatusCard from "#lib/components/backups/RestoreStatusCard.svelte";
   import LiveProgress from "#lib/components/backups/LiveProgress.svelte";
@@ -89,7 +90,9 @@
     destForm = { destination: null, intent: "existing" };
     void goto("/backups", { replaceState: true });
   });
-  let password = $state<{ destination: Destination; generated: string; recoveryKit: string } | null>(null);
+  let password = $state<{ destination: Destination; generated: string; recoveryKit: string; changed?: boolean } | null>(null);
+  /** The restic destination whose password is being changed. */
+  let changePassword = $state<Destination | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let tests = $state<Record<number, Schema<"DestinationTest"> | "running">>({});
   /** Where the not-backed-up folders are added: a backup's id, or "new". */
@@ -185,11 +188,11 @@
   function destinationSaved(created: Schema<"DestinationCreated">) {
     destForm = null;
     void refresh();
-    if (created.generated_password) {
+    if (created.recovery_kit) {
       password = {
         destination: created.destination,
-        generated: created.generated_password,
-        recoveryKit: created.recovery_kit ?? "",
+        generated: created.generated_password ?? "",
+        recoveryKit: created.recovery_kit,
       };
     }
   }
@@ -641,6 +644,7 @@
                               label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
                               onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
                             },
+                            { label: "Change Password…", onSelect: () => (changePassword = d) },
                           ]
                         : []),
                       { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
@@ -700,11 +704,24 @@
   />
 {/if}
 
+{#if changePassword}
+  <ChangePasswordDialog
+    destination={changePassword}
+    onChanged={(res) => {
+      changePassword = null;
+      void refresh();
+      password = { destination: res.destination, generated: res.generated_password ?? "", recoveryKit: res.recovery_kit, changed: true };
+    }}
+    onClose={() => (changePassword = null)}
+  />
+{/if}
+
 {#if password}
   <PasswordDialog
     destination={password.destination}
     generated={password.generated}
     recoveryKit={password.recoveryKit}
+    changed={password.changed}
     onDone={() => {
       password = null;
       void refresh();

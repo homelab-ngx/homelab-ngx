@@ -146,7 +146,7 @@ func fakeRestic(args []string) int {
 			fmt.Println(`{"message_type":"exit_error","code":10,"message":"Fatal: repository does not exist"}`)
 			return 10
 		}
-		if string(pw) != "restic-secret" {
+		if !fakeKeyOK(repo, string(pw)) {
 			fmt.Println(`{"message_type":"exit_error","code":12,"message":"Fatal: wrong password or no key found"}`)
 			return 12
 		}
@@ -155,6 +155,33 @@ func fakeRestic(args []string) int {
 			ver = 1
 		}
 		fmt.Printf(`{"version":%d,"id":"abc","chunker_polynomial":"x"}`+"\n", ver)
+		return 0
+	case "key":
+		if statErr != nil {
+			fmt.Fprintln(os.Stderr, "Fatal: repository does not exist")
+			return 10
+		}
+		if !fakeKeyOK(repo, string(pw)) {
+			fmt.Fprintln(os.Stderr, "Fatal: wrong password or no key found")
+			return 12
+		}
+		if os.Getenv("FAKE_RESTIC") == "keyfail" {
+			fmt.Fprintln(os.Stderr, "Fatal: unable to save new key: AccessDenied: Access Denied")
+			return 1
+		}
+		newPW := ""
+		for i, a := range args {
+			if a == "--new-password-file" && i+1 < len(args) {
+				b, _ := os.ReadFile(args[i+1])
+				newPW = string(b)
+			}
+		}
+		if os.Getenv("FAKE_RESTIC") != "keybroken" {
+			f, _ := os.OpenFile(filepath.Join(repo, "fake-keys"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			fmt.Fprintln(f, newPW)
+			f.Close()
+		}
+		fmt.Println("saved new key with ID 558aa63d53441e29bd1e6484e102de03")
 		return 0
 	case "init":
 		if os.Getenv("FAKE_RESTIC") == "initfail" {
@@ -270,6 +297,21 @@ func fakeRestic(args []string) int {
 		return 0
 	}
 	return 2
+}
+
+// fakeKeyOK reports whether pw opens the fake repository: the fixture's
+// password, or one a fake `key add` saved.
+func fakeKeyOK(repo, pw string) bool {
+	if pw == "restic-secret" {
+		return true
+	}
+	b, _ := os.ReadFile(filepath.Join(repo, "fake-keys"))
+	for _, k := range strings.Split(string(b), "\n") {
+		if k != "" && k == pw {
+			return true
+		}
+	}
+	return false
 }
 
 // env is one test's world: fake tools, a work directory, two source folders.

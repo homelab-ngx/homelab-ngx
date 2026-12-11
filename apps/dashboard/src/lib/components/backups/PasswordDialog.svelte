@@ -9,10 +9,12 @@
     generated?: string;
     /** The recovery kit text generated on create, when available. */
     recoveryKit?: string;
+    /** The kit follows a password change: the old kit still works. */
+    changed?: boolean;
     /** Called when the dialog is done; saved is true when the kit was confirmed as saved. */
     onDone: (saved: boolean) => void;
   }
-  let { destination, generated = "", recoveryKit = "", onDone }: Props = $props();
+  let { destination, generated = "", recoveryKit = "", changed = false, onDone }: Props = $props();
 
   const id = $props.id();
   let revealedPassword = $state("");
@@ -36,6 +38,8 @@
     ].join("\n");
   });
   const mustConfirm = $derived(!destination.password_confirmed);
+  /** The kit was just made, by a create or a password change, rather than asked for again. */
+  const fresh = $derived(!!(generated || recoveryKit));
   const at = () => ({ params: { path: { id: destination.id } } });
 
   async function reveal(e: SubmitEvent) {
@@ -82,7 +86,7 @@
   open={true}
   onOpenChange={(o) => !o && onDone(false)}
   title={kit ? `Save Recovery Kit for "${destination.name}"` : `Recovery Kit for "${destination.name}"`}
-  locked={!!generated}
+  locked={fresh && mustConfirm}
 >
   {#if kit}
     <div class="grid gap-3">
@@ -93,7 +97,10 @@
         <a class="btn" href={fileHref} download="{destination.name}-recovery-kit.txt">Download Recovery Kit</a>
         <button type="button" class="btn" onclick={copy}>{copied ? "Copied" : "Copy Recovery Kit"}</button>
       </div>
-      {#if generated}
+      {#if changed}
+        <p>The old kit still opens the backups too.</p>
+      {/if}
+      {#if fresh}
         <p class="text-xs text-muted">It can be downloaded again from the destination's menu.</p>
       {/if}
       {#if error}<p role="alert" class="text-bad">{error}</p>{/if}

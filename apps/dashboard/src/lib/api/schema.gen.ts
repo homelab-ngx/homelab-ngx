@@ -319,6 +319,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backup-destinations/{id}/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a restic repository a new password.
+         * @description Adds a restic key for the new password (`restic key add`): no data is rewritten and the old key is kept, so an old recovery kit still opens the repository. Then stores the new password and returns the new recovery kit. `confirm` must be the destination's name. An empty `password` has the daemon generate one. Errors: `400 confirm_mismatch`, `400 invalid_password`, `400 same_password`, `400 invalid_destination`, `400 wrong_password` (the stored password no longer opens the repository), `400 repository_not_found`, `400 destination_unreachable`; `404 unknown_destination`; `409 destination_busy` while a backup, check or restore uses it.
+         */
+        post: operations["changeBackupDestinationPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-destinations/{id}/check": {
         parameters: {
             query?: never;
@@ -4398,6 +4418,15 @@ export interface components {
             password: string;
             recovery_kit: string;
         };
+        DestinationPasswordChanged: {
+            destination: components["schemas"]["Destination"];
+            /** @description The new password when the daemon generated it; empty when the operator chose it. */
+            generated_password?: string;
+            /** @description The id of the restic key added for the new password. */
+            key_id: string;
+            /** @description The new recovery kit. The old kit still opens the repository: its key is kept. */
+            recovery_kit: string;
+        };
         DestinationProbe: {
             detail: string;
             ok: boolean;
@@ -5827,6 +5856,12 @@ export interface components {
             /** @description The repo's web page (its branch's page on GitHub, when the source names a branch). Absent when there is none. */
             web_url?: string;
         };
+        PasswordChangeRequest: {
+            /** @description The destination's name. */
+            confirm: string;
+            /** @description The new password: 12 to 128 letters, digits or - _ . + = @ % : , / . Empty: the daemon generates one. */
+            password?: string;
+        };
         PasswordInBody: {
             password: string;
         };
@@ -6257,7 +6292,7 @@ export interface components {
              * @enum {string}
              */
             intent?: "new" | "existing";
-            /** @description Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit. */
+            /** @description Required when intent is existing. Optional when intent is new: 12 to 128 letters, digits or - _ . + = @ % : , / ; left empty, the daemon generates one. Either way it is in the recovery kit. Refused on update; see change-password. */
             password?: string;
             repository: string;
         };
@@ -9937,6 +9972,127 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    changeBackupDestinationPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationPasswordChanged"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

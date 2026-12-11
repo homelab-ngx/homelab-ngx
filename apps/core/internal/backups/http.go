@@ -50,6 +50,11 @@ type revealIn struct {
 	Body RevealRequest
 }
 
+type changePasswordIn struct {
+	Id   int64 `path:"id"`
+	Body PasswordChangeRequest
+}
+
 type browseServerIn struct {
 	Id     int64  `path:"id"`
 	Server string `path:"server"`
@@ -106,6 +111,7 @@ type previewOut struct{ Body BackupPreview }
 type destTestOut struct{ Body DestinationTest }
 type destCheckOut struct{ Body DestinationCheck }
 type passwordOut struct{ Body DestinationPassword }
+type passwordChangedOut struct{ Body DestinationPasswordChanged }
 type restorePlanOut struct{ Body RestorePlan }
 type restoreOut struct{ Body BackupRestoreOperation }
 type restoresOut struct{ Body []BackupRestoreOperation }
@@ -282,6 +288,18 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.revealPassword)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "changeBackupDestinationPassword", Method: http.MethodPost,
+		Path: "/backup-destinations/{id}/change-password", Tags: tags,
+		Summary: "Give a restic repository a new password.",
+		Description: "Adds a restic key for the new password (`restic key add`): no data is rewritten and the old key is kept, " +
+			"so an old recovery kit still opens the repository. Then stores the new password and returns the new recovery kit. " +
+			"`confirm` must be the destination's name. An empty `password` has the daemon generate one. " +
+			"Errors: `400 confirm_mismatch`, `400 invalid_password`, `400 same_password`, `400 invalid_destination`, " +
+			"`400 wrong_password` (the stored password no longer opens the repository), `400 repository_not_found`, " +
+			"`400 destination_unreachable`; `404 unknown_destination`; `409 destination_busy` while a backup, check or restore uses it.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
+	}, h.changePassword)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "browseBackupDestination", Method: http.MethodGet,
 		Path: "/backup-destinations/{id}/browse", Tags: tags,
 		Summary: "List the servers that have homelab-ngx backups in a restic destination.",
@@ -409,6 +427,8 @@ func problem(err error) error {
 		return httpx.Conflict("not_ready", "%s", err)
 	case errors.Is(err, ErrNameTaken):
 		return httpx.Conflict("name_taken", "%s", err)
+	case errors.Is(err, ErrDestinationBusy):
+		return httpx.Conflict("destination_busy", "%s", err)
 	case errors.Is(err, ErrDestinationInUse):
 		return httpx.Conflict("destination_in_use", "%s", err)
 	case errors.Is(err, ErrRepositoryExists):
@@ -607,6 +627,14 @@ func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*passwordOut, 
 		return nil, problem(err)
 	}
 	return &passwordOut{Body: pw}, nil
+}
+
+func (h *HTTP) changePassword(ctx context.Context, in *changePasswordIn) (*passwordChangedOut, error) {
+	out, err := h.svc.ChangePassword(ctx, in.Id, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &passwordChangedOut{Body: out}, nil
 }
 
 func (h *HTTP) planRestore(ctx context.Context, in *restorePlanIn) (*restorePlanOut, error) {

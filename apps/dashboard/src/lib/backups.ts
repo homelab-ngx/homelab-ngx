@@ -762,7 +762,7 @@ export function destinationInput(d: DestinationDraft, creating = true): Destinat
     out.restic = { repository: draftRepository(d) };
     if (creating) {
       out.restic.intent = d.intent;
-      if (d.intent === "existing" && d.password) out.restic.password = d.password;
+      if (d.password) out.restic.password = d.password;
     }
     const env = resticEnvMap(d.env);
     if (env) out.restic.env = env;
@@ -826,6 +826,17 @@ export function destinationProbeProblem(d: DestinationDraft): string {
   return "";
 }
 
+/** The characters a chosen repository password may use: a shell reads them as they are, so the recovery kit can be sourced. */
+const NEW_PASSWORD_RE = /^[A-Za-z0-9._+=@%:,/-]+$/;
+
+/** Why a password chosen for a new repository or a new key is refused, as the server checks it; "" when it is fine or empty. */
+export function newPasswordProblem(pw: string): string {
+  if (!pw) return "";
+  if (pw.length < 12 || pw.length > 128) return "A password has 12 to 128 characters.";
+  if (!NEW_PASSWORD_RE.test(pw)) return "A password uses letters, digits and - _ . + = @ % : , / only.";
+  return "";
+}
+
 /** Why a destination draft cannot be saved yet; "" when it can. creating is false on an edit. */
 export function destinationProblem(d: DestinationDraft, creating: boolean): string {
   if (!d.name.trim()) return "Name is required.";
@@ -837,6 +848,10 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
     const cred = credentialProblem(d, creating);
     if (cred) return cred;
     if (creating && d.intent === "existing" && !d.password) return "Repository password is required.";
+    if (creating && d.intent === "new") {
+      const pw = newPasswordProblem(d.password);
+      if (pw) return pw;
+    }
   }
   return "";
 }

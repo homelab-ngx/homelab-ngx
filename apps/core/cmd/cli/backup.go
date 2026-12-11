@@ -432,7 +432,8 @@ func destCmd() *cli.Command {
 		&cli.IntFlag{Name: "keep-monthly", Usage: "restic: monthly snapshots to keep"},
 		&cli.IntFlag{Name: "keep-yearly", Usage: "restic: yearly snapshots to keep"},
 		&cli.BoolFlag{Name: "value-stdin", Usage: "read the secret from stdin: s3 the secret access key; " +
-			"restic KEY=value lines (a recovery kit or RESTIC_PASSWORD + backend credentials)"},
+			"restic KEY=value lines (a recovery kit or RESTIC_PASSWORD + backend credentials; with --new, a RESTIC_PASSWORD line " +
+			"chooses the new repository's password, else the server generates one)"},
 	}
 	// overlay applies the flags that were given onto in.
 	overlay := func(c *cli.Context, in *backups.DestinationInput) error {
@@ -645,7 +646,7 @@ func destCmd() *cli.Command {
 						return err
 					}
 					if in.Restic != nil && in.Restic.Password != "" {
-						return fmt.Errorf("a repository's password cannot be changed; leave RESTIC_PASSWORD out")
+						return fmt.Errorf("leave RESTIC_PASSWORD out; change a repository's password with: homelab backup dest password %s", d.Name)
 					}
 					out, err := call[backups.Destination](c.Context, http.MethodPut, destPath(d.Id, ""), in)
 					if err != nil {
@@ -724,6 +725,49 @@ func destCmd() *cli.Command {
 					}
 					return emit(c, out, "Confirmed. Backups can now use "+d.Name)
 				})},
+			{
+				Name: "password", ArgsUsage: "<destination>",
+				Usage: "Give a restic repository a new password (flags go before the name). " +
+					"Adds a restic key for it; the old key stays, so old recovery kits still work",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "password-stdin", Usage: "read the new password from stdin (one line); without it the server generates one"},
+					&cli.StringFlag{Name: "kit-out", Usage: "write the new recovery kit to this file (mode 0600)"},
+				},
+				Action: one("homelab backup dest password [--password-stdin] [--kit-out <file>] <destination>", func(c *cli.Context, d backups.Destination) error {
+					if d.Kind != backups.KindRestic {
+						return fmt.Errorf("%s is not a restic destination; only a restic destination has a password", d.Name)
+					}
+					req := backups.PasswordChangeRequest{Confirm: d.Name}
+					if c.Bool("password-stdin") {
+						line, err := bufio.NewReader(io.LimitReader(os.Stdin, 4096)).ReadString('\n')
+						if err != nil && err != io.EOF {
+							return err
+						}
+						req.Password = strings.TrimRight(line, "\r\n")
+						if req.Password == "" {
+							return fmt.Errorf("stdin: no password; leave out --password-stdin to have the server generate one")
+						}
+					}
+					out, err := call[backups.DestinationPasswordChanged](c.Context, http.MethodPost, destPath(d.Id, "/change-password"), req)
+					if err != nil {
+						return err
+					}
+					kitOut := c.String("kit-out")
+					if kitOut != "" {
+						if err := os.WriteFile(kitOut, []byte(out.RecoveryKit), 0o600); err != nil {
+							return fmt.Errorf("the password of %s was changed, but writing the recovery kit to %s failed: %w "+
+								"(print it with: homelab backup dest reveal --kit %s)", d.Name, kitOut, err, d.Name)
+						}
+					}
+					human := "Changed the password of " + d.Name + ". The old password still opens the repository."
+					if kitOut != "" {
+						human += "\n\nNew recovery kit saved to " + kitOut
+					} else {
+						human += "\n\nNew recovery kit (save somewhere off this host):\n\n" + strings.TrimRight(out.RecoveryKit, "\n")
+					}
+					return emit(c, out, human)
+				}),
+			},
 			{Name: "reveal", Usage: "Print a restic repository's password (or --kit for the full recovery kit)", ArgsUsage: "<destination>",
 				Flags: []cli.Flag{&cli.BoolFlag{Name: "kit", Usage: "print the full recovery kit file"}},
 				Action: func(c *cli.Context) error {

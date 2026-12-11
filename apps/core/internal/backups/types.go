@@ -167,8 +167,8 @@ type ResticInput struct {
 	// Intent Required on create: "new" initializes an empty location at format 2 with a generated password; "existing" opens an existing homelab-ngx repository. Ignored on update.
 	Intent     DestinationIntent `json:"intent,omitempty" doc:"Required on create: new or existing."`
 	Repository string            `json:"repository" minLength:"1"`
-	// Password Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit.
-	Password string `json:"password,omitempty" doc:"Required when intent is existing. Leave empty when intent is new; the daemon generates one and returns it in the recovery kit."`
+	// Password Required when intent is existing. Optional when intent is new: 12 to 128 letters, digits or - _ . + = @ % : , / ; left empty, the daemon generates one. Either way it is in the recovery kit. Refused on update; see change-password.
+	Password string `json:"password,omitempty" doc:"Required when intent is existing. Optional when intent is new: 12 to 128 letters, digits or - _ . + = @ % : , / ; left empty, the daemon generates one. Either way it is in the recovery kit. Refused on update; see change-password."`
 	// Env Backend credentials as environment variables (AWS_ACCESS_KEY_ID, B2_ACCOUNT_KEY, ...). On update an absent value keeps the stored ones.
 	Env *map[string]string `json:"env,omitempty" doc:"Backend credentials as environment variables (AWS_ACCESS_KEY_ID, B2_ACCOUNT_KEY, ...). On update an absent value keeps the stored ones."`
 }
@@ -207,6 +207,8 @@ type DestinationProbe struct {
 	Detail      string              `json:"detail"`
 	RepoVersion int                 `json:"repo_version,omitempty"`
 	Summary     *DestinationSummary `json:"summary" doc:"Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise."`
+
+	keyID string // the key an add_key probe added
 }
 
 // DestinationTest is the outcome of trying a destination.
@@ -218,6 +220,23 @@ type DestinationTest struct {
 // RevealRequest confirms a recovery kit reveal by repeating the destination's name.
 type RevealRequest struct {
 	Confirm string `json:"confirm" doc:"The destination's name."`
+}
+
+// PasswordChangeRequest changes a restic destination's password.
+type PasswordChangeRequest struct {
+	Confirm string `json:"confirm" doc:"The destination's name."`
+	// Password The new password: 12 to 128 letters, digits or - _ . + = @ % : , / . Empty: the daemon generates one.
+	Password string `json:"password,omitempty" doc:"The new password: 12 to 128 letters, digits or - _ . + = @ % : , / . Empty: the daemon generates one."`
+}
+
+// DestinationPasswordChanged is a restic destination after a password change,
+// with its new recovery kit.
+type DestinationPasswordChanged struct {
+	Destination Destination `json:"destination"`
+	// GeneratedPassword The new password when the daemon generated it; empty when the operator chose it.
+	GeneratedPassword string `json:"generated_password,omitempty" doc:"The new password when the daemon generated it; empty when the operator chose it."`
+	RecoveryKit       string `json:"recovery_kit" doc:"The new recovery kit. The old kit still opens the repository: its key is kept."`
+	KeyId             string `json:"key_id" doc:"The id of the restic key added for the new password."`
 }
 
 // DestinationPassword is a restic repository's password and recovery kit.

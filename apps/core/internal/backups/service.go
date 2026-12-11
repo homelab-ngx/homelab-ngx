@@ -53,6 +53,8 @@ var (
 	ErrDestinationInUse = errors.New("destination is used by a backup")
 	// ErrNotReady means the backup cannot run as it is configured.
 	ErrNotReady = errors.New("backup is not ready to run")
+	// ErrDestinationBusy means a backup, check or restore uses the destination now.
+	ErrDestinationBusy = errors.New("destination is in use")
 	// ErrConfirm means a reveal was not confirmed with the destination's name.
 	ErrConfirm = errors.New("confirmation does not match the destination's name")
 	// ErrNotRunning means the backup has no run or preview to stop.

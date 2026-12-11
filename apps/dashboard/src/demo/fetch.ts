@@ -1309,6 +1309,25 @@ const posts: Acts<"post"> = {
       },
     };
   },
+  "/backup-destinations/{id}/change-password": (h, c) => {
+    const d = h.destinations.find((x) => x.id === Number(c.path.id));
+    if (!d) throw missing("destination");
+    if (d.kind !== "restic") throw new DemoProblem(400, "invalid_destination", "only a restic destination has a password");
+    if (String(c.body.confirm ?? "").trim() !== d.name)
+      throw new DemoProblem(400, "confirm_mismatch", "confirmation does not match the destination's name");
+    const chosen = String(c.body.password ?? "");
+    const password = chosen || "demo-new-restic-password-not-a-real-secret";
+    const repo = d.restic?.repository ?? "";
+    return {
+      status: 200,
+      body: {
+        destination: d,
+        ...(chosen ? {} : { generated_password: password }),
+        recovery_kit: `# homelab-ngx backup recovery kit: ${d.name}\n# Without this repository location, credentials and password, the backup cannot be read.\nRESTIC_REPOSITORY=${repo}\nRESTIC_PASSWORD=${password}\n`,
+        key_id: "0d1e2m3o",
+      },
+    };
+  },
   "/backup-destinations/{id}/check": (h, c) => {
     const d = h.destinations.find((x) => x.id === Number(c.path.id));
     if (!d) throw missing("destination");

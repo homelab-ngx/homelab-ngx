@@ -33,7 +33,11 @@ A stack whose state is on `/var` gets no snapshot. See
 ## The recovery kit
 
 Adding a new restic destination makes a recovery kit: a text file with the
-repository, the password and the logins for the storage behind it.
+repository, the password and the logins for the storage behind it. Type a
+password when you add the destination, or leave the field empty and the
+server makes one (32 random bytes). A typed password has 12 to 128
+characters, from letters, digits and `- _ . + = @ % : , /`, so the kit can
+be read by a shell with `set -a; . kit.txt`.
 
 ```
 # homelab-ngx backup recovery kit: offsite
@@ -53,6 +57,22 @@ The kit is the only thing a new server needs to read the backup. Without
 the password the backup can't be read by anyone, and there is no reset.
 Lost logins for the storage can be made again in the storage provider's
 account; the password can't.
+
+### Changing the password
+
+*Change Password* on a restic destination, or `homelab backup dest password
+<destination>`, gives the repository a new password and shows the new kit.
+It runs `restic key add`: the new password gets a key of its own and no
+backup is rewritten. The old key stays, so the old kit still opens the
+repository, and so does a stopped server that shares it. To read the new
+password from stdin, pass `--password-stdin`; without it the server makes
+one.
+
+The change is refused while a backup, a repository check or a restore uses
+the destination. The server does not remove old keys. If an old password
+leaked, remove its key by hand: `restic key list` shows each key with the
+host and user that added it, and `restic key remove <id>` removes one. A
+key removed this way no longer opens the repository, from any kit.
 
 ## Restoring on a new server
 

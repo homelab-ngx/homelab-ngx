@@ -268,3 +268,102 @@ func TestProbeFlagMismatchRefused(t *testing.T) {
 		t.Fatalf("mismatched --probe = %d, want %d (%s)", code, exitUsage, stderr.String())
 	}
 }
+
+func TestProbeAddKey(t *testing.T) {
+	newRepo := func(e *env) runfile.Destination {
+		dest := e.restic(1, "repo", false)
+		os.MkdirAll(dest.Repository, 0o700)
+		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
+		return dest
+	}
+
+	t.Run("adds a key, keeps the old one and checks the new one", func(t *testing.T) {
+		e := newEnv(t)
+		dest := newRepo(e)
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1", KeyHost: "srv-1", KeyUser: "homelab-ngx"}
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st, stderr := e.runProbe(e.spec)
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || st.Probe.KeyID != "558aa63d53441e29bd1e6484e102de03" {
+			t.Fatalf("add key = exit %d probe %+v\n%s", code, st.Probe, stderr)
+		}
+		calls := e.calls()
+		if got := strings.Join(e.verbs("restic"), " "); got != "cat key cat" {
+			t.Fatalf("restic calls = %q, want cat key cat", got)
+		}
+		add := calls[1].Args
+		if add[1] != "add" || !slices.Contains(add, "--new-password-file") || !slices.Contains(add, "srv-1") || !slices.Contains(add, "homelab-ngx") {
+			t.Errorf("key add args = %q", add)
+		}
+		for _, a := range add {
+			if strings.Contains(a, "a-new-password-1") {
+				t.Errorf("the new password is in argv: %q", add)
+			}
+		}
+		if !fakeKeyOK(dest.Repository, "a-new-password-1") || !fakeKeyOK(dest.Repository, "restic-secret") {
+			t.Errorf("both keys should open the repository")
+		}
+		if left, _ := filepath.Glob(filepath.Join(e.spec.WorkDir, "*.newkey")); len(left) != 0 {
+			t.Errorf("new password file left behind: %v", left)
+		}
+	})
+
+	t.Run("wrong current password adds nothing", func(t *testing.T) {
+		e := newEnv(t)
+		dest := newRepo(e)
+		dest.Password = "not-the-password"
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
+		e.spec.Destinations = []runfile.Destination{dest}
+		code, st, _ := e.runProbe(e.spec)
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusWrongPassword {
+			t.Fatalf("add key wrong password = exit %d probe %+v", code, st.Probe)
+		}
+		if got := strings.Join(e.verbs("restic"), " "); got != "cat" {
+			t.Errorf("restic calls = %q, want cat only", got)
+		}
+	})
+
+	t.Run("missing repository", func(t *testing.T) {
+		e := newEnv(t)
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
+		e.spec.Destinations = []runfile.Destination{e.restic(1, "none", false)}
+		code, st, _ := e.runProbe(e.spec)
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusNotFound {
+			t.Fatalf("add key no repo = exit %d probe %+v", code, st.Probe)
+		}
+	})
+
+	t.Run("key add fails", func(t *testing.T) {
+		e := newEnv(t)
+		t.Setenv("FAKE_RESTIC", "keyfail")
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
+		e.spec.Destinations = []runfile.Destination{newRepo(e)}
+		code, st, _ := e.runProbe(e.spec)
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusUnreachable || !strings.Contains(st.Probe.Error, "AccessDenied") {
+			t.Fatalf("add key fail = exit %d probe %+v", code, st.Probe)
+		}
+	})
+
+	t.Run("new key that does not open the repository", func(t *testing.T) {
+		e := newEnv(t)
+		t.Setenv("FAKE_RESTIC", "keybroken")
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
+		e.spec.Destinations = []runfile.Destination{newRepo(e)}
+		code, st, _ := e.runProbe(e.spec)
+		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.ProbeStatusOK || !strings.Contains(st.Probe.Error, "does not open") {
+			t.Fatalf("add key unverified = exit %d probe %+v", code, st.Probe)
+		}
+	})
+
+	t.Run("no new password", func(t *testing.T) {
+		e := newEnv(t)
+		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey}
+		e.spec.Destinations = []runfile.Destination{newRepo(e)}
+		code, st, _ := e.runProbe(e.spec)
+		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.ProbeStatusOK {
+			t.Fatalf("add key without password = exit %d probe %+v", code, st.Probe)
+		}
+		if len(e.verbs("restic")) != 0 {
+			t.Errorf("restic ran without a new password")
+		}
+	})
+}

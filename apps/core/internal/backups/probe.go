@@ -111,7 +111,8 @@ func localWritePaths(repo string, allowParent bool) []string {
 	return write
 }
 
-func (s *Service) runProbe(ctx context.Context, name, repo, password string, env map[string]string, mode string, doInit bool) (DestinationProbe, error) {
+func (s *Service) runProbe(ctx context.Context, name, repo, password string, env map[string]string, ps runfile.ProbeSpec) (DestinationProbe, error) {
+	mode, doInit := ps.Mode, ps.Init
 	seq := probeSeq.Add(1)
 	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("probe-%d-%d", s.now().UnixNano(), seq))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -132,7 +133,7 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 		Backup:       "probe",
 		WorkDir:      dir,
 		CacheDir:     s.cfg.CacheDir,
-		Probe:        &runfile.ProbeSpec{Mode: mode, Init: doInit},
+		Probe:        &ps,
 		Destinations: []runfile.Destination{dest},
 	}
 	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
@@ -174,6 +175,7 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 		Status:      ProbeStatus(st.Probe.Status),
 		Detail:      st.Probe.Error,
 		RepoVersion: st.Probe.RepoVersion,
+		keyID:       st.Probe.KeyID,
 	}
 	if res.Ok {
 		switch mode {
@@ -235,7 +237,7 @@ func (s *Service) ProbeDestination(ctx context.Context, in DestinationProbeInput
 			return DestinationProbe{}, err
 		}
 	}
-	return s.runProbe(ctx, "probe", cfg.Restic.Repository, pw, sec.Env, mode, false)
+	return s.runProbe(ctx, "probe", cfg.Restic.Repository, pw, sec.Env, runfile.ProbeSpec{Mode: mode})
 }
 
 // RefreshDestinationSummary reads `restic snapshots --json --tag homelab-ngx`
@@ -267,7 +269,7 @@ func (s *Service) RefreshDestinationSummary(ctx context.Context, id int64) (Dest
 	if err != nil {
 		return Destination{}, err
 	}
-	res, err := s.runProbe(ctx, row.Name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeSummary, false)
+	res, err := s.runProbe(ctx, row.Name, cfg.Restic.Repository, sec.Password, sec.Env, runfile.ProbeSpec{Mode: runfile.ProbeSummary})
 	if err != nil {
 		return Destination{}, err
 	}

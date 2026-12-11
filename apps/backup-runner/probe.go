@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -232,6 +233,10 @@ type snapshotMetaHeader struct {
 func (t *resticTool) probe(ctx context.Context, ps runfile.ProbeSpec) runfile.ProbeResult {
 	switch ps.Mode {
 	case runfile.ProbeNew, runfile.ProbeExisting, runfile.ProbeSummary:
+	case runfile.ProbeAddKey:
+		if ps.NewPassword == "" {
+			return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: "no new password to add"}
+		}
 	default:
 		return runfile.ProbeResult{
 			Status: runfile.ProbeStatusUnreachable,
@@ -269,6 +274,10 @@ func (t *resticTool) probe(ctx context.Context, ps runfile.ProbeSpec) runfile.Pr
 			Status: runfile.ProbeStatusUnreachable,
 			Error:  exitError("restic", code, resticErrorFromOutput(stdout, stderr)),
 		}
+	}
+
+	if ps.Mode == runfile.ProbeAddKey {
+		return t.addKey(ctx, ps)
 	}
 
 	var cfg resticRepoConfig
@@ -309,6 +318,78 @@ func (t *resticTool) probe(ctx context.Context, ps runfile.ProbeSpec) runfile.Pr
 		RepoVersion: cfg.Version,
 		Servers:     servers,
 	}
+}
+
+// resticKeyAddedRE matches `restic key add`'s line naming the new key.
+var resticKeyAddedRE = regexp.MustCompile(`saved new key with ID ([0-9a-f]+)`)
+
+// addKey adds a key for ps.NewPassword with `restic key add`, which wraps the
+// repository's master key with the new password: no data is rewritten and
+// every existing key, the current one included, keeps working. It then opens
+// the repository with the new password alone, so the daemon stores a password
+// that is known to work.
+func (t *resticTool) addKey(ctx context.Context, ps runfile.ProbeSpec) runfile.ProbeResult {
+	newFile := filepath.Join(t.r.spec.WorkDir, fmt.Sprintf("dest-%d.restic.newkey", t.dest.ID))
+	if err := os.WriteFile(newFile, []byte(ps.NewPassword), 0o600); err != nil {
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: fmt.Sprintf("write the new password file: %v", err)}
+	}
+	defer os.Remove(newFile)
+
+	args := []string{"key", "add", "--new-password-file", newFile}
+	if ps.KeyHost != "" {
+		args = append(args, "--host", ps.KeyHost)
+	}
+	if ps.KeyUser != "" {
+		args = append(args, "--user", ps.KeyUser)
+	}
+	t.r.log.printf("restic: adding a key")
+	actx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	stdout, stderr, code, gaveUp, err := runProbeCapture(actx, t.bin, args, t.env, maxMetaStdout)
+	switch {
+	case gaveUp != "":
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: gaveUp}
+	case err != nil:
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: err.Error()}
+	case actx.Err() != nil && ctx.Err() == nil:
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, Error: fmt.Sprintf("no answer from the repository within %s", checkTimeout)}
+	case code == resticWrongPassword:
+		return runfile.ProbeResult{Status: runfile.ProbeStatusWrongPassword, Error: errWrongPassword}
+	case code != 0:
+		return runfile.ProbeResult{
+			Status: runfile.ProbeStatusUnreachable,
+			Error:  exitError("restic", code, resticErrorFromOutput(stdout, stderr)),
+		}
+	}
+	keyID := ""
+	if m := resticKeyAddedRE.FindSubmatch(stdout); m != nil {
+		keyID = string(m[1])
+	}
+
+	// The new password alone must open the repository.
+	env := make([]string, 0, len(t.env))
+	for _, kv := range t.env {
+		if !strings.HasPrefix(kv, "RESTIC_PASSWORD_FILE=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "RESTIC_PASSWORD_FILE="+newFile)
+	vctx, vcancel := context.WithTimeout(ctx, checkTimeout)
+	defer vcancel()
+	vout, verr, vcode, vgaveUp, err := runProbeCapture(vctx, t.bin, []string{"cat", "config", "--json"}, env, maxMetaStdout)
+	switch {
+	case vgaveUp != "":
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, KeyID: keyID, Error: vgaveUp}
+	case err != nil:
+		return runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, KeyID: keyID, Error: err.Error()}
+	case vcode != 0:
+		return runfile.ProbeResult{
+			Status: runfile.ProbeStatusUnreachable, KeyID: keyID,
+			Error: "the new key was added but does not open the repository: " +
+				exitError("restic", vcode, resticErrorFromOutput(vout, verr)),
+		}
+	}
+	return runfile.ProbeResult{Status: runfile.ProbeStatusOK, KeyID: keyID}
 }
 
 func (t *resticTool) probeNew(ctx context.Context, doInit bool, stdout, stderr []byte, code int) runfile.ProbeResult {

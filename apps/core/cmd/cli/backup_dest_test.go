@@ -216,3 +216,67 @@ func TestBackupDestListRefreshAndRevealKit(t *testing.T) {
 		t.Errorf("reveal --kit = %q %v", kitOut, err)
 	}
 }
+
+func TestBackupDestPasswordChange(t *testing.T) {
+	kit := "# homelab-ngx backup recovery kit: Offsite\nRESTIC_REPOSITORY=/mnt/repo\nRESTIC_PASSWORD=chosen-password-1\n"
+	var got backups.PasswordChangeRequest
+	calls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/backup-destinations", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]backups.Destination{
+			{Id: 4, Name: "Offsite", Kind: backups.KindRestic, Restic: &backups.ResticSettings{Repository: "/mnt/repo", EnvNames: []string{}}},
+			{Id: 5, Name: "Mirror", Kind: backups.KindS3},
+		})
+	})
+	mux.HandleFunc("POST /api/backup-destinations/4/change-password", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		got = backups.PasswordChangeRequest{}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(backups.DestinationPasswordChanged{
+			Destination: backups.Destination{Id: 4, Name: "Offsite", Kind: backups.KindRestic},
+			RecoveryKit: kit, KeyId: "abc",
+		})
+	})
+	serve(t, mux)
+
+	var out string
+	var err error
+	withStdin(t, "chosen-password-1\n", func() {
+		out, err = captureStdout(t, func() error {
+			return runApp(t, "backup", "dest", "password", "--password-stdin", "Offsite")
+		})
+	})
+	if err != nil {
+		t.Fatalf("dest password: %v", err)
+	}
+	if got.Confirm != "Offsite" || got.Password != "chosen-password-1" {
+		t.Errorf("request = %+v", got)
+	}
+	if !strings.Contains(out, "RESTIC_PASSWORD=chosen-password-1") || !strings.Contains(out, "old password still opens") {
+		t.Errorf("stdout = %q", out)
+	}
+
+	kitFile := filepath.Join(t.TempDir(), "kit.txt")
+	if _, err := captureStdout(t, func() error {
+		return runApp(t, "backup", "dest", "password", "--kit-out", kitFile, "Offsite")
+	}); err != nil {
+		t.Fatalf("dest password generated: %v", err)
+	}
+	if got.Password != "" {
+		t.Errorf("generated change sent password %q", got.Password)
+	}
+	if b, err := os.ReadFile(kitFile); err != nil || string(b) != kit {
+		t.Errorf("kit file = %q %v", b, err)
+	}
+
+	if err := runApp(t, "backup", "dest", "password", "Mirror"); err == nil || !strings.Contains(err.Error(), "not a restic destination") {
+		t.Errorf("s3 err = %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("change-password calls = %d, want 2", calls)
+	}
+}

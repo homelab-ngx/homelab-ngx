@@ -242,7 +242,9 @@ func TestDestinationValidation(t *testing.T) {
 		{"restic keep too large", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Keep.Daily = 10000 }), "invalid_keep"},
 		{"restic missing intent", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Intent = "" }), "invalid_intent"},
 		{"restic bad intent", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Intent = "other" }), "invalid_intent"},
-		{"restic new with password", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Password = "secret" }), "invalid_destination"},
+		{"restic new with short password", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Password = "secret" }), "invalid_password"},
+		{"restic new with spaced password", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Password = "correct horse battery" }), "invalid_password"},
+		{"restic new with shell password", mod(resticInput("x", "/r", ""), func(d *DestinationInput) { d.Restic.Password = "dollar$ign-password" }), "invalid_password"},
 		{"restic existing without password", mod(resticInput("x", "/r", "secret"), func(d *DestinationInput) { d.Restic.Password = "" }), "invalid_destination"},
 	}
 	for _, c := range cases {

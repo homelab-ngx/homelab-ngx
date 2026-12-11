@@ -12,6 +12,7 @@ import {
   destinationProbeInput,
   destinationProbeProblem,
   destinationProblem,
+  newPasswordProblem,
   draftOf,
   draftProblem,
   ignoredStacks,
@@ -287,11 +288,17 @@ describe("destination draft", () => {
     expect(destinationProblem(d, true)).toMatch(/Secret access key/);
   });
 
-  it("sends restic intent on create, password only for existing, and omits both on edit", () => {
+  it("sends restic intent on create, a chosen or existing password, and omits both on edit", () => {
     const d = destinationDraft(null);
-    Object.assign(d, { name: "disk", kind: "restic", repoType: "other", address: "/mnt/repo", password: "typed" });
+    Object.assign(d, { name: "disk", kind: "restic", repoType: "other", address: "/mnt/repo", password: "" });
     d.env = [{ name: "B2_ACCOUNT_KEY", value: "k" }, { name: " ", value: "x" }];
     expect(destinationInput(d, true).restic).toEqual({ intent: "new", repository: "/mnt/repo", env: { B2_ACCOUNT_KEY: "k" } });
+    d.password = "typed";
+    expect(destinationProblem(d, true)).toMatch(/12 to 128/);
+    d.password = "chosen-password-1";
+    expect(destinationProblem(d, true)).toBe("");
+    expect(destinationInput(d, true).restic).toEqual({ intent: "new", repository: "/mnt/repo", password: "chosen-password-1", env: { B2_ACCOUNT_KEY: "k" } });
+    d.password = "typed";
     expect(destinationInput(d, true).keep).toEqual(KEEP_PRESETS.standard.keep);
     d.intent = "existing";
     expect(destinationInput(d, true).restic).toEqual({ intent: "existing", repository: "/mnt/repo", password: "typed", env: { B2_ACCOUNT_KEY: "k" } });
@@ -565,5 +572,16 @@ describe("ticking stacks", () => {
 describe("timeLimitLabel", () => {
   it("writes hours as days where it can", () => {
     expect([24, 72, 168, 720, 0, 1, 30].map(timeLimitLabel)).toEqual(["1 day", "3 days", "7 days", "30 days", "No limit", "1 hour", "30 hours"]);
+  });
+});
+
+describe("newPasswordProblem", () => {
+  it("takes an empty password (generated) and refuses what the server refuses", () => {
+    expect(newPasswordProblem("")).toBe("");
+    expect(newPasswordProblem("abc-DEF_123.+=@%:,/")).toBe("");
+    expect(newPasswordProblem("short")).toMatch(/12 to 128/);
+    expect(newPasswordProblem("x".repeat(129))).toMatch(/12 to 128/);
+    expect(newPasswordProblem("correct horse battery")).toMatch(/letters, digits/);
+    expect(newPasswordProblem("dollar$ign-password")).toMatch(/letters, digits/);
   });
 });

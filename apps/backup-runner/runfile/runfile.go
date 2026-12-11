@@ -167,6 +167,10 @@ const (
 	ProbeNew      = "new"
 	ProbeExisting = "existing"
 	ProbeSummary  = "summary"
+	// ProbeAddKey adds a key for NewPassword to an existing repository
+	// (`restic key add`), keeping every other key, and checks that the new
+	// password opens the repository.
+	ProbeAddKey = "add_key"
 )
 
 // ProbeSpec configures --probe mode.
@@ -175,6 +179,11 @@ type ProbeSpec struct {
 	// Init runs `restic init --repository-version 2` when Mode is ProbeNew and
 	// the location is empty.
 	Init bool `json:"init,omitempty"`
+	// NewPassword is the password of the key ProbeAddKey adds.
+	NewPassword string `json:"new_password,omitempty"`
+	// KeyHost and KeyUser label the added key in `restic key list`.
+	KeyHost string `json:"key_host,omitempty"`
+	KeyUser string `json:"key_user,omitempty"`
 }
 
 // Probe status values for ProbeResult.Status.
@@ -205,6 +214,8 @@ type ProbeResult struct {
 	RepoVersion int             `json:"repo_version,omitempty"`
 	Initialized bool            `json:"initialized,omitempty"`
 	Servers     []ServerSummary `json:"servers,omitempty"`
+	// KeyID is the id of the key ProbeAddKey added.
+	KeyID string `json:"key_id,omitempty"`
 }
 
 // RestorePlanStackReq selects one stack (and optional snapshot id; empty or

@@ -146,6 +146,8 @@
   const showRepository = $derived(draft.repoType !== "local" && draft.repoType !== "other" && repository !== "");
 
   function pickIntent(intent: DestinationIntent) {
+    // A password typed for one intent means something else in the other.
+    if (draft.intent !== intent) draft.password = "";
     draft.intent = intent;
     if (intent === "existing") draft.kind = "restic";
     error = "";
@@ -388,6 +390,17 @@
             </div>
           {/if}
         </fieldset>
+      {/if}
+
+      {#if creating && draft.intent === "new"}
+        <div class="grid gap-1">
+          <label for="{id}-new-password" class="text-muted">
+            <Help label="Repository Password">
+              Leave empty to have one generated. Either way it goes in the recovery kit. 12 to 128 letters, digits or - _ . + = @ % : , /
+            </Help>
+          </label>
+          <input id="{id}-new-password" class="input" type="password" autocomplete="new-password" placeholder="Generated" bind:value={draft.password} />
+        </div>
       {/if}
 
       {#if creating && draft.intent === "existing"}
