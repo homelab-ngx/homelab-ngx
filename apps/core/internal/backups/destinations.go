@@ -151,9 +151,15 @@ func buildDestination(in DestinationInput, old *destSecret) (destConfig, destSec
 		if in.Restic.Env != nil {
 			env := map[string]string{}
 			for k, v := range *in.Restic.Env {
-				if !envNameRE.MatchString(k) || strings.HasPrefix(k, "RESTIC_PASSWORD") || k == "RESTIC_REPOSITORY" ||
+				// A credential's name is the environment variable restic reads it
+				// from (B2_ACCOUNT_ID), not the credential itself (the key id).
+				if !envNameRE.MatchString(k) {
+					return cfg, sec, invalid("invalid_credential",
+						"a credential name is an environment variable name such as B2_ACCOUNT_ID, not %q", k)
+				}
+				if strings.HasPrefix(k, "RESTIC_PASSWORD") || k == "RESTIC_REPOSITORY" ||
 					k == "RESTIC_CACHE_DIR" || k == "PATH" || k == "HOME" {
-					return cfg, sec, invalid("invalid_credential", "%q cannot be used as a credential name", k)
+					return cfg, sec, invalid("invalid_credential", "%s is set by the server and cannot be a credential", k)
 				}
 				if strings.ContainsAny(v, "\n\r\x00") {
 					return cfg, sec, invalid("invalid_credential", "the value of %s cannot span lines", k)

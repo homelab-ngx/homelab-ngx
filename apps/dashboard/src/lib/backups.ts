@@ -583,15 +583,111 @@ export interface DestinationDraft {
   prefix: string;
   accessKeyId: string;
   secretAccessKey: string;
-  repository: string;
+  /** The restic backend; the address field is read in its terms. */
+  repoType: RepoType;
+  /** The repository without its backend prefix or an implied https://. */
+  address: string;
   password: string;
-  /** null leaves the stored credentials as they are. */
+  /** null leaves the stored credentials as they are. A typed backend's rows carry its CREDENTIAL_NAMES. */
   env: { name: string; value: string }[] | null;
   deleteRemoved: boolean;
   keep: Keep;
 }
 
+// ---- a restic repository as a backend and an address ----
+
+/**
+ * The restic backends the form offers. Each has named credential fields; the
+ * operator never types an environment variable's name. "other" is only a
+ * stored repository none of them fits (one added through the API): it is
+ * shown as written and keeps its stored credentials.
+ */
+export type RepoType = "s3" | "b2" | "rest" | "local" | "other";
+export const REPO_TYPES: RepoType[] = ["s3", "b2", "rest", "local"];
+
+/** The environment variables restic reads for each backend, in the order the form shows them. */
+export const CREDENTIAL_NAMES: Record<RepoType, string[]> = {
+  s3: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
+  b2: ["B2_ACCOUNT_ID", "B2_ACCOUNT_KEY"],
+  rest: ["RESTIC_REST_USERNAME", "RESTIC_REST_PASSWORD"],
+  local: [],
+  other: [],
+};
+
+/** Backends whose credentials must all be given; a REST server may run without them. */
+const CREDENTIALS_REQUIRED: Record<RepoType, boolean> = { s3: true, b2: true, rest: false, local: false, other: false };
+
+const SCHEME = /^https?:\/\//;
+
+/** The restic repository string for a backend and an address: https:// and the backend prefix are implied. */
+export function repositoryOf(type: RepoType, address: string): string {
+  let a = address.trim();
+  if (!a) return "";
+  switch (type) {
+    case "s3":
+    case "rest": {
+      if (a.startsWith(`${type}:`)) a = a.slice(type.length + 1);
+      return `${type}:${SCHEME.test(a) ? a : `https://${a}`}`;
+    }
+    case "b2": {
+      if (a.startsWith("b2:")) a = a.slice(3);
+      // restic writes b2:bucket:folder; bucket/folder is what the provider's page shows.
+      if (!a.includes(":")) a = a.replace("/", ":");
+      return `b2:${a}`;
+    }
+    default:
+      return a;
+  }
+}
+
+/** Splits a stored repository string back into the form's backend and address. */
+export function splitRepository(repo: string): { repoType: RepoType; address: string } {
+  const r = repo.trim();
+  if (r.startsWith("s3:") || r.startsWith("rest:")) {
+    const type = r.startsWith("s3:") ? "s3" : "rest";
+    const rest = r.slice(type.length + 1);
+    return { repoType: type, address: rest.startsWith("https://") ? rest.slice(8) : rest };
+  }
+  if (r.startsWith("b2:")) return { repoType: "b2", address: r.slice(3).replace(":", "/") };
+  if (r.startsWith("/")) return { repoType: "local", address: r };
+  return { repoType: "other", address: r };
+}
+
+/** The credential rows for a backend, keeping the values already typed under the same names. */
+export function credentialRows(type: RepoType, current: { name: string; value: string }[]): { name: string; value: string }[] {
+  return CREDENTIAL_NAMES[type].map((name) => ({ name, value: current.find((e) => e.name.trim() === name)?.value ?? "" }));
+}
+
+/** The backend a repository and its credentials fit: a typed one only when every credential is one of its names. */
+export function repoTypeFor(repo: string, envNames: string[]): { repoType: RepoType; address: string } {
+  const split = splitRepository(repo);
+  const names = CREDENTIAL_NAMES[split.repoType];
+  if (split.repoType !== "other" && envNames.every((n) => names.includes(n))) return split;
+  return { repoType: "other", address: repo.trim() };
+}
+
+/**
+ * Moves a draft to another backend. The address is carried over in the new
+ * backend's terms where it can be; stored credentials (env null) are replaced,
+ * since they belong to the old backend.
+ */
+export function switchRepoType(d: DestinationDraft, type: RepoType): void {
+  if (type === d.repoType) return;
+  const full = draftRepository(d);
+  if (type === "other") d.address = full;
+  else {
+    const split = splitRepository(full);
+    if (split.repoType === type) d.address = split.address;
+  }
+  d.env = credentialRows(type, d.env ?? []);
+  d.repoType = type;
+}
+
+/** The draft's restic repository string. */
+export const draftRepository = (d: Pick<DestinationDraft, "repoType" | "address">) => repositoryOf(d.repoType, d.address);
+
 export function destinationDraft(d: Destination | null, initialIntent: DestinationIntent = "new"): DestinationDraft {
+  const repo = d?.restic ? repoTypeFor(d.restic.repository, d.restic.env_names) : { repoType: "s3" as RepoType, address: "" };
   return {
     name: d?.name ?? "",
     kind: d?.kind ?? "restic",
@@ -602,9 +698,9 @@ export function destinationDraft(d: Destination | null, initialIntent: Destinati
     prefix: d?.s3?.prefix ?? "",
     accessKeyId: d?.s3?.access_key_id ?? "",
     secretAccessKey: "",
-    repository: d?.restic?.repository ?? "",
+    ...repo,
     password: "",
-    env: d ? null : [],
+    env: d ? null : credentialRows(repo.repoType, []),
     deleteRemoved: d?.delete_removed ?? false,
     keep: d ? { ...d.keep } : { ...KEEP_PRESETS.standard.keep },
   };
@@ -635,7 +731,7 @@ export function destinationInput(d: DestinationDraft, creating = true): Destinat
       monthly: Number(d.keep.monthly) || 0,
       yearly: Number(d.keep.yearly) || 0,
     };
-    out.restic = { repository: d.repository.trim() };
+    out.restic = { repository: draftRepository(d) };
     if (creating) {
       out.restic.intent = d.intent;
       if (d.intent === "existing" && d.password) out.restic.password = d.password;
@@ -653,7 +749,7 @@ export function destinationProbeInput(d: DestinationDraft): DestinationProbeInpu
     kind: "restic",
     restic: {
       intent: d.intent,
-      repository: d.repository.trim(),
+      repository: draftRepository(d),
       ...(d.intent === "existing" && d.password ? { password: d.password } : {}),
       ...(env ? { env } : {}),
     },
@@ -662,7 +758,7 @@ export function destinationProbeInput(d: DestinationDraft): DestinationProbeInpu
 
 /** A key for the fields a restic probe inspects; changes invalidate an earlier probe. */
 export function probeKey(d: DestinationDraft): string {
-  return JSON.stringify([d.intent, d.repository.trim(), d.password, (d.env ?? []).map((e) => [e.name.trim(), e.value])]);
+  return JSON.stringify([d.intent, draftRepository(d), d.password, (d.env ?? []).map((e) => [e.name.trim(), e.value])]);
 }
 
 /** Parses a recovery kit text file into repository, password and backend credentials. */
@@ -684,9 +780,20 @@ export function parseRecoveryKit(text: string): { repository: string; password: 
   return { repository, password, env };
 }
 
+/** Why the draft's credentials cannot be sent; "" when they can or stay as stored. */
+function credentialProblem(d: DestinationDraft, creating: boolean): string {
+  if (d.env === null) return "";
+  if (CREDENTIALS_REQUIRED[d.repoType] && d.env.some((e) => !e.value)) {
+    return "Both storage credentials are required.";
+  }
+  return "";
+}
+
 /** Why an existing restic repository cannot be probed yet; "" when it can. */
 export function destinationProbeProblem(d: DestinationDraft): string {
-  if (!d.repository.trim()) return "Repository is required.";
+  if (!d.address.trim()) return "Repository is required.";
+  const cred = credentialProblem(d, true);
+  if (cred) return cred;
   if (d.intent === "existing" && !d.password) return "Repository password is required.";
   return "";
 }
@@ -698,7 +805,9 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
     if (!d.endpoint.trim() || !d.bucket.trim() || !d.accessKeyId.trim()) return "Endpoint, bucket and access key id are required.";
     if (creating && !d.secretAccessKey) return "Secret access key is required.";
   } else {
-    if (!d.repository.trim()) return "Repository is required.";
+    if (!d.address.trim()) return "Repository is required.";
+    const cred = credentialProblem(d, creating);
+    if (cred) return cred;
     if (creating && d.intent === "existing" && !d.password) return "Repository password is required.";
   }
   return "";

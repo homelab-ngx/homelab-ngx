@@ -7,7 +7,12 @@
   import PathInput from "#lib/components/PathInput.svelte";
   import { ago, stamp } from "#lib/format.ts";
   import {
+    credentialRows,
     destinationDraft,
+    draftRepository,
+    REPO_TYPES,
+    repoTypeFor,
+    switchRepoType,
     destinationInput,
     destinationProbeInput,
     destinationProbeProblem,
@@ -22,6 +27,7 @@
     type DestinationIntent,
     type DestinationProbe,
     type KeepPreset,
+    type RepoType,
   } from "#lib/backups.ts";
 
   interface Props {
@@ -62,6 +68,54 @@
     { kind: "s3", about: "Cannot be restored" },
   ];
 
+  /** How each backend's address field reads. */
+  const REPO: Record<RepoType, { label: string; field: string; placeholder: string; help: string }> = {
+    s3: {
+      label: "S3-Compatible Storage",
+      field: "Address",
+      placeholder: "s3.eu-central-003.backblazeb2.com/bucket/homelab",
+      help: "The provider's S3 endpoint, then the bucket and a folder in it. https:// is implied.",
+    },
+    b2: {
+      label: "Backblaze B2",
+      field: "Bucket and Folder",
+      placeholder: "bucket/homelab",
+      help: "The bucket's name, then a folder in it, as on the bucket's page.",
+    },
+    rest: {
+      label: "REST Server",
+      field: "Address",
+      placeholder: "backup.example.com:8000/homelab",
+      help: "The address of a restic REST server. https:// is implied.",
+    },
+    local: {
+      label: "Folder on This Server",
+      field: "Folder",
+      placeholder: "/mnt/usb/backups",
+      help: "A folder on a disk of this server, such as a USB disk.",
+    },
+    other: {
+      label: "Other",
+      field: "Repository",
+      placeholder: "",
+      help: "A repository no listed storage type fits, as restic writes it.",
+    },
+  };
+
+  /** Labels for the credentials a typed backend asks for; secret ones are masked. */
+  const CREDENTIAL: Record<string, { label: string; secret: boolean }> = {
+    AWS_ACCESS_KEY_ID: { label: "Access Key ID", secret: false },
+    AWS_SECRET_ACCESS_KEY: { label: "Secret Access Key", secret: true },
+    B2_ACCOUNT_ID: { label: "Key ID", secret: false },
+    B2_ACCOUNT_KEY: { label: "Application Key", secret: true },
+    RESTIC_REST_USERNAME: { label: "Username", secret: false },
+    RESTIC_REST_PASSWORD: { label: "Password", secret: true },
+  };
+
+  const repository = $derived(draftRepository(draft));
+  /** The full restic string is shown only where the field leaves part of it implied. */
+  const showRepository = $derived(draft.repoType !== "local" && draft.repoType !== "other" && repository !== "");
+
   function pickIntent(intent: DestinationIntent) {
     draft.intent = intent;
     if (intent === "existing") draft.kind = "restic";
@@ -73,9 +127,16 @@
     if (!file) return;
     try {
       const parsed = parseRecoveryKit(await file.text());
-      if (parsed.repository) draft.repository = parsed.repository;
+      if (parsed.repository) {
+        const repo = repoTypeFor(parsed.repository, parsed.env.map((e) => e.name));
+        if (repo.repoType === "other") {
+          error = "The recovery kit's storage is not one this form offers.";
+          return;
+        }
+        Object.assign(draft, repo);
+      }
       if (parsed.password) draft.password = parsed.password;
-      if (parsed.env.length > 0) draft.env = parsed.env;
+      if (parsed.env.length > 0) draft.env = credentialRows(draft.repoType, parsed.env);
       error = "";
     } catch {
       error = "Could not read the recovery kit file.";
@@ -227,42 +288,69 @@
       {/if}
 
       <div class="grid gap-1">
-        <label for="{id}-repo" class="text-muted">
-          <Help label="Repository">
-            Where restic keeps the snapshots: a folder such as /mnt/usb/backups, or an address such as s3:https://host/bucket/folder or b2:bucket:folder.
-            Passwords go in the credentials below, not in the address.
-          </Help>
+        <label for="{id}-repo-type" class="text-muted">
+          <Help label="Storage">Where restic keeps the snapshots. Any S3-compatible provider works under S3-Compatible Storage.</Help>
         </label>
-        <PathInput id="{id}-repo" listRoot={false} placeholder="s3:https://s3.example.com/bucket/homelab" bind:value={draft.repository} />
+        <select id="{id}-repo-type" class="input" value={draft.repoType} onchange={(e) => switchRepoType(draft, e.currentTarget.value as RepoType)}>
+          {#each draft.repoType === "other" ? [...REPO_TYPES, "other" as const] : REPO_TYPES as t (t)}
+            <option value={t}>{REPO[t].label}</option>
+          {/each}
+        </select>
       </div>
 
-      <fieldset class="grid gap-2">
-        <legend class="mb-1 text-muted">
-          <Help label="Storage Credentials">
-            The keys the repository's storage asks for, under restic's names: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for S3, B2_ACCOUNT_ID and
-            B2_ACCOUNT_KEY for Backblaze. A folder on a disk needs none.
-          </Help>
-        </legend>
-        {#if draft.env === null}
-          <p>
-            {#if destination?.restic?.env_names.length}
-              <span class="text-muted">Stored</span> {destination.restic.env_names.join(", ")}
-            {:else}
-              No credentials are stored.
-            {/if}
-          </p>
-          <div><button type="button" class="btn btn-sm" onclick={() => (draft.env = [{ name: "", value: "" }])}>Replace Credentials</button></div>
+      <div class="grid gap-1">
+        <label for="{id}-repo" class="text-muted">
+          <Help label={REPO[draft.repoType].field}>{REPO[draft.repoType].help} Passwords go in the credentials, not in the address.</Help>
+        </label>
+        {#if draft.repoType === "local"}
+          <PathInput id="{id}-repo" listRoot={false} placeholder={REPO.local.placeholder} bind:value={draft.address} />
         {:else}
-          {#each draft.env as row, i (i)}
-            <div class="flex items-center gap-1.5">
-              <input class="input min-w-0 flex-1" aria-label="Credential name" autocomplete="off" placeholder="AWS_ACCESS_KEY_ID" bind:value={row.name} />
-              <input class="input min-w-0 flex-1" aria-label="Value of {row.name || 'the credential'}" type="password" autocomplete="new-password" bind:value={row.value} />
-              <button type="button" class="btn btn-sm" aria-label="Remove {row.name || 'this credential'}" onclick={() => draft.env?.splice(i, 1)}>Remove</button>
-            </div>
-          {/each}
-          <div><button type="button" class="btn btn-sm" onclick={() => draft.env?.push({ name: "", value: "" })}>Add Credential</button></div>
+          <input id="{id}-repo" class="input" autocomplete="off" spellcheck="false" placeholder={REPO[draft.repoType].placeholder} bind:value={draft.address} />
         {/if}
-      </fieldset>
+        {#if showRepository}
+          <p class="truncate text-xs text-muted" title={repository}>{repository}</p>
+        {/if}
+      </div>
+
+      {#if draft.repoType !== "local" && (draft.repoType !== "other" || draft.env === null)}
+        <fieldset class="grid gap-2">
+          <legend class="mb-1 text-muted">
+            <Help label="Storage Credentials">
+              {#if draft.repoType === "rest"}
+                The REST server's username and password. A server without them needs neither.
+              {:else}
+                The keys the storage provider issued for this bucket. They are stored encrypted on this host.
+              {/if}
+            </Help>
+          </legend>
+          {#if draft.env === null}
+            <p>The stored credentials are kept.</p>
+            {#if draft.repoType !== "other"}
+              <div><button type="button" class="btn btn-sm" onclick={() => (draft.env = credentialRows(draft.repoType, []))}>Replace Credentials</button></div>
+            {/if}
+          {:else}
+            <div class="grid gap-3 sm:grid-cols-2">
+              {#each draft.env as row (row.name)}
+                {@const c = CREDENTIAL[row.name]}
+                <div class="grid gap-1">
+                  <div class="flex items-baseline justify-between gap-2">
+                    <label for="{id}-cred-{row.name}" class="text-muted">{c?.label ?? row.name}</label>
+                    {#if draft.repoType === "rest"}<span class="text-xs text-muted">optional</span>{/if}
+                  </div>
+                  <input
+                    id="{id}-cred-{row.name}"
+                    class="input"
+                    type={c?.secret ? "password" : "text"}
+                    autocomplete={c?.secret ? "new-password" : "off"}
+                    spellcheck="false"
+                    bind:value={row.value}
+                  />
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </fieldset>
+      {/if}
 
       {#if creating && draft.intent === "existing"}
         <div class="grid gap-1">

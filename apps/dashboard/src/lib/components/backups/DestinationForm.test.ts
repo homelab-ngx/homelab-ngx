@@ -42,7 +42,8 @@ describe("DestinationForm", () => {
     expect(screen.getByText("Cannot be restored")).toBeTruthy();
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Offsite" } });
-    await fireEvent.input(screen.getByPlaceholderText(/s3\.example\.com/), { target: { value: "/mnt/repo" } });
+    await fireEvent.change(screen.getByRole("combobox"), { target: { value: "local" } });
+    await fireEvent.input(screen.getByPlaceholderText("/mnt/usb/backups"), { target: { value: "/mnt/repo" } });
     await fireEvent.click(screen.getByRole("button", { name: "Add Destination" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -108,7 +109,13 @@ describe("DestinationForm", () => {
     expect(screen.queryByLabelText(/S3 storage/)).toBeNull();
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "OldBox" } });
-    await fireEvent.input(screen.getByPlaceholderText(/s3\.example\.com/), { target: { value: "b2:bucket:repo" } });
+    // Backblaze takes the bucket and folder as shown on its page, and the
+    // application key in named fields: the key id is a value, never a name.
+    await fireEvent.change(screen.getByRole("combobox"), { target: { value: "b2" } });
+    await fireEvent.input(screen.getByPlaceholderText("bucket/homelab"), { target: { value: "bucket/repo" } });
+    expect(screen.getByText("b2:bucket:repo")).toBeTruthy();
+    await fireEvent.input(screen.getByLabelText("Key ID"), { target: { value: "003af0096097f7a0000000013" } });
+    await fireEvent.input(screen.getByLabelText("Application Key"), { target: { value: "app-key" } });
     await fireEvent.input(screen.getByLabelText("Repository Password"), { target: { value: "my-secret" } });
 
     await fireEvent.click(screen.getByRole("button", { name: "Check Backup" }));
@@ -132,7 +139,12 @@ describe("DestinationForm", () => {
       body: expect.objectContaining({
         name: "OldBox",
         kind: "restic",
-        restic: expect.objectContaining({ intent: "existing", repository: "b2:bucket:repo", password: "my-secret-2" }),
+        restic: expect.objectContaining({
+          intent: "existing",
+          repository: "b2:bucket:repo",
+          password: "my-secret-2",
+          env: { B2_ACCOUNT_ID: "003af0096097f7a0000000013", B2_ACCOUNT_KEY: "app-key" },
+        }),
       }),
     });
   });
@@ -152,7 +164,8 @@ describe("DestinationForm", () => {
     render(Harness, { props: { client: client(), destination: null, initialIntent: "existing", onSaved, onClose: () => {} } });
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Legacy" } });
-    await fireEvent.input(screen.getByPlaceholderText(/s3\.example\.com/), { target: { value: "/mnt/v1" } });
+    await fireEvent.change(screen.getByRole("combobox"), { target: { value: "local" } });
+    await fireEvent.input(screen.getByPlaceholderText("/mnt/usb/backups"), { target: { value: "/mnt/v1" } });
     await fireEvent.input(screen.getByLabelText("Repository Password"), { target: { value: "pw" } });
     await fireEvent.click(screen.getByRole("button", { name: "Check Backup" }));
 

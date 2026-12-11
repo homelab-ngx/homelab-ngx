@@ -255,6 +255,27 @@ func TestDestinationValidation(t *testing.T) {
 	}
 }
 
+// A Backblaze key id is a credential's value, under B2_ACCOUNT_ID. Typed
+// as the credential's name it is refused, and the error says what a name is.
+func TestResticB2KeyIDIsAValueNotAName(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newHarness(t)
+	const keyID = "003af0096097f7a0000000013"
+
+	in := resticInput("b2", "b2:bucket:homelab", "")
+	in.Restic.Env = &map[string]string{keyID: "application-key"}
+	_, err := h.svc.CreateDestination(ctx, in)
+	if invalidCode(err) != "invalid_credential" || !strings.Contains(err.Error(), "B2_ACCOUNT_ID") {
+		t.Fatalf("key id as a name: err = %v, want invalid_credential naming B2_ACCOUNT_ID", err)
+	}
+
+	in.Restic.Env = &map[string]string{"B2_ACCOUNT_ID": keyID, "B2_ACCOUNT_KEY": "application-key"}
+	if _, err := h.svc.CreateDestination(ctx, in); err != nil {
+		t.Fatalf("key id as B2_ACCOUNT_ID: %v", err)
+	}
+}
+
 func TestDestinationNamesAndUse(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
