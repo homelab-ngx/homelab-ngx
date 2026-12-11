@@ -584,6 +584,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 			}
 			return &stackBody{Body: s}, nil
 		})
+	httpx.Register(a, httpx.ScopeOperator, op("removeStackPreviousCopy", http.MethodDelete, "/stacks/{name}/previous-copy",
+		"Delete the stack's previous state copy (<name>.old) kept after a backup restore.", 0),
+		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.RemovePreviousCopy(ctx, n) }))
+	httpx.Register(a, httpx.ScopeOperator, op("swapStackPreviousCopy", http.MethodPost, "/stacks/{name}/previous-copy/swap",
+		"Swap the stack's active state directory with its previous copy (<name>.old), stopping and restarting the stack if it is running.", 0),
+		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.SwapPreviousCopy(ctx, n) }))
 	httpx.Register(a, httpx.ScopeRead, op("getStackSSHKeys", http.MethodGet, "/stacks-ssh-keys",
 		"The host's SSH deploy key and any per-stack keys for private repositories.", 0),
 		func(ctx context.Context, _ *struct{}) (*sshKeysBody, error) {

@@ -24,6 +24,7 @@ homelab services status          # every service unit of every stack, as <stack>
 homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, arrays, failed units, SMART, tunnel
 homelab backup status            # each backup's last and next run
 homelab backup browse <dest> [server] [stack]  # list servers, stacks, snapshots and folder sizes in a restic destination
+homelab backup restore-stack <dest> <snapshot> # restore a snapshot onto an installed stack (keeps old state as <name>.old)
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay
 ```
@@ -45,6 +46,7 @@ grants or adds new services).
 | Approve a commit | `homelab stacks approve <stack> <rev> [--disable <service>...] [--decline <grant-key>...]` | Ask the user first. Pass `--with-dependents` when disabling a service others need. |
 | Update | `homelab stacks update <stack>` | Builds the approved commit and switches to it. An unhealthy result is rolled back. |
 | Go back | `homelab stacks rollback <stack> [--generation N]` | The generation before by default. |
+| Previous copy | `homelab stacks previous-copy swap <stack>`, `rm <stack>` | Swap back or delete `<name>.old` kept after a backup restore. |
 | Variables | `homelab stacks var list <stack>`; `var set <stack> <NAME> --value-stdin`; `var rm` | Secret values are never shown. A service sees a new value at its next restart. |
 | Folders | `homelab stacks folder list <stack>`; `folder add <stack> <host-folder> <mount> [--read-write]` | The stack sees a change at its next restart. |
 | Freeze, thaw | `homelab stacks freeze <stack>`, `thaw <stack>` | A frozen stack refuses start, update, rollback and service restarts until it is thawed. |

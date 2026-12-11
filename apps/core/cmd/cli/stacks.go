@@ -308,6 +308,7 @@ func stacksCmd() *cli.Command {
 					return runStackOp(c, "stop", args[0], in)
 				},
 			},
+			stackPreviousCopyCmd(),
 			stackFreezeCmd("freeze", "Freeze a running stack: its processes stop where they are and keep their memory until it is thawed; a reboot loses it"),
 			stackFreezeCmd("thaw", "Thaw a frozen stack: its processes carry on where they stopped"),
 			{
@@ -1180,6 +1181,48 @@ func stackFreezeCmd(verb, usage string) *cli.Command {
 	}
 }
 
+func stackPreviousCopyCmd() *cli.Command {
+	return &cli.Command{
+		Name:  "previous-copy",
+		Usage: "Manage a stack's previous state copy (<name>.old) kept after a backup restore",
+		Subcommands: []*cli.Command{
+			{
+				Name:      "swap",
+				Usage:     "Swap the stack's current state with its previous copy",
+				ArgsUsage: "<stack>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 1, "homelab stacks previous-copy swap <stack>"); err != nil {
+						return err
+					}
+					name := c.Args().First()
+					s, err := call[stacks.Stack](c.Context, http.MethodPost, stackPath(name, "/previous-copy/swap"), nil)
+					if err != nil {
+						return err
+					}
+					return emit(c, s, fmt.Sprintf("✔ Swapped %s back to its previous copy.", name))
+				},
+			},
+			{
+				Name:      "rm",
+				Aliases:   []string{"remove"},
+				Usage:     "Remove the stack's previous state copy",
+				ArgsUsage: "<stack>",
+				Action: func(c *cli.Context) error {
+					if err := requireArgs(c, 1, "homelab stacks previous-copy rm <stack>"); err != nil {
+						return err
+					}
+					name := c.Args().First()
+					s, err := call[stacks.Stack](c.Context, http.MethodDelete, stackPath(name, "/previous-copy"), nil)
+					if err != nil {
+						return err
+					}
+					return emit(c, s, fmt.Sprintf("✔ Removed previous copy of %s.", name))
+				},
+			},
+		},
+	}
+}
+
 func stackState(s stacks.Stack) string {
 	if s.Invalid != nil {
 		return "invalid"
@@ -1331,6 +1374,12 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 				fmt.Printf("App data: %s\n", s.AppData.Path)
 			}
 		}
+	}
+	if s.PreviousCopy != nil {
+		fmt.Printf("Previous: %s, %s (%s)\n",
+			s.PreviousCopy.CreatedAt.Local().Format("2006-01-02 15:04"),
+			fmtBytes(s.PreviousCopy.SizeBytes),
+			s.PreviousCopy.Path)
 	}
 	if s.Invalid != nil {
 		fmt.Printf("Invalid:  %s\n", invalidText(*s.Invalid))

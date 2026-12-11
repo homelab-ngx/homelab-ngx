@@ -77,6 +77,8 @@
   let error = $state("");
   let rollbackError = $state("");
   let removing = $state(false);
+  let removingPrevious = $state(false);
+  let swappingPrevious = $state(false);
   let renaming = $state(false);
   let resealing = $state(false);
   let versionsOpen = $state(false);
@@ -142,8 +144,44 @@
     },
   }));
 
+  const removePrevious = createMutation(() => ({
+    mutationFn: () => call<Stack>(api.DELETE("/stacks/{name}/previous-copy", path())),
+    onMutate: () => (error = ""),
+    onSuccess: (s: Stack) => {
+      removingPrevious = false;
+      client.setQueryData(keys.stack(name), s);
+    },
+    onError: (e: unknown) => {
+      removingPrevious = false;
+      error = describe(e);
+    },
+    onSettled: () => markStale(client, "stacks"),
+  }));
+  const swapPrevious = createMutation(() => ({
+    mutationFn: () => call<Stack>(api.POST("/stacks/{name}/previous-copy/swap", path())),
+    onMutate: () => (error = ""),
+    onSuccess: (s: Stack) => {
+      swappingPrevious = false;
+      client.setQueryData(keys.stack(name), s);
+    },
+    onError: (e: unknown) => {
+      swappingPrevious = false;
+      error = describe(e);
+    },
+    onSettled: () => markStale(client, "stacks"),
+  }));
+
   const working = $derived(
-    start.isPending || stop.isPending || restart.isPending || update.isPending || freeze.isPending || thaw.isPending || rollback.isPending || (stack.data ? busy(stack.data) : false),
+    start.isPending ||
+      stop.isPending ||
+      restart.isPending ||
+      update.isPending ||
+      freeze.isPending ||
+      thaw.isPending ||
+      rollback.isPending ||
+      removePrevious.isPending ||
+      swapPrevious.isPending ||
+      (stack.data ? busy(stack.data) : false),
   );
 
   /** The Controls card's menu: the rarer actions, Remove last. A fork starts in the Source Code tab; versions open from Details. */
@@ -369,6 +407,27 @@
           {/if}
         </p>
       {/if}
+      {#if s.previous_copy}
+        <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5">
+          <p class="min-w-0">
+            Previous copy from {stamp(s.previous_copy.created_at)}, {bytes(s.previous_copy.size_bytes)}
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={working || storageBlocked(s) || s.frozen}
+              onclick={() => (swappingPrevious = true)}
+            >Swap Back…</button>
+            <button
+              type="button"
+              class="btn btn-sm btn-danger"
+              disabled={working || storageBlocked(s)}
+              onclick={() => (removingPrevious = true)}
+            >Remove…</button>
+          </div>
+        </div>
+      {/if}
       {#if s.restart_needed}
         <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
           <p>Changed values, folders or grants apply after a restart.</p>
@@ -533,6 +592,27 @@
     </div>
     {#snippet actions()}
       <button type="button" class="btn btn-danger" disabled={s.running || remove.isPending} onclick={() => remove.mutate()}>Remove</button>
+    {/snippet}
+  </Modal>
+
+  <Modal open={removingPrevious} onOpenChange={(o) => (removingPrevious = o)} title={`Remove Previous Copy of "${title}"`}>
+    <div class="space-y-3">
+      <p>You are about to remove the previous state copy kept from the last restore.</p>
+      <p class="text-muted">The stack's current state stays in place.</p>
+    </div>
+    {#snippet actions()}
+      <button type="button" class="btn btn-danger" disabled={removePrevious.isPending} onclick={() => removePrevious.mutate()}>Remove</button>
+    {/snippet}
+  </Modal>
+
+  <Modal open={swappingPrevious} onOpenChange={(o) => (swappingPrevious = o)} title={`Swap Back "${title}"`}>
+    <div class="space-y-3">
+      <p>You are about to swap the stack's current state with the previous copy.</p>
+      {#if s.running}<p class="text-muted">The stack stops during the swap and starts again afterwards.</p>{/if}
+      <p class="text-muted">The current state stays as the previous copy until removed.</p>
+    </div>
+    {#snippet actions()}
+      <button type="button" class="btn btn-primary" disabled={swapPrevious.isPending} onclick={() => swapPrevious.mutate()}>Swap Back</button>
     {/snippet}
   </Modal>
 

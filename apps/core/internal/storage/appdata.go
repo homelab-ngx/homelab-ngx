@@ -383,6 +383,37 @@ func (s *Service) CreateAppDataSubvolume(ctx context.Context, path string) error
 	return nil
 }
 
+// DeleteAppDataSubvolume deletes a stack's state directory or previous copy at
+// path inside the app-data folder: deleting the bcachefs subvolume when on
+// bcachefs (falling back to os.RemoveAll when it is a plain directory), or
+// removing the directory directly otherwise.
+func (s *Service) DeleteAppDataSubvolume(ctx context.Context, path string) error {
+	path = filepath.Clean(path)
+	parent := filepath.Dir(path)
+	s.invalidate()
+	s.dataMu.Lock()
+	if _, ok := s.sizes[path]; ok {
+		delete(s.sizes, path)
+		s.saveSizesLocked(ctx)
+	}
+	s.dataMu.Unlock()
+	if s.onBcachefs(parent) {
+		subErr := s.bc.DeleteSnapshot(ctx, path)
+		if subErr == nil {
+			return nil
+		}
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+		// Plain directory inside bcachefs (for instance, moved manually).
+		if rmErr := os.RemoveAll(path); rmErr == nil {
+			return nil
+		}
+		return subErr
+	}
+	return os.RemoveAll(path)
+}
+
 // isAppDataSubvolume reports whether subvolume path svPath is inside an
 // array's appdata folder (the default /<array>/appdata or the configured
 // app-data folder). Stack state subvolumes are not listed as user subvolumes

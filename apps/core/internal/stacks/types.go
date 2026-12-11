@@ -27,6 +27,9 @@ type Stack struct {
 	// AppData Where this stack's state directory lives and its availability.
 	AppData *StackAppData `json:"app_data,omitempty" doc:"Where this stack's state directory lives and whether its array is available."`
 
+	// PreviousCopy The old state directory (<name>.old) kept after a backup restore, until removed.
+	PreviousCopy *StackPreviousCopy `json:"previous_copy,omitempty" doc:"The old state directory kept beside the stack's state after a backup restore, until removed or swapped back."`
+
 	// Autostart The stack starts after the host boots.
 	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off until its first approval turns it on, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing."`
 
@@ -940,6 +943,15 @@ type StackAppData struct {
 	OnSystem  bool              `json:"on_system,omitempty" doc:"True when the stack's state is on /var on the system disk."`
 	Array     string            `json:"array,omitempty" doc:"Label of the array holding the stack's state, or waited on."`
 	MountPath string            `json:"mount_path,omitempty" doc:"Mount path of the array holding the stack's state, or waited on."`
+}
+
+// StackPreviousCopy describes the previous state copy (<name>.old) kept beside
+// a stack's state directory after a backup restore until removed or swapped back.
+type StackPreviousCopy struct {
+	CreatedAt time.Time `json:"created_at" doc:"When the previous copy was kept (the restore or swap time)."`
+	SizeBytes int64     `json:"size_bytes" doc:"Disk space used by the previous copy, in bytes."`
+	Path      string    `json:"path" doc:"Host path of the previous copy."`
+	OnSystem  bool      `json:"on_system,omitempty" doc:"True when the previous copy lives on the system disk (/var) rather than the app-data array."`
 }
 
 // StackStep is a step of a StackOperation.

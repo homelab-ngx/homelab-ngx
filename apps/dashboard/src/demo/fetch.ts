@@ -634,6 +634,52 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     demoBrowseStack(h, Number(c.path.id), c.path.server!, c.path.stack!),
   "/backup-destinations/{id}/browse/snapshots/{snapshot}": (h, c) =>
     demoBrowseSnapshot(h, Number(c.path.id), c.path.snapshot!),
+  "/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan": (h, c) => {
+    const snap = demoBrowseSnapshot(h, Number(c.path.id), c.path.snapshot!);
+    const st = h.stacks.find((x) => x.name === snap.stack);
+    return {
+      destination_id: snap.destination_id,
+      snapshot_id: snap.id,
+      stack: snap.stack,
+      installed: Boolean(st),
+      state_dir: st?.app_data?.path ?? "",
+      on_system: Boolean(st?.app_data?.on_system),
+      has_previous_copy: Boolean(st?.previous_copy),
+      autostart: Boolean(st?.autostart),
+      running: Boolean(st?.running),
+      installed_commit: st?.approved?.rev ?? "",
+      snapshot_commit: snap.commit,
+      newer_commit: false,
+      newer_format: snap.newer_format,
+      core_version: snap.core_version,
+      folders: snap.folders.map((f) => ({
+        key: f.key,
+        label: f.label,
+        kind: f.kind,
+        variable: f.variable,
+        container_path: f.container_path,
+        snapshot_path: f.snapshot_path,
+        default_target: f.kind === "path_variable" ? f.host_path : `${st?.app_data?.path ?? ""}/root${f.container_path}`,
+        target_missing_array: false,
+        size: f.size,
+        files: f.files,
+      })),
+    };
+  },
+  "/backup-restores/installed/{job}": (h, c) => ({
+    id: c.path.job!,
+    destination_id: 1,
+    snapshot_id: "5e400000",
+    stack: "photos",
+    status: "success",
+    phase: "restored",
+    started_at: new Date(h.now()).toISOString(),
+    finished_at: new Date(h.now()).toISOString(),
+    previous_copy_path: "/cache/appdata/photos.old",
+    started: true,
+    restored_folders: ["/var/lib/photos"],
+    skipped_folders: [],
+  }),
   "/backup-runs/{run}": (h, c) => runDetail(h, Number(c.path.run)),
   "/backups": (h) => h.backups,
   "/backups/{id}": (h, c) => {
@@ -1079,6 +1125,62 @@ const posts: Acts<"post"> = {
       c.body.two_way === true,
     ),
   }),
+  "/stacks/{name}/previous-copy/swap": (h, c) => {
+    const s = stackOf(h, c.path.name!);
+    if (!s.previous_copy) throw new DemoProblem(404, "no_previous_copy", `stack "${s.name}" has no previous copy`);
+    s.previous_copy = { ...s.previous_copy, created_at: new Date().toISOString() };
+    return { status: 200, body: s };
+  },
+  "/backup-destinations/{id}/restore-installed": (h, c) => {
+    const id = Number(c.path.id);
+    const snapId = String(c.body.snapshot ?? "5e400000");
+    const snap = demoBrowseSnapshot(h, id, snapId);
+    const name = String(c.body.stack || snap.stack);
+    const st = stackOf(h, name);
+    if (st.previous_copy) {
+      throw new DemoProblem(409, "previous_copy_exists", `stack "${name}" already has a previous copy`);
+    }
+    const prevPath = `${st.app_data?.path ?? `/var/lib/homelab/appdata/stacks/${name}`}.old`;
+    st.previous_copy = {
+      created_at: new Date(h.now()).toISOString(),
+      size_bytes: Math.max(snap.size, 4096),
+      path: prevPath,
+      on_system: Boolean(st.app_data?.on_system),
+    };
+    return {
+      status: 202,
+      body: {
+        id: `demo-restore-${h.now()}`,
+        destination_id: id,
+        snapshot_id: snap.id,
+        stack: name,
+        status: "success",
+        phase: "restored",
+        started_at: new Date(h.now()).toISOString(),
+        finished_at: new Date(h.now()).toISOString(),
+        previous_copy_path: prevPath,
+        started: st.autostart,
+        restored_folders: snap.folders.map((f) => f.key),
+        skipped_folders: [],
+      },
+    };
+  },
+  "/backup-restores/installed/{job}/cancel": (h, c) => ({
+    status: 200,
+    body: {
+      id: c.path.job!,
+      destination_id: 1,
+      snapshot_id: "5e400000",
+      stack: "photos",
+      status: "cancelled",
+      phase: "cancelled",
+      started_at: new Date(h.now()).toISOString(),
+      finished_at: new Date(h.now()).toISOString(),
+      started: false,
+      restored_folders: [],
+      skipped_folders: [],
+    },
+  }),
   "/backups/{id}/run": (h, c) => ({
     status: 202,
     body: runBackup(h, Number(c.path.id)),
@@ -1380,6 +1482,12 @@ const deletes: Acts<"delete"> = {
     status: 200,
     body: removeStackLink(h, c.path.name!, c.path.target!),
   }),
+  "/stacks/{name}/previous-copy": (h, c) => {
+    const s = stackOf(h, c.path.name!);
+    if (!s.previous_copy) throw new DemoProblem(404, "no_previous_copy", `stack "${s.name}" has no previous copy`);
+    s.previous_copy = undefined;
+    return { status: 200, body: s };
+  },
   "/notification-channels/{id}": (h, c) => {
     if (!deleteNotificationChannel(h, Number(c.path.id)))
       throw missing("channel");

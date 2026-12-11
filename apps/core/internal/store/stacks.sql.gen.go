@@ -893,6 +893,52 @@ func (q *Queries) SetStackQuietUpdates(ctx context.Context, arg SetStackQuietUpd
 	return err
 }
 
+const setStackRestoredVersion = `-- name: SetStackRestoredVersion :exec
+UPDATE stacks SET
+    fetched_rev = ?1,
+    fetched_url = ?2,
+    fetched_manifest = ?3,
+    fetched_min_version = ?4,
+    approved_rev = ?5,
+    approved_url = ?6,
+    approved_manifest = ?7,
+    approved_min_version = ?8,
+    nixpkgs = ?9,
+    nixpkgs_rev = ?10
+WHERE name = ?11
+`
+
+type SetStackRestoredVersionParams struct {
+	FetchedRev         string
+	FetchedUrl         string
+	FetchedManifest    string
+	FetchedMinVersion  string
+	ApprovedRev        string
+	ApprovedUrl        string
+	ApprovedManifest   string
+	ApprovedMinVersion string
+	Nixpkgs            string
+	NixpkgsRev         string
+	Name               string
+}
+
+func (q *Queries) SetStackRestoredVersion(ctx context.Context, arg SetStackRestoredVersionParams) error {
+	_, err := q.db.ExecContext(ctx, setStackRestoredVersion,
+		arg.FetchedRev,
+		arg.FetchedUrl,
+		arg.FetchedManifest,
+		arg.FetchedMinVersion,
+		arg.ApprovedRev,
+		arg.ApprovedUrl,
+		arg.ApprovedManifest,
+		arg.ApprovedMinVersion,
+		arg.Nixpkgs,
+		arg.NixpkgsRev,
+		arg.Name,
+	)
+	return err
+}
+
 const setStackSSHKey = `-- name: SetStackSSHKey :exec
 UPDATE stacks SET ssh_key = ?1 WHERE name = ?2
 `

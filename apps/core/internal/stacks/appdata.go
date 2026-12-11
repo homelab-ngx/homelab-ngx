@@ -21,6 +21,7 @@ import (
 type AppDataStorage interface {
 	AppDataInfo(ctx context.Context) storage.AppDataInfo
 	CreateAppDataSubvolume(ctx context.Context, path string) error
+	DeleteAppDataSubvolume(ctx context.Context, path string) error
 	AppDataPath() string
 }
 

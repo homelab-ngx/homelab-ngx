@@ -37,6 +37,7 @@ type fakeAppData struct {
 	mu      sync.Mutex
 	info    storage.AppDataInfo
 	created []string
+	deleted []string
 }
 
 func (f *fakeAppData) AppDataInfo(context.Context) storage.AppDataInfo {
@@ -56,6 +57,13 @@ func (f *fakeAppData) CreateAppDataSubvolume(_ context.Context, path string) err
 	f.created = append(f.created, path)
 	f.mu.Unlock()
 	return os.MkdirAll(path, 0o700)
+}
+
+func (f *fakeAppData) DeleteAppDataSubvolume(_ context.Context, path string) error {
+	f.mu.Lock()
+	f.deleted = append(f.deleted, path)
+	f.mu.Unlock()
+	return os.RemoveAll(path)
 }
 
 func (f *fakeAppData) set(info storage.AppDataInfo) {

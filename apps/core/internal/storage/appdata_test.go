@@ -317,3 +317,24 @@ func TestAppDataSubvolumesExcludedFromSubvolumeList(t *testing.T) {
 		t.Errorf("Subvolumes = %+v, want only media (appdata/* and .snapshots/* excluded)", st.Subvolumes)
 	}
 }
+
+func TestDeleteAppDataSubvolume(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newWorld(t, false, false)
+
+	// Non-bcachefs directory: removed directly with os.RemoveAll.
+	plain := filepath.Join(t.TempDir(), "app.old")
+	if err := os.MkdirAll(filepath.Join(plain, "root"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plain, "root", "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.DeleteAppDataSubvolume(ctx, plain); err != nil {
+		t.Fatalf("DeleteAppDataSubvolume(plain): %v", err)
+	}
+	if _, err := os.Stat(plain); !os.IsNotExist(err) {
+		t.Fatalf("expected plain dir deleted, stat err = %v", err)
+	}
+}

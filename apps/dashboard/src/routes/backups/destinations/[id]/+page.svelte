@@ -5,6 +5,7 @@
   import { poll, reread } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import RestoreInstalledDialog from "#lib/components/RestoreInstalledDialog.svelte";
   import { ago, bytes, stamp } from "#lib/format.ts";
   import {
     backupKeys,
@@ -17,6 +18,7 @@
     type BrowseStackDetail,
     type Destination,
     type DestinationBrowse,
+    type InstalledRestorePlan,
   } from "#lib/backups.ts";
 
   const id = $derived(Number(page.params.id));
@@ -81,6 +83,20 @@
     enabled: isRestic && !!selectedSnapshot,
     refetchInterval: false,
   }));
+
+  const installedPlanQuery = createQuery(() => ({
+    queryKey: backupKeys.installedRestorePlan(id, selectedSnapshot),
+    queryFn: () =>
+      call<InstalledRestorePlan>(
+        api.GET("/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan", {
+          params: { path: { id, snapshot: selectedSnapshot } },
+        }),
+      ),
+    enabled: isRestic && !!selectedSnapshot && snapshotQuery.data?.kind === "stack",
+    refetchInterval: false,
+  }));
+
+  let restoringInstalled = $state(false);
 
   const baseHref = $derived(`/backups/destinations/${id}`);
   const serverHref = (srv: string) => `${baseHref}?server=${encodeURIComponent(srv)}`;
@@ -472,12 +488,19 @@
 
       {#if selectedSnapshot}
         <section class="mt-6" aria-labelledby="folders-heading">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 id="folders-heading" class="font-semibold">
-              Snapshot {snapshotQuery.data?.short_id ?? shortRev(selectedSnapshot)}
-            </h2>
-            {#if snapshotQuery.data?.newer_format}
-              <Pill tone="warn">newer format</Pill>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 id="folders-heading" class="font-semibold">
+                Snapshot {snapshotQuery.data?.short_id ?? shortRev(selectedSnapshot)}
+              </h2>
+              {#if snapshotQuery.data?.newer_format}
+                <Pill tone="warn">newer format</Pill>
+              {/if}
+            </div>
+            {#if snapshotQuery.data?.kind === "stack" && installedPlanQuery.data?.installed}
+              <button type="button" class="btn btn-primary" onclick={() => (restoringInstalled = true)}>
+                Restore…
+              </button>
             {/if}
           </div>
 
@@ -569,6 +592,15 @@
                   </tbody>
                 </table>
               </div>
+            {/if}
+            {#if snap.kind === "stack" && installedPlanQuery.data?.installed}
+              <RestoreInstalledDialog
+                open={restoringInstalled}
+                destinationId={id}
+                snapshot={snap}
+                plan={installedPlanQuery.data}
+                onClose={() => (restoringInstalled = false)}
+              />
             {/if}
           {/if}
         </section>

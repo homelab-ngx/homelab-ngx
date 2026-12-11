@@ -92,6 +92,9 @@ type Spec struct {
 	// snapshots, and a snapshot's folders with sizes). The runner does it only
 	// when started with --browse.
 	Browse *BrowseSpec `json:"browse,omitempty"`
+	// Restore reads snapshot metadata and/or extracts snapshot folders from a
+	// restic destination. The runner does it only when started with --restore.
+	Restore *RestoreSpec `json:"restore,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
 	// Folders are custom path sources (sent to both restic, tagged path=<Path>,
@@ -271,6 +274,8 @@ type State struct {
 	Probe *ProbeResult `json:"probe,omitempty"`
 	// Browse carries the structured outcome of --browse mode.
 	Browse *BrowseResult `json:"browse,omitempty"`
+	// Restore carries the structured outcome of --restore mode.
+	Restore *RestoreResult `json:"restore,omitempty"`
 
 	Items    []Item    `json:"items"`
 	Progress *Progress `json:"progress,omitempty"`
@@ -496,6 +501,52 @@ type BrowseSnapshotFolder struct {
 type BrowseServerSection struct {
 	Kind  string `json:"kind"`
 	Count int    `json:"count"`
+}
+
+// Restore status values for RestoreResult.Status.
+const (
+	RestoreStatusOK           = "ok"
+	RestoreStatusNotFound     = "not_found"
+	RestoreStatusRepoNotFound = "repository_not_found"
+	RestoreStatusWrongPass    = "wrong_password"
+	RestoreStatusOldFormat    = "old_format"
+	RestoreStatusUnreachable  = "unreachable"
+	RestoreStatusError        = "error"
+	RestoreStatusCancelled    = "cancelled"
+)
+
+// RestoreSpec configures --restore mode.
+type RestoreSpec struct {
+	Snapshot string `json:"snapshot"`
+	// MetaPath, when non-empty, writes /homelab/stack.json from the snapshot
+	// to this path (mode 0600, inside tmpfs WorkDir).
+	MetaPath string `json:"meta_path,omitempty"`
+	// Folders are the snapshot subtrees to extract with restic restore.
+	Folders []RestoreFolder `json:"folders,omitempty"`
+}
+
+// RestoreFolder is one subtree of a snapshot to restore into TargetPath.
+type RestoreFolder struct {
+	Key          string `json:"key"`
+	SnapshotPath string `json:"snapshot_path"` // e.g. "/stack/var/lib/postgresql"
+	TargetPath   string `json:"target_path"`   // host path to restore into
+}
+
+// RestoreResult is the structured outcome of --restore mode.
+type RestoreResult struct {
+	Status  string                `json:"status"`
+	Error   string                `json:"error,omitempty"`
+	Folders []RestoreFolderResult `json:"folders,omitempty"`
+}
+
+// RestoreFolderResult is the outcome of restoring one folder.
+type RestoreFolderResult struct {
+	Key        string `json:"key"`
+	TargetPath string `json:"target_path"`
+	Status     string `json:"status"`
+	Files      int64  `json:"files,omitempty"`
+	Bytes      int64  `json:"bytes,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // ReadSpec loads a spec and checks its version.

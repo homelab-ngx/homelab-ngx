@@ -185,6 +185,15 @@ type Service struct {
 	// shellSlots bounds the shells open at once.
 	openShell  ShellOpener
 	shellSlots chan struct{}
+
+	// prevCopyMu guards prevCopyCache and prevCopyBusy (previous_copy.go).
+	prevCopyMu    sync.Mutex
+	prevCopyCache map[string]cachedPreviousCopy
+	prevCopyBusy  map[string]bool
+
+	// compareCommits checks whether backupRev is newer than installedRev for a
+	// stack's repo; a seam for tests, nil uses defaultCompareCommits.
+	compareCommits func(ctx context.Context, r store.Stack, installedRev, backupRev string, backupTakenAt time.Time) (CommitOrder, error)
 }
 
 // New wires the service. notifier may be nil.
@@ -765,6 +774,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
 		AppData:          s.appDataView(loc),
+		PreviousCopy:     s.previousCopyView(ctx, r.Name, loc),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		DisabledServices: evActive.disabled,
 		DeclinedGrants:   declined,
@@ -963,6 +973,7 @@ func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, 
 	v := Stack{
 		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
 		AppData:          s.appDataView(loc),
+		PreviousCopy:     s.previousCopyView(ctx, r.Name, loc),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		Invalid:          invalidView(cause),
 		DisabledServices: []string{}, DeclinedGrants: []string{},

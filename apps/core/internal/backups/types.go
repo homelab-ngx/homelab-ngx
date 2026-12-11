@@ -804,3 +804,81 @@ type BrowseServerSection struct {
 	Kind  BrowseServerSectionKind `json:"kind"`
 	Count int                     `json:"count"`
 }
+
+// InstalledRestoreStatus is the status of an installed-stack restore job.
+type InstalledRestoreStatus string
+
+const (
+	InstalledRestoreRunning   InstalledRestoreStatus = "running"
+	InstalledRestoreSuccess   InstalledRestoreStatus = "success"
+	InstalledRestoreFailure   InstalledRestoreStatus = "failure"
+	InstalledRestoreCancelled InstalledRestoreStatus = "cancelled"
+)
+
+// InstalledRestorePlan inspects a stack snapshot against the host's installed
+// stack (if any) so the UI and CLI can show defaults, blockers and guards
+// before starting a restore (D13, D14, D17).
+type InstalledRestorePlan struct {
+	DestinationId   int64                        `json:"destination_id"`
+	SnapshotId      string                       `json:"snapshot_id"`
+	Stack           string                       `json:"stack"`
+	Installed       bool                         `json:"installed"`
+	StateDir        string                       `json:"state_dir,omitempty"`
+	OnSystem        bool                         `json:"on_system,omitempty"`
+	HasPreviousCopy bool                         `json:"has_previous_copy"`
+	Autostart       bool                         `json:"autostart"`
+	Running         bool                         `json:"running"`
+	InstalledCommit string                       `json:"installed_commit,omitempty"`
+	SnapshotCommit  string                       `json:"snapshot_commit,omitempty"`
+	NewerCommit     bool                         `json:"newer_commit"`
+	NewerFormat     bool                         `json:"newer_format"`
+	CoreVersion     string                       `json:"core_version,omitempty"`
+	Folders         []InstalledRestorePlanFolder `json:"folders"`
+}
+
+// InstalledRestorePlanFolder is one folder in an installed-stack restore plan.
+type InstalledRestorePlanFolder struct {
+	Key                string `json:"key"`
+	Label              string `json:"label"`
+	Kind               string `json:"kind"`
+	Variable           string `json:"variable,omitempty"`
+	ContainerPath      string `json:"container_path,omitempty"`
+	SnapshotPath       string `json:"snapshot_path"`
+	DefaultTarget      string `json:"default_target"`
+	TargetMissingArray bool   `json:"target_missing_array,omitempty"`
+	Size               int64  `json:"size"`
+	Files              int64  `json:"files"`
+}
+
+// InstalledRestoreRequest starts restoring a snapshot onto an installed stack.
+type InstalledRestoreRequest struct {
+	Snapshot        string                         `json:"snapshot" minLength:"6" maxLength:"64" doc:"Snapshot id (or short id) to restore."`
+	Stack           string                         `json:"stack,omitempty" doc:"Optional target installed stack name; defaults to stack.json's stack name."`
+	RestoreSettings bool                           `json:"restore_settings,omitempty" doc:"Restore variables, links, added folders and egress from stack.json."`
+	RestoreVersion  bool                           `json:"restore_version,omitempty" doc:"Restore the snapshot's stack commit and nixpkgs revision."`
+	Folders         []InstalledRestoreFolderChoice `json:"folders,omitempty" doc:"Optional per-folder choices (skip or custom target path for path variables)."`
+}
+
+// InstalledRestoreFolderChoice skips a folder or changes a path-variable folder's target.
+type InstalledRestoreFolderChoice struct {
+	Key    string `json:"key" minLength:"1"`
+	Skip   bool   `json:"skip,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+// InstalledRestoreJob reports the state and outcome of an installed-stack restore.
+type InstalledRestoreJob struct {
+	Id               string                 `json:"id"`
+	DestinationId    int64                  `json:"destination_id"`
+	SnapshotId       string                 `json:"snapshot_id"`
+	Stack            string                 `json:"stack"`
+	Status           InstalledRestoreStatus `json:"status" enum:"running,success,failure,cancelled"`
+	Phase            string                 `json:"phase"`
+	Error            string                 `json:"error,omitempty"`
+	StartedAt        time.Time              `json:"started_at"`
+	FinishedAt       *time.Time             `json:"finished_at,omitempty"`
+	PreviousCopyPath string                 `json:"previous_copy_path,omitempty"`
+	Started          bool                   `json:"started"`
+	RestoredFolders  []string               `json:"restored_folders"`
+	SkippedFolders   []string               `json:"skipped_folders"`
+}

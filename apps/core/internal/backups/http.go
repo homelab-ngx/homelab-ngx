@@ -66,6 +66,15 @@ type browseSnapshotIn struct {
 	Snapshot string `path:"snapshot"`
 }
 
+type installedRestoreIn struct {
+	Id   int64 `path:"id"`
+	Body InstalledRestoreRequest
+}
+
+type restoreJobIn struct {
+	Job string `path:"job"`
+}
+
 type ignoreStackIn struct{ Body IgnoredStackInput }
 
 type unignoreStackIn struct {
@@ -93,6 +102,8 @@ type destBrowseOut struct{ Body DestinationBrowse }
 type browseServerOut struct{ Body BrowseServerDetail }
 type browseStackOut struct{ Body BrowseStackDetail }
 type browseSnapshotOut struct{ Body BrowseSnapshotDetail }
+type installedRestorePlanOut struct{ Body InstalledRestorePlan }
+type installedRestoreJobOut struct{ Body InstalledRestoreJob }
 
 // Register adds the backups operations. Reading backups, runs and coverage
 // is read; destinations and every change are operator.
@@ -291,6 +302,35 @@ func (h *HTTP) Register(a httpx.APIs) {
 			"Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
 	}, h.browseSnapshot)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "getInstalledRestorePlan", Method: http.MethodGet,
+		Path: "/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan", Tags: tags,
+		Summary: "Check a stack snapshot against the installed stack and resolve folder targets and guards.",
+		Description: "Reports whether the stack is installed, whether a previous copy exists, whether the snapshot is from a newer stack commit, and each folder's default target. " +
+			"Errors: `400`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
+	}, h.getInstalledRestorePlan)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "startInstalledRestore", Method: http.MethodPost,
+		Path: "/backup-destinations/{id}/restore-installed", Tags: tags,
+		Summary:       "Restore a stack snapshot onto an already-installed stack.",
+		DefaultStatus: http.StatusAccepted,
+		Description: "Restores data into a fresh subvolume (or folder on /var), keeps the old state as `<name>.old`, optionally restores settings and version, follows Start at Boot and runs `backup.restored`. " +
+			"Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `409 previous_copy_exists`, `409 newer_stack_version`, `409 already_running`, `502 destination_unreachable`.",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
+	}, h.startInstalledRestore)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "getInstalledRestore", Method: http.MethodGet,
+		Path: "/backup-restores/installed/{job}", Tags: tags,
+		Summary: "Poll the state and outcome of an installed-stack restore job.",
+		Errors:  []int{http.StatusNotFound},
+	}, h.getInstalledRestore)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "cancelInstalledRestore", Method: http.MethodPost,
+		Path: "/backup-restores/installed/{job}/cancel", Tags: tags,
+		Summary: "Cancel an in-flight installed-stack restore job.",
+		Errors:  []int{http.StatusNotFound},
+	}, h.cancelInstalledRestore)
 }
 
 // problem maps a domain error to a problem.
@@ -311,6 +351,8 @@ func problem(err error) error {
 		return httpx.NotFound("unknown_destination", "%s", err)
 	case errors.Is(err, ErrUnknownRun):
 		return httpx.NotFound("unknown_run", "%s", err)
+	case errors.Is(err, ErrUnknownRestore):
+		return httpx.NotFound("unknown_restore", "%s", err)
 	case errors.Is(err, ErrAlreadyRunning):
 		return httpx.Conflict("already_running", "%s", err)
 	case errors.Is(err, ErrNotRunning):
@@ -565,4 +607,36 @@ func (h *HTTP) browseSnapshot(ctx context.Context, in *browseSnapshotIn) (*brows
 		return nil, problem(err)
 	}
 	return &browseSnapshotOut{Body: v}, nil
+}
+
+func (h *HTTP) getInstalledRestorePlan(ctx context.Context, in *browseSnapshotIn) (*installedRestorePlanOut, error) {
+	v, err := h.svc.InstalledRestorePlan(ctx, in.Id, in.Snapshot)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &installedRestorePlanOut{Body: v}, nil
+}
+
+func (h *HTTP) startInstalledRestore(ctx context.Context, in *installedRestoreIn) (*installedRestoreJobOut, error) {
+	v, err := h.svc.StartInstalledRestore(ctx, in.Id, in.Body)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &installedRestoreJobOut{Body: v}, nil
+}
+
+func (h *HTTP) getInstalledRestore(ctx context.Context, in *restoreJobIn) (*installedRestoreJobOut, error) {
+	v, err := h.svc.GetInstalledRestore(ctx, in.Job)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &installedRestoreJobOut{Body: v}, nil
+}
+
+func (h *HTTP) cancelInstalledRestore(ctx context.Context, in *restoreJobIn) (*installedRestoreJobOut, error) {
+	v, err := h.svc.CancelInstalledRestore(ctx, in.Job)
+	if err != nil {
+		return nil, problem(err)
+	}
+	return &installedRestoreJobOut{Body: v}, nil
 }

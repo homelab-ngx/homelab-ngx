@@ -221,6 +221,10 @@ func (p *plan) copyCount() int {
 // record the live paths. It returns when the unit has started, or with wait
 // when it has ended.
 func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath string, write []string, binds []bindMount, wait bool, runnerArgs ...string) (cmdrunner.Result, error) {
+	return s.launchWithCaps(ctx, unit, desc, specPath, statePath, write, binds, "CAP_DAC_READ_SEARCH", wait, runnerArgs...)
+}
+
+func (s *Service) launchWithCaps(ctx context.Context, unit, desc, specPath, statePath string, write []string, binds []bindMount, caps string, wait bool, runnerArgs ...string) (cmdrunner.Result, error) {
 	workDir := filepath.Dir(specPath)
 	for _, d := range []string{filepath.Dir(statePath), s.cfg.CacheDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -236,7 +240,7 @@ func (s *Service) launch(ctx context.Context, unit, desc, specPath, statePath st
 	}
 	args = append(args,
 		"-p", "ProtectSystem=strict",
-		"-p", "CapabilityBoundingSet=CAP_DAC_READ_SEARCH",
+		"-p", "CapabilityBoundingSet="+caps,
 		"-p", "NoNewPrivileges=yes",
 		"-p", "PrivateTmp=yes",
 		"-p", "TimeoutStopSec=2min",
@@ -1007,6 +1011,7 @@ func (s *Service) Busy(ctx context.Context) []string {
 			out = append(out, "backup "+name)
 		}
 	}
+	out = append(out, s.runningInstalledRestores()...)
 	return out
 }
 

@@ -252,6 +252,7 @@ type Service struct {
 	checkDone         map[int64]chan struct{}      // closed when a check goroutine finishes
 	checkStopped      map[int64]bool               // host shutdown stopped the check
 	checkSchedRunning bool                         // weekly due-check sweep in flight
+	installedRestores map[string]*installedRestoreRun
 	cron              *cron.Cron
 	sig               string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that
@@ -280,7 +281,8 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		runAfter: map[int64][]afterHook{}, previewing: map[int64]bool{}, cancelled: map[int64]bool{},
 		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
 		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
-		started: time.Now(), runReady: make(chan struct{}),
+		installedRestores: map[string]*installedRestoreRun{},
+		started:           time.Now(), runReady: make(chan struct{}),
 		now: time.Now, pollEvery: 2 * time.Second, retryEvery: 30 * time.Second,
 	}
 }

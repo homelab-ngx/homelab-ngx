@@ -86,6 +86,8 @@ export const keys = {
     browseServer: (id: number, server: string) => ["daemon", "backups", "browse", id, "server", server] as const,
     browseStack: (id: number, server: string, stack: string) => ["daemon", "backups", "browse", id, "stack", server, stack] as const,
     browseSnapshot: (id: number, snapshot: string) => ["daemon", "backups", "browse", id, "snapshot", snapshot] as const,
+    installedRestorePlan: (id: number, snapshot: string) => ["daemon", "backups", "browse", id, "snapshot", snapshot, "installed-plan"] as const,
+    installedRestore: (job: string) => ["daemon", "backups", "installed-restore", job] as const,
   },
   notifications: {
     snapshot: ["daemon", "notifications"] as const,

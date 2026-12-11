@@ -33,6 +33,10 @@ export type BrowseSnapshot = Schema<"BrowseSnapshot">;
 export type BrowseSnapshotDetail = Schema<"BrowseSnapshotDetail">;
 export type BrowseSnapshotFolder = Schema<"BrowseSnapshotFolder">;
 export type BrowseServerSection = Schema<"BrowseServerSection">;
+export type InstalledRestorePlan = Schema<"InstalledRestorePlan">;
+export type InstalledRestorePlanFolder = Schema<"InstalledRestorePlanFolder">;
+export type InstalledRestoreJob = Schema<"InstalledRestoreJob">;
+export type InstalledRestoreRequest = Schema<"InstalledRestoreRequest">;
 
 export const FOLDER_KIND_LABEL: Record<string, string> = {
   state: "State",

@@ -177,3 +177,17 @@ UPDATE stacks SET ssh_key = sqlc.arg(ssh_key) WHERE name = sqlc.arg(name);
 
 -- name: SetStackNotifiedUpdate :exec
 UPDATE stacks SET notified_update = sqlc.arg(sig) WHERE name = sqlc.arg(name);
+
+-- name: SetStackRestoredVersion :exec
+UPDATE stacks SET
+    fetched_rev = sqlc.arg(fetched_rev),
+    fetched_url = sqlc.arg(fetched_url),
+    fetched_manifest = sqlc.arg(fetched_manifest),
+    fetched_min_version = sqlc.arg(fetched_min_version),
+    approved_rev = sqlc.arg(approved_rev),
+    approved_url = sqlc.arg(approved_url),
+    approved_manifest = sqlc.arg(approved_manifest),
+    approved_min_version = sqlc.arg(approved_min_version),
+    nixpkgs = sqlc.arg(nixpkgs),
+    nixpkgs_rev = sqlc.arg(nixpkgs_rev)
+WHERE name = sqlc.arg(name);

@@ -708,6 +708,91 @@ func (a stackBackups) ExportSSHKeys(ctx context.Context) (backups.ServerSnapshot
 	return out, nil
 }
 
+func (a stackBackups) InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (backups.InstalledStackRestoreInfo, error) {
+	info, err := a.Service.InstalledRestoreInfo(ctx, name, backupCommit, backupTakenAt)
+	if err != nil {
+		return backups.InstalledStackRestoreInfo{}, err
+	}
+	return backups.InstalledStackRestoreInfo{
+		Installed:       info.Installed,
+		StateDir:        info.StateDir,
+		OnSystem:        info.OnSystem,
+		HasPreviousCopy: info.HasPreviousCopy,
+		Autostart:       info.Autostart,
+		Running:         info.Running,
+		InstalledCommit: info.InstalledCommit,
+		PathValues:      info.PathValues,
+		NewerCommit:     info.NewerCommit,
+	}, nil
+}
+
+func (a stackBackups) PrepareInstalledRestore(ctx context.Context, spec backups.InstalledStackRestoreSpec) (*backups.PreparedInstalledRestore, error) {
+	sSpec := stacks.InstalledRestoreSpec{
+		Name:            spec.Name,
+		RestoreSettings: spec.RestoreSettings,
+		RestoreVersion:  spec.RestoreVersion,
+		Source:          spec.Source,
+		URL:             spec.URL,
+		Commit:          spec.Commit,
+		Manifest:        spec.Manifest,
+		MinVersion:      spec.MinVersion,
+		Nixpkgs:         spec.Nixpkgs,
+		NixpkgsRev:      spec.NixpkgsRev,
+		Variables:       make([]stacks.BackupStackVar, 0, len(spec.Variables)),
+		Links:           make([]stacks.BackupStackLink, 0, len(spec.Links)),
+		AddedFolders:    make([]stacks.BackupStackAddedFolder, 0, len(spec.AddedFolders)),
+		Egress:          make([]stacks.BackupStackEgress, 0, len(spec.Egress)),
+		TakenAt:         spec.TakenAt,
+		PathOverrides:   spec.PathOverrides,
+	}
+	for _, v := range spec.Variables {
+		sSpec.Variables = append(sSpec.Variables, stacks.BackupStackVar{
+			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
+		})
+	}
+	for _, l := range spec.Links {
+		sSpec.Links = append(sSpec.Links, stacks.BackupStackLink{
+			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
+		})
+	}
+	for _, f := range spec.AddedFolders {
+		sSpec.AddedFolders = append(sSpec.AddedFolders, stacks.BackupStackAddedFolder{
+			Host: f.Host, Mount: f.Mount, ReadOnly: f.ReadOnly, UpdatedAt: f.UpdatedAt,
+		})
+	}
+	for _, eg := range spec.Egress {
+		sSpec.Egress = append(sSpec.Egress, stacks.BackupStackEgress{
+			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
+		})
+	}
+	prep, err := a.Service.PrepareInstalledRestore(ctx, sSpec)
+	if err != nil {
+		return nil, err
+	}
+	return &backups.PreparedInstalledRestore{
+		Name:        prep.Name,
+		StateDir:    prep.StateDir,
+		StagingDir:  prep.StagingDir,
+		PreviousDir: prep.PreviousDir,
+		OnSystem:    prep.OnSystem,
+		Autostart:   prep.Autostart,
+		Raw:         prep,
+	}, nil
+}
+
+func (a stackBackups) CommitInstalledRestore(ctx context.Context, prep *backups.PreparedInstalledRestore) error {
+	raw, _ := prep.Raw.(*stacks.PreparedInstalledRestore)
+	return a.Service.CommitInstalledRestore(ctx, raw)
+}
+
+func (a stackBackups) AbortInstalledRestore(ctx context.Context, prep *backups.PreparedInstalledRestore) {
+	if prep == nil {
+		return
+	}
+	raw, _ := prep.Raw.(*stacks.PreparedInstalledRestore)
+	a.Service.AbortInstalledRestore(ctx, raw)
+}
+
 // logSources adapts the stacks, backups and optional host units to the log viewer.
 type logSources struct {
 	stackUnits
