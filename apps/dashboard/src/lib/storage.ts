@@ -640,7 +640,7 @@ export function arrayPlaces(pools: Pool[]): string[] {
 }
 
 /** Guide for moving an existing stack's state directory by hand over SSH. */
-export const MANUAL_MOVE_DOCS_URL = "https://github.com/homelab-ngx/homelab-ngx/blob/main/docs/storage.md#moving-a-stack";
+export const MANUAL_MOVE_DOCS_URL = "https://homelab-ngx.com/docs/storage/#moving-a-stack";
 
 /** Mounted, writable arrays eligible to hold the app-data folder: Caches first, then Pools. */
 export function appDataCandidates(pools: Pool[]): Pool[] {

@@ -136,7 +136,7 @@ MegaRAID disks in a VM; the rest are untested.
 5. Restart. Open `<hostname>.local` and set the dashboard's password.
 
 When at least 64 GiB of the disk is left after the system, step 4 offers to
-split it into the system and a Cache for app data ([storage](docs/storage.md)).
+split it into the system and a Cache for app data ([storage](https://homelab-ngx.com/docs/storage/#the-app-data-folder)).
 
 On Linux, step 2 with the stick at `/dev/sdX`:
 
@@ -214,11 +214,10 @@ make image-check   # boot the built image in a VM
 
 ## Documentation
 
+- [homelab-ngx.com/docs](https://homelab-ngx.com/docs/): install, storage, backups, updates, and adding or writing a stack.
 - [CONTRIBUTING.md](CONTRIBUTING.md): build, test, change and release it.
 - [docs/manifest.md](docs/manifest.md): stack manifest version 1.3 and its compatibility promise.
 - [docs/marketplace.md](docs/marketplace.md): the marketplace format and how a host reads it.
-- [docs/storage.md](docs/storage.md): Caches, Pools, the app-data folder, and moving a stack by hand.
-- [docs/backups.md](docs/backups.md): what a backup run reads, the recovery kit, and restoring stacks onto a new or running server.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 
