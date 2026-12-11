@@ -585,8 +585,10 @@ export interface DestinationDraft {
   secretAccessKey: string;
   /** The restic backend; the address field is read in its terms. */
   repoType: RepoType;
-  /** The repository without its backend prefix or an implied https://. */
+  /** The repository without its backend prefix or an implied https://; for B2 the bucket and folder. */
   address: string;
+  /** B2 only: the bucket's S3 endpoint host, or its region alone. */
+  b2Endpoint: string;
   password: string;
   /** null leaves the stored credentials as they are. A typed backend's rows carry its CREDENTIAL_NAMES. */
   env: { name: string; value: string }[] | null;
@@ -608,7 +610,8 @@ export const REPO_TYPES: RepoType[] = ["s3", "b2", "rest", "local"];
 /** The environment variables restic reads for each backend, in the order the form shows them. */
 export const CREDENTIAL_NAMES: Record<RepoType, string[]> = {
   s3: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
-  b2: ["B2_ACCOUNT_ID", "B2_ACCOUNT_KEY"],
+  // B2 goes through its S3-compatible API, as restic recommends for B2.
+  b2: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
   rest: ["RESTIC_REST_USERNAME", "RESTIC_REST_PASSWORD"],
   local: [],
   other: [],
@@ -619,21 +622,35 @@ const CREDENTIALS_REQUIRED: Record<RepoType, boolean> = { s3: true, b2: true, re
 
 const SCHEME = /^https?:\/\//;
 
+/** The form's view of a restic repository: a backend, an address and, for B2, the endpoint. */
+export interface RepoParts {
+  repoType: RepoType;
+  address: string;
+  b2Endpoint: string;
+}
+
+const B2_HOST = /^s3\.([a-z0-9-]+)\.backblazeb2\.com$/;
+
+/** A B2 endpoint host from what was typed: the host, a URL, or the region alone (eu-central-003). */
+export function b2Host(endpoint: string): string {
+  const e = endpoint.trim().replace(SCHEME, "").replace(/\/+$/, "");
+  if (!e) return "";
+  return e.includes(".") ? e : `s3.${e}.backblazeb2.com`;
+}
+
 /** The restic repository string for a backend and an address: https:// and the backend prefix are implied. */
-export function repositoryOf(type: RepoType, address: string): string {
-  let a = address.trim();
+export function repositoryOf(p: RepoParts): string {
+  let a = p.address.trim();
   if (!a) return "";
-  switch (type) {
+  switch (p.repoType) {
     case "s3":
     case "rest": {
-      if (a.startsWith(`${type}:`)) a = a.slice(type.length + 1);
-      return `${type}:${SCHEME.test(a) ? a : `https://${a}`}`;
+      if (a.startsWith(`${p.repoType}:`)) a = a.slice(p.repoType.length + 1);
+      return `${p.repoType}:${SCHEME.test(a) ? a : `https://${a}`}`;
     }
     case "b2": {
-      if (a.startsWith("b2:")) a = a.slice(3);
-      // restic writes b2:bucket:folder; bucket/folder is what the provider's page shows.
-      if (!a.includes(":")) a = a.replace("/", ":");
-      return `b2:${a}`;
+      const host = b2Host(p.b2Endpoint);
+      return host ? `s3:https://${host}/${a.replace(/^\/+/, "")}` : "";
     }
     default:
       return a;
@@ -641,16 +658,21 @@ export function repositoryOf(type: RepoType, address: string): string {
 }
 
 /** Splits a stored repository string back into the form's backend and address. */
-export function splitRepository(repo: string): { repoType: RepoType; address: string } {
+export function splitRepository(repo: string): RepoParts {
   const r = repo.trim();
   if (r.startsWith("s3:") || r.startsWith("rest:")) {
     const type = r.startsWith("s3:") ? "s3" : "rest";
     const rest = r.slice(type.length + 1);
-    return { repoType: type, address: rest.startsWith("https://") ? rest.slice(8) : rest };
+    const address = rest.startsWith("https://") ? rest.slice(8) : rest;
+    const slash = address.indexOf("/");
+    if (type === "s3" && slash > 0 && rest.startsWith("https://") && B2_HOST.test(address.slice(0, slash))) {
+      return { repoType: "b2", address: address.slice(slash + 1), b2Endpoint: address.slice(0, slash) };
+    }
+    return { repoType: type, address, b2Endpoint: "" };
   }
-  if (r.startsWith("b2:")) return { repoType: "b2", address: r.slice(3).replace(":", "/") };
-  if (r.startsWith("/")) return { repoType: "local", address: r };
-  return { repoType: "other", address: r };
+  if (r.startsWith("/")) return { repoType: "local", address: r, b2Endpoint: "" };
+  // restic's native b2: backend among them: shown as written, not as Backblaze B2.
+  return { repoType: "other", address: r, b2Endpoint: "" };
 }
 
 /** The credential rows for a backend, keeping the values already typed under the same names. */
@@ -659,11 +681,11 @@ export function credentialRows(type: RepoType, current: { name: string; value: s
 }
 
 /** The backend a repository and its credentials fit: a typed one only when every credential is one of its names. */
-export function repoTypeFor(repo: string, envNames: string[]): { repoType: RepoType; address: string } {
+export function repoTypeFor(repo: string, envNames: string[]): RepoParts {
   const split = splitRepository(repo);
   const names = CREDENTIAL_NAMES[split.repoType];
   if (split.repoType !== "other" && envNames.every((n) => names.includes(n))) return split;
-  return { repoType: "other", address: repo.trim() };
+  return { repoType: "other", address: repo.trim(), b2Endpoint: "" };
 }
 
 /**
@@ -677,17 +699,23 @@ export function switchRepoType(d: DestinationDraft, type: RepoType): void {
   if (type === "other") d.address = full;
   else {
     const split = splitRepository(full);
-    if (split.repoType === type) d.address = split.address;
+    if (split.repoType === type) Object.assign(d, split);
+    else if (type === "s3" && d.repoType === "b2") d.address = full.replace(/^s3:https:\/\//, "");
+    else if (type === "b2" && d.repoType === "s3") {
+      // An S3 address typed before picking B2: host first, then bucket and folder.
+      const slash = d.address.indexOf("/");
+      if (slash > 0) Object.assign(d, { b2Endpoint: d.address.slice(0, slash).replace(SCHEME, ""), address: d.address.slice(slash + 1) });
+    }
   }
   d.env = credentialRows(type, d.env ?? []);
   d.repoType = type;
 }
 
 /** The draft's restic repository string. */
-export const draftRepository = (d: Pick<DestinationDraft, "repoType" | "address">) => repositoryOf(d.repoType, d.address);
+export const draftRepository = (d: RepoParts) => repositoryOf(d);
 
 export function destinationDraft(d: Destination | null, initialIntent: DestinationIntent = "new"): DestinationDraft {
-  const repo = d?.restic ? repoTypeFor(d.restic.repository, d.restic.env_names) : { repoType: "s3" as RepoType, address: "" };
+  const repo = d?.restic ? repoTypeFor(d.restic.repository, d.restic.env_names) : { repoType: "s3" as RepoType, address: "", b2Endpoint: "" };
   return {
     name: d?.name ?? "",
     kind: d?.kind ?? "restic",
@@ -791,7 +819,7 @@ function credentialProblem(d: DestinationDraft, creating: boolean): string {
 
 /** Why an existing restic repository cannot be probed yet; "" when it can. */
 export function destinationProbeProblem(d: DestinationDraft): string {
-  if (!d.address.trim()) return "Repository is required.";
+  if (!draftRepository(d)) return "Repository is required.";
   const cred = credentialProblem(d, true);
   if (cred) return cred;
   if (d.intent === "existing" && !d.password) return "Repository password is required.";
@@ -805,7 +833,7 @@ export function destinationProblem(d: DestinationDraft, creating: boolean): stri
     if (!d.endpoint.trim() || !d.bucket.trim() || !d.accessKeyId.trim()) return "Endpoint, bucket and access key id are required.";
     if (creating && !d.secretAccessKey) return "Secret access key is required.";
   } else {
-    if (!d.address.trim()) return "Repository is required.";
+    if (!draftRepository(d)) return "Repository is required.";
     const cred = credentialProblem(d, creating);
     if (cred) return cred;
     if (creating && d.intent === "existing" && !d.password) return "Repository password is required.";

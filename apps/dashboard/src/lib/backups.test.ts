@@ -33,6 +33,7 @@ import {
   type Backup,
   type Coverage,
   type Destination,
+  type RepoType,
   type Run,
   type RunItem,
   allTicked,
@@ -333,60 +334,77 @@ describe("destination draft", () => {
 });
 
 describe("restic repository types", () => {
+  const parts = (repoType: RepoType, address: string, b2Endpoint = "") => ({ repoType, address, b2Endpoint });
+
   it("implies the backend prefix and https://", () => {
-    expect(repositoryOf("s3", "s3.example.com/bucket/homelab")).toBe("s3:https://s3.example.com/bucket/homelab");
-    expect(repositoryOf("s3", "http://minio.lan:9000/b")).toBe("s3:http://minio.lan:9000/b");
-    expect(repositoryOf("s3", "s3:https://s3.example.com/b")).toBe("s3:https://s3.example.com/b");
-    expect(repositoryOf("b2", "bucket/homelab/repo")).toBe("b2:bucket:homelab/repo");
-    expect(repositoryOf("b2", "b2:bucket:homelab")).toBe("b2:bucket:homelab");
-    expect(repositoryOf("b2", "bucket")).toBe("b2:bucket");
-    expect(repositoryOf("rest", "backup.example.com:8000/homelab")).toBe("rest:https://backup.example.com:8000/homelab");
-    expect(repositoryOf("local", " /mnt/usb ")).toBe("/mnt/usb");
-    expect(repositoryOf("other", "sftp:u@h:/srv/restic")).toBe("sftp:u@h:/srv/restic");
-    expect(repositoryOf("s3", "  ")).toBe("");
+    expect(repositoryOf(parts("s3", "s3.example.com/bucket/homelab"))).toBe("s3:https://s3.example.com/bucket/homelab");
+    expect(repositoryOf(parts("s3", "http://minio.lan:9000/b"))).toBe("s3:http://minio.lan:9000/b");
+    expect(repositoryOf(parts("s3", "s3:https://s3.example.com/b"))).toBe("s3:https://s3.example.com/b");
+    expect(repositoryOf(parts("rest", "backup.example.com:8000/homelab"))).toBe("rest:https://backup.example.com:8000/homelab");
+    expect(repositoryOf(parts("local", " /mnt/usb "))).toBe("/mnt/usb");
+    expect(repositoryOf(parts("other", "sftp:u@h:/srv/restic"))).toBe("sftp:u@h:/srv/restic");
+    expect(repositoryOf(parts("s3", "  "))).toBe("");
+  });
+
+  it("writes B2 as its S3 endpoint, from the host, a URL or the region alone", () => {
+    const want = "s3:https://s3.eu-central-003.backblazeb2.com/bucket/homelab";
+    expect(repositoryOf(parts("b2", "bucket/homelab", "s3.eu-central-003.backblazeb2.com"))).toBe(want);
+    expect(repositoryOf(parts("b2", "/bucket/homelab", "https://s3.eu-central-003.backblazeb2.com/"))).toBe(want);
+    expect(repositoryOf(parts("b2", "bucket/homelab", "eu-central-003"))).toBe(want);
+    expect(repositoryOf(parts("b2", "bucket/homelab", ""))).toBe("");
   });
 
   it("splits a stored repository back into what was typed", () => {
-    for (const repo of ["s3:https://s3.example.com/b/p", "s3:http://minio.lan/b", "b2:bucket:homelab/repo", "rest:https://h:8000/r", "/mnt/usb", "sftp:u@h:/r"]) {
-      const { repoType, address } = splitRepository(repo);
-      expect(repositoryOf(repoType, address)).toBe(repo);
+    for (const repo of ["s3:https://s3.example.com/b/p", "s3:http://minio.lan/b", "s3:https://s3.us-west-004.backblazeb2.com/b/p", "rest:https://h:8000/r", "/mnt/usb", "sftp:u@h:/r"]) {
+      expect(repositoryOf(splitRepository(repo))).toBe(repo);
     }
-    expect(splitRepository("b2:bucket:homelab")).toEqual({ repoType: "b2", address: "bucket/homelab" });
-    expect(repoTypeFor("b2:bucket:x", ["B2_ACCOUNT_ID", "B2_ACCOUNT_KEY"]).repoType).toBe("b2");
-    expect(repoTypeFor("b2:bucket:x", ["AWS_ACCESS_KEY_ID"])).toEqual({ repoType: "other", address: "b2:bucket:x" });
+    expect(splitRepository("s3:https://s3.us-west-004.backblazeb2.com/bucket/homelab")).toEqual(parts("b2", "bucket/homelab", "s3.us-west-004.backblazeb2.com"));
+    // restic's native b2: backend is not what the form writes; it is shown as written.
+    expect(repoTypeFor("b2:bucket:x", ["B2_ACCOUNT_ID", "B2_ACCOUNT_KEY"])).toEqual(parts("other", "b2:bucket:x"));
+    expect(repoTypeFor("s3:https://s3.example.com/b", ["B2_ACCOUNT_ID"])).toEqual(parts("other", "s3:https://s3.example.com/b"));
   });
 
   // Regression: the B2 key id went into the credential's name field and the
-  // daemon refused it as a variable name. The B2 form puts it under B2_ACCOUNT_ID.
-  it("sends a B2 key id as the value of B2_ACCOUNT_ID", () => {
+  // daemon refused it as a variable name. The B2 form puts it in a named field.
+  it("sends a B2 key id as the S3 access key id", () => {
     const d = destinationDraft(null);
-    Object.assign(d, { name: "Backblaze", repoType: "b2", address: "bucket/homelab" });
+    Object.assign(d, { name: "Backblaze", repoType: "b2", address: "bucket/homelab", b2Endpoint: "eu-central-003" });
     d.env = credentialRows("b2", []);
     expect(destinationProblem(d, true)).toMatch(/credentials are required/);
     d.env = credentialRows("b2", [
-      { name: "B2_ACCOUNT_ID", value: "003af0096097f7a0000000013" },
-      { name: "B2_ACCOUNT_KEY", value: "application-key" },
+      { name: "AWS_ACCESS_KEY_ID", value: "003af0096097f7a0000000013" },
+      { name: "AWS_SECRET_ACCESS_KEY", value: "application-key" },
     ]);
     expect(destinationProblem(d, true)).toBe("");
     expect(destinationInput(d, true).restic).toEqual({
       intent: "new",
-      repository: "b2:bucket:homelab",
-      env: { B2_ACCOUNT_ID: "003af0096097f7a0000000013", B2_ACCOUNT_KEY: "application-key" },
+      repository: "s3:https://s3.eu-central-003.backblazeb2.com/bucket/homelab",
+      env: { AWS_ACCESS_KEY_ID: "003af0096097f7a0000000013", AWS_SECRET_ACCESS_KEY: "application-key" },
     });
   });
 
-  it("carries the address and typed values across a backend switch", () => {
+  it("needs the B2 endpoint", () => {
     const d = destinationDraft(null);
-    Object.assign(d, { repoType: "b2", address: "bucket/homelab", env: [{ name: "B2_ACCOUNT_ID", value: "id" }, { name: "B2_ACCOUNT_KEY", value: "k" }] });
+    Object.assign(d, { name: "x", repoType: "b2", address: "bucket/homelab", env: credentialRows("b2", [{ name: "AWS_ACCESS_KEY_ID", value: "a" }, { name: "AWS_SECRET_ACCESS_KEY", value: "b" }]) });
+    expect(destinationProblem(d, true)).toMatch(/Repository/);
+  });
+
+  it("carries the address and the keys between S3 and B2", () => {
+    const d = destinationDraft(null);
+    Object.assign(d, { repoType: "s3", address: "s3.eu-central-003.backblazeb2.com/bucket/homelab", env: [{ name: "AWS_ACCESS_KEY_ID", value: "id" }, { name: "AWS_SECRET_ACCESS_KEY", value: "k" }] });
+    switchRepoType(d, "b2");
+    expect([d.b2Endpoint, d.address]).toEqual(["s3.eu-central-003.backblazeb2.com", "bucket/homelab"]);
+    expect(d.env).toEqual([{ name: "AWS_ACCESS_KEY_ID", value: "id" }, { name: "AWS_SECRET_ACCESS_KEY", value: "k" }]);
     switchRepoType(d, "s3");
-    expect(d.address).toBe("bucket/homelab");
-    expect(d.env).toEqual([{ name: "AWS_ACCESS_KEY_ID", value: "" }, { name: "AWS_SECRET_ACCESS_KEY", value: "" }]);
+    expect(d.address).toBe("s3.eu-central-003.backblazeb2.com/bucket/homelab");
+    switchRepoType(d, "rest");
+    expect(d.env).toEqual([{ name: "RESTIC_REST_USERNAME", value: "" }, { name: "RESTIC_REST_PASSWORD", value: "" }]);
   });
 
   it("reads a stored destination's backend from its repository and keeps its credentials", () => {
-    const d = destinationDraft({ name: "b2", kind: "restic", restic: { repository: "b2:bucket:homelab", env_names: [] }, keep: { daily: 1, weekly: 0, monthly: 0, yearly: 0 } } as unknown as Destination);
-    expect([d.repoType, d.address, d.env]).toEqual(["b2", "bucket/homelab", null]);
-    expect(destinationInput(d, false).restic).toEqual({ repository: "b2:bucket:homelab" });
+    const d = destinationDraft({ name: "b2", kind: "restic", restic: { repository: "s3:https://s3.eu-central-003.backblazeb2.com/bucket/homelab", env_names: [] }, keep: { daily: 1, weekly: 0, monthly: 0, yearly: 0 } } as unknown as Destination);
+    expect([d.repoType, d.b2Endpoint, d.address, d.env]).toEqual(["b2", "s3.eu-central-003.backblazeb2.com", "bucket/homelab", null]);
+    expect(destinationInput(d, false).restic).toEqual({ repository: "s3:https://s3.eu-central-003.backblazeb2.com/bucket/homelab" });
   });
 });
 

@@ -112,8 +112,9 @@ describe("DestinationForm", () => {
     // Backblaze takes the bucket and folder as shown on its page, and the
     // application key in named fields: the key id is a value, never a name.
     await fireEvent.change(screen.getByRole("combobox"), { target: { value: "b2" } });
+    await fireEvent.input(screen.getByPlaceholderText("s3.eu-central-003.backblazeb2.com"), { target: { value: "eu-central-003" } });
     await fireEvent.input(screen.getByPlaceholderText("bucket/homelab"), { target: { value: "bucket/repo" } });
-    expect(screen.getByText("b2:bucket:repo")).toBeTruthy();
+    expect(screen.getByText("s3:https://s3.eu-central-003.backblazeb2.com/bucket/repo")).toBeTruthy();
     await fireEvent.input(screen.getByLabelText("Key ID"), { target: { value: "003af0096097f7a0000000013" } });
     await fireEvent.input(screen.getByLabelText("Application Key"), { target: { value: "app-key" } });
     await fireEvent.input(screen.getByLabelText("Repository Password"), { target: { value: "my-secret" } });
@@ -141,9 +142,9 @@ describe("DestinationForm", () => {
         kind: "restic",
         restic: expect.objectContaining({
           intent: "existing",
-          repository: "b2:bucket:repo",
+          repository: "s3:https://s3.eu-central-003.backblazeb2.com/bucket/repo",
           password: "my-secret-2",
-          env: { B2_ACCOUNT_ID: "003af0096097f7a0000000013", B2_ACCOUNT_KEY: "app-key" },
+          env: { AWS_ACCESS_KEY_ID: "003af0096097f7a0000000013", AWS_SECRET_ACCESS_KEY: "app-key" },
         }),
       }),
     });

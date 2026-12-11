@@ -73,14 +73,14 @@
     s3: {
       label: "S3-Compatible Storage",
       field: "Address",
-      placeholder: "s3.eu-central-003.backblazeb2.com/bucket/homelab",
+      placeholder: "s3.example.com/bucket/homelab",
       help: "The provider's S3 endpoint, then the bucket and a folder in it. https:// is implied.",
     },
     b2: {
       label: "Backblaze B2",
       field: "Bucket and Folder",
       placeholder: "bucket/homelab",
-      help: "The bucket's name, then a folder in it, as on the bucket's page.",
+      help: "The bucket's name, then a folder in it.",
     },
     rest: {
       label: "REST Server",
@@ -106,11 +106,16 @@
   const CREDENTIAL: Record<string, { label: string; secret: boolean }> = {
     AWS_ACCESS_KEY_ID: { label: "Access Key ID", secret: false },
     AWS_SECRET_ACCESS_KEY: { label: "Secret Access Key", secret: true },
-    B2_ACCOUNT_ID: { label: "Key ID", secret: false },
-    B2_ACCOUNT_KEY: { label: "Application Key", secret: true },
     RESTIC_REST_USERNAME: { label: "Username", secret: false },
     RESTIC_REST_PASSWORD: { label: "Password", secret: true },
   };
+
+  /** B2's application key goes in the S3 variables, under B2's own names for its parts. */
+  const B2_CREDENTIAL: Record<string, { label: string; secret: boolean }> = {
+    AWS_ACCESS_KEY_ID: { label: "Key ID", secret: false },
+    AWS_SECRET_ACCESS_KEY: { label: "Application Key", secret: true },
+  };
+  const credential = (name: string) => (draft.repoType === "b2" ? B2_CREDENTIAL[name] : undefined) ?? CREDENTIAL[name];
 
   const repository = $derived(draftRepository(draft));
   /** The full restic string is shown only where the field leaves part of it implied. */
@@ -128,15 +133,11 @@
     try {
       const parsed = parseRecoveryKit(await file.text());
       if (parsed.repository) {
-        const repo = repoTypeFor(parsed.repository, parsed.env.map((e) => e.name));
-        if (repo.repoType === "other") {
-          error = "The recovery kit's storage is not one this form offers.";
-          return;
-        }
-        Object.assign(draft, repo);
+        Object.assign(draft, repoTypeFor(parsed.repository, parsed.env.map((e) => e.name)));
       }
       if (parsed.password) draft.password = parsed.password;
-      if (parsed.env.length > 0) draft.env = credentialRows(draft.repoType, parsed.env);
+      // A storage the list does not offer keeps the kit's credentials as they are.
+      if (parsed.env.length > 0) draft.env = draft.repoType === "other" ? parsed.env : credentialRows(draft.repoType, parsed.env);
       error = "";
     } catch {
       error = "Could not read the recovery kit file.";
@@ -298,6 +299,15 @@
         </select>
       </div>
 
+      {#if draft.repoType === "b2"}
+        <div class="grid gap-1">
+          <label for="{id}-b2-endpoint" class="text-muted">
+            <Help label="Endpoint">The bucket's S3 endpoint, shown on its page in Backblaze. The region alone also works.</Help>
+          </label>
+          <input id="{id}-b2-endpoint" class="input" autocomplete="off" spellcheck="false" placeholder="s3.eu-central-003.backblazeb2.com" bind:value={draft.b2Endpoint} />
+        </div>
+      {/if}
+
       <div class="grid gap-1">
         <label for="{id}-repo" class="text-muted">
           <Help label={REPO[draft.repoType].field}>{REPO[draft.repoType].help} Passwords go in the credentials, not in the address.</Help>
@@ -312,7 +322,10 @@
         {/if}
       </div>
 
-      {#if draft.repoType !== "local" && (draft.repoType !== "other" || draft.env === null)}
+
+      {#if draft.repoType === "other" && draft.env?.length}
+        <p class="text-muted">The recovery kit's storage credentials are used.</p>
+      {:else if draft.repoType !== "local" && (draft.repoType !== "other" || draft.env === null)}
         <fieldset class="grid gap-2">
           <legend class="mb-1 text-muted">
             <Help label="Storage Credentials">
@@ -331,7 +344,7 @@
           {:else}
             <div class="grid gap-3 sm:grid-cols-2">
               {#each draft.env as row (row.name)}
-                {@const c = CREDENTIAL[row.name]}
+                {@const c = credential(row.name)}
                 <div class="grid gap-1">
                   <div class="flex items-baseline justify-between gap-2">
                     <label for="{id}-cred-{row.name}" class="text-muted">{c?.label ?? row.name}</label>
