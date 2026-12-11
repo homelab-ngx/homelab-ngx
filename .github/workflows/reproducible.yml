@@ -1,7 +1,20 @@
 # Reproducible build check: builds the same commit on two separate runners and
-# compares their release SHA256SUMS. Runs weekly on main and by hand for any
-# release tag (tag=vX.Y.Z); when a tag is already published on RELEASE_URL,
-# the built SHA256SUMS must also match the published one.
+# compares their release SHA256SUMS. Runs weekly on main and by hand, for main
+# or for a release tag (tag=vX.Y.Z). The plan job decides what is built:
+#   - a tag published on RELEASE_URL is built as it was released: a core-only
+#     release (its /<v>/image names an older image) builds only the core
+#     (make core) and is compared on core/homelab-core_<v>.raw and `image`;
+#     an image release builds the image and is compared on every file. Both
+#     runners must also match the published /<v>/SHA256SUMS.
+#   - main, when its image key (scripts/image-key) equals the image-key of the
+#     newest published image I, builds the image at version I and fails
+#     unless its UKI, root and verity sums equal /<I>/SHA256SUMS. This proves
+#     the key: releases reuse image I for every commit with that key, so the
+#     key must cover every input of the image's bytes. A failure here means
+#     an image input outside the key (image/base and image/build.sh). Fix it
+#     by adding that input to scripts/image-key, not by rebuilding the image.
+#   - main otherwise (the key changed since I, or I has no key) builds at a
+#     dev version and compares the two runners only.
 name: reproducible
 
 on:
@@ -23,38 +36,123 @@ concurrency:
 
 env:
   RELEASE_URL: ${{ vars.RELEASE_URL }}
+  # The release signing key, to read published SHA256SUMS (fetch-release).
+  RELEASE_KEYRING: apps/core/internal/sysupdates/release-signing.asc
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      mode: ${{ steps.plan.outputs.mode }}
+      image: ${{ steps.plan.outputs.image }}
+      published: ${{ steps.plan.outputs.published }}
+      meta: ${{ steps.plan.outputs.meta }}
+      prove: ${{ steps.plan.outputs.prove }}
+    steps:
+      # The workflow's own commit, not the tag: fetch-release and the signing
+      # key are newer than most tags. On main it is the commit built.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # version: what make builds. mode: image or core. image: the image the
+      # build's `image` file names. published: a tag published on RELEASE_URL
+      # (compared in full). meta: the tag's release lists image and image-key.
+      # prove: main's key matches the newest image's, built at its version.
+      - name: Plan
+        id: plan
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          published=false meta=false prove=false mode=image
+          if [ -n "$TAG" ]; then
+            [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not vX.Y.Z"; exit 1; }
+            v=${TAG#v}
+            image=$v
+            if [ -n "$RELEASE_URL" ]; then
+              code=
+              for wait in 5 10 20 40 60 last; do
+                rc=0
+                code=$(curl -sS --connect-timeout 15 --max-time 30 -o /dev/null -w '%{http_code}' "$RELEASE_URL/$v/SHA256SUMS?t=$(date +%s)") || rc=$?
+                if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
+                  break
+                fi
+                [ "$rc" -eq 0 ] || code=${code:-000}
+                [ "$wait" != last ] || break
+                echo "retrying $RELEASE_URL/$v/SHA256SUMS (HTTP $code, rc $rc) in ${wait}s" >&2
+                sleep "$wait"
+              done
+              [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/$v/SHA256SUMS failed (curl exit $rc, HTTP $code)"; exit 1; }
+              case $code in
+                200)
+                  published=true
+                  out=$(.github/scripts/fetch-release --version "$v" --keyring "$RELEASE_KEYRING")
+                  printf '%s\n' "$out"
+                  image=$(printf '%s\n' "$out" | sed -n 's/^image=//p')
+                  key=$(printf '%s\n' "$out" | sed -n 's/^image_key=//p')
+                  if [ "$image" != "$v" ]; then
+                    mode=core
+                  elif [ -n "$key" ]; then
+                    meta=true
+                  fi
+                  ;;
+                404) ;;
+                *) echo "::error::$RELEASE_URL/$v/SHA256SUMS answered HTTP $code"; exit 1 ;;
+              esac
+            fi
+          else
+            base=$(git tag -l --sort=-v:refname | awk '!f && /^v[0-9]+\.[0-9]+\.[0-9]+$/ { sub(/^v/, ""); print; f = 1 }')
+            v=${base:-0.0}.$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
+            image=$v
+            key=$(scripts/image-key HEAD)
+            if [ -n "$RELEASE_URL" ]; then
+              out=$(.github/scripts/fetch-release --keyring "$RELEASE_KEYRING")
+              printf '%s\n' "$out"
+              newest=$(printf '%s\n' "$out" | sed -n 's/^image=//p')
+              newest_key=$(printf '%s\n' "$out" | sed -n 's/^image_key=//p')
+              if [ -n "$newest" ] && [ "$newest_key" = "$key" ]; then
+                v=$newest image=$newest prove=true
+                echo "Image key ${key:0:12} matches published image $newest: building it at $newest to prove the key." | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                echo "Image key ${key:0:12} differs from published image ${newest:-none} (key ${newest_key:-none}): runners only." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          fi
+          {
+            echo "version=$v"
+            echo "mode=$mode"
+            echo "image=$image"
+            echo "published=$published"
+            echo "meta=$meta"
+            echo "prove=$prove"
+          } | tee -a "$GITHUB_OUTPUT"
+          echo "reproducible build $v: $mode (commit $(git rev-parse --short HEAD))" | tee -a "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         runner: [1, 2]
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      META: ${{ needs.plan.outputs.meta }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
 
-      - name: Version
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          if [ -n "$TAG" ]; then
-            [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not vX.Y.Z"; exit 1; }
-            v=${TAG#v}
-          else
-            base=$(git tag -l --sort=-v:refname | awk '!f && /^v[0-9]+\.[0-9]+\.[0-9]+$/ { sub(/^v/, ""); print; f = 1 }')
-            v=${base:-0.0}.$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
-          fi
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          echo "reproducible build $v (runner ${{ matrix.runner }}, commit $(git rev-parse --short HEAD))"
-
       - uses: ./.github/actions/image-env
         with:
           save: false
+          image-cache: ${{ needs.plan.outputs.mode == 'image' }}
 
       # When the Nix store cache already holds this commit's outputs, force
       # runner 2 to rebuild the repo's derivations and fail on any drift.
@@ -70,7 +168,7 @@ jobs:
           done
 
       # Runner 2 varies checkout permissions and umask to catch mode leaks.
-      - name: make image
+      - name: make ${{ needs.plan.outputs.mode }}
         run: |
           if [ "${{ matrix.runner }}" = 2 ]; then
             umask 0002
@@ -78,18 +176,32 @@ jobs:
           else
             umask 0022
           fi
-          make image VERSION="$VERSION"
+          make "$MODE" VERSION="$VERSION"
 
+      # The files and SHA256SUMS lines of the release the build would make
+      # (release.yml's Sign step).
       - name: Release SHA256SUMS
         run: |
           rel=$RUNNER_TEMP/repro-rel
           out=$RUNNER_TEMP/repro-out
           mkdir -p "$rel/core" "$out"
+          printf '%s\n' "$VERSION" > "$out/VERSION"
+          cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
+          printf '%s\n' "$IMAGE" > "$rel/image"
+          if [ "$MODE" = core ]; then
+            (cd "$rel" && LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image > "$out/SHA256SUMS")
+            : > "$out/DETAILS"
+            { echo "### Runner ${{ matrix.runner }} ($VERSION, core only)"; echo '```'; cat "$out/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           cp image/out/homelab_"$VERSION".raw "$rel/homelab-ngx_$VERSION.img"
           cp image/out/homelab_"$VERSION".efi image/out/homelab_"$VERSION".root*.raw image/out/homelab_"$VERSION".manifest "$rel/"
-          cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
-          (cd "$rel" && LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw > "$out/SHA256SUMS")
-          printf '%s\n' "$VERSION" > "$out/VERSION"
+          if [ "$META" = true ]; then
+            scripts/image-key HEAD > "$rel/image-key"
+            (cd "$rel" && LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key > "$out/SHA256SUMS")
+          else
+            (cd "$rel" && LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw > "$out/SHA256SUMS")
+          fi
           {
             LC_ALL=C sha256sum image/out/initrd.cpio.zst
             python3 -c '
@@ -115,10 +227,18 @@ jobs:
           retention-days: 7
 
   compare:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      PUBLISHED: ${{ needs.plan.outputs.published }}
+      PROVE: ${{ needs.plan.outputs.prove }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ env.RELEASE_KEYRING }}
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sha256sums-1
@@ -130,8 +250,6 @@ jobs:
           path: ${{ runner.temp }}/r2
 
       - name: Compare SHA256SUMS
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
           v1=$(cat "$RUNNER_TEMP/r1/VERSION")
           v2=$(cat "$RUNNER_TEMP/r2/VERSION")
@@ -147,31 +265,39 @@ jobs:
             cat "$RUNNER_TEMP/r1/SHA256SUMS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$TAG" ] && [ -n "$RELEASE_URL" ]; then
-            code=
-            for wait in 5 10 20 40 60 last; do
-              rc=0
-              code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$RUNNER_TEMP/published" -w '%{http_code}' "$RELEASE_URL/$v1/SHA256SUMS?t=$(date +%s)") || rc=$?
-              if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-                break
-              fi
-              [ "$rc" -eq 0 ] || code=${code:-000}
-              [ "$wait" != last ] || break
-              echo "retrying $RELEASE_URL/$v1/SHA256SUMS (HTTP $code, rc $rc) in ${wait}s" >&2
-              sleep "$wait"
-            done
-            [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/$v1/SHA256SUMS failed (curl exit $rc, HTTP $code)"; exit 1; }
-            case $code in
-              200)
-                diff -u "$RUNNER_TEMP/published" "$RUNNER_TEMP/r1/SHA256SUMS"
-                echo "Matches published $RELEASE_URL/$v1/SHA256SUMS." | tee -a "$GITHUB_STEP_SUMMARY"
-                ;;
-              404)
-                echo "No published release at $RELEASE_URL/$v1/SHA256SUMS; compared runners only." | tee -a "$GITHUB_STEP_SUMMARY"
-                ;;
-              *)
-                echo "::error::$RELEASE_URL/$v1/SHA256SUMS answered HTTP $code"
-                exit 1
-                ;;
-            esac
+          if [ "$PUBLISHED" != true ] && [ "$PROVE" != true ]; then
+            echo "Compared runners only." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          gpg --batch --quiet --import "$RELEASE_KEYRING"
+          get() { curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$2" "$1?t=$(date +%s)"; }
+          get "$RELEASE_URL/$v1/SHA256SUMS" "$RUNNER_TEMP/published"
+          get "$RELEASE_URL/$v1/SHA256SUMS.gpg" "$RUNNER_TEMP/published.gpg"
+          gpg --batch --verify "$RUNNER_TEMP/published.gpg" "$RUNNER_TEMP/published"
+          if [ "$PUBLISHED" = true ]; then
+            diff -u "$RUNNER_TEMP/published" "$RUNNER_TEMP/r1/SHA256SUMS"
+            echo "Matches published $RELEASE_URL/$v1/SHA256SUMS." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The image's own files: the UKI, the root and its verity.
+          pick() {
+            awk -v p="homelab_$v1." '{
+              n = $2; sub(/^\*/, "", n)
+              if (index(n, p) != 1) next
+              r = substr(n, length(p) + 1)
+              if (r == "efi" || r ~ /^root.*\.raw$/) print tolower($1) "  " n
+            }' "$1" | LC_ALL=C sort -k2
+          }
+          pick "$RUNNER_TEMP/published" > "$RUNNER_TEMP/published.image"
+          pick "$RUNNER_TEMP/r1/SHA256SUMS" > "$RUNNER_TEMP/built.image"
+          [ "$(wc -l < "$RUNNER_TEMP/published.image")" -ge 3 ] ||
+            { echo "::error::$RELEASE_URL/$v1/SHA256SUMS lists no UKI, root and verity"; cat "$RUNNER_TEMP/published"; exit 1; }
+          if ! diff -u "$RUNNER_TEMP/published.image" "$RUNNER_TEMP/built.image"; then
+            echo "::error::main's image key matches image $v1, but main builds a different image: an image input lies outside scripts/image-key"
+            echo "=== built details ==="
+            cat "$RUNNER_TEMP/r1/DETAILS"
+            exit 1
+          fi
+          echo "Main's image matches published image $v1 (UKI, root, verity): the image key holds." | tee -a "$GITHUB_STEP_SUMMARY"

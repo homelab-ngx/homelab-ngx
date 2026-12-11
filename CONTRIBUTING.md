@@ -303,7 +303,15 @@ The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if
 their `SHA256SUMS` differ. Pass `-f tag=vX.Y.Z` to rebuild a release tag on
 two runners and check both against the published `SHA256SUMS` on
-`dl.homelab-ngx.com`.
+`dl.homelab-ngx.com`. A core-only tag builds only the core and is compared
+on the core and `image`.
+
+The run on main also proves the image key. When main's key equals the
+newest published image's key, it builds the image at that image's version
+and fails unless the UKI, root and verity match the published sums. Such a
+failure means the image's bytes depend on a file outside `image/base` and
+`image/build.sh`: add that file to `scripts/image-key`, so a change to it
+builds a new image.
 
 When a release run fails after tagging or uploading, run it again with
 **Re-run failed jobs**; never move a tag or take the next version number
