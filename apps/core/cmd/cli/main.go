@@ -155,6 +155,8 @@ func updateCmd() *cli.Command {
 					switch r := st.Release; {
 					case r.Error != "":
 						fmt.Printf("  release check failed: %s\n", r.Error)
+					case r.Latest != "" && r.Image != "":
+						fmt.Printf("  newest release %s (image %s)\n", r.Latest, r.Image)
 					case r.Latest != "":
 						fmt.Printf("  newest release %s\n", r.Latest)
 					}

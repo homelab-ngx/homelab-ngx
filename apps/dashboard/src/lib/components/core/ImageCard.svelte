@@ -15,7 +15,7 @@
   import { ago } from "#lib/format.ts";
   import { fetchPower, powerHref, powerKey } from "#lib/power.ts";
   import { startInstall } from "#lib/power-start.svelte.ts";
-  import { availableRelease, type CoreDeploy, headline, installedSummary, runningVersion, updateOf, VERSION_ROLE } from "./core.ts";
+  import { availableRelease, type CoreDeploy, headline, installedSummary, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
 
   interface Props {
     image: Schema<"ImageStatus">;
@@ -69,6 +69,7 @@
   const update = $derived(updateOf(image));
   const release = $derived(availableRelease(image));
   const head = $derived(headline(image));
+  const releaseNeeds = $derived(releaseReboot(image));
   async function install() {
     installing = false;
     const reboot = !update?.reboot || when === "later" ? "" : when === "now" ? "now" : at;
@@ -104,8 +105,6 @@
   // The version it fell back from is said once, in its own line.
   const versions = $derived(image.installed.filter((v) => v.version !== image.fell_back_from));
   const slotSummary = $derived(installedSummary(image));
-  // A core updated on its own runs a version the image does not have.
-  const coreApart = $derived(image.core.active && image.core.active !== image.booted ? image.core.active : "");
 </script>
 
 <section class="card mt-5 border-core/40" aria-labelledby="{id}-h">
@@ -141,14 +140,19 @@
     </div>
   </div>
 
-  <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <div>
-      <dt class="label">Running</dt>
-      <dd class="mt-0.5 tabular-nums">{runningVersion(image) || "–"}</dd>
+      <dt class="label">Core</dt>
+      <dd class="mt-0.5 tabular-nums">{image.core.active || "–"}</dd>
+    </div>
+    <div>
+      <dt class="label">Image</dt>
+      <dd class="mt-0.5 tabular-nums">{image.booted || "–"}</dd>
     </div>
     <div>
       <dt class="label">Newest Release</dt>
       <dd class="mt-0.5 tabular-nums">{image.release.latest || "–"}</dd>
+      {#if releaseNeeds !== undefined}<dd class="text-muted">{releaseNeeds ? "Needs a reboot" : "No reboot needed"}</dd>{/if}
     </div>
     <div>
       <dt class="label">Last Checked</dt>
@@ -210,16 +214,6 @@
           </span>
         </li>
       {/each}
-      {#if coreApart}
-        <li class="flex min-h-10 items-center gap-x-3 py-1.5">
-          <span class="flex min-w-0 grow items-center gap-x-2">
-            <StatusMark tone="ok" />
-            <span>Dashboard</span>
-          </span>
-          <span class="shrink-0 tabular-nums text-muted">{coreApart}</span>
-          <span class="w-8 shrink-0"></span>
-        </li>
-      {/if}
     </ul>
     {#if image.default}
       <div class="mt-2 flex justify-end">

@@ -1045,6 +1045,7 @@ export function newHost(now: () => number = Date.now): Host {
       core: { active: "0.2.5", available: [], installed: ["0.2.5", "0.2.2"] },
       release: {
         latest: "0.2.6",
+        image: "0.2.6",
         url: "https://dl.homelab-ngx.com",
         checked_at: iso(t - 7 * HOUR),
       },

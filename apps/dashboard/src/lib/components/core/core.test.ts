@@ -10,6 +10,7 @@ import {
   deployStep,
   headline,
   installedSummary,
+  releaseReboot,
   runningVersion,
   stepsOf,
   typicalSeconds,
@@ -116,6 +117,17 @@ describe("versions on an image host", () => {
   it("shows the newer of the image and the core as the running version", () => {
     expect(runningVersion(img({ booted: "0.0.202611182048", core: { active: "0.0.202611182129", installed: [], available: [] } }))).toBe("0.0.202611182129");
     expect(runningVersion(img({ core: { active: "", installed: [], available: [] } }))).toBe("0.2.2");
+  });
+  it("says before the download whether the newest release needs a reboot", () => {
+    const rel = (latest: string, image?: string) => ({ url: "", latest, checked_at: null, ...(image ? { image } : {}) });
+    // A core-only release reuses the booted image.
+    expect(releaseReboot(img({ release: rel("0.2.3", "0.2.2") }))).toBe(false);
+    expect(releaseReboot(img({ booted: "0.2.1", installed: [], release: rel("0.2.3", "0.2.1") }))).toBe(false);
+    expect(releaseReboot(img({ release: rel("0.2.3", "0.2.3") }))).toBe(true);
+    // Unknown image, nothing to download, or already downloaded: nothing to say.
+    expect(releaseReboot(img({ release: rel("0.2.3") }))).toBeUndefined();
+    expect(releaseReboot(img({ release: rel("0.2.2", "0.2.2") }))).toBeUndefined();
+    expect(releaseReboot(img({ available: ["0.2.3"], release: rel("0.2.3", "0.2.3") }))).toBeUndefined();
   });
   it("takes the newest download as the update; a new image needs a reboot", () => {
     expect(updateOf(img())).toBeNull();

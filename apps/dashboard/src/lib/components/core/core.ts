@@ -120,7 +120,7 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The one version the page shows: the newer of the image and the core. */
+/** The newer of the image and the core: what a release and a changelog entry are compared with. */
 export function runningVersion(image: ImageStatus): string {
   const core = image.core.active;
   if (!core || !image.booted) return core || image.booted;
@@ -144,6 +144,17 @@ export function availableRelease(image: ImageStatus): string {
   const running = runningVersion(image);
   if (!latest || !running || updateOf(image) || image.pending_reboot) return "";
   return compareVersions(latest, running) > 0 ? latest : "";
+}
+
+/**
+ * Whether the newest release, not downloaded yet, needs a reboot: its image
+ * is newer than the booted one. Undefined when there is nothing to download
+ * or the release's image is not known.
+ */
+export function releaseReboot(image: ImageStatus): boolean | undefined {
+  const of = image.release.image;
+  if (!of || !image.booted || !availableRelease(image)) return undefined;
+  return compareVersions(of, image.booted) > 0;
 }
 
 export interface Headline {

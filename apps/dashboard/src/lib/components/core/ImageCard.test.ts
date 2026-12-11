@@ -52,6 +52,22 @@ describe("ImageCard", () => {
     show(img({ fell_back_from: "0.2.2", installed: [{ version: "0.2.2", state: "bad" }, { version: "0.0.202611182048", state: "booted" }] }));
     expect(text()).toContain("0.2.2 did not start");
   });
+  it("shows the core and the image apart, with no row for the core", () => {
+    show(img());
+    const field = (name: string) => [...document.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
+    expect(field("Core")).toBe("0.0.202611182129");
+    expect(field("Image")).toBe("0.0.202611182048");
+    expect(field("Running")).toBeUndefined();
+    expect(text()).not.toContain("Dashboard");
+  });
+  it("says whether the newest release needs a reboot before it is downloaded", () => {
+    const release = (image: string) => ({ url: "", latest: "0.2.2", image, checked_at: null });
+    show(img({ release: release("0.0.202611182048") }));
+    expect(text()).toContain("No reboot needed");
+    cleanup();
+    show(img({ release: release("0.2.2") }));
+    expect(text()).toContain("Needs a reboot");
+  });
   it("offers to download when a newer release exists on the server", () => {
     show(img({ release: { url: "", latest: "0.2.2", checked_at: null } }));
     expect(text()).toContain("update available");
