@@ -28,6 +28,7 @@ export const MEMORY_TUNABLES: Record<MemoryTunable["name"], string> = {
   stacks_low: "Stack Protection",
   backup_limit: "Backup Limit",
   nix_limit: "Build Limit",
+  eval_limit: "Eval Limit",
   core_min: "Core Reserve",
   oomd: "OOM Killer",
   journal_sync: "Journal Sync",

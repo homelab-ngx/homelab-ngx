@@ -290,7 +290,7 @@ func TestBalancedThenMinimalRestoresBoot(t *testing.T) {
 	if !swapsHas(h.paths.Proc, zramDev) || h.mkswaps != 1 {
 		t.Errorf("zram0 not swap: mkswap %d", h.mkswaps)
 	}
-	for _, n := range []string{"zram", "swappiness", "dirty_bytes", "zswap", "stacks_low", "backup_limit", "nix_limit", "core_min", "oomd", "journal_sync"} {
+	for _, n := range []string{"zram", "swappiness", "dirty_bytes", "zswap", "stacks_low", "backup_limit", "nix_limit", "eval_limit", "core_min", "oomd", "journal_sync"} {
 		if ts[n].State != MemSet {
 			t.Errorf("balanced: %s %+v", n, ts[n])
 		}
@@ -310,8 +310,8 @@ func TestBalancedThenMinimalRestoresBoot(t *testing.T) {
 	if n := sd.props[nixDaemon]; n["ManagedOOMMemoryPressure"] != "kill" || n["MemoryMax"] == "infinity" {
 		t.Errorf("nix-daemon: %+v", n)
 	}
-	if e, n := sd.props[nixEval], sd.props[nixDaemon]; e["ManagedOOMMemoryPressure"] != "kill" || e["MemoryMax"] != n["MemoryMax"] || e["MemoryHigh"] != n["MemoryHigh"] {
-		t.Errorf("nix-eval.slice: %+v, nix-daemon: %+v", e, n)
+	if e := sd.props[nixEval]; e["ManagedOOMMemoryPressure"] != "kill" || e["MemoryMax"] != "1610612736" || e["MemoryHigh"] != "1288490188" {
+		t.Errorf("nix-eval.slice: %+v", e)
 	}
 	for _, u := range coreUnits {
 		if v := sd.props[u]["MemoryMin"]; v != "67108864" {

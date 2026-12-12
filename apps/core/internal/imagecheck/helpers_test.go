@@ -3921,6 +3921,13 @@ func (s *S) memoryProfile() {
 			s.die("%s has no MemoryMax", u)
 		}
 	}
+	// nix-eval.slice has its own 1.5 GiB limit; a core before it gave the
+	// slice nix-daemon's.
+	if evalSlice {
+		if v := prop(nixbuild.EvalSlice, "MemoryMax"); v != "1610612736" && v != prop("nix-daemon.service", "MemoryMax") {
+			s.die("%s: MemoryMax=%s", nixbuild.EvalSlice, v)
+		}
+	}
 	for _, u := range []string{"machine.slice", "homelab-daemon.service", "sshd.service"} {
 		if v := prop(u, "ManagedOOMMemoryPressure"); v == "kill" {
 			s.die("systemd-oomd may kill %s", u)

@@ -5745,6 +5745,7 @@
               "stacks_low",
               "backup_limit",
               "nix_limit",
+              "eval_limit",
               "core_min",
               "oomd",
               "journal_sync",

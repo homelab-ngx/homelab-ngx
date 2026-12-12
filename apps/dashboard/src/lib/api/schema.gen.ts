@@ -5465,7 +5465,7 @@ export interface components {
             /** @description Why the value was refused or skipped. */
             detail: string;
             /** @enum {string} */
-            name: "zram" | "zswap" | "swappiness" | "page_cluster" | "vfs_cache_pressure" | "dirty_bytes" | "stacks_low" | "backup_limit" | "nix_limit" | "core_min" | "oomd" | "journal_sync" | "btree_seeks" | "preload" | "build_scratch" | "stack_scratch";
+            name: "zram" | "zswap" | "swappiness" | "page_cluster" | "vfs_cache_pressure" | "dirty_bytes" | "stacks_low" | "backup_limit" | "nix_limit" | "eval_limit" | "core_min" | "oomd" | "journal_sync" | "btree_seeks" | "preload" | "build_scratch" | "stack_scratch";
             /** @enum {string} */
             state: "set" | "boot" | "skipped" | "backed_off" | "refused" | "unsupported";
             /** @description The value in force, or empty when the profile leaves the boot value. */

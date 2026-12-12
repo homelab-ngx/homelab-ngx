@@ -63,12 +63,15 @@ func backupHigh(total int64) int64 { return min(max(total/8, gib), 2*gib) }
 
 // nixMax is nix-daemon.service's MemoryMax: the spare RAM and 2 GiB, at
 // least 2 GiB and at most 60% of RAM. Its MemoryHigh is four fifths of it.
-// nix-eval.slice, where the daemon's nix clients evaluate, gets the same
-// limits of its own: an evaluation (1–3 GiB) holds its memory while its
-// build runs, and systemd-oomd stops either one under pressure.
 func nixMax(total, spare int64) int64 {
 	return min(max(2*gib, spare+2*gib), total*60/100)
 }
+
+// evalMax is nix-eval.slice's MemoryMax, where the daemon's nix clients
+// evaluate a stack. A stack's evaluation peaks under 700 MiB, so twice
+// that leaves room without letting a runaway one take the build's memory.
+// Its MemoryHigh is four fifths of it.
+const evalMax = 1536 * mib
 
 // unitPlan is the unit properties of a profile.
 func unitPlan(prof MemoryProfile, spare MemorySpare, backedOff bool) []unitGroup {
@@ -103,9 +106,14 @@ func unitPlan(prof MemoryProfile, spare MemorySpare, backedOff bool) []unitGroup
 				{"MemoryHigh", val(high)}, {"MemoryMax", val(bmax)},
 				{"ManagedOOMMemoryPressure", str("kill")}, {"ManagedOOMMemoryPressureLimit", str(oomdLimit)},
 			}},
-		{name: "nix_limit", value: label(human(nmax*4/5) + "/" + human(nmax)), units: []string{nixDaemon, nixEval},
+		{name: "nix_limit", value: label(human(nmax*4/5) + "/" + human(nmax)), units: []string{nixDaemon},
 			props: []prop{
 				{"MemoryHigh", val(nmax * 4 / 5)}, {"MemoryMax", val(nmax)},
+				{"ManagedOOMMemoryPressure", str("kill")}, {"ManagedOOMMemoryPressureLimit", str(oomdLimit)},
+			}},
+		{name: "eval_limit", value: label(human(evalMax*4/5) + "/" + human(evalMax)), units: []string{nixEval},
+			props: []prop{
+				{"MemoryHigh", val(evalMax * 4 / 5)}, {"MemoryMax", val(evalMax)},
 				{"ManagedOOMMemoryPressure", str("kill")}, {"ManagedOOMMemoryPressureLimit", str(oomdLimit)},
 			}},
 		{name: "core_min", value: label(human(coreMin)), units: coreUnits,

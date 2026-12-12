@@ -76,7 +76,7 @@ func (MemoryTunableState) Schema(huma.Registry) *huma.Schema {
 
 // MemoryTunable is one thing the profile sets.
 type MemoryTunable struct {
-	Name   string             `json:"name" enum:"zram,zswap,swappiness,page_cluster,vfs_cache_pressure,dirty_bytes,stacks_low,backup_limit,nix_limit,core_min,oomd,journal_sync,btree_seeks,preload,build_scratch,stack_scratch"`
+	Name   string             `json:"name" enum:"zram,zswap,swappiness,page_cluster,vfs_cache_pressure,dirty_bytes,stacks_low,backup_limit,nix_limit,eval_limit,core_min,oomd,journal_sync,btree_seeks,preload,build_scratch,stack_scratch"`
 	Value  string             `json:"value" doc:"The value in force, or empty when the profile leaves the boot value."`
 	State  MemoryTunableState `json:"state"`
 	Detail string             `json:"detail" doc:"Why the value was refused or skipped."`

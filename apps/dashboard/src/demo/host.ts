@@ -3757,6 +3757,7 @@ export function memoryProfile(h: Host): Schema<"MemoryProfileStatus"> {
       t("stacks_low", on ? "10.4G" : ""),
       t("backup_limit", on ? "2.0G/4.0G" : ""),
       t("nix_limit", on ? "13.3G/16.6G" : ""),
+      t("eval_limit", on ? "1.2G/1.5G" : ""),
       t("core_min", on ? "64M" : ""),
       t("oomd", on ? "active" : ""),
       t("journal_sync", on ? (gen ? "30m" : "15m") : ""),
