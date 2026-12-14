@@ -23,18 +23,12 @@ type HTTP struct {
 // NewHTTP returns the HTTP adapter for n and its channels ch.
 func NewHTTP(n *Notifier, ch *Channels) *HTTP { return &HTTP{n: n, ch: ch} }
 
-type snapshotOut struct{ Body NotificationsSnapshot }
 type applyIn struct{ Body NotifyRequest }
-type applyOut struct{ Body NotifyResponse }
 type markReadIn struct{ Body MarkReadRequest }
-type markReadOut struct{ Body MarkReadResponse }
 type logIn struct {
 	Before int64 `query:"before" minimum:"1" doc:"Return only entries with an id lower than this (keyset pagination)."`
 	Limit  int   `query:"limit" minimum:"1" maximum:"500" default:"50"`
 }
-type logOut struct{ Body []NotificationLogEntry }
-type channelsOut struct{ Body []Channel }
-type channelOut struct{ Body Channel }
 type channelIn struct{ Body ChannelInput }
 type channelIDIn struct {
 	ID int64 `path:"id"`
@@ -43,7 +37,6 @@ type channelUpdateIn struct {
 	ID   int64 `path:"id"`
 	Body ChannelInput
 }
-type channelTestOut struct{ Body ChannelTest }
 
 // Register adds the notifications operations: the reads are read, sending
 // and read-state writes are operator.
@@ -121,28 +114,23 @@ func channelError(err error) error {
 	return err
 }
 
-func (h *HTTP) listChannels(ctx context.Context, _ *struct{}) (*channelsOut, error) {
-	cs, err := h.ch.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &channelsOut{Body: cs}, nil
-}
-
-func (h *HTTP) createChannel(ctx context.Context, in *channelIn) (*channelOut, error) {
-	c, err := h.ch.Create(ctx, in.Body)
+func channelReply[T any](body T, err error) (*httpx.Response[T], error) {
 	if err != nil {
 		return nil, channelError(err)
 	}
-	return &channelOut{Body: c}, nil
+	return httpx.Reply(body, nil)
 }
 
-func (h *HTTP) updateChannel(ctx context.Context, in *channelUpdateIn) (*channelOut, error) {
-	c, err := h.ch.Update(ctx, in.ID, in.Body)
-	if err != nil {
-		return nil, channelError(err)
-	}
-	return &channelOut{Body: c}, nil
+func (h *HTTP) listChannels(ctx context.Context, _ *struct{}) (*httpx.Response[[]Channel], error) {
+	return httpx.Reply(h.ch.List(ctx))
+}
+
+func (h *HTTP) createChannel(ctx context.Context, in *channelIn) (*httpx.Response[Channel], error) {
+	return channelReply(h.ch.Create(ctx, in.Body))
+}
+
+func (h *HTTP) updateChannel(ctx context.Context, in *channelUpdateIn) (*httpx.Response[Channel], error) {
+	return channelReply(h.ch.Update(ctx, in.ID, in.Body))
 }
 
 func (h *HTTP) deleteChannel(ctx context.Context, in *channelIDIn) (*struct{}, error) {
@@ -152,25 +140,17 @@ func (h *HTTP) deleteChannel(ctx context.Context, in *channelIDIn) (*struct{}, e
 	return nil, nil
 }
 
-func (h *HTTP) testChannel(ctx context.Context, in *channelIDIn) (*channelTestOut, error) {
-	t, err := h.ch.Test(ctx, in.ID, h.n.cfg.LinkBase)
-	if err != nil {
-		return nil, channelError(err)
-	}
-	return &channelTestOut{Body: t}, nil
+func (h *HTTP) testChannel(ctx context.Context, in *channelIDIn) (*httpx.Response[ChannelTest], error) {
+	return channelReply(h.ch.Test(ctx, in.ID, h.n.cfg.LinkBase))
 }
 
-func (h *HTTP) getNotifications(ctx context.Context, _ *struct{}) (*snapshotOut, error) {
-	snap, err := h.n.Snapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &snapshotOut{Body: snap}, nil
+func (h *HTTP) getNotifications(ctx context.Context, _ *struct{}) (*httpx.Response[NotificationsSnapshot], error) {
+	return httpx.Reply(h.n.Snapshot(ctx))
 }
 
 // applyNotification sends, reports or resolves: 400 for a malformed request,
 // 502 when every channel failed to deliver.
-func (h *HTTP) applyNotification(ctx context.Context, in *applyIn) (*applyOut, error) {
+func (h *HTTP) applyNotification(ctx context.Context, in *applyIn) (*httpx.Response[NotifyResponse], error) {
 	resp, err := h.n.Apply(ctx, in.Body)
 	if err != nil {
 		if errors.Is(err, ErrInvalid) {
@@ -178,15 +158,11 @@ func (h *HTTP) applyNotification(ctx context.Context, in *applyIn) (*applyOut, e
 		}
 		return nil, httpx.BadGateway("delivery_failed", "%s", err)
 	}
-	return &applyOut{Body: resp}, nil
+	return &httpx.Response[NotifyResponse]{Body: resp}, nil
 }
 
-func (h *HTTP) markNotificationsRead(ctx context.Context, in *markReadIn) (*markReadOut, error) {
-	res, err := h.n.MarkRead(ctx, in.Body.UpTo)
-	if err != nil {
-		return nil, err
-	}
-	return &markReadOut{Body: res}, nil
+func (h *HTTP) markNotificationsRead(ctx context.Context, in *markReadIn) (*httpx.Response[MarkReadResponse], error) {
+	return httpx.Reply(h.n.MarkRead(ctx, in.Body.UpTo))
 }
 
 func (h *HTTP) streamNotifications(ctx context.Context, _ *struct{}, send sse.Sender) {
@@ -222,7 +198,7 @@ func (h *HTTP) streamNotifications(ctx context.Context, _ *struct{}, send sse.Se
 	}
 }
 
-func (h *HTTP) listNotificationLog(ctx context.Context, in *logIn) (*logOut, error) {
+func (h *HTTP) listNotificationLog(ctx context.Context, in *logIn) (*httpx.Response[[]NotificationLogEntry], error) {
 	entries, err := h.n.Log(ctx, in.Before, in.Limit)
 	if err != nil {
 		return nil, err
@@ -231,7 +207,7 @@ func (h *HTTP) listNotificationLog(ctx context.Context, in *logIn) (*logOut, err
 	for _, e := range entries {
 		out = append(out, logEntryOf(e))
 	}
-	return &logOut{Body: out}, nil
+	return &httpx.Response[[]NotificationLogEntry]{Body: out}, nil
 }
 
 func (h *HTTP) clearNotificationLog(ctx context.Context, _ *struct{}) (*struct{}, error) {

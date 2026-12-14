@@ -186,7 +186,7 @@ func (s *Service) runBuild(name, rev string, b *running) {
 	ctx := context.Background()
 	line := func(l string) {
 		s.mu.Lock()
-		b.log.line(l)
+		b.log.Line(l)
 		s.mu.Unlock()
 	}
 	line(fmt.Sprintf("%s Building commit %s of %s", time.Now().Format("15:04:05"), short(rev), name))
@@ -205,10 +205,10 @@ func (s *Service) runBuild(name, rev string, b *running) {
 	v.FinishedAt = &now
 	if err != nil {
 		v.Result, v.Error = BuildFailed, nixError(b.log.String(), err)
-		b.log.line(fmt.Sprintf("%s Failed: %v", time.Now().Format("15:04:05"), err))
+		b.log.Line(fmt.Sprintf("%s Failed: %v", time.Now().Format("15:04:05"), err))
 	} else {
 		v.Result, v.System = BuildBuilt, system
-		b.log.line(fmt.Sprintf("%s Built %s", time.Now().Format("15:04:05"), system))
+		b.log.Line(fmt.Sprintf("%s Built %s", time.Now().Format("15:04:05"), system))
 	}
 	v.Log = b.log.String()
 	s.mu.Unlock()
@@ -267,38 +267,4 @@ func nixError(log string, err error) string {
 		out = out[:maxError] + "\n[… cut …]"
 	}
 	return out
-}
-
-// maxLog caps the log a build keeps. Like a stack attempt's log it keeps
-// the head, which names the step, and the tail, which has the error.
-const maxLog = 256 << 10
-
-type capLog struct {
-	head, tail strings.Builder
-	dropped    int
-}
-
-func (l *capLog) line(s string) {
-	s += "\n"
-	if l.head.Len()+len(s) <= maxLog/2 {
-		l.head.WriteString(s)
-		return
-	}
-	l.tail.WriteString(s)
-	if over := l.tail.Len() - maxLog/2; over > 0 {
-		rest := l.tail.String()[over:]
-		if i := strings.IndexByte(rest, '\n'); i >= 0 {
-			rest = rest[i+1:]
-		}
-		l.dropped += l.tail.Len() - len(rest)
-		l.tail.Reset()
-		l.tail.WriteString(rest)
-	}
-}
-
-func (l *capLog) String() string {
-	if l.dropped == 0 {
-		return l.head.String() + l.tail.String()
-	}
-	return fmt.Sprintf("%s[… %d bytes left out …]\n%s", l.head.String(), l.dropped, l.tail.String())
 }

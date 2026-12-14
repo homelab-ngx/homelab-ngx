@@ -143,14 +143,14 @@ func (t *resticTool) restoreMeta(ctx context.Context, snapshot, file, metaPath s
 	}
 	cctx, cancel := context.WithTimeout(ctx, browseDumpTimeout)
 	defer cancel()
-	stdout, stderr, code, err := runBrowseCapture(cctx, t.bin,
+	stdout, stderr, code, err := runCapture(cctx, t.bin,
 		[]string{"dump", "--no-lock", snapshot, file},
-		t.env, browseMaxMetaOut)
+		t.env, maxMetaStdout)
 	if err != nil {
 		return err
 	}
 	if code != 0 {
-		msg := browseResticError(stdout, stderr)
+		msg := resticErrorFromOutput(stdout, stderr)
 		if msg == "" {
 			msg = fmt.Sprintf("restic dump exited with code %d", code)
 		}
@@ -212,7 +212,7 @@ func (t *resticTool) restoreFolder(ctx context.Context, snapshot string, f runfi
 						bytesRestored = m.BytesRestored
 					}
 				case "error", "exit_error":
-					if msg := browseResticError(line, nil); msg != "" {
+					if msg := resticErrorFromOutput(line, nil); msg != "" {
 						lastMsg = msg
 					}
 				}
@@ -226,7 +226,7 @@ func (t *resticTool) restoreFolder(ctx context.Context, snapshot string, f runfi
 	if code != 0 {
 		msg := lastMsg
 		if msg == "" {
-			msg = browseResticError(nil, stderr)
+			msg = resticErrorFromOutput(nil, stderr)
 		}
 		if msg == "" {
 			msg = exitError("restic", code, "")

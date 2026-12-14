@@ -32,26 +32,28 @@ const (
 	resultFailed      = "failed"
 )
 
-// maxAttemptLog caps the log kept per attempt. A failed nix build prints its
-// last lines; the cap keeps the head, which names the step, and the tail,
+// maxBuildLog caps the log kept per build or attempt. A failed nix build prints
+// its last lines; the cap keeps the head, which names the step, and the tail,
 // which has the error.
-const maxAttemptLog = 256 << 10
+const maxBuildLog = 256 << 10
 
-// attemptLog is an attempt's log: every phase, and the output of the build.
-// It keeps the first half of the cap and the most recent rest.
-type attemptLog struct {
+// BuildLog is a capped build or attempt log: every phase and build output line.
+// It keeps the first half of maxBuildLog and the most recent rest.
+type BuildLog struct {
 	head, tail strings.Builder
 	dropped    int
 }
 
-func (l *attemptLog) line(s string) {
+// Line appends one line to the log, dropping middle lines on a line boundary
+// once the log exceeds maxBuildLog.
+func (l *BuildLog) Line(s string) {
 	s += "\n"
-	if l.head.Len()+len(s) <= maxAttemptLog/2 {
+	if l.head.Len()+len(s) <= maxBuildLog/2 {
 		l.head.WriteString(s)
 		return
 	}
 	l.tail.WriteString(s)
-	if over := l.tail.Len() - maxAttemptLog/2; over > 0 {
+	if over := l.tail.Len() - maxBuildLog/2; over > 0 {
 		rest := l.tail.String()[over:]
 		if i := strings.IndexByte(rest, '\n'); i >= 0 {
 			rest = rest[i+1:]
@@ -62,7 +64,7 @@ func (l *attemptLog) line(s string) {
 	}
 }
 
-func (l *attemptLog) String() string {
+func (l *BuildLog) String() string {
 	if l.dropped == 0 {
 		return l.head.String() + l.tail.String()
 	}
@@ -220,7 +222,7 @@ func (s *Service) setResult(o *operation, result string) {
 // logf adds a line to the operation's attempt log.
 func (s *Service) logf(o *operation, format string, a ...any) {
 	s.mu.Lock()
-	o.log.line(time.Now().Format("15:04:05 ") + fmt.Sprintf(format, a...))
+	o.log.Line(time.Now().Format("15:04:05 ") + fmt.Sprintf(format, a...))
 	s.mu.Unlock()
 }
 
@@ -324,11 +326,11 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 				noSpace = true
 			}
 			if !ok || stream == "stdout" {
-				o.log.line(line)
+				o.log.Line(line)
 				return
 			}
 			for _, l := range nix.apply(ev, s.now()) {
-				o.log.line(l)
+				o.log.Line(l)
 			}
 		},
 	})

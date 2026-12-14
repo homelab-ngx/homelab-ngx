@@ -9,11 +9,6 @@ import (
 	"homelab-ngx.com/core/internal/httpx"
 )
 
-type versionOut struct{ Body Version }
-type configOut struct{ Body config.ConfigView }
-type logViewerOut struct{ Body LogViewerConfig }
-type logsOut struct{ Body LogPage }
-
 // RegisterVersion adds the version operation: every daemon has it, the
 // installer stick's too (the image's boot check asks it).
 func RegisterVersion(a httpx.APIs) {
@@ -26,13 +21,13 @@ func registerVersion(a httpx.APIs, serverID string, serverName func(context.Cont
 		Summary: "Daemon build version.",
 		Description: "The version and commit the daemon started as. After a core update it " +
 			"changes when the daemon restarts into the new core.",
-	}, func(ctx context.Context, _ *struct{}) (*versionOut, error) {
+	}, func(ctx context.Context, _ *struct{}) (*httpx.Response[Version], error) {
 		v, c := Running()
 		name := ""
 		if serverName != nil {
 			name = serverName(ctx)
 		}
-		return &versionOut{Body: Version{
+		return &httpx.Response[Version]{Body: Version{
 			Version: v, Commit: c, BootedAt: BootedAt(), ServerId: serverID, ServerName: name,
 		}}, nil
 	})
@@ -48,23 +43,15 @@ func (s *System) Register(a httpx.APIs) {
 		Description: "The nix-declared configuration merged with runtime overrides. Each " +
 			"overridable field says whether its value came from `nix` or `override`.",
 		Errors: []int{http.StatusServiceUnavailable},
-	}, func(context.Context, *struct{}) (*configOut, error) {
-		v, err := s.Config()
-		if err != nil {
-			return nil, err
-		}
-		return &configOut{Body: v}, nil
+	}, func(context.Context, *struct{}) (*httpx.Response[config.ConfigView], error) {
+		return httpx.Reply(s.Config())
 	})
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getLogViewerConfig", Method: http.MethodGet, Path: "/log-viewer-config", Tags: tags,
 		Summary: "Log viewer units generated from the core units and backups.",
 		Errors:  []int{http.StatusServiceUnavailable},
-	}, func(ctx context.Context, _ *struct{}) (*logViewerOut, error) {
-		v, err := s.LogViewerConfig(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return &logViewerOut{Body: v}, nil
+	}, func(ctx context.Context, _ *struct{}) (*httpx.Response[LogViewerConfig], error) {
+		return httpx.Reply(s.LogViewerConfig(ctx))
 	})
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getLogs", Method: http.MethodGet, Path: "/logs", Tags: tags,
@@ -75,11 +62,7 @@ func (s *System) Register(a httpx.APIs) {
 			"when lines were left out: older lines exist, or (with `after`) more " +
 			"new lines arrived than `lines`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound},
-	}, func(ctx context.Context, in *GetLogsParams) (*logsOut, error) {
-		page, err := s.Logs(ctx, *in)
-		if err != nil {
-			return nil, err
-		}
-		return &logsOut{Body: page}, nil
+	}, func(ctx context.Context, in *GetLogsParams) (*httpx.Response[LogPage], error) {
+		return httpx.Reply(s.Logs(ctx, *in))
 	})
 }

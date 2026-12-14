@@ -17,19 +17,11 @@ type HTTP struct{ svc *Service }
 // OpenAPI document is built.
 func NewHTTP(svc *Service) *HTTP { return &HTTP{svc: svc} }
 
-type stackBody struct{ Body Stack }
-
-type stacksBody struct{ Body []Stack }
-
 type nameIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 }
 
 type addIn struct{ Body StackAdd }
-
-type channelsBody struct{ Body StackNixpkgsChannels }
-type settingsBody struct{ Body StackSettings }
-type schemaBody struct{ Body json.RawMessage }
 
 type patchIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
@@ -45,8 +37,6 @@ type enabledCheckIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 	Body StackEnabledCheckIn
 }
-
-type enabledCheckBody struct{ Body StackEnabledCheck }
 
 type enabledSetIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
@@ -106,37 +96,21 @@ type folderOwnIn struct {
 	Body StackFolderOwn
 }
 
-type stackIDsBody struct{ Body StackIDList }
-
 type stackIDIn struct {
 	Name string `path:"name" doc:"A user or group name a stack declares."`
 	Body StackIDSet
 }
-
-type queuedBody struct{ Body StackUpdateAll }
 
 type updatesIn struct {
 	Stack string `query:"stack" doc:"Only this stack's attempts."`
 	Limit int    `query:"limit" minimum:"1" maximum:"500" default:"50"`
 }
 
-type updatesBody struct{ Body []StackUpdate }
-
 type updateIn struct {
 	Id int64 `path:"id"`
 }
 
-type updateBody struct{ Body StackUpdate }
-
-type lockBody struct{ Body StackLock }
-
-type sshKeysBody struct{ Body StackSSHKeys }
-
-type nixStoreBody struct{ Body NixStore }
-
 type restoreIn struct{ Body StackRestore }
-
-type restoreBody struct{ Body StackRestoreResult }
 
 type backupIn struct{ Body StackBackupRequest }
 
@@ -198,33 +172,21 @@ func (h *HTTP) Register(a httpx.APIs) {
 	op := func(id, method, path, summary string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: tags, DefaultStatus: status}
 	}
-	stack := func(f func(context.Context, string) (Stack, error)) func(context.Context, *nameIn) (*stackBody, error) {
-		return func(ctx context.Context, in *nameIn) (*stackBody, error) {
-			s, err := f(ctx, in.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+	stack := func(f func(context.Context, string) (Stack, error)) func(context.Context, *nameIn) (*httpx.Response[Stack], error) {
+		return func(ctx context.Context, in *nameIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(f(ctx, in.Name))
 		}
 	}
 
 	httpx.Register(a, httpx.ScopeRead, op("listStacks", http.MethodGet, "/stacks",
 		"Installed stacks with their fetched and approved commits. A stack whose stored manifest this host cannot read is listed with invalid.", 0),
-		func(ctx context.Context, _ *struct{}) (*stacksBody, error) {
-			l, err := h.svc.List(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &stacksBody{Body: l}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[[]Stack], error) {
+			return httpx.Reply(h.svc.List(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("addStack", http.MethodPost, "/stacks",
 		"Install a stack from its repo. A manifest of a newer version than this host reads that fails its rules is refused with manifest_too_new (declared_version, readable_version); another that fails is refused with invalid_manifest.", http.StatusCreated),
-		func(ctx context.Context, in *addIn) (*stackBody, error) {
-			s, err := h.svc.Add(ctx, in.Body.Source, in.Body.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *addIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.Add(ctx, in.Body.Source, in.Body.Name))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getStack", http.MethodGet, "/stacks/{name}",
 		"One stack.", 0), stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Get(ctx, n) }))
@@ -246,7 +208,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("patchStack", http.MethodPatch, "/stacks/{name}",
 		"Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.", 0),
-		func(ctx context.Context, in *patchIn) (*stackBody, error) {
+		func(ctx context.Context, in *patchIn) (*httpx.Response[Stack], error) {
 			s, err := h.svc.Get(ctx, in.Name)
 			if err == nil && in.Body.Source != nil {
 				s, err = h.svc.SetSource(ctx, in.Name, *in.Body.Source)
@@ -266,44 +228,36 @@ func (h *HTTP) Register(a httpx.APIs) {
 			if err != nil {
 				return nil, err
 			}
-			return &stackBody{Body: s}, nil
+			return &httpx.Response[Stack]{Body: s}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getStackSettings", http.MethodGet, "/stacks-settings",
 		"The host's settings for every stack: what is applied without asking.", 0),
-		func(ctx context.Context, _ *struct{}) (*settingsBody, error) {
-			v, err := h.svc.Settings(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &settingsBody{Body: v}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackSettings], error) {
+			return httpx.Reply(h.svc.Settings(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackSettings", http.MethodPut, "/stacks-settings",
 		"Change the host's settings for every stack. A stack's own quiet_updates overrides quiet_updates here.", 0),
-		func(ctx context.Context, in *struct{ Body StackSettings }) (*settingsBody, error) {
-			v, err := h.svc.SetSettings(ctx, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &settingsBody{Body: v}, nil
+		func(ctx context.Context, in *struct{ Body StackSettings }) (*httpx.Response[StackSettings], error) {
+			return httpx.Reply(h.svc.SetSettings(ctx, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("listNixpkgsChannels", http.MethodGet, "/stacks-nixpkgs",
 		"The nixpkgs channels offered for a stack: nixos-unstable and the newest NixOS releases.", 0),
-		func(ctx context.Context, _ *struct{}) (*channelsBody, error) {
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackNixpkgsChannels], error) {
 			c, err := h.svc.Channels(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return &channelsBody{Body: StackNixpkgsChannels{Channels: c}}, nil
+			return &httpx.Response[StackNixpkgsChannels]{Body: StackNixpkgsChannels{Channels: c}}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getNixStore", http.MethodGet, "/stacks-store",
 		"The Nix store the stacks are built into: its size, the room on its disk and its last garbage collection.", 0),
-		func(ctx context.Context, _ *struct{}) (*nixStoreBody, error) {
-			return &nixStoreBody{Body: h.svc.NixStore(ctx)}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[NixStore], error) {
+			return &httpx.Response[NixStore]{Body: h.svc.NixStore(ctx)}, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getManifestSchema", http.MethodGet, "/stacks-manifest-schema",
 		"The JSON Schema of homelab-stack.json (version 1.x) for editors. Check and an install stay the authority.", 0),
-		func(context.Context, *struct{}) (*schemaBody, error) {
-			return &schemaBody{Body: json.RawMessage(ManifestSchema)}, nil
+		func(context.Context, *struct{}) (*httpx.Response[json.RawMessage], error) {
+			return &httpx.Response[json.RawMessage]{Body: json.RawMessage(ManifestSchema)}, nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("removeStack", http.MethodDelete, "/stacks/{name}",
 		"Forget a stack, its approvals and its built generations. Works for an invalid stack.", http.StatusNoContent),
@@ -315,30 +269,18 @@ func (h *HTTP) Register(a httpx.APIs) {
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Fetch(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("approveStack", http.MethodPost, "/stacks/{name}/approve",
 		"Approve the fetched commit, optionally setting disabled services and declined grants in the same transaction. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", 0),
-		func(ctx context.Context, in *approveIn) (*stackBody, error) {
-			s, err := h.svc.ApproveStack(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *approveIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.ApproveStack(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("checkStackEnabled", http.MethodPost, "/stacks/{name}/enabled/check",
 		"Evaluate a proposed disabled-services and declined-grants state (or one toggle) without changing anything. Pass rev to check an approval against the fetched manifest.", 0),
-		func(ctx context.Context, in *enabledCheckIn) (*enabledCheckBody, error) {
-			res, err := h.svc.CheckEnabled(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &enabledCheckBody{Body: res}, nil
+		func(ctx context.Context, in *enabledCheckIn) (*httpx.Response[StackEnabledCheck], error) {
+			return httpx.Reply(h.svc.CheckEnabled(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackEnabled", http.MethodPut, "/stacks/{name}/enabled",
 		"Set which services of a stack are disabled and which grants are declined. Works before and after the first build; absent fields keep their stored values.", 0),
-		func(ctx context.Context, in *enabledSetIn) (*stackBody, error) {
-			s, err := h.svc.SetEnabled(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *enabledSetIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.SetEnabled(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeControl, op("startStack", http.MethodPost, "/stacks/{name}/start",
 		"Start a stack, building its approved commit first when nothing is built. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", http.StatusAccepted),
@@ -348,12 +290,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Restart(ctx, n) }))
 	httpx.Register(a, httpx.ScopeControl, op("stopStack", http.MethodPost, "/stacks/{name}/stop",
 		"Stop a stack and remove its routes and network rules. Cancels a start that is waiting for health.", http.StatusAccepted),
-		func(ctx context.Context, in *stopIn) (*stackBody, error) {
-			s, err := h.svc.Stop(ctx, in.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *stopIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.Stop(ctx, in.Name))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("freezeStack", http.MethodPost, "/stacks/{name}/freeze",
 		"Freeze a running stack: its processes stop where they are and keep their memory, and its addresses stop answering until it is thawed. A reboot loses what they held. Refused with stack_not_running, and with busy while an operation runs.", 0),
@@ -366,153 +304,97 @@ func (h *HTTP) Register(a httpx.APIs) {
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Update(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("rollbackStack", http.MethodPost, "/stacks/{name}/rollback",
 		"Switch a stack back to an earlier generation.", http.StatusAccepted),
-		func(ctx context.Context, in *rollbackIn) (*stackBody, error) {
+		func(ctx context.Context, in *rollbackIn) (*httpx.Response[Stack], error) {
 			var to int64
 			if in.Body != nil {
 				to = int64(in.Body.Generation)
 			}
-			s, err := h.svc.Rollback(ctx, in.Name, to)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+			return httpx.Reply(h.svc.Rollback(ctx, in.Name, to))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackVariable", http.MethodPut, "/stacks/{name}/variables/{var}",
 		"Set a stack variable's value; the stack sees it at /run/secrets.", 0),
-		func(ctx context.Context, in *setVariableIn) (*stackBody, error) {
-			s, err := h.svc.SetVariable(ctx, in.Name, in.Var, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *setVariableIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.SetVariable(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("createStackFolder", http.MethodPost, "/stacks/{name}/variables/{var}/folder",
 		"Make the folder for a path variable, owned by the stack ids of its owner and group, and store it as the value.", 0),
-		func(ctx context.Context, in *folderCreateIn) (*stackBody, error) {
-			s, err := h.svc.CreateFolder(ctx, in.Name, in.Var, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *folderCreateIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.CreateFolder(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackFolders", http.MethodPut, "/stacks/{name}/folders",
 		"Replace the folders the operator binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
-		func(ctx context.Context, in *foldersSetIn) (*stackBody, error) {
-			s, err := h.svc.SetFolders(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *foldersSetIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.SetFolders(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("addStackLink", http.MethodPost, "/stacks/{name}/links",
 		"Allow this stack to reach another stack (one-way or two-way); both firewalls and hosts files update live without a restart.", 0),
-		func(ctx context.Context, in *linkAddIn) (*stackBody, error) {
-			s, err := h.svc.AddLink(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *linkAddIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.AddLink(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("removeStackLink", http.MethodDelete, "/stacks/{name}/links/{target}",
 		"Remove the link between two stacks from either side; both firewalls and hosts files update live without a restart.", 0),
-		func(ctx context.Context, in *linkRemoveIn) (*stackBody, error) {
-			s, err := h.svc.RemoveLink(ctx, in.Name, in.Target)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *linkRemoveIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.RemoveLink(ctx, in.Name, in.Target))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackEgress", http.MethodPut, "/stacks/{name}/egress",
 		"Replace the operator-added egress entries for a stack; its firewall updates live without a restart.", 0),
-		func(ctx context.Context, in *egressSetIn) (*stackBody, error) {
-			s, err := h.svc.SetEgress(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *egressSetIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.SetEgress(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("ownStackFolder", http.MethodPost, "/stacks/{name}/variables/{var}/own",
 		"Change the owner of a path variable's folder, and of everything in it, to the stack ids. It cannot be undone; the stack must be stopped.", 0),
-		func(ctx context.Context, in *folderOwnIn) (*stackBody, error) {
-			s, err := h.svc.OwnFolder(ctx, in.Name, in.Var, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *folderOwnIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.OwnFolder(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getStackIDs", http.MethodGet, "/stacks-ids",
 		"This host's ids for the users and groups its stacks declare.", 0),
-		func(ctx context.Context, _ *struct{}) (*stackIDsBody, error) {
-			l, err := h.svc.StackIDs(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &stackIDsBody{Body: l}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackIDList], error) {
+			return httpx.Reply(h.svc.StackIDs(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackID", http.MethodPut, "/stacks-ids/{name}",
 		"Pin the id of a user or group name. Folders made before keep the id they have.", 0),
-		func(ctx context.Context, in *stackIDIn) (*stackIDsBody, error) {
-			l, err := h.svc.SetStackID(ctx, in.Name, in.Body.ID)
-			if err != nil {
-				return nil, err
-			}
-			return &stackIDsBody{Body: l}, nil
+		func(ctx context.Context, in *stackIDIn) (*httpx.Response[StackIDList], error) {
+			return httpx.Reply(h.svc.SetStackID(ctx, in.Name, in.Body.ID))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("deleteStackVariable", http.MethodDelete, "/stacks/{name}/variables/{var}",
 		"Remove a stack variable, declared or not.", 0),
-		func(ctx context.Context, in *variableIn) (*stackBody, error) {
-			s, err := h.svc.DeleteVariable(ctx, in.Name, in.Var)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *variableIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.DeleteVariable(ctx, in.Name, in.Var))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("checkStacks", http.MethodPost, "/stacks-check",
 		"Read every stack's source for new commits now.", 0),
-		func(ctx context.Context, _ *struct{}) (*stacksBody, error) {
-			l, err := h.svc.CheckUpdates(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &stacksBody{Body: l}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[[]Stack], error) {
+			return httpx.Reply(h.svc.CheckUpdates(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("updateAllStacks", http.MethodPost, "/stacks-update",
 		"Update every stack whose approved commit is not running yet.", http.StatusAccepted),
-		func(ctx context.Context, _ *struct{}) (*queuedBody, error) {
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackUpdateAll], error) {
 			q, err := h.svc.UpdateAll(ctx)
 			if err != nil {
 				return nil, err
 			}
-			out := &queuedBody{}
+			out := &httpx.Response[StackUpdateAll]{}
 			out.Body.Queued = q
 			return out, nil
 		})
 	httpx.Register(a, httpx.ScopeRead, op("listStackUpdates", http.MethodGet, "/stack-updates",
 		"Installs, updates and rollbacks of stacks, newest first.", 0),
-		func(ctx context.Context, in *updatesIn) (*updatesBody, error) {
-			l, err := h.svc.Updates(ctx, in.Stack, in.Limit)
-			if err != nil {
-				return nil, err
-			}
-			return &updatesBody{Body: l}, nil
+		func(ctx context.Context, in *updatesIn) (*httpx.Response[[]StackUpdate], error) {
+			return httpx.Reply(h.svc.Updates(ctx, in.Stack, in.Limit))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getStackUpdate", http.MethodGet, "/stack-updates/{id}",
 		"One attempt with its log.", 0),
-		func(ctx context.Context, in *updateIn) (*updateBody, error) {
-			u, err := h.svc.UpdateAttempt(ctx, in.Id)
-			if err != nil {
-				return nil, err
-			}
-			return &updateBody{Body: u}, nil
+		func(ctx context.Context, in *updateIn) (*httpx.Response[StackUpdate], error) {
+			return httpx.Reply(h.svc.UpdateAttempt(ctx, in.Id))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("getStackLock", http.MethodGet, "/stacks-lock",
 		"The lock of the installed stacks.", 0),
-		func(ctx context.Context, _ *struct{}) (*lockBody, error) {
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackLock], error) {
 			l, err := h.svc.CurrentLock(ctx)
 			if err != nil {
 				return nil, err
 			}
-			out := &lockBody{}
+			out := &httpx.Response[StackLock]{}
 			if err := convert(l, &out.Body); err != nil {
 				return nil, err
 			}
@@ -520,23 +402,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("restoreStacks", http.MethodPost, "/stacks-lock/restore",
 		"Reinstall the stacks a lock lists.", 0),
-		func(ctx context.Context, in *restoreIn) (*restoreBody, error) {
+		func(ctx context.Context, in *restoreIn) (*httpx.Response[StackRestoreResult], error) {
 			if in.Body.UseHostLock {
-				res, err := h.svc.RestoreLockFile(ctx, in.Body.AgeKey, in.Body.Start)
-				if err != nil {
-					return nil, err
-				}
-				return &restoreBody{Body: res}, nil
+				return httpx.Reply(h.svc.RestoreLockFile(ctx, in.Body.AgeKey, in.Body.Start))
 			}
 			var l Lock
 			if err := convert(StackLock{Version: in.Body.Version, Stacks: in.Body.Stacks}, &l); err != nil {
 				return nil, badLock("%v", err)
 			}
-			res, err := h.svc.Restore(ctx, l, in.Body.AgeKey, in.Body.Start)
-			if err != nil {
-				return nil, err
-			}
-			return &restoreBody{Body: res}, nil
+			return httpx.Reply(h.svc.Restore(ctx, l, in.Body.AgeKey, in.Body.Start))
 		})
 	backupOp := op("exportStacksBackup", http.MethodPost, "/stacks-backup",
 		"Download a passphrase-encrypted backup archive of the stacks lock, variables, links and drafts.", http.StatusOK)
@@ -568,21 +442,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Decrypt a passphrase-encrypted stacks backup archive and restore its drafts, variables, links and stacks.", http.StatusOK)
 	backupRestoreOp.MaxBodyBytes = 64 << 20
 	httpx.Register(a, httpx.ScopeOperator, backupRestoreOp,
-		func(ctx context.Context, in *backupRestoreIn) (*restoreBody, error) {
-			res, err := h.svc.RestoreBackup(ctx, in.Body.Bundle, in.Body.Passphrase)
-			if err != nil {
-				return nil, err
-			}
-			return &restoreBody{Body: res}, nil
+		func(ctx context.Context, in *backupRestoreIn) (*httpx.Response[StackRestoreResult], error) {
+			return httpx.Reply(h.svc.RestoreBackup(ctx, in.Body.Bundle, in.Body.Passphrase))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("resealStackVariables", http.MethodPost, "/stacks/{name}/variables/reseal",
 		"Decrypt a stack's variables with the old host's age key and re-seal them to this host's key.", 0),
-		func(ctx context.Context, in *resealVariablesIn) (*stackBody, error) {
-			s, err := h.svc.ResealVariables(ctx, in.Name, in.Body.AgeKey)
-			if err != nil {
-				return nil, err
-			}
-			return &stackBody{Body: s}, nil
+		func(ctx context.Context, in *resealVariablesIn) (*httpx.Response[Stack], error) {
+			return httpx.Reply(h.svc.ResealVariables(ctx, in.Name, in.Body.AgeKey))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("removeStackPreviousCopy", http.MethodDelete, "/stacks/{name}/previous-copy",
 		"Delete the stack's previous state copy (<name>.old) kept after a backup restore.", 0),
@@ -592,12 +458,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.SwapPreviousCopy(ctx, n) }))
 	httpx.Register(a, httpx.ScopeRead, op("getStackSSHKeys", http.MethodGet, "/stacks-ssh-keys",
 		"The host's SSH deploy key and any per-stack keys for private repositories.", 0),
-		func(ctx context.Context, _ *struct{}) (*sshKeysBody, error) {
-			k, err := h.svc.SSHKeys(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &sshKeysBody{Body: k}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackSSHKeys], error) {
+			return httpx.Reply(h.svc.SSHKeys(ctx))
 		})
 }
 

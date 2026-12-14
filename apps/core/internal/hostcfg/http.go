@@ -20,7 +20,6 @@ type HTTP struct{ s *Service }
 // NewHTTP returns the HTTP adapter for s.
 func NewHTTP(s *Service) *HTTP { return &HTTP{s: s} }
 
-type settingsOut struct{ Body HostSettings }
 type hostIn struct{ Body Host }
 type sshIn struct{ Body SSHKeys }
 type domainIn struct{ Body DomainSet }
@@ -33,10 +32,7 @@ type ddnsIn struct{ Body DDNSSet }
 type smtpIn struct{ Body SMTPSet }
 type timeIn struct{ Body Time }
 type consoleIn struct{ Body Console }
-type layoutsOut struct{ Body KeyboardLayouts }
 type deviceIn struct{ Body DeviceAdd }
-type deviceOut struct{ Body AddedDevice }
-type publicAddressOut struct{ Body PublicAddress }
 
 // Register adds the operations: reading is read, changing is operator.
 func (h *HTTP) Register(a httpx.APIs) {
@@ -129,98 +125,73 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.tunnelForget)
 }
 
-type tailscaleOut struct{ Body TailscaleStatus }
-type tailscalePeersOut struct{ Body TailscalePeers }
 type tailscaleLoginIn struct {
 	Body *TailscaleLoginInput `required:"false"`
 }
-type loginOut struct{ Body Login }
-type tunnelStatusOut struct{ Body TunnelStatus }
 type routeCheckIn struct {
 	Hostname string `path:"hostname" doc:"The route's public hostname."`
 }
 
-func (h *HTTP) tailscaleStatus(ctx context.Context, _ *struct{}) (*tailscaleOut, error) {
-	return &tailscaleOut{Body: h.s.TailscaleStatus(ctx)}, nil
+func reply[T any](body T, err error) (*httpx.Response[T], error) {
+	if err != nil {
+		return nil, problem(err)
+	}
+	return httpx.Reply(body, nil)
 }
-func (h *HTTP) tailscalePeers(ctx context.Context, _ *struct{}) (*tailscalePeersOut, error) {
-	return &tailscalePeersOut{Body: h.s.TailscalePeers(ctx)}, nil
+
+func (h *HTTP) tailscaleStatus(ctx context.Context, _ *struct{}) (*httpx.Response[TailscaleStatus], error) {
+	return &httpx.Response[TailscaleStatus]{Body: h.s.TailscaleStatus(ctx)}, nil
 }
-func (h *HTTP) tailscaleLogin(ctx context.Context, in *tailscaleLoginIn) (*tailscaleOut, error) {
+func (h *HTTP) tailscalePeers(ctx context.Context, _ *struct{}) (*httpx.Response[TailscalePeers], error) {
+	return &httpx.Response[TailscalePeers]{Body: h.s.TailscalePeers(ctx)}, nil
+}
+func (h *HTTP) tailscaleLogin(ctx context.Context, in *tailscaleLoginIn) (*httpx.Response[TailscaleStatus], error) {
 	var body TailscaleLoginInput
 	if in != nil && in.Body != nil {
 		body = *in.Body
 	}
-	st, err := h.s.TailscaleLogin(ctx, body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &tailscaleOut{Body: st}, nil
+	return reply(h.s.TailscaleLogin(ctx, body))
 }
-func (h *HTTP) tailscaleLogout(ctx context.Context, _ *struct{}) (*tailscaleOut, error) {
-	st, err := h.s.TailscaleLogout(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &tailscaleOut{Body: st}, nil
+func (h *HTTP) tailscaleLogout(ctx context.Context, _ *struct{}) (*httpx.Response[TailscaleStatus], error) {
+	return reply(h.s.TailscaleLogout(ctx))
 }
-func (h *HTTP) tunnelStatus(ctx context.Context, _ *struct{}) (*tunnelStatusOut, error) {
-	return &tunnelStatusOut{Body: h.s.TunnelStatus(ctx)}, nil
+func (h *HTTP) tunnelStatus(ctx context.Context, _ *struct{}) (*httpx.Response[TunnelStatus], error) {
+	return &httpx.Response[TunnelStatus]{Body: h.s.TunnelStatus(ctx)}, nil
 }
-func (h *HTTP) tunnelRestart(ctx context.Context, _ *struct{}) (*tunnelStatusOut, error) {
-	st, err := h.s.TunnelRestart(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &tunnelStatusOut{Body: st}, nil
+func (h *HTTP) tunnelRestart(ctx context.Context, _ *struct{}) (*httpx.Response[TunnelStatus], error) {
+	return reply(h.s.TunnelRestart(ctx))
 }
-func (h *HTTP) checkTunnelRoute(ctx context.Context, in *routeCheckIn) (*tunnelStatusOut, error) {
-	st, err := h.s.RecheckTunnelRoute(ctx, in.Hostname)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &tunnelStatusOut{Body: st}, nil
+func (h *HTTP) checkTunnelRoute(ctx context.Context, in *routeCheckIn) (*httpx.Response[TunnelStatus], error) {
+	return reply(h.s.RecheckTunnelRoute(ctx, in.Hostname))
 }
-func (h *HTTP) tunnelLoginState(_ context.Context, _ *struct{}) (*loginOut, error) {
-	return &loginOut{Body: h.s.TunnelLoginState()}, nil
+func (h *HTTP) tunnelLoginState(_ context.Context, _ *struct{}) (*httpx.Response[Login], error) {
+	return &httpx.Response[Login]{Body: h.s.TunnelLoginState()}, nil
 }
-func (h *HTTP) tunnelLogin(ctx context.Context, _ *struct{}) (*loginOut, error) {
-	l, err := h.s.TunnelLogin(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &loginOut{Body: l}, nil
+func (h *HTTP) tunnelLogin(ctx context.Context, _ *struct{}) (*httpx.Response[Login], error) {
+	return reply(h.s.TunnelLogin(ctx))
 }
-func (h *HTTP) tunnelLoginCancel(_ context.Context, _ *struct{}) (*loginOut, error) {
-	l, err := h.s.TunnelLoginCancel()
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &loginOut{Body: l}, nil
+func (h *HTTP) tunnelLoginCancel(_ context.Context, _ *struct{}) (*httpx.Response[Login], error) {
+	return reply(h.s.TunnelLoginCancel())
 }
-func (h *HTTP) setDDNS(ctx context.Context, in *ddnsIn) (*settingsOut, error) {
+func (h *HTTP) setDDNS(ctx context.Context, in *ddnsIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetDDNS(ctx, in.Body))
 }
-func (h *HTTP) setSMTP(ctx context.Context, in *smtpIn) (*settingsOut, error) {
+func (h *HTTP) setSMTP(ctx context.Context, in *smtpIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetSMTP(ctx, in.Body))
 }
-func (h *HTTP) addDevice(ctx context.Context, in *deviceIn) (*deviceOut, error) {
+func (h *HTTP) addDevice(ctx context.Context, in *deviceIn) (*httpx.Response[AddedDevice], error) {
 	d, err := h.s.AddWireGuardDevice(ctx, in.Body)
 	if err != nil {
 		return nil, problem(err)
 	}
 	ifs, _ := net.Interfaces()
 	d.Settings.Wired = wired(ifs)
-	return &deviceOut{Body: d}, nil
+	return &httpx.Response[AddedDevice]{Body: d}, nil
 }
-func (h *HTTP) publicAddress(ctx context.Context, _ *struct{}) (*publicAddressOut, error) {
-	a, err := h.s.PublicAddress(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &publicAddressOut{Body: a}, nil
+func (h *HTTP) publicAddress(ctx context.Context, _ *struct{}) (*httpx.Response[PublicAddress], error) {
+	return reply(h.s.PublicAddress(ctx))
 }
-func (h *HTTP) tunnelForget(ctx context.Context, _ *struct{}) (*settingsOut, error) {
+func (h *HTTP) tunnelForget(ctx context.Context, _ *struct{}) (*httpx.Response[HostSettings], error) {
 	return out(h.s.TunnelForget(ctx))
 }
 
@@ -236,13 +207,13 @@ func problem(err error) error {
 	return err
 }
 
-func out(st HostSettings, err error) (*settingsOut, error) {
+func out(st HostSettings, err error) (*httpx.Response[HostSettings], error) {
 	if err != nil {
 		return nil, problem(err)
 	}
 	ifs, _ := net.Interfaces()
 	st.Wired = wired(ifs)
-	return &settingsOut{Body: st}, nil
+	return &httpx.Response[HostSettings]{Body: st}, nil
 }
 
 // wired picks the interfaces the image's wired network covers (en*, eth*:
@@ -270,37 +241,39 @@ func wired(ifs []net.Interface) []Interface {
 	return out
 }
 
-func (h *HTTP) get(ctx context.Context, _ *struct{}) (*settingsOut, error) { return out(h.s.Get(ctx)) }
-func (h *HTTP) setSSH(ctx context.Context, in *sshIn) (*settingsOut, error) {
+func (h *HTTP) get(ctx context.Context, _ *struct{}) (*httpx.Response[HostSettings], error) {
+	return out(h.s.Get(ctx))
+}
+func (h *HTTP) setSSH(ctx context.Context, in *sshIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetSSHKeys(ctx, in.Body))
 }
-func (h *HTTP) setHost(ctx context.Context, in *hostIn) (*settingsOut, error) {
+func (h *HTTP) setHost(ctx context.Context, in *hostIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetHost(ctx, in.Body))
 }
-func (h *HTTP) setTime(ctx context.Context, in *timeIn) (*settingsOut, error) {
+func (h *HTTP) setTime(ctx context.Context, in *timeIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetTime(ctx, in.Body))
 }
-func (h *HTTP) setConsole(ctx context.Context, in *consoleIn) (*settingsOut, error) {
+func (h *HTTP) setConsole(ctx context.Context, in *consoleIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetConsole(ctx, in.Body))
 }
-func (h *HTTP) keyboardLayouts(_ context.Context, _ *struct{}) (*layoutsOut, error) {
-	return &layoutsOut{Body: h.s.KeyboardLayouts()}, nil
+func (h *HTTP) keyboardLayouts(_ context.Context, _ *struct{}) (*httpx.Response[KeyboardLayouts], error) {
+	return &httpx.Response[KeyboardLayouts]{Body: h.s.KeyboardLayouts()}, nil
 }
-func (h *HTTP) setDomain(ctx context.Context, in *domainIn) (*settingsOut, error) {
+func (h *HTTP) setDomain(ctx context.Context, in *domainIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetDomain(ctx, in.Body))
 }
-func (h *HTTP) setNetwork(ctx context.Context, in *networkIn) (*settingsOut, error) {
+func (h *HTTP) setNetwork(ctx context.Context, in *networkIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetNetwork(ctx, in.Body))
 }
-func (h *HTTP) setFirewall(ctx context.Context, in *firewallIn) (*settingsOut, error) {
+func (h *HTTP) setFirewall(ctx context.Context, in *firewallIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetFirewall(ctx, in.Body))
 }
-func (h *HTTP) setWireGuard(ctx context.Context, in *wireguardIn) (*settingsOut, error) {
+func (h *HTTP) setWireGuard(ctx context.Context, in *wireguardIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetWireGuard(ctx, in.Body))
 }
-func (h *HTTP) setTunnel(ctx context.Context, in *tunnelIn) (*settingsOut, error) {
+func (h *HTTP) setTunnel(ctx context.Context, in *tunnelIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetTunnel(ctx, in.Body))
 }
-func (h *HTTP) setTailscale(ctx context.Context, in *tailscaleIn) (*settingsOut, error) {
+func (h *HTTP) setTailscale(ctx context.Context, in *tailscaleIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetTailscale(ctx, in.Body))
 }

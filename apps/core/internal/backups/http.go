@@ -96,33 +96,7 @@ type unignoreStackIn struct {
 	Stack string `query:"stack" required:"true" minLength:"1"`
 }
 
-type listOut struct{ Body []Backup }
-type backupOut struct{ Body Backup }
-type startedOut struct{ Body BackupRunStarted }
-type logsOut struct{ Body Logs }
-type runsOut struct{ Body []BackupRun }
-type runOut struct{ Body BackupRunDetail }
-type coverageOut struct{ Body Coverage }
-type destsOut struct{ Body []Destination }
-type destOut struct{ Body Destination }
-type destCreatedOut struct{ Body DestinationCreated }
-type destProbeOut struct{ Body DestinationProbe }
-type previewOut struct{ Body BackupPreview }
-type destTestOut struct{ Body DestinationTest }
-type destCheckOut struct{ Body DestinationCheck }
-type passwordOut struct{ Body DestinationPassword }
-type passwordChangedOut struct{ Body DestinationPasswordChanged }
-type restorePlanOut struct{ Body RestorePlan }
-type restoreOut struct{ Body BackupRestoreOperation }
-type restoresOut struct{ Body []BackupRestoreOperation }
 type settingsIn struct{ Body BackupSettings }
-type settingsOut struct{ Body BackupSettings }
-type destBrowseOut struct{ Body DestinationBrowse }
-type browseServerOut struct{ Body BrowseServerDetail }
-type browseStackOut struct{ Body BrowseStackDetail }
-type browseSnapshotOut struct{ Body BrowseSnapshotDetail }
-type installedRestorePlanOut struct{ Body InstalledRestorePlan }
-type installedRestoreJobOut struct{ Body InstalledRestoreJob }
 
 // Register adds the backups operations. Reading backups, runs and coverage
 // is read; destinations and every change are operator.
@@ -445,48 +419,32 @@ func problem(err error) error {
 	return err
 }
 
-func (h *HTTP) listBackups(ctx context.Context, _ *struct{}) (*listOut, error) {
-	list, err := h.svc.List(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &listOut{Body: list}, nil
+func (h *HTTP) listBackups(ctx context.Context, _ *struct{}) (*httpx.Response[[]Backup], error) {
+	return reply(h.svc.List(ctx))
 }
 
-func (h *HTTP) getBackup(ctx context.Context, in *idIn) (*backupOut, error) {
-	b, err := h.svc.Get(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &backupOut{Body: b}, nil
+func (h *HTTP) getBackup(ctx context.Context, in *idIn) (*httpx.Response[Backup], error) {
+	return reply(h.svc.Get(ctx, in.Id))
 }
 
-func (h *HTTP) createBackup(ctx context.Context, in *createIn) (*backupOut, error) {
-	b, err := h.svc.Create(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &backupOut{Body: b}, nil
+func (h *HTTP) createBackup(ctx context.Context, in *createIn) (*httpx.Response[Backup], error) {
+	return reply(h.svc.Create(ctx, in.Body))
 }
 
-func (h *HTTP) updateBackup(ctx context.Context, in *updateIn) (*backupOut, error) {
-	b, err := h.svc.Update(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &backupOut{Body: b}, nil
+func (h *HTTP) updateBackup(ctx context.Context, in *updateIn) (*httpx.Response[Backup], error) {
+	return reply(h.svc.Update(ctx, in.Id, in.Body))
 }
 
 func (h *HTTP) deleteBackup(ctx context.Context, in *idIn) (*struct{}, error) {
 	return nil, problem(h.svc.Delete(ctx, in.Id))
 }
 
-func (h *HTTP) runBackup(ctx context.Context, in *idIn) (*startedOut, error) {
+func (h *HTTP) runBackup(ctx context.Context, in *idIn) (*httpx.Response[BackupRunStarted], error) {
 	id, err := h.svc.Trigger(ctx, in.Id, TriggerManual)
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &startedOut{Body: BackupRunStarted{RunId: id}}, nil
+	return &httpx.Response[BackupRunStarted]{Body: BackupRunStarted{RunId: id}}, nil
 }
 
 func (h *HTTP) cancelBackup(ctx context.Context, in *idIn) (*struct{}, error) {
@@ -497,44 +455,28 @@ func (h *HTTP) previewBackup(ctx context.Context, in *idIn) (*struct{}, error) {
 	return nil, problem(h.svc.Preview(ctx, in.Id))
 }
 
-func (h *HTTP) getBackupPreview(ctx context.Context, in *idIn) (*previewOut, error) {
-	p, err := h.svc.PreviewDetail(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &previewOut{Body: p}, nil
+func (h *HTTP) getBackupPreview(ctx context.Context, in *idIn) (*httpx.Response[BackupPreview], error) {
+	return reply(h.svc.PreviewDetail(ctx, in.Id))
 }
 
-func (h *HTTP) getBackupLogs(ctx context.Context, in *idIn) (*logsOut, error) {
+func (h *HTTP) getBackupLogs(ctx context.Context, in *idIn) (*httpx.Response[Logs], error) {
 	logs, err := h.svc.Logs(ctx, in.Id)
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &logsOut{Body: Logs{Logs: logs}}, nil
+	return &httpx.Response[Logs]{Body: Logs{Logs: logs}}, nil
 }
 
-func (h *HTTP) listBackupRuns(ctx context.Context, in *runsIn) (*runsOut, error) {
-	runs, err := h.svc.Runs(ctx, in.Id, in.Limit)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &runsOut{Body: runs}, nil
+func (h *HTTP) listBackupRuns(ctx context.Context, in *runsIn) (*httpx.Response[[]BackupRun], error) {
+	return reply(h.svc.Runs(ctx, in.Id, in.Limit))
 }
 
-func (h *HTTP) getBackupRun(ctx context.Context, in *runIn) (*runOut, error) {
-	d, err := h.svc.RunDetail(ctx, in.Run)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &runOut{Body: d}, nil
+func (h *HTTP) getBackupRun(ctx context.Context, in *runIn) (*httpx.Response[BackupRunDetail], error) {
+	return reply(h.svc.RunDetail(ctx, in.Run))
 }
 
-func (h *HTTP) getBackupCoverage(ctx context.Context, _ *struct{}) (*coverageOut, error) {
-	c, err := h.svc.Coverage(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &coverageOut{Body: c}, nil
+func (h *HTTP) getBackupCoverage(ctx context.Context, _ *struct{}) (*httpx.Response[Coverage], error) {
+	return reply(h.svc.Coverage(ctx))
 }
 
 func (h *HTTP) ignoreBackupStack(ctx context.Context, in *ignoreStackIn) (*struct{}, error) {
@@ -545,206 +487,117 @@ func (h *HTTP) unignoreBackupStack(ctx context.Context, in *unignoreStackIn) (*s
 	return nil, problem(h.svc.UnignoreStack(ctx, in.Stack))
 }
 
-func (h *HTTP) listDestinations(ctx context.Context, _ *struct{}) (*destsOut, error) {
-	list, err := h.svc.Destinations(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destsOut{Body: list}, nil
+func (h *HTTP) listDestinations(ctx context.Context, _ *struct{}) (*httpx.Response[[]Destination], error) {
+	return reply(h.svc.Destinations(ctx))
 }
 
-func (h *HTTP) probeDestination(ctx context.Context, in *destProbeIn) (*destProbeOut, error) {
-	p, err := h.svc.ProbeDestination(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destProbeOut{Body: p}, nil
+func (h *HTTP) probeDestination(ctx context.Context, in *destProbeIn) (*httpx.Response[DestinationProbe], error) {
+	return reply(h.svc.ProbeDestination(ctx, in.Body))
 }
 
-func (h *HTTP) createDestination(ctx context.Context, in *destCreateIn) (*destCreatedOut, error) {
-	d, err := h.svc.CreateDestination(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destCreatedOut{Body: d}, nil
+func (h *HTTP) createDestination(ctx context.Context, in *destCreateIn) (*httpx.Response[DestinationCreated], error) {
+	return reply(h.svc.CreateDestination(ctx, in.Body))
 }
 
-func (h *HTTP) updateDestination(ctx context.Context, in *destUpdateIn) (*destOut, error) {
-	d, err := h.svc.UpdateDestination(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destOut{Body: d}, nil
+func (h *HTTP) updateDestination(ctx context.Context, in *destUpdateIn) (*httpx.Response[Destination], error) {
+	return reply(h.svc.UpdateDestination(ctx, in.Id, in.Body))
 }
 
 func (h *HTTP) deleteDestination(ctx context.Context, in *idIn) (*struct{}, error) {
 	return nil, problem(h.svc.DeleteDestination(ctx, in.Id))
 }
 
-func (h *HTTP) duplicateDestination(ctx context.Context, in *idIn) (*destOut, error) {
-	d, err := h.svc.DuplicateDestination(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destOut{Body: d}, nil
+func (h *HTTP) duplicateDestination(ctx context.Context, in *idIn) (*httpx.Response[Destination], error) {
+	return reply(h.svc.DuplicateDestination(ctx, in.Id))
 }
 
-func (h *HTTP) testDestination(ctx context.Context, in *idIn) (*destTestOut, error) {
-	t, err := h.svc.TestDestination(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destTestOut{Body: t}, nil
+func (h *HTTP) testDestination(ctx context.Context, in *idIn) (*httpx.Response[DestinationTest], error) {
+	return reply(h.svc.TestDestination(ctx, in.Id))
 }
 
-func (h *HTTP) checkDestination(ctx context.Context, in *idIn) (*destCheckOut, error) {
-	chk, err := h.svc.CheckDestination(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destCheckOut{Body: chk}, nil
+func (h *HTTP) checkDestination(ctx context.Context, in *idIn) (*httpx.Response[DestinationCheck], error) {
+	return reply(h.svc.CheckDestination(ctx, in.Id))
 }
 
-func (h *HTTP) refreshDestinationSummary(ctx context.Context, in *idIn) (*destOut, error) {
-	d, err := h.svc.RefreshDestinationSummary(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destOut{Body: d}, nil
+func (h *HTTP) refreshDestinationSummary(ctx context.Context, in *idIn) (*httpx.Response[Destination], error) {
+	return reply(h.svc.RefreshDestinationSummary(ctx, in.Id))
 }
 
-func (h *HTTP) confirmPassword(ctx context.Context, in *idIn) (*destOut, error) {
-	d, err := h.svc.ConfirmPassword(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destOut{Body: d}, nil
+func (h *HTTP) confirmPassword(ctx context.Context, in *idIn) (*httpx.Response[Destination], error) {
+	return reply(h.svc.ConfirmPassword(ctx, in.Id))
 }
 
-func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*passwordOut, error) {
-	pw, err := h.svc.RevealPassword(ctx, in.Id, in.Body.Confirm)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &passwordOut{Body: pw}, nil
+func (h *HTTP) revealPassword(ctx context.Context, in *revealIn) (*httpx.Response[DestinationPassword], error) {
+	return reply(h.svc.RevealPassword(ctx, in.Id, in.Body.Confirm))
 }
 
-func (h *HTTP) changePassword(ctx context.Context, in *changePasswordIn) (*passwordChangedOut, error) {
-	out, err := h.svc.ChangePassword(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &passwordChangedOut{Body: out}, nil
+func (h *HTTP) changePassword(ctx context.Context, in *changePasswordIn) (*httpx.Response[DestinationPasswordChanged], error) {
+	return reply(h.svc.ChangePassword(ctx, in.Id, in.Body))
 }
 
-func (h *HTTP) planRestore(ctx context.Context, in *restorePlanIn) (*restorePlanOut, error) {
-	p, err := h.svc.PlanRestore(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &restorePlanOut{Body: p}, nil
+func (h *HTTP) planRestore(ctx context.Context, in *restorePlanIn) (*httpx.Response[RestorePlan], error) {
+	return reply(h.svc.PlanRestore(ctx, in.Id, in.Body))
 }
 
-func (h *HTTP) startRestore(ctx context.Context, in *restoreStartIn) (*restoreOut, error) {
-	op, err := h.svc.StartRestore(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &restoreOut{Body: op}, nil
+func (h *HTTP) startRestore(ctx context.Context, in *restoreStartIn) (*httpx.Response[BackupRestoreOperation], error) {
+	return reply(h.svc.StartRestore(ctx, in.Id, in.Body))
 }
 
-func (h *HTTP) listRestores(ctx context.Context, _ *struct{}) (*restoresOut, error) {
-	return &restoresOut{Body: h.svc.ListRestores(ctx)}, nil
+func (h *HTTP) listRestores(ctx context.Context, _ *struct{}) (*httpx.Response[[]BackupRestoreOperation], error) {
+	return &httpx.Response[[]BackupRestoreOperation]{Body: h.svc.ListRestores(ctx)}, nil
 }
 
-func (h *HTTP) getRestore(ctx context.Context, in *idIn) (*restoreOut, error) {
-	op, err := h.svc.GetRestore(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &restoreOut{Body: op}, nil
+func (h *HTTP) getRestore(ctx context.Context, in *idIn) (*httpx.Response[BackupRestoreOperation], error) {
+	return reply(h.svc.GetRestore(ctx, in.Id))
 }
 
 func (h *HTTP) cancelRestore(ctx context.Context, in *idIn) (*struct{}, error) {
 	return nil, problem(h.svc.CancelRestore(ctx, in.Id))
 }
 
-func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {
-	v, err := h.svc.Settings(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &settingsOut{Body: v}, nil
+func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*httpx.Response[BackupSettings], error) {
+	return reply(h.svc.Settings(ctx))
 }
 
-func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*settingsOut, error) {
-	v, err := h.svc.SetSettings(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &settingsOut{Body: v}, nil
+func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*httpx.Response[BackupSettings], error) {
+	return reply(h.svc.SetSettings(ctx, in.Body))
 }
 
-func (h *HTTP) browseDestination(ctx context.Context, in *idIn) (*destBrowseOut, error) {
-	v, err := h.svc.BrowseDestination(ctx, in.Id)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &destBrowseOut{Body: v}, nil
+func (h *HTTP) browseDestination(ctx context.Context, in *idIn) (*httpx.Response[DestinationBrowse], error) {
+	return reply(h.svc.BrowseDestination(ctx, in.Id))
 }
 
-func (h *HTTP) browseServer(ctx context.Context, in *browseServerIn) (*browseServerOut, error) {
-	v, err := h.svc.BrowseServer(ctx, in.Id, in.Server)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &browseServerOut{Body: v}, nil
+func (h *HTTP) browseServer(ctx context.Context, in *browseServerIn) (*httpx.Response[BrowseServerDetail], error) {
+	return reply(h.svc.BrowseServer(ctx, in.Id, in.Server))
 }
 
-func (h *HTTP) browseStack(ctx context.Context, in *browseStackIn) (*browseStackOut, error) {
-	v, err := h.svc.BrowseStack(ctx, in.Id, in.Server, in.Stack)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &browseStackOut{Body: v}, nil
+func (h *HTTP) browseStack(ctx context.Context, in *browseStackIn) (*httpx.Response[BrowseStackDetail], error) {
+	return reply(h.svc.BrowseStack(ctx, in.Id, in.Server, in.Stack))
 }
 
-func (h *HTTP) browseSnapshot(ctx context.Context, in *browseSnapshotIn) (*browseSnapshotOut, error) {
-	v, err := h.svc.BrowseSnapshot(ctx, in.Id, in.Snapshot)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &browseSnapshotOut{Body: v}, nil
+func (h *HTTP) browseSnapshot(ctx context.Context, in *browseSnapshotIn) (*httpx.Response[BrowseSnapshotDetail], error) {
+	return reply(h.svc.BrowseSnapshot(ctx, in.Id, in.Snapshot))
 }
 
-func (h *HTTP) getInstalledRestorePlan(ctx context.Context, in *browseSnapshotIn) (*installedRestorePlanOut, error) {
-	v, err := h.svc.InstalledRestorePlan(ctx, in.Id, in.Snapshot)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &installedRestorePlanOut{Body: v}, nil
+func (h *HTTP) getInstalledRestorePlan(ctx context.Context, in *browseSnapshotIn) (*httpx.Response[InstalledRestorePlan], error) {
+	return reply(h.svc.InstalledRestorePlan(ctx, in.Id, in.Snapshot))
 }
 
-func (h *HTTP) startInstalledRestore(ctx context.Context, in *installedRestoreIn) (*installedRestoreJobOut, error) {
-	v, err := h.svc.StartInstalledRestore(ctx, in.Id, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &installedRestoreJobOut{Body: v}, nil
+func (h *HTTP) startInstalledRestore(ctx context.Context, in *installedRestoreIn) (*httpx.Response[InstalledRestoreJob], error) {
+	return reply(h.svc.StartInstalledRestore(ctx, in.Id, in.Body))
 }
 
-func (h *HTTP) getInstalledRestore(ctx context.Context, in *restoreJobIn) (*installedRestoreJobOut, error) {
-	v, err := h.svc.GetInstalledRestore(ctx, in.Job)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &installedRestoreJobOut{Body: v}, nil
+func (h *HTTP) getInstalledRestore(ctx context.Context, in *restoreJobIn) (*httpx.Response[InstalledRestoreJob], error) {
+	return reply(h.svc.GetInstalledRestore(ctx, in.Job))
 }
 
-func (h *HTTP) cancelInstalledRestore(ctx context.Context, in *restoreJobIn) (*installedRestoreJobOut, error) {
-	v, err := h.svc.CancelInstalledRestore(ctx, in.Job)
+func (h *HTTP) cancelInstalledRestore(ctx context.Context, in *restoreJobIn) (*httpx.Response[InstalledRestoreJob], error) {
+	return reply(h.svc.CancelInstalledRestore(ctx, in.Job))
+}
+
+func reply[T any](body T, err error) (*httpx.Response[T], error) {
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &installedRestoreJobOut{Body: v}, nil
+	return httpx.Reply(body, nil)
 }

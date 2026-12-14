@@ -9,13 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -23,18 +21,23 @@ import (
 
 const restorePlanTimeout = 5 * time.Minute
 
-type resticLSNode struct {
+type resticLSEntry struct {
 	MessageType string `json:"message_type"`
 	StructType  string `json:"struct_type"`
 	Type        string `json:"type"`
 	Path        string `json:"path"`
 	Size        int64  `json:"size"`
-	UID         int    `json:"uid"`
-	GID         int    `json:"gid"`
-	Mode        uint32 `json:"mode"`
 }
 
-func (n resticLSNode) isNode() bool {
+// Only restore needs ownership and mode. Browsing ignores those fields.
+type resticLSNode struct {
+	resticLSEntry
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
+	Mode uint32 `json:"mode"`
+}
+
+func (n resticLSEntry) isNode() bool {
 	return n.MessageType == "node" || n.StructType == "node"
 }
 
@@ -390,11 +393,7 @@ func (t *resticTool) readDirMeta(ctx context.Context, snapID, snapPath string) (
 func (t *resticTool) streamLS(ctx context.Context, snapID, targetPath string, fn func(resticLSNode) bool) error {
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(sctx, t.bin, "ls", "--no-lock", "--json", snapID, targetPath)
-	cmd.Env = append(os.Environ(), t.env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killAfter
+	cmd := toolCmd(sctx, t.bin, "", []string{"ls", "--no-lock", "--json", snapID, targetPath}, t.env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -432,11 +431,11 @@ func (t *resticTool) streamLS(ctx context.Context, snapID, targetPath string, fn
 		return scanErr
 	}
 	if werr != nil {
-		var ee *exec.ExitError
-		if errors.As(werr, &ee) {
-			return errors.New(exitError("restic", ee.ExitCode(), resticErrorFromOutput(nil, errBuf.buf.Bytes())))
+		code, err := waitExitCode(werr)
+		if err != nil {
+			return err
 		}
-		return werr
+		return errors.New(exitError("restic", code, resticErrorFromOutput(nil, errBuf.buf.Bytes())))
 	}
 	return nil
 }

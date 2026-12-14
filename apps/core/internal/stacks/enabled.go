@@ -194,32 +194,16 @@ func (sg *serviceGraph) inOrderSlice(units []string) []string {
 // dependentsOf returns every service (by main unit, excluding mains) that
 // directly or transitively depends on any service in mains, in manifest order.
 func (sg *serviceGraph) dependentsOf(mains []string) []string {
-	seen := make(map[string]bool, len(mains))
-	queue := make([]string, 0, len(mains))
-	for _, u := range mains {
-		if !seen[u] {
-			seen[u] = true
-			queue = append(queue, u)
-		}
-	}
-	found := map[string]bool{}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, dep := range sg.neededBy[cur] {
-			if !seen[dep] {
-				seen[dep] = true
-				found[dep] = true
-				queue = append(queue, dep)
-			}
-		}
-	}
-	return sg.inOrder(found)
+	return sg.reachable(mains, sg.neededBy)
 }
 
 // needsOf returns every service (by main unit, excluding mains) that any
 // service in mains directly or transitively needs, in manifest order.
 func (sg *serviceGraph) needsOf(mains []string) []string {
+	return sg.reachable(mains, sg.needs)
+}
+
+func (sg *serviceGraph) reachable(mains []string, edges map[string][]string) []string {
 	seen := make(map[string]bool, len(mains))
 	queue := make([]string, 0, len(mains))
 	for _, u := range mains {
@@ -232,11 +216,11 @@ func (sg *serviceGraph) needsOf(mains []string) []string {
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		for _, need := range sg.needs[cur] {
-			if !seen[need] {
-				seen[need] = true
-				found[need] = true
-				queue = append(queue, need)
+		for _, dep := range edges[cur] {
+			if !seen[dep] {
+				seen[dep] = true
+				found[dep] = true
+				queue = append(queue, dep)
 			}
 		}
 	}

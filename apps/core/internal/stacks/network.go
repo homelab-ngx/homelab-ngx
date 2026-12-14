@@ -558,20 +558,6 @@ func whyNothingCauses(m Manifest, vars []storedVar, nets Nets, ref string) []idl
 	return out
 }
 
-// whyNothing says why ref, a grant's address that stands for no network
-// on this host, opens nothing: the setting or the value it waits for.
-func whyNothing(m Manifest, vars []storedVar, nets Nets, ref string) []string {
-	causes := whyNothingCauses(m, vars, nets, ref)
-	if len(causes) == 0 {
-		return nil
-	}
-	out := make([]string, len(causes))
-	for i, c := range causes {
-		out[i] = c.reason
-	}
-	return out
-}
-
 func idleCodeRank(c StackIdleReasonCode) int {
 	switch c {
 	case IdleReasonNoLAN:

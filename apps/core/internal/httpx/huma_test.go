@@ -153,3 +153,27 @@ func TestOperationScopeIsRecorded(t *testing.T) {
 		t.Fatalf("scope = %q", OperationScope(op))
 	}
 }
+
+func TestReply(t *testing.T) {
+	t.Parallel()
+	resp, err := Reply([]string{"a", "b"}, nil)
+	if err != nil || resp == nil || len(resp.Body) != 2 || resp.Body[0] != "a" {
+		t.Fatalf("Reply(ok) = %+v, %v", resp, err)
+	}
+	wantErr := BadRequest("bad", "nope")
+	if resp, err := Reply("ignored", wantErr); resp != nil || !errors.Is(err, wantErr) {
+		t.Fatalf("Reply(err) = %+v, %v; want nil, %v", resp, err, wantErr)
+	}
+
+	mux := http.NewServeMux()
+	a := APIs{Operator: NewAPI(mux, "t", "1")}
+	Register(a, ScopeRead, huma.Operation{OperationID: "echo", Method: http.MethodGet, Path: "/echo"},
+		func(context.Context, *struct{}) (*Response[[]string], error) {
+			return Reply([]string{"x"}, nil)
+		})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/echo", nil))
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `["x"]` {
+		t.Fatalf("GET /api/echo: %d %s", w.Code, w.Body.String())
+	}
+}

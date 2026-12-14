@@ -66,12 +66,6 @@ func glob(pattern string) []string {
 	return m
 }
 
-// exists reports whether a file is there.
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 // policies are the cpufreq policy directories.
 func (p Paths) policies() []string {
 	return glob(filepath.Join(p.CPU, "cpufreq", "policy*"))

@@ -239,7 +239,7 @@ func (r *relay) query(cfg mcast.Config, flow uint32, group netip.AddrPort, paylo
 		return
 	}
 	defer c.Close()
-	err = sockopt(c, func(fd int) error {
+	err = mcast.Sockopt(c, func(fd int) error {
 		// TTL 0: the search reaches the stack's own services through
 		// multicast loopback and never leaves on the link.
 		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_MULTICAST_TTL, 0); err != nil {
@@ -414,18 +414,6 @@ func outgoingUDP(b []byte, self netip.Addr) (netip.AddrPort, []byte, bool) {
 }
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
-
-func sockopt(c *net.UDPConn, f func(fd int) error) error {
-	rc, err := c.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var serr error
-	if err := rc.Control(func(fd uintptr) { serr = f(int(fd)) }); err != nil {
-		return err
-	}
-	return serr
-}
 
 // notifyReady tells systemd the relay is ready (Type=notify).
 func notifyReady() {

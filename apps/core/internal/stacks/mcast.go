@@ -527,27 +527,15 @@ func lanSender(fd int) error {
 }
 
 func setMcastIf(c *net.UDPConn, a netip.Addr) error {
-	return sockopt(c, func(fd int) error {
+	return mcast.Sockopt(c, func(fd int) error {
 		return unix.SetsockoptInet4Addr(fd, unix.IPPROTO_IP, unix.IP_MULTICAST_IF, a.As4())
 	})
 }
 
 func membership(c *net.UDPConn, opt int, group netip.Addr, ifindex int) error {
-	return sockopt(c, func(fd int) error {
+	return mcast.Sockopt(c, func(fd int) error {
 		return unix.SetsockoptIPMreqn(fd, unix.IPPROTO_IP, opt, &unix.IPMreqn{Multiaddr: group.As4(), Ifindex: int32(ifindex)})
 	})
-}
-
-func sockopt(c *net.UDPConn, f func(fd int) error) error {
-	rc, err := c.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var serr error
-	if err := rc.Control(func(fd uintptr) { serr = f(int(fd)) }); err != nil {
-		return err
-	}
-	return serr
 }
 
 // findHostLAN is the host's address and interface in the first of lan it

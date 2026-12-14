@@ -7,14 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"path"
 	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -22,8 +19,6 @@ import (
 
 const (
 	browseMaxSnapshotsOut = 32 << 20 // 32 MiB for `restic snapshots --json`
-	browseMaxMetaOut      = 4 << 20  // 4 MiB for `/homelab/stack.json` or `/homelab/server.json`
-	browseMaxStderr       = 64 << 10 // 64 KiB for stderr diagnostics
 	browseDumpTimeout     = 30 * time.Second
 	browseLsTimeout       = 2 * time.Minute
 	browseMaxWorkers      = 4
@@ -31,154 +26,13 @@ const (
 	browseServerMaxFormat = 1
 )
 
-type browseLimitedBuf struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (l *browseLimitedBuf) Write(p []byte) (int, error) {
-	n := len(p)
-	if rem := l.max - l.buf.Len(); rem > 0 {
-		if len(p) > rem {
-			p = p[:rem]
-		}
-		_, _ = l.buf.Write(p)
-	}
-	return n, nil
-}
-
-// runBrowseCapture runs bin with separate bounded stdout and stderr buffers so
-// JSON output on stdout is never mixed with progress/diagnostic lines on stderr.
-func runBrowseCapture(ctx context.Context, bin string, args, env []string, maxOut int) (stdout, stderr []byte, code int, err error) {
-	out := &browseLimitedBuf{max: maxOut}
-	errBuf := &browseLimitedBuf{max: browseMaxStderr}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout = out
-	cmd.Stderr = errBuf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killAfter
-	if err := cmd.Start(); err != nil {
-		return nil, nil, -1, errors.Join(errNotStarted, err)
-	}
-	werr := cmd.Wait()
-	var ee *exec.ExitError
-	switch {
-	case werr == nil:
-		return out.buf.Bytes(), errBuf.buf.Bytes(), 0, nil
-	case errors.As(werr, &ee):
-		return out.buf.Bytes(), errBuf.buf.Bytes(), ee.ExitCode(), nil
-	default:
-		return out.buf.Bytes(), errBuf.buf.Bytes(), -1, werr
-	}
-}
-
 // runBrowseStream streams stdout line by line to onLine while capturing bounded
 // stderr separately. Used for `restic ls --json --recursive` so arbitrarily
 // large snapshots never buffer all file nodes in memory.
 func runBrowseStream(ctx context.Context, bin string, args, env []string, onLine func([]byte)) (stderr []byte, code int, err error) {
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		return nil, -1, err
-	}
-	errBuf := &browseLimitedBuf{max: browseMaxStderr}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout = wr
-	cmd.Stderr = errBuf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killAfter
-	if err := cmd.Start(); err != nil {
-		rd.Close()
-		wr.Close()
-		return nil, -1, errors.Join(errNotStarted, err)
-	}
-	wr.Close()
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		readLines(rd, maxLine, onLine)
-	}()
-	werr := cmd.Wait()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-	}
-	rd.Close()
-	<-done
-
-	var ee *exec.ExitError
-	switch {
-	case werr == nil:
-		return errBuf.buf.Bytes(), 0, nil
-	case errors.As(werr, &ee):
-		return errBuf.buf.Bytes(), ee.ExitCode(), nil
-	default:
-		return errBuf.buf.Bytes(), -1, werr
-	}
-}
-
-func browseResticError(stdout, stderr []byte) string {
-	var lastErr, exitErr, plain string
-	scan := func(b []byte) {
-		for _, raw := range strings.Split(string(b), "\n") {
-			line := strings.TrimSpace(raw)
-			if line == "" {
-				continue
-			}
-			if strings.HasPrefix(line, "{") {
-				var m resticLine
-				if json.Unmarshal([]byte(line), &m) == nil {
-					switch m.MessageType {
-					case "error":
-						msg := m.Error.Message
-						if m.Item != "" {
-							msg = m.Item + ": " + msg
-						}
-						if msg != "" {
-							lastErr = msg
-						}
-						continue
-					case "exit_error":
-						if m.Message != "" {
-							exitErr = m.Message
-						}
-						continue
-					}
-				}
-			}
-			if strings.HasPrefix(line, "Fatal:") {
-				exitErr = line
-			} else if !strings.HasPrefix(line, "{") {
-				plain = line
-			}
-		}
-	}
-	scan(stderr)
-	scan(stdout)
-	msg := lastErr
-	if msg == "" {
-		msg = exitErr
-	}
-	if msg == "" {
-		msg = plain
-	}
-	if len(msg) > 1000 {
-		msg = msg[:1000] + "…"
-	}
-	return msg
-}
-
-func browseHasTag(tags []string, want string) bool {
-	for _, tag := range tags {
-		if tag == want {
-			return true
-		}
-	}
-	return false
+	errBuf := &limitedBuffer{max: maxProbeStderr}
+	code, err = runStream(ctx, bin, "", args, env, errBuf, onLine)
+	return errBuf.buf.Bytes(), code, err
 }
 
 func validSnapshotID(id string) bool {
@@ -251,11 +105,6 @@ func runBrowse(ctx context.Context, spec *runfile.Spec, statePath string, stderr
 		exitCode = writeResult(rt.browse(ctx, *spec.Browse))
 	}()
 	return exitCode
-}
-
-type browseRepoConfig struct {
-	Version int    `json:"version"`
-	ID      string `json:"id"`
 }
 
 type browseResticSummary struct {
@@ -351,14 +200,6 @@ type browseServerMeta struct {
 	} `json:"ssh_keys"`
 }
 
-type browseLSNode struct {
-	MessageType string `json:"message_type"`
-	StructType  string `json:"struct_type"`
-	Type        string `json:"type"`
-	Path        string `json:"path"`
-	Size        int64  `json:"size"`
-}
-
 func (t *resticTool) browse(ctx context.Context, bs runfile.BrowseSpec) runfile.BrowseResult {
 	switch bs.Mode {
 	case runfile.BrowseModeServers, runfile.BrowseModeServer, runfile.BrowseModeStack, runfile.BrowseModeSnapshot:
@@ -389,23 +230,31 @@ func (t *resticTool) browse(ctx context.Context, bs runfile.BrowseSpec) runfile.
 	}
 }
 
-func (t *resticTool) browseCheckRepo(ctx context.Context) *runfile.BrowseResult {
-	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	stdout, stderr, code, err := runBrowseCapture(cctx, t.bin, []string{"cat", "config", "--no-lock", "--json"}, t.env, browseMaxMetaOut)
+func browseResticFailure(ctx, cctx context.Context, stdout, stderr []byte, code int, err error) *runfile.BrowseResult {
 	switch {
 	case err != nil:
 		return &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: err.Error()}
 	case cctx.Err() != nil && ctx.Err() == nil:
 		return &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: fmt.Sprintf("no answer from the repository within %s", checkTimeout)}
 	case code == resticNoRepository:
-		return &runfile.BrowseResult{Status: runfile.BrowseStatusRepoNotFound, Error: "No backup repository was found at this location."}
+		return &runfile.BrowseResult{Status: runfile.BrowseStatusRepoNotFound, Error: errNotFound}
 	case code == resticWrongPassword:
-		return &runfile.BrowseResult{Status: runfile.BrowseStatusWrongPass, Error: "Wrong password for this repository."}
+		return &runfile.BrowseResult{Status: runfile.BrowseStatusWrongPass, Error: errWrongPassword}
 	case code != 0:
-		return &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: exitError("restic", code, browseResticError(stdout, stderr))}
+		return &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: exitError("restic", code, resticErrorFromOutput(stdout, stderr))}
+	default:
+		return nil
 	}
-	var cfg browseRepoConfig
+}
+
+func (t *resticTool) browseCheckRepo(ctx context.Context) *runfile.BrowseResult {
+	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	stdout, stderr, code, err := runCapture(cctx, t.bin, []string{"cat", "config", "--no-lock", "--json"}, t.env, maxMetaStdout)
+	if fail := browseResticFailure(ctx, cctx, stdout, stderr, code, err); fail != nil {
+		return fail
+	}
+	var cfg resticRepoConfig
 	if err := json.Unmarshal(bytes.TrimSpace(stdout), &cfg); err != nil {
 		return &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: fmt.Sprintf("parse repository config: %v", err)}
 	}
@@ -425,18 +274,9 @@ func (t *resticTool) listHomelabSnapshots(ctx context.Context, host string) ([]b
 	}
 	sctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	stdout, stderr, code, err := runBrowseCapture(sctx, t.bin, args, t.env, browseMaxSnapshotsOut)
-	switch {
-	case err != nil:
-		return nil, &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: err.Error()}
-	case sctx.Err() != nil && ctx.Err() == nil:
-		return nil, &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: fmt.Sprintf("no answer from the repository within %s", checkTimeout)}
-	case code == resticNoRepository:
-		return nil, &runfile.BrowseResult{Status: runfile.BrowseStatusRepoNotFound, Error: "No backup repository was found at this location."}
-	case code == resticWrongPassword:
-		return nil, &runfile.BrowseResult{Status: runfile.BrowseStatusWrongPass, Error: "Wrong password for this repository."}
-	case code != 0:
-		return nil, &runfile.BrowseResult{Status: runfile.BrowseStatusUnreachable, Error: exitError("restic", code, browseResticError(stdout, stderr))}
+	stdout, stderr, code, err := runCapture(sctx, t.bin, args, t.env, browseMaxSnapshotsOut)
+	if fail := browseResticFailure(ctx, sctx, stdout, stderr, code, err); fail != nil {
+		return nil, fail
 	}
 	raw := bytes.TrimSpace(stdout)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -449,7 +289,7 @@ func (t *resticTool) listHomelabSnapshots(ctx context.Context, host string) ([]b
 	out := make([]browseResticSnap, 0, len(all))
 	for _, snap := range all {
 		// D20: snapshots without the homelab-ngx tag get no handling.
-		if !browseHasTag(snap.Tags, resticTagHomelab) {
+		if !hasTag(snap.Tags, resticTagHomelab) {
 			continue
 		}
 		if host != "" && snap.Hostname != host {
@@ -509,11 +349,11 @@ func sortSnapshotsNewest(list []runfile.BrowseSnapshot) {
 func (t *resticTool) dumpJSON(ctx context.Context, snapID, filePath string, dst any) bool {
 	dctx, cancel := context.WithTimeout(ctx, browseDumpTimeout)
 	defer cancel()
-	stdout, _, code, err := runBrowseCapture(dctx, t.bin, []string{"dump", "--no-lock", snapID, filePath}, t.env, browseMaxMetaOut)
+	stdout, _, code, err := runCapture(dctx, t.bin, []string{"dump", "--no-lock", snapID, filePath}, t.env, maxMetaStdout)
 	if err != nil || code != 0 {
 		return false
 	}
-	return json.NewDecoder(io.LimitReader(bytes.NewReader(stdout), browseMaxMetaOut)).Decode(dst) == nil
+	return json.NewDecoder(io.LimitReader(bytes.NewReader(stdout), maxMetaStdout)).Decode(dst) == nil
 }
 
 func (t *resticTool) browseServers(ctx context.Context) runfile.BrowseResult {
@@ -814,7 +654,7 @@ func (t *resticTool) browseStack(ctx context.Context, serverID, stackName string
 	wantTag := "stack=" + stackName
 	var list []runfile.BrowseSnapshot
 	for _, snap := range snaps {
-		if !browseHasTag(snap.Tags, wantTag) {
+		if !hasTag(snap.Tags, wantTag) {
 			continue
 		}
 		_, _, _, backupName := classifyTags(snap)
@@ -1006,84 +846,72 @@ func (t *resticTool) browseSnapshot(ctx context.Context, snapRef string) runfile
 	return runfile.BrowseResult{Status: runfile.BrowseStatusOK, Snapshot: detail}
 }
 
+func (t *resticTool) walkBrowseLS(ctx context.Context, args []string, onNode func(resticLSEntry)) error {
+	lctx, cancel := context.WithTimeout(ctx, browseLsTimeout)
+	defer cancel()
+	stderr, code, runErr := runBrowseStream(lctx, t.bin, args, t.env, func(line []byte) {
+		if len(line) == 0 || line[0] != '{' {
+			return
+		}
+		var n resticLSEntry
+		if json.Unmarshal(line, &n) == nil && n.isNode() {
+			onNode(n)
+		}
+	})
+	switch {
+	case runErr != nil:
+		return runErr
+	case lctx.Err() != nil && ctx.Err() == nil:
+		return fmt.Errorf("no answer from the repository within %s", browseLsTimeout)
+	case code != 0:
+		return errors.New(exitError("restic", code, resticErrorFromOutput(nil, stderr)))
+	}
+	return nil
+}
+
 // sumStackFolders streams `restic ls --no-lock --json --recursive <snapID> /stack`
 // and aggregates file sizes and counts per top-level folder under /stack/<key>.
 func (t *resticTool) sumStackFolders(ctx context.Context, snapID string) (sizes, counts map[string]int64, totalSize, totalFiles int64, err error) {
 	sizes = map[string]int64{}
 	counts = map[string]int64{}
-	lctx, cancel := context.WithTimeout(ctx, browseLsTimeout)
-	defer cancel()
-	stderr, code, runErr := runBrowseStream(lctx, t.bin,
-		[]string{"ls", "--no-lock", "--json", "--recursive", snapID, "/stack"}, t.env,
-		func(line []byte) {
-			if len(line) == 0 || line[0] != '{' {
-				return
+	err = t.walkBrowseLS(ctx, []string{"ls", "--no-lock", "--json", "--recursive", snapID, "/stack"}, func(n resticLSEntry) {
+		rel, ok := strings.CutPrefix(n.Path, "/stack/")
+		if !ok || rel == "" {
+			return
+		}
+		key, _, hasSlash := strings.Cut(rel, "/")
+		if key == "" {
+			return
+		}
+		if !hasSlash && n.Type == "dir" {
+			if _, exists := sizes[key]; !exists {
+				sizes[key] = 0
+				counts[key] = 0
 			}
-			var n browseLSNode
-			if json.Unmarshal(line, &n) != nil {
-				return
-			}
-			if n.StructType != "node" && n.MessageType != "node" {
-				return
-			}
-			rel, ok := strings.CutPrefix(n.Path, "/stack/")
-			if !ok || rel == "" {
-				return
-			}
-			key, _, hasSlash := strings.Cut(rel, "/")
-			if key == "" {
-				return
-			}
-			if !hasSlash && n.Type == "dir" {
-				if _, exists := sizes[key]; !exists {
-					sizes[key] = 0
-					counts[key] = 0
-				}
-				return
-			}
-			if n.Type == "file" {
-				sizes[key] += n.Size
-				counts[key]++
-				totalSize += n.Size
-				totalFiles++
-			}
-		})
-	switch {
-	case runErr != nil:
-		return nil, nil, 0, 0, runErr
-	case lctx.Err() != nil && ctx.Err() == nil:
-		return nil, nil, 0, 0, fmt.Errorf("no answer from the repository within %s", browseLsTimeout)
-	case code != 0:
-		return nil, nil, 0, 0, errors.New(exitError("restic", code, browseResticError(nil, stderr)))
+			return
+		}
+		if n.Type == "file" {
+			sizes[key] += n.Size
+			counts[key]++
+			totalSize += n.Size
+			totalFiles++
+		}
+	})
+	if err != nil {
+		return nil, nil, 0, 0, err
 	}
 	return sizes, counts, totalSize, totalFiles, nil
 }
 
 func (t *resticTool) sumAllFiles(ctx context.Context, snapID string) (totalSize, totalFiles int64, err error) {
-	lctx, cancel := context.WithTimeout(ctx, browseLsTimeout)
-	defer cancel()
-	stderr, code, runErr := runBrowseStream(lctx, t.bin,
-		[]string{"ls", "--no-lock", "--json", "--recursive", snapID}, t.env,
-		func(line []byte) {
-			if len(line) == 0 || line[0] != '{' {
-				return
-			}
-			var n browseLSNode
-			if json.Unmarshal(line, &n) != nil {
-				return
-			}
-			if (n.StructType == "node" || n.MessageType == "node") && n.Type == "file" {
-				totalSize += n.Size
-				totalFiles++
-			}
-		})
-	switch {
-	case runErr != nil:
-		return 0, 0, runErr
-	case lctx.Err() != nil && ctx.Err() == nil:
-		return 0, 0, fmt.Errorf("no answer from the repository within %s", browseLsTimeout)
-	case code != 0:
-		return 0, 0, errors.New(exitError("restic", code, browseResticError(nil, stderr)))
+	err = t.walkBrowseLS(ctx, []string{"ls", "--no-lock", "--json", "--recursive", snapID}, func(n resticLSEntry) {
+		if n.Type == "file" {
+			totalSize += n.Size
+			totalFiles++
+		}
+	})
+	if err != nil {
+		return 0, 0, err
 	}
 	return totalSize, totalFiles, nil
 }

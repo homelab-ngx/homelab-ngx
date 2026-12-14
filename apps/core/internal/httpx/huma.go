@@ -248,3 +248,14 @@ func CallerStack(ctx context.Context) (string, bool) {
 	s, ok := ctx.Value(callerKey{}).(string)
 	return s, ok && s != ""
 }
+
+// Response wraps an ordinary JSON body for Huma.
+type Response[T any] struct{ Body T }
+
+// Reply passes a service result through to Huma.
+func Reply[T any](body T, err error) (*Response[T], error) {
+	if err != nil {
+		return nil, err
+	}
+	return &Response[T]{Body: body}, nil
+}

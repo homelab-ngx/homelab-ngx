@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -230,4 +231,17 @@ func ReadConfig(path string) (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// Sockopt applies a socket option while the descriptor is valid.
+func Sockopt(c *net.UDPConn, f func(fd int) error) error {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var serr error
+	if err := rc.Control(func(fd uintptr) { serr = f(int(fd)) }); err != nil {
+		return err
+	}
+	return serr
 }

@@ -206,12 +206,7 @@ func stacksCmd() *cli.Command {
 					if spec == "recommended" {
 						spec = ""
 					}
-					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
-						stacks.StackPatch{Nixpkgs: &spec, AllowDowngrade: c.Bool("allow-downgrade")})
-					if err != nil {
-						return err
-					}
-					return printStack(c, *s)
+					return patchStack(c, c.Args().First(), stacks.StackPatch{Nixpkgs: &spec, AllowDowngrade: c.Bool("allow-downgrade")})
 				},
 			},
 			{
@@ -223,12 +218,7 @@ func stacksCmd() *cli.Command {
 						return err
 					}
 					label := c.Args().Get(1)
-					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
-						stacks.StackPatch{Label: &label})
-					if err != nil {
-						return err
-					}
-					return printStack(c, *s)
+					return patchStack(c, c.Args().First(), stacks.StackPatch{Label: &label})
 				},
 			},
 			{
@@ -240,12 +230,7 @@ func stacksCmd() *cli.Command {
 						return err
 					}
 					source := c.Args().Get(1)
-					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
-						stacks.StackPatch{Source: &source})
-					if err != nil {
-						return err
-					}
-					return printStack(c, *s)
+					return patchStack(c, c.Args().First(), stacks.StackPatch{Source: &source})
 				},
 			},
 			{
@@ -327,12 +312,7 @@ func stacksCmd() *cli.Command {
 					default:
 						return fmt.Errorf("autostart is on or off, not %q", c.Args().Get(1))
 					}
-					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
-						stacks.StackPatch{Autostart: &on})
-					if err != nil {
-						return err
-					}
-					return printStack(c, *s)
+					return patchStack(c, c.Args().First(), stacks.StackPatch{Autostart: &on})
 				},
 			},
 			{
@@ -349,12 +329,7 @@ func stacksCmd() *cli.Command {
 					default:
 						return fmt.Errorf("quiet-updates is on, off or default, not %q", v)
 					}
-					s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(c.Args().First(), ""),
-						stacks.StackPatch{QuietUpdates: &v})
-					if err != nil {
-						return err
-					}
-					return printStack(c, *s)
+					return patchStack(c, c.Args().First(), stacks.StackPatch{QuietUpdates: &v})
 				},
 			},
 			stackSettingsCmd(),
@@ -417,20 +392,7 @@ func stackFolderCmd() *cli.Command {
 				Name:      "list",
 				Usage:     "List the folders you bind into a stack on top of its manifest",
 				ArgsUsage: "<stack>",
-				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 1, "homelab stacks folder list <stack>"); err != nil {
-						return err
-					}
-					s, err := getStack(c, c.Args().First())
-					if err != nil {
-						return err
-					}
-					if jsonFlag(c) {
-						return printJSON(s.Folders)
-					}
-					printStackFolders(s)
-					return nil
-				},
+				Action:    listStackField("folder", func(s stacks.Stack) any { return s.Folders }, printStackFolders),
 			},
 			{
 				Name:      "add",
@@ -586,20 +548,7 @@ func stackLinkCmd() *cli.Command {
 				Name:      "list",
 				Usage:     "List the links involving this stack",
 				ArgsUsage: "<stack>",
-				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 1, "homelab stacks link list <stack>"); err != nil {
-						return err
-					}
-					s, err := getStack(c, c.Args().First())
-					if err != nil {
-						return err
-					}
-					if jsonFlag(c) {
-						return printJSON(s.Links)
-					}
-					printStackLinks(s)
-					return nil
-				},
+				Action:    listStackField("link", func(s stacks.Stack) any { return s.Links }, printStackLinks),
 			},
 			{
 				Name:      "add",
@@ -715,20 +664,7 @@ func stackEgressCmd() *cli.Command {
 				Name:      "list",
 				Usage:     "List a stack's added egress entries",
 				ArgsUsage: "<stack>",
-				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 1, "homelab stacks egress list <stack>"); err != nil {
-						return err
-					}
-					s, err := getStack(c, c.Args().First())
-					if err != nil {
-						return err
-					}
-					if jsonFlag(c) {
-						return printJSON(s.AddedEgress)
-					}
-					printStackEgress(s)
-					return nil
-				},
+				Action:    listStackField("egress", func(s stacks.Stack) any { return s.AddedEgress }, printStackEgress),
 			},
 			{
 				Name:      "add",
@@ -906,20 +842,7 @@ func stackVarCmd() *cli.Command {
 				Name:      "list",
 				Usage:     "List a stack's variables; secret values are never shown",
 				ArgsUsage: "<stack>",
-				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 1, "homelab stacks var list <stack>"); err != nil {
-						return err
-					}
-					s, err := getStack(c, c.Args().First())
-					if err != nil {
-						return err
-					}
-					if jsonFlag(c) {
-						return printJSON(s.Variables)
-					}
-					printStackVars(s)
-					return nil
-				},
+				Action:    listStackField("var", func(s stacks.Stack) any { return s.Variables }, printStackVars),
 			},
 			{
 				Name:      "set",
@@ -1691,4 +1614,29 @@ func invalidText(v stacks.StackInvalid) string {
 		return fmt.Sprintf("its manifest needs %s and this host reads %s; update the host, or remove the stack", need, v.ReadableVersion)
 	}
 	return "its stored manifest cannot be read; remove the stack and add it again"
+}
+
+func patchStack(c *cli.Context, name string, patch stacks.StackPatch) error {
+	s, err := call[stacks.Stack](c.Context, http.MethodPatch, stackPath(name, ""), patch)
+	if err != nil {
+		return err
+	}
+	return printStack(c, *s)
+}
+
+func listStackField(cmd string, pick func(stacks.Stack) any, show func(stacks.Stack)) cli.ActionFunc {
+	return func(c *cli.Context) error {
+		if err := requireArgs(c, 1, "homelab stacks "+cmd+" list <stack>"); err != nil {
+			return err
+		}
+		s, err := getStack(c, c.Args().First())
+		if err != nil {
+			return err
+		}
+		if jsonFlag(c) {
+			return printJSON(pick(s))
+		}
+		show(s)
+		return nil
+	}
 }

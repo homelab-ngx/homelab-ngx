@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -132,29 +130,17 @@ func runCapture(ctx context.Context, bin string, args, env []string, maxOut int)
 func runCaptureWatch(ctx context.Context, bin string, args, env []string, maxOut int, watch io.Writer) (stdout, stderr []byte, code int, err error) {
 	out := &limitedBuffer{max: maxOut}
 	errBuf := &limitedBuffer{max: maxProbeStderr}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd := toolCmd(ctx, bin, "", args, env)
 	cmd.Stdout = out
 	cmd.Stderr = errBuf
 	if watch != nil {
 		cmd.Stderr = io.MultiWriter(errBuf, watch)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killAfter
 	if err := cmd.Start(); err != nil {
 		return nil, nil, -1, errors.Join(errNotStarted, err)
 	}
-	werr := cmd.Wait()
-	var ee *exec.ExitError
-	switch {
-	case werr == nil:
-		return out.buf.Bytes(), errBuf.buf.Bytes(), 0, nil
-	case errors.As(werr, &ee):
-		return out.buf.Bytes(), errBuf.buf.Bytes(), ee.ExitCode(), nil
-	default:
-		return out.buf.Bytes(), errBuf.buf.Bytes(), -1, werr
-	}
+	code, err = waitExitCode(cmd.Wait())
+	return out.buf.Bytes(), errBuf.buf.Bytes(), code, err
 }
 
 // resticErrorFromOutput extracts the most specific error message restic wrote
@@ -581,14 +567,8 @@ func (t *resticTool) readSummary(ctx context.Context) ([]runfile.ServerSummary, 
 }
 
 func (t *resticTool) dumpMetaHeader(ctx context.Context, snapID, filePath string) (snapshotMetaHeader, bool) {
-	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	stdout, _, code, err := runCapture(dctx, t.bin, []string{"dump", "--no-lock", snapID, filePath}, t.env, maxMetaStdout)
-	if err != nil || code != 0 {
-		return snapshotMetaHeader{}, false
-	}
 	var hdr snapshotMetaHeader
-	if err := json.NewDecoder(io.LimitReader(bytes.NewReader(stdout), maxMetaStdout)).Decode(&hdr); err != nil {
+	if !t.dumpJSON(ctx, snapID, filePath, &hdr) {
 		return snapshotMetaHeader{}, false
 	}
 	return hdr, true

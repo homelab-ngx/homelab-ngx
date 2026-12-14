@@ -28,12 +28,6 @@ type stackIn struct {
 	Name string `path:"name" doc:"The installed stack's name."`
 }
 
-type stackFilesBody struct{ Body StackFiles }
-
-type draftBody struct{ Body Draft }
-
-type draftsBody struct{ Body []DraftSummary }
-
 type createIn struct{ Body DraftCreate }
 
 type saveIn struct {
@@ -46,8 +40,6 @@ type checkIn struct {
 	Body *DraftCheckIn `required:"false"`
 }
 
-type checkBody struct{ Body DraftCheck }
-
 type assistIn struct {
 	Name string `path:"name" doc:"The draft's name."`
 	Body DraftAssist
@@ -59,40 +51,24 @@ func (h *HTTP) Register(a httpx.APIs) {
 	op := func(id, method, path, summary string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: tags, DefaultStatus: status}
 	}
-	draft := func(f func(context.Context, string) (Draft, error)) func(context.Context, *nameIn) (*draftBody, error) {
-		return func(ctx context.Context, in *nameIn) (*draftBody, error) {
-			d, err := f(ctx, in.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &draftBody{Body: d}, nil
+	draft := func(f func(context.Context, string) (Draft, error)) func(context.Context, *nameIn) (*httpx.Response[Draft], error) {
+		return func(ctx context.Context, in *nameIn) (*httpx.Response[Draft], error) {
+			return httpx.Reply(f(ctx, in.Name))
 		}
 	}
 
 	httpx.Register(a, httpx.ScopeOperator, op("listDrafts", http.MethodGet, "/drafts",
 		"Stacks written in the dashboard.", 0),
-		func(ctx context.Context, _ *struct{}) (*draftsBody, error) {
-			l, err := h.svc.List(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &draftsBody{Body: l}, nil
+		func(ctx context.Context, _ *struct{}) (*httpx.Response[[]DraftSummary], error) {
+			return httpx.Reply(h.svc.List(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("createDraft", http.MethodPost, "/drafts",
 		"Start writing a stack from the template, or fork an installed stack.", http.StatusCreated),
-		func(ctx context.Context, in *createIn) (*draftBody, error) {
+		func(ctx context.Context, in *createIn) (*httpx.Response[Draft], error) {
 			if in.Body.From != "" {
-				d, err := h.svc.Fork(ctx, in.Body.Name, in.Body.From)
-				if err != nil {
-					return nil, err
-				}
-				return &draftBody{Body: d}, nil
+				return httpx.Reply(h.svc.Fork(ctx, in.Body.Name, in.Body.From))
 			}
-			d, err := h.svc.Create(ctx, in.Body.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &draftBody{Body: d}, nil
+			return httpx.Reply(h.svc.Create(ctx, in.Body.Name))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("convertStack", http.MethodPost, "/stacks/{name}/fork",
 		"Fork an installed stack into a draft of its name and move the stack onto it, so it is edited in the dashboard.", http.StatusCreated),
@@ -102,12 +78,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, op("getStackFiles", http.MethodGet, "/stacks/{name}/files",
 		"An installed stack's files at its approved commit, or the fetched one while nothing is approved. "+
 			"A repo of more than 500 files or 16 MiB of text is refused.", 0),
-		func(ctx context.Context, in *stackIn) (*stackFilesBody, error) {
-			f, err := h.svc.StackFiles(ctx, in.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &stackFilesBody{Body: f}, nil
+		func(ctx context.Context, in *stackIn) (*httpx.Response[StackFiles], error) {
+			return httpx.Reply(h.svc.StackFiles(ctx, in.Name))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("getDraft", http.MethodGet, "/drafts/{name}",
 		"A draft's saved files with its last check and build.", 0), draft(func(ctx context.Context, n string) (Draft, error) {
@@ -115,12 +87,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}))
 	httpx.Register(a, httpx.ScopeOperator, op("saveDraft", http.MethodPut, "/drafts/{name}",
 		"Save changes to a draft's files as a commit, formatting a valid homelab-stack.json. A stack installed from it shows the commit as an update.", 0),
-		func(ctx context.Context, in *saveIn) (*draftBody, error) {
-			d, err := h.svc.Save(ctx, in.Name, in.Body)
-			if err != nil {
-				return nil, err
-			}
-			return &draftBody{Body: d}, nil
+		func(ctx context.Context, in *saveIn) (*httpx.Response[Draft], error) {
+			return httpx.Reply(h.svc.Save(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("deleteDraft", http.MethodDelete, "/drafts/{name}",
 		"Delete a draft and its repo; refused while a stack is installed from it.", http.StatusNoContent),
@@ -129,16 +97,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("checkDraft", http.MethodPost, "/drafts/{name}/check",
 		"Check a draft's files the way an install reads them: the manifest parsed and validated, flake.nix present, the Nix files parsed.", 0),
-		func(ctx context.Context, in *checkIn) (*checkBody, error) {
+		func(ctx context.Context, in *checkIn) (*httpx.Response[DraftCheck], error) {
 			var changes *[]DraftChange
 			if in.Body != nil {
 				changes = in.Body.Changes
 			}
-			c, err := h.svc.Check(ctx, in.Name, changes)
-			if err != nil {
-				return nil, err
-			}
-			return &checkBody{Body: c}, nil
+			return httpx.Reply(h.svc.Check(ctx, in.Name, changes))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("buildDraft", http.MethodPost, "/drafts/{name}/build",
 		"Build a draft's saved commit the way an install would. It runs in the background; the draft shows it.", http.StatusAccepted),

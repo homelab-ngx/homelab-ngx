@@ -728,3 +728,41 @@ func TestStackEgressCommands(t *testing.T) {
 		t.Errorf("show output lacks added egress:\n%s", showOut)
 	}
 }
+
+func TestStacksFolderListAndJSON(t *testing.T) {
+	current := stacks.Stack{
+		Name: "media",
+		Folders: []stacks.StackFolder{
+			{Path: "/pool/media", Mount: "/data/media", ReadOnly: true},
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/stacks/media", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(current)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "folder", "list", "media") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/pool/media", "/data/media", "read-only"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("folder list output lacks %q:\n%s", want, out)
+		}
+	}
+
+	jsonOut, err := captureStdout(t, func() error { return runApp(t, "--json", "stacks", "folder", "list", "media") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []stacks.StackFolder
+	if err := json.Unmarshal([]byte(jsonOut), &got); err != nil || len(got) != 1 || got[0].Path != "/pool/media" || !got[0].ReadOnly {
+		t.Fatalf("folder list --json = %q (err=%v)", jsonOut, err)
+	}
+
+	if err := runApp(t, "stacks", "folder", "list"); err == nil || !strings.Contains(err.Error(), "homelab stacks folder list <stack>") {
+		t.Fatalf("folder list missing arg err = %v", err)
+	}
+}

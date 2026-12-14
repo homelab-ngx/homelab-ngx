@@ -16,8 +16,6 @@ type HTTP struct{ svc *Service }
 // OpenAPI document is built.
 func NewHTTP(svc *Service) *HTTP { return &HTTP{svc: svc} }
 
-type listOut struct{ Body []Marketplace }
-type oneOut struct{ Body Marketplace }
 type addIn struct{ Body MarketplaceAdd }
 type idIn struct {
 	ID int64 `path:"id" doc:"Marketplace id."`
@@ -25,7 +23,6 @@ type idIn struct {
 type searchIn struct {
 	Q string `query:"q" doc:"Search query (at most 100 bytes). Empty returns every listed app alphabetically."`
 }
-type searchOut struct{ Body []MarketplaceSearchApp }
 type iconIn struct {
 	Name string `path:"name" doc:"An icon name from a search result: a dashboard-icons slug, such as sonarr, or url.<hash> for an https icon."`
 }
@@ -86,40 +83,24 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.icon)
 }
 
-func (h *HTTP) list(ctx context.Context, _ *struct{}) (*listOut, error) {
-	ms, err := h.svc.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &listOut{Body: ms}, nil
+func (h *HTTP) list(ctx context.Context, _ *struct{}) (*httpx.Response[[]Marketplace], error) {
+	return httpx.Reply(h.svc.List(ctx))
 }
 
-func (h *HTTP) add(ctx context.Context, in *addIn) (*oneOut, error) {
-	m, err := h.svc.Add(ctx, in.Body.Source)
-	if err != nil {
-		return nil, err
-	}
-	return &oneOut{Body: m}, nil
+func (h *HTTP) add(ctx context.Context, in *addIn) (*httpx.Response[Marketplace], error) {
+	return httpx.Reply(h.svc.Add(ctx, in.Body.Source))
 }
 
 func (h *HTTP) remove(ctx context.Context, in *idIn) (*struct{}, error) {
 	return nil, h.svc.Remove(ctx, in.ID)
 }
 
-func (h *HTTP) refresh(ctx context.Context, in *idIn) (*oneOut, error) {
-	m, err := h.svc.Refresh(ctx, in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return &oneOut{Body: m}, nil
+func (h *HTTP) refresh(ctx context.Context, in *idIn) (*httpx.Response[Marketplace], error) {
+	return httpx.Reply(h.svc.Refresh(ctx, in.ID))
 }
 
-func (h *HTTP) search(ctx context.Context, in *searchIn) (*searchOut, error) {
-	res, err := h.svc.Search(ctx, in.Q)
-	if err != nil {
-		return nil, err
-	}
-	return &searchOut{Body: res}, nil
+func (h *HTTP) search(ctx context.Context, in *searchIn) (*httpx.Response[[]MarketplaceSearchApp], error) {
+	return httpx.Reply(h.svc.Search(ctx, in.Q))
 }
 
 func (h *HTTP) icon(ctx context.Context, in *iconIn) (*iconOut, error) {

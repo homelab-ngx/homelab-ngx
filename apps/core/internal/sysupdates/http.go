@@ -17,11 +17,7 @@ type HTTP struct{ mod *Module }
 func NewHTTP(mod *Module) *HTTP { return &HTTP{mod: mod} }
 
 type (
-	deployOut    struct{ Body CoreDeploy }
-	deploysOut   struct{ Body []CoreDeploy }
-	imageOut     struct{ Body ImageStatus }
-	changelogOut struct{ Body ReleaseChangelog }
-	bootIn       struct {
+	bootIn struct {
 		Body struct {
 			Version string `json:"version" doc:"An installed image version; empty with mode default: the newest again."`
 			Mode    string `json:"mode" enum:"once,default" doc:"once: at the next reboot only. default: every boot, until the next image is installed."`
@@ -96,36 +92,36 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.autoInstall)
 }
 
-func (h *HTTP) getDeploys(ctx context.Context, _ *struct{}) (*deploysOut, error) {
-	return &deploysOut{Body: h.mod.Deploys(ctx)}, nil
+func (h *HTTP) getDeploys(ctx context.Context, _ *struct{}) (*httpx.Response[[]CoreDeploy], error) {
+	return &httpx.Response[[]CoreDeploy]{Body: h.mod.Deploys(ctx)}, nil
 }
 
-func (h *HTTP) getImage(ctx context.Context, _ *struct{}) (*imageOut, error) {
+func (h *HTTP) getImage(ctx context.Context, _ *struct{}) (*httpx.Response[ImageStatus], error) {
 	st, err := h.mod.ImageStatus(ctx)
 	if err != nil {
 		return nil, httpx.Conflict("not_image_host", "%s", err.Error())
 	}
-	return &imageOut{Body: st}, nil
+	return &httpx.Response[ImageStatus]{Body: st}, nil
 }
 
-func (h *HTTP) getChangelog(ctx context.Context, _ *struct{}) (*changelogOut, error) {
-	return &changelogOut{Body: h.mod.Changelog(ctx)}, nil
+func (h *HTTP) getChangelog(ctx context.Context, _ *struct{}) (*httpx.Response[ReleaseChangelog], error) {
+	return &httpx.Response[ReleaseChangelog]{Body: h.mod.Changelog(ctx)}, nil
 }
 
-func (h *HTTP) build(ctx context.Context, in *buildIn) (*deployOut, error) {
+func (h *HTTP) build(ctx context.Context, in *buildIn) (*httpx.Response[CoreDeploy], error) {
 	force := in != nil && in.Body != nil && in.Body.Force
 	return startOut(h.mod.StartBuild(ctx, force))
 }
 
-func (h *HTTP) download(ctx context.Context, _ *struct{}) (*deployOut, error) {
+func (h *HTTP) download(ctx context.Context, _ *struct{}) (*httpx.Response[CoreDeploy], error) {
 	return startOut(h.mod.DownloadRelease(ctx))
 }
 
-func (h *HTTP) updateCore(ctx context.Context, _ *struct{}) (*deployOut, error) {
+func (h *HTTP) updateCore(ctx context.Context, _ *struct{}) (*httpx.Response[CoreDeploy], error) {
 	return startOut(h.mod.StartImage(ctx, KindCoreUpdate, ""))
 }
 
-func (h *HTTP) install(ctx context.Context, in *installIn) (*deployOut, error) {
+func (h *HTTP) install(ctx context.Context, in *installIn) (*httpx.Response[CoreDeploy], error) {
 	reboot := ""
 	if in.Body != nil {
 		reboot = in.Body.Reboot
@@ -133,7 +129,7 @@ func (h *HTTP) install(ctx context.Context, in *installIn) (*deployOut, error) {
 	return startOut(h.mod.StartImage(ctx, KindImageUpdate, reboot))
 }
 
-func (h *HTTP) installRelease(ctx context.Context, in *installIn) (*deployOut, error) {
+func (h *HTTP) installRelease(ctx context.Context, in *installIn) (*httpx.Response[CoreDeploy], error) {
 	reboot := ""
 	if in.Body != nil {
 		reboot = in.Body.Reboot
@@ -141,7 +137,7 @@ func (h *HTTP) installRelease(ctx context.Context, in *installIn) (*deployOut, e
 	return startOut(h.mod.StartImage(ctx, KindInstall, reboot))
 }
 
-func imageStatusOut(st ImageStatus, err error) (*imageOut, error) {
+func imageStatusOut(st ImageStatus, err error) (*httpx.Response[ImageStatus], error) {
 	switch {
 	case errors.Is(err, ErrNotImageHost):
 		return nil, httpx.Conflict("not_image_host", "%s", err.Error())
@@ -154,18 +150,18 @@ func imageStatusOut(st ImageStatus, err error) (*imageOut, error) {
 	case err != nil:
 		return nil, err
 	}
-	return &imageOut{Body: st}, nil
+	return &httpx.Response[ImageStatus]{Body: st}, nil
 }
 
-func (h *HTTP) boot(ctx context.Context, in *bootIn) (*imageOut, error) {
+func (h *HTTP) boot(ctx context.Context, in *bootIn) (*httpx.Response[ImageStatus], error) {
 	return imageStatusOut(h.mod.BootImage(ctx, in.Body.Version, in.Body.Mode, in.Body.Reboot))
 }
 
-func (h *HTTP) autoInstall(ctx context.Context, in *autoIn) (*imageOut, error) {
+func (h *HTTP) autoInstall(ctx context.Context, in *autoIn) (*httpx.Response[ImageStatus], error) {
 	return imageStatusOut(h.mod.SetAutoInstall(ctx, in.Body.At))
 }
 
-func startOut(d CoreDeploy, err error) (*deployOut, error) {
+func startOut(d CoreDeploy, err error) (*httpx.Response[CoreDeploy], error) {
 	switch {
 	case errors.Is(err, ErrBadReboot):
 		return nil, httpx.BadRequest("invalid_reboot", "%s", err.Error())
@@ -178,5 +174,5 @@ func startOut(d CoreDeploy, err error) (*deployOut, error) {
 	case err != nil:
 		return nil, err
 	}
-	return &deployOut{Body: d}, nil
+	return &httpx.Response[CoreDeploy]{Body: d}, nil
 }

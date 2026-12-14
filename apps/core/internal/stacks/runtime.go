@@ -70,7 +70,7 @@ type operation struct {
 	attemptKind  string
 	notified     bool
 	result       string
-	log          attemptLog
+	log          BuildLog
 	// nix follows the build while it runs; nil otherwise.
 	nix *nixLog
 	// check: the monitor holds the slot for a health check, not for work
@@ -99,7 +99,7 @@ func (s *Service) begin(name, kind string) (*operation, error) {
 func (s *Service) phase(o *operation, format string, a ...any) {
 	s.mu.Lock()
 	o.phase = fmt.Sprintf(format, a...)
-	o.log.line(s.now().Format("15:04:05 ") + o.phase)
+	o.log.Line(s.now().Format("15:04:05 ") + o.phase)
 	phase, check := o.phase, o.check
 	s.mu.Unlock()
 	// A health check holds the slot of an operation without being one.

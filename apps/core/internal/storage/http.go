@@ -113,7 +113,6 @@ func problem(err error) error {
 }
 
 type (
-	statusOut    struct{ Body StorageStatus }
 	mountIn      struct{ Body MountRequest }
 	unmountIn    struct{ Body UnmountRequest }
 	updatePoolIn struct {
@@ -126,7 +125,6 @@ type (
 		Uuid string `path:"uuid"`
 		Body PartitionPatch
 	}
-	poolOut      struct{ Body Pool }
 	deletePoolIn struct {
 		Uuid    string `path:"uuid"`
 		Confirm string `query:"confirm" doc:"The pool's name. Every disk in the pool is erased."`
@@ -147,7 +145,6 @@ type (
 		Body PartitionMountRequest
 	}
 	usageIn           struct{ Body SubvolumeUsageRequest }
-	usageOut          struct{ Body SubvolumeUsage }
 	subvolumeIn       struct{ Body SubvolumeRequest }
 	updateSubvolumeIn struct{ Body SubvolumeProfileRequest }
 	delSubvolumeIn    struct {
@@ -156,21 +153,16 @@ type (
 	browseIn struct {
 		Path string `query:"path" default:"/" doc:"Absolute host path of the folder."`
 	}
-	browseOut struct{ Body Listing }
-	fileIn    struct {
+	fileIn struct {
 		Path string `query:"path" required:"true" minLength:"2" doc:"Absolute host path of the file."`
 	}
-	fileOut       struct{ Body HostFile }
 	writeFileIn   struct{ Body FileWrite }
 	deleteEntryIn struct {
 		Path    string `query:"path" required:"true" minLength:"2" doc:"Absolute host path of the file or folder."`
 		Confirm string `query:"confirm" doc:"The folder's name. Needed for a folder that holds anything."`
 	}
-	browseUsageOut struct{ Body FolderFigures }
-	setAppDataIn   struct{ Body AppDataSetRequest }
-	appDataOut     struct{ Body AppDataStatus }
-	settingsIn     struct{ Body StorageSettings }
-	settingsOut    struct{ Body StorageSettings }
+	setAppDataIn struct{ Body AppDataSetRequest }
+	settingsIn   struct{ Body StorageSettings }
 )
 
 // Register adds the storage operations. Reading the status is read scope;
@@ -332,181 +324,116 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.setSettings)
 }
 
-func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*settingsOut, error) {
-	return &settingsOut{Body: h.svc.Settings(ctx)}, nil
-}
-
-func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*settingsOut, error) {
-	v, err := h.svc.SetSettings(ctx, in.Body)
+func reply[T any](body T, err error) (*httpx.Response[T], error) {
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &settingsOut{Body: v}, nil
+	return httpx.Reply(body, nil)
 }
 
-func (h *HTTP) setAppData(ctx context.Context, in *setAppDataIn) (*appDataOut, error) {
-	st, err := h.svc.SetAppData(ctx, in.Body)
+func noContent(err error) (*struct{}, error) {
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &appDataOut{Body: st}, nil
+	return nil, nil
 }
 
-func (h *HTTP) readFile(ctx context.Context, in *fileIn) (*fileOut, error) {
-	f, err := h.svc.ReadFile(ctx, in.Path)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &fileOut{Body: f}, nil
+func (h *HTTP) getSettings(ctx context.Context, _ *struct{}) (*httpx.Response[StorageSettings], error) {
+	return &httpx.Response[StorageSettings]{Body: h.svc.Settings(ctx)}, nil
 }
 
-func (h *HTTP) writeFile(ctx context.Context, in *writeFileIn) (*fileOut, error) {
-	f, err := h.svc.WriteFile(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &fileOut{Body: f}, nil
+func (h *HTTP) setSettings(ctx context.Context, in *settingsIn) (*httpx.Response[StorageSettings], error) {
+	return reply(h.svc.SetSettings(ctx, in.Body))
+}
+
+func (h *HTTP) setAppData(ctx context.Context, in *setAppDataIn) (*httpx.Response[AppDataStatus], error) {
+	return reply(h.svc.SetAppData(ctx, in.Body))
+}
+
+func (h *HTTP) readFile(ctx context.Context, in *fileIn) (*httpx.Response[HostFile], error) {
+	return reply(h.svc.ReadFile(ctx, in.Path))
+}
+
+func (h *HTTP) writeFile(ctx context.Context, in *writeFileIn) (*httpx.Response[HostFile], error) {
+	return reply(h.svc.WriteFile(ctx, in.Body))
 }
 
 func (h *HTTP) deleteEntry(ctx context.Context, in *deleteEntryIn) (*struct{}, error) {
-	if err := h.svc.DeleteEntry(ctx, in.Path, in.Confirm); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.DeleteEntry(ctx, in.Path, in.Confirm))
 }
 
-func (h *HTTP) browse(ctx context.Context, in *browseIn) (*browseOut, error) {
-	l, err := h.svc.Browse(ctx, in.Path)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &browseOut{Body: l}, nil
+func (h *HTTP) browse(ctx context.Context, in *browseIn) (*httpx.Response[Listing], error) {
+	return reply(h.svc.Browse(ctx, in.Path))
 }
 
-func (h *HTTP) browseUsage(ctx context.Context, in *browseIn) (*browseUsageOut, error) {
-	f, err := h.svc.BrowseUsage(ctx, in.Path)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &browseUsageOut{Body: f}, nil
+func (h *HTTP) browseUsage(ctx context.Context, in *browseIn) (*httpx.Response[FolderFigures], error) {
+	return reply(h.svc.BrowseUsage(ctx, in.Path))
 }
 
-func (h *HTTP) getStorage(ctx context.Context, _ *struct{}) (*statusOut, error) {
-	st, err := h.svc.Status(ctx)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &statusOut{Body: st}, nil
+func (h *HTTP) getStorage(ctx context.Context, _ *struct{}) (*httpx.Response[StorageStatus], error) {
+	return reply(h.svc.Status(ctx))
 }
 
 func (h *HTTP) mountPool(ctx context.Context, in *mountIn) (*struct{}, error) {
-	if err := h.svc.Mount(ctx, in.Body.Uuid); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.Mount(ctx, in.Body.Uuid))
 }
 
 func (h *HTTP) unmountPool(ctx context.Context, in *unmountIn) (*struct{}, error) {
-	if err := h.svc.Unmount(ctx, in.Body.Mountpoint); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.Unmount(ctx, in.Body.Mountpoint))
 }
 
 func (h *HTTP) updatePool(ctx context.Context, in *updatePoolIn) (*struct{}, error) {
-	if err := h.svc.UpdatePool(ctx, in.Uuid, in.Body); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.UpdatePool(ctx, in.Uuid, in.Body))
 }
 
-func (h *HTTP) getSubvolumeUsage(ctx context.Context, in *usageIn) (*usageOut, error) {
-	return &usageOut{Body: SubvolumeUsage{Usage: h.svc.SubvolumeUsage(ctx, in.Body.Paths)}}, nil
+func (h *HTTP) getSubvolumeUsage(ctx context.Context, in *usageIn) (*httpx.Response[SubvolumeUsage], error) {
+	return &httpx.Response[SubvolumeUsage]{Body: SubvolumeUsage{Usage: h.svc.SubvolumeUsage(ctx, in.Body.Paths)}}, nil
 }
 
 func (h *HTTP) createSubvolume(ctx context.Context, in *subvolumeIn) (*struct{}, error) {
-	if err := h.svc.CreateSubvolume(ctx, in.Body.Path); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.CreateSubvolume(ctx, in.Body.Path))
 }
 
 func (h *HTTP) updateSubvolume(ctx context.Context, in *updateSubvolumeIn) (*struct{}, error) {
-	if err := h.svc.UpdateSubvolume(ctx, in.Body); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.UpdateSubvolume(ctx, in.Body))
 }
 
 func (h *HTTP) deleteSubvolume(ctx context.Context, in *delSubvolumeIn) (*struct{}, error) {
-	if err := h.svc.DeleteSubvolume(ctx, in.Path); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.DeleteSubvolume(ctx, in.Path))
 }
 
 func (h *HTTP) mountPartition(ctx context.Context, in *mountPartitionIn) (*struct{}, error) {
-	if err := h.svc.MountPartition(ctx, in.Uuid, in.Body.Name, in.Body.ReadOnly); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.MountPartition(ctx, in.Uuid, in.Body.Name, in.Body.ReadOnly))
 }
 
 func (h *HTTP) unmountPartition(ctx context.Context, in *partitionIn) (*struct{}, error) {
-	if err := h.svc.UnmountPartition(ctx, in.Uuid); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.UnmountPartition(ctx, in.Uuid))
 }
 
 func (h *HTTP) updatePartition(ctx context.Context, in *updatePartitionIn) (*struct{}, error) {
-	if err := h.svc.SetPartitionAutoMount(ctx, in.Uuid, in.Body.AutoMount); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.SetPartitionAutoMount(ctx, in.Uuid, in.Body.AutoMount))
 }
 
-func (h *HTTP) createPool(ctx context.Context, in *createPoolIn) (*poolOut, error) {
-	p, err := h.svc.CreatePool(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &poolOut{Body: p}, nil
+func (h *HTTP) createPool(ctx context.Context, in *createPoolIn) (*httpx.Response[Pool], error) {
+	return reply(h.svc.CreatePool(ctx, in.Body))
 }
 
-func (h *HTTP) importPool(ctx context.Context, in *importIn) (*poolOut, error) {
-	p, err := h.svc.Import(ctx, in.Body)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &poolOut{Body: p}, nil
+func (h *HTTP) importPool(ctx context.Context, in *importIn) (*httpx.Response[Pool], error) {
+	return reply(h.svc.Import(ctx, in.Body))
 }
 
 func (h *HTTP) deletePool(ctx context.Context, in *deletePoolIn) (*struct{}, error) {
-	if err := h.svc.DeletePool(ctx, in.Uuid, in.Confirm); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.DeletePool(ctx, in.Uuid, in.Confirm))
 }
 
 func (h *HTTP) addPoolDisk(ctx context.Context, in *addDiskIn) (*struct{}, error) {
-	if err := h.svc.AddDisk(ctx, in.Uuid, in.Body.Disk, in.Body.Confirm); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.AddDisk(ctx, in.Uuid, in.Body.Disk, in.Body.Confirm))
 }
 
-func (h *HTTP) removePoolDisk(ctx context.Context, in *removeDiskIn) (*poolOut, error) {
-	p, err := h.svc.RemoveDisk(ctx, in.Uuid, in.Disk)
-	if err != nil {
-		return nil, problem(err)
-	}
-	return &poolOut{Body: p}, nil
+func (h *HTTP) removePoolDisk(ctx context.Context, in *removeDiskIn) (*httpx.Response[Pool], error) {
+	return reply(h.svc.RemoveDisk(ctx, in.Uuid, in.Disk))
 }
 
 func (h *HTTP) cancelPoolOperation(_ context.Context, in *deletePoolIn) (*struct{}, error) {
-	if err := h.svc.CancelRemoval(in.Uuid); err != nil {
-		return nil, problem(err)
-	}
-	return nil, nil
+	return noContent(h.svc.CancelRemoval(in.Uuid))
 }

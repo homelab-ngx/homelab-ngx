@@ -93,7 +93,7 @@ type Service struct {
 // running is a build in flight.
 type running struct {
 	view DraftBuild
-	log  capLog
+	log  stacks.BuildLog
 }
 
 // New returns the service. dir holds one repo per draft; gpu is the host's

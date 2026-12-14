@@ -2,6 +2,8 @@ package mcast
 
 import (
 	"bytes"
+	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -107,5 +109,30 @@ func TestReadConfig(t *testing.T) {
 	}
 	if _, err := ReadConfig(write(`{"host":"10.99.1.1","self":"10.99.1.2","protocols":[]}`)); err == nil {
 		t.Error("a config with no LAN address read")
+	}
+}
+
+func TestSockopt(t *testing.T) {
+	t.Parallel()
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotFD := -1
+	if err := Sockopt(c, func(fd int) error {
+		gotFD = fd
+		return nil
+	}); err != nil || gotFD < 0 {
+		t.Fatalf("Sockopt(open) = fd %d, err %v", gotFD, err)
+	}
+	sentinel := errors.New("opt failed")
+	if err := Sockopt(c, func(int) error { return sentinel }); !errors.Is(err, sentinel) {
+		t.Fatalf("Sockopt(callback error) = %v, want %v", err, sentinel)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sockopt(c, func(int) error { return nil }); err == nil {
+		t.Fatal("Sockopt(closed) succeeded, want error")
 	}
 }
