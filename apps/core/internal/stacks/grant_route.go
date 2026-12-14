@@ -10,20 +10,13 @@ import (
 // may be a single label, which the host serves under its private domain
 // (Host.Domain): "immich" is immich.<domain>.
 type Route struct {
-	Host string
-	Port int
+	Host string `json:"host"`
+	Port int    `json:"port"`
 	// MaxBody raises Caddy's request body limit, e.g. "50GB". Empty keeps
 	// the default.
-	MaxBody string
-	// Reason is why the stack asks for this route, as the manifest states it.
-	Reason string
-}
-
-type v1Route struct {
-	Host    string `json:"host"`
-	Port    int    `json:"port"`
 	MaxBody string `json:"max_body,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	// Reason is why the stack asks for this route, as the manifest states it.
+	Reason string `json:"reason,omitempty"`
 }
 
 func (r Route) GrantKind() StackGrantKind { return GrantRoute }
@@ -59,24 +52,23 @@ func init() {
 		FormatOrder: 10,
 		JSONKey:     "routes",
 		FieldNames:  []StackGrantFieldName{GrantFieldPort, GrantFieldMaxBody},
-		WireType:    reflect.TypeOf(v1Route{}),
+		WireType:    reflect.TypeOf(Route{}),
 		SchemaType:  "array",
 		SchemaChecks: []schemaPropCheck{
 			{Property: "max_body", Pattern: maxBodyRE.String()},
 			{Property: "reason", MaxLength: maxGrantReason},
 		},
 		Decode: func(raw json.RawMessage, domain string) ([]GrantEntry, error) {
-			var list []v1Route
+			var list []Route
 			if err := decodeGrant(raw, &list); err != nil {
 				return nil, err
 			}
 			out := make([]GrantEntry, len(list))
 			for i, r := range list {
-				host := r.Host
-				if domain != "" && IsLabel(host) {
-					host += "." + domain
+				if domain != "" && IsLabel(r.Host) {
+					r.Host += "." + domain
 				}
-				out[i] = Route{Host: host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
+				out[i] = r
 			}
 			return out, nil
 		},
@@ -104,17 +96,7 @@ func init() {
 			}
 			return nil
 		},
-		Encode: func(entries []GrantEntry) (json.RawMessage, bool, error) {
-			if len(entries) == 0 {
-				return nil, false, nil
-			}
-			out := make([]v1Route, len(entries))
-			for i, e := range entries {
-				r := e.(Route)
-				out[i] = v1Route{Host: r.Host, Port: r.Port, MaxBody: r.MaxBody, Reason: r.Reason}
-			}
-			return marshalGrantJSON(out)
-		},
+		Encode: encodeGrantList[Route],
 		Format: func(entries []GrantEntry) (jsonNode, bool) {
 			if len(entries) == 0 {
 				return jsonNode{}, false

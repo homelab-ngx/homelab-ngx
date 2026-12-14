@@ -21,20 +21,20 @@ const maxUpstreamURL = 200
 
 // v1Manifest is the JSON wire shape of manifest version 1.x.
 type v1Manifest struct {
-	Schema       string              `json:"$schema,omitempty"`
-	Version      string              `json:"version"`
-	Name         string              `json:"name"`
-	Description  string              `json:"description,omitempty"`
-	Nixpkgs      string              `json:"nixpkgs"`
-	Icon         string              `json:"icon,omitempty"`
-	AppsPinned   bool                `json:"apps_pinned,omitempty"`
-	Services     []v1ServiceMeta     `json:"services,omitempty"`
-	Grants       json.RawMessage     `json:"grants,omitempty"`
-	Variables    []v1Variable        `json:"variables,omitempty"`
-	AddedFolders *v1AddedFoldersHint `json:"added_folders,omitempty"`
-	Scratch      []v1Scratch         `json:"scratch,omitempty"`
-	Backup       *v1Backup           `json:"backup,omitempty"`
-	Health       *v1Health           `json:"health,omitempty"`
+	Schema       string            `json:"$schema,omitempty"`
+	Version      string            `json:"version"`
+	Name         string            `json:"name"`
+	Description  string            `json:"description,omitempty"`
+	Nixpkgs      string            `json:"nixpkgs"`
+	Icon         string            `json:"icon,omitempty"`
+	AppsPinned   bool              `json:"apps_pinned,omitempty"`
+	Services     []v1ServiceMeta   `json:"services,omitempty"`
+	Grants       json.RawMessage   `json:"grants,omitempty"`
+	Variables    []Variable        `json:"variables,omitempty"`
+	AddedFolders *AddedFoldersHint `json:"added_folders,omitempty"`
+	Scratch      []v1Scratch       `json:"scratch,omitempty"`
+	Backup       *Backup           `json:"backup,omitempty"`
+	Health       *Health           `json:"health,omitempty"`
 }
 
 type v1Scratch struct {
@@ -55,79 +55,8 @@ type v1ServiceMeta struct {
 	Required    bool     `json:"required,omitempty"`
 }
 
-type v1Variable struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Description string   `json:"description,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Default     *string  `json:"default,omitempty"`
-	Mount       string   `json:"mount,omitempty"`
-	ReadOnly    bool     `json:"read_only,omitempty"`
-	Type        string   `json:"type,omitempty"`
-	Enum        []string `json:"enum,omitempty"`
-	Owner       string   `json:"owner,omitempty"`
-	Group       string   `json:"group,omitempty"`
-	Single      bool     `json:"single,omitempty"`
-}
-
-type v1AddedFoldersHint struct {
-	Under       string `json:"under"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	ReadOnly    bool   `json:"read_only,omitempty"`
-}
-
-type v1Backup struct {
-	Prepare  string        `json:"prepare,omitempty"`
-	After    string        `json:"after,omitempty"`
-	Restored string        `json:"restored,omitempty"`
-	Folders  []v1BackupDir `json:"folders,omitempty"`
-}
-
-type v1BackupDir struct {
-	Label    string           `json:"label"`
-	Path     string           `json:"path,omitempty"`
-	Variable string           `json:"variable,omitempty"`
-	Exclude  []v1BackupIgnore `json:"exclude,omitempty"`
-}
-
-func (d v1BackupDir) key() string {
-	if d.Variable != "" {
-		return d.Variable
-	}
-	return d.Path
-}
-
-type v1BackupIgnore struct {
-	Pattern string `json:"pattern"`
-	Reason  string `json:"reason"`
-}
-
-type v1Health struct {
-	Units []string     `json:"units,omitempty"`
-	HTTP  *v1HTTPProbe `json:"http,omitempty"`
-}
-
-type v1HTTPProbe struct {
-	Port int    `json:"port"`
-	Path string `json:"path"`
-}
-
-// defaultV1HealthUnits derives health.units when a version 1.x manifest omits
-// them: each service's main unit followed by every .service entry in its with.
-func defaultV1HealthUnits(services []v1ServiceMeta) []string {
-	out := make([]string, 0, len(services))
-	for _, s := range services {
-		out = append(out, s.Unit)
-		for _, u := range s.With {
-			if strings.HasSuffix(u, ".service") {
-				out = append(out, u)
-			}
-		}
-	}
-	return out
-}
-
+// defaultServiceHealthUnits derives health.units when a version 1.x manifest
+// omits them: each service's main unit followed by every .service in its Units.
 func defaultServiceHealthUnits(services []ServiceMeta) []string {
 	out := make([]string, 0, len(services))
 	for _, s := range services {
@@ -139,6 +68,55 @@ func defaultServiceHealthUnits(services []ServiceMeta) []string {
 		}
 	}
 	return out
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneVariables(in []Variable) []Variable {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]Variable, len(in))
+	for i, vr := range in {
+		vr.Default = clonePtr(vr.Default)
+		vr.Enum = slices.Clone(vr.Enum)
+		out[i] = vr
+	}
+	return out
+}
+
+func cloneBackup(b *Backup) *Backup {
+	if b.empty() {
+		return nil
+	}
+	cp := *b
+	if len(b.Folders) > 0 {
+		cp.Folders = make([]BackupDir, len(b.Folders))
+		for i, f := range b.Folders {
+			if len(f.Exclude) > 0 {
+				f.Exclude = slices.Clone(f.Exclude)
+			} else {
+				f.Exclude = nil
+			}
+			cp.Folders[i] = f
+		}
+	} else {
+		cp.Folders = nil
+	}
+	return &cp
+}
+
+func manifestV1Version(ver string) string {
+	if maj, _, ok := parseMajorMinor(ver); ok && maj == ManifestMajor {
+		return ver
+	}
+	return "1.0"
 }
 
 // UnknownFieldsError reports fields in a version 1.x manifest that this
@@ -169,16 +147,6 @@ func unknownManifestFields(data []byte) []string {
 	}
 	schema := embeddedManifestSchema()
 	defs, _ := schema["definitions"].(map[string]any)
-	resolve := func(s map[string]any) map[string]any {
-		if ref, ok := s["$ref"].(string); ok {
-			if name, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
-				if target, ok := defs[name].(map[string]any); ok {
-					return target
-				}
-			}
-		}
-		return s
-	}
 
 	var unknown []string
 	var walk func(prefix string, val any, s map[string]any)
@@ -186,7 +154,7 @@ func unknownManifestFields(data []byte) []string {
 		if s == nil {
 			return
 		}
-		s = resolve(s)
+		s = resolveSchemaDef(s, defs)
 		switch node := val.(type) {
 		case map[string]any:
 			props, _ := s["properties"].(map[string]any)
@@ -218,20 +186,6 @@ func unknownManifestFields(data []byte) []string {
 	walk("", obj, schema)
 	slices.Sort(unknown)
 	return unknown
-}
-
-// parseV1Manifest decodes, normalizes and validates a version 1.x manifest
-// and fills the daemon's Manifest model. Unknown fields at any depth are
-// ignored so newer 1.x manifests read on older daemons.
-func parseV1Manifest(data []byte, domain, stateDir string) (Manifest, error) {
-	v, m, err := decodeV1Manifest(data, domain)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if err := v.validate(m, stateDir); err != nil {
-		return Manifest{}, err
-	}
-	return m, nil
 }
 
 // decodeV1Manifest decodes and normalizes a version 1.x manifest and fills
@@ -328,7 +282,7 @@ func (v *v1Manifest) normalize() {
 		}
 	}
 	if b := v.Backup; b != nil {
-		if b.Prepare == "" && b.After == "" && b.Restored == "" && len(b.Folders) == 0 {
+		if b.empty() {
 			v.Backup = nil
 		} else {
 			if len(b.Folders) == 0 {
@@ -344,56 +298,6 @@ func (v *v1Manifest) normalize() {
 }
 
 func (v v1Manifest) toManifest(domain string) (Manifest, error) {
-	var vars []Variable
-	if len(v.Variables) > 0 {
-		vars = make([]Variable, len(v.Variables))
-		for i, vr := range v.Variables {
-			var def *string
-			if vr.Default != nil {
-				d := *vr.Default
-				def = &d
-			}
-			vars[i] = Variable{
-				Name:        vr.Name,
-				Kind:        vr.Kind,
-				Description: vr.Description,
-				Required:    vr.Required,
-				Default:     def,
-				Mount:       vr.Mount,
-				ReadOnly:    vr.ReadOnly,
-				Type:        vr.Type,
-				Enum:        slices.Clone(vr.Enum),
-				Owner:       vr.Owner,
-				Group:       vr.Group,
-				Single:      vr.Single,
-			}
-		}
-	}
-
-	var backup *Backup
-	if v.Backup != nil {
-		var folders []BackupDir
-		if len(v.Backup.Folders) > 0 {
-			folders = make([]BackupDir, len(v.Backup.Folders))
-			for i, f := range v.Backup.Folders {
-				var ex []BackupIgnore
-				if len(f.Exclude) > 0 {
-					ex = make([]BackupIgnore, len(f.Exclude))
-					for j, x := range f.Exclude {
-						ex[j] = BackupIgnore{Pattern: x.Pattern, Reason: x.Reason}
-					}
-				}
-				folders[i] = BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
-			}
-		}
-		backup = &Backup{
-			Prepare:  v.Backup.Prepare,
-			After:    v.Backup.After,
-			Restored: v.Backup.Restored,
-			Folders:  folders,
-		}
-	}
-
 	icon := v.Icon
 	if icon == "" && slugRE.MatchString(v.Name) {
 		icon = v.Name
@@ -421,16 +325,6 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 		}
 	}
 
-	var addedFolders *AddedFoldersHint
-	if v.AddedFolders != nil {
-		addedFolders = &AddedFoldersHint{
-			Under:       v.AddedFolders.Under,
-			Label:       v.AddedFolders.Label,
-			Description: v.AddedFolders.Description,
-			ReadOnly:    v.AddedFolders.ReadOnly,
-		}
-	}
-
 	var scratch []ScratchDir
 	for _, d := range v.Scratch {
 		scratch = append(scratch, ScratchDir(d))
@@ -442,12 +336,10 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 		if len(v.Health.Units) > 0 {
 			healthUnits = slices.Clone(v.Health.Units)
 		}
-		if v.Health.HTTP != nil {
-			httpProbe = &HTTPProbe{Port: v.Health.HTTP.Port, Path: v.Health.HTTP.Path}
-		}
+		httpProbe = clonePtr(v.Health.HTTP)
 	}
 	if len(healthUnits) == 0 {
-		healthUnits = defaultV1HealthUnits(v.Services)
+		healthUnits = defaultServiceHealthUnits(services)
 	}
 
 	m := Manifest{
@@ -456,12 +348,12 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 		Description:  v.Description,
 		Nixpkgs:      v.Nixpkgs,
 		Health:       Health{Units: healthUnits, HTTP: httpProbe},
-		Variables:    vars,
-		Backup:       backup,
+		Variables:    cloneVariables(v.Variables),
+		Backup:       cloneBackup(v.Backup),
 		Icon:         icon,
 		Services:     services,
 		AppsPinned:   v.AppsPinned,
-		AddedFolders: addedFolders,
+		AddedFolders: clonePtr(v.AddedFolders),
 		Scratch:      scratch,
 		Present:      true,
 	}
@@ -476,7 +368,7 @@ func (v v1Manifest) toManifest(domain string) (Manifest, error) {
 // encodeV1Manifest encodes m in the version 1.x JSON shape so stored
 // manifests keep the shape of version 1.x.
 func encodeV1Manifest(m Manifest) (string, error) {
-	v, err := v1FromManifest(m, "")
+	v, err := v1FromManifest(m)
 	if err != nil {
 		return "", err
 	}
@@ -489,8 +381,8 @@ func encodeV1Manifest(m Manifest) (string, error) {
 
 // v1FromManifest builds the version 1.x wire struct from the daemon's model.
 // Guessed icons and default health.units are omitted so the encoded form stays
-// minimal and round-trips identically through parseV1Manifest.
-func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
+// minimal and round-trips identically through decodeV1Manifest.
+func v1FromManifest(m Manifest) (v1Manifest, error) {
 	icon := m.Icon
 	if icon == m.Name {
 		icon = ""
@@ -529,92 +421,23 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		return v1Manifest{}, err
 	}
 
-	var vars []v1Variable
-	if len(m.Variables) > 0 {
-		vars = make([]v1Variable, len(m.Variables))
-		for i, vr := range m.Variables {
-			var def *string
-			if vr.Default != nil {
-				d := *vr.Default
-				def = &d
-			}
-			vars[i] = v1Variable{
-				Name:        vr.Name,
-				Kind:        vr.Kind,
-				Description: vr.Description,
-				Required:    vr.Required,
-				Default:     def,
-				Mount:       vr.Mount,
-				ReadOnly:    vr.ReadOnly,
-				Type:        vr.Type,
-				Enum:        slices.Clone(vr.Enum),
-				Owner:       vr.Owner,
-				Group:       vr.Group,
-				Single:      vr.Single,
-			}
-		}
-	}
-
-	var addedFolders *v1AddedFoldersHint
-	if m.AddedFolders != nil {
-		addedFolders = &v1AddedFoldersHint{
-			Under:       m.AddedFolders.Under,
-			Label:       m.AddedFolders.Label,
-			Description: m.AddedFolders.Description,
-			ReadOnly:    m.AddedFolders.ReadOnly,
-		}
-	}
-
 	var scratch []v1Scratch
 	for _, d := range m.Scratch {
 		scratch = append(scratch, v1Scratch(d))
 	}
 
-	var backup *v1Backup
-	if !m.Backup.empty() {
-		var folders []v1BackupDir
-		if len(m.Backup.Folders) > 0 {
-			folders = make([]v1BackupDir, len(m.Backup.Folders))
-			for i, f := range m.Backup.Folders {
-				var ex []v1BackupIgnore
-				if len(f.Exclude) > 0 {
-					ex = make([]v1BackupIgnore, len(f.Exclude))
-					for j, x := range f.Exclude {
-						ex[j] = v1BackupIgnore{Pattern: x.Pattern, Reason: x.Reason}
-					}
-				}
-				folders[i] = v1BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
-			}
-		}
-		backup = &v1Backup{
-			Prepare:  m.Backup.Prepare,
-			After:    m.Backup.After,
-			Restored: m.Backup.Restored,
-			Folders:  folders,
-		}
-	}
-
-	var health *v1Health
+	var health *Health
 	var healthUnits []string
-	defUnits := defaultServiceHealthUnits(m.Services)
-	if !slices.Equal(m.Health.Units, defUnits) {
+	if !slices.Equal(m.Health.Units, defaultServiceHealthUnits(m.Services)) {
 		healthUnits = slices.Clone(m.Health.Units)
 	}
-	var httpProbe *v1HTTPProbe
-	if m.Health.HTTP != nil {
-		httpProbe = &v1HTTPProbe{Port: m.Health.HTTP.Port, Path: m.Health.HTTP.Path}
-	}
+	httpProbe := clonePtr(m.Health.HTTP)
 	if len(healthUnits) > 0 || httpProbe != nil {
-		health = &v1Health{Units: healthUnits, HTTP: httpProbe}
+		health = &Health{Units: healthUnits, HTTP: httpProbe}
 	}
 
-	ver := "1.0"
-	if maj, _, ok := parseMajorMinor(m.Version); ok && maj == ManifestMajor {
-		ver = m.Version
-	}
 	return v1Manifest{
-		Schema:       schema,
-		Version:      ver,
+		Version:      manifestV1Version(m.Version),
 		Name:         m.Name,
 		Description:  m.Description,
 		Nixpkgs:      m.Nixpkgs,
@@ -622,38 +445,33 @@ func v1FromManifest(m Manifest, schema string) (v1Manifest, error) {
 		AppsPinned:   m.AppsPinned,
 		Services:     services,
 		Grants:       grants,
-		Variables:    vars,
-		AddedFolders: addedFolders,
+		Variables:    cloneVariables(m.Variables),
+		AddedFolders: clonePtr(m.AddedFolders),
 		Scratch:      scratch,
-		Backup:       backup,
+		Backup:       cloneBackup(m.Backup),
 		Health:       health,
 	}, nil
 }
 
-func validGrantReason(field, reason string) error {
-	if reason == "" {
+func validPlainText(field, noun, val string, maxBytes int) error {
+	if val == "" {
 		return nil
 	}
-	if strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("%s.reason: reason cannot be blank", field)
+	if strings.TrimSpace(val) == "" {
+		return fmt.Errorf("%s: %s cannot be blank", field, noun)
 	}
-	if len(reason) > maxGrantReason || !plainText(reason) {
-		return fmt.Errorf("%s.reason: must be one line of at most %d bytes without control characters", field, maxGrantReason)
+	if len(val) > maxBytes || !plainText(val) {
+		return fmt.Errorf("%s: must be one line of at most %d bytes without control characters", field, maxBytes)
 	}
 	return nil
 }
 
+func validGrantReason(field, reason string) error {
+	return validPlainText(field+".reason", "reason", reason, maxGrantReason)
+}
+
 func validDescription(field, desc string) error {
-	if desc == "" {
-		return nil
-	}
-	if strings.TrimSpace(desc) == "" {
-		return fmt.Errorf("%s: description cannot be blank", field)
-	}
-	if len(desc) > maxManifestDescription || !plainText(desc) {
-		return fmt.Errorf("%s: must be one line of at most %d bytes without control characters", field, maxManifestDescription)
-	}
-	return nil
+	return validPlainText(field, "description", desc, maxManifestDescription)
 }
 
 func validUpstream(s string) error {
@@ -740,7 +558,7 @@ func (v v1Manifest) validateVariables() error {
 		if !ValidVariableName(vr.Name) {
 			return fmt.Errorf("%s.name: %q must be 1-64 characters of A-Z, 0-9 and '_', starting with a letter", f, vr.Name)
 		}
-		if slices.ContainsFunc(v.Variables[:i], func(o v1Variable) bool { return o.Name == vr.Name }) {
+		if slices.ContainsFunc(v.Variables[:i], func(o Variable) bool { return o.Name == vr.Name }) {
 			return fmt.Errorf("%s.name: %q is listed twice", f, vr.Name)
 		}
 		if len(vr.Description) > maxSecretDescription {
@@ -801,14 +619,14 @@ func (v v1Manifest) validateBackup(m Manifest) error {
 	if b == nil {
 		return nil
 	}
-	if b.Prepare != "" && !unitRE.MatchString(b.Prepare) {
-		return fmt.Errorf("backup.prepare: %q is not a .service unit name", b.Prepare)
-	}
-	if b.After != "" && !unitRE.MatchString(b.After) {
-		return fmt.Errorf("backup.after: %q is not a .service unit name", b.After)
-	}
-	if b.Restored != "" && !unitRE.MatchString(b.Restored) {
-		return fmt.Errorf("backup.restored: %q is not a .service unit name", b.Restored)
+	for _, u := range []struct{ field, name string }{
+		{"backup.prepare", b.Prepare},
+		{"backup.after", b.After},
+		{"backup.restored", b.Restored},
+	} {
+		if u.name != "" && !unitRE.MatchString(u.name) {
+			return fmt.Errorf("%s: %q is not a .service unit name", u.field, u.name)
+		}
 	}
 	for i, d := range b.Folders {
 		f := fmt.Sprintf("backup.folders[%d]", i)
@@ -835,8 +653,8 @@ func (v v1Manifest) validateBackup(m Manifest) error {
 				return fmt.Errorf("%s.variable: %q is not a path variable this manifest declares", f, d.Variable)
 			}
 		}
-		if slices.ContainsFunc(b.Folders[:i], func(o v1BackupDir) bool { return o.key() == d.key() }) {
-			return fmt.Errorf("%s: %q is listed twice", f, d.key())
+		if slices.ContainsFunc(b.Folders[:i], func(o BackupDir) bool { return o.Key() == d.Key() }) {
+			return fmt.Errorf("%s: %q is listed twice", f, d.Key())
 		}
 		for j, x := range d.Exclude {
 			xf := fmt.Sprintf("%s.exclude[%d]", f, j)
@@ -879,13 +697,8 @@ func (v v1Manifest) validateIcons(m Manifest) error {
 		if s.Package != "" && !packageRE.MatchString(s.Package) {
 			return fmt.Errorf("%s.package: %q is not a nixpkgs attribute, such as mealie or python3Packages.example", f, s.Package)
 		}
-		if s.Label != "" {
-			if strings.TrimSpace(s.Label) == "" {
-				return fmt.Errorf("%s.label: label cannot be blank", f)
-			}
-			if len(s.Label) > maxServiceLabel || !plainText(s.Label) {
-				return fmt.Errorf("%s.label: must be one line of at most %d bytes without control characters", f, maxServiceLabel)
-			}
+		if err := validPlainText(f+".label", "label", s.Label, maxServiceLabel); err != nil {
+			return err
 		}
 		if err := validDescription(f+".description", s.Description); err != nil {
 			return err

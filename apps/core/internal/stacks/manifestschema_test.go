@@ -65,13 +65,13 @@ func TestManifestSchemaMatchesTheTypes(t *testing.T) {
 		node any
 	}{
 		{v1Manifest{}, root},
-		{v1Variable{}, defs["variable"]},
-		{v1Health{}, health},
-		{v1HTTPProbe{}, props(health)["http"]},
-		{v1Backup{}, props(root)["backup"]},
-		{v1BackupDir{}, backupFolder},
-		{v1BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"]},
-		{v1AddedFoldersHint{}, props(root)["added_folders"]},
+		{Variable{}, defs["variable"]},
+		{Health{}, health},
+		{HTTPProbe{}, props(health)["http"]},
+		{Backup{}, props(root)["backup"]},
+		{BackupDir{}, backupFolder},
+		{BackupIgnore{}, props(backupFolder)["exclude"].(map[string]any)["items"]},
+		{AddedFoldersHint{}, props(root)["added_folders"]},
 		{v1ServiceMeta{}, defs["service"]},
 	}
 	for _, c := range nonGrantCases {

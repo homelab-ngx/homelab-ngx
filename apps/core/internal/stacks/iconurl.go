@@ -13,9 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -40,42 +38,13 @@ func (c *iconCache) fromURL(u string) (Icon, error) {
 		return Icon{}, noIcon("%q is not an https icon URL", u)
 	}
 	name := urlIconName(u)
-	if ic, ok := c.urlOnDisk(name); ok {
-		return ic, nil
-	}
-	key := "url " + u // a slug holds no space, so the keys stay apart
-	c.mu.Lock()
-	miss, ok := c.misses[key]
-	c.mu.Unlock()
-	if ok && c.now().Before(miss.until) {
-		return Icon{}, miss.err
-	}
-	v, err, _ := c.flight.Do(key, func() (any, error) {
-		if ic, ok := c.urlOnDisk(name); ok {
-			return ic, nil
-		}
+	return c.cached("url "+u, name, iconExts, func() (Icon, error) {
 		ic, ext, err := c.downloadURL(u)
 		if err == nil {
 			c.keep(name+ext, ic.Data)
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if err != nil {
-			wait := iconErrFor
-			var p *httpx.Problem
-			if errors.As(err, &p) && p.Code == "no_icon" {
-				wait = iconMissFor
-			}
-			c.misses[key] = iconMiss{until: c.now().Add(wait), err: err}
-			return nil, err
-		}
-		delete(c.misses, key)
-		return ic, nil
+		return ic, err
 	})
-	if err != nil {
-		return Icon{}, err
-	}
-	return v.(Icon), nil
 }
 
 // urlIconName is the file name an icon URL is kept under, before its
@@ -84,19 +53,6 @@ func (c *iconCache) fromURL(u string) (Icon, error) {
 func urlIconName(u string) string {
 	sum := sha256.Sum256([]byte(u))
 	return "url." + hex.EncodeToString(sum[:])
-}
-
-// urlOnDisk is the URL's icon as fetched before.
-func (c *iconCache) urlOnDisk(name string) (Icon, bool) {
-	if c.dir == "" {
-		return Icon{}, false
-	}
-	for _, ext := range iconExts {
-		if data, err := os.ReadFile(filepath.Join(c.dir, name+ext)); err == nil {
-			return Icon{Type: iconTypes[ext], Data: data}, true
-		}
-	}
-	return Icon{}, false
 }
 
 // downloadURL fetches u and returns the icon with the extension it is kept

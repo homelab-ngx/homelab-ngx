@@ -1,5 +1,7 @@
 package stacks
 
+import "slices"
+
 // Grant view and diff helpers for API responses (StackGrant and
 // StackGrantChange). Declined grant rules and filtering live in enabled.go.
 
@@ -23,16 +25,18 @@ func toStackGrant(g Grant) StackGrant {
 	}
 }
 
-func sameGrantFields(a, b []GrantField) bool {
-	if len(a) != len(b) {
-		return false
+func grantChange(g Grant, change StackGrantChangeKind, fields []StackGrantFieldChange, needsApproval bool) StackGrantChange {
+	return StackGrantChange{
+		Change:          change,
+		Key:             g.Key,
+		Kind:            StackGrantKind(g.Kind),
+		Subject:         g.Subject,
+		Fields:          fields,
+		Reason:          g.Reason,
+		MayFail:         g.MayFail(),
+		RequiresRestart: g.RequiresRestart(),
+		NeedsApproval:   needsApproval,
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func unchangedFieldChanges(fields []GrantField) []StackGrantFieldChange {
@@ -95,20 +99,11 @@ func grantChanges(approved, next Manifest) []StackGrantChange {
 
 	recordChanged := func(i, j int) {
 		oldG, newG := oldGrants[i], newGrants[j]
-		if oldG.Subject == newG.Subject && sameGrantFields(oldG.Fields, newG.Fields) && !needSet[newG.Key] {
+		if oldG.Subject == newG.Subject && slices.Equal(oldG.Fields, newG.Fields) && !needSet[newG.Key] {
 			return
 		}
-		changeByNew[j] = &StackGrantChange{
-			Change:          GrantChangeChanged,
-			Key:             newG.Key,
-			Kind:            StackGrantKind(newG.Kind),
-			Subject:         newG.Subject,
-			Fields:          diffGrantFields(oldG.Fields, newG.Fields),
-			Reason:          newG.Reason,
-			MayFail:         newG.MayFail(),
-			RequiresRestart: newG.RequiresRestart(),
-			NeedsApproval:   needSet[newG.Key],
-		}
+		ch := grantChange(newG, GrantChangeChanged, diffGrantFields(oldG.Fields, newG.Fields), needSet[newG.Key])
+		changeByNew[j] = &ch
 	}
 
 	// Pass 1: exact key match.
@@ -170,31 +165,12 @@ func grantChanges(approved, next Manifest) []StackGrantChange {
 		if ch := changeByNew[j]; ch != nil {
 			out = append(out, *ch)
 		} else if !matchedNew[j] {
-			out = append(out, StackGrantChange{
-				Change:          GrantChangeAdded,
-				Key:             newG.Key,
-				Kind:            StackGrantKind(newG.Kind),
-				Subject:         newG.Subject,
-				Fields:          unchangedFieldChanges(newG.Fields),
-				Reason:          newG.Reason,
-				MayFail:         newG.MayFail(),
-				RequiresRestart: newG.RequiresRestart(),
-				NeedsApproval:   needSet[newG.Key],
-			})
+			out = append(out, grantChange(newG, GrantChangeAdded, unchangedFieldChanges(newG.Fields), needSet[newG.Key]))
 		}
 	}
 	for i, oldG := range oldGrants {
 		if !matchedOld[i] {
-			out = append(out, StackGrantChange{
-				Change:          GrantChangeRemoved,
-				Key:             oldG.Key,
-				Kind:            StackGrantKind(oldG.Kind),
-				Subject:         oldG.Subject,
-				Fields:          unchangedFieldChanges(oldG.Fields),
-				Reason:          oldG.Reason,
-				MayFail:         oldG.MayFail(),
-				RequiresRestart: oldG.RequiresRestart(),
-			})
+			out = append(out, grantChange(oldG, GrantChangeRemoved, unchangedFieldChanges(oldG.Fields), false))
 		}
 	}
 	return out

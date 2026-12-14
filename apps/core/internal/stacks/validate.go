@@ -79,11 +79,7 @@ func ValidateManifest(data []byte, h ManifestHost) (ValidatedManifest, error) {
 	if err := hostChecks(m, h); err != nil {
 		return found, err
 	}
-	minor, err := manifestMinMinor(m)
-	if err != nil {
-		return found, err
-	}
-	found.Manifest, found.MinVersion = m, minorVersion(minor)
+	found.Manifest, found.MinVersion = m, minorVersion(manifestMinMinor(m))
 	return found, nil
 }
 

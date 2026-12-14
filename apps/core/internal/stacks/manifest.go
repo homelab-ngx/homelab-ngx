@@ -83,13 +83,13 @@ type Manifest struct {
 // and mounted at Under/<name>.
 type AddedFoldersHint struct {
 	// Under is the directory in the stack the named folders are mounted in.
-	Under string
+	Under string `json:"under"`
 	// Label is what the stack calls them, such as "Shares".
-	Label string
+	Label string `json:"label"`
 	// Description says what the stack does with them.
-	Description string
+	Description string `json:"description,omitempty"`
 	// ReadOnly is the default for a new folder; the operator may change it.
-	ReadOnly bool
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // ScratchDir is a folder in the stack for files nothing keeps: a tmpfs of
@@ -207,16 +207,16 @@ func (m Manifest) ServiceFor(unit string) (ServiceMeta, bool) {
 type Backup struct {
 	// Prepare is a oneshot unit inside the stack (its dump job) that is
 	// started and waited for before the stack's folders are copied.
-	Prepare string
+	Prepare string `json:"prepare,omitempty"`
 	// After is a oneshot unit inside the stack that is started and waited
 	// for after the stack's snapshots finish, whether they succeeded or
 	// failed.
-	After string
+	After string `json:"after,omitempty"`
 	// Restored is a oneshot unit inside the stack that is started once
 	// after a restore, once the stack is running.
-	Restored string
+	Restored string `json:"restored,omitempty"`
 	// Folders are the directories worth backing up.
-	Folders []BackupDir
+	Folders []BackupDir `json:"folders,omitempty"`
 }
 
 func (b *Backup) empty() bool {
@@ -226,10 +226,10 @@ func (b *Backup) empty() bool {
 // BackupDir is one recommended folder: a path inside the stack, or the host
 // directory of one of its path variables.
 type BackupDir struct {
-	Label    string
-	Path     string
-	Variable string
-	Exclude  []BackupIgnore
+	Label    string         `json:"label"`
+	Path     string         `json:"path,omitempty"`
+	Variable string         `json:"variable,omitempty"`
+	Exclude  []BackupIgnore `json:"exclude,omitempty"`
 }
 
 // Key names the folder within its stack: its path, or its variable's name.
@@ -244,8 +244,8 @@ func (d BackupDir) Key() string {
 
 // BackupIgnore is a pattern left out of a recommended folder, and why.
 type BackupIgnore struct {
-	Pattern string
-	Reason  string
+	Pattern string `json:"pattern"`
+	Reason  string `json:"reason"`
 }
 
 // BackupDirs are the recommended folders m declares.
@@ -276,28 +276,28 @@ const (
 // repo; a default is what a path variable resolves to while the operator has
 // stored none.
 type Variable struct {
-	Name        string
-	Kind        string
-	Description string
-	Required    bool
-	Default     *string
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`
+	Description string  `json:"description,omitempty"`
+	Required    bool    `json:"required,omitempty"`
+	Default     *string `json:"default,omitempty"`
 	// Mount and ReadOnly are a path's bind inside the stack.
-	Mount    string
-	ReadOnly bool
+	Mount    string `json:"mount,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
 	// Type (env only) is what the value is, for the dashboard's input:
 	// string, number or boolean. Values are not checked against it.
-	Type string
+	Type string `json:"type,omitempty"`
 	// Enum (env only) lists the values allowed; a value outside it is
 	// refused.
-	Enum []string
+	Enum []string `json:"enum,omitempty"`
 	// Owner and Group (path only) name a user and a group of the stack that
 	// take the uid and gid of the host directory, so the stack pins no host
 	// ids. The stack declares the user or group itself.
-	Owner string
-	Group string
+	Owner string `json:"owner,omitempty"`
+	Group string `json:"group,omitempty"`
 	// Single (address only) is whether the value is one IPv4 address: no
 	// CIDR, no network word and no list.
-	Single bool
+	Single bool `json:"single,omitempty"`
 }
 
 // Types of an env variable.
@@ -352,11 +352,6 @@ func (m Manifest) HasAPI(scope string) bool {
 	return slices.ContainsFunc(grantsOf[APIGrant](m.grants), func(a APIGrant) bool { return a.Scope == scope })
 }
 
-// discoveryPorts are m's broadcast ports.
-func (m Manifest) discoveryPorts() []int {
-	return discoveryPortsFrom(m.grants)
-}
-
 // discoveryProtocols are m's multicast discovery protocols.
 func (m Manifest) discoveryProtocols() []string {
 	return discoveryProtocolsFrom(m.grants)
@@ -385,14 +380,14 @@ func discoveryProtocolsFrom(entries []GrantEntry) []string {
 // Health decides whether a generation is kept after a switch.
 type Health struct {
 	// Units must all be active.
-	Units []string
-	HTTP  *HTTPProbe
+	Units []string   `json:"units,omitempty"`
+	HTTP  *HTTPProbe `json:"http,omitempty"`
 }
 
 // HTTPProbe must answer 2xx on the stack's address.
 type HTTPProbe struct {
-	Port int
-	Path string
+	Port int    `json:"port"`
+	Path string `json:"path"`
 }
 
 // EgressHost is the Egress.To value for the host itself.
@@ -575,17 +570,12 @@ func manifestToAPI(m Manifest) StackManifest {
 	if len(m.Variables) > 0 {
 		vars = make([]StackManifestVariable, len(m.Variables))
 		for i, v := range m.Variables {
-			var def *string
-			if v.Default != nil {
-				d := *v.Default
-				def = &d
-			}
 			vars[i] = StackManifestVariable{
 				Name:        v.Name,
 				Kind:        StackVariableKind(v.Kind),
 				Description: v.Description,
 				Required:    v.Required,
-				Default:     def,
+				Default:     clonePtr(v.Default),
 				Mount:       v.Mount,
 				ReadOnly:    v.ReadOnly,
 				Type:        v.Type,

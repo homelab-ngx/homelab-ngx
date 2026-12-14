@@ -756,13 +756,6 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		return Stack{}, fmt.Errorf("stack %s: %w", r.Name, err)
 	}
 	runningMan, manErr := s.runningManifest(ctx, r)
-	cst := l.container(ctx, r.Name)
-	isRunning, isFrozen := cst.running, cst.frozen
-	var startedAt *time.Time
-	if isRunning && !cst.startedAt.IsZero() {
-		t := cst.startedAt.UTC()
-		startedAt = &t
-	}
 	evRunning := viewEnabledRow(r, runningMan)
 	evApproved := viewEnabledRow(r, approved)
 	evActive := viewEnabledRow(r, fetched)
@@ -770,33 +763,12 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 		evActive = evApproved
 	}
 	declined := declinedAcross(r, runningMan, approved, fetched)
-	loc := s.resolveState(ctx, r.Name)
-	v := Stack{
-		Name: r.Name, Label: r.Label, Source: r.Source, SourceParts: source.PartsOf(r.Source), Draft: s.draftOf(r.Source),
-		AppData:          s.appDataView(loc),
-		PreviousCopy:     s.previousCopyView(ctx, r.Name, loc),
-		CreatedAt:        time.UnixMilli(r.CreatedAt),
-		DisabledServices: evActive.disabled,
-		DeclinedGrants:   declined,
-		Fetched:          revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt),
-		NewGrants:        []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
-		Running: isRunning, Frozen: isFrozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
-		Generation: int(r.Generation), Generations: []StackGeneration{},
-		Address:       stackAddr(r.Subnet),
-		Operation:     s.operationView(r.Name),
-		UpdateReasons: []StackUpdateReason{},
-		UpdateState:   UpToDate, Commits: []StackCommit{},
-		UpdateBlocker: updateBlocker(r, approved, hasApproved),
-		SourceDirty:   readInfo(r).Dirty,
-		Usage:         s.usageOf(r.Name),
-		AppUpdates:    []StackAppUpdate{},
-		AppVersions:   []StackAppVersion{},
-		QuietUpdates:  quietView(r.QuietUpdates),
-	}
-	if units == nil {
-		units = s.unitsWith(ctx, l)
-	}
-	v.Health = healthOf(v, units)
+	v, loc := s.baseStackView(ctx, r, l, units)
+	v.DisabledServices = evActive.disabled
+	v.DeclinedGrants = declined
+	v.Fetched = revision(r.FetchedRev, r.FetchedUrl, fetched, r.FetchedAt)
+	v.UpdateBlocker = updateBlocker(r, approved, hasApproved)
+	v.SourceDirty = readInfo(r).Dirty
 	var stored varsFile
 	var varsErr error
 	if loc.Status == stateOK || loc.Status == stateReadOnly {
@@ -869,12 +841,7 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	if v.Running && varsErr == nil && loc.Path != "" {
 		v.RestartNeeded = s.restartNeeded(r, loc.Path, gens, vars, folders)
 	}
-	for _, g := range gens {
-		v.Generations = append(v.Generations, StackGeneration{
-			Id: int(g.ID), Rev: g.Rev, BuiltAt: time.UnixMilli(g.BuiltAt), Failed: g.Failed != 0, NixpkgsRev: g.NixpkgsRev,
-			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs), AppVersions: appVersionsView(g),
-		})
-	}
+	v.Generations = generationsView(gens)
 	if hasApproved {
 		a := revision(r.ApprovedRev, r.ApprovedUrl, approved, r.ApprovedAt)
 		v.Approved = &a
@@ -959,13 +926,10 @@ func (s *Service) restartNeeded(r store.Stack, stateDir string, gens []store.Sta
 	return false
 }
 
-// invalidStackView is the view of an invalid stack: what the row says
-// without a manifest, and why the host cannot read it.
-func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, units []Unit, cause error) (Stack, error) {
+func (s *Service) baseStackView(ctx context.Context, r store.Stack, l *live, units []Unit) (Stack, stateLocation) {
 	cst := l.container(ctx, r.Name)
-	isRunning, isFrozen := cst.running, cst.frozen
 	var startedAt *time.Time
-	if isRunning && !cst.startedAt.IsZero() {
+	if cst.running && !cst.startedAt.IsZero() {
 		t := cst.startedAt.UTC()
 		startedAt = &t
 	}
@@ -975,40 +939,57 @@ func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, 
 		AppData:          s.appDataView(loc),
 		PreviousCopy:     s.previousCopyView(ctx, r.Name, loc),
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
-		Invalid:          invalidView(cause),
 		DisabledServices: []string{}, DeclinedGrants: []string{},
-		Fetched:   revision(r.FetchedRev, r.FetchedUrl, Manifest{}, r.FetchedAt),
 		NewGrants: []StackGrant{}, GrantChanges: []StackGrantChange{}, NewServices: []StackManifestService{}, IdleGrants: []StackIdleGrant{},
-		Running: isRunning, Frozen: isFrozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
+		Running: cst.running, Frozen: cst.frozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
 		Operation:     s.operationView(r.Name),
 		UpdateReasons: []StackUpdateReason{},
 		UpdateState:   UpToDate, Commits: []StackCommit{},
-		AppUpdates: []StackAppUpdate{}, AppVersions: []StackAppVersion{},
-		Folders: []StackFolder{}, AddedEgress: []StackEgress{}, Links: []StackLink{}, Variables: []StackVariable{},
-		Network:      StackNetwork{Address: stackAddr(r.Subnet), Nodes: []StackNetworkNode{}, ReachableFrom: []StackLinkPeer{}},
-		QuietUpdates: quietView(r.QuietUpdates),
 		Usage:        s.usageOf(r.Name),
-	}
-	if r.ApprovedRev != "" {
-		a := revision(r.ApprovedRev, r.ApprovedUrl, Manifest{}, r.ApprovedAt)
-		v.Approved = &a
+		AppUpdates:   []StackAppUpdate{},
+		AppVersions:  []StackAppVersion{},
+		QuietUpdates: quietView(r.QuietUpdates),
 	}
 	if units == nil {
 		units = s.unitsWith(ctx, l)
 	}
 	v.Health = healthOf(v, units)
-	gens, err := s.st.Queries().ListStackGenerations(ctx, r.Name)
-	if err != nil {
-		return Stack{}, err
-	}
+	return v, loc
+}
+
+func generationsView(gens []store.StackGeneration) []StackGeneration {
+	out := make([]StackGeneration, 0, len(gens))
 	for _, g := range gens {
-		v.Generations = append(v.Generations, StackGeneration{
+		out = append(out, StackGeneration{
 			Id: int(g.ID), Rev: g.Rev, BuiltAt: time.UnixMilli(g.BuiltAt), Failed: g.Failed != 0, NixpkgsRev: g.NixpkgsRev,
 			OwnNixpkgs: ownNixpkgsView(g.OwnNixpkgs), AppVersions: appVersionsView(g),
 		})
 	}
+	return out
+}
+
+// invalidStackView is the view of an invalid stack: what the row says
+// without a manifest, and why the host cannot read it.
+func (s *Service) invalidStackView(ctx context.Context, r store.Stack, l *live, units []Unit, cause error) (Stack, error) {
+	v, _ := s.baseStackView(ctx, r, l, units)
+	v.Invalid = invalidView(cause)
+	v.Fetched = revision(r.FetchedRev, r.FetchedUrl, Manifest{}, r.FetchedAt)
+	v.Folders = []StackFolder{}
+	v.AddedEgress = []StackEgress{}
+	v.Links = []StackLink{}
+	v.Variables = []StackVariable{}
+	v.Network = StackNetwork{Address: stackAddr(r.Subnet), Nodes: []StackNetworkNode{}, ReachableFrom: []StackLinkPeer{}}
+	if r.ApprovedRev != "" {
+		a := revision(r.ApprovedRev, r.ApprovedUrl, Manifest{}, r.ApprovedAt)
+		v.Approved = &a
+	}
+	gens, err := s.st.Queries().ListStackGenerations(ctx, r.Name)
+	if err != nil {
+		return Stack{}, err
+	}
+	v.Generations = generationsView(gens)
 	return v, nil
 }
 

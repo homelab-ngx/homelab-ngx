@@ -199,19 +199,20 @@ func (s *Service) SetEgress(ctx context.Context, name string, in StackEgressSet)
 	err = func() error {
 		s.varsMu.Lock()
 		defer s.varsMu.Unlock()
-		old, err := s.loadEgress(name)
+		vf, err := s.loadVarsFile(name)
 		if err != nil {
 			return varsUnreadable(name, err)
 		}
 		for i, cur := range out { // an unchanged entry keeps its time
-			for _, was := range old {
+			for _, was := range vf.Egress {
 				if was.To == cur.To && was.Port == cur.Port && was.PortEnd == cur.PortEnd && was.Proto == cur.Proto {
 					out[i].UpdatedAt = was.UpdatedAt
 					break
 				}
 			}
 		}
-		if err := s.saveEgress(name, out); err != nil {
+		vf.Egress = out
+		if err := s.saveVarsFile(name, vf); err != nil {
 			return fmt.Errorf("storing the added egress: %w", err)
 		}
 		return nil

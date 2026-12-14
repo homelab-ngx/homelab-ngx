@@ -2,7 +2,6 @@ package stacks
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -145,29 +144,15 @@ func (s *Service) containerStatesExec(ctx context.Context, names []string) map[s
 	if err != nil {
 		return out
 	}
-	for _, block := range strings.Split(strings.TrimSpace(showRes.Stdout), "\n\n") {
-		var id, fs, ts string
-		for _, line := range strings.Split(block, "\n") {
-			k, v, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			switch k {
-			case "Id":
-				id = v
-			case "FreezerState":
-				fs = v
-			case "ActiveEnterTimestamp":
-				ts = v
-			}
-		}
+	for _, p := range parseSystemctlShow(showRes.Stdout) {
+		id, fs, ts := p["Id"], p["FreezerState"], p["ActiveEnterTimestamp"]
 		if name, ok := strings.CutSuffix(id, ".scope"); ok {
 			if st, exists := out[name]; exists {
 				if fs == "frozen" || fs == "freezing" {
 					st.frozen = true
 				}
 				if st.startedAt.IsZero() {
-					if sec, err := strconv.ParseInt(strings.TrimPrefix(ts, "@"), 10, 64); err == nil && sec > 0 {
+					if sec, ok := parseSystemdUnixSec(ts); ok {
 						st.startedAt = time.Unix(sec, 0).UTC()
 					}
 				}
@@ -176,7 +161,7 @@ func (s *Service) containerStatesExec(ctx context.Context, names []string) map[s
 		} else if rest, ok := strings.CutPrefix(id, "homelab-stack-"); ok {
 			if name, ok := strings.CutSuffix(rest, ".service"); ok {
 				if st, exists := out[name]; exists {
-					if sec, err := strconv.ParseInt(strings.TrimPrefix(ts, "@"), 10, 64); err == nil && sec > 0 {
+					if sec, ok := parseSystemdUnixSec(ts); ok {
 						st.startedAt = time.Unix(sec, 0).UTC()
 					}
 					out[name] = st

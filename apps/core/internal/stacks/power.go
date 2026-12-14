@@ -165,20 +165,15 @@ func stoppingProps(units ...string) []string {
 // is due TimeoutStopSec after the last change.
 func stoppingUnits(stdout string) []stoppingUnit {
 	var out []stoppingUnit
-	for _, block := range strings.Split(stdout, "\n\n") {
-		p := map[string]string{}
-		for _, line := range strings.Split(block, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				p[k] = v
-			}
-		}
-		if p["Id"] == "" || p["ActiveState"] != "deactivating" {
+	for _, p := range parseSystemctlShow(stdout) {
+		if p["ActiveState"] != "deactivating" {
 			continue
 		}
 		u := stoppingUnit{id: p["Id"], desc: p["Description"]}
-		sec, err := strconv.ParseInt(strings.TrimPrefix(p["StateChangeTimestamp"], "@"), 10, 64)
-		if d, ok := timespan(p["TimeoutStopUSec"]); err == nil && sec > 0 && ok && d > 0 {
-			u.killAt = time.Unix(sec, 0).Add(d)
+		if sec, ok := parseSystemdUnixSec(p["StateChangeTimestamp"]); ok {
+			if d, ok := timespan(p["TimeoutStopUSec"]); ok && d > 0 {
+				u.killAt = time.Unix(sec, 0).Add(d)
+			}
 		}
 		out = append(out, u)
 	}

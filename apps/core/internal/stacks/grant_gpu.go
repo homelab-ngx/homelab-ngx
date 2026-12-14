@@ -1,7 +1,5 @@
 package stacks
 
-import "encoding/json"
-
 // GPUGrant asks for the host's GPU devices (/dev/dri) and drivers inside the
 // stack.
 type GPUGrant struct{}
@@ -30,27 +28,8 @@ func init() {
 		JSONKey:     "gpu",
 		MayFail:     true,
 		SchemaType:  "boolean",
-		Decode: func(raw json.RawMessage, _ string) ([]GrantEntry, error) {
-			var on bool
-			if err := decodeGrant(raw, &on); err != nil {
-				return nil, err
-			}
-			if !on {
-				return nil, nil
-			}
-			return []GrantEntry{GPUGrant{}}, nil
-		},
-		Encode: func(entries []GrantEntry) (json.RawMessage, bool, error) {
-			if len(entries) == 0 {
-				return nil, false, nil
-			}
-			return marshalGrantJSON(true)
-		},
-		Format: func(entries []GrantEntry) (jsonNode, bool) {
-			if len(entries) == 0 {
-				return jsonNode{}, false
-			}
-			return boolNode(true), true
-		},
+		Decode:      boolGrantDecode(GPUGrant{}),
+		Encode:      boolGrantEncode,
+		Format:      boolGrantFormat,
 	})
 }

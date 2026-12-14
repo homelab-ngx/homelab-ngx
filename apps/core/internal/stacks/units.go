@@ -226,6 +226,31 @@ func (s *Service) unitStates(ctx context.Context, stack string, units []string) 
 	return s.unitStatesExec(ctx, stack, units)
 }
 
+// parseSystemctlShow splits `systemctl show` output into per-unit property
+// maps, skipping blocks without an Id.
+func parseSystemctlShow(stdout string) []map[string]string {
+	var out []map[string]string
+	for _, block := range strings.Split(stdout, "\n\n") {
+		p := map[string]string{}
+		for _, line := range strings.Split(block, "\n") {
+			if k, v, ok := strings.Cut(line, "="); ok {
+				p[k] = v
+			}
+		}
+		if p["Id"] != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// parseSystemdUnixSec parses a `systemctl show --timestamp=unix` timestamp
+// ("@<seconds>"), returning ok=false when empty, zero, or invalid.
+func parseSystemdUnixSec(s string) (int64, bool) {
+	sec, err := strconv.ParseInt(strings.TrimPrefix(s, "@"), 10, 64)
+	return sec, err == nil && sec > 0
+}
+
 func (s *Service) unitStatesExec(ctx context.Context, stack string, units []string) map[string]Unit {
 	args := append([]string{"--machine=" + stack, "show",
 		"--property=Id,LoadState,ActiveState,SubState,Result,ConditionResult,ConditionTimestampMonotonic,ActiveEnterTimestampMonotonic,ActiveEnterTimestamp", "--timestamp=unix", "--"}, units...)
@@ -234,22 +259,13 @@ func (s *Service) unitStatesExec(ctx context.Context, stack string, units []stri
 	if err != nil {
 		return out
 	}
-	for _, block := range strings.Split(res.Stdout, "\n\n") {
-		p := map[string]string{}
-		for _, line := range strings.Split(block, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				p[k] = v
-			}
-		}
-		if p["Id"] == "" {
-			continue
-		}
+	for _, p := range parseSystemctlShow(res.Stdout) {
 		u := Unit{
 			ActiveState: p["ActiveState"],
 			SubState:    p["SubState"],
 			Skipped:     unitConditionSkipped(p),
 		}
-		if sec, err := strconv.ParseInt(strings.TrimPrefix(p["ActiveEnterTimestamp"], "@"), 10, 64); err == nil && sec > 0 && u.ActiveState == "active" {
+		if sec, ok := parseSystemdUnixSec(p["ActiveEnterTimestamp"]); ok && u.ActiveState == "active" {
 			u.StartedAt = time.Unix(sec, 0)
 		}
 		out[p["Id"]] = u

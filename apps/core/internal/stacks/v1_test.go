@@ -317,11 +317,11 @@ func TestV1VersionParsingAndMinorSelection(t *testing.T) {
 			},
 		},
 	}
-	withoutReason := v1ManifestNode(v1Manifest{Version: "1.0", Name: "app"}, []GrantEntry{Route{Host: "app", Port: 8080}})
+	withoutReason := manifestNode(Manifest{Version: "1.0", Name: "app", grants: []GrantEntry{Route{Host: "app", Port: 8080}}}, "")
 	if got := minManifestMinor(withoutReason, syntheticSchema); got != 0 {
 		t.Errorf("minManifestMinor without 1.1 field = %d, want 0", got)
 	}
-	withReason := v1ManifestNode(v1Manifest{Version: "1.0", Name: "app"}, []GrantEntry{Route{Host: "app", Port: 8080, Reason: "Web UI."}})
+	withReason := manifestNode(Manifest{Version: "1.0", Name: "app", grants: []GrantEntry{Route{Host: "app", Port: 8080, Reason: "Web UI."}}}, "")
 	if got := minManifestMinor(withReason, syntheticSchema); got != 1 {
 		t.Errorf("minManifestMinor with 1.1 field = %d, want 1", got)
 	}

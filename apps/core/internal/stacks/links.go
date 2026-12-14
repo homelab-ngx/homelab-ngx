@@ -126,11 +126,11 @@ func (s *Service) loadLinkRecordsLocked(ctx context.Context) ([]linkRecord, erro
 	var migrated []linkRecord
 	s.varsMu.Lock()
 	for _, row := range rows {
-		legacy, lerr := s.loadLinks(row.Name)
+		vf, lerr := s.loadVarsFile(row.Name)
 		if lerr != nil {
 			continue
 		}
-		for _, l := range legacy {
+		for _, l := range vf.Links {
 			migrated = mergeLinkRecord(migrated, linkRecord{
 				From:      row.Name,
 				To:        l.Target,

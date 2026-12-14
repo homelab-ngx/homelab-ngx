@@ -87,26 +87,8 @@ func (s *Service) hold(ctx context.Context, name string) (release func(), err er
 		case <-time.After(s.healthEvery):
 		}
 	}
-	s.mu.Lock()
-	last := s.ops[name]
-	s.mu.Unlock()
-	o, err := s.begin(name, opStart)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	o.check = true
-	s.mu.Unlock()
-	return func() {
-		s.mu.Lock()
-		if last != nil {
-			s.ops[name] = last
-		} else {
-			delete(s.ops, name)
-		}
-		s.mu.Unlock()
-		close(o.done)
-	}, nil
+	_, release, err = s.beginCheck(name)
+	return release, err
 }
 
 // Freeze stops every process in the running stack where it is, keeping its

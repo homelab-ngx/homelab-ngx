@@ -135,14 +135,8 @@ func (s *Service) unitUsers(ctx context.Context, stack string, units []string) m
 	if err != nil {
 		return out
 	}
-	for _, block := range strings.Split(res.Stdout, "\n\n") {
-		p := map[string]string{}
-		for _, line := range strings.Split(block, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				p[k] = v
-			}
-		}
-		if p["Id"] != "" && p["User"] != "" {
+	for _, p := range parseSystemctlShow(res.Stdout) {
+		if p["User"] != "" {
 			out[p["Id"]] = p["User"]
 		}
 	}

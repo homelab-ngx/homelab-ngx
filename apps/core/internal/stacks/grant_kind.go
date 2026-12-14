@@ -236,3 +236,49 @@ func marshalGrantJSON(v any) (json.RawMessage, bool, error) {
 	}
 	return json.RawMessage(b), true, nil
 }
+
+func decodeGrantList[T GrantEntry](raw json.RawMessage) ([]GrantEntry, error) {
+	var list []T
+	if err := decodeGrant(raw, &list); err != nil {
+		return nil, err
+	}
+	out := make([]GrantEntry, len(list))
+	for i, item := range list {
+		out[i] = item
+	}
+	return out, nil
+}
+
+func encodeGrantList[T GrantEntry](entries []GrantEntry) (json.RawMessage, bool, error) {
+	if len(entries) == 0 {
+		return nil, false, nil
+	}
+	return marshalGrantJSON(grantsOf[T](entries))
+}
+
+func boolGrantDecode(entry GrantEntry) func(json.RawMessage, string) ([]GrantEntry, error) {
+	return func(raw json.RawMessage, _ string) ([]GrantEntry, error) {
+		var on bool
+		if err := decodeGrant(raw, &on); err != nil {
+			return nil, err
+		}
+		if !on {
+			return nil, nil
+		}
+		return []GrantEntry{entry}, nil
+	}
+}
+
+func boolGrantEncode(entries []GrantEntry) (json.RawMessage, bool, error) {
+	if len(entries) == 0 {
+		return nil, false, nil
+	}
+	return marshalGrantJSON(true)
+}
+
+func boolGrantFormat(entries []GrantEntry) (jsonNode, bool) {
+	if len(entries) == 0 {
+		return jsonNode{}, false
+	}
+	return boolNode(true), true
+}

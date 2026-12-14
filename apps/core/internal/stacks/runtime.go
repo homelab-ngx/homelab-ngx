@@ -81,19 +81,63 @@ type operation struct {
 	quiet bool
 }
 
-// begin registers an operation on the stack, or refuses when one is running.
-func (s *Service) begin(name, kind string) (*operation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) beginLocked(name, kind string, check bool) (*operation, error) {
 	if s.goingDown {
 		return nil, shuttingDown()
 	}
 	if o := s.ops[name]; o != nil && o.finished.IsZero() {
 		return nil, httpx.Conflict("busy", "stack %q is busy with a %s (%s)", name, o.kind, o.phase)
 	}
-	o := &operation{stack: name, kind: kind, phase: "starting", started: s.now(), done: make(chan struct{})}
+	o := &operation{stack: name, kind: kind, phase: "starting", started: s.now(), done: make(chan struct{}), check: check}
 	s.ops[name] = o
 	return o, nil
+}
+
+// begin registers an operation on the stack, or refuses when one is running.
+func (s *Service) begin(name, kind string) (*operation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.beginLocked(name, kind, false)
+}
+
+// beginCheck takes the stack's operation slot for a short check or lock and
+// returns a release function that restores the previous operation.
+func (s *Service) beginCheck(name string) (*operation, func(), error) {
+	s.mu.Lock()
+	last := s.ops[name]
+	o, err := s.beginLocked(name, opStart, true)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
+	giveBack := func() {
+		s.mu.Lock()
+		if last != nil {
+			s.ops[name] = last
+		} else {
+			delete(s.ops, name)
+		}
+		s.mu.Unlock()
+		close(o.done)
+	}
+	return o, giveBack, nil
+}
+
+// waitOp waits for any current operation on name to finish, or returns
+// ctx.Err() if ctx is cancelled first.
+func (s *Service) waitOp(ctx context.Context, name string) error {
+	s.mu.Lock()
+	o := s.ops[name]
+	s.mu.Unlock()
+	if o == nil {
+		return nil
+	}
+	select {
+	case <-o.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *Service) phase(o *operation, format string, a ...any) {
@@ -247,16 +291,23 @@ func notApproved(name string) *httpx.Problem {
 	return httpx.Conflict("not_approved", "stack %q has no approved commit; approve it first", name)
 }
 
+func (s *Service) readyToRun(ctx context.Context, r store.Stack) error {
+	if err := s.invalid(ctx, r); err != nil {
+		return err
+	}
+	if _, err := s.stateDirWrite(ctx, r.Name); err != nil {
+		return err
+	}
+	if s.frozen(ctx, r.Name) {
+		return stackFrozen(r.Name)
+	}
+	return nil
+}
+
 func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack) error {
 	return func(r store.Stack) error {
-		if err := s.invalid(ctx, r); err != nil {
+		if err := s.readyToRun(ctx, r); err != nil {
 			return err
-		}
-		if _, err := s.stateDirWrite(ctx, name); err != nil {
-			return err
-		}
-		if s.frozen(ctx, name) {
-			return stackFrozen(name)
 		}
 		if r.Generation == 0 && r.ApprovedRev == "" {
 			return notApproved(name)
@@ -358,14 +409,8 @@ func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
 // updateWith is Update; quiet marks an update applied without asking.
 func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
 	return s.launch(ctx, name, opUpdate, func(r store.Stack) error {
-		if err := s.invalid(ctx, r); err != nil {
+		if err := s.readyToRun(ctx, r); err != nil {
 			return err
-		}
-		if _, err := s.stateDirWrite(ctx, name); err != nil {
-			return err
-		}
-		if s.frozen(ctx, name) {
-			return stackFrozen(name)
 		}
 		if r.ApprovedRev == "" {
 			return notApproved(name)
@@ -394,14 +439,8 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 // the current one when to is 0.
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
 	return s.launch(ctx, name, opRollback, func(r store.Stack) error {
-		if err := s.invalid(ctx, r); err != nil {
+		if err := s.readyToRun(ctx, r); err != nil {
 			return err
-		}
-		if _, err := s.stateDirWrite(ctx, name); err != nil {
-			return err
-		}
-		if s.frozen(ctx, name) {
-			return stackFrozen(name)
 		}
 		_, err := s.target(ctx, r, to)
 		return err
@@ -510,8 +549,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
 	for try := 0; ; try++ {
 		_, err := s.updateWith(ctx, name, quiet)
-		var p *httpx.Problem
-		if errors.As(err, &p) && p.Code == "busy" && try < 30 {
+		if problemIs(err, "busy") && try < 30 {
 			select {
 			case <-ctx.Done():
 				return
@@ -525,15 +563,7 @@ func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
 		}
 		break
 	}
-	s.mu.Lock()
-	o := s.ops[name]
-	s.mu.Unlock()
-	if o != nil {
-		select {
-		case <-o.done:
-		case <-ctx.Done():
-		}
-	}
+	_ = s.waitOp(ctx, name)
 }
 
 // StartWanted starts every stack the operator left running, and finishes
@@ -629,15 +659,8 @@ func (s *Service) startWanted(ctx context.Context, o *operation, name string) {
 // startOnceIdle waits for the stack's operation to end, then starts the
 // stack if it is still meant to run and that operation did not start it.
 func (s *Service) startOnceIdle(ctx context.Context, name string) {
-	s.mu.Lock()
-	busy := s.ops[name]
-	s.mu.Unlock()
-	if busy != nil {
-		select {
-		case <-busy.done:
-		case <-ctx.Done():
-			return
-		}
+	if s.waitOp(ctx, name) != nil {
+		return
 	}
 	r, err := s.row(ctx, name)
 	if err != nil || r.WantRunning == 0 || s.isRunning(ctx, name) {
@@ -1365,25 +1388,9 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		// update runs under it. A plain health check then gives the slot
 		// back with the operator's last operation in it; a start of a dead
 		// stack is an operation of its own and stays.
-		s.mu.Lock()
-		last := s.ops[name]
-		s.mu.Unlock()
-		o, err := s.begin(name, opStart)
+		o, giveBack, err := s.beginCheck(name)
 		if err != nil {
 			continue // an operation is running; it reports its own outcome
-		}
-		s.mu.Lock()
-		o.check = true
-		s.mu.Unlock()
-		giveBack := func() {
-			s.mu.Lock()
-			if last != nil {
-				s.ops[name] = last
-			} else {
-				delete(s.ops, name)
-			}
-			s.mu.Unlock()
-			close(o.done)
 		}
 		// rows is as old as the pass, and a start earlier in it can take
 		// minutes. A stop or removal that finished since then holds for

@@ -95,18 +95,19 @@ func (s *Service) SetFolders(ctx context.Context, name string, in StackFoldersSe
 	err = func() error {
 		s.varsMu.Lock()
 		defer s.varsMu.Unlock()
-		old, err := s.loadFolders(name)
+		vf, err := s.loadVarsFile(name)
 		if err != nil {
 			return varsUnreadable(name, err)
 		}
 		for i, f := range out { // an unchanged folder keeps its time
-			for _, was := range old {
+			for _, was := range vf.Folders {
 				if was.Mount == f.Mount && was.Host == f.Host && was.ReadOnly == f.ReadOnly {
 					out[i].UpdatedAt = was.UpdatedAt
 				}
 			}
 		}
-		if err := s.saveFolders(name, out); err != nil {
+		vf.Folders = out
+		if err := s.saveVarsFile(name, vf); err != nil {
 			return fmt.Errorf("storing the added folders: %w", err)
 		}
 		return nil

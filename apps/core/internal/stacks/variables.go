@@ -103,24 +103,6 @@ func (s *Service) loadVars(name string) ([]storedVar, error) {
 	return f.Variables, err
 }
 
-// loadFolders reads the stack's added folders. The caller holds s.varsMu.
-func (s *Service) loadFolders(name string) ([]storedFolder, error) {
-	f, err := s.loadVarsFile(name)
-	return f.Folders, err
-}
-
-// loadLinks reads the stack's added links. The caller holds s.varsMu.
-func (s *Service) loadLinks(name string) ([]storedLink, error) {
-	f, err := s.loadVarsFile(name)
-	return f.Links, err
-}
-
-// loadEgress reads the stack's added egress entries. The caller holds s.varsMu.
-func (s *Service) loadEgress(name string) ([]storedEgress, error) {
-	f, err := s.loadVarsFile(name)
-	return f.Egress, err
-}
-
 // loadBinds reads what the stack's binds come from: its stored variables
 // and its added folders. It takes s.varsMu.
 func (s *Service) loadBinds(name string) ([]storedVar, []storedFolder, error) {
@@ -261,17 +243,6 @@ func (s *Service) saveVars(name string, vars []storedVar) error {
 	return s.saveVarsFile(name, f)
 }
 
-// saveFolders stores the added folders, keeping the variables and links.
-// The caller holds s.varsMu.
-func (s *Service) saveFolders(name string, folders []storedFolder) error {
-	f, err := s.loadVarsFile(name)
-	if err != nil {
-		return err
-	}
-	f.Folders = folders
-	return s.saveVarsFile(name, f)
-}
-
 // saveLinks stores the added links, keeping the variables, folders and egress.
 // The caller holds s.varsMu.
 func (s *Service) saveLinks(name string, links []storedLink) error {
@@ -280,17 +251,6 @@ func (s *Service) saveLinks(name string, links []storedLink) error {
 		return err
 	}
 	f.Links = links
-	return s.saveVarsFile(name, f)
-}
-
-// saveEgress stores the added egress entries, keeping the variables, folders
-// and links. The caller holds s.varsMu.
-func (s *Service) saveEgress(name string, egress []storedEgress) error {
-	f, err := s.loadVarsFile(name)
-	if err != nil {
-		return err
-	}
-	f.Egress = egress
 	return s.saveVarsFile(name, f)
 }
 

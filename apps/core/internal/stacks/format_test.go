@@ -467,8 +467,8 @@ func TestFormatManifestCoversAllFields(t *testing.T) {
 
 	structs := []reflect.Type{
 		reflect.TypeOf(v1Manifest{}), reflect.TypeOf(v1ServiceMeta{}),
-		reflect.TypeOf(v1Variable{}), reflect.TypeOf(v1AddedFoldersHint{}), reflect.TypeOf(v1Backup{}),
-		reflect.TypeOf(v1BackupDir{}), reflect.TypeOf(v1BackupIgnore{}), reflect.TypeOf(v1Health{}), reflect.TypeOf(v1HTTPProbe{}),
+		reflect.TypeOf(Variable{}), reflect.TypeOf(AddedFoldersHint{}), reflect.TypeOf(Backup{}),
+		reflect.TypeOf(BackupDir{}), reflect.TypeOf(BackupIgnore{}), reflect.TypeOf(Health{}), reflect.TypeOf(HTTPProbe{}),
 	}
 	for _, spec := range grantKindsInOrder() {
 		if spec.JSONKey != "" && !seenGrantKeys[spec.JSONKey] {

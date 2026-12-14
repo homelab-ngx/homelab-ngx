@@ -17,12 +17,6 @@ import (
 // relay, which puts the host's LAN address in place of the stack's own
 // (mcast.go). An entry has one or the other.
 type Discovery struct {
-	Port     int
-	Protocol string
-	Reason   string
-}
-
-type v1Discovery struct {
 	Port     int    `json:"port,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Reason   string `json:"reason,omitempty"`
@@ -79,7 +73,7 @@ func init() {
 		FormatOrder: 40,
 		JSONKey:     "discovery",
 		FieldNames:  []StackGrantFieldName{GrantFieldGroup, GrantFieldMode},
-		WireType:    reflect.TypeOf(v1Discovery{}),
+		WireType:    reflect.TypeOf(Discovery{}),
 		SchemaType:  "array",
 		SchemaChecks: []schemaPropCheck{
 			{Property: "port", NotIntEnum: sortedInts(discoveryDenied)},
@@ -87,15 +81,7 @@ func init() {
 			{Property: "reason", MaxLength: maxGrantReason},
 		},
 		Decode: func(raw json.RawMessage, _ string) ([]GrantEntry, error) {
-			var list []v1Discovery
-			if err := decodeGrant(raw, &list); err != nil {
-				return nil, err
-			}
-			out := make([]GrantEntry, len(list))
-			for i, d := range list {
-				out[i] = Discovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
-			}
-			return out, nil
+			return decodeGrantList[Discovery](raw)
 		},
 		Validate: func(entries []GrantEntry, _ Manifest, _ string) error {
 			for i, ent := range entries {
@@ -131,17 +117,7 @@ func init() {
 			}
 			return nil
 		},
-		Encode: func(entries []GrantEntry) (json.RawMessage, bool, error) {
-			if len(entries) == 0 {
-				return nil, false, nil
-			}
-			out := make([]v1Discovery, len(entries))
-			for i, ent := range entries {
-				d := ent.(Discovery)
-				out[i] = v1Discovery{Port: d.Port, Protocol: d.Protocol, Reason: d.Reason}
-			}
-			return marshalGrantJSON(out)
-		},
+		Encode: encodeGrantList[Discovery],
 		Format: func(entries []GrantEntry) (jsonNode, bool) {
 			if len(entries) == 0 {
 				return jsonNode{}, false

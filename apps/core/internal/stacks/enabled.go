@@ -244,27 +244,28 @@ func (sg *serviceGraph) isEffectivelyRequired(unit string) bool {
 	return sg.byUnit[unit].Required || sg.requiredDependent(unit) != ""
 }
 
+func (sg *serviceGraph) ownerOf(candidate string) (string, bool) {
+	if own, ok := sg.owner[candidate]; ok {
+		return own, true
+	}
+	if !strings.Contains(candidate, ".") {
+		if own, ok := sg.owner[candidate+".service"]; ok {
+			return own, true
+		}
+	}
+	return "", false
+}
+
 // resolveService resolves a toggle service name (main unit, grouped unit,
 // short name without .service, or host unit name <stack>-<unit>) to its owning
 // service's main unit.
 func (sg *serviceGraph) resolveService(stackName, raw string) (string, bool) {
-	try := func(candidate string) (string, bool) {
-		if own, ok := sg.owner[candidate]; ok {
-			return own, true
-		}
-		if !strings.Contains(candidate, ".") {
-			if own, ok := sg.owner[candidate+".service"]; ok {
-				return own, true
-			}
-		}
-		return "", false
-	}
-	if own, ok := try(raw); ok {
+	if own, ok := sg.ownerOf(raw); ok {
 		return own, true
 	}
 	if stackName != "" {
 		if rest, ok := strings.CutPrefix(raw, stackName+"-"); ok && rest != "" {
-			if own, ok := try(rest); ok {
+			if own, ok := sg.ownerOf(rest); ok {
 				return own, true
 			}
 		}
@@ -284,13 +285,8 @@ func (sg *serviceGraph) parseMainUnits(stackName string, requested []string) (ma
 			}
 		}
 		if _, ok := sg.byUnit[u]; !ok {
-			if own, isSub := sg.owner[u]; isSub {
+			if own, isSub := sg.ownerOf(raw); isSub {
 				return nil, httpx.Unprocessable("unknown_service", "%q belongs to service %q; name %q instead", raw, own, own)
-			}
-			if !strings.Contains(raw, ".") {
-				if own, isSub := sg.owner[raw+".service"]; isSub {
-					return nil, httpx.Unprocessable("unknown_service", "%q belongs to service %q; name %q instead", raw, own, own)
-				}
 			}
 			return nil, httpx.Unprocessable("unknown_service", "stack %q has no service named %q", stackName, raw)
 		}
@@ -786,17 +782,8 @@ func (s *Service) systemdDependents(ctx context.Context, stack string, units []s
 		return nil
 	}
 	out := map[string][]string{}
-	for _, block := range strings.Split(res.Stdout, "\n\n") {
-		p := map[string]string{}
-		for _, line := range strings.Split(block, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				p[k] = v
-			}
-		}
+	for _, p := range parseSystemctlShow(res.Stdout) {
 		id := p["Id"]
-		if id == "" {
-			continue
-		}
 		for _, dep := range slices.Concat(strings.Fields(p["RequiredBy"]), strings.Fields(p["BoundBy"])) {
 			if !slices.Contains(out[id], dep) {
 				out[id] = append(out[id], dep)
@@ -869,21 +856,63 @@ func parseUnitHardDeps(content string, reqs, binds *[]string) {
 			continue
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		var dst *[]string
 		switch k {
 		case "Requires":
-			if v == "" {
-				*reqs = nil
-			} else {
-				*reqs = append(*reqs, strings.Fields(v)...)
-			}
+			dst = reqs
 		case "BindsTo":
-			if v == "" {
-				*binds = nil
-			} else {
-				*binds = append(*binds, strings.Fields(v)...)
-			}
+			dst = binds
+		default:
+			continue
+		}
+		if v == "" {
+			*dst = nil
+		} else {
+			*dst = append(*dst, strings.Fields(v)...)
 		}
 	}
+}
+
+// activeManifest returns r's current generation and its manifest once built,
+// or (nil, targetManifest) before the first build.
+func (s *Service) activeManifest(ctx context.Context, r store.Stack) (*store.StackGeneration, Manifest, error) {
+	g, err := s.generation(ctx, r)
+	if err != nil {
+		return nil, Manifest{}, err
+	}
+	if g != nil {
+		m, err := s.genManifest(g)
+		return g, m, err
+	}
+	m, err := s.targetManifest(r)
+	return nil, m, err
+}
+
+// carryOver preserves entries from prev that are absent from the current
+// manifest (inCurrent returns false) and not already present in next.
+func carryOver(next, prev []string, inCurrent func(string) bool) []string {
+	out := slices.Clone(next)
+	for _, item := range prev {
+		if !inCurrent(item) && !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (s *Service) persistLiveMasks(ctx context.Context, r store.Stack, running bool, oldMasks, newMasks []string) error {
+	if err := s.writeMasks(r.Name, newMasks); err != nil {
+		return fmt.Errorf("writing the stack's disabled services: %w", err)
+	}
+	if running {
+		if err := s.applyLiveMasks(ctx, r, oldMasks, newMasks); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	s.unitsAt = time.Time{}
+	s.mu.Unlock()
+	return nil
 }
 
 // CheckEnabled evaluates a proposed disabled-services and declined-grants
@@ -924,23 +953,14 @@ func (s *Service) CheckEnabled(ctx context.Context, name string, in StackEnabled
 			}
 		}
 	} else {
-		g, err = s.generation(ctx, r)
+		g, m, err = s.activeManifest(ctx, r)
 		if err != nil {
 			return StackEnabledCheck{}, err
 		}
 		if g != nil {
-			m, err = s.genManifest(g)
-			if err != nil {
-				return StackEnabledCheck{}, err
-			}
 			running = s.isRunning(ctx, name)
 			frozen := running && s.frozen(ctx, name)
 			edges = s.extraServiceEdges(ctx, name, m, g, running, frozen)
-		} else {
-			m, err = s.targetManifest(r)
-			if err != nil {
-				return StackEnabledCheck{}, err
-			}
 		}
 	}
 
@@ -1003,21 +1023,9 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 	if err != nil {
 		return Stack{}, err
 	}
-	g, err := s.generation(ctx, r)
+	g, m, err := s.activeManifest(ctx, r)
 	if err != nil {
 		return Stack{}, err
-	}
-	var m Manifest
-	if g != nil {
-		m, err = s.genManifest(g)
-		if err != nil {
-			return Stack{}, err
-		}
-	} else {
-		m, err = s.targetManifest(r)
-		if err != nil {
-			return Stack{}, err
-		}
 	}
 	approved, hasApproved, err := s.approvedManifest(r)
 	if err != nil {
@@ -1047,13 +1055,12 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 		}
 		// Keep disabled entries stored for services that only exist in a
 		// pending approved update not yet built.
-		nextDisabledToStore = slices.Clone(nextDisabled)
+		nextDisabledToStore = nextDisabled
 		if g != nil && hasApproved {
-			for _, u := range disabledServicesFor(prevDisabled, approved) {
-				if _, inGen := sg.byUnit[u]; !inGen && !slices.Contains(nextDisabledToStore, u) {
-					nextDisabledToStore = append(nextDisabledToStore, u)
-				}
-			}
+			nextDisabledToStore = carryOver(nextDisabledToStore, disabledServicesFor(prevDisabled, approved), func(u string) bool {
+				_, ok := sg.byUnit[u]
+				return ok
+			})
 		}
 		if g != nil {
 			oldGenMasks = viewEnabled(m, prevDisabled, prevDeclined).masks
@@ -1073,14 +1080,12 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 		}
 		// Keep declined entries stored for grants that only exist in a pending
 		// approved update not yet built.
-		nextDeclinedToStore = slices.Clone(nextDeclined)
+		nextDeclinedToStore = nextDeclined
 		if g != nil && hasApproved {
 			genKeys := manifestGrantKeys(m)
-			for _, k := range liveDeclined(prevDeclined, approved) {
-				if !slices.Contains(genKeys, k) && !slices.Contains(nextDeclinedToStore, k) {
-					nextDeclinedToStore = append(nextDeclinedToStore, k)
-				}
-			}
+			nextDeclinedToStore = carryOver(nextDeclinedToStore, liveDeclined(prevDeclined, approved), func(k string) bool {
+				return slices.Contains(genKeys, k)
+			})
 		}
 		if err := s.grantClash(ctx, name, filterManifest(m, nextDeclinedToStore).GrantEntries()); err != nil {
 			return Stack{}, err
@@ -1114,17 +1119,9 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 	}
 
 	if updateDisabled && g != nil {
-		if err := s.writeMasks(name, newGenMasks); err != nil {
-			return Stack{}, fmt.Errorf("writing the stack's disabled services: %w", err)
+		if err := s.persistLiveMasks(ctx, r, running, oldGenMasks, newGenMasks); err != nil {
+			return Stack{}, err
 		}
-		if running {
-			if err := s.applyLiveMasks(ctx, r, oldGenMasks, newGenMasks); err != nil {
-				return Stack{}, err
-			}
-		}
-		s.mu.Lock()
-		s.unitsAt = time.Time{}
-		s.mu.Unlock()
 	}
 	if updateDeclined {
 		if hasApproved {
@@ -1199,16 +1196,14 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		if err != nil {
 			return Stack{}, err
 		}
-		nextDeclined = slices.Clone(validated)
+		nextDeclined = validated
 		// Preserve declined choices for grants that only exist in the still-running
 		// generation until the approved update switches to fetched.
 		if g != nil {
 			fetchedKeys := manifestGrantKeys(fetched)
-			for _, k := range liveDeclined(prevDeclined, gm) {
-				if !slices.Contains(fetchedKeys, k) && !slices.Contains(nextDeclined, k) {
-					nextDeclined = append(nextDeclined, k)
-				}
-			}
+			nextDeclined = carryOver(nextDeclined, liveDeclined(prevDeclined, gm), func(k string) bool {
+				return slices.Contains(fetchedKeys, k)
+			})
 		}
 		updateDeclined = true
 	} else if hasApproved && len(nextDeclined) > 0 {
@@ -1244,15 +1239,14 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		if err != nil {
 			return Stack{}, err
 		}
-		nextDisabledToStore = slices.Clone(nextDisabled)
+		nextDisabledToStore = nextDisabled
 		if g != nil {
 			// Preserve disabled entries for services that only exist in the
 			// still-running generation until the update switches to fetched.
-			for _, u := range disabledServicesFor(prevDisabled, gm) {
-				if _, inFetched := sg.byUnit[u]; !inFetched && !slices.Contains(nextDisabledToStore, u) {
-					nextDisabledToStore = append(nextDisabledToStore, u)
-				}
-			}
+			nextDisabledToStore = carryOver(nextDisabledToStore, disabledServicesFor(prevDisabled, gm), func(u string) bool {
+				_, ok := sg.byUnit[u]
+				return ok
+			})
 			oldGenMasks = viewEnabled(gm, prevDisabled, prevDeclined).masks
 			newGenMasks = viewEnabled(gm, nextDisabledToStore, prevDeclined).masks
 			if running && !slices.Equal(oldGenMasks, newGenMasks) && frozen {
@@ -1300,17 +1294,9 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 		return Stack{}, err
 	}
 	if req.Disabled != nil && g != nil {
-		if err := s.writeMasks(name, newGenMasks); err != nil {
-			return Stack{}, fmt.Errorf("writing the stack's disabled services: %w", err)
+		if err := s.persistLiveMasks(ctx, r, running, oldGenMasks, newGenMasks); err != nil {
+			return Stack{}, err
 		}
-		if running {
-			if err := s.applyLiveMasks(ctx, r, oldGenMasks, newGenMasks); err != nil {
-				return Stack{}, err
-			}
-		}
-		s.mu.Lock()
-		s.unitsAt = time.Time{}
-		s.mu.Unlock()
 	}
 	s.log.Info("stack approved", "stack", name, "rev", req.Rev)
 	// Approving a path with a default chooses that directory; it stays the
@@ -1366,15 +1352,7 @@ func (s *Service) reconcileForStart(ctx context.Context, r store.Stack, g *store
 	if len(storedDis) == 0 {
 		return r, nil
 	}
-	var edges []serviceEdge
-	if g != nil && g.System != "" {
-		for _, u := range m.Health.Units {
-			for _, target := range unitFileHardDeps(g.System, u) {
-				edges = append(edges, serviceEdge{Dependent: u, Needed: target})
-			}
-		}
-	}
-	sg := newServiceGraph(m, edges...)
+	sg := newServiceGraph(m, s.extraServiceEdges(ctx, r.Name, m, g, false, false)...)
 	closed, added, blocker := closeDisabled(sg, storedDis)
 	if blocker != nil {
 		return r, blockerProblem(r.Name, blocker)
@@ -1382,13 +1360,12 @@ func (s *Service) reconcileForStart(ctx context.Context, r store.Stack, g *store
 	if len(added) == 0 {
 		return r, nil
 	}
-	toStore := slices.Clone(closed)
+	toStore := closed
 	if approved, hasApproved, err := s.approvedManifest(r); err == nil && hasApproved {
-		for _, u := range disabledServicesFor(storedDis, approved) {
-			if _, inM := sg.byUnit[u]; !inM && !slices.Contains(toStore, u) {
-				toStore = append(toStore, u)
-			}
-		}
+		toStore = carryOver(toStore, disabledServicesFor(storedDis, approved), func(u string) bool {
+			_, ok := sg.byUnit[u]
+			return ok
+		})
 	}
 	encoded := encodeMasks(toStore)
 	if err := s.st.Queries().SetStackMaskedUnits(ctx, store.SetStackMaskedUnitsParams{
@@ -1425,39 +1402,29 @@ func restoreEnabled(m Manifest, lockedDisabled, lockedDeclined []string) (disabl
 	return disabled, declined, effective
 }
 
-// storedMasks are the disabled services (by main unit) stored on r.
-func storedMasks(r store.Stack) []string {
+func decodeStringList(raw string) []string {
 	var out []string
-	if r.MaskedUnits == "" || json.Unmarshal([]byte(r.MaskedUnits), &out) != nil {
+	if raw == "" || json.Unmarshal([]byte(raw), &out) != nil {
 		return nil
 	}
 	return out
 }
 
-func encodeMasks(masks []string) string {
-	if masks == nil {
-		masks = []string{}
+func encodeStringList(xs []string) string {
+	if xs == nil {
+		xs = []string{}
 	}
-	b, _ := json.Marshal(masks)
+	b, _ := json.Marshal(xs)
 	return string(b)
 }
+
+// storedMasks are the disabled services (by main unit) stored on r.
+func storedMasks(r store.Stack) []string { return decodeStringList(r.MaskedUnits) }
+func encodeMasks(masks []string) string  { return encodeStringList(masks) }
 
 // storedDeclined are the grant keys r's operator declined, as stored.
-func storedDeclined(r store.Stack) []string {
-	var out []string
-	if r.DeclinedGrants == "" || json.Unmarshal([]byte(r.DeclinedGrants), &out) != nil {
-		return nil
-	}
-	return out
-}
-
-func encodeDeclined(keys []string) string {
-	if keys == nil {
-		keys = []string{}
-	}
-	b, _ := json.Marshal(keys)
-	return string(b)
-}
+func storedDeclined(r store.Stack) []string { return decodeStringList(r.DeclinedGrants) }
+func encodeDeclined(keys []string) string   { return encodeStringList(keys) }
 
 // disabledServicesFor returns the main units of m's resolved services that are
 // present in stored and not marked required, in m.ResolvedServices() order.

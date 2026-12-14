@@ -3,6 +3,7 @@ package stacks
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,11 +41,7 @@ func FormatManifest(data []byte) ([]byte, error) {
 		Schema string `json:"$schema"`
 	}
 	_ = json.Unmarshal(data, &head)
-	v, err := v1FromManifest(m, head.Schema)
-	if err != nil {
-		return nil, err
-	}
-	root := v1ManifestNode(v, m.GrantEntries())
+	root := manifestNode(m, head.Schema)
 	setVersionField(&root, vm.MinVersion)
 	var buf bytes.Buffer
 	writeNode(&buf, root, 0, 0, false, true)
@@ -73,27 +70,28 @@ func setVersionField(root *jsonNode, ver string) {
 	}
 }
 
+func resolveSchemaDef(s, defs map[string]any) map[string]any {
+	if ref, ok := s["$ref"].(string); ok {
+		if name, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
+			if target, ok := defs[name].(map[string]any); ok {
+				return target
+			}
+		}
+	}
+	return s
+}
+
 // minManifestMinor returns the lowest 1.x minor that defines every field
 // present in node, reading each property's x-since from schema.
 func minManifestMinor(node jsonNode, schema map[string]any) int {
 	defs, _ := schema["definitions"].(map[string]any)
-	resolve := func(s map[string]any) map[string]any {
-		if ref, ok := s["$ref"].(string); ok {
-			if name, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
-				if target, ok := defs[name].(map[string]any); ok {
-					return target
-				}
-			}
-		}
-		return s
-	}
 	maxMinor := 0
 	var walk func(n jsonNode, s map[string]any)
 	walk = func(n jsonNode, s map[string]any) {
 		if s == nil {
 			return
 		}
-		s = resolve(s)
+		s = resolveSchemaDef(s, defs)
 		if n.obj != nil {
 			props, _ := s["properties"].(map[string]any)
 			for _, f := range n.obj {
@@ -166,37 +164,37 @@ func arrayNode(items []jsonNode) jsonNode {
 	return jsonNode{array: items}
 }
 
-// v1ManifestNode builds the ordered JSON tree for a version 1.x manifest,
+// manifestNode builds the ordered JSON tree for a version 1.x manifest,
 // dropping values equal to their defaults (including guessed icons and
 // default health.units).
-func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
+func manifestNode(m Manifest, schema string) jsonNode {
 	var fields []jsonField
 	add := func(k string, val jsonNode) { fields = append(fields, jsonField{key: k, val: val}) }
 
 	// Schema & identity.
-	if v.Schema != "" {
-		add("$schema", strNode(v.Schema))
+	if schema != "" {
+		add("$schema", strNode(schema))
 	}
-	add("version", strNode(v.Version))
-	add("name", strNode(v.Name))
-	if v.Description != "" {
-		add("description", strNode(v.Description))
+	add("version", strNode(manifestV1Version(m.Version)))
+	add("name", strNode(m.Name))
+	if m.Description != "" {
+		add("description", strNode(m.Description))
 	}
-	if v.Nixpkgs != "" {
-		add("nixpkgs", strNode(v.Nixpkgs))
+	if m.Nixpkgs != "" {
+		add("nixpkgs", strNode(m.Nixpkgs))
 	}
-	if v.Icon != "" && v.Icon != v.Name {
-		add("icon", strNode(v.Icon))
+	if m.Icon != "" && m.Icon != m.Name {
+		add("icon", strNode(m.Icon))
 	}
-	if v.AppsPinned {
+	if m.AppsPinned {
 		add("apps_pinned", boolNode(true))
 	}
 
 	// Services.
-	if len(v.Services) > 0 {
-		items := make([]jsonNode, len(v.Services))
-		for i, s := range v.Services {
-			items[i] = v1ServiceMetaNode(s)
+	if len(m.Services) > 0 {
+		items := make([]jsonNode, len(m.Services))
+		for i, s := range m.Services {
+			items[i] = serviceMetaNode(s)
 		}
 		add("services", arrayNode(items))
 	}
@@ -207,7 +205,7 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 		if spec.Format == nil {
 			continue
 		}
-		if node, ok := spec.Format(entriesOfKind(grants, spec.Kind)); ok {
+		if node, ok := spec.Format(entriesOfKind(m.grants, spec.Kind)); ok {
 			gFields = append(gFields, jsonField{key: spec.JSONKey, val: node})
 		}
 	}
@@ -216,41 +214,23 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 	}
 
 	// Variables.
-	if len(v.Variables) > 0 {
-		items := make([]jsonNode, len(v.Variables))
-		for i, vr := range v.Variables {
-			items[i] = variableNode(Variable{
-				Name:        vr.Name,
-				Kind:        vr.Kind,
-				Description: vr.Description,
-				Required:    vr.Required,
-				Default:     vr.Default,
-				Mount:       vr.Mount,
-				ReadOnly:    vr.ReadOnly,
-				Type:        vr.Type,
-				Enum:        vr.Enum,
-				Owner:       vr.Owner,
-				Group:       vr.Group,
-				Single:      vr.Single,
-			})
+	if len(m.Variables) > 0 {
+		items := make([]jsonNode, len(m.Variables))
+		for i, vr := range m.Variables {
+			items[i] = variableNode(vr)
 		}
 		add("variables", arrayNode(items))
 	}
 
 	// Added folders.
-	if v.AddedFolders != nil {
-		add("added_folders", addedFoldersNode(AddedFoldersHint{
-			Under:       v.AddedFolders.Under,
-			Label:       v.AddedFolders.Label,
-			Description: v.AddedFolders.Description,
-			ReadOnly:    v.AddedFolders.ReadOnly,
-		}))
+	if m.AddedFolders != nil {
+		add("added_folders", addedFoldersNode(*m.AddedFolders))
 	}
 
 	// Scratch.
-	if len(v.Scratch) > 0 {
-		items := make([]jsonNode, len(v.Scratch))
-		for i, d := range v.Scratch {
+	if len(m.Scratch) > 0 {
+		items := make([]jsonNode, len(m.Scratch))
+		for i, d := range m.Scratch {
 			items[i] = objNode(
 				jsonField{key: "path", val: strNode(d.Path)},
 				jsonField{key: "min_mb", val: intNode(d.MinMB)},
@@ -261,49 +241,23 @@ func v1ManifestNode(v v1Manifest, grants []GrantEntry) jsonNode {
 	}
 
 	// Backup.
-	if b := v.Backup; b != nil && (b.Prepare != "" || b.After != "" || b.Restored != "" || len(b.Folders) > 0) {
-		folders := make([]BackupDir, len(b.Folders))
-		for i, f := range b.Folders {
-			ex := make([]BackupIgnore, len(f.Exclude))
-			for j, x := range f.Exclude {
-				ex[j] = BackupIgnore{Pattern: x.Pattern, Reason: x.Reason}
-			}
-			folders[i] = BackupDir{Label: f.Label, Path: f.Path, Variable: f.Variable, Exclude: ex}
-		}
-		add("backup", backupNode(Backup{Prepare: b.Prepare, After: b.After, Restored: b.Restored, Folders: folders}))
+	if !m.Backup.empty() {
+		add("backup", backupNode(*m.Backup))
 	}
 
 	// Health (units omitted when equal to the services default).
-	if h := v.Health; h != nil {
-		units := h.Units
-		if len(units) > 0 && equalStringSlices(units, defaultV1HealthUnits(v.Services)) {
-			units = nil
-		}
-		var hp *HTTPProbe
-		if h.HTTP != nil {
-			hp = &HTTPProbe{Port: h.HTTP.Port, Path: h.HTTP.Path}
-		}
-		if len(units) > 0 || hp != nil {
-			add("health", healthNode(Health{Units: units, HTTP: hp}))
-		}
+	units := m.Health.Units
+	if len(units) > 0 && slices.Equal(units, defaultServiceHealthUnits(m.Services)) {
+		units = nil
+	}
+	if len(units) > 0 || m.Health.HTTP != nil {
+		add("health", healthNode(Health{Units: units, HTTP: m.Health.HTTP}))
 	}
 
 	return objNode(fields...)
 }
 
-func equalStringSlices(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func v1ServiceMetaNode(s v1ServiceMeta) jsonNode {
+func serviceMetaNode(s ServiceMeta) jsonNode {
 	fields := []jsonField{{key: "unit", val: strNode(s.Unit)}}
 	if s.Label != "" {
 		fields = append(fields, jsonField{key: "label", val: strNode(s.Label)})
@@ -320,8 +274,8 @@ func v1ServiceMetaNode(s v1ServiceMeta) jsonNode {
 	if s.Package != "" {
 		fields = append(fields, jsonField{key: "package", val: strNode(s.Package)})
 	}
-	if len(s.With) > 0 {
-		fields = append(fields, jsonField{key: "with", val: strArrayNode(s.With)})
+	if len(s.Units) > 0 {
+		fields = append(fields, jsonField{key: "with", val: strArrayNode(s.Units)})
 	}
 	if len(s.Needs) > 0 {
 		fields = append(fields, jsonField{key: "needs", val: strArrayNode(s.Needs)})

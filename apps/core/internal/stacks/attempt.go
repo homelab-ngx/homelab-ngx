@@ -146,70 +146,46 @@ func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 	}
 }
 
+var attemptNotices = map[string]struct {
+	okTitle  string
+	okCode   notifications.Code
+	failCode notifications.Code
+}{
+	attemptInstall:  {"installed", notifications.CodeStackInstalled, notifications.CodeStackInstallFailed},
+	attemptUpdate:   {"updated", notifications.CodeStackUpdated, notifications.CodeStackUpdateFailed},
+	attemptRollback: {"rolled back", notifications.CodeStackRolledBack, notifications.CodeStackRollbackFailed},
+}
+
 func (s *Service) notifyAttempt(ctx context.Context, stack, kind, result, reason string) {
 	if s.notifier == nil || stack == "" {
 		return
 	}
-	path := "/stacks/" + stack
-	var msg notifications.Message
-	switch kind {
-	case attemptInstall:
-		msg = notifications.Message{
-			Severity: notifications.Alert, Title: "Stack " + stack + " install failed", Body: reason,
-			Path: path, Event: "stack.install", Key: "stack-install:" + stack,
-		}
-		if result == resultHealthy {
-			msg.Severity, msg.Title, msg.Body = notifications.Info, "Stack "+stack+" installed", ""
-		}
-	case attemptUpdate:
-		msg = notifications.Message{
-			Severity: notifications.Alert, Title: "Stack " + stack + " update failed", Body: reason,
-			Path: path, Event: "stack.update", Key: "stack-update:" + stack,
-		}
-		if result == resultHealthy {
-			msg.Severity, msg.Title, msg.Body = notifications.Info, "Stack "+stack+" updated", ""
-		} else if result == resultBuildFailed {
-			msg.Title = "Stack " + stack + " build failed"
-		}
-	case attemptRollback:
-		msg = notifications.Message{
-			Severity: notifications.Alert, Title: "Stack " + stack + " rollback failed", Body: reason,
-			Path: path, Event: "stack.rollback", Key: "stack-rollback:" + stack,
-		}
-		if result == resultHealthy {
-			msg.Severity, msg.Title, msg.Body = notifications.Info, "Stack "+stack+" rolled back", ""
-		}
-	default:
+	spec, ok := attemptNotices[kind]
+	if !ok {
 		return
 	}
-	msg.Fields = notifications.Fields{"stack": stack}
+	msg := notifications.Message{
+		Severity: notifications.Alert,
+		Title:    "Stack " + stack + " " + kind + " failed",
+		Body:     reason,
+		Path:     "/stacks/" + stack,
+		Event:    "stack." + kind,
+		Key:      "stack-" + kind + ":" + stack,
+		Code:     spec.failCode,
+		Fields:   notifications.Fields{"stack": stack},
+	}
+	switch {
+	case result == resultHealthy:
+		msg.Severity, msg.Title, msg.Body, msg.Code = notifications.Info, "Stack "+stack+" "+spec.okTitle, "", spec.okCode
+	case kind == attemptUpdate && result == resultBuildFailed:
+		msg.Title, msg.Code = "Stack "+stack+" build failed", notifications.CodeStackBuildFailed
+	}
 	if msg.Severity == notifications.Alert {
 		msg.Fields["error"] = reason
 	}
-	msg.Code = attemptCode(kind, result)
 	if _, err := s.notifier.Send(ctx, msg); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("stack attempt notification not delivered", "stack", stack, "kind", kind, "error", err)
 	}
-}
-
-// attemptCode is the notification code of an attempt of kind that ended with result.
-func attemptCode(kind, result string) notifications.Code {
-	ok := result == resultHealthy
-	switch {
-	case kind == attemptInstall && ok:
-		return notifications.CodeStackInstalled
-	case kind == attemptInstall:
-		return notifications.CodeStackInstallFailed
-	case kind == attemptUpdate && ok:
-		return notifications.CodeStackUpdated
-	case kind == attemptUpdate && result == resultBuildFailed:
-		return notifications.CodeStackBuildFailed
-	case kind == attemptUpdate:
-		return notifications.CodeStackUpdateFailed
-	case kind == attemptRollback && ok:
-		return notifications.CodeStackRolledBack
-	}
-	return notifications.CodeStackRollbackFailed
 }
 
 // setResult records an outcome that is not plain success or failure.

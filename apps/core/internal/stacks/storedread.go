@@ -64,12 +64,8 @@ func storedMinor(v string) int {
 // (each field's x-since in the schema) and every rule it relies on (the grant
 // kinds' MinMinor). Manifest validation computes it; the host stores it with
 // the manifest.
-func manifestMinMinor(m Manifest) (int, error) {
-	v, err := v1FromManifest(m, "")
-	if err != nil {
-		return 0, err
-	}
-	return minorOfNode(v1ManifestNode(v, m.GrantEntries()), m), nil
+func manifestMinMinor(m Manifest) int {
+	return minorOfNode(manifestNode(m, ""), m)
 }
 
 func minorOfNode(root jsonNode, m Manifest) int {

@@ -172,40 +172,36 @@ func (c *iconCache) file(ctx context.Context, url, rel string, env []string) (Ic
 	return Icon{Type: typ, Data: data}, nil
 }
 
-// slug serves an icon from the set: from dir when it was fetched before,
-// otherwise downloaded once, the SVG first and the PNG when there is none.
-// A slug the set does not have is remembered for iconMissFor, a failed
-// download for iconErrFor.
-func (c *iconCache) slug(slug string) (Icon, error) {
-	if !slugRE.MatchString(slug) {
-		return Icon{}, noIcon("%q is not an icon name", slug)
-	}
-	if ic, ok := c.onDisk(slug); ok {
+var slugExts = []string{".svg", ".png"}
+
+// cached serves an icon from dir when previously fetched, otherwise fetches it
+// once via singleflight, backing off on misses (iconMissFor) and errors (iconErrFor).
+func (c *iconCache) cached(key, diskName string, exts []string, fetch func() (Icon, error)) (Icon, error) {
+	if ic, ok := c.fromDisk(diskName, exts); ok {
 		return ic, nil
 	}
 	c.mu.Lock()
-	miss, ok := c.misses[slug]
+	miss, ok := c.misses[key]
 	c.mu.Unlock()
 	if ok && c.now().Before(miss.until) {
 		return Icon{}, miss.err
 	}
-	v, err, _ := c.flight.Do("slug "+slug, func() (any, error) {
-		if ic, ok := c.onDisk(slug); ok {
+	v, err, _ := c.flight.Do(key, func() (any, error) {
+		if ic, ok := c.fromDisk(diskName, exts); ok {
 			return ic, nil
 		}
-		ic, err := c.download(slug)
+		ic, err := fetch()
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if err != nil {
 			wait := iconErrFor
-			var p *httpx.Problem
-			if errors.As(err, &p) && p.Code == "no_icon" {
+			if problemIs(err, "no_icon") {
 				wait = iconMissFor
 			}
-			c.misses[slug] = iconMiss{until: c.now().Add(wait), err: err}
+			c.misses[key] = iconMiss{until: c.now().Add(wait), err: err}
 			return nil, err
 		}
-		delete(c.misses, slug)
+		delete(c.misses, key)
 		return ic, nil
 	})
 	if err != nil {
@@ -214,17 +210,30 @@ func (c *iconCache) slug(slug string) (Icon, error) {
 	return v.(Icon), nil
 }
 
-// onDisk is the slug's icon as fetched before.
-func (c *iconCache) onDisk(slug string) (Icon, bool) {
+// fromDisk returns the cached icon file under name with any of exts.
+func (c *iconCache) fromDisk(name string, exts []string) (Icon, bool) {
 	if c.dir == "" {
 		return Icon{}, false
 	}
-	for _, ext := range []string{".svg", ".png"} {
-		if data, err := os.ReadFile(filepath.Join(c.dir, slug+ext)); err == nil {
+	for _, ext := range exts {
+		if data, err := os.ReadFile(filepath.Join(c.dir, name+ext)); err == nil {
 			return Icon{Type: iconTypes[ext], Data: data}, true
 		}
 	}
 	return Icon{}, false
+}
+
+// slug serves an icon from the set: from dir when it was fetched before,
+// otherwise downloaded once, the SVG first and the PNG when there is none.
+// A slug the set does not have is remembered for iconMissFor, a failed
+// download for iconErrFor.
+func (c *iconCache) slug(slug string) (Icon, error) {
+	if !slugRE.MatchString(slug) {
+		return Icon{}, noIcon("%q is not an icon name", slug)
+	}
+	return c.cached("slug "+slug, slug, slugExts, func() (Icon, error) {
+		return c.download(slug)
+	})
 }
 
 // download fetches the slug's SVG, or its PNG when the set has no SVG, and

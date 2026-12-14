@@ -244,18 +244,8 @@ func (s *Service) startInTurn(ctx context.Context, names []string) {
 	s.startsMu.Lock()
 	defer s.startsMu.Unlock()
 	for _, name := range names {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.waitOp(ctx, name) != nil {
 			return
-		}
-		s.mu.Lock()
-		busy := s.ops[name]
-		s.mu.Unlock()
-		if busy != nil {
-			select {
-			case <-busy.done:
-			case <-ctx.Done():
-				return
-			}
 		}
 		if _, err := s.row(ctx, name); err != nil || s.isRunning(ctx, name) {
 			continue // removed, or started since

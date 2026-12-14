@@ -455,13 +455,7 @@ func withStackRelay(args []string, bin string) []string {
 
 // bootedArgs are the arguments the stack's container was last booted with,
 // or nil when that is not recorded (booted by a daemon before the record).
-func bootedArgs(r store.Stack) []string {
-	var a []string
-	if r.BootedArgs == "" || json.Unmarshal([]byte(r.BootedArgs), &a) != nil {
-		return nil
-	}
-	return a
-}
+func bootedArgs(r store.Stack) []string { return decodeStringList(r.BootedArgs) }
 
 // prepare creates what nspawn needs before the first boot: the profile
 // directory, a root it accepts as an OS tree and the network file. The stack's

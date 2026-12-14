@@ -17,14 +17,6 @@ import (
 // name while it has none). Type is the service type, Port the host port a
 // LAN port grant forwards, and TXT its text record as key=value strings.
 type Announce struct {
-	Name   string
-	Type   string
-	Port   int
-	TXT    []string
-	Reason string
-}
-
-type v1Announce struct {
 	Name   string   `json:"name,omitempty"`
 	Type   string   `json:"type"`
 	Port   int      `json:"port,omitempty"`
@@ -113,7 +105,7 @@ func init() {
 		FormatOrder: 50,
 		JSONKey:     "announce",
 		FieldNames:  []StackGrantFieldName{GrantFieldName, GrantFieldPort, GrantFieldTXT},
-		WireType:    reflect.TypeOf(v1Announce{}),
+		WireType:    reflect.TypeOf(Announce{}),
 		SchemaType:  "array",
 		SchemaChecks: []schemaPropCheck{
 			{Property: "type", Pattern: announceTypeRE.String()},
@@ -122,17 +114,16 @@ func init() {
 			{Property: "reason", MaxLength: maxGrantReason},
 		},
 		Decode: func(raw json.RawMessage, _ string) ([]GrantEntry, error) {
-			var list []v1Announce
+			var list []Announce
 			if err := decodeGrant(raw, &list); err != nil {
 				return nil, err
 			}
 			out := make([]GrantEntry, len(list))
 			for i, a := range list {
-				var txt []string
-				if len(a.TXT) > 0 {
-					txt = slices.Clone(a.TXT)
+				if len(a.TXT) == 0 {
+					a.TXT = nil
 				}
-				out[i] = Announce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: txt, Reason: a.Reason}
+				out[i] = a
 			}
 			return out, nil
 		},
@@ -200,17 +191,7 @@ func init() {
 			}
 			return nil
 		},
-		Encode: func(entries []GrantEntry) (json.RawMessage, bool, error) {
-			if len(entries) == 0 {
-				return nil, false, nil
-			}
-			out := make([]v1Announce, len(entries))
-			for i, ent := range entries {
-				a := ent.(Announce)
-				out[i] = v1Announce{Name: a.Name, Type: a.Type, Port: a.Port, TXT: slices.Clone(a.TXT), Reason: a.Reason}
-			}
-			return marshalGrantJSON(out)
-		},
+		Encode: encodeGrantList[Announce],
 		Format: func(entries []GrantEntry) (jsonNode, bool) {
 			if len(entries) == 0 {
 				return jsonNode{}, false
