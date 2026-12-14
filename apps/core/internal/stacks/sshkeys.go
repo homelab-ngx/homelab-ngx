@@ -21,6 +21,7 @@ import (
 
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/source"
+	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 // HostSSHKeyName is the name of the host's default deploy key under
@@ -419,25 +420,10 @@ func (s *Service) SSHKeys(ctx context.Context) (StackSSHKeys, error) {
 	return out, nil
 }
 
-// ExportedSSHKey is one deploy key pair exported in plain text for a restic
-// server snapshot.
-type ExportedSSHKey struct {
-	Name       string
-	PrivateKey string
-	PublicKey  string
-}
-
-// ExportedSSHKeys holds every deploy key pair and the known_hosts file from
-// the host's SSH keys directory.
-type ExportedSSHKeys struct {
-	Keys       []ExportedSSHKey
-	KnownHosts string
-}
-
 // ExportSSHKeys reads all stack SSH deploy keys (private and public) and
 // known_hosts in plain text for the server snapshot.
-func (s *Service) ExportSSHKeys(_ context.Context) (ExportedSSHKeys, error) {
-	out := ExportedSSHKeys{Keys: []ExportedSSHKey{}}
+func (s *Service) ExportSSHKeys(_ context.Context) (stackbackup.SSHKeys, error) {
+	out := stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{}}
 	if s.sshKeys == nil {
 		return out, nil
 	}
@@ -474,13 +460,13 @@ func (s *Service) ExportSSHKeys(_ context.Context) (ExportedSSHKeys, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return out, fmt.Errorf("read ssh public key %q: %w", name, err)
 		}
-		out.Keys = append(out.Keys, ExportedSSHKey{
+		out.Keys = append(out.Keys, stackbackup.SSHKey{
 			Name:       name,
 			PrivateKey: string(priv),
 			PublicKey:  strings.TrimSpace(string(pub)),
 		})
 	}
-	slices.SortFunc(out.Keys, func(a, b ExportedSSHKey) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out.Keys, func(a, b stackbackup.SSHKey) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -489,7 +475,7 @@ func (s *Service) ExportSSHKeys(_ context.Context) (ExportedSSHKeys, error) {
 // lines to the file. Keys not in in stay: one may be in use by a stack
 // installed here. A server snapshot's restore uses it, so a private-repo
 // stack installs with the key its forge already trusts.
-func (s *Service) ImportSSHKeys(_ context.Context, in ExportedSSHKeys) error {
+func (s *Service) ImportSSHKeys(_ context.Context, in stackbackup.SSHKeys) error {
 	if s.sshKeys == nil {
 		return errors.New("this host keeps no ssh keys")
 	}

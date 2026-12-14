@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -376,7 +377,7 @@ func TestTestDestination(t *testing.T) {
 	h.mu.Unlock()
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--wait") || !strings.Contains(joined, "ProtectSystem=strict") ||
-		!strings.Contains(joined, "ReadWritePaths=-/mnt/disk/repo") || !strings.Contains(joined, "--unit=homelab-backup-test-") {
+		!strings.Contains(joined, "ReadWritePaths=-/mnt/disk/repo") || !strings.Contains(joined, fmt.Sprintf("--unit=homelab-backup-test-%d ", d.Id)) {
 		t.Errorf("test launch args = %v", args)
 	}
 	answer(runfile.ResultFailure, "wrong password for this repository", "")

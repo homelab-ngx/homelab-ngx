@@ -18,6 +18,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/systemd"
 )
@@ -147,22 +148,14 @@ type StackFolders struct {
 	Folders  []StackFolder
 }
 
-// StackBackupHooks are the lifecycle units a stack's manifest declares for
-// backup and restore.
-type StackBackupHooks struct {
-	Prepare  string
-	After    string
-	Restored string
-}
-
 // Stacks is what backups needs from the stacks: the recommended folders,
 // each stack's backup/restore hook units, ways to run them, metadata/key
 // exports for stack.json and server.json, and restore install/start hooks.
 type Stacks interface {
 	BackupFolders(ctx context.Context) ([]StackFolders, error)
-	BackupHooks(ctx context.Context, stack string) (StackBackupHooks, error)
-	BackupSnapshotData(ctx context.Context, stack string) (StackSnapshotData, error)
-	ExportSSHKeys(ctx context.Context) (ServerSnapshotSSHKeys, error)
+	BackupHooks(ctx context.Context, stack string) (stackbackup.Hooks, error)
+	BackupSnapshotData(ctx context.Context, stack string) (stackbackup.SnapshotData, error)
+	ExportSSHKeys(ctx context.Context) (stackbackup.SSHKeys, error)
 	RunPrepare(ctx context.Context, stack, unit string) error
 	RunAfter(ctx context.Context, stack, unit string) error
 	RunRestored(ctx context.Context, stack, unit string) error
@@ -171,9 +164,9 @@ type Stacks interface {
 	DefaultRestoreStateDir(ctx context.Context, stack string) (dir, missingArray string, err error)
 	CheckRestoreManifest(rawManifest json.RawMessage, minVersion, coreVersion string) error
 	PrepareRestoreStateDir(ctx context.Context, stack string) (dir string, created bool, err error)
-	InstallFromBackup(ctx context.Context, snap StackSnapshot) error
+	InstallFromBackup(ctx context.Context, in stackbackup.RestoreInput) error
 	StartAndWait(ctx context.Context, stack string) error
-	RestoreLinks(ctx context.Context, links []StackSnapshotLink) error
+	RestoreLinks(ctx context.Context, links []stackbackup.Link) error
 }
 
 // Subvolume is one bcachefs subvolume on a mounted array.

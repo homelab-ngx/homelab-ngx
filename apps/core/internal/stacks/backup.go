@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -57,15 +58,6 @@ type BackupFolder struct {
 	// Error says why the folder has no host path; the other folders are
 	// still listed.
 	Error string
-}
-
-// BackupHooks are the lifecycle units a stack's manifest declares for backup
-// and restore: Prepare before copying, After after snapshots finish, and
-// Restored once after a restore when the stack is running.
-type BackupHooks struct {
-	Prepare  string
-	After    string
-	Restored string
 }
 
 // BackupExclude is a pattern a stack leaves out of a recommended folder.
@@ -228,72 +220,12 @@ func (s *Service) backupHostPath(name string, ev enabledView, vars []storedVar, 
 	return p, BackupFolderKindState, "", err
 }
 
-// BackupStackData holds everything a restic stack snapshot writes to
-// /homelab/stack.json for one stack: lock fields, approved manifest, plain-text
-// variables, links, added folders and added egress.
-type BackupStackData struct {
-	Name           string
-	Source         string
-	URL            string
-	Commit         string
-	Manifest       json.RawMessage
-	MinVersion     string
-	Subnet         string
-	Autostart      bool
-	WantRunning    bool
-	Label          string
-	QuietUpdates   string
-	MaskedUnits    []string
-	DeclinedGrants []string
-	Nixpkgs        string
-	NixpkgsRev     string
-	SSHKey         string
-	Variables      []BackupStackVar
-	Links          []BackupStackLink
-	AddedFolders   []BackupStackAddedFolder
-	Egress         []BackupStackEgress
-}
-
-// BackupStackVar is one plain-text stack variable for stack.json.
-type BackupStackVar struct {
-	Name      string
-	Value     string
-	Secret    bool
-	ReadOnly  bool
-	UpdatedAt int64
-}
-
-// BackupStackLink is one added stack link involving the backed-up stack.
-type BackupStackLink struct {
-	From      string
-	To        string
-	TwoWay    bool
-	UpdatedAt int64
-}
-
-// BackupStackAddedFolder is one operator-added folder bind for stack.json.
-type BackupStackAddedFolder struct {
-	Host      string
-	Mount     string
-	ReadOnly  bool
-	UpdatedAt int64
-}
-
-// BackupStackEgress is one operator-added egress rule for stack.json.
-type BackupStackEgress struct {
-	To        string
-	Port      int
-	PortEnd   int
-	Proto     string
-	UpdatedAt int64
-}
-
 // BackupSnapshotData gathers the metadata and decrypted settings of stack name
 // for /homelab/stack.json in a restic stack snapshot.
-func (s *Service) BackupSnapshotData(ctx context.Context, name string) (BackupStackData, error) {
+func (s *Service) BackupSnapshotData(ctx context.Context, name string) (stackbackup.SnapshotData, error) {
 	r, err := s.row(ctx, name)
 	if err != nil {
-		return BackupStackData{}, err
+		return stackbackup.SnapshotData{}, err
 	}
 	disabled, declined := storedEnabled(r)
 	url := r.ApprovedUrl
@@ -314,13 +246,13 @@ func (s *Service) BackupSnapshotData(ctx context.Context, name string) (BackupSt
 	}
 	vf, err := s.loadStored(r.Name)
 	if err != nil {
-		return BackupStackData{}, fmt.Errorf("read variables for stack %s: %w", r.Name, err)
+		return stackbackup.SnapshotData{}, fmt.Errorf("read variables for stack %s: %w", r.Name, err)
 	}
 	allLinks, err := s.loadLinkRecords(ctx)
 	if err != nil {
-		return BackupStackData{}, fmt.Errorf("read links for stack %s: %w", r.Name, err)
+		return stackbackup.SnapshotData{}, fmt.Errorf("read links for stack %s: %w", r.Name, err)
 	}
-	out := BackupStackData{
+	out := stackbackup.SnapshotData{
 		Name:           r.Name,
 		Source:         r.Source,
 		URL:            url,
@@ -337,30 +269,30 @@ func (s *Service) BackupSnapshotData(ctx context.Context, name string) (BackupSt
 		Nixpkgs:        r.Nixpkgs,
 		NixpkgsRev:     r.NixpkgsRev,
 		SSHKey:         r.SshKey,
-		Variables:      make([]BackupStackVar, 0, len(vf.Variables)),
-		Links:          []BackupStackLink{},
-		AddedFolders:   make([]BackupStackAddedFolder, 0, len(vf.Folders)),
-		Egress:         make([]BackupStackEgress, 0, len(vf.Egress)),
+		Variables:      make([]stackbackup.Var, 0, len(vf.Variables)),
+		Links:          []stackbackup.Link{},
+		AddedFolders:   make([]stackbackup.AddedFolder, 0, len(vf.Folders)),
+		Egress:         make([]stackbackup.Egress, 0, len(vf.Egress)),
 	}
 	for _, v := range vf.Variables {
-		out.Variables = append(out.Variables, BackupStackVar{
+		out.Variables = append(out.Variables, stackbackup.Var{
 			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
 		})
 	}
 	for _, lr := range allLinks {
 		if lr.From == r.Name || lr.To == r.Name {
-			out.Links = append(out.Links, BackupStackLink{
+			out.Links = append(out.Links, stackbackup.Link{
 				From: lr.From, To: lr.To, TwoWay: lr.TwoWay, UpdatedAt: lr.UpdatedAt,
 			})
 		}
 	}
 	for _, af := range vf.Folders {
-		out.AddedFolders = append(out.AddedFolders, BackupStackAddedFolder{
+		out.AddedFolders = append(out.AddedFolders, stackbackup.AddedFolder{
 			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
 		})
 	}
 	for _, eg := range vf.Egress {
-		out.Egress = append(out.Egress, BackupStackEgress{
+		out.Egress = append(out.Egress, stackbackup.Egress{
 			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
 		})
 	}
@@ -436,19 +368,19 @@ func resolveExisting(p string) (string, error) {
 
 // BackupHooks returns the backup and restore hook units of stack, from the
 // manifest of its current generation (the approved one while nothing is built).
-func (s *Service) BackupHooks(ctx context.Context, stack string) (BackupHooks, error) {
+func (s *Service) BackupHooks(ctx context.Context, stack string) (stackbackup.Hooks, error) {
 	r, err := s.row(ctx, stack)
 	if err != nil {
-		return BackupHooks{}, err
+		return stackbackup.Hooks{}, err
 	}
 	m, err := s.folderManifest(ctx, r)
 	if err != nil {
-		return BackupHooks{}, err
+		return stackbackup.Hooks{}, err
 	}
 	if m.Backup == nil {
-		return BackupHooks{}, nil
+		return stackbackup.Hooks{}, nil
 	}
-	return BackupHooks{
+	return stackbackup.Hooks{
 		Prepare:  m.Backup.Prepare,
 		After:    m.Backup.After,
 		Restored: m.Backup.Restored,

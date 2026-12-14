@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 // backupManifest is immich with a path variable and a backup section.
@@ -444,7 +445,7 @@ func TestBackupHooksAndRunAfterAndRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := BackupHooks{Prepare: "dump.service", After: "after.service", Restored: "restored.service"}
+	want := stackbackup.Hooks{Prepare: "dump.service", After: "after.service", Restored: "restored.service"}
 	if hooks != want {
 		t.Fatalf("BackupHooks = %+v, want %+v", hooks, want)
 	}
@@ -704,7 +705,7 @@ func TestExportSSHKeys(t *testing.T) {
 	if !strings.Contains(got.KnownHosts, "github.com") {
 		t.Errorf("known_hosts missing pinned keys: %q", got.KnownHosts)
 	}
-	seen := map[string]ExportedSSHKey{}
+	seen := map[string]stackbackup.SSHKey{}
 	for _, k := range got.Keys {
 		seen[k.Name] = k
 	}
@@ -758,10 +759,10 @@ func TestImportSSHKeys(t *testing.T) {
 		t.Fatalf("known_hosts = %q", kh)
 	}
 
-	if err := fresh.ImportSSHKeys(ctx, ExportedSSHKeys{Keys: []ExportedSSHKey{{Name: "../x", PrivateKey: "x"}}}); err == nil {
+	if err := fresh.ImportSSHKeys(ctx, stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{{Name: "../x", PrivateKey: "x"}}}); err == nil {
 		t.Fatal("a key name outside the directory was taken")
 	}
-	if err := fresh.ImportSSHKeys(ctx, ExportedSSHKeys{Keys: []ExportedSSHKey{{Name: "bad", PrivateKey: "not a key"}}}); err == nil {
+	if err := fresh.ImportSSHKeys(ctx, stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{{Name: "bad", PrivateKey: "not a key"}}}); err == nil {
 		t.Fatal("a key that does not parse was taken")
 	}
 }

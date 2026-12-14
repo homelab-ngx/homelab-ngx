@@ -2,11 +2,7 @@ package backups
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -15,8 +11,6 @@ import (
 
 // browseTimeout bounds one read-only repository browse operation.
 const browseTimeout = 2 * time.Minute
-
-var browseSeq atomic.Int64
 
 // BrowseNotFoundError means a requested server, stack or snapshot does not
 // exist in the restic repository.
@@ -61,39 +55,22 @@ func (s *Service) runBrowse(ctx context.Context, id int64, bs runfile.BrowseSpec
 		return store.BackupDestination{}, runfile.BrowseResult{}, &BrowseUnreachableError{Msg: err.Error()}
 	}
 
-	seq := browseSeq.Add(1)
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("browse-%d-%d-%d", id, s.now().UnixNano(), seq))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return store.BackupDestination{}, runfile.BrowseResult{}, err
-	}
-	defer os.RemoveAll(dir)
-
-	spec := &runfile.Spec{
-		Version:      runfile.Version,
-		Backup:       "browse",
-		WorkDir:      dir,
-		CacheDir:     s.cfg.CacheDir,
-		Browse:       &bs,
-		Destinations: []runfile.Destination{d},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return store.BackupDestination{}, runfile.BrowseResult{}, err
-	}
-
-	bctx, cancel := context.WithTimeout(ctx, browseTimeout)
-	defer cancel()
-	unit := fmt.Sprintf("homelab-backup-browse-%d-%d", id, seq)
 	// Pass write=nil so the sandbox grants no write access even to local repos.
-	_, runErr := s.launch(bctx, unit, "Homelab backup browse: "+row.Name, specPath, statePath, nil, nil, true, "--browse")
-	st, err := runfile.ReadState(statePath)
+	out, err := s.runShort(ctx, shortRun{
+		kind: "browse", desc: "Homelab backup browse: " + row.Name, dest: d,
+		spec: runfile.Spec{Browse: &bs}, timeout: browseTimeout, runnerArgs: []string{"--browse"},
+	})
 	if err != nil {
+		return store.BackupDestination{}, runfile.BrowseResult{}, err
+	}
+	if out.readErr != nil {
 		msg := "the browse left no result"
-		if runErr != nil {
-			msg = "the browse could not run: " + runErr.Error()
+		if out.runErr != nil {
+			msg = "the browse could not run: " + out.runErr.Error()
 		}
 		return store.BackupDestination{}, runfile.BrowseResult{}, &BrowseUnreachableError{Msg: msg}
 	}
+	st := out.state
 	if st.Browse == nil {
 		msg := st.Error
 		if msg == "" {

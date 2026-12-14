@@ -16,6 +16,7 @@ import (
 
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/storage"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -41,17 +42,17 @@ func TestStackSnapshotEncodeDecodeAndForwardRefusal(t *testing.T) {
 		Nixpkgs:        "nixos-unstable",
 		NixpkgsRev:     "fedcba9876543210fedcba9876543210fedcba98",
 		SSHKey:         "host",
-		Variables: []StackSnapshotVar{
+		Variables: []stackbackup.Var{
 			{Name: "DB_PASS", Value: "plain-db-secret", Secret: true, UpdatedAt: 1000},
 			{Name: "IMMICH_DATA_DIR", Value: "/pool/immich", ReadOnly: false, UpdatedAt: 1001},
 		},
-		Links: []StackSnapshotLink{
+		Links: []stackbackup.Link{
 			{From: "immich", To: "redis", TwoWay: false, UpdatedAt: 1002},
 		},
-		AddedFolders: []StackSnapshotAddedFolder{
+		AddedFolders: []stackbackup.AddedFolder{
 			{Host: "/pool/imports", Mount: "/imports", ReadOnly: true, UpdatedAt: 1003},
 		},
-		Egress: []StackSnapshotEgress{
+		Egress: []stackbackup.Egress{
 			{To: "lan", Port: 5432, Proto: "tcp", UpdatedAt: 1004},
 		},
 		Folders: []StackSnapshotFolder{
@@ -128,8 +129,8 @@ func TestServerSnapshotBuildEncodeDecodeAndForwardRefusal(t *testing.T) {
 			{UUID: "cache-uuid-1", Mountpoint: "/cache", Role: storage.RoleCache, Label: "Fast Cache", AutoMount: true},
 		}
 	}
-	h.stacks.sshKeys = ServerSnapshotSSHKeys{
-		Keys: []ServerSnapshotSSHKey{
+	h.stacks.sshKeys = stackbackup.SSHKeys{
+		Keys: []stackbackup.SSHKey{
 			{Name: "host", PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nhost-priv\n", PublicKey: "ssh-ed25519 AAAA host"},
 		},
 		KnownHosts: "github.com ssh-ed25519 AAAA\n",
@@ -291,12 +292,12 @@ func TestResticRunStagesMetadataStableBindsAndAfterHook(t *testing.T) {
 			After:   "stopped-after.service",
 		},
 	}
-	h.stacks.snapData = map[string]StackSnapshotData{
+	h.stacks.snapData = map[string]stackbackup.SnapshotData{
 		"pgcheck": {
 			Name: "pgcheck", Source: "github:example/pgcheck", URL: "https://github.com/example/pgcheck",
 			Commit: "1111111111111111111111111111111111111111", Manifest: json.RawMessage(`{"version":"1.4","name":"pgcheck"}`),
 			MinVersion: "1.4", Subnet: "10.88.2.0/24", Autostart: true,
-			Variables: []StackSnapshotVar{{Name: "PG_SECRET", Value: "top-secret", Secret: true}},
+			Variables: []stackbackup.Var{{Name: "PG_SECRET", Value: "top-secret", Secret: true}},
 		},
 	}
 

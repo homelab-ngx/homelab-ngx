@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -24,31 +25,6 @@ func (e *UpdateRequiredError) Error() string {
 		return fmt.Sprintf("Update this server to core %s or later first", e.CoreVersion)
 	}
 	return "Update this server first"
-}
-
-// RestoreStackInput holds everything needed to install an uninstalled stack
-// from a backup's /homelab/stack.json before its first start (D12).
-type RestoreStackInput struct {
-	Name           string
-	Source         string
-	URL            string
-	Commit         string
-	Manifest       json.RawMessage
-	MinVersion     string
-	CoreVersion    string
-	Subnet         string
-	Autostart      bool
-	WantRunning    bool
-	Label          string
-	QuietUpdates   string
-	MaskedUnits    []string
-	DeclinedGrants []string
-	Nixpkgs        string
-	NixpkgsRev     string
-	SSHKey         string
-	Variables      []BackupStackVar
-	AddedFolders   []BackupStackAddedFolder
-	Egress         []BackupStackEgress
 }
 
 // IsInstalled reports whether a stack named name is currently installed.
@@ -148,7 +124,7 @@ func (s *Service) PrepareRestoreStateDir(ctx context.Context, name string) (path
 // nixpkgs rev, sealing its plain-text variables, added folders and egress to
 // this host's age key. Data should already be extracted before calling this
 // and starting the stack (D12).
-func (s *Service) InstallFromBackup(ctx context.Context, in RestoreStackInput) error {
+func (s *Service) InstallFromBackup(ctx context.Context, in stackbackup.RestoreInput) error {
 	if !ValidName(in.Name) {
 		return fmt.Errorf("%q is not a stack name", in.Name)
 	}
@@ -316,7 +292,7 @@ func (s *Service) StartAndWait(ctx context.Context, name string) error {
 
 // RestoreLinks adds backed-up links whose endpoints are both currently
 // installed and reloads affected firewalls and hosts files live.
-func (s *Service) RestoreLinks(ctx context.Context, links []BackupStackLink) error {
+func (s *Service) RestoreLinks(ctx context.Context, links []stackbackup.Link) error {
 	if len(links) == 0 {
 		return nil
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/storage"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -97,14 +98,14 @@ func TestInstalledRestoreDataOnlyKeepsOldAndFollowsAutostart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:            "app",
 		RestoreSettings: false,
 		RestoreVersion:  false,
 		Commit:          rev,
 		URL:             "github:o/r/" + rev,
 		Manifest:        json.RawMessage(restoreTestManifest),
-		Variables:       []BackupStackVar{{Name: "APP_MODE", Value: "backup-mode"}},
+		Variables:       []stackbackup.Var{{Name: "APP_MODE", Value: "backup-mode"}},
 		TakenAt:         svc.now().Add(-time.Hour),
 	})
 	if err != nil {
@@ -167,7 +168,7 @@ func TestInstalledRestoreDataOnlyKeepsOldAndFollowsAutostart(t *testing.T) {
 	}
 
 	// D14: a second restore is refused while <name>.old exists.
-	_, err = svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	_, err = svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:   "app",
 		Commit: rev,
 	})
@@ -186,7 +187,7 @@ func TestInstalledRestoreAutostartOffStaysStopped(t *testing.T) {
 	}
 	beforeCalls := len(host.CallsMatching("systemctl", "--machine=app", "start", "--", "app-restored.service"))
 
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:   "app",
 		Commit: rev,
 	})
@@ -242,7 +243,7 @@ func TestInstalledRestoreFollowsManualMove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:   "app",
 		Commit: rev,
 	})
@@ -275,7 +276,7 @@ func TestInstalledRestoreSettingsAndVersion(t *testing.T) {
 	installRunningStack(t, svc, src, host, "app", rev1, restoreTestManifest)
 
 	// Restore with settings AND version ticked.
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:            "app",
 		RestoreSettings: true,
 		RestoreVersion:  true,
@@ -285,18 +286,18 @@ func TestInstalledRestoreSettingsAndVersion(t *testing.T) {
 		MinVersion:      "1.4",
 		Nixpkgs:         "nixos-26.11",
 		NixpkgsRev:      nixRev,
-		Variables: []BackupStackVar{
+		Variables: []stackbackup.Var{
 			{Name: "APP_MODE", Value: "from-backup"},
 			{Name: "TOKEN", Value: "s3cr3t", Secret: true},
 		},
-		Links: []BackupStackLink{
+		Links: []stackbackup.Link{
 			{From: "app", To: "peer", TwoWay: true},
 			{From: "app", To: "missing-stack"}, // pruned because not installed
 		},
-		AddedFolders: []BackupStackAddedFolder{
+		AddedFolders: []stackbackup.AddedFolder{
 			{Host: "/pool/shared", Mount: "/mnt/shared", ReadOnly: true},
 		},
-		Egress: []BackupStackEgress{
+		Egress: []stackbackup.Egress{
 			{To: "lan", Port: 8080, Proto: "tcp"},
 		},
 		TakenAt: svc.now(),
@@ -461,7 +462,7 @@ func TestInstalledRestoreFailureLeavesOldStateInPlace(t *testing.T) {
 	}
 
 	// Case A: Abort before commit leaves old state untouched and deletes staging.
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{Name: "app", Commit: rev})
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{Name: "app", Commit: rev})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +475,7 @@ func TestInstalledRestoreFailureLeavesOldStateInPlace(t *testing.T) {
 	}
 
 	// Case B: Failure during CommitInstalledRestore (backup.restored hook fails) rolls back old state into place.
-	prep2, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{
+	prep2, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:   "app",
 		Commit: rev,
 	})
@@ -521,7 +522,7 @@ func TestPreviousCopySwapAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prep, err := svc.PrepareInstalledRestore(ctx, InstalledRestoreSpec{Name: "app", Commit: rev})
+	prep, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{Name: "app", Commit: rev})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -225,38 +226,21 @@ func (s *Service) runRestorePlanRunner(ctx context.Context, row store.BackupDest
 		return runfile.RestorePlanResult{}, err
 	}
 
-	seq := probeSeq.Add(1)
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("restore-plan-%d-%d", s.now().UnixNano(), seq))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return runfile.RestorePlanResult{}, err
-	}
-	defer os.RemoveAll(dir)
-
-	spec := &runfile.Spec{
-		Version:      runfile.Version,
-		Backup:       "restore-plan",
-		WorkDir:      dir,
-		CacheDir:     s.cfg.CacheDir,
-		RestorePlan:  &req,
-		Destinations: []runfile.Destination{d},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return runfile.RestorePlanResult{}, err
-	}
-
-	pctx, cancel := context.WithTimeout(ctx, restorePlanTimeout)
-	defer cancel()
-	unit := fmt.Sprintf("homelab-backup-restore-plan-%d", seq)
-	_, runErr := s.launch(pctx, unit, "Homelab backup restore plan: "+row.Name, specPath, statePath, nil, nil, true, "--restore-plan")
-	st, err := runfile.ReadState(statePath)
+	out, err := s.runShort(ctx, shortRun{
+		kind: "restore-plan", desc: "Homelab backup restore plan: " + row.Name, dest: d,
+		spec: runfile.Spec{RestorePlan: &req}, timeout: restorePlanTimeout, runnerArgs: []string{"--restore-plan"},
+	})
 	if err != nil {
+		return runfile.RestorePlanResult{}, err
+	}
+	if out.readErr != nil {
 		detail := "could not inspect backup snapshots"
-		if runErr != nil {
-			detail += ": " + runErr.Error()
+		if out.runErr != nil {
+			detail += ": " + out.runErr.Error()
 		}
 		return runfile.RestorePlanResult{}, invalid("destination_unreachable", "%s", detail)
 	}
+	st := out.state
 	if st.RestorePlan == nil {
 		detail := st.Error
 		if detail == "" {
@@ -727,7 +711,7 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 		close(op.done)
 	}()
 
-	var allLinks []StackSnapshotLink
+	var allLinks []stackbackup.Link
 	succeeded, failed := 0, 0
 
 	for i, ps := range stacks {
@@ -877,8 +861,8 @@ func (s *Service) restoreOneStack(ctx context.Context, op *restoreOp, idx int, d
 	// with variables updated for any overridden path-variable targets and sealed
 	// to this host's age key.
 	s.setRestorePhase(op, idx, RestorePhaseInstalling)
-	snapToInstall := applyFolderOverridesToVars(ps.snap, ps.folders)
-	if err := s.stacks.InstallFromBackup(ctx, snapToInstall); err != nil {
+	in := restoreInputFromSnapshot(ps.snap, ps.folders)
+	if err := s.stacks.InstallFromBackup(ctx, in); err != nil {
 		return err
 	}
 	registered = true
@@ -925,29 +909,49 @@ func ensureRestoreTarget(ctx context.Context, pf preparedRestoreFolder, sn Snaps
 	return nil
 }
 
-func applyFolderOverridesToVars(snap StackSnapshot, folders []preparedRestoreFolder) StackSnapshot {
-	out := snap
-	out.Variables = slices.Clone(snap.Variables)
+func restoreInputFromSnapshot(snap StackSnapshot, folders []preparedRestoreFolder) stackbackup.RestoreInput {
+	vars := slices.Clone(snap.Variables)
 	for _, pf := range folders {
 		if pf.spec.Kind != FolderKindPathVariable || pf.spec.Variable == "" || !pf.overridden {
 			continue
 		}
 		found := false
-		for i := range out.Variables {
-			if out.Variables[i].Name == pf.spec.Variable {
-				out.Variables[i].Value = pf.targetPath
+		for i := range vars {
+			if vars[i].Name == pf.spec.Variable {
+				vars[i].Value = pf.targetPath
 				found = true
 				break
 			}
 		}
 		if !found {
-			out.Variables = append(out.Variables, StackSnapshotVar{
+			vars = append(vars, stackbackup.Var{
 				Name:  pf.spec.Variable,
 				Value: pf.targetPath,
 			})
 		}
 	}
-	return out
+	return stackbackup.RestoreInput{
+		Name:           snap.Stack,
+		Source:         snap.Source,
+		URL:            snap.URL,
+		Commit:         snap.Commit,
+		Manifest:       snap.Manifest,
+		MinVersion:     snap.MinVersion,
+		CoreVersion:    snap.CoreVersion,
+		Subnet:         snap.Subnet,
+		Autostart:      snap.Autostart,
+		WantRunning:    snap.WantRunning,
+		Label:          snap.Label,
+		QuietUpdates:   snap.QuietUpdates,
+		MaskedUnits:    snap.MaskedUnits,
+		DeclinedGrants: snap.DeclinedGrants,
+		Nixpkgs:        snap.Nixpkgs,
+		NixpkgsRev:     snap.NixpkgsRev,
+		SSHKey:         snap.SSHKey,
+		Variables:      vars,
+		AddedFolders:   snap.AddedFolders,
+		Egress:         snap.Egress,
+	}
 }
 
 func (s *Service) extractStackFolders(

@@ -47,6 +47,7 @@ import (
 	"homelab-ngx.com/core/internal/powermeter"
 	"homelab-ngx.com/core/internal/powerprofile"
 	"homelab-ngx.com/core/internal/services"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/storage"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
@@ -612,8 +613,10 @@ func (a storageSnapshots) ListSubvolumesRecursive(ctx context.Context, mountpoin
 }
 
 // stackBackups adapts the stacks service to the backups: the folders the
-// stacks recommend, grouped per stack, and their backup and restore hook units.
+// stacks recommend, grouped per stack, and the opaque installed-restore handle.
 type stackBackups struct{ *stacks.Service }
+
+var _ backups.InstalledStackRestorer = stackBackups{}
 
 func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders, error) {
 	in, err := a.Service.BackupStacks(ctx)
@@ -645,139 +648,8 @@ func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders
 	return out, nil
 }
 
-func (a stackBackups) BackupHooks(ctx context.Context, stack string) (backups.StackBackupHooks, error) {
-	h, err := a.Service.BackupHooks(ctx, stack)
-	if err != nil {
-		return backups.StackBackupHooks{}, err
-	}
-	return backups.StackBackupHooks{Prepare: h.Prepare, After: h.After, Restored: h.Restored}, nil
-}
-
-func (a stackBackups) BackupSnapshotData(ctx context.Context, stack string) (backups.StackSnapshotData, error) {
-	d, err := a.Service.BackupSnapshotData(ctx, stack)
-	if err != nil {
-		return backups.StackSnapshotData{}, err
-	}
-	out := backups.StackSnapshotData{
-		Name:           d.Name,
-		Source:         d.Source,
-		URL:            d.URL,
-		Commit:         d.Commit,
-		Manifest:       d.Manifest,
-		MinVersion:     d.MinVersion,
-		Subnet:         d.Subnet,
-		Autostart:      d.Autostart,
-		WantRunning:    d.WantRunning,
-		Label:          d.Label,
-		QuietUpdates:   d.QuietUpdates,
-		MaskedUnits:    d.MaskedUnits,
-		DeclinedGrants: d.DeclinedGrants,
-		Nixpkgs:        d.Nixpkgs,
-		NixpkgsRev:     d.NixpkgsRev,
-		SSHKey:         d.SSHKey,
-		Variables:      make([]backups.StackSnapshotVar, 0, len(d.Variables)),
-		Links:          make([]backups.StackSnapshotLink, 0, len(d.Links)),
-		AddedFolders:   make([]backups.StackSnapshotAddedFolder, 0, len(d.AddedFolders)),
-		Egress:         make([]backups.StackSnapshotEgress, 0, len(d.Egress)),
-	}
-	for _, v := range d.Variables {
-		out.Variables = append(out.Variables, backups.StackSnapshotVar{
-			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
-		})
-	}
-	for _, l := range d.Links {
-		out.Links = append(out.Links, backups.StackSnapshotLink{
-			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
-		})
-	}
-	for _, af := range d.AddedFolders {
-		out.AddedFolders = append(out.AddedFolders, backups.StackSnapshotAddedFolder{
-			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
-		})
-	}
-	for _, eg := range d.Egress {
-		out.Egress = append(out.Egress, backups.StackSnapshotEgress{
-			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
-		})
-	}
-	return out, nil
-}
-
-func (a stackBackups) ExportSSHKeys(ctx context.Context) (backups.ServerSnapshotSSHKeys, error) {
-	k, err := a.Service.ExportSSHKeys(ctx)
-	if err != nil {
-		return backups.ServerSnapshotSSHKeys{}, err
-	}
-	out := backups.ServerSnapshotSSHKeys{
-		Keys:       make([]backups.ServerSnapshotSSHKey, 0, len(k.Keys)),
-		KnownHosts: k.KnownHosts,
-	}
-	for _, item := range k.Keys {
-		out.Keys = append(out.Keys, backups.ServerSnapshotSSHKey{
-			Name: item.Name, PrivateKey: item.PrivateKey, PublicKey: item.PublicKey,
-		})
-	}
-	return out, nil
-}
-
-func (a stackBackups) InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (backups.InstalledStackRestoreInfo, error) {
-	info, err := a.Service.InstalledRestoreInfo(ctx, name, backupCommit, backupTakenAt)
-	if err != nil {
-		return backups.InstalledStackRestoreInfo{}, err
-	}
-	return backups.InstalledStackRestoreInfo{
-		Installed:       info.Installed,
-		StateDir:        info.StateDir,
-		OnSystem:        info.OnSystem,
-		HasPreviousCopy: info.HasPreviousCopy,
-		Autostart:       info.Autostart,
-		Running:         info.Running,
-		InstalledCommit: info.InstalledCommit,
-		PathValues:      info.PathValues,
-		NewerCommit:     info.NewerCommit,
-	}, nil
-}
-
-func (a stackBackups) PrepareInstalledRestore(ctx context.Context, spec backups.InstalledStackRestoreSpec) (*backups.PreparedInstalledRestore, error) {
-	sSpec := stacks.InstalledRestoreSpec{
-		Name:            spec.Name,
-		RestoreSettings: spec.RestoreSettings,
-		RestoreVersion:  spec.RestoreVersion,
-		Source:          spec.Source,
-		URL:             spec.URL,
-		Commit:          spec.Commit,
-		Manifest:        spec.Manifest,
-		MinVersion:      spec.MinVersion,
-		Nixpkgs:         spec.Nixpkgs,
-		NixpkgsRev:      spec.NixpkgsRev,
-		Variables:       make([]stacks.BackupStackVar, 0, len(spec.Variables)),
-		Links:           make([]stacks.BackupStackLink, 0, len(spec.Links)),
-		AddedFolders:    make([]stacks.BackupStackAddedFolder, 0, len(spec.AddedFolders)),
-		Egress:          make([]stacks.BackupStackEgress, 0, len(spec.Egress)),
-		TakenAt:         spec.TakenAt,
-		PathOverrides:   spec.PathOverrides,
-	}
-	for _, v := range spec.Variables {
-		sSpec.Variables = append(sSpec.Variables, stacks.BackupStackVar{
-			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
-		})
-	}
-	for _, l := range spec.Links {
-		sSpec.Links = append(sSpec.Links, stacks.BackupStackLink{
-			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
-		})
-	}
-	for _, f := range spec.AddedFolders {
-		sSpec.AddedFolders = append(sSpec.AddedFolders, stacks.BackupStackAddedFolder{
-			Host: f.Host, Mount: f.Mount, ReadOnly: f.ReadOnly, UpdatedAt: f.UpdatedAt,
-		})
-	}
-	for _, eg := range spec.Egress {
-		sSpec.Egress = append(sSpec.Egress, stacks.BackupStackEgress{
-			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
-		})
-	}
-	prep, err := a.Service.PrepareInstalledRestore(ctx, sSpec)
+func (a stackBackups) PrepareInstalledRestore(ctx context.Context, spec stackbackup.InstalledRestoreSpec) (*backups.PreparedInstalledRestore, error) {
+	prep, err := a.Service.PrepareInstalledRestore(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -793,7 +665,10 @@ func (a stackBackups) PrepareInstalledRestore(ctx context.Context, spec backups.
 }
 
 func (a stackBackups) CommitInstalledRestore(ctx context.Context, prep *backups.PreparedInstalledRestore) error {
-	raw, _ := prep.Raw.(*stacks.PreparedInstalledRestore)
+	var raw *stacks.PreparedInstalledRestore
+	if prep != nil {
+		raw, _ = prep.Raw.(*stacks.PreparedInstalledRestore)
+	}
 	return a.Service.CommitInstalledRestore(ctx, raw)
 }
 
@@ -803,57 +678,6 @@ func (a stackBackups) AbortInstalledRestore(ctx context.Context, prep *backups.P
 	}
 	raw, _ := prep.Raw.(*stacks.PreparedInstalledRestore)
 	a.Service.AbortInstalledRestore(ctx, raw)
-}
-
-func (a stackBackups) InstallFromBackup(ctx context.Context, snap backups.StackSnapshot) error {
-	in := stacks.RestoreStackInput{
-		Name:           snap.Stack,
-		Source:         snap.Source,
-		URL:            snap.URL,
-		Commit:         snap.Commit,
-		Manifest:       snap.Manifest,
-		MinVersion:     snap.MinVersion,
-		CoreVersion:    snap.CoreVersion,
-		Subnet:         snap.Subnet,
-		Autostart:      snap.Autostart,
-		WantRunning:    snap.WantRunning,
-		Label:          snap.Label,
-		QuietUpdates:   snap.QuietUpdates,
-		MaskedUnits:    snap.MaskedUnits,
-		DeclinedGrants: snap.DeclinedGrants,
-		Nixpkgs:        snap.Nixpkgs,
-		NixpkgsRev:     snap.NixpkgsRev,
-		SSHKey:         snap.SSHKey,
-		Variables:      make([]stacks.BackupStackVar, 0, len(snap.Variables)),
-		AddedFolders:   make([]stacks.BackupStackAddedFolder, 0, len(snap.AddedFolders)),
-		Egress:         make([]stacks.BackupStackEgress, 0, len(snap.Egress)),
-	}
-	for _, v := range snap.Variables {
-		in.Variables = append(in.Variables, stacks.BackupStackVar{
-			Name: v.Name, Value: v.Value, Secret: v.Secret, ReadOnly: v.ReadOnly, UpdatedAt: v.UpdatedAt,
-		})
-	}
-	for _, af := range snap.AddedFolders {
-		in.AddedFolders = append(in.AddedFolders, stacks.BackupStackAddedFolder{
-			Host: af.Host, Mount: af.Mount, ReadOnly: af.ReadOnly, UpdatedAt: af.UpdatedAt,
-		})
-	}
-	for _, eg := range snap.Egress {
-		in.Egress = append(in.Egress, stacks.BackupStackEgress{
-			To: eg.To, Port: eg.Port, PortEnd: eg.PortEnd, Proto: eg.Proto, UpdatedAt: eg.UpdatedAt,
-		})
-	}
-	return a.Service.InstallFromBackup(ctx, in)
-}
-
-func (a stackBackups) RestoreLinks(ctx context.Context, links []backups.StackSnapshotLink) error {
-	in := make([]stacks.BackupStackLink, 0, len(links))
-	for _, l := range links {
-		in = append(in, stacks.BackupStackLink{
-			From: l.From, To: l.To, TwoWay: l.TwoWay, UpdatedAt: l.UpdatedAt,
-		})
-	}
-	return a.Service.RestoreLinks(ctx, in)
 }
 
 // logSources adapts the stacks, backups and optional host units to the log viewer.

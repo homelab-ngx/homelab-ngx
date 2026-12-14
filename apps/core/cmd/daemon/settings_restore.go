@@ -36,13 +36,7 @@ func settingsTargets(stor *storage.Service, host *hostcfg.Service, channels *not
 			}
 			return out
 		},
-		SSHKeys: func(ctx context.Context, in backups.ServerSnapshotSSHKeys) error {
-			keys := stacks.ExportedSSHKeys{KnownHosts: in.KnownHosts, Keys: make([]stacks.ExportedSSHKey, 0, len(in.Keys))}
-			for _, k := range in.Keys {
-				keys.Keys = append(keys.Keys, stacks.ExportedSSHKey{Name: k.Name, PrivateKey: k.PrivateKey, PublicKey: k.PublicKey})
-			}
-			return st.ImportSSHKeys(ctx, keys)
-		},
+		SSHKeys: st.ImportSSHKeys,
 		Notifications: func(ctx context.Context, in []backups.ServerSnapshotChannel) error {
 			chans := make([]notifications.ChannelInput, 0, len(in))
 			for _, c := range in {

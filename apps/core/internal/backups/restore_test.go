@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
+	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 func makeTestStackJSON(t *testing.T, snap StackSnapshot) json.RawMessage {
@@ -182,7 +183,7 @@ func TestStartRestoreMultiStackOverridesSkipAndPostRestoreHook(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	h.stacks.stateRoot = filepath.Join(h.dir, "appdata", "stacks")
-	h.stacks.hooks = map[string]StackBackupHooks{
+	h.stacks.hooks = map[string]stackbackup.Hooks{
 		"pgcheck": {Restored: "pg-restored.service"},
 	}
 	d := addRestoreResticDest(h, "repo", filepath.Join(h.dir, "repo"))
@@ -200,11 +201,11 @@ func TestStartRestoreMultiStackOverridesSkipAndPostRestoreHook(t *testing.T) {
 		Manifest:    json.RawMessage(`{"version":"1.4","name":"pgcheck"}`),
 		CoreVersion: "0.7.10",
 		NixpkgsRev:  "fedcba9876543210fedcba9876543210fedcba98",
-		Variables: []StackSnapshotVar{
+		Variables: []stackbackup.Var{
 			{Name: "PGDATA", Value: origPG},
 			{Name: "PG_NOTE", Value: "secret-val", Secret: true},
 		},
-		Links: []StackSnapshotLink{{From: "immich", To: "pgcheck"}},
+		Links: []stackbackup.Link{{From: "immich", To: "pgcheck"}},
 		Folders: []StackSnapshotFolder{
 			{Key: "PGDATA", Label: "PostgreSQL", HostPath: origPG, Kind: FolderKindPathVariable, Variable: "PGDATA", SnapshotPath: "/stack/PGDATA"},
 			{Key: "/var/backup/pgcheck", Label: "Dump", HostPath: "/old/dump", Kind: FolderKindState, ContainerPath: "/var/backup/pgcheck", SnapshotPath: "/stack/var/backup/pgcheck"},
@@ -218,7 +219,7 @@ func TestStartRestoreMultiStackOverridesSkipAndPostRestoreHook(t *testing.T) {
 		Commit:      "1111111111111111111111111111111111111111",
 		Manifest:    json.RawMessage(`{"version":"1.4","name":"immich"}`),
 		CoreVersion: "0.7.10",
-		Variables:   []StackSnapshotVar{{Name: "MEDIA", Value: origMedia}},
+		Variables:   []stackbackup.Var{{Name: "MEDIA", Value: origMedia}},
 		Folders: []StackSnapshotFolder{
 			{Key: "MEDIA", Label: "Library", HostPath: origMedia, Kind: FolderKindPathVariable, Variable: "MEDIA", SnapshotPath: "/stack/MEDIA"},
 		},

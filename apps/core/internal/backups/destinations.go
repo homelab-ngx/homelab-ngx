@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -669,30 +668,20 @@ func (s *Service) TestDestination(ctx context.Context, id int64) (DestinationTes
 	if err != nil {
 		return DestinationTest{Detail: err.Error()}, nil
 	}
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("test-%d-%d", id, s.now().UnixNano()))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return DestinationTest{}, err
-	}
-	defer os.RemoveAll(dir)
-	spec := &runfile.Spec{
-		Version: runfile.Version, Backup: "test", CheckOnly: true, WorkDir: dir, CacheDir: s.cfg.CacheDir,
-		Destinations: []runfile.Destination{d},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return DestinationTest{}, err
-	}
-	tctx, cancel := context.WithTimeout(ctx, testTimeout)
-	defer cancel()
-	unit := fmt.Sprintf("homelab-backup-test-%d", id)
-	_, runErr := s.launch(tctx, unit, "Homelab backup destination test: "+row.Name, specPath, statePath, write, nil, true)
-	st, err := runfile.ReadState(statePath)
+	out, err := s.runShort(ctx, shortRun{
+		kind: "test", desc: "Homelab backup destination test: " + row.Name, dest: d,
+		spec: runfile.Spec{CheckOnly: true}, write: write, timeout: testTimeout,
+	})
 	if err != nil {
-		if runErr != nil {
-			return DestinationTest{Detail: "the test could not run: " + runErr.Error()}, nil
+		return DestinationTest{}, err
+	}
+	if out.readErr != nil {
+		if out.runErr != nil {
+			return DestinationTest{Detail: "the test could not run: " + out.runErr.Error()}, nil
 		}
 		return DestinationTest{Detail: "the test left no result"}, nil
 	}
+	st := out.state
 	for _, it := range st.Items {
 		if it.Kind != runfile.ItemDestination {
 			continue

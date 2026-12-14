@@ -2,7 +2,6 @@ package backups
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -27,41 +27,6 @@ var restoreSeq atomic.Int64
 
 // ErrUnknownRestore means no installed-stack restore job has that id.
 var ErrUnknownRestore = errors.New("unknown restore job")
-
-// InstalledStackRestoreInfo is what backups reads from the stacks service
-// about an already-installed stack before restoring onto it.
-type InstalledStackRestoreInfo struct {
-	Installed       bool
-	StateDir        string
-	OnSystem        bool
-	HasPreviousCopy bool
-	Autostart       bool
-	Running         bool
-	InstalledCommit string
-	PathValues      map[string]string
-	NewerCommit     bool
-}
-
-// InstalledStackRestoreSpec is what backups passes to the stacks service to
-// prepare an installed-stack restore.
-type InstalledStackRestoreSpec struct {
-	Name            string
-	RestoreSettings bool
-	RestoreVersion  bool
-	Source          string
-	URL             string
-	Commit          string
-	Manifest        json.RawMessage
-	MinVersion      string
-	Nixpkgs         string
-	NixpkgsRev      string
-	Variables       []StackSnapshotVar
-	Links           []StackSnapshotLink
-	AddedFolders    []StackSnapshotAddedFolder
-	Egress          []StackSnapshotEgress
-	TakenAt         time.Time
-	PathOverrides   map[string]string
-}
 
 // PreparedInstalledRestore is the handle returned by PrepareInstalledRestore.
 type PreparedInstalledRestore struct {
@@ -78,8 +43,8 @@ type PreparedInstalledRestore struct {
 // InstalledStackRestorer is an optional capability on Stacks that supports
 // restoring a backup snapshot onto an already-installed stack (D13, D14).
 type InstalledStackRestorer interface {
-	InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (InstalledStackRestoreInfo, error)
-	PrepareInstalledRestore(ctx context.Context, spec InstalledStackRestoreSpec) (*PreparedInstalledRestore, error)
+	InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (stackbackup.InstalledRestoreInfo, error)
+	PrepareInstalledRestore(ctx context.Context, spec stackbackup.InstalledRestoreSpec) (*PreparedInstalledRestore, error)
 	CommitInstalledRestore(ctx context.Context, prep *PreparedInstalledRestore) error
 	AbortInstalledRestore(ctx context.Context, prep *PreparedInstalledRestore)
 }
@@ -354,7 +319,7 @@ func (s *Service) StartInstalledRestore(ctx context.Context, destID int64, req I
 		defer unlockDest()
 
 		setPhase("stopping stack and preparing staging folder")
-		prep, perr := restorer.PrepareInstalledRestore(rctx, InstalledStackRestoreSpec{
+		prep, perr := restorer.PrepareInstalledRestore(rctx, stackbackup.InstalledRestoreSpec{
 			Name:            stackName,
 			RestoreSettings: req.RestoreSettings,
 			RestoreVersion:  req.RestoreVersion,
@@ -543,42 +508,22 @@ func (s *Service) readStackSnapshotMeta(ctx context.Context, row store.BackupDes
 // readSnapshotMetaFile reads one metadata file (runfile.MetaStackFile or
 // runfile.MetaServerFile) of a snapshot inside the runner's sandbox.
 func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID, file string) ([]byte, error) {
-	seq := restoreSeq.Add(1)
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("restore-meta-%d-%d-%d", row.ID, s.now().UnixNano(), seq))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-
-	metaPath := filepath.Join(dir, "meta.json")
-	spec := &runfile.Spec{
-		Version:  runfile.Version,
-		Backup:   "restore-meta",
-		WorkDir:  dir,
-		CacheDir: s.cfg.CacheDir,
-		Restore: &runfile.RestoreSpec{
-			Snapshot: snapshotID,
-			MetaPath: metaPath,
-			MetaFile: file,
-		},
-		Destinations: []runfile.Destination{d},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return nil, err
-	}
-	rctx, cancel := context.WithTimeout(ctx, restoreMetaTimeout)
-	defer cancel()
-	unit := fmt.Sprintf("homelab-backup-restore-meta-%d-%d", row.ID, seq)
-	_, runErr := s.launch(rctx, unit, "Homelab backup restore metadata: "+row.Name, specPath, statePath, nil, nil, true, "--restore")
-	st, err := runfile.ReadState(statePath)
+	out, err := s.runShort(ctx, shortRun{
+		kind: "restore-meta", desc: "Homelab backup restore metadata: " + row.Name, dest: d,
+		spec:    runfile.Spec{Restore: &runfile.RestoreSpec{Snapshot: snapshotID, MetaFile: file}},
+		timeout: restoreMetaTimeout, runnerArgs: []string{"--restore"},
+	})
 	if err != nil {
+		return nil, err
+	}
+	if out.readErr != nil {
 		msg := "reading snapshot metadata left no result"
-		if runErr != nil {
-			msg = "reading snapshot metadata failed: " + runErr.Error()
+		if out.runErr != nil {
+			msg = "reading snapshot metadata failed: " + out.runErr.Error()
 		}
 		return nil, &BrowseUnreachableError{Msg: msg}
 	}
+	st := out.state
 	if st.Restore == nil {
 		msg := st.Error
 		if msg == "" {
@@ -589,48 +534,31 @@ func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDest
 	if st.Restore.Status != runfile.RestoreStatusOK {
 		return nil, restoreStatusError(*st.Restore)
 	}
-	raw, err := os.ReadFile(metaPath)
-	if err != nil {
-		return nil, fmt.Errorf("read restored %s: %w", path.Base(file), err)
+	if out.metaErr != nil {
+		return nil, fmt.Errorf("read restored %s: %w", path.Base(file), out.metaErr)
 	}
-	return raw, nil
+	return out.meta, nil
 }
 
 func (s *Service) runRestoreFolders(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID string, folders []runfile.RestoreFolder, rwPaths []string) error {
-	seq := restoreSeq.Add(1)
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("restore-%d-%d-%d", row.ID, s.now().UnixNano(), seq))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-
-	spec := &runfile.Spec{
-		Version:  runfile.Version,
-		Backup:   "restore",
-		WorkDir:  dir,
-		CacheDir: s.cfg.CacheDir,
-		Restore: &runfile.RestoreSpec{
-			Snapshot: snapshotID,
-			Folders:  folders,
-		},
-		Destinations: []runfile.Destination{d},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		return err
-	}
-	unit := fmt.Sprintf("homelab-backup-restore-%d-%d", row.ID, seq)
-	_, runErr := s.launchWithCaps(ctx, unit, "Homelab backup restore: "+row.Name, specPath, statePath, rwPaths, nil, restoreRunnerCaps, true, "--restore")
-	st, err := runfile.ReadState(statePath)
+	out, err := s.runShort(ctx, shortRun{
+		kind: "restore", desc: "Homelab backup restore: " + row.Name, dest: d,
+		spec:  runfile.Spec{Restore: &runfile.RestoreSpec{Snapshot: snapshotID, Folders: folders}},
+		write: rwPaths, caps: restoreRunnerCaps, runnerArgs: []string{"--restore"},
+	})
 	if err != nil {
+		return err
+	}
+	if out.readErr != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if runErr != nil {
-			return fmt.Errorf("restore runner failed: %w", runErr)
+		if out.runErr != nil {
+			return fmt.Errorf("restore runner failed: %w", out.runErr)
 		}
 		return errors.New("restore runner left no state")
 	}
+	st := out.state
 	if st.Restore == nil {
 		if st.Error != "" {
 			return errors.New(st.Error)

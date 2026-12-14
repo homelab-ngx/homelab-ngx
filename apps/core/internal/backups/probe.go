@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -21,8 +20,6 @@ import (
 // the runner reports a slow repository in its state and the daemon's limit
 // is only a backstop for a runner that hangs.
 const probeTimeout = 6 * time.Minute
-
-var probeSeq atomic.Int64
 
 // FormatRecoveryKit formats the text recovery kit for a restic destination:
 // location, password, backend credentials, and a warning line (D3).
@@ -113,56 +110,28 @@ func localWritePaths(repo string, allowParent bool) []string {
 
 func (s *Service) runProbe(ctx context.Context, name, repo, password string, env map[string]string, ps runfile.ProbeSpec) (DestinationProbe, error) {
 	mode, doInit := ps.Mode, ps.Init
-	seq := probeSeq.Add(1)
-	dir := filepath.Join(s.cfg.RunDir, fmt.Sprintf("probe-%d-%d", s.now().UnixNano(), seq))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return DestinationProbe{}, err
-	}
-	defer os.RemoveAll(dir)
-
 	dest := runfile.Destination{
-		ID:         seq,
-		Name:       name,
-		Kind:       runfile.KindRestic,
-		Repository: repo,
-		Password:   password,
-		Env:        env,
+		Name: name, Kind: runfile.KindRestic, Repository: repo, Password: password, Env: env,
 	}
-	spec := &runfile.Spec{
-		Version:      runfile.Version,
-		Backup:       "probe",
-		WorkDir:      dir,
-		CacheDir:     s.cfg.CacheDir,
-		Probe:        &ps,
-		Destinations: []runfile.Destination{dest},
-	}
-	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
+	out, err := s.runShort(ctx, shortRun{
+		kind: "probe", desc: "Homelab backup destination probe: " + name, dest: dest,
+		spec: runfile.Spec{Probe: &ps}, write: localWritePaths(repo, doInit),
+		timeout: probeTimeout, stopOnCancel: true, runnerArgs: []string{"--probe"},
+	})
+	if err != nil {
 		return DestinationProbe{}, err
 	}
-
-	write := localWritePaths(repo, doInit)
-	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	unit := fmt.Sprintf("homelab-backup-probe-%d", seq)
-	_, runErr := s.launch(pctx, unit, "Homelab backup destination probe: "+name, specPath, statePath, write, nil, true, "--probe")
-	if pctx.Err() != nil {
-		// The unit outlives systemd-run --wait; stop it before its folder goes.
-		if err := s.stopUnit(context.WithoutCancel(ctx), unit+".service"); err != nil {
-			s.log.Warn("stop the destination probe", "unit", unit, "error", err)
-		}
-	}
-	st, err := runfile.ReadState(statePath)
-	if err != nil {
+	if out.readErr != nil {
 		detail := "the probe left no result"
 		switch {
-		case errors.Is(pctx.Err(), context.DeadlineExceeded):
+		case errors.Is(out.ctxErr, context.DeadlineExceeded):
 			detail = fmt.Sprintf("no answer from the repository within %d minutes", int(probeTimeout.Minutes()))
-		case runErr != nil:
-			detail = "the probe could not run: " + runErr.Error()
+		case out.runErr != nil:
+			detail = "the probe could not run: " + out.runErr.Error()
 		}
 		return DestinationProbe{Ok: false, Status: ProbeUnreachable, Detail: detail}, nil
 	}
+	st := out.state
 	if st.Probe == nil {
 		detail := st.Error
 		if detail == "" {

@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 // settingsRecorder is a fake SettingsTargets that records what it was given.
@@ -21,7 +22,7 @@ type settingsRecorder struct {
 	mu       sync.Mutex
 	order    []BrowseServerSectionKind
 	arrays   []ServerSnapshotArray
-	keys     ServerSnapshotSSHKeys
+	keys     stackbackup.SSHKeys
 	hosts    []ServerSnapshotHostSetting
 	channels []ServerSnapshotChannel
 	chanErr  error
@@ -39,7 +40,7 @@ func (r *settingsRecorder) targets() SettingsTargets {
 			}
 			return out
 		},
-		SSHKeys: func(_ context.Context, in ServerSnapshotSSHKeys) error {
+		SSHKeys: func(_ context.Context, in stackbackup.SSHKeys) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.order, r.keys = append(r.order, BrowseSectionSSHKeys), in
@@ -108,7 +109,7 @@ func oldServerSnapshot() ServerSnapshot {
 		Notifications: []ServerSnapshotChannel{{Name: "Phone", Kind: notifications.KindNtfy, Enabled: true, Topic: "t", Token: "tk"}},
 		HostSettings:  []ServerSnapshotHostSetting{{Section: "domain", Value: json.RawMessage(`{"domain":"example.com"}`)}},
 		Arrays:        []ServerSnapshotArray{{UUID: "u1", Mountpoint: "/pool", Role: "pool", Label: "Media"}},
-		SSHKeys:       ServerSnapshotSSHKeys{Keys: []ServerSnapshotSSHKey{{Name: "gh-1", PrivateKey: "k"}}},
+		SSHKeys:       stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{{Name: "gh-1", PrivateKey: "k"}}},
 	}
 }
 

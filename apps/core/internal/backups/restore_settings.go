@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -37,7 +38,7 @@ type SettingsTargets struct {
 	// Notifications replaces every notification channel.
 	Notifications func(ctx context.Context, in []ServerSnapshotChannel) error
 	// SSHKeys writes the stack deploy keys and known_hosts.
-	SSHKeys func(ctx context.Context, in ServerSnapshotSSHKeys) error
+	SSHKeys func(ctx context.Context, in stackbackup.SSHKeys) error
 }
 
 // SetSettingsTargets wires the services a settings restore writes to. Call

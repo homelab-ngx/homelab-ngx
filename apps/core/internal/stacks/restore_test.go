@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/storage"
 )
 
@@ -84,7 +85,7 @@ func TestInstallFromBackupSealsVariablesAndPinsCommit(t *testing.T) {
 		"health":{"units":["postgresql.service"]}
 	}`)
 
-	err := svc.InstallFromBackup(ctx, RestoreStackInput{
+	err := svc.InstallFromBackup(ctx, stackbackup.RestoreInput{
 		Name:        "pgcheck",
 		Source:      "git+file:///var/lib/stack-src/pgcheck",
 		URL:         "git+file:///var/lib/stack-src/pgcheck?rev=" + commit,
@@ -97,11 +98,11 @@ func TestInstallFromBackupSealsVariablesAndPinsCommit(t *testing.T) {
 		Label:       "Postgres",
 		Nixpkgs:     "nixos-unstable",
 		NixpkgsRev:  nixpkgsRev,
-		Variables: []BackupStackVar{
+		Variables: []stackbackup.Var{
 			{Name: "PGDATA", Value: dataDir},
 			{Name: "PG_NOTE", Value: "plain-secret-value", Secret: true},
 		},
-		Egress: []BackupStackEgress{
+		Egress: []stackbackup.Egress{
 			{To: "lan", Port: 5432, Proto: "tcp"},
 		},
 	})
@@ -143,7 +144,7 @@ func TestInstallFromBackupSealsVariablesAndPinsCommit(t *testing.T) {
 	}
 
 	// Installing again onto an installed stack is refused.
-	if err := svc.InstallFromBackup(ctx, RestoreStackInput{
+	if err := svc.InstallFromBackup(ctx, stackbackup.RestoreInput{
 		Name: "pgcheck", Source: row.Source, URL: row.ApprovedUrl, Commit: commit, Manifest: manifest, MinVersion: "1.4",
 	}); err == nil || !strings.Contains(err.Error(), "already installed") {
 		t.Errorf("duplicate install err = %v, want already installed", err)

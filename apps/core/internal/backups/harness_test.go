@@ -24,6 +24,7 @@ import (
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/notifications/notifytest"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/store/storetest"
 	"homelab-ngx.com/core/internal/systemd"
@@ -55,10 +56,10 @@ func (f *fakePinger) all() []string {
 type fakeStacks struct {
 	mu              sync.Mutex
 	folders         []StackFolders
-	hooks           map[string]StackBackupHooks
-	snapData        map[string]StackSnapshotData
+	hooks           map[string]stackbackup.Hooks
+	snapData        map[string]stackbackup.SnapshotData
 	snapErr         map[string]error
-	sshKeys         ServerSnapshotSSHKeys
+	sshKeys         stackbackup.SSHKeys
 	sshErr          error
 	err             error
 	prepErr         map[string]error // by stack
@@ -72,12 +73,12 @@ type fakeStacks struct {
 	stateRoot       string
 	stateMissingArr string
 	checkManifest   func(raw json.RawMessage, minVersion, coreVersion string) error
-	installedSnaps  []StackSnapshot
+	installedSnaps  []stackbackup.RestoreInput
 	installErr      map[string]error
 	startedStacks   []string
 	startErr        map[string]error
 	startBlock      map[string]chan struct{}
-	restoredLinks   []StackSnapshotLink
+	restoredLinks   []stackbackup.Link
 }
 
 func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
@@ -87,36 +88,36 @@ func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
 	return f.folders, f.err
 }
 
-func (f *fakeStacks) BackupHooks(_ context.Context, stack string) (StackBackupHooks, error) {
+func (f *fakeStacks) BackupHooks(_ context.Context, stack string) (stackbackup.Hooks, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return StackBackupHooks{}, f.err
+		return stackbackup.Hooks{}, f.err
 	}
 	if h, ok := f.hooks[stack]; ok {
 		return h, nil
 	}
 	for _, sf := range f.folders {
 		if sf.Stack == stack {
-			return StackBackupHooks{Prepare: sf.Prepare, After: sf.After, Restored: sf.Restored}, nil
+			return stackbackup.Hooks{Prepare: sf.Prepare, After: sf.After, Restored: sf.Restored}, nil
 		}
 	}
-	return StackBackupHooks{}, nil
+	return stackbackup.Hooks{}, nil
 }
 
-func (f *fakeStacks) BackupSnapshotData(_ context.Context, stack string) (StackSnapshotData, error) {
+func (f *fakeStacks) BackupSnapshotData(_ context.Context, stack string) (stackbackup.SnapshotData, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return StackSnapshotData{}, f.err
+		return stackbackup.SnapshotData{}, f.err
 	}
 	if err, ok := f.snapErr[stack]; ok && err != nil {
-		return StackSnapshotData{}, err
+		return stackbackup.SnapshotData{}, err
 	}
 	if d, ok := f.snapData[stack]; ok {
 		return d, nil
 	}
-	return StackSnapshotData{
+	return stackbackup.SnapshotData{
 		Name:     stack,
 		Source:   "github:example/" + stack,
 		URL:      "https://github.com/example/" + stack,
@@ -125,14 +126,14 @@ func (f *fakeStacks) BackupSnapshotData(_ context.Context, stack string) (StackS
 	}, nil
 }
 
-func (f *fakeStacks) ExportSSHKeys(context.Context) (ServerSnapshotSSHKeys, error) {
+func (f *fakeStacks) ExportSSHKeys(context.Context) (stackbackup.SSHKeys, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return ServerSnapshotSSHKeys{}, f.err
+		return stackbackup.SSHKeys{}, f.err
 	}
 	if f.sshErr != nil {
-		return ServerSnapshotSSHKeys{}, f.sshErr
+		return stackbackup.SSHKeys{}, f.sshErr
 	}
 	return f.sshKeys, nil
 }
@@ -207,17 +208,17 @@ func (f *fakeStacks) PrepareRestoreStateDir(_ context.Context, stack string) (st
 	return dir, true, nil
 }
 
-func (f *fakeStacks) InstallFromBackup(_ context.Context, snap StackSnapshot) error {
+func (f *fakeStacks) InstallFromBackup(_ context.Context, in stackbackup.RestoreInput) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.installErr[snap.Stack]; err != nil {
+	if err := f.installErr[in.Name]; err != nil {
 		return err
 	}
 	if f.installed == nil {
 		f.installed = map[string]bool{}
 	}
-	f.installed[snap.Stack] = true
-	f.installedSnaps = append(f.installedSnaps, snap)
+	f.installed[in.Name] = true
+	f.installedSnaps = append(f.installedSnaps, in)
 	return nil
 }
 
@@ -239,7 +240,7 @@ func (f *fakeStacks) StartAndWait(ctx context.Context, stack string) error {
 	return err
 }
 
-func (f *fakeStacks) RestoreLinks(_ context.Context, links []StackSnapshotLink) error {
+func (f *fakeStacks) RestoreLinks(_ context.Context, links []stackbackup.Link) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restoredLinks = append(f.restoredLinks, links...)

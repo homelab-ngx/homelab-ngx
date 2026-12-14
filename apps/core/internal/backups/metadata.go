@@ -12,6 +12,7 @@ import (
 
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -45,96 +46,37 @@ func (e *NewerFormatError) Error() string {
 		e.Kind, e.Format, e.MaxFormat)
 }
 
-// StackSnapshotData is what backups reads from the stacks service to build
-// /homelab/stack.json.
-type StackSnapshotData struct {
-	Name           string
-	Source         string
-	URL            string
-	Commit         string
-	Manifest       json.RawMessage
-	MinVersion     string
-	Subnet         string
-	Autostart      bool
-	WantRunning    bool
-	Label          string
-	QuietUpdates   string
-	MaskedUnits    []string
-	DeclinedGrants []string
-	Nixpkgs        string
-	NixpkgsRev     string
-	SSHKey         string
-	Variables      []StackSnapshotVar
-	Links          []StackSnapshotLink
-	AddedFolders   []StackSnapshotAddedFolder
-	Egress         []StackSnapshotEgress
-}
-
 // StackSnapshot is /homelab/stack.json inside a restic stack snapshot (D5).
 // Secrets (variable values) are stored in plain text because restic encrypts
 // the repository.
 type StackSnapshot struct {
-	Format         int                        `json:"format"`
-	Stack          string                     `json:"stack"`
-	Source         string                     `json:"source"`
-	URL            string                     `json:"url"`
-	Commit         string                     `json:"commit"`
-	Manifest       json.RawMessage            `json:"manifest"`
-	MinVersion     string                     `json:"min_version,omitempty"`
-	Subnet         string                     `json:"subnet,omitempty"`
-	Autostart      bool                       `json:"autostart"`
-	WantRunning    bool                       `json:"want_running"`
-	Label          string                     `json:"label,omitempty"`
-	QuietUpdates   string                     `json:"quiet_updates,omitempty"`
-	MaskedUnits    []string                   `json:"masked_units,omitempty"`
-	DeclinedGrants []string                   `json:"declined_grants,omitempty"`
-	Nixpkgs        string                     `json:"nixpkgs,omitempty"`
-	NixpkgsRev     string                     `json:"nixpkgs_rev,omitempty"`
-	SSHKey         string                     `json:"ssh_key,omitempty"`
-	Variables      []StackSnapshotVar         `json:"variables"`
-	Links          []StackSnapshotLink        `json:"links"`
-	AddedFolders   []StackSnapshotAddedFolder `json:"added_folders"`
-	Egress         []StackSnapshotEgress      `json:"egress"`
-	Folders        []StackSnapshotFolder      `json:"folders"`
-	SkippedFolders []string                   `json:"skipped_folders,omitempty"`
-	CoreVersion    string                     `json:"core_version"`
-	ServerID       string                     `json:"server_id"`
-	ServerName     string                     `json:"server_name"`
-	TakenAt        time.Time                  `json:"taken_at"`
-}
-
-// StackSnapshotVar is one plain-text stack variable in stack.json.
-type StackSnapshotVar struct {
-	Name      string `json:"name"`
-	Value     string `json:"value"`
-	Secret    bool   `json:"secret,omitempty"`
-	ReadOnly  bool   `json:"read_only,omitempty"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
-}
-
-// StackSnapshotLink is one stack link involving the snapshotted stack.
-type StackSnapshotLink struct {
-	From      string `json:"from"`
-	To        string `json:"to"`
-	TwoWay    bool   `json:"two_way,omitempty"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
-}
-
-// StackSnapshotAddedFolder is one operator-added folder bind in stack.json.
-type StackSnapshotAddedFolder struct {
-	Host      string `json:"host"`
-	Mount     string `json:"mount"`
-	ReadOnly  bool   `json:"read_only,omitempty"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
-}
-
-// StackSnapshotEgress is one operator-added egress rule in stack.json.
-type StackSnapshotEgress struct {
-	To        string `json:"to"`
-	Port      int    `json:"port"`
-	PortEnd   int    `json:"port_end,omitempty"`
-	Proto     string `json:"proto"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
+	Format         int                       `json:"format"`
+	Stack          string                    `json:"stack"`
+	Source         string                    `json:"source"`
+	URL            string                    `json:"url"`
+	Commit         string                    `json:"commit"`
+	Manifest       json.RawMessage           `json:"manifest"`
+	MinVersion     string                    `json:"min_version,omitempty"`
+	Subnet         string                    `json:"subnet,omitempty"`
+	Autostart      bool                      `json:"autostart"`
+	WantRunning    bool                      `json:"want_running"`
+	Label          string                    `json:"label,omitempty"`
+	QuietUpdates   string                    `json:"quiet_updates,omitempty"`
+	MaskedUnits    []string                  `json:"masked_units,omitempty"`
+	DeclinedGrants []string                  `json:"declined_grants,omitempty"`
+	Nixpkgs        string                    `json:"nixpkgs,omitempty"`
+	NixpkgsRev     string                    `json:"nixpkgs_rev,omitempty"`
+	SSHKey         string                    `json:"ssh_key,omitempty"`
+	Variables      []stackbackup.Var         `json:"variables"`
+	Links          []stackbackup.Link        `json:"links"`
+	AddedFolders   []stackbackup.AddedFolder `json:"added_folders"`
+	Egress         []stackbackup.Egress      `json:"egress"`
+	Folders        []StackSnapshotFolder     `json:"folders"`
+	SkippedFolders []string                  `json:"skipped_folders,omitempty"`
+	CoreVersion    string                    `json:"core_version"`
+	ServerID       string                    `json:"server_id"`
+	ServerName     string                    `json:"server_name"`
+	TakenAt        time.Time                 `json:"taken_at"`
 }
 
 // StackSnapshotFolder records one folder captured under /stack/<key>/ in a
@@ -162,7 +104,7 @@ type ServerSnapshot struct {
 	Notifications []ServerSnapshotChannel     `json:"notifications"`
 	HostSettings  []ServerSnapshotHostSetting `json:"host_settings"`
 	Arrays        []ServerSnapshotArray       `json:"arrays"`
-	SSHKeys       ServerSnapshotSSHKeys       `json:"ssh_keys"`
+	SSHKeys       stackbackup.SSHKeys         `json:"ssh_keys"`
 }
 
 // ServerSnapshotBackups holds backup settings, destinations (with plain-text
@@ -249,17 +191,23 @@ type ServerSnapshotArray struct {
 	AutoMount  bool   `json:"auto_mount"`
 }
 
-// ServerSnapshotSSHKey is one stack deploy key pair in plain text.
-type ServerSnapshotSSHKey struct {
-	Name       string `json:"name"`
-	PrivateKey string `json:"private_key"`
-	PublicKey  string `json:"public_key,omitempty"`
-}
-
-// ServerSnapshotSSHKeys holds stack SSH deploy keys and known_hosts.
-type ServerSnapshotSSHKeys struct {
-	Keys       []ServerSnapshotSSHKey `json:"keys"`
-	KnownHosts string                 `json:"known_hosts,omitempty"`
+func decodeSnapshotFormat(data []byte, kind string, maxFormat int) (int, error) {
+	var header struct {
+		Format      int    `json:"format"`
+		CoreVersion string `json:"core_version"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return 0, fmt.Errorf("parse %s.json: %w", kind, err)
+	}
+	if header.Format < 1 {
+		return 0, fmt.Errorf("invalid %s.json format %d", kind, header.Format)
+	}
+	if header.Format > maxFormat {
+		return 0, &NewerFormatError{
+			Kind: kind, Format: header.Format, MaxFormat: maxFormat, CoreVersion: header.CoreVersion,
+		}
+	}
+	return header.Format, nil
 }
 
 // EncodeStackSnapshot marshals a StackSnapshot as formatted JSON.
@@ -268,16 +216,16 @@ func EncodeStackSnapshot(s StackSnapshot) ([]byte, error) {
 		s.Format = StackSnapshotFormat
 	}
 	if s.Variables == nil {
-		s.Variables = []StackSnapshotVar{}
+		s.Variables = []stackbackup.Var{}
 	}
 	if s.Links == nil {
-		s.Links = []StackSnapshotLink{}
+		s.Links = []stackbackup.Link{}
 	}
 	if s.AddedFolders == nil {
-		s.AddedFolders = []StackSnapshotAddedFolder{}
+		s.AddedFolders = []stackbackup.AddedFolder{}
 	}
 	if s.Egress == nil {
-		s.Egress = []StackSnapshotEgress{}
+		s.Egress = []stackbackup.Egress{}
 	}
 	if s.Folders == nil {
 		s.Folders = []StackSnapshotFolder{}
@@ -292,36 +240,24 @@ func EncodeStackSnapshot(s StackSnapshot) ([]byte, error) {
 // DecodeStackSnapshot parses stack.json and refuses formats newer than this
 // core supports (D17).
 func DecodeStackSnapshot(data []byte) (StackSnapshot, error) {
-	var header struct {
-		Format      int    `json:"format"`
-		CoreVersion string `json:"core_version"`
-	}
-	if err := json.Unmarshal(data, &header); err != nil {
-		return StackSnapshot{}, fmt.Errorf("parse stack.json: %w", err)
-	}
-	if header.Format < 1 {
-		return StackSnapshot{}, fmt.Errorf("invalid stack.json format %d", header.Format)
-	}
-	if header.Format > StackSnapshotFormat {
-		return StackSnapshot{}, &NewerFormatError{
-			Kind: "stack", Format: header.Format, MaxFormat: StackSnapshotFormat, CoreVersion: header.CoreVersion,
-		}
+	if _, err := decodeSnapshotFormat(data, "stack", StackSnapshotFormat); err != nil {
+		return StackSnapshot{}, err
 	}
 	var out StackSnapshot
 	if err := json.Unmarshal(data, &out); err != nil {
 		return StackSnapshot{}, fmt.Errorf("parse stack.json: %w", err)
 	}
 	if out.Variables == nil {
-		out.Variables = []StackSnapshotVar{}
+		out.Variables = []stackbackup.Var{}
 	}
 	if out.Links == nil {
-		out.Links = []StackSnapshotLink{}
+		out.Links = []stackbackup.Link{}
 	}
 	if out.AddedFolders == nil {
-		out.AddedFolders = []StackSnapshotAddedFolder{}
+		out.AddedFolders = []stackbackup.AddedFolder{}
 	}
 	if out.Egress == nil {
-		out.Egress = []StackSnapshotEgress{}
+		out.Egress = []stackbackup.Egress{}
 	}
 	if out.Folders == nil {
 		out.Folders = []StackSnapshotFolder{}
@@ -353,7 +289,7 @@ func EncodeServerSnapshot(s ServerSnapshot) ([]byte, error) {
 		s.Arrays = []ServerSnapshotArray{}
 	}
 	if s.SSHKeys.Keys == nil {
-		s.SSHKeys.Keys = []ServerSnapshotSSHKey{}
+		s.SSHKeys.Keys = []stackbackup.SSHKey{}
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -393,27 +329,16 @@ func migrateServerSnapshot(doc map[string]json.RawMessage, from, to int, steps m
 // (migrated) document holds: a section an older core did not write is absent,
 // and a restore leaves that area as it is.
 func decodeServerSnapshot(data []byte) (ServerSnapshot, map[BrowseServerSectionKind]bool, error) {
-	var header struct {
-		Format      int    `json:"format"`
-		CoreVersion string `json:"core_version"`
-	}
-	if err := json.Unmarshal(data, &header); err != nil {
-		return ServerSnapshot{}, nil, fmt.Errorf("parse server.json: %w", err)
-	}
-	if header.Format < 1 {
-		return ServerSnapshot{}, nil, fmt.Errorf("invalid server.json format %d", header.Format)
-	}
-	if header.Format > ServerSnapshotFormat {
-		return ServerSnapshot{}, nil, &NewerFormatError{
-			Kind: "server", Format: header.Format, MaxFormat: ServerSnapshotFormat, CoreVersion: header.CoreVersion,
-		}
+	format, err := decodeSnapshotFormat(data, "server", ServerSnapshotFormat)
+	if err != nil {
+		return ServerSnapshot{}, nil, err
 	}
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return ServerSnapshot{}, nil, fmt.Errorf("parse server.json: %w", err)
 	}
-	if header.Format < ServerSnapshotFormat {
-		if err := migrateServerSnapshot(doc, header.Format, ServerSnapshotFormat, serverSnapshotSteps); err != nil {
+	if format < ServerSnapshotFormat {
+		if err := migrateServerSnapshot(doc, format, ServerSnapshotFormat, serverSnapshotSteps); err != nil {
 			return ServerSnapshot{}, nil, err
 		}
 		b, err := json.Marshal(doc)
@@ -451,7 +376,7 @@ func decodeServerSnapshot(data []byte) (ServerSnapshot, map[BrowseServerSectionK
 		out.Arrays = []ServerSnapshotArray{}
 	}
 	if out.SSHKeys.Keys == nil {
-		out.SSHKeys.Keys = []ServerSnapshotSSHKey{}
+		out.SSHKeys.Keys = []stackbackup.SSHKey{}
 	}
 	return out, present, nil
 }
@@ -535,7 +460,7 @@ func (s *Service) buildServerSnapshot(ctx context.Context, takenAt time.Time) (S
 		Notifications: []ServerSnapshotChannel{},
 		HostSettings:  []ServerSnapshotHostSetting{},
 		Arrays:        []ServerSnapshotArray{},
-		SSHKeys:       ServerSnapshotSSHKeys{Keys: []ServerSnapshotSSHKey{}},
+		SSHKeys:       stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{}},
 	}
 
 	// 1. Backups (settings, destinations with decrypted credentials, jobs, ignored stacks).

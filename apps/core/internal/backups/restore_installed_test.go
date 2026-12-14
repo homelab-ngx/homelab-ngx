@@ -13,28 +13,29 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
+	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 type fakeInstalledRestorer struct {
 	*fakeStacks
 
 	rmu        sync.Mutex
-	info       map[string]InstalledStackRestoreInfo
+	info       map[string]stackbackup.InstalledRestoreInfo
 	prepErr    error
 	commitErr  error
-	prepSpecs  []InstalledStackRestoreSpec
+	prepSpecs  []stackbackup.InstalledRestoreSpec
 	committed  []string
 	aborted    []string
 	stagingDir string
 }
 
-func (f *fakeInstalledRestorer) InstalledRestoreInfo(_ context.Context, name, _ string, _ time.Time) (InstalledStackRestoreInfo, error) {
+func (f *fakeInstalledRestorer) InstalledRestoreInfo(_ context.Context, name, _ string, _ time.Time) (stackbackup.InstalledRestoreInfo, error) {
 	f.rmu.Lock()
 	defer f.rmu.Unlock()
 	return f.info[name], nil
 }
 
-func (f *fakeInstalledRestorer) PrepareInstalledRestore(_ context.Context, spec InstalledStackRestoreSpec) (*PreparedInstalledRestore, error) {
+func (f *fakeInstalledRestorer) PrepareInstalledRestore(_ context.Context, spec stackbackup.InstalledRestoreSpec) (*PreparedInstalledRestore, error) {
 	f.rmu.Lock()
 	defer f.rmu.Unlock()
 	f.prepSpecs = append(f.prepSpecs, spec)
@@ -85,7 +86,7 @@ func TestInstalledRestorePlanAndLifecycle(t *testing.T) {
 	restorer := &fakeInstalledRestorer{
 		fakeStacks: h.stacks,
 		stagingDir: stagingDir,
-		info: map[string]InstalledStackRestoreInfo{
+		info: map[string]stackbackup.InstalledRestoreInfo{
 			"photos": {
 				Installed:       true,
 				StateDir:        stateDir,
@@ -228,7 +229,7 @@ func TestInstalledRestoreGuardsAndAbortOnFailure(t *testing.T) {
 
 	restorer := &fakeInstalledRestorer{
 		fakeStacks: h.stacks,
-		info: map[string]InstalledStackRestoreInfo{
+		info: map[string]stackbackup.InstalledRestoreInfo{
 			"photos": {
 				Installed:       true,
 				StateDir:        stateDir,
@@ -281,7 +282,7 @@ func TestInstalledRestoreGuardsAndAbortOnFailure(t *testing.T) {
 	}
 
 	// 2. Clear previous copy: refused with 409 newer_stack_version unless RestoreVersion is ticked.
-	restorer.info["photos"] = InstalledStackRestoreInfo{
+	restorer.info["photos"] = stackbackup.InstalledRestoreInfo{
 		Installed: true, StateDir: stateDir, HasPreviousCopy: false, NewerCommit: true,
 	}
 	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id),

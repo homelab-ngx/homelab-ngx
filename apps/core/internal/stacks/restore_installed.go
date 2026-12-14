@@ -14,34 +14,9 @@ import (
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/journal"
+	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
-
-// InstalledRestoreSpec describes what to restore onto an already-installed
-// stack from a backup snapshot (D13, D14).
-type InstalledRestoreSpec struct {
-	Name            string
-	RestoreSettings bool // variables, links, added folders, egress
-	RestoreVersion  bool // stack commit, manifest, and nixpkgs rev
-
-	Source       string
-	URL          string
-	Commit       string
-	Manifest     json.RawMessage
-	MinVersion   string
-	Nixpkgs      string
-	NixpkgsRev   string
-	Variables    []BackupStackVar
-	Links        []BackupStackLink
-	AddedFolders []BackupStackAddedFolder
-	Egress       []BackupStackEgress
-	TakenAt      time.Time
-
-	// PathOverrides maps a path-variable name to the host path chosen in the
-	// restore checklist. Applied to restored variables when RestoreSettings is
-	// true.
-	PathOverrides map[string]string
-}
 
 // PreparedInstalledRestore holds the fresh staging state directory
 // (<name>.restore) created beside an installed stack's resolved state
@@ -57,40 +32,24 @@ type PreparedInstalledRestore struct {
 	WasRunning  bool
 	Autostart   bool
 
-	spec           InstalledRestoreSpec
+	spec           stackbackup.InstalledRestoreSpec
 	parsedManifest Manifest
 	unlock         func()
 	done           bool
 }
 
-// InstalledStackInfo reports what backup restore needs about an installed
-// stack: whether it is installed, its resolved state directory, its current
-// path-variable folders, whether a previous copy exists, and whether a
-// snapshot commit is newer than the installed commit.
-type InstalledStackInfo struct {
-	Installed       bool
-	StateDir        string
-	OnSystem        bool
-	HasPreviousCopy bool
-	Autostart       bool
-	Running         bool
-	InstalledCommit string
-	PathValues      map[string]string // path variable name -> current resolved host path
-	NewerCommit     bool
-}
-
 // InstalledRestoreInfo inspects whether stack name is installed and gathers
 // its current state location, path variable values, previous-copy status and
 // newer-commit check for a candidate snapshot.
-func (s *Service) InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (InstalledStackInfo, error) {
+func (s *Service) InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (stackbackup.InstalledRestoreInfo, error) {
 	r, err := s.st.Queries().GetStack(ctx, name)
 	if err != nil {
-		return InstalledStackInfo{}, nil
+		return stackbackup.InstalledRestoreInfo{}, nil
 	}
 	loc := s.resolveState(ctx, name)
 	_, hasPrev := s.resolvePreviousCopy(ctx, name, loc)
 	installedRev, _ := s.installedCommit(ctx, r)
-	info := InstalledStackInfo{
+	info := stackbackup.InstalledRestoreInfo{
 		Installed:       true,
 		StateDir:        loc.Path,
 		OnSystem:        loc.OnSystem,
@@ -128,7 +87,7 @@ func (s *Service) InstalledRestoreInfo(ctx context.Context, name, backupCommit s
 //
 // On any error, the stack's old state is untouched. Once returned, the caller
 // must finish with either CommitInstalledRestore or AbortInstalledRestore.
-func (s *Service) PrepareInstalledRestore(ctx context.Context, spec InstalledRestoreSpec) (*PreparedInstalledRestore, error) {
+func (s *Service) PrepareInstalledRestore(ctx context.Context, spec stackbackup.InstalledRestoreSpec) (*PreparedInstalledRestore, error) {
 	r, err := s.row(ctx, spec.Name)
 	if err != nil {
 		return nil, err
@@ -451,7 +410,7 @@ func (s *Service) CommitInstalledRestore(ctx context.Context, prep *PreparedInst
 
 	// 4. Follow Start at Boot: start when autostart is on, stay stopped when off.
 	if prep.Autostart {
-		if err := s.startSyncForRestore(ctx, prep.Name); err != nil {
+		if err := s.StartAndWait(ctx, prep.Name); err != nil {
 			return rollbackAll(err)
 		}
 		// Run backup.restored once the stack is running (D9, D13).
@@ -479,24 +438,7 @@ func (s *Service) CommitInstalledRestore(ctx context.Context, prep *PreparedInst
 	return nil
 }
 
-func (s *Service) startSyncForRestore(ctx context.Context, name string) error {
-	r, err := s.row(ctx, name)
-	if err != nil {
-		return err
-	}
-	if err := s.startCheck(ctx, name)(r); err != nil {
-		return err
-	}
-	o, err := s.begin(name, opStart)
-	if err != nil {
-		return err
-	}
-	err = s.start(ctx, o, name)
-	s.finish(name, o, err)
-	return err
-}
-
-func (s *Service) writeRestoredVarsFile(stagingDir string, spec InstalledRestoreSpec) error {
+func (s *Service) writeRestoredVarsFile(stagingDir string, spec stackbackup.InstalledRestoreSpec) error {
 	vf := varsFile{
 		Version:   varsFormat,
 		Variables: make([]storedVar, 0, len(spec.Variables)),
@@ -572,7 +514,7 @@ func copyVarsFileIfExists(src, dst string) error {
 
 // replaceStackLinks replaces all links involving name in links.json with the
 // snapshot's links whose peer stack is currently installed.
-func (s *Service) replaceStackLinks(ctx context.Context, name string, snapLinks []BackupStackLink) error {
+func (s *Service) replaceStackLinks(ctx context.Context, name string, snapLinks []stackbackup.Link) error {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
 		return err

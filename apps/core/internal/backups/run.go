@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
@@ -296,6 +297,100 @@ func (s *Service) launchWithCaps(ctx context.Context, unit, desc, specPath, stat
 	)
 	args = append(args, runnerArgs...)
 	return s.r.Run(ctx, cmdrunner.Cmd{Module: "backups", Name: "systemd-run", Args: args})
+}
+
+var probeSeq, browseSeq atomic.Int64
+
+// shortRun configures one synchronous (--wait) transient runner invocation.
+type shortRun struct {
+	kind         string
+	desc         string
+	dest         runfile.Destination
+	spec         runfile.Spec // Version, Backup, WorkDir, CacheDir and Destinations are filled by runShort
+	write        []string
+	caps         string        // empty defaults to CAP_DAC_READ_SEARCH
+	timeout      time.Duration // <= 0 uses ctx without adding a deadline
+	stopOnCancel bool          // stop the transient unit if ctx/timeout ends before cleanup
+	runnerArgs   []string
+}
+
+// shortRunResult is what a synchronous runner invocation produced.
+type shortRunResult struct {
+	meta    []byte
+	metaErr error
+	state   *runfile.State
+	readErr error
+	runErr  error
+	ctxErr  error
+}
+
+// assignNames allocates the unit and directory names and the temporary ID for a probe.
+// Destination tests use a fixed unit per destination. Other jobs can overlap.
+func (cfg *shortRun) assignNames(now int64) (unit, dir string) {
+	prefix := cfg.kind
+	var seq int64
+	switch cfg.kind {
+	case "test":
+		return fmt.Sprintf("homelab-backup-test-%d", cfg.dest.ID), fmt.Sprintf("test-%d-%d", cfg.dest.ID, now)
+	case "browse":
+		seq = browseSeq.Add(1)
+		prefix += fmt.Sprintf("-%d", cfg.dest.ID)
+	case "restore", "restore-meta":
+		seq = restoreSeq.Add(1)
+		prefix += fmt.Sprintf("-%d", cfg.dest.ID)
+	default: // probe or restore-plan
+		seq = probeSeq.Add(1)
+		if cfg.spec.Probe != nil {
+			cfg.dest.ID = seq
+		}
+	}
+	return fmt.Sprintf("homelab-backup-%s-%d", prefix, seq), fmt.Sprintf("%s-%d-%d", prefix, now, seq)
+}
+
+// runShort reads the runner's output before cleanup, even when systemd-run
+// failed. Each caller decides which error to report when the state is missing.
+func (s *Service) runShort(ctx context.Context, cfg shortRun) (shortRunResult, error) {
+	unit, name := cfg.assignNames(s.now().UnixNano())
+	dir := filepath.Join(s.cfg.RunDir, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return shortRunResult{}, err
+	}
+	defer os.RemoveAll(dir)
+
+	spec := cfg.spec
+	spec.Version = runfile.Version
+	spec.Backup = cfg.kind
+	spec.WorkDir = dir
+	spec.CacheDir = s.cfg.CacheDir
+	spec.Destinations = []runfile.Destination{cfg.dest}
+	if cfg.kind == "restore-meta" {
+		spec.Restore.MetaPath = filepath.Join(dir, "meta.json")
+	}
+	specPath, statePath := filepath.Join(dir, "spec.json"), filepath.Join(dir, "state.json")
+	if err := runfile.WriteSpec(specPath, &spec); err != nil {
+		return shortRunResult{}, err
+	}
+
+	rctx := ctx
+	if cfg.timeout > 0 {
+		var cancel context.CancelFunc
+		rctx, cancel = context.WithTimeout(ctx, cfg.timeout)
+		defer cancel()
+	}
+	_, runErr := s.launchWithCaps(rctx, unit, cfg.desc, specPath, statePath, cfg.write, nil, cfg.caps, true, cfg.runnerArgs...)
+	if cfg.stopOnCancel && rctx.Err() != nil {
+		// The unit outlives systemd-run --wait; stop it before its folder goes.
+		if err := s.stopUnit(context.WithoutCancel(ctx), unit+".service"); err != nil {
+			s.log.Warn("stop the destination probe", "unit", unit, "error", err)
+		}
+	}
+	out := shortRunResult{runErr: runErr}
+	out.state, out.readErr = runfile.ReadState(statePath)
+	out.ctxErr = rctx.Err()
+	if cfg.kind == "restore-meta" && out.readErr == nil && out.state.Restore != nil && out.state.Restore.Status == runfile.RestoreStatusOK {
+		out.meta, out.metaErr = os.ReadFile(spec.Restore.MetaPath)
+	}
+	return out, nil
 }
 
 func (s *Service) runScheduled(id int64) {
