@@ -76,7 +76,7 @@ func serveServerSnapshot(h *harness, raw []byte) *[]runfile.RestoreSpec {
 			if spec.Restore.MetaPath != "" {
 				_ = os.WriteFile(spec.Restore.MetaPath, raw, 0o600)
 			}
-			st.Restore = &runfile.RestoreResult{Status: runfile.RestoreStatusOK}
+			st.Restore = &runfile.RestoreResult{Status: runfile.StatusOK}
 		}
 		return st
 	})

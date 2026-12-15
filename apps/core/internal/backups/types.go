@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"homelab-ngx.com/core/backup-runner/runfile"
 )
 
 // Exclude is one skip pattern with the reason it is skipped.
@@ -52,18 +54,18 @@ func (DestinationIntent) Schema(huma.Registry) *huma.Schema {
 type ProbeStatus string
 
 const (
-	ProbeOK            ProbeStatus = "ok"
-	ProbeAlreadyExists ProbeStatus = "already_exists"
-	ProbeNotFound      ProbeStatus = "not_found"
-	ProbeWrongPassword ProbeStatus = "wrong_password"
-	ProbeOldFormat     ProbeStatus = "old_format"
-	ProbeNoSnapshots   ProbeStatus = "no_snapshots"
-	ProbeUnreachable   ProbeStatus = "unreachable"
+	ProbeOK            ProbeStatus = runfile.StatusOK
+	ProbeAlreadyExists ProbeStatus = runfile.StatusAlreadyExists
+	ProbeRepoNotFound  ProbeStatus = runfile.StatusRepoNotFound
+	ProbeWrongPassword ProbeStatus = runfile.StatusWrongPassword
+	ProbeOldFormat     ProbeStatus = runfile.StatusOldFormat
+	ProbeNoSnapshots   ProbeStatus = runfile.StatusNoSnapshots
+	ProbeUnreachable   ProbeStatus = runfile.StatusUnreachable
 )
 
 // Schema documents ProbeStatus as its enum.
 func (ProbeStatus) Schema(huma.Registry) *huma.Schema {
-	return enumSchema(ProbeOK, ProbeAlreadyExists, ProbeNotFound, ProbeWrongPassword,
+	return enumSchema(ProbeOK, ProbeAlreadyExists, ProbeRepoNotFound, ProbeWrongPassword,
 		ProbeOldFormat, ProbeNoSnapshots, ProbeUnreachable)
 }
 
@@ -705,16 +707,7 @@ type DestinationBrowse struct {
 }
 
 // BrowseServer summarizes one server found in a restic destination.
-type BrowseServer struct {
-	ServerId        string    `json:"server_id"`
-	ServerName      string    `json:"server_name"`
-	CoreVersion     string    `json:"core_version"`
-	LastBackup      time.Time `json:"last_backup"`
-	StackCount      int       `json:"stack_count"`
-	PathCount       int       `json:"path_count"`
-	ServerSnapshots int       `json:"server_snapshots"`
-	TotalSnapshots  int       `json:"total_snapshots"`
-}
+type BrowseServer = runfile.BrowseServer
 
 // BrowseServerDetail lists one server's stacks, server settings snapshots and
 // custom paths in a restic destination.
@@ -731,29 +724,10 @@ type BrowseServerDetail struct {
 }
 
 // BrowseStack summarizes one stack backed up from a server.
-type BrowseStack struct {
-	Stack            string    `json:"stack"`
-	Label            string    `json:"label"`
-	Commit           string    `json:"commit"`
-	CoreVersion      string    `json:"core_version"`
-	Nixpkgs          string    `json:"nixpkgs"`
-	NixpkgsRev       string    `json:"nixpkgs_rev"`
-	LastBackup       time.Time `json:"last_backup"`
-	Size             int64     `json:"size"`
-	SnapshotCount    int       `json:"snapshot_count"`
-	LatestSnapshotId string    `json:"latest_snapshot_id"`
-	NewerFormat      bool      `json:"newer_format"`
-}
+type BrowseStack = runfile.BrowseStack
 
 // BrowseCustomPath summarizes one custom path backed up from a server.
-type BrowseCustomPath struct {
-	Path             string           `json:"path"`
-	LastBackup       time.Time        `json:"last_backup"`
-	Size             int64            `json:"size"`
-	SnapshotCount    int              `json:"snapshot_count"`
-	LatestSnapshotId string           `json:"latest_snapshot_id"`
-	Snapshots        []BrowseSnapshot `json:"snapshots"`
-}
+type BrowseCustomPath = runfile.BrowseCustomPath
 
 // BrowseStackDetail lists a stack's snapshots by date (newest first).
 type BrowseStackDetail struct {
@@ -767,14 +741,7 @@ type BrowseStackDetail struct {
 }
 
 // BrowseSnapshot is one homelab-ngx snapshot entry.
-type BrowseSnapshot struct {
-	Id      string    `json:"id"`
-	ShortId string    `json:"short_id"`
-	Time    time.Time `json:"time"`
-	Backup  string    `json:"backup"`
-	Size    int64     `json:"size"`
-	Files   int64     `json:"files"`
-}
+type BrowseSnapshot = runfile.BrowseSnapshot
 
 // BrowseSnapshotDetail holds non-secret metadata and folder sizes for one snapshot.
 type BrowseSnapshotDetail struct {
@@ -806,17 +773,7 @@ type BrowseSnapshotDetail struct {
 }
 
 // BrowseSnapshotFolder is one folder inside a stack snapshot with its size.
-type BrowseSnapshotFolder struct {
-	Key           string `json:"key"`
-	Label         string `json:"label"`
-	Kind          string `json:"kind"`
-	HostPath      string `json:"host_path"`
-	Variable      string `json:"variable"`
-	ContainerPath string `json:"container_path"`
-	SnapshotPath  string `json:"snapshot_path"`
-	Size          int64  `json:"size"`
-	Files         int64  `json:"files"`
-}
+type BrowseSnapshotFolder = runfile.BrowseSnapshotFolder
 
 // BrowseServerSection is one section present in a server settings snapshot.
 type BrowseServerSection struct {

@@ -178,7 +178,7 @@ func (s *Service) releaseCheck(id int64) {
 }
 
 // startCheck acquires the destination's lock and launches the runner in
-// --check-repo mode. It returns the lock release function, the current
+// check-repo mode. It returns the lock release function, the current
 // destination name, and whether a unit was launched to watch.
 func (s *Service) startCheck(ctx context.Context, id int64, name string) (func(), string, bool) {
 	checkCtx, cancel := context.WithCancel(ctx)
@@ -239,7 +239,7 @@ func (s *Service) startCheck(ctx context.Context, id int64, name string) (func()
 		return unlock, name, false
 	}
 	spec := &runfile.Spec{
-		Version: runfile.Version, Backup: "check", CheckRepo: true, WorkDir: dir, CacheDir: s.cfg.CacheDir,
+		Version: runfile.Version, Backup: "check", Mode: runfile.ModeCheckRepo, WorkDir: dir, CacheDir: s.cfg.CacheDir,
 		Destinations: []runfile.Destination{d},
 	}
 	specPath := filepath.Join(dir, "spec.json")
@@ -252,7 +252,7 @@ func (s *Service) startCheck(ctx context.Context, id int64, name string) (func()
 	lctx, lcancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
 	defer lcancel()
 	unit := checkUnitName(id)
-	if _, err := s.launch(lctx, unit, "Homelab backup check: "+name, specPath, s.checkStatePath(id), write, nil, false, "--check-repo"); err != nil {
+	if _, err := s.launch(lctx, unit, "Homelab backup check: "+name, specPath, s.checkStatePath(id), write, nil, false, "--mode", runfile.ModeCheckRepo); err != nil {
 		_ = os.RemoveAll(dir)
 		s.finishCheck(ctx, id, name, ResultFailure, "the check could not be started: "+err.Error())
 		return unlock, name, false

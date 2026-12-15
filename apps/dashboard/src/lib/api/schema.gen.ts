@@ -4408,7 +4408,7 @@ export interface components {
             /** Format: int64 */
             repo_version?: number;
             /** @enum {string} */
-            status: "ok" | "already_exists" | "not_found" | "wrong_password" | "old_format" | "no_snapshots" | "unreachable";
+            status: "ok" | "already_exists" | "repository_not_found" | "wrong_password" | "old_format" | "no_snapshots" | "unreachable";
             /** @description Per-server summary of homelab-ngx snapshots when probing an existing repository; null otherwise. */
             summary: components["schemas"]["DestinationSummary"] | null;
         };

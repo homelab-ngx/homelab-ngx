@@ -46,18 +46,12 @@ func realMain(args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	specPath := fs.String("spec", "", "path of the run's spec file (deleted once read)")
 	statePath := fs.String("state", "", "path of the state file to write")
-	preview := fs.Bool("preview", false, "compare the folders with their destinations and change nothing there")
-	checkRepo := fs.Bool("check-repo", false, "verify each restic destination's repository")
-	probe := fs.Bool("probe", false, "probe a restic destination (and optionally initialize a new format-2 repository)")
-	browse := fs.Bool("browse", false, "read servers, stacks, snapshots and folder sizes from a restic destination")
-	restore := fs.Bool("restore", false, "restore metadata or folders from a restic destination")
-	restorePlan := fs.Bool("restore-plan", false, "inspect selected stack snapshots in a restic destination without modifying anything")
-	restoreStacks := fs.Bool("restore-stacks", false, "restore selected folders from a restic stack snapshot")
+	modeFlag := fs.String("mode", runfile.ModeBackup, "run mode (must agree with spec.mode)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
 	if *specPath == "" || *statePath == "" || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: homelab-backup-runner --spec <path> --state <path>")
+		fmt.Fprintln(stderr, "usage: homelab-backup-runner --spec <path> --state <path> [--mode <mode>]")
 		return exitUsage
 	}
 	spec, err := runfile.ReadSpec(*specPath)
@@ -70,60 +64,125 @@ func realMain(args []string, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	// Both the spec and the argument must ask for a preview or repo check. A
-	// runner older than the mode fails on the argument, and never copies its spec.
-	if spec.Preview != *preview || (spec.Preview && spec.CheckOnly) {
-		fmt.Fprintln(stderr, "the spec and --preview do not agree")
+	// Both the spec and --mode must agree. A runner older than a mode fails
+	// on the unknown mode value and never copies its spec.
+	if err := spec.ValidateMode(*modeFlag); err != nil {
+		fmt.Fprintln(stderr, err)
 		return exitUsage
-	}
-	if spec.CheckRepo != *checkRepo || (spec.CheckRepo && (spec.CheckOnly || spec.Preview)) {
-		fmt.Fprintln(stderr, "the spec and --check-repo do not agree")
-		return exitUsage
-	}
-	if (spec.Probe != nil) != *probe || (spec.Probe != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Browse != nil || spec.Restore != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
-		fmt.Fprintln(stderr, "the spec and --probe do not agree")
-		return exitUsage
-	}
-	if (spec.Browse != nil) != *browse || (*browse && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Restore != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
-		fmt.Fprintln(stderr, "the spec and --browse do not agree")
-		return exitUsage
-	}
-	if (spec.Restore != nil) != *restore || (*restore && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil)) {
-		fmt.Fprintln(stderr, "the spec and --restore do not agree")
-		return exitUsage
-	}
-	if (spec.RestorePlan != nil) != *restorePlan || (spec.RestorePlan != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.Restore != nil || spec.RestoreStacks != nil)) {
-		fmt.Fprintln(stderr, "the spec and --restore-plan do not agree")
-		return exitUsage
-	}
-	if (spec.RestoreStacks != nil) != *restoreStacks || (spec.RestoreStacks != nil && (spec.CheckOnly || spec.Preview || spec.CheckRepo || spec.Probe != nil || spec.Browse != nil || spec.Restore != nil || spec.RestorePlan != nil)) {
-		fmt.Fprintln(stderr, "the spec and --restore-stacks do not agree")
-		return exitUsage
-	}
-	if *browse {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return runBrowse(ctx, spec, *statePath, stderr)
-	}
-	if *restore {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		defer stop()
-		return runRestore(ctx, spec, *statePath, stderr)
-	}
-	if spec.CheckOnly || spec.CheckRepo || spec.Probe != nil || spec.RestorePlan != nil || spec.RestoreStacks != nil {
-		spec.Folders = nil
-		spec.Stacks = nil
-		spec.Server = nil
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	mode := spec.EffectiveMode()
+	switch mode {
+	case runfile.ModeProbe, runfile.ModeBrowse, runfile.ModeRestoreMeta, runfile.ModeRestorePlan:
+		return runSingleShot(ctx, spec, *statePath, stderr)
+	case runfile.ModeCheckOnly, runfile.ModeCheckRepo, runfile.ModeRestoreStacks:
+		spec.Folders = nil
+		spec.Stacks = nil
+		spec.Server = nil
+	}
 
 	st, plans := initialState(spec, time.Now())
 	r := &runner{spec: spec, plans: plans, log: &lineLog{w: stderr}, now: time.Now}
 	r.track = newTracker(*statePath, st, r.log)
 	result := r.run(ctx)
 	if result == runfile.ResultSuccess {
+		return exitOK
+	}
+	return exitFailed
+}
+
+// runSingleShot executes one single-destination restic RPC mode (probe, browse,
+// restore-meta, restore-plan), catching panics and writing the final State file
+// atomically.
+func runSingleShot(ctx context.Context, spec *runfile.Spec, statePath string, stderr io.Writer) int {
+	log := &lineLog{w: stderr}
+	started := time.Now().UTC()
+	st := &runfile.State{
+		Version:   runfile.Version,
+		RunID:     spec.RunID,
+		StartedAt: started,
+		UpdatedAt: started,
+		Items:     []runfile.Item{},
+	}
+	mode := spec.EffectiveMode()
+	setFailure := func(status, msg string) {
+		switch mode {
+		case runfile.ModeProbe:
+			st.Probe = &runfile.ProbeResult{Status: status, Error: msg}
+		case runfile.ModeBrowse:
+			st.Browse = &runfile.BrowseResult{Status: status, Error: msg}
+		case runfile.ModeRestoreMeta:
+			st.Restore = &runfile.RestoreResult{Status: status, Error: msg}
+		case runfile.ModeRestorePlan:
+			st.RestorePlan = &runfile.RestorePlanResult{
+				Status: status,
+				Stacks: []runfile.RestorePlanStack{},
+				Error:  msg,
+			}
+		}
+	}
+
+	var status, errMsg string
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				log.printf("panic in %s: %v\n%s", mode, p, debug.Stack())
+				status = runfile.StatusError
+				errMsg = fmt.Sprintf("runner panic: %v", p)
+				setFailure(status, errMsg)
+			}
+		}()
+		if len(spec.Destinations) != 1 || spec.Destinations[0].Kind != runfile.KindRestic {
+			status = runfile.StatusUnreachable
+			errMsg = mode + " requires one restic destination"
+			setFailure(status, errMsg)
+			return
+		}
+		r := &runner{spec: spec, log: log, now: time.Now}
+		rt := &resticTool{r: r, dest: spec.Destinations[0]}
+		defer rt.cleanup()
+
+		switch mode {
+		case runfile.ModeProbe:
+			res := rt.probe(ctx, *spec.Probe)
+			st.Probe = &res
+			status, errMsg = res.Status, res.Error
+		case runfile.ModeBrowse:
+			res := rt.browse(ctx, *spec.Browse)
+			st.Browse = &res
+			status, errMsg = res.Status, res.Error
+		case runfile.ModeRestoreMeta:
+			res := rt.restoreMeta(ctx, *spec.Restore)
+			st.Restore = &res
+			status, errMsg = res.Status, res.Error
+		case runfile.ModeRestorePlan:
+			res := rt.restorePlan(ctx, *spec.RestorePlan)
+			st.RestorePlan = &res
+			status, errMsg = res.Status, res.Error
+		}
+	}()
+
+	now := time.Now().UTC()
+	st.UpdatedAt = now
+	st.FinishedAt = &now
+	switch status {
+	case runfile.StatusOK:
+		st.Result = runfile.ResultSuccess
+	case runfile.StatusCancelled:
+		st.Result = runfile.ResultCancelled
+		st.Error = errMsg
+	default:
+		st.Result = runfile.ResultFailure
+		st.Error = errMsg
+	}
+	if err := runfile.WriteState(statePath, st); err != nil {
+		log.printf("write %s state: %v", mode, err)
+		return exitFailed
+	}
+	if status == runfile.StatusOK {
 		return exitOK
 	}
 	return exitFailed
@@ -191,7 +250,8 @@ func firstNonEmpty(a, b string) string {
 // initialState lists every item as pending, a destination followed by its
 // tasks, so a reader sees the whole plan from the first write.
 func initialState(spec *runfile.Spec, now time.Time) (*runfile.State, []destPlan) {
-	st := &runfile.State{Version: runfile.Version, RunID: spec.RunID, Preview: spec.Preview, StartedAt: now, UpdatedAt: now, Items: []runfile.Item{}}
+	mode := spec.EffectiveMode()
+	st := &runfile.State{Version: runfile.Version, RunID: spec.RunID, Preview: mode == runfile.ModePreview, StartedAt: now, UpdatedAt: now, Items: []runfile.Item{}}
 	plans := make([]destPlan, len(spec.Destinations))
 	for di, d := range spec.Destinations {
 		p := destPlan{destIdx: len(st.Items)}
@@ -206,12 +266,12 @@ func initialState(spec *runfile.Spec, now time.Time) (*runfile.State, []destPlan
 			})
 			p.tasks = append(p.tasks, t)
 		}
-		if spec.RestoreStacks != nil {
+		if mode == runfile.ModeRestoreStacks {
 			for _, rf := range spec.RestoreStacks.Folders {
 				label := firstNonEmpty(rf.Label, rf.Key)
 				addTask(destTask{kind: taskRestoreFolder, restoreFolder: rf}, label, rf.TargetPath, "")
 			}
-		} else if !spec.CheckOnly {
+		} else if mode != runfile.ModeCheckOnly {
 			if d.Kind == runfile.KindRestic {
 				for _, sk := range spec.Stacks {
 					label := firstNonEmpty(sk.Label, sk.Name)
@@ -385,59 +445,10 @@ func (r *runner) destination(ctx context.Context, d int) {
 	dest := r.spec.Destinations[d]
 	plan := r.plans[d]
 	di := plan.destIdx
+	mode := r.spec.EffectiveMode()
 	r.start(di)
 
-	if r.spec.Probe != nil {
-		if dest.Kind != runfile.KindRestic {
-			res := runfile.ProbeResult{
-				Status: runfile.ProbeStatusUnreachable,
-				Error:  "only restic destinations can be probed",
-			}
-			r.track.do(func(st *runfile.State) { st.Probe = &res })
-			r.fail(di, res.Error)
-			return
-		}
-		rt := &resticTool{r: r, dest: dest}
-		defer rt.cleanup()
-		res := rt.probe(ctx, *r.spec.Probe)
-		if ctx.Err() != nil {
-			return
-		}
-		r.track.do(func(st *runfile.State) { st.Probe = &res })
-		if res.Status != runfile.ProbeStatusOK {
-			r.fail(di, res.Error)
-			return
-		}
-		r.end(di, outcome{result: runfile.ResultSuccess})
-		return
-	}
-
-	if r.spec.RestorePlan != nil {
-		if dest.Kind != runfile.KindRestic {
-			res := runfile.RestorePlanResult{
-				Stacks: []runfile.RestorePlanStack{},
-				Error:  "only restic destinations can be restored",
-			}
-			r.track.do(func(st *runfile.State) { st.RestorePlan = &res })
-			r.fail(di, res.Error)
-			return
-		}
-		rt := &resticTool{r: r, dest: dest}
-		defer rt.cleanup()
-		res := rt.restorePlan(ctx, *r.spec.RestorePlan)
-		if ctx.Err() != nil {
-			return
-		}
-		r.track.do(func(st *runfile.State) { st.RestorePlan = &res })
-		if res.Error != "" {
-			r.fail(di, res.Error)
-			return
-		}
-		r.end(di, outcome{result: runfile.ResultSuccess})
-		return
-	}
-
-	if r.spec.RestoreStacks != nil {
+	if mode == runfile.ModeRestoreStacks {
 		if dest.Kind != runfile.KindRestic {
 			r.fail(di, "only restic destinations can be restored")
 			r.skipTasks(plan, "only restic destinations can be restored")
@@ -473,7 +484,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 		return
 	}
 
-	if r.spec.CheckRepo {
+	if mode == runfile.ModeCheckRepo {
 		if dest.Kind != runfile.KindRestic {
 			r.fail(di, "only restic destinations support repository checks")
 			return
@@ -491,7 +502,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 		return
 	}
 
-	if r.spec.Preview && dest.Kind == runfile.KindRestic {
+	if mode == runfile.ModePreview && dest.Kind == runfile.KindRestic {
 		const note = "restic destinations are not previewed"
 		r.track.do(func(st *runfile.State) {
 			st.Items[di].Result, st.Items[di].Note = runfile.ResultSkipped, note
@@ -516,7 +527,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 	}
 	defer tool.cleanup()
 
-	note, err := tool.prepare(ctx, r.spec.CheckOnly)
+	note, err := tool.prepare(ctx, mode == runfile.ModeCheckOnly)
 	if ctx.Err() != nil {
 		return
 	}
@@ -525,7 +536,7 @@ func (r *runner) destination(ctx context.Context, d int) {
 		r.skipTasks(plan, "the destination could not be reached")
 		return
 	}
-	if r.spec.CheckOnly {
+	if mode == runfile.ModeCheckOnly {
 		r.end(di, outcome{result: runfile.ResultSuccess, note: note})
 		return
 	}
@@ -616,7 +627,7 @@ func (r *runner) folder(ctx context.Context, t tool, dest runfile.Destination, f
 	r.track.progress(func(st *runfile.State) {
 		st.Progress = &runfile.Progress{Destination: dest.Name, Folder: f.Label}
 	})
-	if r.spec.Preview {
+	if r.spec.EffectiveMode() == runfile.ModePreview {
 		rt, ok := t.(*rcloneTool)
 		if !ok {
 			return failed("this destination kind cannot be previewed")

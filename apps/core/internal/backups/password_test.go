@@ -52,7 +52,7 @@ func TestChangePassword(t *testing.T) {
 	if !d.PasswordConfirmed {
 		t.Fatal("an existing repository starts confirmed")
 	}
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusOK, KeyID: "abc123"}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusOK, KeyID: "abc123"}))
 
 	if _, err := h.svc.ChangePassword(ctx, d.Id, PasswordChangeRequest{Confirm: "offsite", Password: chosenPass}); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("wrong confirm = %v, want ErrConfirm", err)
@@ -103,11 +103,11 @@ func TestChangePassword(t *testing.T) {
 
 	// The runner's failure keeps the stored password.
 	stored := out.GeneratedPassword
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusWrongPassword, Error: "Wrong password for this repository."}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusWrongPassword, Error: "Wrong password for this repository."}))
 	if _, err := h.svc.ChangePassword(ctx, d.Id, PasswordChangeRequest{Confirm: "Offsite", Password: chosenPass}); invalidCode(err) != "wrong_password" {
 		t.Fatalf("runner wrong password = %v", err)
 	}
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusUnreachable, KeyID: "k2", Error: "the new key was added but does not open the repository"}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusUnreachable, KeyID: "k2", Error: "the new key was added but does not open the repository"}))
 	if _, err := h.svc.ChangePassword(ctx, d.Id, PasswordChangeRequest{Confirm: "Offsite", Password: chosenPass}); invalidCode(err) != "destination_unreachable" {
 		t.Fatalf("runner unverified = %v", err)
 	}
@@ -127,7 +127,7 @@ func TestChangePasswordRefusedWhileBusy(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	d := h.dest(resticInput("Offsite", "b2:bucket:repo", resticPass))
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusOK}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusOK}))
 	req := PasswordChangeRequest{Confirm: "Offsite", Password: chosenPass}
 	before := h.probeCount()
 
@@ -200,7 +200,7 @@ func TestChangePasswordHTTP(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	d := h.dest(resticInput("Offsite", "b2:bucket:repo", resticPass))
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusOK, KeyID: "abc"}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusOK, KeyID: "abc"}))
 
 	body, _ := json.Marshal(PasswordChangeRequest{Confirm: "Offsite", Password: chosenPass})
 	var out DestinationPasswordChanged

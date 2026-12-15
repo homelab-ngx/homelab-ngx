@@ -32,7 +32,7 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 		switch spec.Browse.Mode {
 		case runfile.BrowseModeServers:
 			st.Browse = &runfile.BrowseResult{
-				Status: runfile.BrowseStatusOK,
+				Status: runfile.StatusOK,
 				Servers: []runfile.BrowseServer{{
 					ServerID:        "srv-1",
 					ServerName:      "homelab",
@@ -46,12 +46,12 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 			}
 		case runfile.BrowseModeServer:
 			if spec.Browse.ServerID != "srv-1" {
-				st.Browse = &runfile.BrowseResult{Status: runfile.BrowseStatusNotFound, Error: "server not found"}
+				st.Browse = &runfile.BrowseResult{Status: runfile.StatusNotFound, Error: "server not found"}
 				st.Result = runfile.ResultFailure
 				return st
 			}
 			st.Browse = &runfile.BrowseResult{
-				Status: runfile.BrowseStatusOK,
+				Status: runfile.StatusOK,
 				Server: &runfile.BrowseServerDetail{
 					ServerID:    "srv-1",
 					ServerName:  "homelab",
@@ -79,12 +79,12 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 			}
 		case runfile.BrowseModeStack:
 			if spec.Browse.Stack != "photos" {
-				st.Browse = &runfile.BrowseResult{Status: runfile.BrowseStatusNotFound, Error: "stack not found"}
+				st.Browse = &runfile.BrowseResult{Status: runfile.StatusNotFound, Error: "stack not found"}
 				st.Result = runfile.ResultFailure
 				return st
 			}
 			st.Browse = &runfile.BrowseResult{
-				Status: runfile.BrowseStatusOK,
+				Status: runfile.StatusOK,
 				Stack: &runfile.BrowseStackDetail{
 					ServerID:   "srv-1",
 					ServerName: "homelab",
@@ -98,12 +98,12 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 			}
 		case runfile.BrowseModeSnapshot:
 			if spec.Browse.Snapshot != "bbbb2222" {
-				st.Browse = &runfile.BrowseResult{Status: runfile.BrowseStatusNotFound, Error: "snapshot not found"}
+				st.Browse = &runfile.BrowseResult{Status: runfile.StatusNotFound, Error: "snapshot not found"}
 				st.Result = runfile.ResultFailure
 				return st
 			}
 			st.Browse = &runfile.BrowseResult{
-				Status: runfile.BrowseStatusOK,
+				Status: runfile.StatusOK,
 				Snapshot: &runfile.BrowseSnapshotDetail{
 					ID:          "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222",
 					ShortID:     "bbbb2222",
@@ -136,10 +136,10 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 	if code, m := call(t, h, "GET", base, "", &servers); code != 200 || len(servers.Servers) != 1 || servers.Servers[0].ServerName != "homelab" {
 		t.Fatalf("GET browse = %d %v %+v", code, m, servers)
 	}
-	// Verify sandbox launch flags: --browse passed, ProtectSystem=strict, NO ReadWritePaths for /mnt/usb/repo.
+	// Verify sandbox launch flags: --mode browse passed, ProtectSystem=strict, NO ReadWritePaths for /mnt/usb/repo.
 	launch := h.lastLaunch()
-	if !slices.Contains(launch.Args, "--browse") {
-		t.Fatalf("expected --browse in launch args: %v", launch.Args)
+	if argAfter(launch.Args, "--mode") != runfile.ModeBrowse {
+		t.Fatalf("expected --mode browse in launch args: %v", launch.Args)
 	}
 	if !slices.Contains(launch.Args, "ProtectSystem=strict") {
 		t.Fatalf("expected ProtectSystem=strict in launch args: %v", launch.Args)
@@ -187,41 +187,5 @@ func TestBrowseDestinationHTTPAndSandbox(t *testing.T) {
 	}
 	if code, m := call(t, h, "GET", "/api/backup-destinations/999/browse", "", nil); code != 404 || m["code"] != "unknown_destination" {
 		t.Fatalf("GET unknown dest browse = %d %v, want 404 unknown_destination", code, m)
-	}
-}
-
-func TestBrowseStatusErrors(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	var resticDest DestinationCreated
-	if code, m := call(t, h, "POST", "/api/backup-destinations", body(t, resticInput("Offsite", "/mnt/usb/repo", "pw")), &resticDest); code != 201 {
-		t.Fatalf("create restic destination = %d %v", code, m)
-	}
-	base := fmt.Sprintf("/api/backup-destinations/%d/browse", resticDest.Destination.Id)
-
-	cases := []struct {
-		status   string
-		wantHTTP int
-		wantCode string
-	}{
-		{runfile.BrowseStatusRepoNotFound, 400, "repository_not_found"},
-		{runfile.BrowseStatusWrongPass, 400, "wrong_password"},
-		{runfile.BrowseStatusOldFormat, 400, "unsupported_repository_format"},
-		{runfile.BrowseStatusUnreachable, 502, "destination_unreachable"},
-	}
-	for _, tc := range cases {
-		h.setState(func(_ *runfile.Spec) *runfile.State {
-			return &runfile.State{
-				Version: runfile.Version,
-				Result:  runfile.ResultFailure,
-				Error:   "boom",
-				Browse:  &runfile.BrowseResult{Status: tc.status, Error: "boom"},
-				Items:   []runfile.Item{},
-			}
-		})
-		code, m := call(t, h, "GET", base, "", nil)
-		if code != tc.wantHTTP || m["code"] != tc.wantCode {
-			t.Errorf("status %s -> %d %v, want %d %s", tc.status, code, m, tc.wantHTTP, tc.wantCode)
-		}
 	}
 }

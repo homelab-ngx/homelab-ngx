@@ -45,12 +45,43 @@ const (
 	ResultCancelled = "cancelled"
 )
 
+// Modes for Spec.Mode and the runner's --mode flag. Both must agree, so a
+// runner older than a mode refuses the flag instead of copying.
+const (
+	ModeBackup        = "backup"
+	ModeCheckOnly     = "check-only"
+	ModePreview       = "preview"
+	ModeCheckRepo     = "check-repo"
+	ModeProbe         = "probe"
+	ModeBrowse        = "browse"
+	ModeRestoreMeta   = "restore-meta"
+	ModeRestorePlan   = "restore-plan"
+	ModeRestoreStacks = "restore-stacks"
+)
+
+// Restic operation statuses shared across ProbeResult, BrowseResult,
+// RestoreResult and RestorePlanResult.
+const (
+	StatusOK            = "ok"
+	StatusRepoNotFound  = "repository_not_found"
+	StatusAlreadyExists = "already_exists"
+	StatusWrongPassword = "wrong_password"
+	StatusOldFormat     = "old_format"
+	StatusNoSnapshots   = "no_snapshots"
+	StatusNotFound      = "not_found"
+	StatusUnreachable   = "unreachable"
+	StatusCancelled     = "cancelled"
+	StatusError         = "error"
+)
+
 // Spec is one run's plan, secrets included. It is written 0600 on a tmpfs
 // and deleted by the runner as soon as it is read.
 type Spec struct {
 	Version int    `json:"version"`
 	RunID   int64  `json:"run_id"`
 	Backup  string `json:"backup"`
+	// Mode selects what the runner does; empty means ModeBackup.
+	Mode string `json:"mode,omitempty"`
 	// ServerID is this server's stable UUID, passed as restic --host.
 	ServerID string `json:"server_id,omitempty"`
 
@@ -68,40 +99,26 @@ type Spec struct {
 	// CacheDir is restic's cache directory.
 	CacheDir string `json:"cache_dir,omitempty"`
 
-	// CheckOnly only checks that each destination can be reached: one
-	// destination item each, no folders, no restic init and no prune.
-	CheckOnly bool `json:"check_only,omitempty"`
-	// CheckRepo runs `restic check --read-data-subset=5%` on each restic
-	// destination. The runner does it only when it is also started with
-	// --check-repo, so a runner that does not know the mode refuses instead of
-	// copying.
-	CheckRepo bool `json:"check_repo,omitempty"`
-	// Preview compares every folder with its destination and changes nothing
-	// there. The runner does it only when it is also started with --preview,
-	// so a runner that does not know the mode refuses instead of copying.
-	Preview bool `json:"preview,omitempty"`
-	// Probe inspects one destination (empty vs existing, format version,
-	// homelab-ngx snapshot summary) and optionally initializes a new format-2
-	// restic repository. The runner does it only when started with --probe.
+	// Probe configures ModeProbe: inspect a restic destination (empty vs
+	// existing, format version, homelab-ngx snapshot summary), initialize a
+	// format-2 repository, or add a repository key.
 	Probe *ProbeSpec `json:"probe,omitempty"`
 	// ReadSummary reads the per-server homelab-ngx snapshot summary from each
 	// restic destination after a backup run finishes and attaches it to the
 	// destination's Item.
 	ReadSummary bool `json:"read_summary,omitempty"`
-	// Browse inspects one restic destination read-only (servers, stacks,
-	// snapshots, and a snapshot's folders with sizes). The runner does it only
-	// when started with --browse.
+	// Browse configures ModeBrowse: read-only inspection of a restic
+	// destination (servers, stacks, snapshots, and a snapshot's folders).
 	Browse *BrowseSpec `json:"browse,omitempty"`
-	// Restore reads snapshot metadata and/or extracts snapshot folders from a
-	// restic destination. The runner does it only when started with --restore.
+	// Restore configures ModeRestoreMeta: dump one snapshot metadata file
+	// (/homelab/stack.json or /homelab/server.json) to MetaPath.
 	Restore *RestoreSpec `json:"restore,omitempty"`
-	// RestorePlan inspects selected stack snapshots in one restic destination
-	// (resolving latest/all stacks, reading /homelab/stack.json and per-folder
-	// sizes) without modifying anything. Requires --restore-plan.
+	// RestorePlan configures ModeRestorePlan: resolve selected stack snapshots,
+	// read /homelab/stack.json and measure per-folder sizes without modifying
+	// anything.
 	RestorePlan *RestorePlanSpec `json:"restore_plan,omitempty"`
-	// RestoreStacks extracts selected folders from one restic stack snapshot to
-	// their host target directories for a fresh-install restore. Requires
-	// --restore-stacks.
+	// RestoreStacks configures ModeRestoreStacks: extract selected folders from
+	// one restic stack snapshot to host target directories.
 	RestoreStacks *RestoreStacksSpec `json:"restore_stacks,omitempty"`
 
 	Destinations []Destination `json:"destinations"`
@@ -115,6 +132,62 @@ type Spec struct {
 	// Server, when set, makes one restic snapshot holding /homelab/server.json
 	// tagged server. Never sent to rclone/s3 mirrors.
 	Server *Server `json:"server,omitempty"`
+}
+
+// EffectiveMode returns the spec's mode, defaulting empty to ModeBackup.
+func (s *Spec) EffectiveMode() string {
+	if s.Mode == "" {
+		return ModeBackup
+	}
+	return s.Mode
+}
+
+// ValidateMode checks that cliMode and the spec's mode and payload agree.
+func (s *Spec) ValidateMode(cliMode string) error {
+	if cliMode == "" {
+		cliMode = ModeBackup
+	}
+	mode := s.EffectiveMode()
+	switch mode {
+	case ModeBackup, ModeCheckOnly, ModePreview, ModeCheckRepo,
+		ModeProbe, ModeBrowse, ModeRestoreMeta, ModeRestorePlan, ModeRestoreStacks:
+	default:
+		return fmt.Errorf("unknown mode %q", mode)
+	}
+	if mode != cliMode {
+		return fmt.Errorf("spec mode %q and --mode %q do not agree", mode, cliMode)
+	}
+	payloads := []struct {
+		want string
+		set  bool
+	}{
+		{ModeProbe, s.Probe != nil},
+		{ModeBrowse, s.Browse != nil},
+		{ModeRestoreMeta, s.Restore != nil},
+		{ModeRestorePlan, s.RestorePlan != nil},
+		{ModeRestoreStacks, s.RestoreStacks != nil},
+	}
+	for _, p := range payloads {
+		if p.set != (mode == p.want) {
+			return fmt.Errorf("spec payload does not match mode %q", mode)
+		}
+	}
+	return nil
+}
+
+// ValidSnapshotID reports whether id is a valid 6-to-64-character hex restic
+// snapshot identifier.
+func ValidSnapshotID(id string) bool {
+	if len(id) < 6 || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 // Stack is one stack source to back up.
@@ -173,7 +246,7 @@ const (
 	ProbeAddKey = "add_key"
 )
 
-// ProbeSpec configures --probe mode.
+// ProbeSpec configures ModeProbe.
 type ProbeSpec struct {
 	Mode string `json:"mode"`
 	// Init runs `restic init --repository-version 2` when Mode is ProbeNew and
@@ -186,17 +259,6 @@ type ProbeSpec struct {
 	KeyUser string `json:"key_user,omitempty"`
 }
 
-// Probe status values for ProbeResult.Status.
-const (
-	ProbeStatusOK            = "ok"
-	ProbeStatusAlreadyExists = "already_exists"
-	ProbeStatusNotFound      = "not_found"
-	ProbeStatusWrongPassword = "wrong_password"
-	ProbeStatusOldFormat     = "old_format"
-	ProbeStatusNoSnapshots   = "no_snapshots"
-	ProbeStatusUnreachable   = "unreachable"
-)
-
 // ServerSummary summarizes one server's homelab-ngx snapshots in a restic
 // repository.
 type ServerSummary struct {
@@ -207,7 +269,7 @@ type ServerSummary struct {
 	CoreVersion string    `json:"core_version"`
 }
 
-// ProbeResult is the structured outcome of --probe mode.
+// ProbeResult is the structured outcome of ModeProbe.
 type ProbeResult struct {
 	Status      string          `json:"status"`
 	Error       string          `json:"error,omitempty"`
@@ -225,7 +287,7 @@ type RestorePlanStackReq struct {
 	SnapshotID string `json:"snapshot_id,omitempty"`
 }
 
-// RestorePlanSpec configures --restore-plan mode.
+// RestorePlanSpec configures ModeRestorePlan.
 type RestorePlanSpec struct {
 	ServerID  string                `json:"server_id,omitempty"`
 	AllStacks bool                  `json:"all_stacks,omitempty"`
@@ -245,8 +307,9 @@ type RestorePlanStack struct {
 	Error       string           `json:"error,omitempty"`
 }
 
-// RestorePlanResult is the structured outcome of --restore-plan mode.
+// RestorePlanResult is the structured outcome of ModeRestorePlan.
 type RestorePlanResult struct {
+	Status   string             `json:"status"`
 	ServerID string             `json:"server_id,omitempty"`
 	Stacks   []RestorePlanStack `json:"stacks"`
 	Error    string             `json:"error,omitempty"`
@@ -260,7 +323,7 @@ type RestoreStackFolderSpec struct {
 	TargetPath   string `json:"target_path"`
 }
 
-// RestoreStacksSpec configures --restore-stacks mode for one stack snapshot.
+// RestoreStacksSpec configures ModeRestoreStacks for one stack snapshot.
 type RestoreStacksSpec struct {
 	Stack      string                   `json:"stack"`
 	SnapshotID string                   `json:"snapshot_id"`
@@ -338,13 +401,13 @@ type State struct {
 	Error  string `json:"error,omitempty"`
 	// Preview marks the state of a preview: nothing was copied.
 	Preview bool `json:"preview,omitempty"`
-	// Probe carries the structured outcome of --probe mode.
+	// Probe carries the structured outcome of ModeProbe.
 	Probe *ProbeResult `json:"probe,omitempty"`
-	// Browse carries the structured outcome of --browse mode.
+	// Browse carries the structured outcome of ModeBrowse.
 	Browse *BrowseResult `json:"browse,omitempty"`
-	// Restore carries the structured outcome of --restore mode.
+	// Restore carries the structured outcome of ModeRestoreMeta.
 	Restore *RestoreResult `json:"restore,omitempty"`
-	// RestorePlan carries the structured outcome of --restore-plan mode.
+	// RestorePlan carries the structured outcome of ModeRestorePlan.
 	RestorePlan *RestorePlanResult `json:"restore_plan,omitempty"`
 
 	Items    []Item    `json:"items"`
@@ -423,16 +486,6 @@ const (
 	BrowseModeSnapshot = "snapshot"
 )
 
-// Browse status values for BrowseResult.Status.
-const (
-	BrowseStatusOK           = "ok"
-	BrowseStatusNotFound     = "not_found"
-	BrowseStatusRepoNotFound = "repo_not_found"
-	BrowseStatusWrongPass    = "wrong_password"
-	BrowseStatusOldFormat    = "old_format"
-	BrowseStatusUnreachable  = "unreachable"
-)
-
 // Browse snapshot kinds.
 const (
 	BrowseKindStack  = "stack"
@@ -440,7 +493,7 @@ const (
 	BrowseKindPath   = "path"
 )
 
-// BrowseSpec configures --browse mode (read-only repository inspection).
+// BrowseSpec configures ModeBrowse (read-only repository inspection).
 type BrowseSpec struct {
 	Mode     string `json:"mode"`
 	ServerID string `json:"server_id,omitempty"`
@@ -448,7 +501,7 @@ type BrowseSpec struct {
 	Snapshot string `json:"snapshot,omitempty"`
 }
 
-// BrowseResult is the structured outcome of --browse mode.
+// BrowseResult is the structured outcome of ModeBrowse.
 type BrowseResult struct {
 	Status   string                `json:"status"`
 	Error    string                `json:"error,omitempty"`
@@ -494,7 +547,7 @@ type BrowseStack struct {
 	Size             int64     `json:"size"`
 	SnapshotCount    int       `json:"snapshot_count"`
 	LatestSnapshotID string    `json:"latest_snapshot_id"`
-	NewerFormat      bool      `json:"newer_format,omitempty"`
+	NewerFormat      bool      `json:"newer_format"`
 }
 
 // BrowseCustomPath summarizes one custom path backed up from a server.
@@ -560,8 +613,8 @@ type BrowseSnapshotFolder struct {
 	Label         string `json:"label"`
 	Kind          string `json:"kind"`
 	HostPath      string `json:"host_path"`
-	Variable      string `json:"variable,omitempty"`
-	ContainerPath string `json:"container_path,omitempty"`
+	Variable      string `json:"variable"`
+	ContainerPath string `json:"container_path"`
 	SnapshotPath  string `json:"snapshot_path"`
 	Size          int64  `json:"size"`
 	Files         int64  `json:"files"`
@@ -573,19 +626,7 @@ type BrowseServerSection struct {
 	Count int    `json:"count"`
 }
 
-// Restore status values for RestoreResult.Status.
-const (
-	RestoreStatusOK           = "ok"
-	RestoreStatusNotFound     = "not_found"
-	RestoreStatusRepoNotFound = "repository_not_found"
-	RestoreStatusWrongPass    = "wrong_password"
-	RestoreStatusOldFormat    = "old_format"
-	RestoreStatusUnreachable  = "unreachable"
-	RestoreStatusError        = "error"
-	RestoreStatusCancelled    = "cancelled"
-)
-
-// RestoreSpec configures --restore mode (dumping one snapshot metadata file).
+// RestoreSpec configures ModeRestoreMeta (dumping one snapshot metadata file).
 type RestoreSpec struct {
 	Snapshot string `json:"snapshot"`
 	// MetaPath writes MetaFile from the snapshot to this path (mode 0600,

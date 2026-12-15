@@ -395,7 +395,7 @@ func TestRunEndToEnd(t *testing.T) {
 
 	// The spec the runner got, and how it was launched.
 	spec := h.lastSpec()
-	if spec.RunID != run.ID || spec.WorkDir != filepath.Join(h.dir, "run", "run-1") || len(spec.Folders) != 1 || spec.CheckOnly {
+	if spec.RunID != run.ID || spec.WorkDir != filepath.Join(h.dir, "run", "run-1") || len(spec.Folders) != 1 || spec.EffectiveMode() != runfile.ModeBackup {
 		t.Errorf("spec = %+v", spec)
 	}
 	h.mu.Lock()

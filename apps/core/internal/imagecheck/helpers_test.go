@@ -2074,8 +2074,8 @@ func (s *S) backupDestinationProbeCheck() {
 	pEmpty := s.post("backup-destinations/probe", map[string]any{
 		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": emptyRepo, "password": "pw"},
 	}, "probe empty failed")
-	if bAt(pEmpty, "ok") || sAt(pEmpty, "status") != "not_found" {
-		s.die("probe empty = %s, want not_found", compact(pEmpty))
+	if bAt(pEmpty, "ok") || sAt(pEmpty, "status") != "repository_not_found" {
+		s.die("probe empty = %s, want repository_not_found", compact(pEmpty))
 	}
 	pWrong := s.post("backup-destinations/probe", map[string]any{
 		"kind": "restic", "restic": map[string]any{"intent": "existing", "repository": newRepo, "password": "wrong"},

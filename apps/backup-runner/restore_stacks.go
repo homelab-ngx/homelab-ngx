@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,26 +19,6 @@ import (
 
 const restorePlanTimeout = 5 * time.Minute
 
-type resticLSEntry struct {
-	MessageType string `json:"message_type"`
-	StructType  string `json:"struct_type"`
-	Type        string `json:"type"`
-	Path        string `json:"path"`
-	Size        int64  `json:"size"`
-}
-
-// Only restore needs ownership and mode. Browsing ignores those fields.
-type resticLSNode struct {
-	resticLSEntry
-	UID  int    `json:"uid"`
-	GID  int    `json:"gid"`
-	Mode uint32 `json:"mode"`
-}
-
-func (n resticLSEntry) isNode() bool {
-	return n.MessageType == "node" || n.StructType == "node"
-}
-
 type stackJSONFolderPaths struct {
 	Folders []struct {
 		SnapshotPath string `json:"snapshot_path"`
@@ -49,17 +27,22 @@ type stackJSONFolderPaths struct {
 
 func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpec) runfile.RestorePlanResult {
 	res := runfile.RestorePlanResult{
+		Status:   runfile.StatusOK,
 		ServerID: req.ServerID,
 		Stacks:   []runfile.RestorePlanStack{},
 	}
 	if err := t.setup(); err != nil {
-		res.Error = err.Error()
+		res.Status, res.Error = runfile.StatusUnreachable, err.Error()
+		return res
+	}
+	if _, rerr := t.requireFormat2(ctx); rerr != nil {
+		res.Status, res.Error = rerr.status, rerr.msg
 		return res
 	}
 
-	snaps, err := t.listStackSnapshots(ctx, req.ServerID)
-	if err != nil {
-		res.Error = err.Error()
+	snaps, rerr := t.snapshots(ctx, req.ServerID)
+	if rerr != nil {
+		res.Status, res.Error = rerr.status, rerr.msg
 		return res
 	}
 
@@ -73,17 +56,11 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 	latestByServerStack := map[string]map[string]snapRec{}
 	byID := map[string]snapRec{}
 	for _, sn := range snaps {
-		if !hasTag(sn.Tags, resticTagHomelab) {
+		kind, stackName, _, _ := sn.classifyTags()
+		if kind != runfile.BrowseKindStack || stackName == "" {
 			continue
 		}
-		stackName := stackTag(sn.Tags)
-		if stackName == "" {
-			continue
-		}
-		id := sn.ID
-		if id == "" {
-			id = sn.ShortID
-		}
+		id := sn.fullID()
 		if id == "" {
 			continue
 		}
@@ -119,16 +96,16 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 
 	if req.AllStacks {
 		if len(all) == 0 {
-			res.Error = "no stack snapshots found in this repository"
+			res.Status, res.Error = runfile.StatusNoSnapshots, "no stack snapshots found in this repository"
 			return res
 		}
 		if serverID == "" {
-			res.Error = "multiple servers found in this repository; pick a server"
+			res.Status, res.Error = runfile.StatusError, "multiple servers found in this repository; pick a server"
 			return res
 		}
 		byStack := latestByServerStack[serverID]
 		if len(byStack) == 0 {
-			res.Error = fmt.Sprintf("no stack snapshots found for server %q", serverID)
+			res.Status, res.Error = runfile.StatusNotFound, fmt.Sprintf("no stack snapshots found for server %q", serverID)
 			return res
 		}
 		override := map[string]string{}
@@ -152,7 +129,7 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 	}
 
 	if len(req.Stacks) == 0 {
-		res.Error = "no stacks selected for restore"
+		res.Status, res.Error = runfile.StatusError, "no stacks selected for restore"
 		return res
 	}
 
@@ -178,7 +155,7 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 
 	for _, item := range req.Stacks {
 		if ctx.Err() != nil {
-			res.Error = "cancelled"
+			res.Status, res.Error = runfile.StatusCancelled, "cancelled"
 			return res
 		}
 		out := runfile.RestorePlanStack{Stack: item.Stack}
@@ -240,16 +217,13 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 
 		out.Stack = rec.stack
 		out.SnapshotID = rec.id
-		out.ShortID = rec.snap.ShortID
-		if out.ShortID == "" && len(rec.id) >= 8 {
-			out.ShortID = rec.id[:8]
-		}
+		out.ShortID = rec.snap.shortID()
 		out.ServerID = strings.TrimSpace(rec.snap.Hostname)
 		out.TakenAt = rec.snap.Time.UTC()
 
-		rawMeta, err := t.dumpFile(ctx, rec.id, "/homelab/stack.json")
-		if err != nil {
-			out.Error = fmt.Sprintf("read /homelab/stack.json: %v", err)
+		rawMeta, derr := t.dump(ctx, rec.id, runfile.MetaStackFile)
+		if derr != nil {
+			out.Error = fmt.Sprintf("read %s: %s", runfile.MetaStackFile, derr.msg)
 			res.Stacks = append(res.Stacks, out)
 			continue
 		}
@@ -265,9 +239,9 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 			}
 		}
 		if len(paths) > 0 {
-			sizes, err := t.folderSizes(ctx, rec.id, paths)
-			if err != nil {
-				t.r.log.printf("restic: measure folder sizes for %s (%s): %v", rec.stack, out.ShortID, err)
+			sizes, lerr := t.folderSizes(ctx, rec.id, paths)
+			if lerr != nil {
+				t.r.log.printf("restic: measure folder sizes for %s (%s): %v", rec.stack, out.ShortID, lerr)
 			} else {
 				out.FolderSizes = sizes
 			}
@@ -275,15 +249,6 @@ func (t *resticTool) restorePlan(ctx context.Context, req runfile.RestorePlanSpe
 		res.Stacks = append(res.Stacks, out)
 	}
 	return res
-}
-
-func stackTag(tags []string) string {
-	for _, tag := range tags {
-		if name, ok := strings.CutPrefix(tag, "stack="); ok && name != "" {
-			return name
-		}
-	}
-	return ""
 }
 
 func cleanSnapshotPath(p string) string {
@@ -297,58 +262,10 @@ func cleanSnapshotPath(p string) string {
 	return c
 }
 
-func (t *resticTool) listStackSnapshots(ctx context.Context, serverID string) ([]resticSnapshot, error) {
-	sctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	args := []string{"snapshots", "--no-lock", "--json", "--tag", resticTagHomelab}
-	if strings.TrimSpace(serverID) != "" {
-		args = append(args, "--host", strings.TrimSpace(serverID))
-	}
-	stdout, stderr, code, err := runCapture(sctx, t.bin, args, t.env, maxProbeStdout)
-	switch {
-	case err != nil:
-		return nil, err
-	case sctx.Err() != nil && ctx.Err() == nil:
-		return nil, fmt.Errorf("no answer from the repository within %s", checkTimeout)
-	case code == resticWrongPassword:
-		return nil, errors.New(errWrongPassword)
-	case code == resticNoRepository:
-		return nil, errors.New(errNotFound)
-	case code != 0:
-		return nil, errors.New(exitError("restic", code, resticErrorFromOutput(stdout, stderr)))
-	}
-	raw := bytes.TrimSpace(stdout)
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		return nil, nil
-	}
-	var snaps []resticSnapshot
-	if err := json.Unmarshal(raw, &snaps); err != nil {
-		return nil, fmt.Errorf("parse restic snapshots: %w", err)
-	}
-	return snaps, nil
-}
-
-func (t *resticTool) dumpFile(ctx context.Context, snapID, filePath string) ([]byte, error) {
-	dctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	stdout, stderr, code, err := runCapture(dctx, t.bin, []string{"dump", "--no-lock", snapID, filePath}, t.env, maxMetaStdout)
-	switch {
-	case err != nil:
-		return nil, err
-	case dctx.Err() != nil && ctx.Err() == nil:
-		return nil, fmt.Errorf("timed out reading %s", filePath)
-	case code != 0:
-		return nil, errors.New(exitError("restic", code, resticErrorFromOutput(stdout, stderr)))
-	}
-	return stdout, nil
-}
-
 // folderSizes streams `restic ls --no-lock --json <snapID> /stack` line by line
 // so large snapshots never exceed memory limits, and sums file sizes per
 // snapshotPath.
-func (t *resticTool) folderSizes(ctx context.Context, snapID string, snapshotPaths []string) (map[string]int64, error) {
-	lctx, cancel := context.WithTimeout(ctx, restorePlanTimeout)
-	defer cancel()
+func (t *resticTool) folderSizes(ctx context.Context, snapID string, snapshotPaths []string) (map[string]int64, *resticErr) {
 	sizes := make(map[string]int64, len(snapshotPaths))
 	for _, p := range snapshotPaths {
 		sizes[p] = 0
@@ -357,7 +274,7 @@ func (t *resticTool) folderSizes(ctx context.Context, snapID string, snapshotPat
 	sorted := append([]string(nil), snapshotPaths...)
 	sort.Slice(sorted, func(i, j int) bool { return len(sorted[i]) > len(sorted[j]) })
 
-	err := t.streamLS(lctx, snapID, "/stack", func(n resticLSNode) bool {
+	rerr := t.streamLS(ctx, snapID, "/stack", false, restorePlanTimeout, func(n resticLSNode) bool {
 		if n.Type != "file" {
 			return true
 		}
@@ -369,15 +286,13 @@ func (t *resticTool) folderSizes(ctx context.Context, snapID string, snapshotPat
 		}
 		return true
 	})
-	return sizes, err
+	return sizes, rerr
 }
 
-func (t *resticTool) readDirMeta(ctx context.Context, snapID, snapPath string) (resticLSNode, bool, error) {
-	lctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
+func (t *resticTool) readDirMeta(ctx context.Context, snapID, snapPath string) (resticLSNode, bool, *resticErr) {
 	var found resticLSNode
 	var ok bool
-	err := t.streamLS(lctx, snapID, snapPath, func(n resticLSNode) bool {
+	rerr := t.streamLS(ctx, snapID, snapPath, false, dumpTimeout, func(n resticLSNode) bool {
 		if n.Path == snapPath && n.Type == "dir" {
 			found = n
 			ok = true
@@ -385,59 +300,7 @@ func (t *resticTool) readDirMeta(ctx context.Context, snapID, snapPath string) (
 		}
 		return true
 	})
-	return found, ok, err
-}
-
-// streamLS runs `restic ls --no-lock --json <snapID> <targetPath>` and invokes
-// fn for each node line. Returning false from fn stops reading early.
-func (t *resticTool) streamLS(ctx context.Context, snapID, targetPath string, fn func(resticLSNode) bool) error {
-	sctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := toolCmd(sctx, t.bin, "", []string{"ls", "--no-lock", "--json", snapID, targetPath}, t.env)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	errBuf := &limitedBuffer{max: maxProbeStderr}
-	cmd.Stderr = errBuf
-	if err := cmd.Start(); err != nil {
-		return errors.Join(errNotStarted, err)
-	}
-	stoppedEarly := false
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var n resticLSNode
-		if json.Unmarshal(line, &n) != nil || !n.isNode() {
-			continue
-		}
-		if !fn(n) {
-			stoppedEarly = true
-			cancel()
-			break
-		}
-	}
-	scanErr := sc.Err()
-	_, _ = io.Copy(io.Discard, stdout)
-	werr := cmd.Wait()
-	if stoppedEarly {
-		return nil
-	}
-	if scanErr != nil {
-		return scanErr
-	}
-	if werr != nil {
-		code, err := waitExitCode(werr)
-		if err != nil {
-			return err
-		}
-		return errors.New(exitError("restic", code, resticErrorFromOutput(nil, errBuf.buf.Bytes())))
-	}
-	return nil
+	return found, ok, rerr
 }
 
 func (t *resticTool) restoreStackFolder(ctx context.Context, snapID string, rf runfile.RestoreStackFolderSpec) outcome {

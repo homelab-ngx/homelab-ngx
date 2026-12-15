@@ -311,7 +311,6 @@ type shortRun struct {
 	caps         string        // empty defaults to CAP_DAC_READ_SEARCH
 	timeout      time.Duration // <= 0 uses ctx without adding a deadline
 	stopOnCancel bool          // stop the transient unit if ctx/timeout ends before cleanup
-	runnerArgs   []string
 }
 
 // shortRunResult is what a synchronous runner invocation produced.
@@ -374,7 +373,7 @@ func (s *Service) runShort(ctx context.Context, cfg shortRun) (shortRunResult, e
 		rctx, cancel = context.WithTimeout(ctx, cfg.timeout)
 		defer cancel()
 	}
-	_, runErr := s.launchWithCaps(rctx, unit, cfg.desc, specPath, statePath, cfg.write, nil, cfg.caps, true, cfg.runnerArgs...)
+	_, runErr := s.launchWithCaps(rctx, unit, cfg.desc, specPath, statePath, cfg.write, nil, cfg.caps, true, "--mode", spec.EffectiveMode())
 	if cfg.stopOnCancel && rctx.Err() != nil {
 		// The unit outlives systemd-run --wait; stop it before its folder goes.
 		if err := s.stopUnit(context.WithoutCancel(ctx), unit+".service"); err != nil {
@@ -384,7 +383,7 @@ func (s *Service) runShort(ctx context.Context, cfg shortRun) (shortRunResult, e
 	out := shortRunResult{runErr: runErr}
 	out.state, out.readErr = runfile.ReadState(statePath)
 	out.ctxErr = rctx.Err()
-	if cfg.kind == "restore-meta" && out.readErr == nil && out.state.Restore != nil && out.state.Restore.Status == runfile.RestoreStatusOK {
+	if cfg.kind == "restore-meta" && out.readErr == nil && out.state.Restore != nil && out.state.Restore.Status == runfile.StatusOK {
 		out.meta, out.metaErr = os.ReadFile(spec.Restore.MetaPath)
 	}
 	return out, nil

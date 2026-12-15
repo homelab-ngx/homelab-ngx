@@ -115,8 +115,8 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 	}
 	out, err := s.runShort(ctx, shortRun{
 		kind: "probe", desc: "Homelab backup destination probe: " + name, dest: dest,
-		spec: runfile.Spec{Probe: &ps}, write: localWritePaths(repo, doInit),
-		timeout: probeTimeout, stopOnCancel: true, runnerArgs: []string{"--probe"},
+		spec: runfile.Spec{Mode: runfile.ModeProbe, Probe: &ps}, write: localWritePaths(repo, doInit),
+		timeout: probeTimeout, stopOnCancel: true,
 	})
 	if err != nil {
 		return DestinationProbe{}, err
@@ -140,7 +140,7 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 		return DestinationProbe{Ok: false, Status: ProbeUnreachable, Detail: detail}, nil
 	}
 	res := DestinationProbe{
-		Ok:          st.Probe.Status == runfile.ProbeStatusOK,
+		Ok:          st.Probe.Status == runfile.StatusOK,
 		Status:      ProbeStatus(st.Probe.Status),
 		Detail:      st.Probe.Error,
 		RepoVersion: st.Probe.RepoVersion,
@@ -164,25 +164,57 @@ func (s *Service) runProbe(ctx context.Context, name, repo, password string, env
 	return res, nil
 }
 
-func probeError(p DestinationProbe) error {
-	msg := p.Detail
+type resticErrOpts struct {
+	fallback           string
+	notFoundCode       string // non-empty maps StatusNotFound to 404 BrowseNotFoundError
+	unreachableInvalid bool   // true maps unreachable to 400 invalid("destination_unreachable"), false to 502 BrowseUnreachableError
+	errorCode          string // non-empty maps StatusError/StatusCancelled (and StatusNotFound when notFoundCode=="") to 400 invalid(errorCode)
+}
+
+// resticStatusError translates any runfile.Status* from probe, browse,
+// restore-meta or restore-plan into the domain error callers return.
+func resticStatusError(status, detail string, opts resticErrOpts) error {
+	msg := detail
 	if msg == "" {
-		msg = "the destination probe failed"
+		msg = opts.fallback
 	}
-	switch p.Status {
-	case ProbeAlreadyExists:
+	switch status {
+	case runfile.StatusAlreadyExists:
 		return ErrRepositoryExists
-	case ProbeNotFound:
+	case runfile.StatusRepoNotFound:
 		return invalid("repository_not_found", "%s", msg)
-	case ProbeWrongPassword:
+	case runfile.StatusWrongPassword:
 		return invalid("wrong_password", "%s", msg)
-	case ProbeOldFormat:
+	case runfile.StatusOldFormat:
 		return invalid("unsupported_repository_format", "%s", msg)
-	case ProbeNoSnapshots:
+	case runfile.StatusNoSnapshots:
 		return invalid("no_homelab_snapshots", "%s", msg)
+	case runfile.StatusNotFound:
+		if opts.notFoundCode != "" {
+			return &BrowseNotFoundError{Code: opts.notFoundCode, Msg: msg}
+		}
+		if opts.errorCode != "" {
+			return invalid(opts.errorCode, "%s", msg)
+		}
+		return &BrowseNotFoundError{Code: "not_found", Msg: msg}
+	case runfile.StatusError, runfile.StatusCancelled:
+		if opts.errorCode != "" {
+			return invalid(opts.errorCode, "%s", msg)
+		}
+		return errors.New(msg)
 	default:
-		return invalid("destination_unreachable", "%s", msg)
+		if opts.unreachableInvalid {
+			return invalid("destination_unreachable", "%s", msg)
+		}
+		return &BrowseUnreachableError{Msg: msg}
 	}
+}
+
+func probeError(p DestinationProbe) error {
+	return resticStatusError(string(p.Status), p.Detail, resticErrOpts{
+		fallback:           "the destination probe failed",
+		unreachableInvalid: true,
+	})
 }
 
 // ProbeDestination checks a restic repository location as new or existing

@@ -2851,7 +2851,7 @@
             "enum": [
               "ok",
               "already_exists",
-              "not_found",
+              "repository_not_found",
               "wrong_password",
               "old_format",
               "no_snapshots",

@@ -77,7 +77,7 @@ func (s *Service) previewPlan(ctx context.Context, b store.Backup) (*plan, error
 	if !any {
 		return nil, fmt.Errorf("%w: %s copies to restic only", ErrNothingToPreview, b.Name)
 	}
-	p.spec.Preview = true
+	p.spec.Mode = runfile.ModePreview
 	p.write = nil // a preview writes nowhere, a local destination included
 	for _, pr := range p.prepares {
 		for i := range p.spec.Stacks {
@@ -168,9 +168,9 @@ func (s *Service) startPreview(ctx context.Context, b store.Backup) bool {
 	_ = os.Remove(s.previewStatePath(b.ID))
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), launchTimeout)
 	defer cancel()
-	// --preview is what makes it a preview: a runner that does not know the
-	// argument exits instead of copying.
-	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup preview: "+b.Name, specPath, s.previewStatePath(b.ID), p.write, nil, false, "--preview"); err != nil {
+	// --mode preview is what makes it a preview: a runner that does not know
+	// the mode exits instead of copying.
+	if _, err := s.launch(lctx, unitName(b.ID), "Homelab backup preview: "+b.Name, specPath, s.previewStatePath(b.ID), p.write, nil, false, "--mode", runfile.ModePreview); err != nil {
 		_ = os.RemoveAll(dir)
 		s.finishPreview(ctx, b.ID, ResultFailure, "the preview could not be started: "+err.Error(), nil)
 		return false

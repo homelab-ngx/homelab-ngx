@@ -430,7 +430,7 @@ func newHarness(t *testing.T) *harness {
 				st = mk(spec)
 			} else {
 				res := &runfile.ProbeResult{
-					Status:      runfile.ProbeStatusOK,
+					Status:      runfile.StatusOK,
 					RepoVersion: 2,
 					Initialized: spec.Probe.Init,
 				}

@@ -236,8 +236,8 @@ func (s *Service) runRestorePlanRunner(ctx context.Context, row store.BackupDest
 
 	out, err := s.runShort(ctx, shortRun{
 		kind: "restore-plan", desc: "Homelab backup restore plan: " + row.Name, dest: d,
-		spec: runfile.Spec{RestorePlan: &req}, timeout: restorePlanTimeout,
-		runnerArgs: []string{"--restore-plan"}, stopOnCancel: true,
+		spec: runfile.Spec{Mode: runfile.ModeRestorePlan, RestorePlan: &req}, timeout: restorePlanTimeout,
+		stopOnCancel: true,
 	})
 	if err != nil {
 		return runfile.RestorePlanResult{}, err
@@ -257,8 +257,16 @@ func (s *Service) runRestorePlanRunner(ctx context.Context, row store.BackupDest
 		}
 		return runfile.RestorePlanResult{}, invalid("destination_unreachable", "%s", detail)
 	}
-	if st.RestorePlan.Error != "" {
-		return runfile.RestorePlanResult{}, invalid("invalid_restore", "%s", st.RestorePlan.Error)
+	status := st.RestorePlan.Status
+	if status == "" && st.RestorePlan.Error == "" {
+		status = runfile.StatusOK
+	}
+	if status != runfile.StatusOK {
+		return runfile.RestorePlanResult{}, resticStatusError(status, st.RestorePlan.Error, resticErrOpts{
+			fallback:           "could not inspect backup snapshots",
+			unreachableInvalid: true,
+			errorCode:          "invalid_restore",
+		})
 	}
 	return *st.RestorePlan, nil
 }
@@ -1249,6 +1257,7 @@ func (s *Service) extractStackFolders(
 		Version:  runfile.Version,
 		RunID:    op.view.Id,
 		Backup:   "restore",
+		Mode:     runfile.ModeRestoreStacks,
 		WorkDir:  dir,
 		CacheDir: s.cfg.CacheDir,
 		RestoreStacks: &runfile.RestoreStacksSpec{
@@ -1274,7 +1283,7 @@ func (s *Service) extractStackFolders(
 	}()
 
 	lctx, lcancel := context.WithTimeout(ctx, launchTimeout)
-	_, launchErr := s.launchWithCaps(lctx, unit, "Homelab backup restore: "+ps.stack, specPath, statePath, writePaths, nil, restoreRunnerCaps, false, "--restore-stacks")
+	_, launchErr := s.launchWithCaps(lctx, unit, "Homelab backup restore: "+ps.stack, specPath, statePath, writePaths, nil, restoreRunnerCaps, false, "--mode", runfile.ModeRestoreStacks)
 	lcancel()
 	if launchErr != nil {
 		return fmt.Errorf("start restore runner: %w", launchErr)

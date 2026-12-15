@@ -51,6 +51,7 @@ func TestRestoreMetaAndCleanup(t *testing.T) {
 	spec := &runfile.Spec{
 		Version: runfile.Version,
 		Backup:  "restore-meta",
+		Mode:    runfile.ModeRestoreMeta,
 		WorkDir: dir,
 		Restore: &runfile.RestoreSpec{Snapshot: "abcdef12", MetaPath: metaOut, MetaFile: runfile.MetaServerFile},
 		Destinations: []runfile.Destination{
@@ -61,7 +62,7 @@ func TestRestoreMetaAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--restore"}, &stderr); code != exitOK {
+	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--mode", runfile.ModeRestoreMeta}, &stderr); code != exitOK {
 		t.Fatalf("code = %d; stderr=%s", code, stderr.String())
 	}
 	if got, err := os.ReadFile(metaOut); err != nil || string(got) != meta {
@@ -81,7 +82,7 @@ func TestRestoreMetaAndCleanup(t *testing.T) {
 	if err := runfile.WriteSpec(specPath, spec); err != nil {
 		t.Fatal(err)
 	}
-	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--restore"}, &stderr); code == exitOK {
+	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--mode", runfile.ModeRestoreMeta}, &stderr); code == exitOK {
 		t.Fatal("an unknown meta file was read")
 	}
 
@@ -91,7 +92,7 @@ func TestRestoreMetaAndCleanup(t *testing.T) {
 	if err := runfile.WriteSpec(specPath, spec); err != nil {
 		t.Fatal(err)
 	}
-	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--restore"}, &stderr); code == exitOK {
+	if code := realMain([]string{"--spec", specPath, "--state", statePath, "--mode", runfile.ModeRestoreMeta}, &stderr); code == exitOK {
 		t.Fatal("empty meta_path was accepted")
 	}
 }

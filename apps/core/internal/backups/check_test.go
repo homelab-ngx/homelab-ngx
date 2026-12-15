@@ -58,7 +58,7 @@ func TestCheckDestinationRunsInBackupSliceAndRecordsResult(t *testing.T) {
 	h.svc.Wait()
 
 	spec := h.lastSpec()
-	if !spec.CheckRepo || len(spec.Destinations) != 1 || spec.Destinations[0].ID != d.Id {
+	if spec.Mode != runfile.ModeCheckRepo || len(spec.Destinations) != 1 || spec.Destinations[0].ID != d.Id {
 		t.Fatalf("spec = %+v", spec)
 	}
 	h.mu.Lock()
@@ -71,7 +71,7 @@ func TestCheckDestinationRunsInBackupSliceAndRecordsResult(t *testing.T) {
 		"Nice=10",
 		"IOSchedulingClass=idle",
 		"ReadWritePaths=-/mnt/disk/repo",
-		"--check-repo",
+		"--mode\x00" + runfile.ModeCheckRepo,
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("systemd-run args missing %q: %v", want, launch.Args)

@@ -15,7 +15,7 @@ func probeStateOf(res runfile.ProbeResult) func(*runfile.Spec) *runfile.State {
 	return func(spec *runfile.Spec) *runfile.State {
 		now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 		result := runfile.ResultSuccess
-		if res.Status != runfile.ProbeStatusOK {
+		if res.Status != runfile.StatusOK {
 			result = runfile.ResultFailure
 		}
 		r := res
@@ -36,7 +36,7 @@ func TestProbeDestinationStates(t *testing.T) {
 	}
 
 	// New location empty -> ok, does not init.
-	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.ProbeStatusOK}))
+	h.setProbeState(probeStateOf(runfile.ProbeResult{Status: runfile.StatusOK}))
 	got, err := h.svc.ProbeDestination(ctx, DestinationProbeInput{
 		Kind: KindRestic, Restic: &ResticInput{Intent: IntentNew, Repository: "/mnt/disk/new"},
 	})
@@ -50,7 +50,7 @@ func TestProbeDestinationStates(t *testing.T) {
 
 	// New location already holds a repo.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusAlreadyExists,
+		Status: runfile.StatusAlreadyExists,
 		Error:  "This location already holds a backup. Add it as an existing backup.",
 	}))
 	got, err = h.svc.ProbeDestination(ctx, DestinationProbeInput{
@@ -63,7 +63,7 @@ func TestProbeDestinationStates(t *testing.T) {
 	// Existing location returns per-server summary.
 	t1 := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOK, RepoVersion: 2,
+		Status: runfile.StatusOK, RepoVersion: 2,
 		Servers: []runfile.ServerSummary{{
 			ServerID: "srv-1", ServerName: "homelab", Stacks: 28, LastBackup: t1, CoreVersion: "0.7.3",
 		}},
@@ -81,7 +81,7 @@ func TestProbeDestinationStates(t *testing.T) {
 
 	// Format 1 refusal names restic migrate upgrade_repo_v2.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOldFormat, RepoVersion: 1,
+		Status: runfile.StatusOldFormat, RepoVersion: 1,
 		Error: `This repository uses restic format 1. Upgrade it with "restic migrate upgrade_repo_v2" before adding it.`,
 	}))
 	got, err = h.svc.ProbeDestination(ctx, DestinationProbeInput{
@@ -99,7 +99,7 @@ func TestCreateDestinationProbeFailuresAndDuplicateName(t *testing.T) {
 
 	// Existing repo on new -> ErrRepositoryExists, nothing stored.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusAlreadyExists,
+		Status: runfile.StatusAlreadyExists,
 		Error:  "This location already holds a backup. Add it as an existing backup.",
 	}))
 	if _, err := h.svc.CreateDestination(ctx, resticInput("NewRepo", "/mnt/used", "")); !errors.Is(err, ErrRepositoryExists) {
@@ -111,11 +111,11 @@ func TestCreateDestinationProbeFailuresAndDuplicateName(t *testing.T) {
 		code   string
 		detail string
 	}{
-		{runfile.ProbeStatusNotFound, "repository_not_found", "No backup repository was found at this location."},
-		{runfile.ProbeStatusWrongPassword, "wrong_password", "Wrong password for this repository."},
-		{runfile.ProbeStatusOldFormat, "unsupported_repository_format", `This repository uses restic format 1. Upgrade it with "restic migrate upgrade_repo_v2" before adding it.`},
-		{runfile.ProbeStatusNoSnapshots, "no_homelab_snapshots", "This repository holds no homelab-ngx backups."},
-		{runfile.ProbeStatusUnreachable, "destination_unreachable", "AccessDenied: Access Denied"},
+		{runfile.StatusRepoNotFound, "repository_not_found", "No backup repository was found at this location."},
+		{runfile.StatusWrongPassword, "wrong_password", "Wrong password for this repository."},
+		{runfile.StatusOldFormat, "unsupported_repository_format", `This repository uses restic format 1. Upgrade it with "restic migrate upgrade_repo_v2" before adding it.`},
+		{runfile.StatusNoSnapshots, "no_homelab_snapshots", "This repository holds no homelab-ngx backups."},
+		{runfile.StatusUnreachable, "destination_unreachable", "AccessDenied: Access Denied"},
 	}
 	for _, tc := range cases {
 		h.setProbeState(probeStateOf(runfile.ProbeResult{Status: tc.status, Error: tc.detail}))
@@ -147,7 +147,7 @@ func TestSummaryStoredRefreshedAndUpdatedAfterRun(t *testing.T) {
 	t1 := time.Date(2026, 12, 8, 4, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOK, RepoVersion: 2,
+		Status: runfile.StatusOK, RepoVersion: 2,
 		Servers: []runfile.ServerSummary{{
 			ServerID: "srv-1", ServerName: "homelab", Stacks: 3, LastBackup: t1, CoreVersion: "0.7.3",
 		}},
@@ -162,7 +162,7 @@ func TestSummaryStoredRefreshedAndUpdatedAfterRun(t *testing.T) {
 
 	// On-demand refresh updates the cached summary.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOK, RepoVersion: 2,
+		Status: runfile.StatusOK, RepoVersion: 2,
 		Servers: []runfile.ServerSummary{{
 			ServerID: "srv-1", ServerName: "homelab", Stacks: 5, LastBackup: t2, CoreVersion: "0.7.10",
 		}},
@@ -224,7 +224,7 @@ func TestProbeAndRefreshHTTP(t *testing.T) {
 
 	// Probe existing via HTTP returns summary.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOK, RepoVersion: 2,
+		Status: runfile.StatusOK, RepoVersion: 2,
 		Servers: []runfile.ServerSummary{{
 			ServerID: "srv-a", ServerName: "alpha", Stacks: 4,
 			LastBackup: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), CoreVersion: "0.7.9",
@@ -240,7 +240,7 @@ func TestProbeAndRefreshHTTP(t *testing.T) {
 
 	// Create new on an already-existing repo returns 409 repository_exists.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusAlreadyExists,
+		Status: runfile.StatusAlreadyExists,
 		Error:  "This location already holds a backup. Add it as an existing backup.",
 	}))
 	createBody, _ := json.Marshal(resticInput("Repo", "/mnt/used", ""))
@@ -250,7 +250,7 @@ func TestProbeAndRefreshHTTP(t *testing.T) {
 
 	// Create existing + refresh via HTTP.
 	h.setProbeState(probeStateOf(runfile.ProbeResult{
-		Status: runfile.ProbeStatusOK, RepoVersion: 2,
+		Status: runfile.StatusOK, RepoVersion: 2,
 		Servers: []runfile.ServerSummary{{
 			ServerID: "srv-a", ServerName: "alpha", Stacks: 4,
 			LastBackup: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), CoreVersion: "0.7.9",
@@ -264,5 +264,52 @@ func TestProbeAndRefreshHTTP(t *testing.T) {
 	var refreshed Destination
 	if code, m := call(t, h, "POST", "/api/backup-destinations/1/refresh", "", &refreshed); code != 200 || refreshed.Summary == nil {
 		t.Fatalf("POST /refresh = %d %v", code, m)
+	}
+}
+
+func TestUnifiedResticStatusErrorAndPlanRestoreMapping(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newHarness(t)
+
+	// Probe empty location returns HTTP status "repository_not_found".
+	h.setProbeState(probeStateOf(runfile.ProbeResult{
+		Status: runfile.StatusRepoNotFound,
+		Error:  "No backup repository was found at this location.",
+	}))
+	var pr DestinationProbe
+	probeBody, _ := json.Marshal(DestinationProbeInput{
+		Kind: KindRestic, Restic: &ResticInput{Intent: IntentExisting, Repository: "/mnt/empty", Password: resticPass},
+	})
+	if code, m := call(t, h, "POST", "/api/backup-destinations/probe", string(probeBody), &pr); code != 200 || pr.Ok || pr.Status != ProbeRepoNotFound {
+		t.Fatalf("POST /probe empty = %d %v %+v, want status=%s", code, m, pr, ProbeRepoNotFound)
+	}
+
+	// PlanRestore preserves repository-level status codes instead of flattening to invalid_restore.
+	h.setProbeState(nil)
+	d := h.dest(resticInput("Offsite", "/mnt/usb/repo", resticPass))
+	for _, tc := range []struct {
+		status   string
+		wantCode string
+	}{
+		{runfile.StatusRepoNotFound, "repository_not_found"},
+		{runfile.StatusWrongPassword, "wrong_password"},
+		{runfile.StatusOldFormat, "unsupported_repository_format"},
+		{runfile.StatusNoSnapshots, "no_homelab_snapshots"},
+		{runfile.StatusUnreachable, "destination_unreachable"},
+		{runfile.StatusError, "invalid_restore"},
+	} {
+		h.setState(func(_ *runfile.Spec) *runfile.State {
+			return &runfile.State{
+				Version:     runfile.Version,
+				Result:      runfile.ResultFailure,
+				Error:       "boom",
+				RestorePlan: &runfile.RestorePlanResult{Status: tc.status, Error: "boom", Stacks: []runfile.RestorePlanStack{}},
+				Items:       []runfile.Item{},
+			}
+		})
+		if _, err := h.svc.PlanRestore(ctx, d.Id, RestorePlanInput{AllStacks: true}); invalidCode(err) != tc.wantCode {
+			t.Errorf("PlanRestore status %s -> err %v, want code %s", tc.status, err, tc.wantCode)
+		}
 	}
 }

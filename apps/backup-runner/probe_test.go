@@ -15,12 +15,13 @@ import (
 
 func (e *env) runProbe(spec *runfile.Spec) (int, *runfile.State, string) {
 	e.t.Helper()
+	spec.Mode = runfile.ModeProbe
 	p := filepath.Join(e.dir, "probe-spec.json")
 	if err := runfile.WriteSpec(p, spec); err != nil {
 		e.t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	code := realMain([]string{"--spec", p, "--state", e.state, "--probe"}, &stderr)
+	code := realMain([]string{"--spec", p, "--state", e.state, "--mode", runfile.ModeProbe}, &stderr)
 	st, err := runfile.ReadState(e.state)
 	if err != nil {
 		e.t.Fatalf("read probe state (exit %d): %v\nstderr:\n%s", code, err, stderr.String())
@@ -34,7 +35,7 @@ func TestProbeNewRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeNew, Init: false}
 		e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || st.Probe.Initialized {
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.StatusOK || st.Probe.Initialized {
 			t.Fatalf("probe empty = exit %d probe %+v", code, st.Probe)
 		}
 		if got := strings.Join(e.verbs("restic"), " "); got != "cat" {
@@ -47,7 +48,7 @@ func TestProbeNewRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeNew, Init: true}
 		e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || !st.Probe.Initialized || st.Probe.RepoVersion != 2 {
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.StatusOK || !st.Probe.Initialized || st.Probe.RepoVersion != 2 {
 			t.Fatalf("probe init = exit %d probe %+v", code, st.Probe)
 		}
 		calls := e.calls()
@@ -65,7 +66,7 @@ func TestProbeNewRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeNew, Init: true}
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusAlreadyExists {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusAlreadyExists {
 			t.Fatalf("probe existing as new = exit %d probe %+v", code, st.Probe)
 		}
 		if st.Probe.Error != errAlreadyExists {
@@ -82,7 +83,7 @@ func TestProbeNewRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeNew, Init: true}
 		e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusUnreachable {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusUnreachable {
 			t.Fatalf("probe unreachable = exit %d probe %+v", code, st.Probe)
 		}
 		if !strings.Contains(st.Probe.Error, "AccessDenied") {
@@ -103,7 +104,7 @@ func TestProbeStopsRetriedRequests(t *testing.T) {
 			e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
 			start := time.Now()
 			code, st, _ := e.runProbe(e.spec)
-			if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusUnreachable {
+			if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusUnreachable {
 				t.Fatalf("probe = exit %d probe %+v", code, st.Probe)
 			}
 			if want := "The key '0000000000000000000000000' is not valid"; !strings.Contains(st.Probe.Error, want) {
@@ -129,7 +130,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeExisting}
 		e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusNotFound {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusRepoNotFound {
 			t.Fatalf("not found = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -141,7 +142,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeExisting}
 		e.spec.Destinations = []runfile.Destination{d}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusWrongPassword {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusWrongPassword {
 			t.Fatalf("wrong password = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -153,7 +154,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeExisting}
 		e.spec.Destinations = []runfile.Destination{d}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOldFormat || st.Probe.RepoVersion != 1 {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusOldFormat || st.Probe.RepoVersion != 1 {
 			t.Fatalf("old format = exit %d probe %+v", code, st.Probe)
 		}
 		if !strings.Contains(st.Probe.Error, "restic migrate upgrade_repo_v2") {
@@ -167,7 +168,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeExisting}
 		e.spec.Destinations = []runfile.Destination{d}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusNoSnapshots {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusNoSnapshots {
 			t.Fatalf("no snapshots = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -178,7 +179,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeSummary}
 		e.spec.Destinations = []runfile.Destination{d}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || len(st.Probe.Servers) != 0 {
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.StatusOK || len(st.Probe.Servers) != 0 {
 			t.Fatalf("empty summary = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -211,7 +212,7 @@ func TestProbeExistingRepository(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeExisting}
 		e.spec.Destinations = []runfile.Destination{d}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || st.Probe.RepoVersion != 2 {
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.StatusOK || st.Probe.RepoVersion != 2 {
 			t.Fatalf("existing probe = exit %d probe %+v", code, st.Probe)
 		}
 		if len(st.Probe.Servers) != 2 {
@@ -256,19 +257,6 @@ func TestReadSummaryAfterBackupRun(t *testing.T) {
 	}
 }
 
-func TestProbeFlagMismatchRefused(t *testing.T) {
-	e := newEnv(t)
-	e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
-	p := filepath.Join(e.dir, "spec.json")
-	if err := runfile.WriteSpec(p, e.spec); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if code := realMain([]string{"--spec", p, "--state", e.state, "--probe"}, &stderr); code != exitUsage {
-		t.Fatalf("mismatched --probe = %d, want %d (%s)", code, exitUsage, stderr.String())
-	}
-}
-
 func TestProbeAddKey(t *testing.T) {
 	newRepo := func(e *env) runfile.Destination {
 		dest := e.restic(1, "repo", false)
@@ -283,7 +271,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1", KeyHost: "srv-1", KeyUser: "homelab-ngx"}
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st, stderr := e.runProbe(e.spec)
-		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusOK || st.Probe.KeyID != "558aa63d53441e29bd1e6484e102de03" {
+		if code != exitOK || st.Probe == nil || st.Probe.Status != runfile.StatusOK || st.Probe.KeyID != "558aa63d53441e29bd1e6484e102de03" {
 			t.Fatalf("add key = exit %d probe %+v\n%s", code, st.Probe, stderr)
 		}
 		calls := e.calls()
@@ -314,7 +302,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusWrongPassword {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusWrongPassword {
 			t.Fatalf("add key wrong password = exit %d probe %+v", code, st.Probe)
 		}
 		if got := strings.Join(e.verbs("restic"), " "); got != "cat" {
@@ -327,7 +315,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
 		e.spec.Destinations = []runfile.Destination{e.restic(1, "none", false)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusNotFound {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusRepoNotFound {
 			t.Fatalf("add key no repo = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -338,7 +326,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
 		e.spec.Destinations = []runfile.Destination{newRepo(e)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.ProbeStatusUnreachable || !strings.Contains(st.Probe.Error, "AccessDenied") {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status != runfile.StatusUnreachable || !strings.Contains(st.Probe.Error, "AccessDenied") {
 			t.Fatalf("add key fail = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -349,7 +337,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey, NewPassword: "a-new-password-1"}
 		e.spec.Destinations = []runfile.Destination{newRepo(e)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.ProbeStatusOK || !strings.Contains(st.Probe.Error, "does not open") {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.StatusOK || !strings.Contains(st.Probe.Error, "does not open") {
 			t.Fatalf("add key unverified = exit %d probe %+v", code, st.Probe)
 		}
 	})
@@ -359,7 +347,7 @@ func TestProbeAddKey(t *testing.T) {
 		e.spec.Probe = &runfile.ProbeSpec{Mode: runfile.ProbeAddKey}
 		e.spec.Destinations = []runfile.Destination{newRepo(e)}
 		code, st, _ := e.runProbe(e.spec)
-		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.ProbeStatusOK {
+		if code != exitFailed || st.Probe == nil || st.Probe.Status == runfile.StatusOK {
 			t.Fatalf("add key without password = exit %d probe %+v", code, st.Probe)
 		}
 		if len(e.verbs("restic")) != 0 {

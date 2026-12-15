@@ -427,34 +427,28 @@ func (t *resticTool) prepare(ctx context.Context, checkOnly bool) (string, error
 		return "", err
 	}
 
-	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	code, last, err := t.run(cctx, "", []string{"cat", "config", "--json"}, nil, true)
-	switch {
-	case err != nil:
-		return "", err
-	case cctx.Err() != nil && ctx.Err() == nil:
-		return "", fmt.Errorf("no answer from the repository within %s", checkTimeout)
-	case code == 0:
-		return "", nil
-	case code == resticWrongPassword:
-		return "", errors.New("wrong password for this repository")
-	case code == resticNoRepository && !t.dest.Init:
-		return "", errors.New("the repository does not exist")
-	case code == resticNoRepository && checkOnly:
-		return "the repository does not exist yet; the first run creates it", nil
-	case code == resticNoRepository:
-		t.r.log.printf("restic: creating the repository")
-		code, last, err = t.run(ctx, "", []string{"init", "--repository-version", "2", "--json"}, nil, false)
-		if err != nil {
-			return "", err
-		}
-		if code != 0 {
-			return "", fmt.Errorf("could not create the repository: %s", exitError("restic", code, last))
-		}
+	_, rerr := t.catConfig(ctx, false)
+	if rerr == nil {
 		return "", nil
 	}
-	return "", errors.New(exitError("restic", code, last))
+	switch rerr.status {
+	case runfile.StatusWrongPassword:
+		return "", errors.New("wrong password for this repository")
+	case runfile.StatusRepoNotFound:
+		if !t.dest.Init {
+			return "", errors.New("the repository does not exist")
+		}
+		if checkOnly {
+			return "the repository does not exist yet; the first run creates it", nil
+		}
+		t.r.log.printf("restic: creating the repository")
+		if ierr := t.initRepo(ctx); ierr != nil {
+			return "", fmt.Errorf("could not create the repository: %s", ierr.msg)
+		}
+		return "", nil
+	default:
+		return "", errors.New(rerr.msg)
+	}
 }
 
 // checkRepo verifies the repository's structure and reads 5% of its pack data.

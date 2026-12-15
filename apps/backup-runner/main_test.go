@@ -391,11 +391,8 @@ func (e *env) run() (int, *runfile.State) {
 	spec := e.writeSpec()
 	var stderr bytes.Buffer
 	args := []string{"--spec", spec, "--state", e.state}
-	if e.spec.Preview {
-		args = append(args, "--preview")
-	}
-	if e.spec.CheckRepo {
-		args = append(args, "--check-repo")
+	if mode := e.spec.EffectiveMode(); mode != runfile.ModeBackup {
+		args = append(args, "--mode", mode)
 	}
 	code := realMain(args, &stderr)
 	if _, err := os.Stat(spec); !os.IsNotExist(err) {
@@ -798,7 +795,7 @@ func TestCheckOnly(t *testing.T) {
 	existing := e.restic(3, "existing", false)
 	os.MkdirAll(existing.Repository, 0o700)
 	os.WriteFile(filepath.Join(existing.Repository, "config"), nil, 0o600)
-	e.spec.CheckOnly = true
+	e.spec.Mode = runfile.ModeCheckOnly
 	e.spec.Destinations = []runfile.Destination{
 		e.rclone(1, "bucket", "r:bucket"), e.restic(2, "new", true), existing,
 		e.restic(4, "gone", false), e.rclone(5, "down", "r:unreachable"),
@@ -821,7 +818,7 @@ func TestCheckOnly(t *testing.T) {
 
 func TestPreview(t *testing.T) {
 	e := newEnv(t)
-	e.spec.Preview = true
+	e.spec.Mode = runfile.ModePreview
 	e.spec.Folders = e.spec.Folders[:1]
 	e.spec.Folders[0].Excludes = []string{"/cache/**"}
 	e.spec.Folders[0].SizeOnly = true
@@ -873,27 +870,6 @@ func TestPreview(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(e.spec.WorkDir, "*")); len(left) != 0 {
 		t.Errorf("files left in the work directory: %v", left)
-	}
-}
-
-// A preview is asked for twice, in the spec and on the command line. One
-// without the other is refused, so a preview's spec is never copied.
-func TestPreviewNeedsBoth(t *testing.T) {
-	for _, tc := range []struct{ spec, flag bool }{{true, false}, {false, true}} {
-		e := newEnv(t)
-		e.spec.Preview = tc.spec
-		e.spec.Destinations = []runfile.Destination{e.rclone(1, "bucket", "r:bucket")}
-		args := []string{"--spec", e.writeSpec(), "--state", e.state}
-		if tc.flag {
-			args = append(args, "--preview")
-		}
-		var stderr bytes.Buffer
-		if code := realMain(args, &stderr); code != exitUsage {
-			t.Errorf("spec %v, flag %v: exit %d, want 2", tc.spec, tc.flag, code)
-		}
-		if len(e.calls()) != 0 {
-			t.Errorf("spec %v, flag %v: a tool was called: %v", tc.spec, tc.flag, e.calls())
-		}
 	}
 }
 
@@ -986,10 +962,10 @@ func TestSigtermEndsCancelled(t *testing.T) {
 
 func TestSigtermEndsAPreviewCancelled(t *testing.T) {
 	e := newEnv(t)
-	e.spec.Preview = true
+	e.spec.Mode = runfile.ModePreview
 	e.spec.Destinations = []runfile.Destination{e.rclone(1, "bucket", "r:bucket")}
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "--spec", e.writeSpec(), "--state", e.state, "--preview")
+	cmd := exec.Command(self, "--spec", e.writeSpec(), "--state", e.state, "--mode", runfile.ModePreview)
 	cmd.Env = append(os.Environ(), "RUNNER_MAIN=1", "FAKE_RCLONE=hang")
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -1063,7 +1039,7 @@ func TestResticCheckRepo(t *testing.T) {
 		dest := e.restic(1, "offsite", false)
 		os.MkdirAll(dest.Repository, 0o700)
 		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
-		e.spec.CheckRepo = true
+		e.spec.Mode = runfile.ModeCheckRepo
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st := e.run()
 		if code != exitOK {
@@ -1086,7 +1062,7 @@ func TestResticCheckRepo(t *testing.T) {
 		dest := e.restic(1, "offsite", false)
 		os.MkdirAll(dest.Repository, 0o700)
 		os.WriteFile(filepath.Join(dest.Repository, "config"), nil, 0o600)
-		e.spec.CheckRepo = true
+		e.spec.Mode = runfile.ModeCheckRepo
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st := e.run()
 		if code != exitFailed {
@@ -1101,7 +1077,7 @@ func TestResticCheckRepo(t *testing.T) {
 	t.Run("missing repo and wrong password", func(t *testing.T) {
 		e := newEnv(t)
 		dest := e.restic(1, "offsite", true)
-		e.spec.CheckRepo = true
+		e.spec.Mode = runfile.ModeCheckRepo
 		e.spec.Destinations = []runfile.Destination{dest}
 		code, st := e.run()
 		if code != exitFailed || st.Items[0].Error != "the repository does not exist" {
@@ -1120,25 +1096,11 @@ func TestResticCheckRepo(t *testing.T) {
 
 	t.Run("non-restic refused", func(t *testing.T) {
 		e := newEnv(t)
-		e.spec.CheckRepo = true
+		e.spec.Mode = runfile.ModeCheckRepo
 		e.spec.Destinations = []runfile.Destination{e.rclone(1, "bucket", "r:bucket")}
 		code, st := e.run()
 		if code != exitFailed || !strings.Contains(st.Items[0].Error, "restic") {
 			t.Fatalf("non-restic: exit=%d err=%q", code, st.Items[0].Error)
-		}
-	})
-
-	t.Run("spec and flag must agree", func(t *testing.T) {
-		e := newEnv(t)
-		e.spec.CheckRepo = true
-		e.spec.Destinations = []runfile.Destination{e.restic(1, "offsite", false)}
-		var stderr bytes.Buffer
-		if code := realMain([]string{"--spec", e.writeSpec(), "--state", e.state}, &stderr); code != exitUsage {
-			t.Errorf("missing flag exit = %d, want %d", code, exitUsage)
-		}
-		e.spec.CheckRepo = false
-		if code := realMain([]string{"--spec", e.writeSpec(), "--state", e.state, "--check-repo"}, &stderr); code != exitUsage {
-			t.Errorf("extra flag exit = %d, want %d", code, exitUsage)
 		}
 	})
 }
@@ -1361,7 +1323,7 @@ func TestResticStackFolderFailureFailsStack(t *testing.T) {
 
 func TestPreviewWithStacksAndServer(t *testing.T) {
 	e := newEnv(t)
-	e.spec.Preview = true
+	e.spec.Mode = runfile.ModePreview
 	e.spec.Folders = e.spec.Folders[:1]
 	data := filepath.Join(e.dir, "live", "app-data")
 	os.MkdirAll(data, 0o700)

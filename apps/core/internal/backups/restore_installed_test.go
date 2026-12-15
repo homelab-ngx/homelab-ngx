@@ -144,10 +144,10 @@ func TestInstalledRestoreUnifiedPlanAndLifecycle(t *testing.T) {
 		t.Fatalf("committed = %v, want [photos]", h.stacks.instCommitted)
 	}
 
-	// Verify runner was launched via --restore-stacks with CAP_FSETID and stagingDir writable.
+	// Verify runner was launched via --mode restore-stacks with CAP_FSETID and stagingDir writable.
 	var sawRestoreUnit bool
 	for _, c := range h.fake.CallsMatching("systemd-run") {
-		if slices.Contains(c.Args, "--restore-stacks") && slices.Contains(c.Args, "ReadWritePaths=-"+stagingDir) {
+		if argAfter(c.Args, "--mode") == runfile.ModeRestoreStacks && slices.Contains(c.Args, "ReadWritePaths=-"+stagingDir) {
 			sawRestoreUnit = true
 			if !slices.Contains(c.Args, "CapabilityBoundingSet="+restoreRunnerCaps) {
 				t.Fatalf("restore unit missing CAP_FSETID/restore capabilities: %v", c.Args)
@@ -155,7 +155,7 @@ func TestInstalledRestoreUnifiedPlanAndLifecycle(t *testing.T) {
 		}
 	}
 	if !sawRestoreUnit {
-		t.Fatalf("expected systemd-run --restore-stacks with ReadWritePaths=-%s", stagingDir)
+		t.Fatalf("expected systemd-run --mode restore-stacks with ReadWritePaths=-%s", stagingDir)
 	}
 
 	// Verify /backup-restores lists the unified installed restore operation.

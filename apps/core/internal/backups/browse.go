@@ -29,19 +29,6 @@ type BrowseUnreachableError struct {
 
 func (e *BrowseUnreachableError) Error() string { return e.Msg }
 
-func validBrowseSnapshotID(id string) bool {
-	if len(id) < 6 || len(id) > 64 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
-			return false
-		}
-	}
-	return true
-}
-
 func (s *Service) runBrowse(ctx context.Context, id int64, bs runfile.BrowseSpec, notFoundCode string) (store.BackupDestination, runfile.BrowseResult, error) {
 	row, err := s.destination(ctx, id)
 	if err != nil {
@@ -58,7 +45,7 @@ func (s *Service) runBrowse(ctx context.Context, id int64, bs runfile.BrowseSpec
 	// Pass write=nil so the sandbox grants no write access even to local repos.
 	out, err := s.runShort(ctx, shortRun{
 		kind: "browse", desc: "Homelab backup browse: " + row.Name, dest: d,
-		spec: runfile.Spec{Browse: &bs}, timeout: browseTimeout, runnerArgs: []string{"--browse"},
+		spec: runfile.Spec{Mode: runfile.ModeBrowse, Browse: &bs}, timeout: browseTimeout,
 	})
 	if err != nil {
 		return store.BackupDestination{}, runfile.BrowseResult{}, err
@@ -79,47 +66,23 @@ func (s *Service) runBrowse(ctx context.Context, id int64, bs runfile.BrowseSpec
 		return store.BackupDestination{}, runfile.BrowseResult{}, &BrowseUnreachableError{Msg: msg}
 	}
 	res := *st.Browse
-	if res.Status != runfile.BrowseStatusOK {
-		return store.BackupDestination{}, res, browseStatusError(res, notFoundCode)
+	if res.Status != runfile.StatusOK {
+		if notFoundCode == "" {
+			notFoundCode = "not_found"
+		}
+		return store.BackupDestination{}, res, resticStatusError(res.Status, res.Error, resticErrOpts{
+			fallback:     "could not read the backup repository",
+			notFoundCode: notFoundCode,
+		})
 	}
 	return row, res, nil
 }
 
-func browseStatusError(res runfile.BrowseResult, notFoundCode string) error {
-	msg := res.Error
-	if msg == "" {
-		msg = "could not read the backup repository"
+func nonNilSlice[T any](s []T) []T {
+	if s == nil {
+		return []T{}
 	}
-	switch res.Status {
-	case runfile.BrowseStatusNotFound:
-		if notFoundCode == "" {
-			notFoundCode = "not_found"
-		}
-		return &BrowseNotFoundError{Code: notFoundCode, Msg: msg}
-	case runfile.BrowseStatusRepoNotFound:
-		return invalid("repository_not_found", "%s", msg)
-	case runfile.BrowseStatusWrongPass:
-		return invalid("wrong_password", "%s", msg)
-	case runfile.BrowseStatusOldFormat:
-		return invalid("unsupported_repository_format", "%s", msg)
-	default:
-		return &BrowseUnreachableError{Msg: msg}
-	}
-}
-
-func mapBrowseSnapshots(in []runfile.BrowseSnapshot) []BrowseSnapshot {
-	out := make([]BrowseSnapshot, 0, len(in))
-	for _, sn := range in {
-		out = append(out, BrowseSnapshot{
-			Id:      sn.ID,
-			ShortId: sn.ShortID,
-			Time:    sn.Time.UTC(),
-			Backup:  sn.Backup,
-			Size:    sn.Size,
-			Files:   sn.Files,
-		})
-	}
-	return out
+	return s
 }
 
 // BrowseDestination reads a restic destination through the runner sandbox and
@@ -129,23 +92,10 @@ func (s *Service) BrowseDestination(ctx context.Context, id int64) (DestinationB
 	if err != nil {
 		return DestinationBrowse{}, err
 	}
-	servers := make([]BrowseServer, 0, len(res.Servers))
-	for _, srv := range res.Servers {
-		servers = append(servers, BrowseServer{
-			ServerId:        srv.ServerID,
-			ServerName:      srv.ServerName,
-			CoreVersion:     srv.CoreVersion,
-			LastBackup:      srv.LastBackup.UTC(),
-			StackCount:      srv.StackCount,
-			PathCount:       srv.PathCount,
-			ServerSnapshots: srv.ServerSnapshots,
-			TotalSnapshots:  srv.TotalSnapshots,
-		})
-	}
 	return DestinationBrowse{
 		DestinationId:   row.ID,
 		DestinationName: row.Name,
-		Servers:         servers,
+		Servers:         nonNilSlice(res.Servers),
 	}, nil
 }
 
@@ -167,32 +117,9 @@ func (s *Service) BrowseServer(ctx context.Context, id int64, serverID string) (
 		return BrowseServerDetail{}, &BrowseUnreachableError{Msg: "the browse returned no server detail"}
 	}
 	srv := res.Server
-	stacks := make([]BrowseStack, 0, len(srv.Stacks))
-	for _, sk := range srv.Stacks {
-		stacks = append(stacks, BrowseStack{
-			Stack:            sk.Stack,
-			Label:            sk.Label,
-			Commit:           sk.Commit,
-			CoreVersion:      sk.CoreVersion,
-			Nixpkgs:          sk.Nixpkgs,
-			NixpkgsRev:       sk.NixpkgsRev,
-			LastBackup:       sk.LastBackup.UTC(),
-			Size:             sk.Size,
-			SnapshotCount:    sk.SnapshotCount,
-			LatestSnapshotId: sk.LatestSnapshotID,
-			NewerFormat:      sk.NewerFormat,
-		})
-	}
-	paths := make([]BrowseCustomPath, 0, len(srv.Paths))
-	for _, p := range srv.Paths {
-		paths = append(paths, BrowseCustomPath{
-			Path:             p.Path,
-			LastBackup:       p.LastBackup.UTC(),
-			Size:             p.Size,
-			SnapshotCount:    p.SnapshotCount,
-			LatestSnapshotId: p.LatestSnapshotID,
-			Snapshots:        mapBrowseSnapshots(p.Snapshots),
-		})
+	paths := nonNilSlice(srv.Paths)
+	for i := range paths {
+		paths[i].Snapshots = nonNilSlice(paths[i].Snapshots)
 	}
 	return BrowseServerDetail{
 		DestinationId:   row.ID,
@@ -201,8 +128,8 @@ func (s *Service) BrowseServer(ctx context.Context, id int64, serverID string) (
 		ServerName:      srv.ServerName,
 		CoreVersion:     srv.CoreVersion,
 		LastBackup:      srv.LastBackup.UTC(),
-		Stacks:          stacks,
-		ServerSnapshots: mapBrowseSnapshots(srv.ServerSnapshots),
+		Stacks:          nonNilSlice(srv.Stacks),
+		ServerSnapshots: nonNilSlice(srv.ServerSnapshots),
 		Paths:           paths,
 	}, nil
 }
@@ -237,7 +164,7 @@ func (s *Service) BrowseStack(ctx context.Context, id int64, serverID, stackName
 		ServerName:      sk.ServerName,
 		Stack:           sk.Stack,
 		Label:           sk.Label,
-		Snapshots:       mapBrowseSnapshots(sk.Snapshots),
+		Snapshots:       nonNilSlice(sk.Snapshots),
 	}, nil
 }
 
@@ -245,7 +172,7 @@ func (s *Service) BrowseStack(ctx context.Context, id int64, serverID, stackName
 // a stack snapshot, its folders with sizes.
 func (s *Service) BrowseSnapshot(ctx context.Context, id int64, snapshotID string) (BrowseSnapshotDetail, error) {
 	snapshotID = strings.TrimSpace(snapshotID)
-	if !validBrowseSnapshotID(snapshotID) {
+	if !runfile.ValidSnapshotID(snapshotID) {
 		return BrowseSnapshotDetail{}, invalid("invalid_snapshot", "snapshot id must be 6 to 64 hexadecimal characters")
 	}
 	row, res, err := s.runBrowse(ctx, id, runfile.BrowseSpec{
@@ -259,24 +186,6 @@ func (s *Service) BrowseSnapshot(ctx context.Context, id int64, snapshotID strin
 		return BrowseSnapshotDetail{}, &BrowseUnreachableError{Msg: "the browse returned no snapshot detail"}
 	}
 	sn := res.Snapshot
-	skipped := sn.SkippedFolders
-	if skipped == nil {
-		skipped = []string{}
-	}
-	folders := make([]BrowseSnapshotFolder, 0, len(sn.Folders))
-	for _, f := range sn.Folders {
-		folders = append(folders, BrowseSnapshotFolder{
-			Key:           f.Key,
-			Label:         f.Label,
-			Kind:          f.Kind,
-			HostPath:      f.HostPath,
-			Variable:      f.Variable,
-			ContainerPath: f.ContainerPath,
-			SnapshotPath:  f.SnapshotPath,
-			Size:          f.Size,
-			Files:         f.Files,
-		})
-	}
 	sections := make([]BrowseServerSection, 0, len(sn.Sections))
 	for _, sec := range sn.Sections {
 		sections = append(sections, BrowseServerSection{
@@ -306,8 +215,8 @@ func (s *Service) BrowseSnapshot(ctx context.Context, id int64, snapshotID strin
 		Nixpkgs:         sn.Nixpkgs,
 		NixpkgsRev:      sn.NixpkgsRev,
 		MinVersion:      sn.MinVersion,
-		SkippedFolders:  skipped,
-		Folders:         folders,
+		SkippedFolders:  nonNilSlice(sn.SkippedFolders),
+		Folders:         nonNilSlice(sn.Folders),
 		Sections:        sections,
 		Path:            sn.Path,
 	}, nil

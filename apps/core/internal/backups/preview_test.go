@@ -262,14 +262,14 @@ func TestPreview(t *testing.T) {
 	h.svc.Wait()
 
 	spec := h.lastSpec()
-	if !spec.Preview || len(spec.Folders) != 1 || len(spec.Stacks) != 1 || spec.Server == nil {
-		t.Fatalf("spec: preview %v, %d folders, %d stacks, server %v", spec.Preview, len(spec.Folders), len(spec.Stacks), spec.Server != nil)
+	if spec.Mode != runfile.ModePreview || len(spec.Folders) != 1 || len(spec.Stacks) != 1 || spec.Server == nil {
+		t.Fatalf("spec: mode %q, %d folders, %d stacks, server %v", spec.Mode, len(spec.Folders), len(spec.Stacks), spec.Server != nil)
 	}
 	h.mu.Lock()
 	args := h.launches[len(h.launches)-1].Args
 	h.mu.Unlock()
-	if args[len(args)-1] != "--preview" {
-		t.Errorf("the runner was not started with --preview: %v", args[len(args)-6:])
+	if argAfter(args, "--mode") != runfile.ModePreview {
+		t.Errorf("the runner was not started with --mode preview: %v", args[len(args)-6:])
 	}
 	if !slices.Contains(args, "--unit=homelab-backup-1") {
 		t.Errorf("a preview runs as the backup's own unit: %v", args)

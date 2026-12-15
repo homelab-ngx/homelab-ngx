@@ -672,7 +672,7 @@ func (s *Service) TestDestination(ctx context.Context, id int64) (DestinationTes
 	}
 	out, err := s.runShort(ctx, shortRun{
 		kind: "test", desc: "Homelab backup destination test: " + row.Name, dest: d,
-		spec: runfile.Spec{CheckOnly: true}, write: write, timeout: testTimeout,
+		spec: runfile.Spec{Mode: runfile.ModeCheckOnly}, write: write, timeout: testTimeout,
 	})
 	if err != nil {
 		return DestinationTest{}, err

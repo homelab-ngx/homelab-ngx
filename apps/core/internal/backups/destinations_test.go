@@ -359,7 +359,7 @@ func TestTestDestination(t *testing.T) {
 	d := h.dest(resticInput("Repo", "/mnt/disk/repo", ""))
 	answer := func(result, errText, note string) {
 		h.setState(func(spec *runfile.Spec) *runfile.State {
-			if !spec.CheckOnly || len(spec.Folders) != 0 || len(spec.Destinations) != 1 {
+			if spec.Mode != runfile.ModeCheckOnly || len(spec.Folders) != 0 || len(spec.Destinations) != 1 {
 				t.Errorf("test spec = %+v", spec)
 			}
 			st := finalState(spec, result, runfile.ResultSuccess)

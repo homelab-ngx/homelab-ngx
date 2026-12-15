@@ -128,7 +128,7 @@ func validServerSection(k BrowseServerSectionKind) bool {
 // the update message (D17). One section failing does not stop the others.
 func (s *Service) RestoreServerSettings(ctx context.Context, destID int64, req ServerSettingsRestoreRequest) (ServerSettingsRestore, error) {
 	snapshotID := strings.TrimSpace(req.Snapshot)
-	if !validBrowseSnapshotID(snapshotID) {
+	if !runfile.ValidSnapshotID(snapshotID) {
 		return ServerSettingsRestore{}, invalid("invalid_snapshot", "snapshot id must be 6 to 64 hexadecimal characters")
 	}
 	picked := map[BrowseServerSectionKind]bool{}
@@ -573,8 +573,8 @@ const restoreMetaTimeout = 2 * time.Minute
 func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID, file string) ([]byte, error) {
 	out, err := s.runShort(ctx, shortRun{
 		kind: "restore-meta", desc: "Homelab backup restore metadata: " + row.Name, dest: d,
-		spec:    runfile.Spec{Restore: &runfile.RestoreSpec{Snapshot: snapshotID, MetaFile: file}},
-		timeout: restoreMetaTimeout, runnerArgs: []string{"--restore"}, stopOnCancel: true,
+		spec:    runfile.Spec{Mode: runfile.ModeRestoreMeta, Restore: &runfile.RestoreSpec{Snapshot: snapshotID, MetaFile: file}},
+		timeout: restoreMetaTimeout, stopOnCancel: true,
 	})
 	if err != nil {
 		return nil, err
@@ -594,32 +594,14 @@ func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDest
 		}
 		return nil, &BrowseUnreachableError{Msg: msg}
 	}
-	if st.Restore.Status != runfile.RestoreStatusOK {
-		return nil, restoreStatusError(*st.Restore)
+	if st.Restore.Status != runfile.StatusOK {
+		return nil, resticStatusError(st.Restore.Status, st.Restore.Error, resticErrOpts{
+			fallback:     "could not restore from the backup repository",
+			notFoundCode: "unknown_snapshot",
+		})
 	}
 	if out.metaErr != nil {
 		return nil, fmt.Errorf("read restored %s: %w", path.Base(file), out.metaErr)
 	}
 	return out.meta, nil
-}
-
-func restoreStatusError(res runfile.RestoreResult) error {
-	msg := res.Error
-	if msg == "" {
-		msg = "could not restore from the backup repository"
-	}
-	switch res.Status {
-	case runfile.RestoreStatusNotFound:
-		return &BrowseNotFoundError{Code: "unknown_snapshot", Msg: msg}
-	case runfile.RestoreStatusRepoNotFound:
-		return invalid("repository_not_found", "%s", msg)
-	case runfile.RestoreStatusWrongPass:
-		return invalid("wrong_password", "%s", msg)
-	case runfile.RestoreStatusOldFormat:
-		return invalid("unsupported_repository_format", "%s", msg)
-	case runfile.RestoreStatusUnreachable:
-		return &BrowseUnreachableError{Msg: msg}
-	default:
-		return errors.New(msg)
-	}
 }

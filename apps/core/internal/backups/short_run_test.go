@@ -57,7 +57,7 @@ func TestShortRunnerStatePrecedenceOverRunErr(t *testing.T) {
 		st := &runfile.State{
 			Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
 			Result: runfile.ResultFailure,
-			Browse: &runfile.BrowseResult{Status: runfile.BrowseStatusWrongPass, Error: "wrong repo password"},
+			Browse: &runfile.BrowseResult{Status: runfile.StatusWrongPassword, Error: "wrong repo password"},
 		}
 		if err := runfile.WriteState(statePath, st); err != nil {
 			return cmdrunner.Result{}, err
@@ -101,7 +101,7 @@ func TestShortRunnerMetaLifetimeAndRestoreFoldersCancel(t *testing.T) {
 		now := h.clock()
 		return &runfile.State{
 			Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
-			Result: runfile.ResultSuccess, Restore: &runfile.RestoreResult{Status: runfile.RestoreStatusOK},
+			Result: runfile.ResultSuccess, Restore: &runfile.RestoreResult{Status: runfile.StatusOK},
 		}
 	})
 

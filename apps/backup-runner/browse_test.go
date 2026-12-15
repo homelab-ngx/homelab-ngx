@@ -125,6 +125,7 @@ func runBrowseSpec(t *testing.T, bs runfile.BrowseSpec) (*runfile.State, int) {
 	spec := &runfile.Spec{
 		Version:  runfile.Version,
 		Backup:   "browse",
+		Mode:     runfile.ModeBrowse,
 		WorkDir:  dir,
 		CacheDir: filepath.Join(dir, "cache"),
 		Browse:   &bs,
@@ -140,7 +141,7 @@ func runBrowseSpec(t *testing.T, bs runfile.BrowseSpec) (*runfile.State, int) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	code := realMain([]string{"--spec", specPath, "--state", statePath, "--browse"}, &stderr)
+	code := realMain([]string{"--spec", specPath, "--state", statePath, "--mode", runfile.ModeBrowse}, &stderr)
 	st, err := runfile.ReadState(statePath)
 	if err != nil {
 		t.Fatalf("read state (exit %d, stderr=%s): %v", code, stderr.String(), err)
@@ -273,30 +274,10 @@ func sampleBrowseFixture() browseFixture {
 	}
 }
 
-func TestBrowseFlagMismatch(t *testing.T) {
-	dir := t.TempDir()
-	specPath := filepath.Join(dir, "spec.json")
-	statePath := filepath.Join(dir, "state.json")
-	spec := &runfile.Spec{
-		Version:      runfile.Version,
-		Backup:       "browse",
-		WorkDir:      dir,
-		Browse:       &runfile.BrowseSpec{Mode: runfile.BrowseModeServers},
-		Destinations: []runfile.Destination{{ID: 1, Name: "d", Kind: runfile.KindRestic, Repository: dir}},
-	}
-	if err := runfile.WriteSpec(specPath, spec); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if code := realMain([]string{"--spec", specPath, "--state", statePath}, &stderr); code != exitUsage {
-		t.Fatalf("expected exitUsage (%d), got %d (%s)", exitUsage, code, stderr.String())
-	}
-}
-
 func TestBrowseServersIgnoresNonHomelabTags(t *testing.T) {
 	_, logPath := setupBrowseFakeRestic(t, sampleBrowseFixture())
 	st, code := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeServers})
-	if code != exitOK || st.Browse == nil || st.Browse.Status != runfile.BrowseStatusOK {
+	if code != exitOK || st.Browse == nil || st.Browse.Status != runfile.StatusOK {
 		t.Fatalf("browse servers failed: code=%d browse=%+v", code, st.Browse)
 	}
 	if len(st.Browse.Servers) != 2 {
@@ -346,7 +327,7 @@ func TestBrowseServerStacksPathsAndServerSnapshots(t *testing.T) {
 
 	// Unknown or legacy-only server must return not_found.
 	stMissing, codeMissing := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeServer, ServerID: "legacy-box"})
-	if codeMissing == exitOK || stMissing.Browse == nil || stMissing.Browse.Status != runfile.BrowseStatusNotFound {
+	if codeMissing == exitOK || stMissing.Browse == nil || stMissing.Browse.Status != runfile.StatusNotFound {
 		t.Fatalf("expected not_found for legacy-box, got code=%d browse=%+v", codeMissing, stMissing.Browse)
 	}
 }
@@ -427,7 +408,7 @@ func TestBrowseSnapshotStackServerPathAndSecretsRedacted(t *testing.T) {
 
 	// 5. Legacy snapshot WITHOUT homelab-ngx tag must be rejected as not_found (D20).
 	stLegacy, codeLegacy := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeSnapshot, Snapshot: "ffff6666"})
-	if codeLegacy == exitOK || stLegacy.Browse == nil || stLegacy.Browse.Status != runfile.BrowseStatusNotFound {
+	if codeLegacy == exitOK || stLegacy.Browse == nil || stLegacy.Browse.Status != runfile.StatusNotFound {
 		t.Fatalf("expected not_found for untagged snapshot ffff6666, got code=%d browse=%+v", codeLegacy, stLegacy.Browse)
 	}
 }
@@ -436,7 +417,7 @@ func TestBrowseRepoErrors(t *testing.T) {
 	t.Run("old format v1", func(t *testing.T) {
 		setupBrowseFakeRestic(t, browseFixture{ConfigJSON: `{"version":1,"id":"old"}`})
 		st, code := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeServers})
-		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.BrowseStatusOldFormat {
+		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.StatusOldFormat {
 			t.Fatalf("expected old_format, got code=%d browse=%+v", code, st.Browse)
 		}
 		if !strings.Contains(st.Browse.Error, "restic migrate upgrade_repo_v2") {
@@ -446,14 +427,14 @@ func TestBrowseRepoErrors(t *testing.T) {
 	t.Run("wrong password", func(t *testing.T) {
 		setupBrowseFakeRestic(t, browseFixture{ConfigCode: 12})
 		st, code := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeServers})
-		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.BrowseStatusWrongPass {
+		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.StatusWrongPassword {
 			t.Fatalf("expected wrong_password, got code=%d browse=%+v", code, st.Browse)
 		}
 	})
 	t.Run("not found", func(t *testing.T) {
 		setupBrowseFakeRestic(t, browseFixture{ConfigCode: 10})
 		st, code := runBrowseSpec(t, runfile.BrowseSpec{Mode: runfile.BrowseModeServers})
-		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.BrowseStatusRepoNotFound {
+		if code == exitOK || st.Browse == nil || st.Browse.Status != runfile.StatusRepoNotFound {
 			t.Fatalf("expected repo_not_found, got code=%d browse=%+v", code, st.Browse)
 		}
 	})
@@ -505,6 +486,7 @@ func TestBrowseRealRestic(t *testing.T) {
 		spec := &runfile.Spec{
 			Version:      runfile.Version,
 			Backup:       "browse",
+			Mode:         runfile.ModeBrowse,
 			WorkDir:      wd,
 			CacheDir:     filepath.Join(dir, "cache"),
 			Browse:       &bs,
@@ -514,12 +496,12 @@ func TestBrowseRealRestic(t *testing.T) {
 			t.Fatal(err)
 		}
 		var stderr bytes.Buffer
-		code := realMain([]string{"--spec", sp, "--state", stp, "--browse"}, &stderr)
+		code := realMain([]string{"--spec", sp, "--state", stp, "--mode", runfile.ModeBrowse}, &stderr)
 		st, err := runfile.ReadState(stp)
 		if err != nil {
 			t.Fatalf("read state (exit %d, stderr=%s): %v", code, stderr.String(), err)
 		}
-		if code != exitOK || st.Browse == nil || st.Browse.Status != runfile.BrowseStatusOK {
+		if code != exitOK || st.Browse == nil || st.Browse.Status != runfile.StatusOK {
 			t.Fatalf("real restic browse %s failed: code=%d browse=%+v stderr=%s", bs.Mode, code, st.Browse, stderr.String())
 		}
 		return st.Browse

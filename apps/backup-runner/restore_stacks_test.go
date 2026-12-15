@@ -15,12 +15,13 @@ import (
 
 func (e *env) runRestorePlan(spec *runfile.Spec) (int, *runfile.State, string) {
 	e.t.Helper()
+	spec.Mode = runfile.ModeRestorePlan
 	p := filepath.Join(e.dir, "restore-plan-spec.json")
 	if err := runfile.WriteSpec(p, spec); err != nil {
 		e.t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	code := realMain([]string{"--spec", p, "--state", e.state, "--restore-plan"}, &stderr)
+	code := realMain([]string{"--spec", p, "--state", e.state, "--mode", runfile.ModeRestorePlan}, &stderr)
 	st, err := runfile.ReadState(e.state)
 	if err != nil {
 		e.t.Fatalf("read restore-plan state (exit %d): %v\nstderr:\n%s", code, err, stderr.String())
@@ -30,12 +31,13 @@ func (e *env) runRestorePlan(spec *runfile.Spec) (int, *runfile.State, string) {
 
 func (e *env) runRestoreStacks(spec *runfile.Spec) (int, *runfile.State, string) {
 	e.t.Helper()
+	spec.Mode = runfile.ModeRestoreStacks
 	p := filepath.Join(e.dir, "restore-spec.json")
 	if err := runfile.WriteSpec(p, spec); err != nil {
 		e.t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	code := realMain([]string{"--spec", p, "--state", e.state, "--restore-stacks"}, &stderr)
+	code := realMain([]string{"--spec", p, "--state", e.state, "--mode", runfile.ModeRestoreStacks}, &stderr)
 	st, err := runfile.ReadState(e.state)
 	if err != nil {
 		e.t.Fatalf("read restore state (exit %d): %v\nstderr:\n%s", code, err, stderr.String())
@@ -143,19 +145,5 @@ func TestRestoreFolderExtractsAndAppliesRootMode(t *testing.T) {
 	}
 	if len(st.Items) != 2 || st.Items[1].Files != 2 || st.Items[1].Bytes != 2048 {
 		t.Errorf("items = %+v, want 2 files / 2048 bytes on folder item", st.Items)
-	}
-}
-
-func TestRestoreStacksFlagMismatchRefused(t *testing.T) {
-	e := newEnv(t)
-	e.spec.RestoreStacks = &runfile.RestoreStacksSpec{Stack: "pgcheck", SnapshotID: "abc"}
-	e.spec.Destinations = []runfile.Destination{e.restic(1, "repo", false)}
-	p := filepath.Join(e.dir, "mismatch.json")
-	if err := runfile.WriteSpec(p, e.spec); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if code := realMain([]string{"--spec", p, "--state", e.state}, &stderr); code != exitUsage {
-		t.Fatalf("missing --restore-stacks exit = %d, want %d", code, exitUsage)
 	}
 }

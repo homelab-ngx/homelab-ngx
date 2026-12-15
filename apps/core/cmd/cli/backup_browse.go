@@ -67,20 +67,20 @@ func resolveBrowseServerID(c *cli.Context, dest backups.Destination, ref string)
 	}
 	var nameMatches []backups.BrowseServer
 	for _, s := range list.Servers {
-		if s.ServerId == ref {
-			return s.ServerId, nil
+		if s.ServerID == ref {
+			return s.ServerID, nil
 		}
 		if s.ServerName == ref {
 			nameMatches = append(nameMatches, s)
 		}
 	}
 	if len(nameMatches) == 1 {
-		return nameMatches[0].ServerId, nil
+		return nameMatches[0].ServerID, nil
 	}
 	if len(nameMatches) > 1 {
 		ids := make([]string, 0, len(nameMatches))
 		for _, m := range nameMatches {
-			ids = append(ids, m.ServerId)
+			ids = append(ids, m.ServerID)
 		}
 		return "", fmt.Errorf("more than one server in %s is named %q; use a server id (%s)",
 			dest.Name, ref, strings.Join(ids, ", "))
@@ -104,7 +104,7 @@ func browseServersCLI(c *cli.Context, dest backups.Destination) error {
 	fmt.Fprintln(w, "SERVER\tSERVER ID\tSTACKS\tSERVER SNAPSHOTS\tPATHS\tCORE\tLAST BACKUP")
 	for _, s := range res.Servers {
 		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%s\t%s\n",
-			s.ServerName, s.ServerId, s.StackCount, s.ServerSnapshots, s.PathCount,
+			s.ServerName, s.ServerID, s.StackCount, s.ServerSnapshots, s.PathCount,
 			dash(s.CoreVersion), s.LastBackup.Local().Format(time.RFC3339))
 	}
 	return w.Flush()
@@ -145,7 +145,7 @@ func browseServerCLI(c *cli.Context, dest backups.Destination, serverID string) 
 		fmt.Fprintln(w, "SNAPSHOT\tDATE\tBACKUP\tSIZE")
 		for _, sn := range res.ServerSnapshots {
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-				sn.ShortId, sn.Time.Local().Format(time.RFC3339), dash(sn.Backup), fmtBytes(sn.Size))
+				sn.ShortID, sn.Time.Local().Format(time.RFC3339), dash(sn.Backup), fmtBytes(sn.Size))
 		}
 		if err := w.Flush(); err != nil {
 			return err
@@ -179,7 +179,7 @@ func browseStackCLI(c *cli.Context, dest backups.Destination, serverID, stackNam
 	}
 	var latest *backups.BrowseSnapshotDetail
 	if len(res.Snapshots) > 0 {
-		snapPath := destPath(dest.Id, "/browse/snapshots/"+url.PathEscape(res.Snapshots[0].Id))
+		snapPath := destPath(dest.Id, "/browse/snapshots/"+url.PathEscape(res.Snapshots[0].ID))
 		latest, err = call[backups.BrowseSnapshotDetail](c.Context, http.MethodGet, snapPath, nil)
 		if err != nil {
 			return err
@@ -193,7 +193,7 @@ func browseStackCLI(c *cli.Context, dest backups.Destination, serverID, stackNam
 	fmt.Fprintln(w, "SNAPSHOT\tDATE\tBACKUP\tSIZE\tFILES")
 	for _, sn := range res.Snapshots {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n",
-			sn.ShortId, sn.Time.Local().Format(time.RFC3339), dash(sn.Backup), fmtBytes(sn.Size), sn.Files)
+			sn.ShortID, sn.Time.Local().Format(time.RFC3339), dash(sn.Backup), fmtBytes(sn.Size), sn.Files)
 	}
 	if err := w.Flush(); err != nil {
 		return err
