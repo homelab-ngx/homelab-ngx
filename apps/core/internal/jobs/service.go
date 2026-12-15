@@ -38,14 +38,23 @@ type Service struct {
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
 
-	qMu        sync.Mutex
-	handlers   map[string]ActionHandler
-	activeRuns map[int64]*activeRun
-	dispatchCh chan struct{}
-	bgCtx      context.Context
-	started    bool
-	holdSched  *JobWait
-	runWG      sync.WaitGroup
+	qMu              sync.Mutex
+	handlers         map[string]ActionHandler
+	activeRuns       map[int64]*activeRun
+	pendingFinishes  map[int64]FinishRequest
+	pendingReconcile map[int64]bool
+	startupReconcile bool
+	dispatchCh       chan struct{}
+	retryCh          chan struct{}
+	retryBase        time.Duration
+	retryMax         time.Duration
+	retryFailures    int
+	onPersistFailure func(op string, jobID int64, err error)
+	testFault        func(op string) error
+	bgCtx            context.Context
+	started          bool
+	holdSched        *JobWait
+	runWG            sync.WaitGroup
 }
 
 // New constructs a Jobs service backed by st.
@@ -54,15 +63,28 @@ func New(st *store.Store, log *slog.Logger) *Service {
 		log = logging.Logger("jobs")
 	}
 	return &Service{
-		st:         st,
-		log:        log,
-		now:        time.Now,
-		bootID:     readBootID(),
-		subs:       make(map[chan Event]struct{}),
-		handlers:   make(map[string]ActionHandler),
-		activeRuns: make(map[int64]*activeRun),
-		dispatchCh: make(chan struct{}, 1),
+		st:               st,
+		log:              log,
+		now:              time.Now,
+		bootID:           readBootID(),
+		subs:             make(map[chan Event]struct{}),
+		handlers:         make(map[string]ActionHandler),
+		activeRuns:       make(map[int64]*activeRun),
+		pendingFinishes:  make(map[int64]FinishRequest),
+		pendingReconcile: make(map[int64]bool),
+		dispatchCh:       make(chan struct{}, 1),
+		retryCh:          make(chan struct{}, 1),
+		retryBase:        250 * time.Millisecond,
+		retryMax:         5 * time.Second,
 	}
+}
+
+// SetPersistFailureHandler registers an optional callback invoked when queue
+// database operations fail repeatedly and need operator attention.
+func (s *Service) SetPersistFailureHandler(fn func(op string, jobID int64, err error)) {
+	s.qMu.Lock()
+	s.onPersistFailure = fn
+	s.qMu.Unlock()
 }
 
 // SetClock overrides the clock used for timestamps and retention pruning (for tests).
@@ -619,6 +641,12 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 		if req.Progress != nil {
 			if !req.Progress.Kind.Valid() {
 				return fmt.Errorf("%w: invalid progress kind %q", ErrInvalid, req.Progress.Kind)
+			}
+			if req.Progress.Current < 0 {
+				return fmt.Errorf("%w: progress current must be non-negative", ErrInvalid)
+			}
+			if req.Progress.Total != nil && *req.Progress.Total < 0 {
+				return fmt.Errorf("%w: progress total must be non-negative", ErrInvalid)
 			}
 			progKind = string(req.Progress.Kind)
 			progCur = req.Progress.Current

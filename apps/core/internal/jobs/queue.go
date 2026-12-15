@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -358,39 +359,154 @@ func (s *Service) Run(ctx context.Context) error {
 	}()
 
 	if err := s.reconcileOnStart(ctx); err != nil {
-		return err
+		if ctx.Err() != nil {
+			return nil
+		}
+		s.recordPersistFailure("reconcile_list", 0, err)
+		s.scheduleRetry()
+	} else {
+		s.dispatchPass(ctx)
 	}
-	s.dispatchPass(ctx)
+
+	var retryTimer *time.Timer
+	var retryC <-chan time.Time
+	stopRetry := func() {
+		if retryTimer != nil {
+			if !retryTimer.Stop() {
+				select {
+				case <-retryTimer.C:
+				default:
+				}
+			}
+			retryTimer = nil
+			retryC = nil
+		}
+	}
+	defer stopRetry()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.retryCh:
+			if retryTimer == nil {
+				retryTimer = time.NewTimer(s.nextRetryDelay())
+				retryC = retryTimer.C
+			}
+		case <-retryC:
+			retryTimer = nil
+			retryC = nil
+			s.dispatchPass(ctx)
 		case <-s.dispatchCh:
 			s.dispatchPass(ctx)
 		}
 	}
 }
 
+func (s *Service) injectFault(op string) error {
+	s.qMu.Lock()
+	fn := s.testFault
+	s.qMu.Unlock()
+	if fn != nil {
+		return fn(op)
+	}
+	return nil
+}
+
+func (s *Service) scheduleRetry() {
+	select {
+	case s.retryCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) nextRetryDelay() time.Duration {
+	s.qMu.Lock()
+	base := s.retryBase
+	maxDelay := s.retryMax
+	failures := s.retryFailures
+	s.qMu.Unlock()
+	if base <= 0 {
+		base = 250 * time.Millisecond
+	}
+	if maxDelay < base {
+		maxDelay = base
+	}
+	shift := failures
+	if shift > 5 {
+		shift = 5
+	}
+	d := base << shift
+	if d > maxDelay {
+		d = maxDelay
+	}
+	return d
+}
+
+func (s *Service) recordPersistFailure(op string, jobID int64, err error) {
+	s.qMu.Lock()
+	s.retryFailures++
+	n := s.retryFailures
+	cb := s.onPersistFailure
+	s.qMu.Unlock()
+
+	if n >= 3 {
+		s.log.Error("persistent job store failure", "op", op, "job_id", jobID, "consecutive_failures", n, "error", err)
+	} else {
+		s.log.Warn("job store operation failed; retrying", "op", op, "job_id", jobID, "consecutive_failures", n, "error", err)
+	}
+	if cb != nil {
+		cb(op, jobID, err)
+	}
+}
+
+func (s *Service) resetRetryFailuresIfHealthy() {
+	s.qMu.Lock()
+	if s.startupReconcile && len(s.pendingFinishes) == 0 && len(s.pendingReconcile) == 0 {
+		s.retryFailures = 0
+	}
+	s.qMu.Unlock()
+}
+
 // reconcileOnStart inspects every job that was StateRunning before this daemon
 // started, BEFORE any queued job is dispatched.
 func (s *Service) reconcileOnStart(ctx context.Context) error {
+	if err := s.injectFault("reconcile_list"); err != nil {
+		return err
+	}
 	rows, err := s.st.Queries().ListActiveJobs(ctx)
 	if err != nil {
 		return err
 	}
+	s.qMu.Lock()
+	s.startupReconcile = true
+	s.qMu.Unlock()
+
+	hadErr := false
 	for _, row := range rows {
 		if JobState(row.State) != StateRunning {
 			continue
 		}
 		if err := s.reconcileRunningRow(ctx, row); err != nil {
-			s.log.Warn("job reconciliation failed", "job_id", row.ID, "action", row.Action, "error", err)
+			hadErr = true
+			s.qMu.Lock()
+			if _, queuedFinish := s.pendingFinishes[row.ID]; !queuedFinish {
+				s.pendingReconcile[row.ID] = true
+			}
+			s.qMu.Unlock()
+			s.recordPersistFailure("reconcile_row", row.ID, err)
 		}
+	}
+	if hadErr {
+		s.scheduleRetry()
 	}
 	return nil
 }
 
 func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error {
+	if err := s.injectFault("reconcile_row"); err != nil {
+		return err
+	}
 	rebooted := row.BootID != "" && s.bootID != "" && row.BootID != s.bootID
 	interruptMsg := "Interrupted by daemon restart."
 	if rebooted {
@@ -399,12 +515,11 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 
 	h, ok := s.handlerFor(row.Action)
 	if !ok || h.Reconcile == nil {
-		_, err := s.Finish(ctx, row.ID, FinishRequest{
+		return s.finishOrQueue(ctx, row.ID, FinishRequest{
 			State:       StateInterrupted,
 			OutcomeCode: "interrupted",
 			Error:       &JobError{Code: "interrupted", Message: interruptMsg},
 		})
-		return err
 	}
 
 	job, err := s.hydrateOne(ctx, row)
@@ -417,12 +532,11 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 	switch decision.Action {
 	case ReconcileActionAdopt:
 		if decision.Attach == nil {
-			_, err := s.Finish(ctx, row.ID, FinishRequest{
+			return s.finishOrQueue(ctx, row.ID, FinishRequest{
 				State:       StateInterrupted,
 				OutcomeCode: "interrupted",
 				Error:       &JobError{Code: "interrupted", Message: interruptMsg},
 			})
-			return err
 		}
 		locks := decodeLocks(row.LocksJson)
 		execCtx, execCancel := context.WithCancel(s.bgCtx)
@@ -457,22 +571,21 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 		if decision.Result.Error != "" || decision.Result.ErrorCode != "" {
 			jerr = &JobError{Code: decision.Result.ErrorCode, Message: decision.Result.Error}
 		}
-		_, err := s.Finish(ctx, row.ID, FinishRequest{
+		return s.finishOrQueue(ctx, row.ID, FinishRequest{
 			State:       st,
 			OutcomeCode: decision.Result.OutcomeCode,
 			Step:        decision.Result.Step,
-			Progress:    decision.Result.Progress,
+			Progress:    sanitizeProgressForFinish(s.log, row.ID, decision.Result.Progress),
 			Error:       jerr,
 			Links:       decision.Result.Links,
 			ProblemKey:  decision.Result.ProblemKey,
 		})
-		return err
 
 	case ReconcileActionRequeue:
 		// Safety invariant: only jobs explicitly marked ReconcileRequeueSafe
 		// may ever re-enter the queue after being interrupted mid-run.
 		if ReconcilePolicy(row.ReconcilePolicy) != ReconcileRequeueSafe {
-			_, err := s.Finish(ctx, row.ID, FinishRequest{
+			return s.finishOrQueue(ctx, row.ID, FinishRequest{
 				State:       StateInterrupted,
 				OutcomeCode: "interrupted",
 				Error: &JobError{
@@ -480,7 +593,6 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 					Message: interruptMsg + " Automatic replay is disabled for this action.",
 				},
 			})
-			return err
 		}
 		waitCode, waitDetail := "requeued_after_restart", "Waiting to re-validate after restart."
 		if decision.Wait != nil {
@@ -516,13 +628,149 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 		if code == "" {
 			code = "interrupted"
 		}
-		_, err := s.Finish(ctx, row.ID, FinishRequest{
+		return s.finishOrQueue(ctx, row.ID, FinishRequest{
 			State:       StateInterrupted,
 			OutcomeCode: "interrupted",
 			Error:       &JobError{Code: code, Message: msg},
 		})
+	}
+}
+
+func (s *Service) finishOrQueue(ctx context.Context, id int64, req FinishRequest) error {
+	if err := s.persistFinishAttempt(ctx, id, req); err != nil {
+		s.qMu.Lock()
+		s.pendingFinishes[id] = req
+		s.qMu.Unlock()
 		return err
 	}
+	return nil
+}
+
+func (s *Service) persistFinishAttempt(ctx context.Context, id int64, req FinishRequest) error {
+	if err := s.injectFault("finish_job"); err != nil {
+		return err
+	}
+	_, err := s.Finish(ctx, id, req)
+	if err == nil || errors.Is(err, ErrAlreadyFinished) || errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if errors.Is(err, ErrInvalid) {
+		// Drop malformed optional fields (such as an invalid progress value) so
+		// a buggy handler can never trap a job in Running forever.
+		fallback := FinishRequest{
+			State:       req.State,
+			OutcomeCode: req.OutcomeCode,
+			Error:       req.Error,
+		}
+		if !fallback.State.IsTerminal() {
+			fallback.State = StateUnknown
+		}
+		s.log.Warn("retrying finish without invalid optional fields", "job_id", id, "error", err)
+		_, ferr := s.Finish(ctx, id, fallback)
+		if ferr == nil || errors.Is(ferr, ErrAlreadyFinished) || errors.Is(ferr, ErrNotFound) {
+			return nil
+		}
+		return ferr
+	}
+	return err
+}
+
+func (s *Service) flushPendingFinishes(ctx context.Context) bool {
+	s.qMu.Lock()
+	if len(s.pendingFinishes) == 0 {
+		s.qMu.Unlock()
+		return false
+	}
+	pending := make(map[int64]FinishRequest, len(s.pendingFinishes))
+	for id, req := range s.pendingFinishes {
+		pending[id] = req
+	}
+	s.qMu.Unlock()
+
+	hadErr := false
+	for id, req := range pending {
+		if err := s.persistFinishAttempt(ctx, id, req); err != nil {
+			hadErr = true
+			s.recordPersistFailure("finish_job", id, err)
+			continue
+		}
+		s.qMu.Lock()
+		delete(s.pendingFinishes, id)
+		s.qMu.Unlock()
+	}
+	return hadErr
+}
+
+func (s *Service) flushPendingReconcile(ctx context.Context) bool {
+	s.qMu.Lock()
+	if len(s.pendingReconcile) == 0 {
+		s.qMu.Unlock()
+		return false
+	}
+	ids := make([]int64, 0, len(s.pendingReconcile))
+	for id := range s.pendingReconcile {
+		ids = append(ids, id)
+	}
+	s.qMu.Unlock()
+
+	hadErr := false
+	for _, id := range ids {
+		row, err := s.st.Queries().GetJob(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			s.qMu.Lock()
+			delete(s.pendingReconcile, id)
+			s.qMu.Unlock()
+			continue
+		}
+		if err != nil {
+			hadErr = true
+			s.recordPersistFailure("reconcile_row", id, err)
+			continue
+		}
+		if JobState(row.State) != StateRunning {
+			s.qMu.Lock()
+			delete(s.pendingReconcile, id)
+			s.qMu.Unlock()
+			continue
+		}
+		if err := s.reconcileRunningRow(ctx, row); err != nil {
+			hadErr = true
+			s.qMu.Lock()
+			if _, queuedFinish := s.pendingFinishes[id]; queuedFinish {
+				delete(s.pendingReconcile, id)
+			}
+			s.qMu.Unlock()
+			s.recordPersistFailure("reconcile_row", id, err)
+			continue
+		}
+		s.qMu.Lock()
+		delete(s.pendingReconcile, id)
+		s.qMu.Unlock()
+	}
+	return hadErr
+}
+
+func sanitizeProgressForFinish(log *slog.Logger, id int64, p *JobProgress) *JobProgress {
+	if p == nil {
+		return nil
+	}
+	if !p.Kind.Valid() || p.Current < 0 || (p.Total != nil && *p.Total < 0) {
+		log.Warn("ignoring invalid final progress on finished job", "job_id", id, "kind", p.Kind, "current", p.Current)
+		return nil
+	}
+	return p
+}
+
+func runningSnapshotFromRow(row store.Job, bootID string, nowMS int64) Job {
+	cp := row
+	cp.State = string(StateRunning)
+	cp.WaitCode = ""
+	cp.WaitDetail = ""
+	cp.WaitJobID = nil
+	cp.BootID = bootID
+	cp.StartedAt = &nowMS
+	cp.UpdatedAt = nowMS
+	return jobFromStore(cp, nil, nil)
 }
 
 func (s *Service) notifyDispatch() {
@@ -538,12 +786,42 @@ func (s *Service) dispatchPass(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+
+	s.qMu.Lock()
+	reconciledStart := s.startupReconcile
+	s.qMu.Unlock()
+	if !reconciledStart {
+		if err := s.reconcileOnStart(ctx); err != nil {
+			if ctx.Err() == nil {
+				s.recordPersistFailure("reconcile_list", 0, err)
+				s.scheduleRetry()
+			}
+			return
+		}
+	}
+
+	pendingErr := s.flushPendingFinishes(ctx)
+	if s.flushPendingReconcile(ctx) {
+		pendingErr = true
+	}
+
+	if err := s.injectFault("dispatch_list"); err != nil {
+		s.recordPersistFailure("dispatch_list", 0, err)
+		s.scheduleRetry()
+		return
+	}
 	rows, err := s.st.Queries().ListActiveJobs(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.log.Warn("queue could not list active jobs", "error", err)
+			s.recordPersistFailure("dispatch_list", 0, err)
+			s.scheduleRetry()
 		}
 		return
+	}
+	if pendingErr {
+		s.scheduleRetry()
+	} else {
+		s.resetRetryFailuresIfHealthy()
 	}
 
 	s.qMu.Lock()
@@ -554,6 +832,10 @@ func (s *Service) dispatchPass(ctx context.Context) {
 				claimed[l.Key] = lockClaim{jobID: id, label: ar.label}
 			}
 		}
+	}
+	pendingFinishIDs := make(map[int64]bool, len(s.pendingFinishes))
+	for id := range s.pendingFinishes {
+		pendingFinishIDs[id] = true
 	}
 	holdSched := s.holdSched
 	s.qMu.Unlock()
@@ -576,7 +858,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		if JobState(row.State) != StateQueued {
 			continue
 		}
-		// Skip if already in handoff.
+		// Skip if already in handoff or awaiting a deferred terminal write.
 		s.qMu.Lock()
 		_, inFlight := s.activeRuns[row.ID]
 		s.qMu.Unlock()
@@ -585,6 +867,18 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		}
 
 		locks := decodeLocks(row.LocksJson)
+		if pendingFinishIDs[row.ID] {
+			// Keep locks reserved until the queued terminal state (such as a
+			// handoff cancel or validation failure) commits cleanly.
+			for _, l := range locks {
+				if l.Key != "" {
+					if _, exists := claimed[l.Key]; !exists {
+						claimed[l.Key] = lockClaim{jobID: row.ID, label: jobLabel(row)}
+					}
+				}
+			}
+			continue
+		}
 
 		// Check scheduled-work hold (used by power actions and deferred updates).
 		if holdSched != nil && JobInitiatorKind(row.InitiatorKind) == InitiatorSchedule {
@@ -701,6 +995,7 @@ func (s *Service) syncWait(ctx context.Context, row store.Job, want *JobWait) {
 }
 
 func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h ActionHandler, ar *activeRun) {
+	skipImmediateDispatch := false
 	defer s.runWG.Done()
 	defer close(ar.done)
 	defer func() {
@@ -710,7 +1005,11 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		if ar.handoffCancel != nil {
 			ar.handoffCancel()
 		}
-		s.notifyDispatch()
+		if skipImmediateDispatch {
+			s.scheduleRetry()
+		} else {
+			s.notifyDispatch()
+		}
 	}()
 
 	payload := decodePayload(row.PayloadJson)
@@ -743,13 +1042,13 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 			Payload: payload,
 			Job:     &jobSnap,
 		}); err != nil {
-			s.finishHandoffFailure(row.ID, ar, err)
+			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
 			return
 		}
 	}
 	if h.Validate != nil {
 		if err := h.Validate(startCtx, req); err != nil {
-			s.finishHandoffFailure(row.ID, ar, err)
+			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
 			return
 		}
 	}
@@ -758,7 +1057,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	s.qMu.Lock()
 	if ar.canceledInHandoff {
 		s.qMu.Unlock()
-		s.finishCanceledInHandoff(row.ID)
+		skipImmediateDispatch = !s.finishCanceledInHandoff(row.ID)
 		return
 	}
 	if s.bgCtx == nil || s.bgCtx.Err() != nil {
@@ -768,15 +1067,23 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		return
 	}
 	nowMS := s.now().UnixMilli()
-	started, err := s.st.Queries().StartJobIfQueued(context.Background(), store.StartJobIfQueuedParams{
-		BootID:    s.bootID,
-		StartedAt: &nowMS,
-		UpdatedAt: nowMS,
-		ID:        row.ID,
-	})
+	var started int64
+	var err error
+	if s.testFault != nil {
+		err = s.testFault("start_job")
+	}
+	if err == nil {
+		started, err = s.st.Queries().StartJobIfQueued(context.Background(), store.StartJobIfQueuedParams{
+			BootID:    s.bootID,
+			StartedAt: &nowMS,
+			UpdatedAt: nowMS,
+			ID:        row.ID,
+		})
+	}
 	if err != nil {
 		s.qMu.Unlock()
-		s.log.Warn("failed to transition queued job to running", "job_id", row.ID, "error", err)
+		s.recordPersistFailure("start_job", row.ID, err)
+		skipImmediateDispatch = true
 		return
 	}
 	if started == 0 {
@@ -790,9 +1097,16 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	s.qMu.Unlock()
 	defer execCancel()
 
-	runningJob, err := s.Get(context.Background(), row.ID)
+	var runningJob Job
+	err = s.injectFault("start_read")
+	if err == nil {
+		runningJob, err = s.Get(context.Background(), row.ID)
+	}
 	if err != nil {
-		return
+		// StartJobIfQueued already committed Running; do not abandon the job or
+		// leak its locks on a post-start read failure.
+		s.log.Warn("failed to read started job; continuing with in-memory snapshot", "job_id", row.ID, "error", err)
+		runningJob = runningSnapshotFromRow(row, s.bootID, nowMS)
 	}
 	s.publish(runningJob)
 
@@ -803,10 +1117,11 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		Payload: payload,
 	}
 	res := h.Run(execCtx, rc)
-	s.finishAfterRun(row.ID, ar, res)
+	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res)
 }
 
 func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, payload map[string]any, ar *activeRun, attach func(context.Context, *RunContext) RunResult) {
+	skipImmediateDispatch := false
 	defer s.runWG.Done()
 	defer close(ar.done)
 	defer func() {
@@ -816,7 +1131,11 @@ func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, pa
 		s.qMu.Lock()
 		delete(s.activeRuns, row.ID)
 		s.qMu.Unlock()
-		s.notifyDispatch()
+		if skipImmediateDispatch {
+			s.scheduleRetry()
+		} else {
+			s.notifyDispatch()
+		}
 	}()
 
 	rc := &RunContext{
@@ -826,55 +1145,68 @@ func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, pa
 		Payload: payload,
 	}
 	res := attach(execCtx, rc)
-	s.finishAfterRun(row.ID, ar, res)
+	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res)
 }
 
-func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) {
+func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) bool {
 	s.qMu.Lock()
 	canceled := ar.canceledInHandoff
 	shuttingDown := s.bgCtx == nil || s.bgCtx.Err() != nil
 	s.qMu.Unlock()
 
 	if canceled {
-		s.finishCanceledInHandoff(id)
-		return
+		return s.finishCanceledInHandoff(id)
 	}
 	if shuttingDown && errors.Is(err, context.Canceled) {
 		// Daemon shutdown canceled validation: leave queued for next startup.
-		return
+		return true
 	}
 
 	code, msg := classifyError(err, "prerequisite_failed")
-	if _, ferr := s.Finish(context.Background(), id, FinishRequest{
+	if ferr := s.finishOrQueue(context.Background(), id, FinishRequest{
 		State:       StateFailed,
 		OutcomeCode: code,
 		Error:       &JobError{Code: code, Message: msg},
-	}); ferr != nil && !errors.Is(ferr, ErrAlreadyFinished) {
-		s.log.Warn("failed to record handoff validation failure", "job_id", id, "error", ferr)
+	}); ferr != nil {
+		s.recordPersistFailure("finish_handoff", id, ferr)
+		return false
 	}
+	return true
 }
 
-func (s *Service) finishCanceledInHandoff(id int64) {
+func (s *Service) finishCanceledInHandoff(id int64) bool {
 	nowMS := s.now().UnixMilli()
-	n, err := s.st.Queries().CancelJobIfQueued(context.Background(), store.CancelJobIfQueuedParams{
-		ErrorCode:    "canceled",
-		ErrorMessage: "Canceled before start.",
-		UpdatedAt:    nowMS,
-		FinishedAt:   &nowMS,
-		ID:           id,
-	})
+	err := s.injectFault("cancel_handoff")
+	var n int64
+	if err == nil {
+		n, err = s.st.Queries().CancelJobIfQueued(context.Background(), store.CancelJobIfQueuedParams{
+			ErrorCode:    "canceled",
+			ErrorMessage: "Canceled before start.",
+			UpdatedAt:    nowMS,
+			FinishedAt:   &nowMS,
+			ID:           id,
+		})
+	}
 	if err != nil {
-		s.log.Warn("failed to cancel job during handoff", "job_id", id, "error", err)
-		return
+		s.qMu.Lock()
+		s.pendingFinishes[id] = FinishRequest{
+			State:       StateCanceled,
+			OutcomeCode: "canceled",
+			Error:       &JobError{Code: "canceled", Message: "Canceled before start."},
+		}
+		s.qMu.Unlock()
+		s.recordPersistFailure("cancel_handoff", id, err)
+		return false
 	}
 	if n > 0 {
 		if j, gerr := s.Get(context.Background(), id); gerr == nil {
 			s.publish(j)
 		}
 	}
+	return true
 }
 
-func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) {
+func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) bool {
 	s.qMu.Lock()
 	canceled := ar.cancelRequested
 	shuttingDown := s.bgCtx != nil && s.bgCtx.Err() != nil
@@ -884,7 +1216,7 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) {
 	// in SQLite so the next startup's Reconcile decides whether to adopt or mark
 	// Interrupted. Never falsely mark it Canceled or Completed on shutdown.
 	if shuttingDown && !canceled {
-		return
+		return true
 	}
 
 	state := res.State
@@ -913,17 +1245,20 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) {
 		jerr = &JobError{Code: "canceled", Message: "Canceled by request."}
 	}
 
-	if _, err := s.Finish(context.Background(), id, FinishRequest{
+	req := FinishRequest{
 		State:       state,
 		OutcomeCode: outcome,
 		Step:        res.Step,
-		Progress:    res.Progress,
+		Progress:    sanitizeProgressForFinish(s.log, id, res.Progress),
 		Error:       jerr,
 		Links:       res.Links,
 		ProblemKey:  res.ProblemKey,
-	}); err != nil && !errors.Is(err, ErrAlreadyFinished) {
-		s.log.Warn("failed to finish job", "job_id", id, "error", err)
 	}
+	if err := s.finishOrQueue(context.Background(), id, req); err != nil {
+		s.recordPersistFailure("finish_job", id, err)
+		return false
+	}
+	return true
 }
 
 // Cancel cancels a queued job immediately, or cancels a running job when the
