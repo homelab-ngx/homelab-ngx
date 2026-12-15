@@ -8,7 +8,7 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
-import { cancelDemoJob, getDemoJob, listDemoJobs, retryDemoJob } from "./jobs.ts";
+import { cancelDemoJob, getDemoJob, listDemoJobs, markDemoJobRead, retryDemoJob } from "./jobs.ts";
 import {
   addMarketplace,
   addPoolDisk,
@@ -1106,6 +1106,12 @@ const posts: Acts<"post"> = {
     const canceled = cancelDemoJob(h, id);
     if (!canceled) throw new DemoProblem(409, "not_cancellable", "Job cannot be canceled in its current state.");
     return { status: 200, body: canceled };
+  },
+  "/jobs/{id}/read": (h, c) => {
+    const id = Number(c.path.id);
+    const updated = markDemoJobRead(h, id);
+    if (!updated) throw missing("job");
+    return { status: 200, body: updated };
   },
   "/jobs/{id}/retry": (h, c) => {
     const id = Number(c.path.id);

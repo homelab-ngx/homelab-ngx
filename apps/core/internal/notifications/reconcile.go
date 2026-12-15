@@ -17,6 +17,10 @@ type Problem struct {
 	Path     string // dashboard path to open
 	Event    string // stable dotted event id
 	Severity Severity
+	// Level is the optional four-level severity (info, warning, error, critical).
+	Level SeverityLevel
+	// JobID links the problem to the exact durable job attempt when applicable.
+	JobID *int64
 	// Code and Fields are what the dashboard words (see Message).
 	Code   Code
 	Fields Fields
@@ -35,22 +39,33 @@ type Result struct {
 // Report opens or updates problems without resolving any others. Use it for
 // event-driven sources that learn about one problem at a time.
 func (n *Notifier) Report(ctx context.Context, p Problem) (Result, error) {
-	return n.reconcile(ctx, "", []Problem{p}, false)
+	return n.reconcile(ctx, "", []Problem{p}, false, nil)
 }
 
 // Resolve closes one problem, pushing a single "resolved" note if it was open.
 func (n *Notifier) Resolve(ctx context.Context, key string) (Result, error) {
-	return n.reconcile(ctx, key, nil, true)
+	return n.reconcile(ctx, key, nil, true, nil)
+}
+
+// ResolveJob closes one problem due to a confirmed recovery job attempt,
+// linking the resolved log entry to jobID.
+func (n *Notifier) ResolveJob(ctx context.Context, key string, jobID int64) (Result, error) {
+	var id *int64
+	if jobID > 0 {
+		v := jobID
+		id = &v
+	}
+	return n.reconcile(ctx, key, nil, true, id)
 }
 
 // Reconcile sets the full set of problems under scope (a key prefix). New
 // ones push an alert, long-open ones a single reminder, and ones that are no
 // longer present push one "resolved" note. Nothing is pushed otherwise.
 func (n *Notifier) Reconcile(ctx context.Context, scope string, current []Problem) (Result, error) {
-	return n.reconcile(ctx, scope, current, true)
+	return n.reconcile(ctx, scope, current, true, nil)
 }
 
-func (n *Notifier) reconcile(ctx context.Context, scope string, current []Problem, resolveMissing bool) (Result, error) {
+func (n *Notifier) reconcile(ctx context.Context, scope string, current []Problem, resolveMissing bool, resolvedByJobID *int64) (Result, error) {
 	var res Result
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -78,6 +93,26 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 			reminders = append(reminders, p)
 		default:
 			st.Count++
+			if p.Title != "" {
+				st.Title = p.Title
+			}
+			if p.Code != "" {
+				st.Code = p.Code
+			}
+			if p.Fields != nil {
+				st.Fields = p.Fields
+			}
+			if p.Path != "" {
+				st.Path = p.Path
+			}
+			if p.Level != "" {
+				st.Level = p.Level
+			}
+			if p.JobID != nil {
+				st.JobID = copyInt64Ptr(p.JobID)
+				// A new failed attempt makes the problem unread again.
+				st.ReadAt = nil
+			}
 			ch.Upsert = append(ch.Upsert, st)
 		}
 	}
@@ -100,6 +135,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		if len(all) == 1 {
 			m.Key = all[0].Key // a grouped message carries no tag
 			m.Code, m.Fields = all[0].Code, all[0].Fields
+			m.JobID = copyInt64Ptr(all[0].JobID)
 		} else {
 			m.Code, m.Fields = CodeProblems, Fields{"count": fmt.Sprint(len(all)), "new": fmt.Sprint(len(fresh))}
 		}
@@ -121,13 +157,24 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		} else {
 			res.Via = via
 			for _, p := range fresh {
-				ch.Upsert = append(ch.Upsert, ProblemState{Key: p.Key, Title: p.Title, OpenedAt: now, LastSentAt: now, Count: 1, Code: p.Code, Fields: p.Fields, Path: p.Path})
+				ch.Upsert = append(ch.Upsert, ProblemState{
+					Key: p.Key, Title: p.Title, OpenedAt: now, LastSentAt: now, Count: 1,
+					Code: p.Code, Fields: p.Fields, Path: p.Path,
+					JobID: copyInt64Ptr(p.JobID), Level: p.Level,
+				})
 				res.Opened = append(res.Opened, p.Key)
 			}
 			for _, p := range reminders {
 				st := open[p.Key]
 				st.LastSentAt, st.Count = now, st.Count+1
 				st.Title, st.Code, st.Fields, st.Path = p.Title, p.Code, p.Fields, p.Path
+				if p.Level != "" {
+					st.Level = p.Level
+				}
+				if p.JobID != nil {
+					st.JobID = copyInt64Ptr(p.JobID)
+					st.ReadAt = nil
+				}
 				ch.Upsert = append(ch.Upsert, st)
 				res.Reminded = append(res.Reminded, p.Key)
 			}
@@ -138,7 +185,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		for _, k := range gone {
 			titles = append(titles, open[k].Title)
 		}
-		m := Message{Severity: Info, Title: fmt.Sprintf("Resolved: %s", strings.Join(titles, ", ")), Path: "/",
+		m := Message{Severity: Info, Level: LevelInfo, Title: fmt.Sprintf("Resolved: %s", strings.Join(titles, ", ")), Path: "/",
 			Code: CodeResolved, Fields: Fields{"count": fmt.Sprint(len(gone))}}
 		if len(gone) == 1 {
 			m.Key = gone[0] // a channel may replace the alert with it
@@ -146,6 +193,12 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 			m.Code, m.Fields = p.Code, p.Fields
 			if p.Path != "" {
 				m.Path = p.Path
+			}
+			if resolvedByJobID != nil {
+				m.JobID = copyInt64Ptr(resolvedByJobID)
+				m.Path = fmt.Sprintf("/jobs?job=%d", *resolvedByJobID)
+			} else if p.JobID != nil {
+				m.JobID = copyInt64Ptr(p.JobID)
 			}
 		}
 		_, dels, err := n.deliver(ctx, m, true)
@@ -181,21 +234,24 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 
 func (n *Notifier) alertMessage(fresh, reminders []Problem) Message {
 	sev := Info
+	var lvl SeverityLevel
 	for _, p := range fresh {
 		if p.Severity != Info {
 			sev = Alert
-			break
+		}
+		if p.Level != "" {
+			lvl = HighestLevel(lvl, p.Level)
 		}
 	}
-	if sev == Info {
-		for _, p := range reminders {
-			if p.Severity != Info {
-				sev = Alert
-				break
-			}
+	for _, p := range reminders {
+		if p.Severity != Info {
+			sev = Alert
+		}
+		if p.Level != "" {
+			lvl = HighestLevel(lvl, p.Level)
 		}
 	}
-	m := Message{Severity: sev}
+	m := Message{Severity: sev, Level: lvl}
 	total := len(fresh) + len(reminders)
 	switch {
 	case total == 1 && len(fresh) == 1:

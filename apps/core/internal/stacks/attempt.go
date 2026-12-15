@@ -161,7 +161,7 @@ var attemptNotices = map[string]struct {
 }
 
 func (s *Service) notifyAttempt(ctx context.Context, stack, kind, result, reason string) {
-	if s.notifier == nil || stack == "" {
+	if s.notifier == nil || stack == "" || s.jobsService() != nil {
 		return
 	}
 	spec, ok := attemptNotices[kind]

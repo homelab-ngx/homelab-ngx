@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 )
 
 const memMaxEntries = 200
@@ -89,7 +90,7 @@ func (m *memStore) CountUnread(_ context.Context, readUpTo int64) (int, error) {
 	defer m.mu.Unlock()
 	n := 0
 	for _, e := range m.entries {
-		if e.ID <= readUpTo {
+		if e.ID <= readUpTo || e.ReadAt != nil {
 			continue
 		}
 		if (e.Kind == KindOpened || e.Kind == KindReminded) && e.Key != "" {
@@ -116,4 +117,73 @@ func (m *memStore) ClearLog(context.Context) error {
 	defer m.mu.Unlock()
 	m.entries = nil
 	return nil
+}
+
+func (m *memStore) MarkJobRead(_ context.Context, jobID int64, problemKey string, readAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := false
+	t := readAt
+	for i := range m.entries {
+		e := &m.entries[i]
+		if e.ReadAt != nil {
+			continue
+		}
+		if (jobID > 0 && e.JobID != nil && *e.JobID == jobID) || (problemKey != "" && e.Key == problemKey) {
+			cp := t
+			e.ReadAt = &cp
+			changed = true
+		}
+	}
+	for k, p := range m.problems {
+		if p.ReadAt != nil {
+			continue
+		}
+		if (jobID > 0 && p.JobID != nil && *p.JobID == jobID) || (problemKey != "" && k == problemKey) {
+			cp := t
+			p.ReadAt = &cp
+			m.problems[k] = p
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func (m *memStore) MarkProblemsReadUpTo(_ context.Context, upTo int64, readAt time.Time) ([]int64, []string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seenJobs := map[int64]bool{}
+	seenKeys := map[string]bool{}
+	var jobIDs []int64
+	var problemKeys []string
+	for _, e := range m.entries {
+		if e.ID > upTo {
+			continue
+		}
+		if e.JobID != nil && *e.JobID > 0 && !seenJobs[*e.JobID] {
+			seenJobs[*e.JobID] = true
+			jobIDs = append(jobIDs, *e.JobID)
+		}
+		if e.Key != "" && !seenKeys[e.Key] {
+			seenKeys[e.Key] = true
+			problemKeys = append(problemKeys, e.Key)
+		}
+	}
+	t := readAt
+	for k, p := range m.problems {
+		if p.JobID != nil && *p.JobID > 0 && !seenJobs[*p.JobID] {
+			seenJobs[*p.JobID] = true
+			jobIDs = append(jobIDs, *p.JobID)
+		}
+		if k != "" && !seenKeys[k] {
+			seenKeys[k] = true
+			problemKeys = append(problemKeys, k)
+		}
+		if p.ReadAt == nil {
+			cp := t
+			p.ReadAt = &cp
+			m.problems[k] = p
+		}
+	}
+	return jobIDs, problemKeys, nil
 }

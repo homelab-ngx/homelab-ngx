@@ -4,7 +4,7 @@ INSERT INTO jobs (
     feature, action,
     target_kind, target_id, target_label,
     initiator_kind, initiator_name, required_scope,
-    state, outcome_code,
+    state, severity, outcome_code,
     wait_code, wait_detail, wait_job_id,
     steps_json, step,
     progress_kind, progress_current, progress_total,
@@ -20,7 +20,7 @@ INSERT INTO jobs (
     ?, ?,
     ?, ?, ?,
     ?, ?, ?,
-    ?, ?,
+    ?, ?, ?,
     ?, ?, ?,
     ?, ?,
     ?, ?, ?,
@@ -154,6 +154,7 @@ WHERE id = ? AND state = 'queued';
 -- name: FinishJob :one
 UPDATE jobs SET
     state = ?,
+    severity = ?,
     outcome_code = ?,
     step = ?,
     progress_kind = ?,
@@ -183,6 +184,10 @@ WHERE id = ? AND read_at IS NULL;
 UPDATE jobs SET read_at = ?, updated_at = ?
 WHERE problem_key = ? AND read_at IS NULL;
 
+-- name: ListUnreadJobIDsByProblemKey :many
+SELECT id FROM jobs
+WHERE problem_key = ? AND read_at IS NULL;
+
 -- name: ListJobItems :many
 SELECT * FROM job_items
 WHERE job_id IN (sqlc.slice(job_ids))
@@ -191,13 +196,13 @@ ORDER BY job_id ASC, position ASC, id ASC;
 -- name: UpsertJobItem :exec
 INSERT INTO job_items (
     job_id, item_key, item_label, position,
-    state, step, wait_code, wait_detail,
+    state, severity, step, wait_code, wait_detail,
     error_code, error_message,
     feature_record_kind, feature_record_id,
     started_at, finished_at
 ) VALUES (
     ?, ?, ?, ?,
-    ?, ?, ?, ?,
+    ?, ?, ?, ?, ?,
     ?, ?,
     ?, ?,
     ?, ?
@@ -206,6 +211,7 @@ ON CONFLICT (job_id, item_key) DO UPDATE SET
     item_label = excluded.item_label,
     position = excluded.position,
     state = excluded.state,
+    severity = excluded.severity,
     step = excluded.step,
     wait_code = excluded.wait_code,
     wait_detail = excluded.wait_detail,

@@ -17,6 +17,7 @@ export type JobListResponse = Schema<"JobListResponse">;
 export type JobProgress = Schema<"JobProgress">;
 export type JobWait = Schema<"JobWait">;
 export type JobState = Job["state"];
+export type JobSeverity = NonNullable<Job["severity"]>;
 export type JobItemState = JobItem["state"];
 export type JobFilter = "all" | "active" | "failed";
 export type HostComponent = "os_image" | "live_extension" | "both";
@@ -39,6 +40,39 @@ export function cancelJob(id: number): Promise<Job> {
 
 export function retryJob(id: number): Promise<Job> {
   return call<Job>(api.POST("/jobs/{id}/retry", { params: { path: { id } } }));
+}
+
+export function markJobRead(id: number): Promise<Job> {
+  return call<Job>(api.POST("/jobs/{id}/read", { params: { path: { id } } }));
+}
+
+export function jobSeverity(job: Pick<Job, "state" | "severity">): JobSeverity {
+  if (job.severity === "info" || job.severity === "warning" || job.severity === "error" || job.severity === "critical") {
+    return job.severity;
+  }
+  switch (job.state) {
+    case "failed":
+    case "rolled_back":
+      return "error";
+    case "partially_completed":
+    case "interrupted":
+    case "unknown":
+      return "warning";
+    default:
+      return "info";
+  }
+}
+
+export function severityTone(sev: JobSeverity): Tone {
+  switch (sev) {
+    case "critical":
+    case "error":
+      return "bad";
+    case "warning":
+      return "warn";
+    case "info":
+      return "info";
+  }
 }
 
 export function parseJobFilter(raw: string | null): JobFilter {

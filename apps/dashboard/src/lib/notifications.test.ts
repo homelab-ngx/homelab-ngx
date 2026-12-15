@@ -14,8 +14,10 @@ import {
   failingOf,
   isCoreHref,
   isEntryExpandable,
+  isEntryRead,
   notificationHref,
   openOf,
+  openProblemSeverity,
   openProblemTone,
   problemCount,
   type Channel,
@@ -137,6 +139,18 @@ describe("the tray", () => {
     expect(openProblemTone({ code: "appdata_on_system" })).toBe("info");
     expect(openProblemTone({ code: "storage_full", fields: { level: "warn" } })).toBe("warn");
     expect(openProblemTone({ code: "backup_failed" })).toBe("bad");
+    expect(openProblemSeverity({ code: "job_partial", level: "critical" })).toEqual({ tone: "bad", level: "critical" });
+    expect(openProblemSeverity({ code: "job_partial", level: "warning" })).toEqual({ tone: "warn", level: "warning" });
+    expect(entryUrgency(entry({ kind: "opened", severity: "alert", level: "critical" }))).toEqual({
+      tone: "bad",
+      level: "critical",
+      resolved: false,
+      reminded: false,
+    });
+    expect(isEntryRead({ id: 15, read_at: "2026-12-15T12:00:00Z" }, 10)).toBe(true);
+    expect(isEntryRead({ id: 15 }, 10)).toBe(false);
+    expect(isEntryRead({ id: 9 }, 10)).toBe(true);
+    expect(entryHref({ path: "", key: "backup:4", job_id: 42 })).toBe("/jobs?job=42");
   });
   it("returns structured delivery status, hiding empty and fully delivered entries", () => {
     expect(deliveryStatus(entry({}))).toEqual({ kind: "none" });

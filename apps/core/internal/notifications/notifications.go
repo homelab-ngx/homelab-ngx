@@ -29,6 +29,54 @@ const (
 	Info Severity = "info"
 )
 
+// SeverityLevel is the shared four-level severity scale used across Jobs,
+// Notifications, and external messages.
+type SeverityLevel string
+
+const (
+	// LevelInfo means no action is required.
+	LevelInfo SeverityLevel = "info"
+	// LevelWarning means a condition may require attention.
+	LevelWarning SeverityLevel = "warning"
+	// LevelError means an operation failed or a function is impaired.
+	LevelError SeverityLevel = "error"
+	// LevelCritical is reserved for immediate action to prevent serious disruption or data loss.
+	LevelCritical SeverityLevel = "critical"
+)
+
+// Valid reports whether l is a defined SeverityLevel.
+func (l SeverityLevel) Valid() bool {
+	switch l {
+	case LevelInfo, LevelWarning, LevelError, LevelCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+func severityRank(l SeverityLevel) int {
+	switch l {
+	case LevelInfo:
+		return 1
+	case LevelWarning:
+		return 2
+	case LevelError:
+		return 3
+	case LevelCritical:
+		return 4
+	default:
+		return 0
+	}
+}
+
+// HighestLevel returns the more severe of a and b.
+func HighestLevel(a, b SeverityLevel) SeverityLevel {
+	if severityRank(b) > severityRank(a) {
+		return b
+	}
+	return a
+}
+
 // Config configures a Notifier.
 type Config struct {
 	// Targets are the channels that deliver; nil or none leaves
@@ -43,14 +91,18 @@ type Config struct {
 // Message is one rendered notification.
 type Message struct {
 	Severity Severity
-	Title    string
-	Body     string
-	Path     string // dashboard path, e.g. /settings/updates
-	Event    string // stable dotted event id, e.g. core.update
+	// Level is the optional four-level severity (info, warning, error, critical).
+	Level SeverityLevel
+	Title string
+	Body  string
+	Path  string // dashboard path, e.g. /settings/updates
+	Event string // stable dotted event id, e.g. core.update
 	// Key is the problem key the message is about, or a sender's stable
 	// key; a channel may replace an earlier message with the same key. ""
 	// for none.
 	Key string
+	// JobID links the message to the exact durable job attempt when applicable.
+	JobID *int64
 	// Code and Fields are what the dashboard words; Title and Body are
 	// what a channel sends. "" for none: the dashboard shows the text.
 	Code   Code
@@ -69,6 +121,9 @@ type Notifier struct {
 
 	subMu sync.Mutex
 	subs  map[chan StreamEvent]struct{}
+
+	hookMu     sync.RWMutex
+	onMarkRead func(ctx context.Context, jobIDs []int64, problemKeys []string)
 }
 
 // New creates a Notifier with defaults filled in. A nil st keeps state in
@@ -122,10 +177,37 @@ func (n *Notifier) Emit(ctx context.Context, m Message) {
 	}
 }
 
+// SetOnMarkRead registers a callback invoked when notification entries are
+// marked read so linked Jobs records can share read status.
+func (n *Notifier) SetOnMarkRead(fn func(ctx context.Context, jobIDs []int64, problemKeys []string)) {
+	n.hookMu.Lock()
+	n.onMarkRead = fn
+	n.hookMu.Unlock()
+}
+
+// MarkJobRead marks notifications and open-problem read markers associated with
+// a job attempt as read while keeping any open problem unresolved.
+func (n *Notifier) MarkJobRead(ctx context.Context, jobID int64, problemKey string) error {
+	changed, err := n.st.MarkJobRead(ctx, jobID, strings.TrimSpace(problemKey), n.now())
+	if err != nil {
+		return err
+	}
+	if changed {
+		n.BroadcastSnapshot(ctx)
+	}
+	return nil
+}
+
 func (n *Notifier) entry(kind, key string, m Message, attempts []Delivery) Entry {
+	var jobID *int64
+	if m.JobID != nil {
+		id := *m.JobID
+		jobID = &id
+	}
 	return Entry{
 		At: n.now(), Key: key, Kind: kind, Event: m.Event, Path: m.Path,
-		Severity: m.Severity, Title: m.Title, Body: m.Body, Code: m.Code, Fields: m.Fields, Deliveries: attempts,
+		Severity: m.Severity, Level: m.Level, JobID: jobID,
+		Title: m.Title, Body: m.Body, Code: m.Code, Fields: m.Fields, Deliveries: attempts,
 	}
 }
 
@@ -187,6 +269,17 @@ func (n *Notifier) MarkRead(ctx context.Context, upTo int64) (MarkReadResponse, 
 	if err != nil {
 		return MarkReadResponse{}, err
 	}
+	now := n.now()
+	jobIDs, problemKeys, refErr := n.st.MarkProblemsReadUpTo(ctx, readUpTo, now)
+	if refErr != nil {
+		log.Warn("mark problem read markers failed", "error", refErr)
+	}
+	n.hookMu.RLock()
+	onMarkRead := n.onMarkRead
+	n.hookMu.RUnlock()
+	if onMarkRead != nil && (len(jobIDs) > 0 || len(problemKeys) > 0) {
+		onMarkRead(ctx, jobIDs, problemKeys)
+	}
 	unread, err := n.st.CountUnread(ctx, readUpTo)
 	if err != nil {
 		return MarkReadResponse{}, err
@@ -207,9 +300,15 @@ func (n *Notifier) ClearLog(ctx context.Context) error {
 
 // payload is m as a channel gets it: the dashboard link from the path.
 func (n *Notifier) payload(m Message) Payload {
+	var jobID *int64
+	if m.JobID != nil {
+		id := *m.JobID
+		jobID = &id
+	}
 	return Payload{
 		Title: truncate(m.Title, maxMessage), Message: truncate(m.Body, maxMessage),
-		Severity: m.Severity, Event: m.Event, Key: m.Key, URL: n.link(m.Path), SentAt: n.now().Unix(),
+		Severity: m.Severity, Level: m.Level, Event: m.Event, Key: m.Key, JobID: jobID,
+		URL: n.link(m.Path), SentAt: n.now().Unix(),
 	}
 }
 

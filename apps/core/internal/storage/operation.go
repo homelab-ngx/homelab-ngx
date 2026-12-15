@@ -206,7 +206,7 @@ func (s *Service) remove(ctx context.Context, op *poolOp) {
 }
 
 func (s *Service) notifyRemoval(ctx context.Context, rec removal, err error) {
-	if s.notify == nil {
+	if s.notify == nil || s.jobsService() != nil {
 		return
 	}
 	msg := notifications.Message{

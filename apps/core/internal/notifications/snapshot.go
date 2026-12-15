@@ -23,7 +23,11 @@ func (n *Notifier) Snapshot(ctx context.Context) (NotificationsSnapshot, error) 
 		return out, err
 	}
 	for _, p := range problems {
-		out.Open[p.Key] = OpenProblem{Title: p.Title, OpenedAt: p.OpenedAt, Count: p.Count, Code: p.Code, Fields: p.Fields, Path: p.Path}
+		out.Open[p.Key] = OpenProblem{
+			Title: p.Title, OpenedAt: p.OpenedAt, Count: p.Count,
+			Code: p.Code, Fields: p.Fields, Path: p.Path,
+			Level: p.Level, JobID: copyInt64Ptr(p.JobID), ReadAt: p.ReadAt,
+		}
 	}
 	entries, err := n.st.Log(ctx, 0, historyDepth)
 	if err != nil {

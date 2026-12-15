@@ -153,7 +153,7 @@ export function attention(s: Snapshot | undefined): number {
   return problemCount(s) + (s?.unread ?? 0);
 }
 
-export type SeverityLevel = "info" | "warning" | "error";
+export type SeverityLevel = "info" | "warning" | "error" | "critical";
 
 const ERROR_CODES = new Set([
   "daemon_recovered",
@@ -176,22 +176,53 @@ const ERROR_CODES = new Set([
   "release_download_failed",
 ]);
 
-/** Tone for an open problem's status mark. */
-export function openProblemTone(p: { code?: string | null; fields?: Record<string, string> | null }): Tone {
-  if (p.code === "appdata_on_system") return "info";
-  if (p.fields?.level === "warn") return "warn";
-  return "bad";
+/** Severity and tone for an open problem, using explicit level when present. */
+export function openProblemSeverity(p: { code?: string | null; level?: string | null; fields?: Record<string, string> | null }): { tone: Tone; level: SeverityLevel } {
+  switch (p.level) {
+    case "critical":
+      return { tone: "bad", level: "critical" };
+    case "error":
+      return { tone: "bad", level: "error" };
+    case "warning":
+      return { tone: "warn", level: "warning" };
+    case "info":
+      return { tone: "info", level: "info" };
+  }
+  if (p.code === "appdata_on_system") return { tone: "info", level: "info" };
+  if (p.fields?.level === "warn") return { tone: "warn", level: "warning" };
+  return { tone: "bad", level: "error" };
 }
 
-/** A history row's severity mark, level, and problem status from its kind, severity, and fields. */
+/** Tone for an open problem's status mark. */
+export function openProblemTone(p: { code?: string | null; level?: string | null; fields?: Record<string, string> | null }): Tone {
+  return openProblemSeverity(p).tone;
+}
+
+/** Whether a notification history entry has been read (via tray watermark or linked job). */
+export function isEntryRead(e: Pick<Entry, "id" | "read_at">, seenUpTo: number): boolean {
+  return Boolean(e.read_at) || e.id <= seenUpTo;
+}
+
+/** A history row's severity mark, level, and problem status from its kind, severity, level, and fields. */
 export function entryUrgency(e: Entry): { tone: Tone; level: SeverityLevel; resolved: boolean; reminded: boolean } {
   if (e.kind === "resolved") return { tone: "info", level: "info", resolved: true, reminded: false };
-  if (e.severity === "info") return { tone: "info", level: "info", resolved: false, reminded: e.kind === "reminded" };
+  const reminded = e.kind === "reminded";
+  switch (e.level) {
+    case "critical":
+      return { tone: "bad", level: "critical", resolved: false, reminded };
+    case "error":
+      return { tone: "bad", level: "error", resolved: false, reminded };
+    case "warning":
+      return { tone: "warn", level: "warning", resolved: false, reminded };
+    case "info":
+      return { tone: "info", level: "info", resolved: false, reminded };
+  }
+  if (e.severity === "info") return { tone: "info", level: "info", resolved: false, reminded };
   if (e.kind === "opened") {
     if (e.fields?.level === "warn") return { tone: "warn", level: "warning", resolved: false, reminded: false };
     return { tone: "bad", level: "error", resolved: false, reminded: false };
   }
-  if (e.kind === "reminded") return { tone: "warn", level: "warning", resolved: false, reminded: true };
+  if (reminded) return { tone: "warn", level: "warning", resolved: false, reminded: true };
   if (e.code && ERROR_CODES.has(e.code)) return { tone: "bad", level: "error", resolved: false, reminded: false };
   return { tone: "warn", level: "warning", resolved: false, reminded: false };
 }
@@ -268,10 +299,11 @@ export function notificationHref(key: string | null | undefined): string | null 
   return null;
 }
 
-/** Where a log entry or an open problem points in the dashboard: the path the daemon sent when specific, else by its key. */
-export function entryHref(e: { path?: string | null; key?: string | null }): string | null {
+/** Where a log entry or an open problem points in the dashboard: the path the daemon sent when specific, else its job, else by its key. */
+export function entryHref(e: { path?: string | null; key?: string | null; job_id?: number | null }): string | null {
   const p = e.path?.trim();
   if (p && p.startsWith("/") && p !== "/") return p;
+  if (e.job_id && e.job_id > 0) return `/jobs?job=${e.job_id}`;
   return notificationHref(e.key);
 }
 

@@ -14,12 +14,14 @@ import {
   itemLogHref,
   itemSummary,
   jobHref,
+  jobSeverity,
   jobTone,
   logHref,
   matchesFilter,
   parseJobFilter,
   parseJobId,
   progressPercent,
+  severityTone,
   versionStatusCode,
   type Job,
   type JobListResponse,
@@ -243,5 +245,23 @@ describe("live cache updates", () => {
 
     const nextFailed = applyJobToPages(failedPages, failed, "failed");
     expect(nextFailed?.pages[0]?.jobs.map((j) => j.id)).toEqual([5]);
+
+    // Marking a failed job read decrements unread_failed without removing it from failed history.
+    const read = makeJob({ id: 5, state: "failed", read_at: "2026-12-15T12:00:00Z" });
+    const afterRead = applyJobToPages(nextFailed, read, "failed");
+    expect(afterRead?.pages[0]?.counts.unread_failed).toBe(0);
+    expect(afterRead?.pages[0]?.jobs[0]?.read_at).toBe("2026-12-15T12:00:00Z");
+  });
+
+  it("keeps severity separate from job outcome and maps tones consistently", () => {
+    expect(jobSeverity({ state: "partially_completed", severity: "critical" })).toBe("critical");
+    expect(jobSeverity({ state: "partially_completed", severity: "error" })).toBe("error");
+    expect(jobSeverity({ state: "partially_completed" })).toBe("warning");
+    expect(jobSeverity({ state: "failed" })).toBe("error");
+    expect(jobSeverity({ state: "completed" })).toBe("info");
+    expect(severityTone("critical")).toBe("bad");
+    expect(severityTone("error")).toBe("bad");
+    expect(severityTone("warning")).toBe("warn");
+    expect(severityTone("info")).toBe("info");
   });
 });

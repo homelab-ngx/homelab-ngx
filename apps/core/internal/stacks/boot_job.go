@@ -182,6 +182,19 @@ func (s *Service) initBootJob(ctx context.Context, boot string, newBoot bool, ro
 	s.bootJobMu.Unlock()
 }
 
+func (s *Service) bootJobTracks(name string) bool {
+	if s.jobsService() == nil {
+		return false
+	}
+	s.bootJobMu.Lock()
+	defer s.bootJobMu.Unlock()
+	if s.bootJob == nil {
+		return false
+	}
+	_, ok := s.bootJob.items[name]
+	return ok
+}
+
 func (s *Service) bootJobItemTerminal(name string) (jobs.JobItemState, bool) {
 	s.bootJobMu.Lock()
 	defer s.bootJobMu.Unlock()

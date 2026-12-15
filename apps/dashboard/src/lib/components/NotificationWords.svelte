@@ -169,6 +169,30 @@
           `Tunnel route ${f.hostname ?? ""} was not migrated`,
           f.target ? `Target: ${f.target}. Add it in Routes and enable Publish.` : "",
         );
+      case "job_failed": {
+        const name = f.target ? `${f.action || "Job"}: ${f.target}` : f.action || "Job";
+        return plain(`${name} failed`, err);
+      }
+      case "job_partial": {
+        const name = f.action || "Job";
+        const summary = f.failed_count && f.total_count ? `${name} partially completed (${f.failed_count} of ${f.total_count} failed)` : `${name} partially completed`;
+        const parts: string[] = [];
+        if (f.items) parts.push(`Affected: ${f.items}`);
+        if (err) parts.push(err);
+        return plain(summary, parts.join(". "));
+      }
+      case "job_interrupted": {
+        const name = f.target ? `${f.action || "Job"}: ${f.target}` : f.action || "Job";
+        return plain(`${name} interrupted`, err);
+      }
+      case "job_group_failed": {
+        const name = f.action || "Job";
+        const summary = f.failed_count && f.total_count ? `${name} failed (${f.failed_count} of ${f.total_count} affected)` : `${name} failed`;
+        const parts: string[] = [];
+        if (f.items) parts.push(`Affected: ${f.items}`);
+        if (err) parts.push(err);
+        return plain(summary, parts.join(". "));
+      }
       case "problems": {
         const all = count(f.count, "problem", "problems");
         // The body lists each problem as the daemon worded it for channels.

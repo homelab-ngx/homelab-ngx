@@ -24,11 +24,15 @@ type Payload struct {
 	Title    string   `json:"title"`
 	Message  string   `json:"message"`
 	Severity Severity `json:"severity"`
+	// Level is the shared four-level severity (info, warning, error, critical). Omitted when empty.
+	Level SeverityLevel `json:"level,omitempty"`
 	// Event is a stable dotted event identifier, e.g. core.update. Omitted when empty.
 	Event string `json:"event,omitempty"`
 	// Key is a stable problem key; a receiver may replace an earlier
 	// notification with the same key. Omitted when there is none.
 	Key string `json:"key,omitempty"`
+	// JobID is the exact durable job attempt linked to this notification. Omitted when none.
+	JobID *int64 `json:"job_id,omitempty"`
 	// URL is the dashboard page the notification is about.
 	URL string `json:"url,omitempty"`
 	// SentAt is unix seconds.
@@ -97,7 +101,11 @@ func (n Ntfy) Send(ctx context.Context, p Payload) error {
 		body["message"] = p.Title
 		delete(body, "title")
 	}
-	if p.Severity == Alert {
+	switch {
+	case p.Level == LevelCritical:
+		body["priority"] = 5
+		body["tags"] = []string{"rotating_light"}
+	case p.Severity == Alert || p.Level == LevelError || p.Level == LevelWarning:
 		body["priority"] = 4
 		body["tags"] = []string{"warning"}
 	}

@@ -54,6 +54,7 @@ type EnqueueRequest struct {
 // RunResult is the outcome returned by an ActionHandler's Run or adopted runner.
 type RunResult struct {
 	State       JobState // defaults to StateCompleted when empty and Error == ""
+	Severity    JobSeverity
 	OutcomeCode string
 	Step        *string
 	Progress    *JobProgress
@@ -814,6 +815,7 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 		}
 		return s.finishOrQueue(ctx, row.ID, FinishRequest{
 			State:       st,
+			Severity:    decision.Result.Severity,
 			OutcomeCode: decision.Result.OutcomeCode,
 			Step:        decision.Result.Step,
 			Progress:    sanitizeProgressForFinish(s.log, row.ID, decision.Result.Progress),
@@ -1679,6 +1681,7 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult, secrets
 
 	req := FinishRequest{
 		State:       state,
+		Severity:    res.Severity,
 		OutcomeCode: outcome,
 		Step:        res.Step,
 		Progress:    sanitizeProgressForFinish(s.log, id, res.Progress),

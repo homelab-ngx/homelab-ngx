@@ -935,7 +935,7 @@ func unixMs(t *time.Time) *int64 {
 // detail is empty. The problem links to the run when there is one (runID 0:
 // the backup's page).
 func (s *Service) notifyResult(ctx context.Context, id, runID int64, name, detail string) {
-	if s.notify == nil {
+	if s.notify == nil || s.jobsService() != nil {
 		return
 	}
 	var err error
@@ -954,7 +954,7 @@ func (s *Service) notifyResult(ctx context.Context, id, runID int64, name, detai
 
 // notifyStopped tells, as information, that a run was stopped.
 func (s *Service) notifyStopped(ctx context.Context, id, runID int64, name string) {
-	if s.notify == nil {
+	if s.notify == nil || s.jobsService() != nil {
 		return
 	}
 	if _, err := s.notify.Send(ctx, notifications.Message{

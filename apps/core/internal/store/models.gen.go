@@ -179,6 +179,7 @@ type Job struct {
 	StartedAt               *int64
 	UpdatedAt               int64
 	FinishedAt              *int64
+	Severity                string
 }
 
 type JobItem struct {
@@ -197,6 +198,7 @@ type JobItem struct {
 	FeatureRecordID   string
 	StartedAt         *int64
 	FinishedAt        *int64
+	Severity          string
 }
 
 type Marketplace struct {
@@ -228,6 +230,9 @@ type Notification struct {
 	Path     string
 	Code     string
 	Fields   string
+	JobID    *int64
+	Level    string
+	ReadAt   *int64
 }
 
 type NotificationChannel struct {
@@ -259,6 +264,9 @@ type NotificationProblem struct {
 	Code       string
 	Fields     string
 	Path       string
+	JobID      *int64
+	Level      string
+	ReadAt     *int64
 }
 
 type Partition struct {

@@ -444,6 +444,17 @@ export function cancelDemoJob(h: Host, id: number): Job | null {
   return updated;
 }
 
+export function markDemoJobRead(h: Host, id: number): Job | null {
+  const job = h.jobs.jobs.find((j) => j.id === id);
+  if (!job) return null;
+  if (job.read_at) return job;
+  const now = iso(h.now());
+  const updated: Job = { ...job, read_at: now, updated_at: now };
+  h.jobs.jobs = h.jobs.jobs.map((j) => (j.id === id ? updated : j));
+  emitDemoJob(h, updated);
+  return updated;
+}
+
 export function retryDemoJob(h: Host, id: number): Job | null {
   const prev = h.jobs.jobs.find((j) => j.id === id);
   if (!prev || !prev.can_retry) return null;

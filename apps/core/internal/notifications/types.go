@@ -11,6 +11,11 @@ func (Severity) Schema(huma.Registry) *huma.Schema {
 	return enumSchema(Alert, Info)
 }
 
+// Schema documents SeverityLevel as its enum.
+func (SeverityLevel) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(LevelInfo, LevelWarning, LevelError, LevelCritical)
+}
+
 // NotifyRequest is one notification action: the API's request body and the
 // CLI's direct fallback.
 type NotifyRequest struct {
@@ -86,6 +91,12 @@ type OpenProblem struct {
 	Fields Fields `json:"fields,omitempty" doc:"The values the code's words need."`
 	// Path Dashboard path to open from the problem.
 	Path string `json:"path,omitempty" doc:"Dashboard path to open from the problem."`
+	// Level Shared four-level severity (info, warning, error, critical).
+	Level SeverityLevel `json:"level,omitempty" doc:"Shared severity level: info, warning, error, or critical."`
+	// JobID Latest job attempt linked to this open problem when applicable.
+	JobID *int64 `json:"job_id,omitempty" doc:"Latest durable job attempt linked to this problem when applicable."`
+	// ReadAt When the failure was read in either Jobs or Notifications; null when unread.
+	ReadAt *time.Time `json:"read_at,omitempty" doc:"When the failure was read in either Jobs or Notifications; absent when unread."`
 }
 
 // ChannelFailure is a channel whose latest attempts failed.
@@ -138,10 +149,13 @@ type NotificationLogEntry struct {
 	Kind NotificationLogEntryKind `json:"kind"`
 	Path string                   `json:"path,omitempty"`
 	// Code What the entry is about, for the dashboard to word; absent on an entry from before codes.
-	Code     Code     `json:"code,omitempty" doc:"What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent."`
-	Fields   Fields   `json:"fields,omitempty" doc:"The values the code's words need."`
-	Severity Severity `json:"severity"`
-	Title    string   `json:"title"`
+	Code     Code          `json:"code,omitempty" doc:"What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent."`
+	Fields   Fields        `json:"fields,omitempty" doc:"The values the code's words need."`
+	Severity Severity      `json:"severity"`
+	Level    SeverityLevel `json:"level,omitempty" doc:"Shared severity level: info, warning, error, or critical."`
+	JobID    *int64        `json:"job_id,omitempty" doc:"Exact durable job attempt linked to this notification when applicable."`
+	ReadAt   *time.Time    `json:"read_at,omitempty" doc:"When this notification was marked read via a linked job; absent if not individually marked."`
+	Title    string        `json:"title"`
 }
 
 // NotificationLogEntryKind is what a log entry records.

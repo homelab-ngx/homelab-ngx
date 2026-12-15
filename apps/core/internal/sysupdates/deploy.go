@@ -276,7 +276,7 @@ func (m *Module) startDirect(ctx context.Context, kind string, extra ...string) 
 		}
 		return d, fmt.Errorf("starting the update: %w", err)
 	}
-	if m.notify != nil && kind == KindBuild {
+	if m.notify != nil && kind == KindBuild && m.jobs == nil {
 		if _, nerr := m.notify.Send(ctx, notifications.Message{
 			Severity: notifications.Info,
 			Title:    "OS Image build started",

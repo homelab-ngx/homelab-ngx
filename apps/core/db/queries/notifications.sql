@@ -2,19 +2,20 @@
 SELECT * FROM notification_problems ORDER BY opened_at, key;
 
 -- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
     last_sent_at = excluded.last_sent_at, count = excluded.count,
-    code = excluded.code, fields = excluded.fields, path = excluded.path;
+    code = excluded.code, fields = excluded.fields, path = excluded.path,
+    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at;
 
 -- name: DeleteNotificationProblem :exec
 DELETE FROM notification_problems WHERE key = ?;
 
 -- name: InsertNotification :one
-INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields, job_id, level, read_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: ListNotifications :many
@@ -40,11 +41,47 @@ SELECT * FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?;
 -- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM notifications n
 WHERE n.id > ?
+  AND n.read_at IS NULL
   AND NOT (
     n.kind IN ('opened', 'reminded')
     AND n.key IS NOT NULL
     AND EXISTS (SELECT 1 FROM notification_problems p WHERE p.key = n.key)
   );
+
+-- name: MarkNotificationsReadByJobID :execrows
+UPDATE notifications SET read_at = ?
+WHERE job_id = ? AND read_at IS NULL;
+
+-- name: MarkNotificationsReadByKey :execrows
+UPDATE notifications SET read_at = ?
+WHERE key = ? AND read_at IS NULL;
+
+-- name: MarkNotificationProblemRead :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE key = ? AND read_at IS NULL;
+
+-- name: MarkNotificationProblemsReadByJobID :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE job_id = ? AND read_at IS NULL;
+
+-- name: MarkAllNotificationProblemsRead :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE read_at IS NULL;
+
+-- name: ListNotificationJobRefsUpTo :many
+SELECT DISTINCT job_id, key FROM notifications
+WHERE id <= ?
+  AND (job_id IS NOT NULL OR key IS NOT NULL);
+
+-- name: ListLatestNotificationIDsByJobIDs :many
+SELECT job_id, CAST(MAX(id) AS INTEGER) AS notification_id
+FROM notifications
+WHERE job_id IN (sqlc.slice(job_ids))
+GROUP BY job_id;
+
+-- name: ListOpenNotificationProblemKeys :many
+SELECT key FROM notification_problems
+WHERE key IN (sqlc.slice(keys));
 
 -- name: LatestNotificationID :one
 SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM notifications;

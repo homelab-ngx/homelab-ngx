@@ -74,7 +74,8 @@ func (n *Notifier) broadcast(ctx context.Context, committed []Entry) {
 func logEntryOf(e Entry) NotificationLogEntry {
 	le := NotificationLogEntry{
 		Id: e.ID, At: e.At, Kind: NotificationLogEntryKind(e.Kind),
-		Event: e.Event, Path: e.Path, Severity: e.Severity,
+		Event: e.Event, Path: e.Path, Severity: e.Severity, Level: e.Level,
+		JobID: copyInt64Ptr(e.JobID), ReadAt: e.ReadAt,
 		Title: e.Title, Body: e.Body, Code: e.Code, Fields: e.Fields, Deliveries: make([]NotificationDelivery, 0, len(e.Deliveries)),
 	}
 	if e.Key != "" {

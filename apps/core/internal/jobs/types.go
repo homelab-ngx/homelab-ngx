@@ -119,6 +119,80 @@ func (JobState) Schema(huma.Registry) *huma.Schema {
 	)
 }
 
+// JobSeverity is the shared four-level severity scale used across Jobs,
+// Notifications, and external messages. It is kept separate from job outcome,
+// read status, and problem resolution.
+type JobSeverity string
+
+const (
+	SeverityInfo     JobSeverity = "info"
+	SeverityWarning  JobSeverity = "warning"
+	SeverityError    JobSeverity = "error"
+	SeverityCritical JobSeverity = "critical"
+)
+
+// Valid reports whether s is a defined JobSeverity.
+func (s JobSeverity) Valid() bool {
+	switch s {
+	case SeverityInfo, SeverityWarning, SeverityError, SeverityCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+func jobSeverityRank(s JobSeverity) int {
+	switch s {
+	case SeverityInfo:
+		return 1
+	case SeverityWarning:
+		return 2
+	case SeverityError:
+		return 3
+	case SeverityCritical:
+		return 4
+	default:
+		return 0
+	}
+}
+
+// HighestSeverity returns the more severe of a and b.
+func HighestSeverity(a, b JobSeverity) JobSeverity {
+	if jobSeverityRank(b) > jobSeverityRank(a) {
+		return b
+	}
+	return a
+}
+
+// DefaultSeverityForState returns the baseline severity for a job state.
+func DefaultSeverityForState(state JobState) JobSeverity {
+	switch state {
+	case StateFailed, StateRolledBack:
+		return SeverityError
+	case StatePartiallyCompleted, StateInterrupted, StateUnknown:
+		return SeverityWarning
+	default:
+		return SeverityInfo
+	}
+}
+
+// DefaultSeverityForItemState returns the baseline severity for a grouped job item state.
+func DefaultSeverityForItemState(state JobItemState) JobSeverity {
+	switch state {
+	case ItemFailed:
+		return SeverityError
+	case ItemInterrupted, ItemUnknown:
+		return SeverityWarning
+	default:
+		return SeverityInfo
+	}
+}
+
+// Schema documents JobSeverity as its enum.
+func (JobSeverity) Schema(huma.Registry) *huma.Schema {
+	return enumSchema(SeverityInfo, SeverityWarning, SeverityError, SeverityCritical)
+}
+
 // JobItemState is the state of one item inside a grouped job.
 type JobItemState string
 
@@ -274,6 +348,7 @@ type JobItem struct {
 	Key               string       `json:"key" doc:"Stable item key within the job, such as a stack name."`
 	Label             string       `json:"label,omitempty" doc:"Display label for the item."`
 	State             JobItemState `json:"state"`
+	Severity          JobSeverity  `json:"severity,omitempty" doc:"Shared severity level for this item: info, warning, error, or critical."`
 	Step              string       `json:"step,omitempty" doc:"Current or last step code for this item."`
 	Wait              *JobWait     `json:"wait"`
 	Error             *JobError    `json:"error"`
@@ -292,32 +367,35 @@ func (JobItem) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 
 // Job is one durable attempt at a long-running operation or grouped action.
 type Job struct {
-	ID          int64        `json:"id" doc:"Stable monotonic job identifier."`
-	Feature     string       `json:"feature" doc:"Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system."`
-	Action      string       `json:"action" doc:"Structured action code, such as stack.update, backup.run, or update.extension."`
-	Target      JobTarget    `json:"target"`
-	Initiator   JobInitiator `json:"initiator"`
-	State       JobState     `json:"state"`
-	OutcomeCode string       `json:"outcome_code,omitempty" doc:"Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown."`
-	Step        string       `json:"step,omitempty" doc:"Current or last step code."`
-	Steps       []string     `json:"steps" doc:"Ordered step codes for this job when known."`
-	Progress    *JobProgress `json:"progress"`
-	Wait        *JobWait     `json:"wait"`
-	Error       *JobError    `json:"error"`
-	Links       JobLinks     `json:"links"`
-	Attempt     int          `json:"attempt" doc:"Attempt number starting at 1."`
-	RetryOf     *int64       `json:"retry_of,omitempty" doc:"Previous job ID when this attempt is a retry."`
-	RetriedBy   []int64      `json:"retried_by" doc:"Job IDs of retries linked to this attempt."`
-	ProblemKey  string       `json:"problem_key,omitempty" doc:"Notification problem key linked to this job when applicable."`
-	ReadAt      *time.Time   `json:"read_at" doc:"When an operator read this failure; null when unread."`
-	CanCancel   bool         `json:"can_cancel" doc:"Whether this job can be canceled in its current state."`
-	CanRetry    bool         `json:"can_retry" doc:"Whether this job can be retried as a new linked attempt."`
-	ItemCount   int          `json:"item_count" doc:"Number of items in a grouped job; 0 for a single-target job."`
-	Items       []JobItem    `json:"items" doc:"Per-item states and results for grouped jobs."`
-	CreatedAt   time.Time    `json:"created_at"`
-	StartedAt   *time.Time   `json:"started_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	FinishedAt  *time.Time   `json:"finished_at"`
+	ID             int64        `json:"id" doc:"Stable monotonic job identifier."`
+	Feature        string       `json:"feature" doc:"Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system."`
+	Action         string       `json:"action" doc:"Structured action code, such as stack.update, backup.run, or update.extension."`
+	Target         JobTarget    `json:"target"`
+	Initiator      JobInitiator `json:"initiator"`
+	State          JobState     `json:"state"`
+	Severity       JobSeverity  `json:"severity,omitempty" doc:"Shared severity level (info, warning, error, or critical), separate from outcome and read status. For grouped jobs, this is the highest severity among affected items."`
+	OutcomeCode    string       `json:"outcome_code,omitempty" doc:"Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown."`
+	Step           string       `json:"step,omitempty" doc:"Current or last step code."`
+	Steps          []string     `json:"steps" doc:"Ordered step codes for this job when known."`
+	Progress       *JobProgress `json:"progress"`
+	Wait           *JobWait     `json:"wait"`
+	Error          *JobError    `json:"error"`
+	Links          JobLinks     `json:"links"`
+	Attempt        int          `json:"attempt" doc:"Attempt number starting at 1."`
+	RetryOf        *int64       `json:"retry_of,omitempty" doc:"Previous job ID when this attempt is a retry."`
+	RetriedBy      []int64      `json:"retried_by" doc:"Job IDs of retries linked to this attempt."`
+	ProblemKey     string       `json:"problem_key,omitempty" doc:"Notification problem key linked to this job when applicable."`
+	ProblemOpen    bool         `json:"problem_open,omitempty" doc:"True while the linked notification problem remains open."`
+	NotificationID *int64       `json:"notification_id,omitempty" doc:"Latest notification log entry ID linked to this exact attempt."`
+	ReadAt         *time.Time   `json:"read_at" doc:"When an operator read this failure; null when unread."`
+	CanCancel      bool         `json:"can_cancel" doc:"Whether this job can be canceled in its current state."`
+	CanRetry       bool         `json:"can_retry" doc:"Whether this job can be retried as a new linked attempt."`
+	ItemCount      int          `json:"item_count" doc:"Number of items in a grouped job; 0 for a single-target job."`
+	Items          []JobItem    `json:"items" doc:"Per-item states and results for grouped jobs."`
+	CreatedAt      time.Time    `json:"created_at"`
+	StartedAt      *time.Time   `json:"started_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
+	FinishedAt     *time.Time   `json:"finished_at"`
 }
 
 // TransformSchema makes progress, wait, and error nullable.
@@ -404,6 +482,7 @@ type CreateRequest struct {
 	Initiator               JobInitiator
 	RequiredScope           httpx.Scope
 	State                   JobState // defaults to StateQueued
+	Severity                JobSeverity
 	OutcomeCode             string
 	Steps                   []string
 	Step                    string
@@ -431,6 +510,7 @@ type ItemSpec struct {
 	Label             string
 	Position          int
 	State             JobItemState
+	Severity          JobSeverity
 	Step              string
 	Wait              *JobWait
 	Error             *JobError
@@ -455,6 +535,7 @@ type ProgressUpdate struct {
 // FinishRequest records the terminal state and outcome of an active job.
 type FinishRequest struct {
 	State       JobState
+	Severity    JobSeverity
 	OutcomeCode string
 	Step        *string
 	Progress    *JobProgress

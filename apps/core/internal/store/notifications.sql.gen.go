@@ -22,6 +22,7 @@ func (q *Queries) ClearNotifications(ctx context.Context) error {
 const countUnreadNotifications = `-- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM notifications n
 WHERE n.id > ?
+  AND n.read_at IS NULL
   AND NOT (
     n.kind IN ('opened', 'reminded')
     AND n.key IS NOT NULL
@@ -77,8 +78,8 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, id int64) (Notific
 }
 
 const insertNotification = `-- name: InsertNotification :one
-INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields, job_id, level, read_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -93,6 +94,9 @@ type InsertNotificationParams struct {
 	Body     string
 	Code     string
 	Fields   string
+	JobID    *int64
+	Level    string
+	ReadAt   *int64
 }
 
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
@@ -107,6 +111,9 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Body,
 		arg.Code,
 		arg.Fields,
+		arg.JobID,
+		arg.Level,
+		arg.ReadAt,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -184,6 +191,51 @@ func (q *Queries) LatestNotificationID(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const listLatestNotificationIDsByJobIDs = `-- name: ListLatestNotificationIDsByJobIDs :many
+SELECT job_id, CAST(MAX(id) AS INTEGER) AS notification_id
+FROM notifications
+WHERE job_id IN (/*SLICE:job_ids*/?)
+GROUP BY job_id
+`
+
+type ListLatestNotificationIDsByJobIDsRow struct {
+	JobID          *int64
+	NotificationID int64
+}
+
+func (q *Queries) ListLatestNotificationIDsByJobIDs(ctx context.Context, jobIds []*int64) ([]ListLatestNotificationIDsByJobIDsRow, error) {
+	query := listLatestNotificationIDsByJobIDs
+	var queryParams []interface{}
+	if len(jobIds) > 0 {
+		for _, v := range jobIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:job_ids*/?", strings.Repeat(",?", len(jobIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:job_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLatestNotificationIDsByJobIDsRow
+	for rows.Next() {
+		var i ListLatestNotificationIDsByJobIDsRow
+		if err := rows.Scan(&i.JobID, &i.NotificationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNotificationChannels = `-- name: ListNotificationChannels :many
@@ -267,8 +319,42 @@ func (q *Queries) ListNotificationDeliveries(ctx context.Context, ids []int64) (
 	return items, nil
 }
 
+const listNotificationJobRefsUpTo = `-- name: ListNotificationJobRefsUpTo :many
+SELECT DISTINCT job_id, key FROM notifications
+WHERE id <= ?
+  AND (job_id IS NOT NULL OR key IS NOT NULL)
+`
+
+type ListNotificationJobRefsUpToRow struct {
+	JobID *int64
+	Key   *string
+}
+
+func (q *Queries) ListNotificationJobRefsUpTo(ctx context.Context, id int64) ([]ListNotificationJobRefsUpToRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNotificationJobRefsUpTo, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNotificationJobRefsUpToRow
+	for rows.Next() {
+		var i ListNotificationJobRefsUpToRow
+		if err := rows.Scan(&i.JobID, &i.Key); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationProblems = `-- name: ListNotificationProblems :many
-SELECT "key", title, opened_at, last_sent_at, count, code, fields, path FROM notification_problems ORDER BY opened_at, key
+SELECT "key", title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at FROM notification_problems ORDER BY opened_at, key
 `
 
 func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationProblem, error) {
@@ -289,6 +375,9 @@ func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationP
 			&i.Code,
 			&i.Fields,
 			&i.Path,
+			&i.JobID,
+			&i.Level,
+			&i.ReadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -304,7 +393,7 @@ func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationP
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT id, at, "key", kind, severity, title, body, event, path, code, fields FROM notifications ORDER BY at DESC, id DESC LIMIT ?
+SELECT id, at, "key", kind, severity, title, body, event, path, code, fields, job_id, level, read_at FROM notifications ORDER BY at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notification, error) {
@@ -328,6 +417,9 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notific
 			&i.Path,
 			&i.Code,
 			&i.Fields,
+			&i.JobID,
+			&i.Level,
+			&i.ReadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -343,7 +435,7 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int64) ([]Notific
 }
 
 const listNotificationsBefore = `-- name: ListNotificationsBefore :many
-SELECT id, at, "key", kind, severity, title, body, event, path, code, fields FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?
+SELECT id, at, "key", kind, severity, title, body, event, path, code, fields, job_id, level, read_at FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?
 `
 
 type ListNotificationsBeforeParams struct {
@@ -372,6 +464,9 @@ func (q *Queries) ListNotificationsBefore(ctx context.Context, arg ListNotificat
 			&i.Path,
 			&i.Code,
 			&i.Fields,
+			&i.JobID,
+			&i.Level,
+			&i.ReadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -384,6 +479,129 @@ func (q *Queries) ListNotificationsBefore(ctx context.Context, arg ListNotificat
 		return nil, err
 	}
 	return items, nil
+}
+
+const listOpenNotificationProblemKeys = `-- name: ListOpenNotificationProblemKeys :many
+SELECT key FROM notification_problems
+WHERE key IN (/*SLICE:keys*/?)
+`
+
+func (q *Queries) ListOpenNotificationProblemKeys(ctx context.Context, keys []string) ([]string, error) {
+	query := listOpenNotificationProblemKeys
+	var queryParams []interface{}
+	if len(keys) > 0 {
+		for _, v := range keys {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:keys*/?", strings.Repeat(",?", len(keys))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:keys*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAllNotificationProblemsRead = `-- name: MarkAllNotificationProblemsRead :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE read_at IS NULL
+`
+
+func (q *Queries) MarkAllNotificationProblemsRead(ctx context.Context, readAt *int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAllNotificationProblemsRead, readAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markNotificationProblemRead = `-- name: MarkNotificationProblemRead :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE key = ? AND read_at IS NULL
+`
+
+type MarkNotificationProblemReadParams struct {
+	ReadAt *int64
+	Key    string
+}
+
+func (q *Queries) MarkNotificationProblemRead(ctx context.Context, arg MarkNotificationProblemReadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markNotificationProblemRead, arg.ReadAt, arg.Key)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markNotificationProblemsReadByJobID = `-- name: MarkNotificationProblemsReadByJobID :execrows
+UPDATE notification_problems SET read_at = ?
+WHERE job_id = ? AND read_at IS NULL
+`
+
+type MarkNotificationProblemsReadByJobIDParams struct {
+	ReadAt *int64
+	JobID  *int64
+}
+
+func (q *Queries) MarkNotificationProblemsReadByJobID(ctx context.Context, arg MarkNotificationProblemsReadByJobIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markNotificationProblemsReadByJobID, arg.ReadAt, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markNotificationsReadByJobID = `-- name: MarkNotificationsReadByJobID :execrows
+UPDATE notifications SET read_at = ?
+WHERE job_id = ? AND read_at IS NULL
+`
+
+type MarkNotificationsReadByJobIDParams struct {
+	ReadAt *int64
+	JobID  *int64
+}
+
+func (q *Queries) MarkNotificationsReadByJobID(ctx context.Context, arg MarkNotificationsReadByJobIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markNotificationsReadByJobID, arg.ReadAt, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markNotificationsReadByKey = `-- name: MarkNotificationsReadByKey :execrows
+UPDATE notifications SET read_at = ?
+WHERE key = ? AND read_at IS NULL
+`
+
+type MarkNotificationsReadByKeyParams struct {
+	ReadAt *int64
+	Key    *string
+}
+
+func (q *Queries) MarkNotificationsReadByKey(ctx context.Context, arg MarkNotificationsReadByKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markNotificationsReadByKey, arg.ReadAt, arg.Key)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneNotifications = `-- name: PruneNotifications :execrows
@@ -433,12 +651,13 @@ func (q *Queries) UpdateNotificationChannel(ctx context.Context, arg UpdateNotif
 }
 
 const upsertNotificationProblem = `-- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
     last_sent_at = excluded.last_sent_at, count = excluded.count,
-    code = excluded.code, fields = excluded.fields, path = excluded.path
+    code = excluded.code, fields = excluded.fields, path = excluded.path,
+    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at
 `
 
 type UpsertNotificationProblemParams struct {
@@ -450,6 +669,9 @@ type UpsertNotificationProblemParams struct {
 	Code       string
 	Fields     string
 	Path       string
+	JobID      *int64
+	Level      string
+	ReadAt     *int64
 }
 
 func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotificationProblemParams) error {
@@ -462,6 +684,9 @@ func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotif
 		arg.Code,
 		arg.Fields,
 		arg.Path,
+		arg.JobID,
+		arg.Level,
+		arg.ReadAt,
 	)
 	return err
 }

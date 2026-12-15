@@ -48,6 +48,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Summary: "Inspect one durable job attempt, its items, retry links, and feature/log links.",
 		Errors:  []int{http.StatusNotFound},
 	}, h.getJob)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "markJobRead", Method: http.MethodPost, Path: "/jobs/{id}/read", Tags: tags,
+		Summary:     "Mark a failed job attempt read, sharing read status with linked notifications without resolving open problems.",
+		Description: "Operator-only. Leaves any open notification problem unresolved until confirmed recovery.",
+		Errors:      []int{http.StatusNotFound},
+	}, h.markJobRead)
 	httpx.RegisterSSE(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "streamJobs", Method: http.MethodGet, Path: "/jobs/stream", Tags: tags,
 		Summary: "Live job events: an initial snapshot, then updated jobs and keep-alive pings.",
@@ -145,6 +151,14 @@ func (h *HTTP) listJobs(ctx context.Context, in *listJobsIn) (*httpx.Response[Jo
 
 func (h *HTTP) getJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
 	job, err := h.svc.Get(ctx, in.ID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &httpx.Response[Job]{Body: job}, nil
+}
+
+func (h *HTTP) markJobRead(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
+	job, err := h.svc.MarkReadJob(ctx, in.ID)
 	if err != nil {
 		return nil, mapError(err)
 	}

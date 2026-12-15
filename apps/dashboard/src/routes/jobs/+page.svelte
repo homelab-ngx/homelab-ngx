@@ -4,13 +4,14 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { describe } from "#lib/api/client.ts";
-  import { poll } from "#lib/api/queries.ts";
+  import { markStale, poll } from "#lib/api/queries.ts";
   import JobDetailView from "#lib/components/JobDetailView.svelte";
   import JobProgressBar from "#lib/components/JobProgressBar.svelte";
   import {
     actionLabel,
     COMPONENT_LABEL,
     initiatorLabel,
+    SEVERITY_LABEL,
     STATE_LABEL,
     stepLabel,
     targetLabel,
@@ -21,6 +22,8 @@
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { ago, duration, stamp } from "#lib/format.ts";
   import {
+    applyJobToPages,
+    applyJobToSnapshot,
     fetchJob,
     fetchJobs,
     hostComponent,
@@ -30,15 +33,19 @@
     itemSummary,
     jobHref,
     jobKeys,
+    jobSeverity,
     JOBS_PAGE,
     jobTone,
+    markJobRead,
     parseJobFilter,
     parseJobId,
+    severityTone,
     versionStatusCode,
     type Job,
     type JobFilter,
     type JobListResponse,
   } from "#lib/jobs.ts";
+  import type { InfiniteData } from "@tanstack/svelte-query";
   import { LiveJobFollow, liveJobs } from "#lib/live-jobs.svelte.ts";
 
   const FILTERS: { id: JobFilter; label: string }[] = [
@@ -91,6 +98,33 @@
   });
 
   let expanded = $state<Record<number, boolean>>({});
+  const markedReadIds = new Set<number>();
+
+  function markReadOnce(job: Job) {
+    if (!isUnreadFailure(job) || markedReadIds.has(job.id)) return;
+    markedReadIds.add(job.id);
+    void markJobRead(job.id)
+      .then((updated) => {
+        client.setQueryData(jobKeys.detail(updated.id), updated);
+        client.setQueryData<JobListResponse>(jobKeys.snapshot, (cur) => applyJobToSnapshot(cur, updated));
+        for (const f of FILTERS) {
+          client.setQueryData<InfiniteData<JobListResponse, number | undefined>>(jobKeys.list(f.id), (old) =>
+            applyJobToPages(old, updated, f.id),
+          );
+        }
+        void markStale(client, "notifications");
+      })
+      .catch(() => {
+        markedReadIds.delete(job.id);
+      });
+  }
+
+  $effect(() => {
+    if (selectedJob && isUnreadFailure(selectedJob)) {
+      markReadOnce(selectedJob);
+    }
+  });
+
   const hasRunning = $derived(
     jobs.some((j) => j.state === "running") || (selectedJob !== null && selectedJob.state === "running"),
   );
@@ -120,8 +154,12 @@
     void goto(qs ? `/jobs?${qs}` : "/jobs", { replaceState: true });
   }
 
-  function toggleRow(id: number) {
-    expanded[id] = !expanded[id];
+  function toggleRow(job: Job) {
+    const next = !expanded[job.id];
+    expanded[job.id] = next;
+    if (next && isUnreadFailure(job)) {
+      markReadOnce(job);
+    }
   }
 </script>
 
@@ -169,6 +207,10 @@
               {actionLabel(selectedJob.action)}: {targetLabel(selectedJob.target)}
             </h2>
             <Pill tone={jobTone(selectedJob.state)}>{STATE_LABEL[selectedJob.state]}</Pill>
+            {#if isUnreadFailure(selectedJob) || jobSeverity(selectedJob) !== "info"}
+              {@const sev = jobSeverity(selectedJob)}
+              <Pill tone={severityTone(sev)}>{SEVERITY_LABEL[sev]}</Pill>
+            {/if}
             {#if isActiveState(selectedJob.state)}
               <span class="text-xs text-muted">{follower.connected ? "Following live" : "Polling"}</span>
             {/if}
@@ -260,7 +302,7 @@
                   class="mt-0.5 rounded-sm p-0.5 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                   aria-expanded={open}
                   aria-label={open ? `Collapse job ${job.id}` : `Expand job ${job.id}`}
-                  onclick={() => toggleRow(job.id)}
+                  onclick={() => toggleRow(job)}
                 >
                   <ChevronRight class="size-4 transition-transform motion-reduce:transition-none {open ? 'rotate-90' : ''}" aria-hidden="true" />
                 </button>

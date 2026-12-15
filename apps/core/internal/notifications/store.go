@@ -23,6 +23,9 @@ type ProblemState struct {
 	Code       Code
 	Fields     Fields
 	Path       string
+	JobID      *int64
+	Level      SeverityLevel
+	ReadAt     *time.Time
 }
 
 // Delivery is one attempt to deliver an Entry on a channel (or a filter skip).
@@ -43,6 +46,9 @@ type Entry struct {
 	Event      string
 	Path       string
 	Severity   Severity
+	Level      SeverityLevel
+	JobID      *int64
+	ReadAt     *time.Time
 	Title      string
 	Body       string
 	Code       Code
@@ -79,4 +85,11 @@ type Store interface {
 	LatestID(ctx context.Context) (int64, error)
 	// ClearLog removes all notification log entries while leaving open problems intact.
 	ClearLog(ctx context.Context) error
+	// MarkJobRead marks notifications and open-problem read markers linked to
+	// jobID or problemKey as read at readAt without resolving open problems.
+	// Returns true when any row was updated.
+	MarkJobRead(ctx context.Context, jobID int64, problemKey string, readAt time.Time) (bool, error)
+	// MarkProblemsReadUpTo marks open-problem read markers and returns the
+	// job IDs and problem keys referenced by entries with ID <= upTo.
+	MarkProblemsReadUpTo(ctx context.Context, upTo int64, readAt time.Time) (jobIDs []int64, problemKeys []string, err error)
 }

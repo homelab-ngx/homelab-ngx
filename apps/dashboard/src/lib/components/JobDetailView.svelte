@@ -13,6 +13,7 @@
     initiatorLabel,
     ITEM_STATE_LABEL,
     outcomeLabel,
+    SEVERITY_LABEL,
     STATE_LABEL,
     stepLabel,
     VERSION_STATUS_LABEL,
@@ -29,12 +30,15 @@
     itemLogHref,
     itemTone,
     jobHref,
+    jobSeverity,
     logHref,
     retryJob,
+    severityTone,
     versionStatusCode,
     type Job,
     type JobFilter,
   } from "#lib/jobs.ts";
+  import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
 
   interface Props {
     job: Job;
@@ -46,9 +50,11 @@
 
   const component = $derived(hostComponent(job));
   const vStatus = $derived(versionStatusCode(job));
+  const severity = $derived(jobSeverity(job));
   const fHref = $derived(featureHref(job));
   const lHref = $derived(logHref(job));
   const currentStepIdx = $derived(job.step ? job.steps.indexOf(job.step) : -1);
+  const hasNotificationLink = $derived(Boolean(job.notification_id || job.problem_key));
 
   const client = useQueryClient();
   let actionError = $state("");
@@ -155,6 +161,26 @@
         {STATE_LABEL[job.state]}{#if job.outcome_code && !vStatus} ({outcomeLabel(job.outcome_code)}){/if}
       </dd>
     </div>
+    <div>
+      <dt class="label">Severity</dt>
+      <dd class="mt-0.5">
+        <Pill tone={severityTone(severity)}>{SEVERITY_LABEL[severity]}</Pill>
+      </dd>
+    </div>
+    {#if isFailureState(job.state)}
+      <div>
+        <dt class="label">Read Status</dt>
+        <dd class="mt-0.5 text-fg">{job.read_at ? "Read" : "Unread"}</dd>
+      </div>
+    {/if}
+    {#if job.problem_key}
+      <div>
+        <dt class="label">Problem</dt>
+        <dd class="mt-0.5">
+          <Pill tone={job.problem_open ? severityTone(severity) : "ok"}>{job.problem_open ? "Open" : "Resolved"}</Pill>
+        </dd>
+      </div>
+    {/if}
     {#if vStatus}
       <div>
         <dt class="label">Version Status</dt>
@@ -286,7 +312,7 @@
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{actionError}</p>
   {/if}
 
-  {#if job.can_cancel || job.can_retry || fHref || lHref || showFollowLink}
+  {#if job.can_cancel || job.can_retry || fHref || lHref || hasNotificationLink || showFollowLink}
     <div class="flex flex-wrap items-center gap-2 pt-1">
       {#if job.can_cancel}
         <button
@@ -310,6 +336,11 @@
       {/if}
       {#if showFollowLink && isActiveState(job.state)}
         <a class="btn btn-sm" href={jobHref(job.id, filter)}>Follow</a>
+      {/if}
+      {#if hasNotificationLink}
+        <button type="button" class="btn btn-sm" onclick={() => (notificationsTray.open = true)}>
+          View Notifications
+        </button>
       {/if}
       {#if fHref}
         <a class="btn btn-sm" href={fHref}>{featureLinkLabel(job)}</a>

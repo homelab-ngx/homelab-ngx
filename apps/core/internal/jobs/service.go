@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/logging"
+	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -34,6 +35,9 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 	bootID string
+
+	notifyMu sync.RWMutex
+	notify   *notifications.Notifier
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
@@ -153,6 +157,10 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 	}
 	if !state.Valid() {
 		return Job{}, fmt.Errorf("%w: invalid state %q", ErrInvalid, state)
+	}
+	severity := req.Severity
+	if severity != "" && !severity.Valid() {
+		return Job{}, fmt.Errorf("%w: invalid severity %q", ErrInvalid, severity)
 	}
 	scope := req.RequiredScope
 	if scope == "" {
@@ -275,6 +283,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 			InitiatorName:           initName,
 			RequiredScope:           string(scope),
 			State:                   string(state),
+			Severity:                string(severity),
 			OutcomeCode:             strings.TrimSpace(req.OutcomeCode),
 			WaitCode:                waitCode,
 			WaitDetail:              waitDetail,
@@ -678,6 +687,9 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 	if !req.State.IsTerminal() {
 		return Job{}, fmt.Errorf("%w: finish requires a terminal state, got %q", ErrInvalid, req.State)
 	}
+	if req.Severity != "" && !req.Severity.Valid() {
+		return Job{}, fmt.Errorf("%w: invalid severity %q", ErrInvalid, req.Severity)
+	}
 	var row store.Job
 	err := s.st.Tx(ctx, func(q *store.Queries) error {
 		cur, err := q.GetJob(ctx, id)
@@ -741,10 +753,18 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 		if req.ProblemKey != nil {
 			problemKey = strings.TrimSpace(*req.ProblemKey)
 		}
+		if problemKey == "" && req.State.IsFailure() {
+			problemKey = defaultProblemKey(cur)
+		}
+		severity := cur.Severity
+		if req.Severity != "" {
+			severity = string(req.Severity)
+		}
 		nowMS := s.now().UnixMilli()
 		fin := nowMS
 		finished, err := q.FinishJob(ctx, store.FinishJobParams{
 			State:             string(req.State),
+			Severity:          severity,
 			OutcomeCode:       strings.TrimSpace(req.OutcomeCode),
 			Step:              step,
 			ProgressKind:      progKind,
@@ -778,12 +798,35 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 	if err != nil {
 		return Job{}, err
 	}
+	s.notifyFinished(ctx, job)
+	// Re-hydrate after notification so NotificationID and ProblemOpen are up to date.
+	if refreshed, herr := s.hydrateOne(ctx, row); herr == nil {
+		job = refreshed
+	}
 	s.publish(job)
 	return job, nil
 }
 
-// MarkRead marks a job's failure as read at the current time.
+// MarkRead marks a job's failure as read at the current time and syncs the
+// read marker to any linked notification without resolving open problems.
 func (s *Service) MarkRead(ctx context.Context, id int64) error {
+	_, err := s.MarkReadJob(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// MarkReadJob marks job id read, syncs read status to linked notifications
+// while keeping open problems unresolved, and returns the updated Job.
+func (s *Service) MarkReadJob(ctx context.Context, id int64) (Job, error) {
+	cur, err := s.st.Queries().GetJob(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
 	nowMS := s.now().UnixMilli()
 	n, err := s.st.Queries().MarkJobRead(ctx, store.MarkJobReadParams{
 		ReadAt:    &nowMS,
@@ -791,14 +834,21 @@ func (s *Service) MarkRead(ctx context.Context, id int64) error {
 		ID:        id,
 	})
 	if err != nil {
-		return err
+		return Job{}, err
 	}
-	if n > 0 {
-		if job, err := s.Get(ctx, id); err == nil {
-			s.publish(job)
+	if notifier := s.notifier(); notifier != nil {
+		if nerr := notifier.MarkJobRead(ctx, id, cur.ProblemKey); nerr != nil {
+			s.log.Warn("failed to sync job read state to notifications", "job", id, "error", nerr)
 		}
 	}
-	return nil
+	job, err := s.Get(ctx, id)
+	if err != nil {
+		return Job{}, err
+	}
+	if n > 0 {
+		s.publish(job)
+	}
+	return job, nil
 }
 
 // MarkProblemRead marks all unread jobs linked to problemKey as read.
@@ -932,10 +982,41 @@ func (s *Service) hydrateMany(ctx context.Context, rows []store.Job) ([]Job, err
 			retriesByJob[*rr.RetryOf] = append(retriesByJob[*rr.RetryOf], rr.ID)
 		}
 	}
+	notifByJob := make(map[int64]int64, len(rows))
+	if notifRows, nerr := s.st.Queries().ListLatestNotificationIDsByJobIDs(ctx, ptrIDs); nerr == nil {
+		for _, nr := range notifRows {
+			if nr.JobID != nil {
+				notifByJob[*nr.JobID] = nr.NotificationID
+			}
+		}
+	}
+	var problemKeys []string
+	seenPK := make(map[string]bool)
+	for _, r := range rows {
+		if r.ProblemKey != "" && !seenPK[r.ProblemKey] {
+			seenPK[r.ProblemKey] = true
+			problemKeys = append(problemKeys, r.ProblemKey)
+		}
+	}
+	openProblems := make(map[string]bool, len(problemKeys))
+	if len(problemKeys) > 0 {
+		if openRows, oerr := s.st.Queries().ListOpenNotificationProblemKeys(ctx, problemKeys); oerr == nil {
+			for _, k := range openRows {
+				openProblems[k] = true
+			}
+		}
+	}
 
 	out := make([]Job, len(rows))
 	for i, r := range rows {
 		j := jobFromStore(r, itemsByJob[r.ID], retriesByJob[r.ID])
+		if nid, ok := notifByJob[r.ID]; ok {
+			v := nid
+			j.NotificationID = &v
+		}
+		if r.ProblemKey != "" && openProblems[r.ProblemKey] {
+			j.ProblemOpen = true
+		}
 		if h, ok := s.handlerFor(r.Action); ok && !h.Retryable {
 			j.CanRetry = false
 		}
@@ -980,6 +1061,7 @@ func jobFromStore(r store.Job, items []JobItem, retries []int64) Job {
 
 	canCancel := state == StateQueued || (state == StateRunning && r.CancellableWhileRunning)
 	canRetry := state.IsTerminal() && r.Retryable
+	sev := effectiveJobSeverity(state, JobSeverity(r.Severity), items)
 
 	return Job{
 		ID:      r.ID,
@@ -995,6 +1077,7 @@ func jobFromStore(r store.Job, items []JobItem, retries []int64) Job {
 			Name: r.InitiatorName,
 		},
 		State:       state,
+		Severity:    sev,
 		OutcomeCode: r.OutcomeCode,
 		Step:        r.Step,
 		Steps:       steps,
@@ -1033,10 +1116,16 @@ func jobItemFromStore(r store.JobItem) JobItem {
 	if r.ErrorCode != "" || r.ErrorMessage != "" {
 		itemErr = &JobError{Code: r.ErrorCode, Message: r.ErrorMessage}
 	}
+	itemState := JobItemState(r.State)
+	itemSev := JobSeverity(r.Severity)
+	if !itemSev.Valid() {
+		itemSev = DefaultSeverityForItemState(itemState)
+	}
 	return JobItem{
 		Key:               r.ItemKey,
 		Label:             r.ItemLabel,
-		State:             JobItemState(r.State),
+		State:             itemState,
+		Severity:          itemSev,
 		Step:              r.Step,
 		Wait:              wait,
 		Error:             itemErr,
@@ -1072,12 +1161,17 @@ func upsertItemTx(ctx context.Context, q *store.Queries, jobID int64, defaultPos
 		errCode = strings.TrimSpace(item.Error.Code)
 		errMsg = truncate(RedactKnown(strings.TrimSpace(item.Error.Message), secrets...), maxErrorBytes)
 	}
+	itemSev := item.Severity
+	if itemSev != "" && !itemSev.Valid() {
+		return fmt.Errorf("%w: invalid item severity %q", ErrInvalid, itemSev)
+	}
 	return q.UpsertJobItem(ctx, store.UpsertJobItemParams{
 		JobID:             jobID,
 		ItemKey:           strings.TrimSpace(item.Key),
 		ItemLabel:         truncate(RedactKnown(strings.TrimSpace(item.Label), secrets...), maxDetailBytes),
 		Position:          int64(pos),
 		State:             string(state),
+		Severity:          string(itemSev),
 		Step:              strings.TrimSpace(item.Step),
 		WaitCode:          waitCode,
 		WaitDetail:        waitDetail,

@@ -1595,6 +1595,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a failed job attempt read, sharing read status with linked notifications without resolving open problems.
+         * @description Operator-only. Leaves any open notification problem unresolved until confirmed recovery.
+         */
+        post: operations["markJobRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{id}/retry": {
         parameters: {
             query?: never;
@@ -5518,10 +5538,17 @@ export interface components {
             /** @description Per-item states and results for grouped jobs. */
             items: components["schemas"]["JobItem"][];
             links: components["schemas"]["JobLinks"];
+            /**
+             * Format: int64
+             * @description Latest notification log entry ID linked to this exact attempt.
+             */
+            notification_id?: number;
             /** @description Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown. */
             outcome_code?: string;
             /** @description Notification problem key linked to this job when applicable. */
             problem_key?: string;
+            /** @description True while the linked notification problem remains open. */
+            problem_open?: boolean;
             /** @description Measured progress while running or when finished; null when none is reported. */
             progress: components["schemas"]["JobProgress"] | null;
             /**
@@ -5536,6 +5563,11 @@ export interface components {
              * @description Previous job ID when this attempt is a retry.
              */
             retry_of?: number;
+            /**
+             * @description Shared severity level (info, warning, error, or critical), separate from outcome and read status. For grouped jobs, this is the highest severity among affected items.
+             * @enum {string}
+             */
+            severity?: "info" | "warning" | "error" | "critical";
             /** Format: date-time */
             started_at: string | null;
             /** @enum {string} */
@@ -5593,6 +5625,11 @@ export interface components {
             key: string;
             /** @description Display label for the item. */
             label?: string;
+            /**
+             * @description Shared severity level for this item: info, warning, error, or critical.
+             * @enum {string}
+             */
+            severity?: "info" | "warning" | "error" | "critical";
             /** Format: date-time */
             started_at: string | null;
             /** @enum {string} */
@@ -6163,7 +6200,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "job_failed" | "job_partial" | "job_interrupted" | "job_group_failed" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -6172,11 +6209,26 @@ export interface components {
             };
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Exact durable job attempt linked to this notification when applicable.
+             */
+            job_id?: number;
             /** @description Problem key; null for plain sends. */
             key: string | null;
             /** @enum {string} */
             kind: "sent" | "opened" | "reminded" | "resolved";
+            /**
+             * @description Shared severity level: info, warning, error, or critical.
+             * @enum {string}
+             */
+            level?: "info" | "warning" | "error" | "critical";
             path?: string;
+            /**
+             * Format: date-time
+             * @description When this notification was marked read via a linked job; absent if not individually marked.
+             */
+            read_at?: string;
             /** @enum {string} */
             severity: "alert" | "info";
             title: string;
@@ -6211,7 +6263,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "job_failed" | "job_partial" | "job_interrupted" | "job_group_failed" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -6239,17 +6291,32 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "job_failed" | "job_partial" | "job_interrupted" | "job_group_failed" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */
             fields?: {
                 [key: string]: string;
             };
+            /**
+             * Format: int64
+             * @description Latest durable job attempt linked to this problem when applicable.
+             */
+            job_id?: number;
+            /**
+             * @description Shared severity level: info, warning, error, or critical.
+             * @enum {string}
+             */
+            level?: "info" | "warning" | "error" | "critical";
             /** Format: date-time */
             opened_at: string;
             /** @description Dashboard path to open from the problem. */
             path?: string;
+            /**
+             * Format: date-time
+             * @description When the failure was read in either Jobs or Notifications; absent when unread.
+             */
+            read_at?: string;
             title: string;
         };
         Opening: {
@@ -16746,6 +16813,85 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    markJobRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

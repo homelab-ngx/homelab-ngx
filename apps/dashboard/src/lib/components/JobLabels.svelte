@@ -1,6 +1,13 @@
 <script lang="ts" module>
   import type { Schema } from "#lib/api/client.ts";
-  import type { HostComponent, Job, JobItemState, JobProgress, JobState, VersionStatusCode } from "#lib/jobs.ts";
+  import type { HostComponent, Job, JobItemState, JobProgress, JobSeverity, JobState, VersionStatusCode } from "#lib/jobs.ts";
+
+  export const SEVERITY_LABEL: Record<JobSeverity, string> = {
+    info: "Information",
+    warning: "Warning",
+    error: "Error",
+    critical: "Critical",
+  };
 
   export const STATE_LABEL: Record<JobState, string> = {
     queued: "Queued",

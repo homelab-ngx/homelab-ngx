@@ -145,7 +145,14 @@ func (h *HTTP) testChannel(ctx context.Context, in *channelIDIn) (*httpx.Respons
 }
 
 func (h *HTTP) getNotifications(ctx context.Context, _ *struct{}) (*httpx.Response[NotificationsSnapshot], error) {
-	return httpx.Reply(h.n.Snapshot(ctx))
+	snap, err := h.n.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, isStack := httpx.CallerStack(ctx); isStack {
+		snap = redactSnapshotForStack(snap)
+	}
+	return &httpx.Response[NotificationsSnapshot]{Body: snap}, nil
 }
 
 // applyNotification sends, reports or resolves: 400 for a malformed request,
@@ -203,11 +210,66 @@ func (h *HTTP) listNotificationLog(ctx context.Context, in *logIn) (*httpx.Respo
 	if err != nil {
 		return nil, err
 	}
+	_, isStack := httpx.CallerStack(ctx)
 	out := make([]NotificationLogEntry, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, logEntryOf(e))
+		le := logEntryOf(e)
+		if isStack {
+			le = redactLogEntryForStack(le)
+		}
+		out = append(out, le)
 	}
 	return &httpx.Response[[]NotificationLogEntry]{Body: out}, nil
+}
+
+// redactSnapshotForStack removes operator-only job links and read status when
+// a stack caller reads /notifications via the stack listener.
+func redactSnapshotForStack(snap NotificationsSnapshot) NotificationsSnapshot {
+	if len(snap.Open) == 0 {
+		return snap
+	}
+	open := make(map[string]OpenProblem, len(snap.Open))
+	for k, p := range snap.Open {
+		p.JobID = nil
+		p.ReadAt = nil
+		if strings.HasPrefix(p.Path, "/jobs") {
+			p.Path = ""
+		}
+		if p.Fields != nil {
+			f := make(Fields, len(p.Fields))
+			for fk, fv := range p.Fields {
+				if fk == "job_id" {
+					continue
+				}
+				f[fk] = fv
+			}
+			p.Fields = f
+		}
+		open[k] = p
+	}
+	snap.Open = open
+	return snap
+}
+
+// redactLogEntryForStack removes operator-only job links and read status when
+// a stack caller reads /notifications/log via the stack listener.
+func redactLogEntryForStack(le NotificationLogEntry) NotificationLogEntry {
+	le.JobID = nil
+	le.ReadAt = nil
+	if strings.HasPrefix(le.Path, "/jobs") {
+		le.Path = ""
+	}
+	if le.Fields != nil {
+		f := make(Fields, len(le.Fields))
+		for fk, fv := range le.Fields {
+			if fk == "job_id" {
+				continue
+			}
+			f[fk] = fv
+		}
+		le.Fields = f
+	}
+	return le
 }
 
 func (h *HTTP) clearNotificationLog(ctx context.Context, _ *struct{}) (*struct{}, error) {

@@ -302,6 +302,10 @@ func (m *Module) notifyFinishedDeploys(ctx context.Context) {
 			m.notifyImageRelease(ctx)
 			continue
 		}
+		if m.jobsService() != nil {
+			markNotifiedID(m.dir, d.Id)
+			continue
+		}
 		if bootstrap && (d.FinishedAt == nil || now.Sub(*d.FinishedAt) > deployBootstrapWindow) {
 			markNotifiedID(m.dir, d.Id)
 			continue

@@ -797,7 +797,7 @@ func (s *Service) startWanted(ctx context.Context, o *operation, name string) {
 			s.bootJobSetFailed(name, code, msg, attemptID)
 		}
 	}
-	if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) && !s.bootJobTracks(name) {
 		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err, notifications.CodeStackNotStarted)
 	}
 }

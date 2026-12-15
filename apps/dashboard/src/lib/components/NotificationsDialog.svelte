@@ -18,10 +18,11 @@
     failingOf,
     isCoreHref,
     isEntryExpandable,
+    isEntryRead,
     LOG_PAGE,
     notificationKeys,
     openOf,
-    openProblemTone,
+    openProblemSeverity,
     type DeliveryStatus,
     type Entry,
     type SeverityLevel,
@@ -32,6 +33,7 @@
     info: "Information",
     warning: "Warning",
     error: "Error",
+    critical: "Critical",
   };
 
   function formatDelivery(status: DeliveryStatus): string {
@@ -62,6 +64,7 @@
           client.setQueryData<Snapshot>(notificationKeys.snapshot, (cur) =>
             cur ? { ...cur, read_up_to: Math.max(cur.read_up_to, res.read_up_to), unread: res.unread } : cur,
           );
+          void markStale(client, "jobs");
         })
         .catch(() => {
           markedUpTo = 0;
@@ -175,6 +178,7 @@
                 {@const words = notificationWords({ ...p, body: entry?.body ?? "" })}
                 {@const more = detail(words)}
                 {@const expanded = !!expandedOpen[p.key]}
+                {@const problemSev = openProblemSeverity(p)}
                 <li class="px-4 py-2">
                   <div class="flex items-start gap-2">
                     <div class="min-w-0 flex-1">
@@ -191,8 +195,11 @@
                       <p class="text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
                         <time datetime={p.opened_at} title={stamp(p.opened_at)}>{ago(p.opened_at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
                       </p>
+                      {#if p.level}
+                        <p class="text-xs text-muted">Severity: {SEVERITY_LABEL[problemSev.level]}</p>
+                      {/if}
                     </div>
-                    <span class="min-w-18 shrink-0"><Pill tone={openProblemTone(p)}>Open</Pill></span>
+                    <span class="min-w-18 shrink-0"><Pill tone={problemSev.tone}>Open</Pill></span>
                     <button
                       type="button"
                       class="btn btn-sm shrink-0 px-1.5"
@@ -247,7 +254,7 @@
                 {@const more = detail(words)}
                 {@const href = entryHref(e)}
                 {@const isCore = isCoreHref(href)}
-                {@const unread = e.id > seenUpTo}
+                {@const unread = !isEntryRead(e, seenUpTo)}
                 {@const expanded = !!expandedLog[e.id]}
                 {@const hasBody = Boolean(words.body.trim() && words.body.trim() !== words.title.trim())}
                 {@const errors = e.deliveries.filter((d) => !d.ok && !d.filtered && d.error)}

@@ -640,6 +640,9 @@ func (s *Service) finish(ctx context.Context, id int64) {
 	if s.notify == nil {
 		return
 	}
+	if s.jobsService() != nil && (result == ResultFailed || result == ResultPartial || (a.Counts.Critical == 0 && a.Counts.High == 0)) {
+		return
+	}
 	c := a.Counts
 	title := "Security audit ready"
 	body := fmt.Sprintf("%d critical, %d high, %d medium findings.", c.Critical, c.High, c.Medium)

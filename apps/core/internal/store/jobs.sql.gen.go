@@ -79,6 +79,7 @@ func (q *Queries) DeleteJobItems(ctx context.Context, jobID int64) error {
 const finishJob = `-- name: FinishJob :one
 UPDATE jobs SET
     state = ?,
+    severity = ?,
     outcome_code = ?,
     step = ?,
     progress_kind = ?,
@@ -98,11 +99,12 @@ UPDATE jobs SET
     updated_at = ?,
     finished_at = ?
 WHERE id = ? AND state IN ('queued', 'running')
-RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at
+RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity
 `
 
 type FinishJobParams struct {
 	State             string
+	Severity          string
 	OutcomeCode       string
 	Step              string
 	ProgressKind      string
@@ -124,6 +126,7 @@ type FinishJobParams struct {
 func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (Job, error) {
 	row := q.db.QueryRowContext(ctx, finishJob,
 		arg.State,
+		arg.Severity,
 		arg.OutcomeCode,
 		arg.Step,
 		arg.ProgressKind,
@@ -184,12 +187,13 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (Job, erro
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const getActiveJobByDedupeKey = `-- name: GetActiveJobByDedupeKey :one
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE dedupe_key = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs WHERE dedupe_key = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) GetActiveJobByDedupeKey(ctx context.Context, dedupeKey string) (Job, error) {
@@ -237,12 +241,13 @@ func (q *Queries) GetActiveJobByDedupeKey(ctx context.Context, dedupeKey string)
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const getActiveRetryOf = `-- name: GetActiveRetryOf :one
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE retry_of = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs WHERE retry_of = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) GetActiveRetryOf(ctx context.Context, retryOf *int64) (Job, error) {
@@ -290,12 +295,13 @@ func (q *Queries) GetActiveRetryOf(ctx context.Context, retryOf *int64) (Job, er
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const getJob = `-- name: GetJob :one
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE id = ?
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs WHERE id = ?
 `
 
 func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
@@ -343,12 +349,13 @@ func (q *Queries) GetJob(ctx context.Context, id int64) (Job, error) {
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const getJobByDedupeKey = `-- name: GetJobByDedupeKey :one
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE dedupe_key = ? ORDER BY id DESC LIMIT 1
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs WHERE dedupe_key = ? ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) GetJobByDedupeKey(ctx context.Context, dedupeKey string) (Job, error) {
@@ -396,12 +403,13 @@ func (q *Queries) GetJobByDedupeKey(ctx context.Context, dedupeKey string) (Job,
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const getJobByFeatureRecord = `-- name: GetJobByFeatureRecord :one
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs
 WHERE feature_record_kind = ? AND feature_record_id = ?
 ORDER BY id DESC LIMIT 1
 `
@@ -456,6 +464,7 @@ func (q *Queries) GetJobByFeatureRecord(ctx context.Context, arg GetJobByFeature
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
@@ -466,7 +475,7 @@ INSERT INTO jobs (
     feature, action,
     target_kind, target_id, target_label,
     initiator_kind, initiator_name, required_scope,
-    state, outcome_code,
+    state, severity, outcome_code,
     wait_code, wait_detail, wait_job_id,
     steps_json, step,
     progress_kind, progress_current, progress_total,
@@ -482,7 +491,7 @@ INSERT INTO jobs (
     ?, ?,
     ?, ?, ?,
     ?, ?, ?,
-    ?, ?,
+    ?, ?, ?,
     ?, ?, ?,
     ?, ?,
     ?, ?, ?,
@@ -494,7 +503,7 @@ INSERT INTO jobs (
     ?, ?, ?,
     ?, ?, ?, ?
 )
-RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at
+RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity
 `
 
 type InsertJobParams struct {
@@ -510,6 +519,7 @@ type InsertJobParams struct {
 	InitiatorName           string
 	RequiredScope           string
 	State                   string
+	Severity                string
 	OutcomeCode             string
 	WaitCode                string
 	WaitDetail              string
@@ -554,6 +564,7 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (Job, erro
 		arg.InitiatorName,
 		arg.RequiredScope,
 		arg.State,
+		arg.Severity,
 		arg.OutcomeCode,
 		arg.WaitCode,
 		arg.WaitDetail,
@@ -626,12 +637,13 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (Job, erro
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
 
 const listActiveJobs = `-- name: ListActiveJobs :many
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs
 WHERE state IN ('queued', 'running')
 ORDER BY id ASC
 `
@@ -687,6 +699,7 @@ func (q *Queries) ListActiveJobs(ctx context.Context) ([]Job, error) {
 			&i.StartedAt,
 			&i.UpdatedAt,
 			&i.FinishedAt,
+			&i.Severity,
 		); err != nil {
 			return nil, err
 		}
@@ -702,7 +715,7 @@ func (q *Queries) ListActiveJobs(ctx context.Context) ([]Job, error) {
 }
 
 const listJobItems = `-- name: ListJobItems :many
-SELECT id, job_id, item_key, item_label, position, state, step, wait_code, wait_detail, error_code, error_message, feature_record_kind, feature_record_id, started_at, finished_at FROM job_items
+SELECT id, job_id, item_key, item_label, position, state, step, wait_code, wait_detail, error_code, error_message, feature_record_kind, feature_record_id, started_at, finished_at, severity FROM job_items
 WHERE job_id IN (/*SLICE:job_ids*/?)
 ORDER BY job_id ASC, position ASC, id ASC
 `
@@ -742,6 +755,7 @@ func (q *Queries) ListJobItems(ctx context.Context, jobIds []int64) ([]JobItem, 
 			&i.FeatureRecordID,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.Severity,
 		); err != nil {
 			return nil, err
 		}
@@ -801,7 +815,7 @@ func (q *Queries) ListJobRetryChildren(ctx context.Context, ids []*int64) ([]Lis
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity FROM jobs
 WHERE (CAST(?1 AS INTEGER) <= 0 OR id < CAST(?1 AS INTEGER))
   AND (CAST(?2 AS TEXT) = '' OR feature = CAST(?2 AS TEXT))
   AND (CAST(?3 AS TEXT) = '' OR state = CAST(?3 AS TEXT))
@@ -879,10 +893,39 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 			&i.StartedAt,
 			&i.UpdatedAt,
 			&i.FinishedAt,
+			&i.Severity,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnreadJobIDsByProblemKey = `-- name: ListUnreadJobIDsByProblemKey :many
+SELECT id FROM jobs
+WHERE problem_key = ? AND read_at IS NULL
+`
+
+func (q *Queries) ListUnreadJobIDsByProblemKey(ctx context.Context, problemKey string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnreadJobIDsByProblemKey, problemKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1072,7 +1115,7 @@ UPDATE jobs SET
     cancellable_while_running = ?,
     updated_at = ?
 WHERE id = ?
-RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at
+RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity
 `
 
 type UpdateJobProgressParams struct {
@@ -1152,6 +1195,7 @@ func (q *Queries) UpdateJobProgress(ctx context.Context, arg UpdateJobProgressPa
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
@@ -1163,7 +1207,7 @@ UPDATE jobs SET
     wait_job_id = ?,
     updated_at = ?
 WHERE id = ? AND state = 'queued'
-RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at
+RETURNING id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at, severity
 `
 
 type UpdateJobWaitParams struct {
@@ -1225,6 +1269,7 @@ func (q *Queries) UpdateJobWait(ctx context.Context, arg UpdateJobWaitParams) (J
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.Severity,
 	)
 	return i, err
 }
@@ -1232,13 +1277,13 @@ func (q *Queries) UpdateJobWait(ctx context.Context, arg UpdateJobWaitParams) (J
 const upsertJobItem = `-- name: UpsertJobItem :exec
 INSERT INTO job_items (
     job_id, item_key, item_label, position,
-    state, step, wait_code, wait_detail,
+    state, severity, step, wait_code, wait_detail,
     error_code, error_message,
     feature_record_kind, feature_record_id,
     started_at, finished_at
 ) VALUES (
     ?, ?, ?, ?,
-    ?, ?, ?, ?,
+    ?, ?, ?, ?, ?,
     ?, ?,
     ?, ?,
     ?, ?
@@ -1247,6 +1292,7 @@ ON CONFLICT (job_id, item_key) DO UPDATE SET
     item_label = excluded.item_label,
     position = excluded.position,
     state = excluded.state,
+    severity = excluded.severity,
     step = excluded.step,
     wait_code = excluded.wait_code,
     wait_detail = excluded.wait_detail,
@@ -1264,6 +1310,7 @@ type UpsertJobItemParams struct {
 	ItemLabel         string
 	Position          int64
 	State             string
+	Severity          string
 	Step              string
 	WaitCode          string
 	WaitDetail        string
@@ -1282,6 +1329,7 @@ func (q *Queries) UpsertJobItem(ctx context.Context, arg UpsertJobItemParams) er
 		arg.ItemLabel,
 		arg.Position,
 		arg.State,
+		arg.Severity,
 		arg.Step,
 		arg.WaitCode,
 		arg.WaitDetail,

@@ -71,6 +71,10 @@ const (
 	CodeUnitRestarting         Code = "unit_restarting"           // unit, starts (in the last hour)
 	CodeCheckFailed            Code = "check_failed"              // check, detail: a doctor check
 	CodeTunnelRouteNotMigrated Code = "tunnel_route_not_migrated" // hostname, target: legacy tunnel route matched no host route
+	CodeJobFailed              Code = "job_failed"                // action, target, error
+	CodeJobPartial             Code = "job_partial"               // action, target, failed_count, total_count, items, error
+	CodeJobInterrupted         Code = "job_interrupted"           // action, target, error
+	CodeJobGroupFailed         Code = "job_group_failed"          // action, target, failed_count, total_count, items, error
 	CodeProblems               Code = "problems"                  // count, new: several problems in one message
 	CodeResolved               Code = "resolved"                  // count: several problems resolved at once
 )
@@ -91,7 +95,9 @@ var AllCodes = []Code{
 	CodeCoreUpdated, CodeCoreUpdateRolledBack, CodeCoreUpdateFailed,
 	CodeHostUpdateInstalled, CodeHostUpdateRolledBack, CodeHostUpdateFailed, CodeHostUpdateNotStarted,
 	CodeReleaseDownloadFailed, CodeReleaseReady, CodeBootCheckFailed, CodeCoreFellBack,
-	CodeUnitRestarting, CodeCheckFailed, CodeTunnelRouteNotMigrated, CodeProblems, CodeResolved,
+	CodeUnitRestarting, CodeCheckFailed, CodeTunnelRouteNotMigrated,
+	CodeJobFailed, CodeJobPartial, CodeJobInterrupted, CodeJobGroupFailed,
+	CodeProblems, CodeResolved,
 }
 
 // Schema documents Code as its enum.

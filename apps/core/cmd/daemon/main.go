@@ -350,6 +350,7 @@ func run(configPath string) error {
 
 	jobsSvc := jobs.New(st, logging.Logger("jobs"))
 	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
+	jobsSvc.UseNotifier(notify)
 	stacksSvc.UseJobs(jobsSvc)
 	draftsSvc.UseJobs(jobsSvc)
 	bk.UseJobs(jobsSvc)

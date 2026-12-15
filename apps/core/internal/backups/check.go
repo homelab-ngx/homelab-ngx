@@ -338,7 +338,7 @@ func (s *Service) finishCheck(ctx context.Context, id int64, name, result, msg s
 }
 
 func (s *Service) notifyCheckResult(ctx context.Context, id int64, name, detail string) {
-	if s.notify == nil {
+	if s.notify == nil || s.jobsService() != nil {
 		return
 	}
 	var err error
