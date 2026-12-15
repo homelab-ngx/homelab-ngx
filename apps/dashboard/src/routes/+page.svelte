@@ -344,13 +344,14 @@
   {/each}
   <dl class="flex flex-wrap gap-x-4 text-xs text-muted">
     {#if range === "live"}
-      <div class="flex gap-1.5"><dt>Span</dt><dd class="text-fg">15 minutes</dd></div>
-      <div class="flex gap-1.5"><dt>Totals and Averages</dt><dd class="text-fg">24 hours</dd></div>
+      <div class="flex gap-1.5"><dt>Span</dt><dd class="text-fg">15 min</dd></div>
+      <div class="flex gap-1.5"><dt>Totals</dt><dd class="text-fg">24 h</dd></div>
+    {:else}
+      <div class="flex gap-1.5">
+        <dt>Interval</dt>
+        <dd class="text-fg">{range === "24h" ? "1 min" : range === "7d" ? "5 min" : "30 min"}</dd>
+      </div>
     {/if}
-    <div class="flex gap-1.5">
-      <dt>Interval</dt>
-      <dd class="text-fg">{range === "live" ? "2 s" : range === "24h" ? "1 minute" : range === "7d" ? "5 minutes" : "30 minutes"}</dd>
-    </div>
   </dl>
 </div>
 
