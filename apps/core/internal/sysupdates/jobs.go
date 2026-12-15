@@ -89,7 +89,7 @@ func (m *Module) registerJobHandlers(j *jobs.Service) {
 		})
 	}
 
-	register(JobActionDownload, KindDownload, true, []string{})
+	register(JobActionDownload, KindDownload, true, []string{"version"})
 	register(JobActionBuild, KindBuild, true, []string{"force"})
 	register(JobActionImage, KindImageUpdate, false, []string{"reboot"})
 	register(JobActionExtension, KindCoreUpdate, false, []string{"wait_for_jobs"})
@@ -146,6 +146,11 @@ func (m *Module) validateDeployRequest(kind string, payload map[string]any) erro
 	if kind == KindBuild && m.dep.Source == "" {
 		return &jobs.ValidationError{Code: "deploy_not_configured", Message: ErrDeployNotSet.Error(), Status: 409}
 	}
+	if kind == KindDownload {
+		if v, _ := payload["version"].(string); v != "" && !releaseVersionRE.MatchString(v) {
+			return &jobs.ValidationError{Code: "invalid_version", Message: ErrBadVersion.Error(), Status: 400}
+		}
+	}
 	reboot, _ := payload["reboot"].(string)
 	if reboot != "" && ((kind != KindImageUpdate && kind != KindInstall) || (reboot != "now" && !rebootAtRE.MatchString(reboot))) {
 		return &jobs.ValidationError{Code: "invalid_reboot", Message: ErrBadReboot.Error(), Status: 400}
@@ -153,9 +158,13 @@ func (m *Module) validateDeployRequest(kind string, payload map[string]any) erro
 	return nil
 }
 
-func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot string, force bool, waitForJobs *bool, init jobs.JobInitiator) (CoreDeploy, error) {
+func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot, version string, force bool, waitForJobs *bool, init jobs.JobInitiator) (CoreDeploy, error) {
 	payload := map[string]any{}
 	switch kind {
+	case KindDownload:
+		if version != "" {
+			payload["version"] = version
+		}
 	case KindBuild:
 		if force {
 			payload["force"] = true
@@ -215,6 +224,7 @@ func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot string, forc
 		Id:          job.ID,
 		JobId:       &jid,
 		Kind:        kind,
+		Version:     version,
 		Phase:       "Queued",
 		Steps:       slices.Clone(deploySteps[kind]),
 		Result:      DeployRunning,
@@ -271,6 +281,10 @@ func (m *Module) waitDeployRecordID(ctx context.Context, j *jobs.Service, jobID 
 func (m *Module) runDeployJob(ctx context.Context, rc *jobs.RunContext, kind string) jobs.RunResult {
 	var extra []string
 	switch kind {
+	case KindDownload:
+		if v, _ := rc.Payload["version"].(string); v != "" {
+			extra = append(extra, "--version", v)
+		}
 	case KindBuild:
 		if f, _ := rc.Payload["force"].(bool); f {
 			extra = append(extra, "--force")
@@ -554,6 +568,8 @@ func unwrapDeployValidationError(err error) error {
 			return ErrDeployNotSet
 		case "invalid_reboot":
 			return ErrBadReboot
+		case "invalid_version":
+			return ErrBadVersion
 		}
 	}
 	var p *httpx.Problem

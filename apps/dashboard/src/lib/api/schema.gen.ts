@@ -3471,6 +3471,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system-updates/image/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the release server for a newer Release without downloading or staging.
+         * @description Queries the release server for the newest published Release, reads its OS Image version and refreshes the release changelog. Downloads and stages nothing.
+         */
+        post: operations["checkRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system-updates/image/core": {
         parameters: {
             query?: never;
@@ -3501,8 +3521,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Look for a newer Release and download it.
-         * @description Checks the release server for its newest Release and, when its OS Image or Live Extension is newer than what the host has, downloads it, checks its signed checksums and stages it in the update directory. Nothing is installed. Follow it in /system-updates/deploys.
+         * Look for a newer Release and download it, or download a specific Release version.
+         * @description When `version` is omitted, checks the release server for its newest Release and downloads it if newer; when `version` is set, downloads that exact Release version without consulting `/latest`. Verifies signed checksums and stages files in the update directory. Nothing is installed. Follow it in /system-updates/deploys.
          */
         post: operations["downloadRelease"];
         delete?: never;
@@ -4851,6 +4871,10 @@ export interface components {
             dashboard_label?: string;
             /** @description The domains this host serves. The first is the primary. */
             domains?: components["schemas"]["DomainSet"][];
+        };
+        DownloadInBody: {
+            /** @description Specific Release version (X.Y.Z) to download and stage; empty checks and downloads the latest Release. */
+            version?: string;
         };
         Draft: {
             /** @description The running or last build, absent before the first. */
@@ -23574,6 +23598,64 @@ export interface operations {
             };
         };
     };
+    checkRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageStatus"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     updateCoreExtension: {
         parameters: {
             query?: never;
@@ -23681,7 +23763,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DownloadInBody"];
+            };
+        };
         responses: {
             /** @description Accepted */
             202: {
@@ -23713,6 +23799,25 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

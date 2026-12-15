@@ -529,6 +529,7 @@ func runCoreDeploy(args []string) int {
 	fs.StringVar(&o.State, "state", "", "update records file")
 	fs.StringVar(&o.Reboot, "reboot", "", "image update: \"\", \"now\" or HH:MM")
 	fs.BoolVar(&o.Force, "force", false, "build even when main HEAD is already on this host")
+	fs.StringVar(&o.Version, "version", "", "download: specific release version; empty downloads latest")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

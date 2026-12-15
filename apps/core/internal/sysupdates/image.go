@@ -326,7 +326,7 @@ func (m *Module) StartBuild(ctx context.Context, force bool) (CoreDeploy, error)
 		return CoreDeploy{}, ErrDeployNotSet
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindBuild, "", force, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, KindBuild, "", "", force, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	var extra []string
 	if force {
@@ -355,7 +355,7 @@ func (m *Module) StartImageWithOptions(ctx context.Context, kind, reboot string,
 		return CoreDeploy{}, ErrBadReboot
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, kind, reboot, false, waitForJobs, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, kind, reboot, "", false, waitForJobs, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	return m.start(ctx, kind, "--reboot", reboot)
 }

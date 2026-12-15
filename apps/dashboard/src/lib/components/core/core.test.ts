@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   type CoreDeploy,
   type ImageStatus,
+  activeStepPills,
   compareVersions,
+  componentStates,
   deployError,
   deployNotice,
   deployRows,
   deployShare,
   deployStep,
   headline,
+  heroState,
   installedSummary,
   releaseReboot,
   runningVersion,
@@ -182,5 +185,72 @@ describe("an operation's bars", () => {
     expect(deployShare(build(), t0, 600)).toBeCloseTo(1 / 3 + 0.02);
     expect(deployShare(build(), t0)).toBeCloseTo(0.5);
     expect(deployShare(build({ result: "healthy" }), t0)).toBe(1);
+  });
+});
+
+describe("componentStates and heroState", () => {
+  it("reports Live Extension and OS Image independently when one fails", () => {
+    const extFailed = componentStates(
+      img({
+        booted: "0.7.12",
+        core: { active: "0.7.18", running: "0.7.18", fell_back_from: "0.7.19", installed: ["0.7.19", "0.7.18"], available: [] },
+        release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: null },
+      }),
+    );
+    expect(extFailed.extension).toEqual({ active: "0.7.18", kind: "failed", version: "0.7.19", effect: "rolled_back" });
+    expect(extFailed.osImage).toEqual({ active: "0.7.12", kind: "up_to_date", version: "", effect: "" });
+
+    const osFailed = componentStates(
+      img({
+        booted: "0.7.12",
+        fell_back_from: "0.7.19",
+        installed: [
+          { version: "0.7.19", state: "bad" },
+          { version: "0.7.12", state: "booted" },
+        ],
+        core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: [] },
+        release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: null },
+      }),
+    );
+    expect(osFailed.osImage).toEqual({ active: "0.7.12", kind: "failed", version: "0.7.19", effect: "fallback_active" });
+    expect(osFailed.extension).toEqual({ active: "0.7.18", kind: "up_to_date", version: "", effect: "" });
+  });
+
+  it("prioritizes running, queued, failed, pending, staged, available, check_failed, and current states", () => {
+    const offered = img({ release: { url: "", latest: "0.2.3", image: "0.2.3", checked_at: null } });
+    expect(heroState(offered, d({ kind: "download", version: "0.2.3", step: "download" }), undefined, false)).toEqual({
+      mode: "running",
+      phase: "downloading",
+      version: "0.2.3",
+    });
+    expect(heroState(offered, d({ kind: "download", version: "0.2.3", step: "prepare" }), undefined, false)).toEqual({
+      mode: "running",
+      phase: "staging",
+      version: "0.2.3",
+    });
+    expect(heroState(offered, undefined, undefined, true)).toEqual({ mode: "waiting", version: "0.2.3", reboot: false });
+    expect(heroState(offered, undefined, d({ kind: "download", version: "0.2.3", result: "failed" }), false)).toEqual({
+      mode: "failed_deploy",
+      kind: "download",
+      result: "failed",
+      version: "0.2.3",
+    });
+    expect(heroState(offered, undefined, undefined, false)).toEqual({ mode: "available", version: "0.2.3", reboot: true });
+    expect(
+      heroState(img({ release: { url: "", latest: "0.2.2", checked_at: null, error: "offline" } }), undefined, undefined, false),
+    ).toEqual({ mode: "check_failed", version: "0.2.2" });
+    expect(heroState(img(), undefined, undefined, false)).toEqual({ mode: "current", version: "0.2.2" });
+  });
+
+  it("shows completed and active step pills only", () => {
+    expect(activeStepPills(d({ kind: "download", step: "download" }))).toEqual([
+      { id: "verify", state: "done" },
+      { id: "download", state: "running" },
+    ]);
+    expect(activeStepPills(d({ kind: "download", step: "prepare" }))).toEqual([
+      { id: "verify", state: "done" },
+      { id: "download", state: "done" },
+      { id: "prepare", state: "running" },
+    ]);
   });
 });

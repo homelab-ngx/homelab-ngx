@@ -809,7 +809,7 @@ func TestLiveExtensionWaitsForActiveJobsAndHoldsScheduled(t *testing.T) {
 	}
 
 	// 3. Scheduled update waits automatically until blocker finishes, then runs once.
-	dSched, err := m.enqueueDeployJob(ctx, KindCoreUpdate, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
+	dSched, err := m.enqueueDeployJob(ctx, KindCoreUpdate, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
 	if err != nil {
 		t.Fatalf("enqueue scheduled update: %v", err)
 	}
@@ -832,5 +832,58 @@ func TestLiveExtensionWaitsForActiveJobsAndHoldsScheduled(t *testing.T) {
 	mu.Unlock()
 	if starts != 2 {
 		t.Fatalf("deployStarts = %d, want 2 (immediate + scheduled)", starts)
+	}
+}
+
+func TestJobsPinnedDownloadPassesVersionArg(t *testing.T) {
+	imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+
+	var mu sync.Mutex
+	var gotArgs []string
+	var m *Module
+
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl", "is-active", deployUnit).FailCode(3, "inactive")
+	f.On("systemd-run").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		mu.Lock()
+		gotArgs = append([]string(nil), c.Args...)
+		mu.Unlock()
+		id := readDeployIDFromArgs(c.Args)
+		fin := time.Now()
+		writeDeployRecord(t, deployFilePath(m), CoreDeploy{
+			Id:          id,
+			Kind:        KindDownload,
+			Version:     "0.7.19",
+			Phase:       "Downloaded 0.7.19",
+			Steps:       []string{StepVerify, StepDownload, StepPrepare},
+			Step:        StepPrepare,
+			Result:      DeployHealthy,
+			StartedAt:   fin.Add(-time.Second),
+			FinishedAt:  &fin,
+			FailedUnits: []string{},
+		})
+		return cmdrunner.Result{}, nil
+	})
+
+	var j *jobs.Service
+	m, j, _ = newSysupdatesJobsModule(t, f)
+	ctx := context.Background()
+
+	d, err := m.DownloadReleaseVersion(ctx, "0.7.19")
+	if err != nil {
+		t.Fatalf("DownloadReleaseVersion: %v", err)
+	}
+	if d.JobId == nil || d.Version != "0.7.19" {
+		t.Fatalf("deploy = %+v, want job_id and version 0.7.19", d)
+	}
+	if got := waitSysupdateJobTerminal(t, j, *d.JobId); got.State != jobs.StateCompleted {
+		t.Fatalf("download job = %+v", got)
+	}
+	mu.Lock()
+	args := strings.Join(gotArgs, " ")
+	mu.Unlock()
+	if !strings.Contains(args, "--version 0.7.19") {
+		t.Fatalf("systemd-run args = %q, want --version 0.7.19", args)
 	}
 }

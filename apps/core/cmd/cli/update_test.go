@@ -394,3 +394,48 @@ func TestUpdateStatusUsesVerifiedCoreExtensionFieldsFromAPI(t *testing.T) {
 		t.Errorf("deferred extension 0.8.0 should not also appear as Staged:\n%s", out)
 	}
 }
+
+func TestUpdateCheckAndPinnedDownload(t *testing.T) {
+	oldPoll := deployPoll
+	deployPoll = time.Millisecond
+	t.Cleanup(func() { deployPoll = oldPoll })
+
+	var checkCalled bool
+	var downloadBody map[string]string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/system-updates/image/check", func(w http.ResponseWriter, _ *http.Request) {
+		checkCalled = true
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"booted":"0.7.12","installed":[{"version":"0.7.12","state":"booted"}],"available":[],"pending_reboot":false,"core":{"active":"0.7.18","running":"0.7.18","installed":["0.7.18"],"available":[]},"release":{"latest":"0.7.19","image":"0.7.19"}}`)
+	})
+	mux.HandleFunc("GET /api/system/power", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"phase":"idle","steps":[],"busy":[],"boot_id":"b1","expected_seconds":90}`)
+	})
+	mux.HandleFunc("POST /api/system-updates/image/download", func(w http.ResponseWriter, r *http.Request) {
+		downloadBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&downloadBody)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":77,"kind":"download","version":"0.7.19","phase":"Downloaded 0.7.19","step":"prepare","result":"healthy"}`)
+	})
+	mux.HandleFunc("GET /api/system-updates/deploys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":77,"kind":"download","version":"0.7.19","phase":"Downloaded 0.7.19","step":"prepare","result":"healthy"}]`)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "update", "check") })
+	if err != nil {
+		t.Fatalf("update check: %v", err)
+	}
+	if !checkCalled || !strings.Contains(out, "Available:       0.7.19") {
+		t.Fatalf("checkCalled=%v out:\n%s", checkCalled, out)
+	}
+
+	if _, err := captureStdout(t, func() error { return runApp(t, "update", "download", "--version", "0.7.19") }); err != nil {
+		t.Fatalf("update download --version: %v", err)
+	}
+	if downloadBody["version"] != "0.7.19" {
+		t.Fatalf("downloadBody = %+v, want version 0.7.19", downloadBody)
+	}
+}

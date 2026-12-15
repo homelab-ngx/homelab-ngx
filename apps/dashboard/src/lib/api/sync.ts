@@ -204,7 +204,7 @@ const stale = {
   power: [keys.power, keys.settingsStatus],
   settings: [keys.settingsStatus],
   powerProfile: [keys.powerProfiles],
-  systemUpdates: [keys.systemUpdates, keys.version],
+  systemUpdates: [keys.systemUpdates, keys.version, keys.settingsStatus],
   installer: [keys.installer],
   hostSettings: [{ key: keys.host.settings, exact: true }, keys.host.signinStatus, keys.routes, keys.settingsStatus],
   tailscale: [keys.host.tailscale, { key: keys.host.settings, exact: true }, keys.settingsStatus],

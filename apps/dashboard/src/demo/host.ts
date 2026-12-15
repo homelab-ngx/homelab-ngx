@@ -3294,13 +3294,20 @@ function deploy(
   return d;
 }
 
-/** Flow 4, first half: the newest release is downloaded and prepared. */
-export function downloadImage(h: Host): Schema<"CoreDeploy"> {
-  const v = h.image.release.latest;
+/** Check for a newer release without downloading or staging anything. */
+export function checkImage(h: Host): Schema<"ImageStatus"> {
+  h.image.release.checked_at = iso(h.now());
+  delete h.image.release.error;
+  return h.image;
+}
+
+/** Flow 4, first half: a release is downloaded and prepared. */
+export function downloadImage(h: Host, version?: string): Schema<"CoreDeploy"> {
+  const v = version || h.image.release.latest;
   const have =
     h.image.installed.some((x) => x.version === v) ||
     h.image.available.includes(v);
-  h.image.release.checked_at = iso(h.now());
+  if (!version) h.image.release.checked_at = iso(h.now());
   if (have) {
     if (h.deploys[0]?.result === "running")
       throw new DemoProblem(
@@ -3328,10 +3335,34 @@ export function downloadImage(h: Host): Schema<"CoreDeploy"> {
     return d;
   }
   return deploy(h, "download", v, ["verify", "download", "prepare"], () => {
-    h.image.release.checked_at = iso(h.now());
-    h.image.available = [v];
+    if (!version) h.image.release.checked_at = iso(h.now());
+    const imgVer = h.image.release.image && h.image.release.image !== v ? h.image.release.image : v;
+    if (imgVer !== h.image.booted) h.image.available = [imgVer];
     h.image.core.available = [v];
   });
+}
+
+/** Live Extension-only install without rebooting the host. */
+export function updateCoreImage(h: Host): Schema<"CoreDeploy"> {
+  const v = h.image.core.available[0];
+  if (!v)
+    throw new DemoProblem(
+      409,
+      "nothing_staged",
+      "No downloaded Live Extension is waiting.",
+    );
+  const d = deploy(h, "core-update", v, ["apply", "restart", "health"], () => {
+    h.image.core = {
+      ...h.image.core,
+      active: v,
+      running: v,
+      available: [],
+      installed: [v, ...h.image.core.installed.filter((x) => x !== v)],
+    };
+  });
+  const restart = h.now() + 1500;
+  later(h, 1500, () => (h.downUntil = Math.max(h.downUntil, restart + 2500)));
+  return d;
 }
 
 /**

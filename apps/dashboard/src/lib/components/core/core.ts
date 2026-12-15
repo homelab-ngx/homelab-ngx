@@ -134,8 +134,14 @@ export function runningVersion(image: ImageStatus): string {
 
 /** The downloaded version an update would install; a new image needs a reboot. */
 export function updateOf(image: ImageStatus): { version: string; reboot: boolean } | null {
-  if (image.available[0]) return { version: image.available[0], reboot: true };
-  if (image.core.available[0]) return { version: image.core.available[0], reboot: false };
+  const os = image.available[0] ?? "";
+  const pending = image.core.pending_reboot || image.core.pending_restart;
+  const ext = image.core.available.find((v) => v !== pending) ?? "";
+  if (os && ext) {
+    return { version: compareVersions(ext, os) > 0 ? ext : os, reboot: true };
+  }
+  if (os) return { version: os, reboot: true };
+  if (ext) return { version: ext, reboot: false };
   return null;
 }
 
@@ -248,11 +254,173 @@ export const VERSION_ROLE: Record<string, { tone: "ok" | "idle" | "info" | "bad"
   bad: { tone: "bad", label: "Failed" },
 };
 
-/** Optional summary beside "OS Images"; blank in the normal active + fallback state. */
+/** Optional summary beside "Versions on This Host"; blank in the normal active + fallback state. */
 export function installedSummary(image: ImageStatus): string {
   const pending = pendingVersion(image);
   if (pending) return `Pending reboot: ${pending}`;
   const failed = image.installed.filter((v) => v.state === "bad" && v.version !== image.fell_back_from).length;
   if (failed > 0) return `${failed} failed`;
   return "";
+}
+
+export type ComponentStatusKind =
+  | "up_to_date"
+  | "available"
+  | "staged"
+  | "pending_restart"
+  | "pending_reboot"
+  | "failed";
+
+export type ComponentEffect = "" | "services_restart" | "host_reboot" | "rolled_back" | "fallback_active";
+
+export interface ComponentRowState {
+  active: string;
+  kind: ComponentStatusKind;
+  version: string;
+  effect: ComponentEffect;
+}
+
+/** Independent status for Live Extension and OS Image so one failure never masks the other. */
+export function componentStates(image: ImageStatus): {
+  extension: ComponentRowState;
+  osImage: ComponentRowState;
+} {
+  const extActive = liveExtensionRunning(image);
+  const extPendingRestart = image.core.pending_restart || "";
+  const extPendingReboot = image.core.pending_reboot || "";
+  const extStaged = image.core.available.find((v) => v !== extPendingReboot && v !== extPendingRestart) ?? "";
+  const extOffered =
+    image.release.latest && extActive && compareVersions(image.release.latest, extActive) > 0
+      ? image.release.latest
+      : "";
+
+  let extension: ComponentRowState;
+  if (image.core.fell_back_from) {
+    extension = { active: extActive, kind: "failed", version: image.core.fell_back_from, effect: "rolled_back" };
+  } else if (extPendingRestart) {
+    extension = { active: extActive, kind: "pending_restart", version: extPendingRestart, effect: "services_restart" };
+  } else if (extPendingReboot) {
+    extension = { active: extActive, kind: "pending_reboot", version: extPendingReboot, effect: "host_reboot" };
+  } else if (extStaged) {
+    extension = { active: extActive, kind: "staged", version: extStaged, effect: "services_restart" };
+  } else if (extOffered) {
+    extension = { active: extActive, kind: "available", version: extOffered, effect: "services_restart" };
+  } else {
+    extension = { active: extActive, kind: "up_to_date", version: "", effect: "" };
+  }
+
+  const osActive = image.booted || "";
+  const osPending = pendingVersion(image);
+  const osStaged = image.available[0] ?? "";
+  const releaseOs = image.release.image || (availableRelease(image) ? image.release.latest : "");
+  const osOffered = releaseOs && osActive && compareVersions(releaseOs, osActive) > 0 ? releaseOs : "";
+
+  let osImage: ComponentRowState;
+  if (image.fell_back_from) {
+    osImage = { active: osActive, kind: "failed", version: image.fell_back_from, effect: "fallback_active" };
+  } else if (osPending) {
+    osImage = { active: osActive, kind: "pending_reboot", version: osPending, effect: "host_reboot" };
+  } else if (osStaged) {
+    osImage = { active: osActive, kind: "staged", version: osStaged, effect: "host_reboot" };
+  } else if (osOffered) {
+    osImage = { active: osActive, kind: "available", version: osOffered, effect: "host_reboot" };
+  } else {
+    osImage = { active: osActive, kind: "up_to_date", version: "", effect: "" };
+  }
+
+  return { extension, osImage };
+}
+
+export type HeroRunPhase = "downloading" | "staging" | "installing" | "restarting" | "rolling_back";
+
+export type HeroState =
+  | { mode: "running"; phase: HeroRunPhase; version: string }
+  | { mode: "waiting"; version: string; reboot: boolean }
+  | { mode: "failed_deploy"; kind: CoreDeploy["kind"]; result: CoreDeploy["result"]; version: string }
+  | { mode: "pending_reboot"; version: string; osVersion: string; extVersion: string }
+  | { mode: "pending_restart"; version: string }
+  | { mode: "staged"; version: string; reboot: boolean }
+  | { mode: "available"; version: string; reboot: boolean | undefined }
+  | { mode: "check_failed"; version: string }
+  | { mode: "current"; version: string };
+
+/** Derives the primary Release Hero state from host status, live operations, and queued jobs. */
+export function heroState(
+  image: ImageStatus,
+  activeDeploy: CoreDeploy | undefined,
+  failedDeploy: CoreDeploy | undefined,
+  hasQueuedUpdate: boolean,
+  away = false,
+): HeroState {
+  const staged = updateOf(image);
+  const offered = availableRelease(image);
+  const running = runningVersion(image);
+  const pendingOs = pendingVersion(image);
+  const pendingExtReboot = image.core.pending_reboot || "";
+  const pendingExtRestart = image.core.pending_restart || "";
+
+  if (activeDeploy && activeDeploy.kind !== "build" && activeDeploy.result === "running") {
+    let phase: HeroRunPhase;
+    if (activeDeploy.rolling_back) {
+      phase = "rolling_back";
+    } else if (activeDeploy.kind === "download") {
+      phase = activeDeploy.step === "prepare" ? "staging" : "downloading";
+    } else if (away || activeDeploy.step === "restart") {
+      phase = "restarting";
+    } else {
+      phase = "installing";
+    }
+    const version = activeDeploy.version || staged?.version || offered || pendingOs || running;
+    return { mode: "running", phase, version };
+  }
+
+  if (hasQueuedUpdate) {
+    const version = staged?.version || offered || running;
+    return { mode: "waiting", version, reboot: staged?.reboot ?? false };
+  }
+
+  if (failedDeploy && failedDeploy.kind !== "build") {
+    const version = failedDeploy.version || staged?.version || offered || running;
+    return { mode: "failed_deploy", kind: failedDeploy.kind, result: failedDeploy.result, version };
+  }
+
+  if (image.pending_reboot) {
+    const version =
+      pendingExtReboot && pendingOs
+        ? compareVersions(pendingExtReboot, pendingOs) > 0
+          ? pendingExtReboot
+          : pendingOs
+        : pendingExtReboot || pendingOs || running;
+    return { mode: "pending_reboot", version, osVersion: pendingOs, extVersion: pendingExtReboot };
+  }
+
+  if (pendingExtRestart) {
+    return { mode: "pending_restart", version: pendingExtRestart };
+  }
+
+  if (staged) {
+    return { mode: "staged", version: staged.version, reboot: staged.reboot };
+  }
+
+  if (offered) {
+    return { mode: "available", version: offered, reboot: releaseReboot(image) };
+  }
+
+  if (image.release.error) {
+    return { mode: "check_failed", version: running };
+  }
+
+  return { mode: "current", version: running };
+}
+
+/** Step status entries shown inline under the progress bar (completed steps + current active step). */
+export function activeStepPills(d: CoreDeploy, away = false): { id: DeployStep; state: "done" | "running" }[] {
+  const restartIdx = d.steps.indexOf("restart");
+  const cur = Math.max(deployStep(d), away && restartIdx >= 0 ? restartIdx : 0);
+  const out: { id: DeployStep; state: "done" | "running" }[] = [];
+  for (let i = 0; i < d.steps.length; i++) {
+    if (i < cur) out.push({ id: d.steps[i]!, state: "done" });
+    else if (i === cur) out.push({ id: d.steps[i]!, state: "running" });
+  }
+  return out;
 }

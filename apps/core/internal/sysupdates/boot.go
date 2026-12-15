@@ -191,7 +191,7 @@ func (m *Module) SetAutoInstall(ctx context.Context, at string) (ImageStatus, er
 	}
 	m.rel.mu.Lock()
 	st := m.releaseStateLocked()
-	st.AutoInstallAt, st.AutoTried = at, ""
+	st.AutoInstallAt, st.AutoTried, st.AutoDownloadTried = at, "", ""
 	m.saveReleaseLocked(st)
 	m.rel.mu.Unlock()
 	return m.ImageStatus(ctx)
@@ -242,7 +242,7 @@ func (m *Module) autoInstall(ctx context.Context) {
 		if len(img.Available) == 0 && len(img.Core.Available) > 0 {
 			kind = KindCoreUpdate
 		}
-		_, startErr = m.enqueueDeployJob(ctx, kind, reboot, false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
+		_, startErr = m.enqueueDeployJob(ctx, kind, reboot, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
 	} else {
 		_, startErr = m.start(ctx, KindInstall, "--reboot", reboot)
 	}

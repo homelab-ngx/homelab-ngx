@@ -72,7 +72,7 @@ const (
 	releaseURLEnv     = "HOMELAB_RELEASE_URL"
 	releaseKeyringEnv = "HOMELAB_RELEASE_KEYRING"
 
-	releaseCheckEvery = 24 * time.Hour
+	releaseCheckEvery = 2 * time.Hour
 	releaseTick       = 10 * time.Minute
 	releaseFile       = "image-release.json"
 	imageReleaseScope = "image-release:"
@@ -97,6 +97,9 @@ type ReleaseCheck struct {
 	Error     string     `json:"error,omitempty" doc:"Why the last check failed."`
 }
 
+// ErrBadVersion reports an invalid release version passed to download.
+var ErrBadVersion = errors.New("version: a release version such as 0.7.19")
+
 // releaseState is the release check's file: the check, and the release the
 // operator was told about.
 type releaseState struct {
@@ -104,8 +107,9 @@ type releaseState struct {
 	Notified string `json:"notified,omitempty"`
 	// AutoInstallAt is when a staged release installs by itself ("HH:MM";
 	// "" never), and AutoTried the version that was started for (boot.go).
-	AutoInstallAt string `json:"auto_install_at,omitempty"`
-	AutoTried     string `json:"auto_tried,omitempty"`
+	AutoInstallAt     string `json:"auto_install_at,omitempty"`
+	AutoTried         string `json:"auto_tried,omitempty"`
+	AutoDownloadTried string `json:"auto_download_tried,omitempty"`
 }
 
 type imageRelease struct {
@@ -409,21 +413,31 @@ func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
 
 // ── the work, in the transient unit ──────────────────────────────────────
 
-// download fetches the newest release's core when it is newer than the
-// host's, and its image when that is newer than the host's, and stages
-// them.
+// download fetches a release's core when it is newer than the host's, and
+// its image when that is newer than the host's, and stages them. When
+// x.o.Version is set, it downloads that exact version rather than /latest.
 func (x *deployRun) download(ctx context.Context) (string, string) {
 	x.step(StepVerify)
 	base := releaseURL()
-	v, err := latestRelease(ctx, base)
-	if err != nil {
-		return DeployFailed, "the release server: " + err.Error()
+	v := strings.TrimSpace(x.o.Version)
+	var err error
+	if v == "" {
+		v, err = latestRelease(ctx, base)
+		if err != nil {
+			return DeployFailed, "the release server: " + err.Error()
+		}
+	} else if !releaseVersionRE.MatchString(v) {
+		return DeployFailed, fmt.Sprintf("invalid release version %q", v)
 	}
 	x.d.Version = v
 	// A release's image is never newer than the release: one no newer than
 	// what the host has needs no more reading.
 	if !wantsRelease(v, v) {
-		x.unchanged("Up to date: the newest release is " + v)
+		if x.o.Version != "" {
+			x.unchanged("Up to date: release " + v + " is already on this host")
+		} else {
+			x.unchanged("Up to date: the newest release is " + v)
+		}
 		return DeployHealthy, ""
 	}
 	keys, err := releaseKeys()
@@ -612,12 +626,42 @@ func readReleaseImage(ctx context.Context, base, v string) string {
 	return ""
 }
 
+// CheckReleaseStatus asks the release server for its newest Release without
+// downloading or staging anything, and returns the updated ImageStatus.
+func (m *Module) CheckReleaseStatus(ctx context.Context) (ImageStatus, error) {
+	if !m.image {
+		return ImageStatus{}, ErrNotImageHost
+	}
+	m.CheckRelease(ctx)
+	return m.ImageStatus(ctx)
+}
+
 // DownloadRelease checks for a newer release and starts its download; when the
 // host is already up to date (or the check fails), it records the result
 // immediately without starting a background unit.
 func (m *Module) DownloadRelease(ctx context.Context) (CoreDeploy, error) {
+	return m.DownloadReleaseVersion(ctx, "")
+}
+
+// DownloadReleaseVersion downloads and stages a release. When version is
+// empty, it checks /latest first; when version is set, it downloads and stages
+// that exact release version without consulting /latest.
+func (m *Module) DownloadReleaseVersion(ctx context.Context, version string) (CoreDeploy, error) {
 	if !m.image {
 		return CoreDeploy{}, ErrNotImageHost
+	}
+	version = strings.TrimSpace(version)
+	if version != "" {
+		if !releaseVersionRE.MatchString(version) {
+			return CoreDeploy{}, ErrBadVersion
+		}
+		if !wantsRelease(version, version) {
+			return m.recordInstant(ctx, KindDownload, version, "Up to date: release "+version+" is already on this host", DeployHealthy, "")
+		}
+		if m.jobsService() != nil {
+			return m.enqueueDeployJob(ctx, KindDownload, "", version, false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		}
+		return m.start(ctx, KindDownload, "--version", version)
 	}
 	c := m.CheckRelease(ctx)
 	if c.Error != "" {
@@ -627,7 +671,7 @@ func (m *Module) DownloadRelease(ctx context.Context) (CoreDeploy, error) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindDownload, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	return m.start(ctx, KindDownload)
 }
@@ -650,14 +694,33 @@ func (m *Module) imageReleaseLoop(ctx context.Context) {
 	}
 }
 
-// releaseTick checks the server once a day and starts a download when it has
-// something newer; every tick, it tells the operator about a staged release.
+// releaseTick checks the release server every two hours. Scheduled checks stay
+// separate from downloads: when automatic updates are off, nothing is
+// downloaded or staged until the operator asks. When automatic updates are on,
+// newer releases are downloaded and staged, then installed at AutoInstallAt.
 func (m *Module) releaseTick(ctx context.Context) {
-	if c := m.Release(); c.CheckedAt == nil || m.now().Sub(*c.CheckedAt) >= releaseCheckEvery {
-		if c = m.CheckRelease(ctx); c.Error == "" && wantsRelease(c.Latest, c.Image) {
+	c := m.Release()
+	checked := false
+	if c.CheckedAt == nil || m.now().Sub(*c.CheckedAt) >= releaseCheckEvery {
+		c = m.CheckRelease(ctx)
+		checked = true
+	}
+	if autoAt := m.autoInstallAt(); autoAt != "" && c.Error == "" && c.Latest != "" && wantsRelease(c.Latest, c.Image) {
+		shouldDownload := checked
+		if !shouldDownload && inWindow(m.now(), autoAt, autoInstallWindow) {
+			m.rel.mu.Lock()
+			st := m.releaseStateLocked()
+			if st.AutoDownloadTried != c.Latest {
+				st.AutoDownloadTried = c.Latest
+				m.saveReleaseLocked(st)
+				shouldDownload = true
+			}
+			m.rel.mu.Unlock()
+		}
+		if shouldDownload {
 			var err error
 			if m.jobsService() != nil {
-				_, err = m.enqueueDeployJob(ctx, KindDownload, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
+				_, err = m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
 			} else {
 				_, err = m.start(ctx, KindDownload)
 			}

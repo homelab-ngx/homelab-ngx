@@ -5,7 +5,6 @@
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
-  import ChangelogCard from "#lib/components/core/ChangelogCard.svelte";
   import { changelogKey, fetchChangelog } from "#lib/components/core/changelog.ts";
   import DeployCard from "#lib/components/core/DeployCard.svelte";
   import ImageCard from "#lib/components/core/ImageCard.svelte";
@@ -44,7 +43,8 @@
   let error = $state("");
   let confirmReboot = $state(false);
   // Session-scoped tracking: a healthy op started in this tab becomes a quiet
-  // one-line notice; DeployCard stays only while running or on failure.
+  // one-line notice; build operations keep DeployCard, while release ops show
+  // progress and failures directly inside the Option A release hero card.
   let trackedId = $state<number | null>(null);
   let dismissedId = $state<number | null>(null);
   let instantNotice = $state<DeployNotice | null>(null);
@@ -57,12 +57,18 @@
       dismissedId !== latest.id &&
       (!latest.finished_at || Date.now() - Date.parse(latest.finished_at) < 10 * 60_000),
   );
-  const showDeploy = $derived(deploying || failedRecent);
+  const showBuildCard = $derived((deploying || failedRecent) && latest?.kind === "build");
+  const heroDeploy = $derived(
+    latest && latest.kind !== "build" && (latest.result === "running" || failedRecent) ? latest : undefined,
+  );
 
   const notice = $derived.by<DeployNotice | null>(() => {
     if (deploying) return null;
     if (tracked && tracked.result === "healthy" && dismissedId !== tracked.id) {
-      return deployNotice(tracked, image.data);
+      const n = deployNotice(tracked, image.data);
+      // When a download finishes, the Release Hero Card itself shows "Ready to install".
+      if (n.code === "downloaded") return null;
+      return n;
     }
     return instantNotice;
   });
@@ -158,12 +164,13 @@
   // An update restarts the daemon; that is expected, so the page waits and
   // does not report an error.
   const away = $derived(deploying && (!!image.error || !!deploys.error));
+  const rebootDisabled = $derived(deploying || !!queuedUpdate || !!image.data?.core.pending_restart);
 </script>
 
 <SettingsHead title="Updates" core>
   {#snippet actions()}
     {#if image.data}
-      <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot Host</button>
+      <button type="button" class="btn" disabled={rebootDisabled} onclick={() => (confirmReboot = true)}>Reboot Host</button>
     {/if}
   {/snippet}
 </SettingsHead>
@@ -182,16 +189,6 @@
       <button type="button" class="btn btn-sm" disabled={cancelDeferredPower.isPending} onclick={() => cancelDeferredPower.mutate()}>{deferredPower.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
     </p>
   {/if}
-  {#if queuedUpdate}
-    <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-      <span class="grow">
-        Host Update Queued
-        {#if queuedUpdate.wait?.detail}: {queuedUpdate.wait.detail}{/if}
-      </span>
-      <a href="/jobs" class="btn btn-sm">View Jobs</a>
-      <button type="button" class="btn btn-sm" disabled={cancelQueuedUpdate.isPending} onclick={() => cancelQueuedUpdate.mutate(queuedUpdate.id)}>Cancel Update</button>
-    </p>
-  {/if}
   {#if scheduled}
     <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-core-soft px-3 py-2 text-core">
       <span class="grow">{scheduled.action === "reboot" ? "Scheduled Reboot" : "Scheduled Shutdown"} <span class="tabular-nums">{clockTime(scheduled.at)}</span></span>
@@ -205,7 +202,7 @@
     </p>
   {/if}
 
-  {#if showDeploy && latest}
+  {#if showBuildCard && latest}
     <div class="mt-5">
       <DeployCard
         deploy={latest}
@@ -217,18 +214,26 @@
   {/if}
 
   {#if image.data}
-    {@const img = image.data}
-    <ImageCard image={img} busy={deploying} onReboot={() => (confirmReboot = true)} {onStarted}>
-      {#snippet changelog()}
-        <ChangelogCard image={img} releases={changelogQuery.data?.releases ?? []} loading={changelogQuery.isPending} />
-      {/snippet}
-    </ImageCard>
+    <ImageCard
+      image={image.data}
+      releases={changelogQuery.data?.releases ?? []}
+      changelogLoading={changelogQuery.isPending}
+      deploy={heroDeploy}
+      {away}
+      typical={heroDeploy ? typicalSeconds(heroDeploy, deploys.data ?? []) : undefined}
+      {queuedUpdate}
+      cancelingQueued={cancelQueuedUpdate.isPending}
+      onCancelQueued={(id) => cancelQueuedUpdate.mutate(id)}
+      busy={deploying}
+      onReboot={() => (confirmReboot = true)}
+      {onStarted}
+    />
   {:else if image.error && !deploying}
     <p class="mt-5 text-muted">{describe(image.error)}</p>
   {/if}
 
   {#if stackSettings.data}
-    <section class="card mt-5" aria-labelledby="stacks-h">
+    <section class="card mt-4" aria-labelledby="stacks-h">
       <h2 id="stacks-h" class="font-semibold">Stacks</h2>
       <div class="mt-3 flex items-center justify-between gap-3">
         <span>Quiet Dependency Updates</span>
@@ -239,7 +244,7 @@
           onChange={(on) => setQuiet.mutate(on)}
         />
       </div>
-      <p class="mt-1.5 text-xs text-muted">At night, weekly at most. App updates always wait.</p>
+      <p class="mt-1.5 text-xs text-muted">Dependency updates run at night, at most once a week. App updates require approval.</p>
     </section>
   {/if}
 </div>

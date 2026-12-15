@@ -219,7 +219,14 @@ func (m *Module) startDirect(ctx context.Context, kind string, extra ...string) 
 		return CoreDeploy{}, ErrDeployRunning
 	}
 	now := m.now()
-	d := CoreDeploy{Id: now.UnixMilli(), Kind: kind, Phase: "Starting", Steps: slices.Clone(deploySteps[kind]), Result: DeployRunning, StartedAt: now, FailedUnits: []string{}}
+	var version string
+	for i := 0; i+1 < len(extra); i++ {
+		if extra[i] == "--version" {
+			version = extra[i+1]
+			break
+		}
+	}
+	d := CoreDeploy{Id: now.UnixMilli(), Kind: kind, Version: version, Phase: "Starting", Steps: slices.Clone(deploySteps[kind]), Result: DeployRunning, StartedAt: now, FailedUnits: []string{}}
 	st := m.deploys()
 	if err := st.put(d); err != nil {
 		return CoreDeploy{}, fmt.Errorf("recording the update: %w", err)

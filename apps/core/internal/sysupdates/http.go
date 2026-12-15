@@ -46,6 +46,11 @@ type (
 			Force bool `json:"force,omitempty" doc:"Rebuild even when main HEAD is already running, installed or staged on this host."`
 		} `required:"false"`
 	}
+	downloadIn struct {
+		Body *struct {
+			Version string `json:"version,omitempty" doc:"Specific Release version (X.Y.Z) to download and stage; empty checks and downloads the latest Release."`
+		} `required:"false"`
+	}
 )
 
 // Register adds the sysupdates operations: the GETs are read scope, the
@@ -76,9 +81,15 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, imageOp("buildImage", "/system-updates/image/build",
 		"Build the OS Image and Live Extension from main.",
 		"Fetches main and runs image/build.sh; the result is staged in the update directory. Follow it in /system-updates/deploys."), h.build)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "checkRelease", Method: http.MethodPost, Path: "/system-updates/image/check", Tags: tags,
+		Summary:     "Check the release server for a newer Release without downloading or staging.",
+		Description: "Queries the release server for the newest published Release, reads its OS Image version and refreshes the release changelog. Downloads and stages nothing.",
+		Errors:      []int{http.StatusConflict},
+	}, h.check)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("downloadRelease", "/system-updates/image/download",
-		"Look for a newer Release and download it.",
-		"Checks the release server for its newest Release and, when its OS Image or Live Extension is newer than what the host has, downloads it, checks its signed checksums and stages it in the update directory. Nothing is installed. Follow it in /system-updates/deploys."), h.download)
+		"Look for a newer Release and download it, or download a specific Release version.",
+		"When `version` is omitted, checks the release server for its newest Release and downloads it if newer; when `version` is set, downloads that exact Release version without consulting `/latest`. Verifies signed checksums and stages files in the update directory. Nothing is installed. Follow it in /system-updates/deploys."), h.download)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("updateCoreExtension", "/system-updates/image/core",
 		"Update the Live Extension without a reboot.",
 		"Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. While the new extension is selected on disk before System Services restart, its state is `pending_restart`. If health checks fail, the previous Live Extension version is restored (`fallback` becomes `active`) and the failed version is marked `failed` so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead (deferred activation is reported as `pending_reboot`)."), h.updateCore)
@@ -123,8 +134,16 @@ func (h *HTTP) build(ctx context.Context, in *buildIn) (*httpx.Response[CoreDepl
 	return startOut(h.mod.StartBuild(ctx, force))
 }
 
-func (h *HTTP) download(ctx context.Context, _ *struct{}) (*httpx.Response[CoreDeploy], error) {
-	return startOut(h.mod.DownloadRelease(ctx))
+func (h *HTTP) check(ctx context.Context, _ *struct{}) (*httpx.Response[ImageStatus], error) {
+	return imageStatusOut(h.mod.CheckReleaseStatus(ctx))
+}
+
+func (h *HTTP) download(ctx context.Context, in *downloadIn) (*httpx.Response[CoreDeploy], error) {
+	version := ""
+	if in != nil && in.Body != nil {
+		version = in.Body.Version
+	}
+	return startOut(h.mod.DownloadReleaseVersion(ctx, version))
 }
 
 func (h *HTTP) updateCore(ctx context.Context, in *coreUpdateIn) (*httpx.Response[CoreDeploy], error) {
@@ -183,6 +202,8 @@ func startOut(d CoreDeploy, err error) (*httpx.Response[CoreDeploy], error) {
 	switch {
 	case errors.Is(err, ErrBadReboot):
 		return nil, httpx.BadRequest("invalid_reboot", "%s", err.Error())
+	case errors.Is(err, ErrBadVersion):
+		return nil, httpx.BadRequest("invalid_version", "%s", err.Error())
 	case errors.Is(err, ErrNotImageHost):
 		return nil, httpx.Conflict("not_image_host", "%s", err.Error())
 	case errors.Is(err, ErrDeployRunning):

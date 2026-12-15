@@ -26,25 +26,25 @@ import Harness from "./UpdatesPageHarness.test.svelte";
 
 const nowIso = () => new Date().toISOString();
 
-const image: ImageStatus = {
-  booted: "0.2.2",
+const baseImage = (): ImageStatus => ({
+  booted: "0.7.12",
   installed: [
-    { version: "0.2.2", state: "booted" },
-    { version: "0.2.1", state: "good" },
+    { version: "0.7.12", state: "booted" },
+    { version: "0.7.10", state: "good" },
   ],
   available: [],
   pending_reboot: false,
-  core: { active: "0.2.2", installed: ["0.2.2"], available: [] },
+  core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: [] },
   source: "github:example/example",
-  release: { url: "", latest: "0.2.2", checked_at: nowIso() },
-};
+  release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: nowIso() },
+});
 
 const deploy = (over: Partial<CoreDeploy>): CoreDeploy => ({
   id: 1,
   kind: "download",
   rev: "",
-  version: "0.2.2",
-  phase: "Up to date (0.2.2)",
+  version: "0.7.18",
+  phase: "Up to date (0.7.18)",
   steps: ["verify", "download", "prepare"],
   result: "healthy",
   reason: "",
@@ -55,16 +55,25 @@ const deploy = (over: Partial<CoreDeploy>): CoreDeploy => ({
   ...over,
 });
 
-function mockApi(deploys: CoreDeploy[], onPostDownload?: () => CoreDeploy, jobsData?: unknown, onGetJobs?: (params: unknown) => void) {
-  const get = vi.spyOn(api, "GET").mockImplementation(((path: string, opts?: unknown) => {
+function mockApi(
+  deploys: CoreDeploy[],
+  opts: {
+    image?: ImageStatus;
+    onPostCheck?: () => ImageStatus;
+    jobsData?: unknown;
+    onGetJobs?: (params: unknown) => void;
+  } = {},
+) {
+  let currentImage = opts.image ?? baseImage();
+  const get = vi.spyOn(api, "GET").mockImplementation(((path: string, reqOpts?: unknown) => {
     const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
     if (path === "/system-updates/deploys") return ok(deploys);
-    if (path === "/system-updates/image") return ok(image);
+    if (path === "/system-updates/image") return ok(currentImage);
     if (path === "/system-updates/changelog") return ok({ releases: [] });
     if (path === "/settings/assistant") return ok({ configured: false });
     if (path === "/jobs") {
-      onGetJobs?.(opts);
-      return ok(jobsData ?? { jobs: [], counts: { running: 0, queued: 0, unread_failed: 0 }, has_more: false });
+      opts.onGetJobs?.(reqOpts);
+      return ok(opts.jobsData ?? { jobs: [], counts: { running: 0, queued: 0, unread_failed: 0 }, has_more: false });
     }
     if (path === "/stacks-settings") return ok({ quiet_updates: "off" });
     if (path === "/system/power") {
@@ -73,14 +82,18 @@ function mockApi(deploys: CoreDeploy[], onPostDownload?: () => CoreDeploy, jobsD
     return ok(undefined);
   }) as never);
   const post = vi.spyOn(api, "POST").mockImplementation(((path: string) => {
-    if (path === "/system-updates/image/download" && onPostDownload) {
-      return Promise.resolve({ data: onPostDownload(), response: new Response(null, { status: 200 }) });
+    if (path === "/system-updates/image/check" && opts.onPostCheck) {
+      currentImage = opts.onPostCheck();
+      return Promise.resolve({ data: currentImage, response: new Response(null, { status: 200 }) });
     }
     return Promise.resolve({ data: undefined, response: new Response(null, { status: 200 }) });
   }) as never);
-  return () => {
-    get.mockRestore();
-    post.mockRestore();
+  return {
+    post,
+    restore() {
+      get.mockRestore();
+      post.mockRestore();
+    },
   };
 }
 
@@ -95,37 +108,36 @@ afterEach(cleanup);
 
 describe("Updates page", () => {
   it("reverts to the normal state after a healthy deploy instead of showing DeployCard", async () => {
-    const restore = mockApi([deploy({ id: 5, kind: "build", steps: ["fetch", "build", "prepare"], step: "prepare", phase: "Prepared 0.2.2", result: "healthy" })]);
+    const { restore } = mockApi([
+      deploy({ id: 5, kind: "build", steps: ["fetch", "build", "prepare"], step: "prepare", phase: "Prepared 0.7.18", result: "healthy" }),
+    ]);
     try {
       renderPage();
       await vi.waitFor(() => expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy());
       expect(document.body.textContent).not.toContain("Building from main");
       expect(document.body.textContent).not.toContain("Verify Signature");
-      expect(document.body.textContent).not.toContain("OS Image is up to date.");
     } finally {
       restore();
     }
   });
 
-  it("shows a quiet inline notice without step bars when Check now is up to date", async () => {
-    const instant = deploy({ id: 9, kind: "download", phase: "Up to date (0.2.2)", unchanged: true, result: "healthy" });
-    const restore = mockApi([], () => instant);
+  it("checks for updates via check-only endpoint without downloading", async () => {
+    const next = { ...baseImage(), release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: nowIso() } };
+    const { post, restore } = mockApi([], { onPostCheck: () => next });
     try {
       renderPage();
       const checkBtn = await vi.waitFor(() => screen.getByRole("button", { name: "Check for Updates" }));
       await fireEvent.click(checkBtn);
-      await vi.waitFor(() => expect(document.body.textContent).toContain("OS Image is up to date."));
-      expect(document.body.textContent).not.toContain("Verify Signature");
-
-      await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-      expect(document.body.textContent).not.toContain("OS Image is up to date.");
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Update to v0.7.19" })).toBeTruthy());
+      expect(post).toHaveBeenCalledWith("/system-updates/image/check");
+      expect(post).not.toHaveBeenCalledWith("/system-updates/image/download", expect.anything());
     } finally {
       restore();
     }
   });
 
-  it("shows a dismissible DeployCard for a recent failure", async () => {
-    const restore = mockApi([
+  it("shows a dismissible DeployCard for a recent build failure", async () => {
+    const { restore } = mockApi([
       deploy({ id: 12, kind: "build", steps: ["fetch", "build", "prepare"], step: "build", phase: "Build", result: "build_failed", reason: "build error" }),
     ]);
     try {
@@ -140,12 +152,11 @@ describe("Updates page", () => {
     }
   });
 
-  it("queries all jobs without a before cursor and shows queued update banner for job id >= 20", async () => {
+  it("queries all jobs without a before cursor and shows Waiting for jobs inside the release hero card", async () => {
     const calls: unknown[] = [];
-    const restore = mockApi(
-      [],
-      undefined,
-      {
+    const { restore } = mockApi([], {
+      image: { ...baseImage(), core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: ["0.7.19"] } },
+      jobsData: {
         jobs: [
           {
             id: 25,
@@ -156,7 +167,7 @@ describe("Updates page", () => {
             state: "queued",
             steps: ["apply", "restart", "health"],
             progress: null,
-            wait: { code: "jobs_running", detail: "Waiting for active jobs before Live Extension update." },
+            wait: { code: "jobs_running", detail: "The Live Extension will install after the backup finishes." },
             error: null,
             links: {},
             attempt: 1,
@@ -175,12 +186,13 @@ describe("Updates page", () => {
         counts: { running: 1, queued: 1, unread_failed: 0 },
         has_more: false,
       },
-      (opts) => calls.push(opts),
-    );
+      onGetJobs: (opts) => calls.push(opts),
+    });
     try {
       renderPage();
-      await vi.waitFor(() => expect(document.body.textContent).toContain("Host Update Queued"));
-      expect(document.body.textContent).toContain("Waiting for active jobs before Live Extension update.");
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Waiting for jobs"));
+      expect(document.body.textContent).toContain("The Live Extension will install after the backup finishes.");
+      expect(screen.getByRole("button", { name: "Cancel Update" })).toBeTruthy();
       expect(calls[0]).toEqual({ params: { query: { filter: "all", before: undefined, limit: 50 } } });
     } finally {
       restore();

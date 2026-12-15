@@ -24,8 +24,10 @@ import {
   removeMarketplace,
   removePoolDisk,
   removeStackLink,
+  checkImage,
   downloadImage,
   installImage,
+  updateCoreImage,
   iso,
   heal,
   newHost,
@@ -1447,9 +1449,17 @@ const posts: Acts<"post"> = {
     h.ignoredStacks.add(stack);
     return { status: 204 };
   },
-  "/system-updates/image/download": (h) => ({
+  "/system-updates/image/check": (h) => ({
+    status: 200,
+    body: checkImage(h),
+  }),
+  "/system-updates/image/download": (h, c) => ({
     status: 202,
-    body: downloadImage(h),
+    body: downloadImage(h, typeof c.body.version === "string" ? c.body.version : undefined),
+  }),
+  "/system-updates/image/core": (h) => ({
+    status: 202,
+    body: updateCoreImage(h),
   }),
   "/system-updates/image/release": (h, c) => ({
     status: 202,

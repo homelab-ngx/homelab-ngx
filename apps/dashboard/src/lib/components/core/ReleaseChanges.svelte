@@ -4,8 +4,9 @@
   interface Props {
     note: ReleaseNote;
     maxItems?: number;
+    hideLink?: boolean;
   }
-  let { note, maxItems }: Props = $props();
+  let { note, maxItems, hideLink = false }: Props = $props();
 
   const items = $derived(maxItems && maxItems > 0 ? note.changes.slice(0, maxItems) : note.changes);
   const extra = $derived((note.more ?? 0) + Math.max(0, note.changes.length - items.length));
@@ -24,10 +25,10 @@
   <p class="text-xs text-muted">Maintenance release.</p>
 {/if}
 
-{#if extra > 0 || note.url}
+{#if extra > 0 || (!hideLink && note.url)}
   <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
     {#if extra > 0}<span>+{extra} more</span>{/if}
-    {#if note.url}
+    {#if !hideLink && note.url}
       <a class="link" href={note.url} target="_blank" rel="noreferrer">View Release Notes</a>
     {/if}
   </p>

@@ -1,134 +1,207 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "#lib/api/client.ts";
-import type { ImageStatus } from "./core.ts";
+import { api, type Schema } from "#lib/api/client.ts";
+import type { ReleaseNote } from "./changelog.ts";
+import type { CoreDeploy, ImageStatus } from "./core.ts";
 import Harness from "./ImageCardHarness.test.svelte";
 
 const img = (over: Partial<ImageStatus> = {}): ImageStatus => ({
-  booted: "0.0.202611182048",
+  booted: "0.7.12",
   installed: [
-    { version: "0.0.202611182048", state: "booted" },
-    { version: "0.0.202611181531", state: "good" },
+    { version: "0.7.12", state: "booted" },
+    { version: "0.7.10", state: "good" },
   ],
   available: [],
   pending_reboot: false,
-  core: { active: "0.0.202611182129", installed: [], available: [] },
+  core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18", "0.7.17"], available: [] },
   source: "github:example/example",
-  release: { url: "", latest: "0.0.202611182129", checked_at: null },
+  release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: "2026-12-15T10:42:00Z" },
   ...over,
 });
-const show = (image: ImageStatus, onStarted?: (d: import("./core.ts").CoreDeploy) => void) =>
-  render(Harness, { props: { client: new QueryClient(), image, onStarted } });
+
+const sampleNotes: ReleaseNote[] = [
+  {
+    version: "0.7.19",
+    date: "2026-12-15",
+    changes: [
+      { area: "dashboard", text: "Show which jobs are waiting for a backup to finish." },
+      { area: "image", text: "Fix a startup delay on hosts with USB disks." },
+    ],
+    url: "https://github.com/homelab-ngx/homelab-ngx/releases/tag/v0.7.19",
+  },
+  {
+    version: "0.7.18",
+    date: "2026-12-12",
+    changes: [{ area: "dashboard", text: "Show the active Live Extension version after a restart." }],
+    url: "https://github.com/homelab-ngx/homelab-ngx/releases/tag/v0.7.18",
+  },
+  {
+    version: "0.7.17",
+    date: "2026-12-10",
+    changes: [{ area: "storage", text: "Show free space before adding a disk to a pool." }],
+  },
+];
+
+const show = (
+  image: ImageStatus,
+  opts: {
+    releases?: readonly ReleaseNote[];
+    deploy?: CoreDeploy;
+    queuedUpdate?: Schema<"Job">;
+    busy?: boolean;
+    onStarted?: (d: CoreDeploy) => void;
+    onChecked?: (st: ImageStatus) => void;
+    onReboot?: () => void;
+  } = {},
+) => render(Harness, { props: { client: new QueryClient(), image, ...opts } });
+
 const text = () => document.body.textContent ?? "";
 
 afterEach(cleanup);
 
 describe("ImageCard", () => {
-  it("offers the newest download as one update and lists no older one", () => {
-    show(img({ available: ["0.2.2", "0.1.0"], core: { active: "0.0.202611182129", installed: [], available: ["0.2.2", "0.1.0"] } }));
-    expect(screen.getByRole("button", { name: "Update to 0.2.2" })).toBeTruthy();
-    expect(text()).toContain("Staged");
-    expect(text()).toContain("Requires reboot");
-    expect(text()).not.toContain("0.1.0");
-  });
-  it("labels installed images by role and omits the normal count", () => {
-    show(img());
+  it("shows Up to date, component versions, standalone changelog, and Check for Updates when current", () => {
+    show(img(), { releases: sampleNotes });
     expect(text()).toContain("Up to date");
-    expect(text()).toContain("OS Images");
-    expect(text()).toContain("Active");
-    expect(text()).toContain("Fallback");
-    expect(text()).not.toContain("2 installed");
-    expect(text()).not.toMatch(/\bgood\b|staged|Install\b/);
+    expect(text()).toContain("Live Extension");
+    expect(text()).toContain("0.7.18");
+    expect(text()).toContain("OS Image");
+    expect(text()).toContain("0.7.12");
+    expect(text()).toContain("Show the active Live Extension version after a restart.");
+    expect(text()).toContain("Versions on This Host");
+    expect(text()).toContain("Earlier Releases");
+    expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
   });
-  it("asks for the reboot when an update waits for one", () => {
-    show(img({ pending_reboot: true, installed: [{ version: "0.2.2", state: "pending" }, { version: "0.0.202611182048", state: "booted" }] }));
-    expect(text()).toContain("Pending reboot");
-    expect(screen.getByRole("button", { name: "Reboot Host" })).toBeTruthy();
-  });
-  it("says a version that did not start, outside the fold", () => {
-    show(img({ fell_back_from: "0.2.2", installed: [{ version: "0.2.2", state: "bad" }, { version: "0.0.202611182048", state: "booted" }] }));
-    expect(text()).toContain("OS Image 0.2.2 failed to start.");
-  });
-  it("shows the core and the image apart, with no row for the core", () => {
-    show(img());
-    const field = (name: string) => [...document.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
-    expect(field("Live Extension")).toBe("0.0.202611182129");
-    expect(field("OS Image")).toBe("0.0.202611182048");
-    expect(field("Running")).toBeUndefined();
-    expect(text()).not.toContain("Dashboard");
-  });
-  it("says whether the newest release needs a reboot before it is downloaded", () => {
-    const release = (image: string) => ({ url: "", latest: "0.2.2", image, checked_at: null });
-    show(img({ release: release("0.0.202611182048") }));
-    expect(text()).toContain("No reboot required");
-    cleanup();
-    show(img({ release: release("0.2.2") }));
-    expect(text()).toContain("Requires reboot");
-  });
-  it("offers to download when a newer release exists on the server", () => {
-    show(img({ release: { url: "", latest: "0.2.2", checked_at: null } }));
-    expect(text()).toContain("Update available");
-    expect(screen.getByRole("button", { name: "Download 0.2.2" })).toBeTruthy();
-  });
-  it("hides the build without a source", () => {
-    show(img({ source: "" }));
-    expect(screen.queryByRole("button", { name: "Build from Main" })).toBeNull();
-  });
-  it("reports the returned deploy to onStarted when Check now runs", async () => {
-    const returned = {
-      id: 42,
-      kind: "download",
-      rev: "",
-      version: "0.2.2",
-      phase: "Up to date (0.2.2)",
-      unchanged: true,
-      steps: ["verify", "download", "prepare"],
-      result: "healthy",
-      reason: "",
-      failed_units: [],
-      started_at: "2026-11-27T10:00:00Z",
-      finished_at: "2026-11-27T10:00:00Z",
-      log: "",
-    };
+
+  it("calls check-only endpoint without starting a download on Check for Updates", async () => {
+    const updated = img({ release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: "2026-12-15T10:50:00Z" } });
     const post = vi.spyOn(api, "POST").mockResolvedValue({
-      data: returned,
+      data: updated,
       response: new Response(null, { status: 200 }),
     } as never);
-    const onStarted = vi.fn();
+    const onChecked = vi.fn();
     try {
-      show(img(), onStarted);
+      show(img(), { releases: sampleNotes, onChecked });
       await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
-      await vi.waitFor(() => expect(onStarted).toHaveBeenCalledWith(returned));
+      await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/system-updates/image/check"));
+      expect(onChecked).toHaveBeenCalledWith(updated);
+      expect(post).not.toHaveBeenCalledWith("/system-updates/image/download", expect.anything());
     } finally {
       post.mockRestore();
     }
   });
-  it("warns when rebooting now would interrupt a running backup", async () => {
+
+  it("shows release hero, changelog, reboot indicator, and pins displayed version on Update click", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: 10,
+        kind: "download",
+        rev: "",
+        version: "0.7.19",
+        phase: "Verify signature",
+        step: "verify",
+        steps: ["verify", "download", "prepare"],
+        result: "running",
+        reason: "",
+        failed_units: [],
+        started_at: "2026-12-15T10:50:00Z",
+        finished_at: null,
+        log: "",
+      },
+      response: new Response(null, { status: 202 }),
+    } as never);
+    const onStarted = vi.fn();
+    try {
+      show(img({ release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: "2026-12-15T10:42:00Z" } }), {
+        releases: sampleNotes,
+        onStarted,
+      });
+      expect(text()).toContain("Homelab-ngx v0.7.19");
+      expect(text()).toContain("Update available");
+      expect(text()).toContain("Reboot required");
+      expect(text()).toContain("Show which jobs are waiting for a backup to finish.");
+      const cta = screen.getByRole("button", { name: "Update to v0.7.19" });
+      await fireEvent.click(cta);
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith("/system-updates/image/download", { body: { version: "0.7.19" } }),
+      );
+      expect(onStarted).toHaveBeenCalled();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it("shows No reboot required for a Live Extension-only release and keeps OS Image Up to date", () => {
+    show(img({ release: { url: "", latest: "0.7.19", image: "0.7.12", checked_at: "2026-12-15T10:42:00Z" } }), {
+      releases: sampleNotes,
+    });
+    expect(text()).toContain("Homelab-ngx v0.7.19");
+    expect(text()).toContain("No reboot required");
+    expect(text()).toContain("Available 0.7.19");
+    expect(text()).toContain("Up to date");
+  });
+
+  it("shows downloading and staging progress inline inside the release hero card", () => {
+    const downloading: CoreDeploy = {
+      id: 21,
+      kind: "download",
+      rev: "",
+      version: "0.7.19",
+      phase: "Download",
+      step: "download",
+      steps: ["verify", "download", "prepare"],
+      result: "running",
+      reason: "",
+      failed_units: [],
+      started_at: new Date(Date.now() - 38_000).toISOString(),
+      finished_at: null,
+      log: "",
+    };
+    show(img({ release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: "2026-12-15T10:42:00Z" } }), {
+      releases: sampleNotes,
+      deploy: downloading,
+      busy: true,
+    });
+    expect(text()).toContain("Downloading");
+    expect(text()).toContain("Signature verified");
+    expect(text()).toContain("Download files");
+    cleanup();
+
+    show(img({ release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: "2026-12-15T10:42:00Z" } }), {
+      releases: sampleNotes,
+      deploy: { ...downloading, step: "prepare", phase: "Prepare" },
+      busy: true,
+    });
+    expect(text()).toContain("Staging");
+    expect(text()).toContain("Downloaded");
+    expect(text()).toContain("Prepare files");
+  });
+
+  it("shows Ready to install for staged release and opens reboot choices modal", async () => {
     const get = vi.spyOn(api, "GET").mockResolvedValue({
-      data: { phase: "idle", steps: [], busy: ["backup All stacks except Immich"], affected_jobs: [], frozen: [], boot_id: "b1", expected_seconds: 90 },
+      data: { phase: "idle", steps: [], busy: ["backup Nightly"], affected_jobs: [], frozen: [], boot_id: "b1", expected_seconds: 90 },
       response: new Response(null, { status: 200 }),
     } as never);
     try {
-      show(img({ available: ["0.2.2"], core: { active: "0.0.202611182129", installed: [], available: ["0.2.2"] } }));
-      await fireEvent.click(screen.getByRole("button", { name: "Update to 0.2.2" }));
-      expect(text()).not.toContain("Interrupted:");
-      expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+      show(img({ available: ["0.7.19"], core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: ["0.7.19"] } }), {
+        releases: sampleNotes,
+      });
+      expect(text()).toContain("Ready to install");
+      await fireEvent.click(screen.getByRole("button", { name: "Install v0.7.19" }));
+      expect(screen.getByRole("button", { name: "Install" })).toBeTruthy();
 
       await fireEvent.click(screen.getByLabelText("Now"));
-      await vi.waitFor(() => expect(text()).toContain("backup All stacks except Immich"));
-      expect(text()).toContain("Interrupted:");
+      await vi.waitFor(() => expect(text()).toContain("backup Nightly"));
       expect(screen.getByRole("button", { name: "Update Anyway" })).toBeTruthy();
-
-      await fireEvent.click(screen.getByLabelText("At"));
-      expect(text()).not.toContain("Interrupted:");
-      expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Update When Jobs Finish" })).toBeTruthy();
     } finally {
       get.mockRestore();
     }
   });
-  it("offers Update When Jobs Finish by default for a Live Extension update during active work", async () => {
+
+  it("offers Update When Jobs Finish for a staged Live Extension during active work and posts to /image/core", async () => {
     const get = vi.spyOn(api, "GET").mockResolvedValue({
       data: {
         phase: "idle",
@@ -144,21 +217,19 @@ describe("ImageCard", () => {
       response: new Response(null, { status: 200 }),
     } as never);
     const post = vi.spyOn(api, "POST").mockResolvedValue({
-      data: { id: 12, job_id: 12, kind: "install", rev: "", phase: "Queued", steps: ["apply"], result: "running", reason: "", failed_units: [], started_at: "2026-12-15T18:00:00Z", finished_at: null, log: "" },
+      data: { id: 12, job_id: 12, kind: "core-update", rev: "", phase: "Queued", steps: ["apply", "restart", "health"], result: "running", reason: "", failed_units: [], started_at: "2026-12-15T18:00:00Z", finished_at: null, log: "" },
       response: new Response(null, { status: 202 }),
     } as never);
     try {
-      // Live Extension-only update (no OS Image available).
-      show(img({ available: [], core: { active: "0.7.0", installed: ["0.7.0"], available: ["0.7.1"] } }));
+      show(img({ available: [], core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: ["0.7.19"] } }), {
+        releases: sampleNotes,
+      });
       await vi.waitFor(() => expect(get).toHaveBeenCalled());
-      await fireEvent.click(screen.getByRole("button", { name: "Update to 0.7.1" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Install v0.7.19" }));
       await vi.waitFor(() => expect(text()).toContain("Backup Run: Nightly"));
-      expect(screen.getByRole("button", { name: "Update When Jobs Finish" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Update Now" })).toBeTruthy();
-
       await fireEvent.click(screen.getByRole("button", { name: "Update When Jobs Finish" }));
       await vi.waitFor(() =>
-        expect(post).toHaveBeenCalledWith("/system-updates/image/release", { body: { reboot: "", wait_for_jobs: true } }),
+        expect(post).toHaveBeenCalledWith("/system-updates/image/core", { body: { wait_for_jobs: true } }),
       );
     } finally {
       get.mockRestore();
@@ -166,31 +237,114 @@ describe("ImageCard", () => {
     }
   });
 
-  it("distinguishes running Live Extension version from pending restart and deferred pending reboot versions", () => {
-    const field = (name: string) => [...document.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
+  it("shows Pending reboot and Pending restart states independently per component", () => {
     show(
       img({
-        booted: "0.7.0",
-        core: { active: "0.7.1", running: "0.7.0", pending_restart: "0.7.1", installed: ["0.7.1", "0.7.0"], available: [] },
+        pending_reboot: true,
+        installed: [
+          { version: "0.7.19", state: "pending", tries_left: 3 },
+          { version: "0.7.12", state: "booted" },
+        ],
+        core: { active: "0.7.19", running: "0.7.19", installed: ["0.7.19", "0.7.18"], available: [] },
       }),
+      { releases: sampleNotes },
     );
-    expect(field("Live Extension")).toBe("0.7.0");
-    expect(text()).toContain("Pending restart 0.7.1");
-    expect(text()).toContain("Pending restart");
+    expect(text()).toContain("Pending reboot");
+    expect(text()).toContain("Reboot the host to activate OS Image 0.7.19.");
+    expect(screen.getByRole("button", { name: "Reboot Host" })).toBeTruthy();
     cleanup();
 
     show(
       img({
-        booted: "0.7.0",
-        pending_reboot: true,
+        core: { active: "0.7.19", running: "0.7.18", pending_restart: "0.7.19", installed: ["0.7.19", "0.7.18"], available: [] },
+      }),
+      { releases: sampleNotes },
+    );
+    expect(text()).toContain("Pending restart");
+    expect(text()).toContain("System Services will restart automatically. Stacks will keep running.");
+  });
+
+  it("keeps component failures separate so one failure does not mark the other failed", () => {
+    // OS Image failed to boot, Live Extension is Up to date.
+    show(
+      img({
+        fell_back_from: "0.7.19",
         installed: [
-          { version: "0.8.0", state: "pending" },
-          { version: "0.7.0", state: "booted" },
+          { version: "0.7.19", state: "bad" },
+          { version: "0.7.12", state: "booted" },
         ],
-        core: { active: "0.7.0", running: "0.7.0", pending_reboot: "0.8.0", installed: ["0.7.0"], available: ["0.8.0"] },
+        core: { active: "0.7.18", running: "0.7.18", installed: ["0.7.18"], available: [] },
+        release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: "2026-12-15T10:42:00Z" },
       }),
     );
-    expect(field("Live Extension")).toBe("0.7.0");
-    expect(text()).toContain("Pending reboot 0.8.0");
+    expect(text()).toContain("Failed 0.7.19");
+    expect(text()).toContain("Fallback active");
+    expect(text()).toContain("Up to date");
+    cleanup();
+
+    // Live Extension rolled back, OS Image is Up to date.
+    show(
+      img({
+        core: { active: "0.7.18", running: "0.7.18", fell_back_from: "0.7.19", installed: ["0.7.19", "0.7.18"], available: [] },
+        release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: "2026-12-15T10:42:00Z" },
+      }),
+    );
+    expect(text()).toContain("Failed 0.7.19");
+    expect(text()).toContain("Rolled back");
+    expect(text()).toContain("Up to date");
+  });
+
+  it("shows failed check (offline) and failed download with View Logs and Retry", async () => {
+    show(
+      img({
+        release: { url: "", latest: "0.7.18", image: "0.7.12", checked_at: "2026-12-15T10:42:00Z", error: "dial tcp: no such host" },
+      }),
+      { releases: sampleNotes },
+    );
+    expect(text()).toContain("Check failed");
+    expect(text()).toContain("Could not reach the release server");
+    expect(text()).toContain("dial tcp: no such host");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    cleanup();
+
+    const failed: CoreDeploy = {
+      id: 33,
+      kind: "download",
+      rev: "",
+      version: "0.7.19",
+      phase: "Download",
+      step: "download",
+      steps: ["verify", "download", "prepare"],
+      result: "failed",
+      reason: "The release server timed out",
+      failed_units: [],
+      started_at: "2026-12-15T10:42:00Z",
+      finished_at: "2026-12-15T10:43:00Z",
+      log: "GET 0.7.19: context deadline exceeded",
+    };
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { ...failed, id: 34, result: "running", finished_at: null },
+      response: new Response(null, { status: 202 }),
+    } as never);
+    try {
+      show(img({ release: { url: "", latest: "0.7.19", image: "0.7.19", checked_at: "2026-12-15T10:42:00Z" } }), {
+        releases: sampleNotes,
+        deploy: failed,
+      });
+      expect(text()).toContain("Download failed");
+      expect(text()).toContain("The release server timed out");
+      expect(screen.getByRole("button", { name: "View Logs" })).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith("/system-updates/image/download", { body: { version: "0.7.19" } }),
+      );
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it("hides Development without a source", () => {
+    show(img({ source: "" }));
+    expect(screen.queryByText("Development")).toBeNull();
   });
 });

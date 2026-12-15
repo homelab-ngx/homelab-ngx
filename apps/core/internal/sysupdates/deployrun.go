@@ -36,6 +36,8 @@ type RunOptions struct {
 	Reboot string
 	// Force rebuilds from main even when HEAD is already on this host.
 	Force bool
+	// Version pins KindDownload to a specific release version; empty fetches /latest.
+	Version string
 }
 
 // deployRun is one update in its own process.

@@ -240,6 +240,18 @@ describe("the demo's API", () => {
     expect((await d.post("/backups/1/cancel")).status).toBe(409);
   });
 
+  it("checks for updates without downloading or staging", async () => {
+    const d = demo();
+    const before = await d.get<Schema<"ImageStatus">>("/system-updates/image");
+    expect(before.available).toEqual([]);
+    expect(before.core.available).toEqual([]);
+    const res = await d.post<Schema<"ImageStatus">>("/system-updates/image/check");
+    expect(res.status).toBe(200);
+    expect(res.body.available).toEqual([]);
+    expect(res.body.core.available).toEqual([]);
+    expect(res.body.release.latest).toBe("0.2.6");
+  });
+
   it("downloads the new image, installs it and boots it", async () => {
     const d = demo();
     await d.post("/system-updates/image/download");

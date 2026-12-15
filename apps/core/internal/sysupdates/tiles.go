@@ -25,8 +25,29 @@ func tile(st ImageStatus) tilestatus.TileStatus {
 	switch {
 	case st.FellBackFrom != "" || st.Core.FellBackFrom != "" || st.BootCheck != "":
 		return tilestatus.Of(tilestatus.Bad)
-	case st.PendingReboot || len(st.Available) > 0 || len(st.Core.Available) > 0:
+	case st.PendingReboot || st.Core.PendingRestart != "" || len(st.Available) > 0 || len(st.Core.Available) > 0 || hasNewerRelease(st):
 		return tilestatus.Of(tilestatus.Info)
 	}
 	return tilestatus.TileStatus{}
+}
+
+func hasNewerRelease(st ImageStatus) bool {
+	if st.Release.Latest == "" {
+		return false
+	}
+	img := st.Release.Image
+	if img == "" {
+		img = st.Release.Latest
+	}
+	if st.Booted != "" && compareVersions(img, st.Booted) > 0 {
+		return true
+	}
+	core := st.Core.Running
+	if core == "" {
+		core = st.Core.Active
+	}
+	if core != "" && compareVersions(st.Release.Latest, core) > 0 {
+		return true
+	}
+	return false
 }

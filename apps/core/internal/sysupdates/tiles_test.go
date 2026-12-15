@@ -14,6 +14,8 @@ func TestTile(t *testing.T) {
 		want tilestatus.TileState
 	}{
 		{"up to date", ImageStatus{Booted: "3"}, tilestatus.None},
+		{"release available", ImageStatus{Booted: "0.7.12", Core: CoreExtension{Running: "0.7.18"}, Release: ReleaseCheck{Latest: "0.7.19", Image: "0.7.12"}}, tilestatus.Info},
+		{"pending restart", ImageStatus{Booted: "0.7.12", Core: CoreExtension{Running: "0.7.18", PendingRestart: "0.7.19"}}, tilestatus.Info},
 		{"reboot to finish", ImageStatus{PendingReboot: true}, tilestatus.Info},
 		{"image ready", ImageStatus{Available: []string{"4"}}, tilestatus.Info},
 		{"core ready", ImageStatus{Core: CoreExtension{Available: []string{"0.5.0"}}}, tilestatus.Info},

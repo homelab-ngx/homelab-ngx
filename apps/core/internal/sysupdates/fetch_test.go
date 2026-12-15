@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,8 +18,11 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -508,5 +512,281 @@ func TestACoreOnlyReleaseIsNotifiedWithoutAReboot(t *testing.T) {
 	m.rel.mu.Unlock()
 	if notified != "" || len(n.sent) != 1 {
 		t.Fatalf("after the core update: marker %q, sent %d", notified, len(n.sent))
+	}
+}
+
+func newSysupdatesAPI(m *Module) http.Handler {
+	mux := http.NewServeMux()
+	api := humago.New(mux, huma.DefaultConfig("test", "0"))
+	NewHTTP(m).Register(httpx.APIs{Operator: api})
+	return mux
+}
+
+func TestCheckWithoutDownload(t *testing.T) {
+	root := imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+	rel.mu.Lock()
+	rel.files["changelog.json"] = []byte(`{"releases":[{"version":"0.7.19","changes":[{"area":"dashboard","text":"separate check from download"}]}]}`)
+	rel.mu.Unlock()
+
+	f := cmdrunnertest.NewFake()
+	stateDir := filepath.Join(root, "state")
+	_ = os.MkdirAll(stateDir, 0o755)
+	m := &Module{dir: stateDir, image: true, r: f, now: time.Now}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/system-updates/image/check", nil)
+	newSysupdatesAPI(m).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /system-updates/image/check = %d: %s", rec.Code, rec.Body.String())
+	}
+	var st ImageStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if st.Release.Latest != "0.7.19" || st.Release.Image != "0.7.19" || st.Release.Error != "" || st.Release.CheckedAt == nil {
+		t.Fatalf("release = %+v", st.Release)
+	}
+	if len(st.Available) != 0 || len(st.Core.Available) != 0 || len(staged(t)) != 0 {
+		t.Fatalf("check staged files: avail=%v core=%v disk=%v", st.Available, st.Core.Available, staged(t))
+	}
+	if len(f.CallsMatching("systemd-run")) != 0 {
+		t.Fatalf("check should not start systemd-run")
+	}
+	if rel.fetched("0.7.19/core/homelab-core_0.7.19.raw") || rel.fetched("0.7.19/homelab_0.7.19.efi") {
+		t.Fatalf("check downloaded release payload files: %v", rel.got)
+	}
+	if cl := m.Changelog(context.Background()); len(cl.Releases) != 1 || cl.Releases[0].Version != "0.7.19" {
+		t.Fatalf("changelog not refreshed on check: %+v", cl)
+	}
+}
+
+func TestScheduledCheckAutoUpdatesOffDoesNotDownload(t *testing.T) {
+	root := imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl", "is-active", deployUnit).Reply("inactive\n")
+	f.On("systemd-run").Reply("")
+	stateDir := filepath.Join(root, "state")
+	_ = os.MkdirAll(stateDir, 0o755)
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	m := &Module{dir: stateDir, image: true, r: f, now: func() time.Time { return now }}
+	ctx := context.Background()
+
+	// First tick checks and records the new release, but downloads nothing because auto-updates are off.
+	m.releaseTick(ctx)
+	if got := m.Release(); got.Latest != "0.7.19" || got.Error != "" || got.CheckedAt == nil {
+		t.Fatalf("after first tick: %+v", got)
+	}
+	if len(f.CallsMatching("systemd-run")) != 0 || len(staged(t)) != 0 {
+		t.Fatalf("auto-updates off should not download: calls=%d staged=%v", len(f.CallsMatching("systemd-run")), staged(t))
+	}
+
+	// Before 2 hours elapse, releaseTick does not re-check.
+	rel.add(t, key, "0.7.20", "0.7.20")
+	now = now.Add(releaseCheckEvery - time.Minute)
+	m.releaseTick(ctx)
+	if got := m.Release(); got.Latest != "0.7.19" {
+		t.Fatalf("checked before 2h interval: %+v", got)
+	}
+
+	// At 2 hours, releaseTick checks again and still downloads nothing.
+	now = now.Add(time.Minute)
+	m.releaseTick(ctx)
+	if got := m.Release(); got.Latest != "0.7.20" {
+		t.Fatalf("did not re-check at 2h interval: %+v", got)
+	}
+	if len(f.CallsMatching("systemd-run")) != 0 || len(staged(t)) != 0 {
+		t.Fatalf("auto-updates off should still not download after 2h check")
+	}
+}
+
+func TestScheduledCheckAutoUpdatesOnDownloadsAndInstalls(t *testing.T) {
+	root := imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl", "is-active", deployUnit).Reply("inactive\n")
+	f.On("systemd-run").Reply("")
+	stateDir := filepath.Join(root, "state")
+	_ = os.MkdirAll(stateDir, 0o755)
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
+	m := &Module{dir: stateDir, image: true, r: f, now: func() time.Time { return now }}
+	ctx := context.Background()
+
+	if _, err := m.SetAutoInstall(ctx, "03:30"); err != nil {
+		t.Fatalf("SetAutoInstall: %v", err)
+	}
+	m.releaseTick(ctx)
+	calls := f.CallsMatching("systemd-run")
+	if len(calls) != 1 || !strings.Contains(strings.Join(calls[0].Args, " "), "--kind download") {
+		t.Fatalf("auto-updates on did not start download: %+v", calls)
+	}
+
+	// Once downloaded and staged, autoInstall runs during the 03:30 window.
+	if res, why := downloadRun(t).download(ctx); res != DeployHealthy {
+		t.Fatalf("download: %s: %s", res, why)
+	}
+	now = time.Date(2026, 12, 16, 3, 35, 0, 0, time.Local)
+	m.releaseTick(ctx)
+	calls = f.CallsMatching("systemd-run")
+	if len(calls) != 2 || !strings.Contains(strings.Join(calls[1].Args, " "), "--kind install") {
+		t.Fatalf("auto-updates on did not start install in window: %+v", calls)
+	}
+}
+
+func TestDownloadPinnedVersionWhenNewerReleaseAppears(t *testing.T) {
+	root := imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl", "is-active", deployUnit).Reply("inactive\n")
+	f.On("systemd-run").Reply("")
+	stateDir := filepath.Join(root, "state")
+	_ = os.MkdirAll(stateDir, 0o755)
+	m := &Module{dir: stateDir, image: true, r: f, now: time.Now}
+	ctx := context.Background()
+
+	// Operator checks and sees 0.7.19.
+	if c := m.CheckRelease(ctx); c.Latest != "0.7.19" {
+		t.Fatalf("initial check = %+v", c)
+	}
+
+	// Before the operator clicks "Update to v0.7.19", 0.7.20 is published as /latest.
+	rel.add(t, key, "0.7.20", "0.7.20")
+
+	// API request pins version 0.7.19 and passes --version 0.7.19 to core-deploy.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/system-updates/image/download", strings.NewReader(`{"version":"0.7.19"}`))
+	req.Header.Set("Content-Type", "application/json")
+	newSysupdatesAPI(m).ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("POST /system-updates/image/download = %d: %s", rec.Code, rec.Body.String())
+	}
+	var started CoreDeploy
+	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil {
+		t.Fatalf("unmarshal deploy: %v", err)
+	}
+	if started.Version != "0.7.19" {
+		t.Fatalf("started deploy version = %q, want 0.7.19", started.Version)
+	}
+	calls := f.CallsMatching("systemd-run")
+	if len(calls) != 1 || !strings.Contains(strings.Join(calls[0].Args, " "), "--version 0.7.19") {
+		t.Fatalf("systemd-run args = %+v, want --version 0.7.19", calls)
+	}
+
+	// Executing the pinned download stages 0.7.19, never 0.7.20.
+	x := downloadRun(t)
+	x.o.Version = "0.7.19"
+	if res, why := x.download(ctx); res != DeployHealthy {
+		t.Fatalf("pinned download: %s: %s", res, why)
+	}
+	if x.d.Version != "0.7.19" {
+		t.Fatalf("deploy version = %q, want 0.7.19", x.d.Version)
+	}
+	want := []string{
+		"core/homelab-core_0.7.19.raw",
+		"homelab_0.7.19.efi",
+		"homelab_0.7.19.root-verity.2c7357ed-ebd2-46d9-aec1-23d437ec2bf5.raw",
+		"homelab_0.7.19.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw",
+	}
+	if got := staged(t); !slices.Equal(got, want) {
+		t.Fatalf("staged = %v, want %v", got, want)
+	}
+	if rel.fetched("0.7.20/SHA256SUMS") || rel.fetched("0.7.20/core/homelab-core_0.7.20.raw") {
+		t.Fatalf("pinned download fetched newer release 0.7.20: %v", rel.got)
+	}
+
+	// Invalid version is rejected with 400.
+	badRec := httptest.NewRecorder()
+	badReq := httptest.NewRequest(http.MethodPost, "/system-updates/image/download", strings.NewReader(`{"version":"../bad"}`))
+	badReq.Header.Set("Content-Type", "application/json")
+	newSysupdatesAPI(m).ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid version status = %d, want 400", badRec.Code)
+	}
+}
+
+func TestFailedCheckOfflinePreservesPriorRelease(t *testing.T) {
+	root := imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+
+	stateDir := filepath.Join(root, "state")
+	_ = os.MkdirAll(stateDir, 0o755)
+	m := &Module{dir: stateDir, image: true, now: time.Now}
+
+	// Succeed once so a previous check exists.
+	if c := m.CheckRelease(context.Background()); c.Latest != "0.7.19" || c.Error != "" {
+		t.Fatalf("initial check = %+v", c)
+	}
+
+	// Go offline.
+	t.Setenv(releaseURLEnv, "http://127.0.0.1:1")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/system-updates/image/check", nil)
+	newSysupdatesAPI(m).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("offline check status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var st ImageStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if st.Release.Error == "" || st.Release.CheckedAt == nil {
+		t.Fatalf("expected offline check error and timestamp, got %+v", st.Release)
+	}
+	if st.Release.Latest != "0.7.19" || st.Release.Image != "0.7.19" {
+		t.Fatalf("offline check cleared prior release: %+v", st.Release)
+	}
+	if len(staged(t)) != 0 {
+		t.Fatalf("offline check staged files: %v", staged(t))
+	}
+}
+
+func TestPinnedDownloadFailureStagesNothing(t *testing.T) {
+	imageHost(t, "0.7.12")
+	useCore(t, "0.7.18")
+	key := testKey(t)
+	rel := newTestRelease(t, key, "0.7.12")
+	rel.add(t, key, "0.7.19", "0.7.19")
+	// Remove the core file so the download fails with 404 after signature verification.
+	rel.mu.Lock()
+	delete(rel.files, "0.7.19/core/homelab-core_0.7.19.raw")
+	rel.mu.Unlock()
+
+	x := downloadRun(t)
+	x.o.Version = "0.7.19"
+	res, why := x.download(context.Background())
+	if res != DeployFailed || !strings.Contains(why, "downloading 0.7.19") {
+		t.Fatalf("download = %s (%q), want failed downloading 0.7.19", res, why)
+	}
+	if x.d.Version != "0.7.19" {
+		t.Fatalf("version = %q, want 0.7.19", x.d.Version)
+	}
+	// Only the resumable .download temp file may exist; nothing is staged in the update dirs.
+	for _, f := range staged(t) {
+		if !strings.HasPrefix(f, ".download/") {
+			t.Fatalf("failed download staged file %q", f)
+		}
+	}
+	m := &Module{image: true, now: time.Now}
+	if st, err := m.ImageStatus(context.Background()); err != nil || len(st.Available) != 0 || len(st.Core.Available) != 0 {
+		t.Fatalf("failed download exposed staged updates: avail=%v core=%v err=%v", st.Available, st.Core.Available, err)
 	}
 }

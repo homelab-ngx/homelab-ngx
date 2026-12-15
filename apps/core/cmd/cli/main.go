@@ -153,9 +153,37 @@ func updateCmd() *cli.Command {
 				},
 			},
 			{
-				Name:   "download",
-				Usage:  "Check for a newer release, download it, and stage it without installing",
-				Action: func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/download", nil) },
+				Name:  "check",
+				Usage: "Check the release server for a newer release without downloading or staging",
+				Action: func(c *cli.Context) error {
+					st, err := call[sysupdates.ImageStatus](c.Context, http.MethodPost, "/system-updates/image/check", nil)
+					if err != nil {
+						return err
+					}
+					if jsonFlag(c) {
+						return printJSON(st)
+					}
+					var scheduled *power.PowerScheduled
+					if p, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil); err == nil {
+						scheduled = p.Scheduled
+					}
+					printUpdateStatus(*st, scheduled, extensionStatus(c.Context, *st))
+					return nil
+				},
+			},
+			{
+				Name:  "download",
+				Usage: "Check for a newer release, download it, and stage it without installing",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "version", Usage: "download a specific release version (for example 0.7.19)"},
+				},
+				Action: func(c *cli.Context) error {
+					var body any
+					if v := c.String("version"); v != "" {
+						body = map[string]string{"version": v}
+					}
+					return runDeploy(c, "/system-updates/image/download", body)
+				},
 			},
 			{
 				Name:   "build",
