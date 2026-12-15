@@ -74,7 +74,7 @@
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
 <h1 class="mt-1 text-xl font-semibold">
   <Help label="Notifications">
-    Where alerts go when something needs attention. The bell in the header shows what is open and the history.
+    Where notifications are delivered when something needs attention. The bell in the header shows open problems and history.
   </Help>
 </h1>
 
@@ -86,7 +86,7 @@
         {#each failing as f (f.name)}
           <li class="py-1.5">
             <span class="flex flex-wrap items-baseline gap-x-2">
-              <Pill tone="bad">failing</Pill>
+              <Pill tone="bad">Failing</Pill>
               <span>{f.name}</span>
             </span>
             <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
@@ -106,14 +106,14 @@
   <section class="card" aria-labelledby="channels-h">
     <div class="flex flex-wrap items-baseline gap-2">
       <h2 id="channels-h" class="min-w-0 flex-1 font-semibold">
-        <Help label="Channels">Each enabled channel gets notifications allowed by its filter. Open problems always deliver. A failing channel shows here.</Help>
+        <Help label="Channels">Each enabled channel receives notifications allowed by its filter. Open problems and resolutions always deliver. Failing channels appear above.</Help>
       </h2>
       <button type="button" class="btn btn-primary" onclick={() => (form = { channel: null })}>Add Channel</button>
     </div>
     {#if channels.error}
       <p class="mt-1 text-bad">{describe(channels.error)}</p>
     {:else if channels.data && chans.length === 0}
-      <p class="mt-1 text-muted">No notification channels. Notifications show only in the tray.</p>
+      <p class="mt-1 text-muted">No notification channels configured. Notifications appear only in the tray.</p>
     {:else if chans.length > 0}
       <table class="mt-2 w-full border-collapse text-left max-sm:block">
         <thead class="max-sm:hidden">
@@ -147,10 +147,10 @@
                 <span class="label sm:hidden">Destination</span><span class="block truncate" title={where}>{where}</span>
               </td>
               <td class="py-1.5 pr-3 text-muted max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0 max-sm:text-xs">
-                <span class="label sm:hidden">Sends</span><span>{filter.alertsOnly ? "Alerts Only" : "Alerts and Info"}</span>
+                <span class="label sm:hidden">Sends</span><span>{filter.alertsOnly ? "Warnings and errors" : "All notifications"}</span>
               </td>
               <td class="py-1.5 pr-3 text-muted max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0 max-sm:text-xs">
-                <span class="label sm:hidden">Muted</span><span>{filter.muted.length ? filter.muted.join(", ") : "–"}</span>
+                <span class="label sm:hidden">Muted</span><span>{filter.muted.length ? filter.muted.join(", ") : "None muted"}</span>
               </td>
               <td class="py-1.5 pr-3 whitespace-nowrap max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
                 <Pill tone={st.tone}>{st.label}</Pill>
@@ -162,8 +162,8 @@
                     name={c.name}
                     items={[
                       { label: "Edit Channel", onSelect: () => (form = { channel: c }) },
-                      { label: c.enabled ? "Turn Off" : "Turn On", onSelect: () => toggle(c) },
-                      { label: "Remove Channel…", danger: true, onSelect: () => (removing = c) },
+                      { label: c.enabled ? "Disable" : "Enable", onSelect: () => toggle(c) },
+                      { label: "Remove Channel", danger: true, onSelect: () => (removing = c) },
                     ]}
                   />
                 </span>
@@ -191,7 +191,7 @@
 {#if removing}
   {@const c = removing}
   <Modal open={true} onOpenChange={(o) => !o && (removing = null)} title={`Remove Channel "${c.name}"`}
-    description="The channel is removed, and notifications stop going to it. The notification history is kept.">
+    description={`The "${c.name}" channel will be removed. Notification history will be retained.`}>
     {#snippet children()}{/snippet}
     {#snippet actions()}
       <button

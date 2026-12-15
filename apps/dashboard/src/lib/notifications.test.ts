@@ -16,6 +16,7 @@ import {
   isEntryExpandable,
   notificationHref,
   openOf,
+  openProblemTone,
   problemCount,
   type Channel,
   type Entry,
@@ -88,10 +89,12 @@ describe("channel rows", () => {
     expect(channelFilter({ ...ntfy, filter: { min_severity: "all", muted: ["updates"] } })).toEqual({ alertsOnly: false, muted: ["Updates"] });
   });
   it("puts a test result before the stored state", () => {
-    expect(channelState(ntfy, false, undefined)).toEqual({ tone: "ok", label: "on" });
-    expect(channelState(ntfy, true, undefined).label).toBe("failing");
-    expect(channelState(hook, false, undefined).label).toBe("off");
-    expect(channelState(hook, false, { ok: false, error: "x" }).label).toBe("test failed");
+    expect(channelState(ntfy, false, undefined)).toEqual({ tone: "ok", label: "Enabled" });
+    expect(channelState(ntfy, true, undefined).label).toBe("Failing");
+    expect(channelState(hook, false, undefined).label).toBe("Disabled");
+    expect(channelState(hook, false, { ok: false, error: "x" }).label).toBe("Test failed");
+    expect(channelState(hook, false, { ok: true, error: "" }).label).toBe("Test sent");
+    expect(channelState(hook, false, "running").label).toBe("Testing");
   });
 });
 
@@ -121,12 +124,19 @@ describe("the tray", () => {
   });
 
   const entry = (over: Partial<Entry>): Entry => ({ id: 1, at: "", body: "", deliveries: [], key: null, kind: "sent", severity: "info", title: "T", ...over });
-  it("derives urgency mark and level from kind and severity", () => {
-    expect(entryUrgency(entry({ kind: "opened" }))).toEqual({ tone: "bad", level: "error" });
-    expect(entryUrgency(entry({ kind: "reminded" }))).toEqual({ tone: "warn", level: "warning" });
-    expect(entryUrgency(entry({ kind: "resolved" }))).toEqual({ tone: "ok", level: "resolved" });
-    expect(entryUrgency(entry({ kind: "sent", severity: "alert" }))).toEqual({ tone: "warn", level: "warning" });
-    expect(entryUrgency(entry({ kind: "sent" }))).toEqual({ tone: "info", level: "info" });
+  it("derives severity mark, level, and resolution separately from kind, severity, and fields", () => {
+    expect(entryUrgency(entry({ kind: "opened", severity: "alert" }))).toEqual({ tone: "bad", level: "error", resolved: false, reminded: false });
+    expect(entryUrgency(entry({ kind: "opened", severity: "alert", fields: { level: "warn" } }))).toEqual({ tone: "warn", level: "warning", resolved: false, reminded: false });
+    expect(entryUrgency(entry({ kind: "opened", severity: "info" }))).toEqual({ tone: "info", level: "info", resolved: false, reminded: false });
+    expect(entryUrgency(entry({ kind: "reminded", severity: "alert" }))).toEqual({ tone: "warn", level: "warning", resolved: false, reminded: true });
+    expect(entryUrgency(entry({ kind: "resolved", severity: "info" }))).toEqual({ tone: "info", level: "info", resolved: true, reminded: false });
+    expect(entryUrgency(entry({ kind: "sent", severity: "alert", code: "core_update_failed" }))).toEqual({ tone: "bad", level: "error", resolved: false, reminded: false });
+    expect(entryUrgency(entry({ kind: "sent", severity: "alert" }))).toEqual({ tone: "warn", level: "warning", resolved: false, reminded: false });
+    expect(entryUrgency(entry({ kind: "sent", severity: "info" }))).toEqual({ tone: "info", level: "info", resolved: false, reminded: false });
+
+    expect(openProblemTone({ code: "appdata_on_system" })).toBe("info");
+    expect(openProblemTone({ code: "storage_full", fields: { level: "warn" } })).toBe("warn");
+    expect(openProblemTone({ code: "backup_failed" })).toBe("bad");
   });
   it("returns structured delivery status, hiding empty and fully delivered entries", () => {
     expect(deliveryStatus(entry({}))).toEqual({ kind: "none" });

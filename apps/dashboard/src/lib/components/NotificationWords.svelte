@@ -16,7 +16,7 @@
     packages: "Packages",
     app: "App",
     dependencies: "Dependencies",
-    owners: "Folder Owners",
+    owners: "Directory Owners",
   };
 
   const CHECK_LABEL: Record<string, string> = {
@@ -25,7 +25,7 @@
     disk: "Disk",
     bcachefs: "bcachefs",
     arrays: "Arrays",
-    "systemd-units": "Units",
+    "systemd-units": "System Services",
     smart: "SMART",
     "cloudflare-tunnel": "Tunnel",
     "db-snapshot": "Database Snapshot",
@@ -45,7 +45,7 @@
     const plain = (title: string, body = "") => ({ title, body });
     switch (n.code) {
       case "daemon_recovered":
-        return plain("Daemon restarted after a crash", "The daemon watches every service again.");
+        return plain("Daemon restarted after an unclean shutdown", "System Services are being monitored again.");
       case "stack_not_started":
         return plain(`Stack ${stack} did not start`, err);
       case "stack_unhealthy":
@@ -81,11 +81,11 @@
       case "disk_removal_failed":
         return plain(`Disk ${f.disk ?? ""} removal failed`, err);
       case "host_rebooting":
-        return plain("Host is restarting");
+        return plain("Host is rebooting");
       case "host_shutting_down":
         return plain("Host is shutting down");
       case "host_reboot_failed":
-        return plain("Host restart failed", err);
+        return plain("Host reboot failed", err);
       case "host_poweroff_failed":
         return plain("Host shutdown failed", err);
       case "security_audit_ready": {
@@ -99,19 +99,19 @@
       case "backup_stale":
         return plain(`Backup ${f.backup ?? ""} is stale`, "No run succeeded within two schedule intervals.");
       case "backup_stopped":
-        return plain(`Backup ${f.backup ?? ""} stopped`, "Files already copied stay at the destination.");
+        return plain(`Backup ${f.backup ?? ""} stopped`, "Files already copied remain at the destination.");
       case "backup_uncovered":
-        return plain(`Stack ${stack} has folders no backup includes`, `Recommended folders: ${f.folders ?? 0}`);
+        return plain(`Stack ${stack} has directories not backed up`, `Recommended directories: ${f.folders ?? 0}`);
       case "backup_check_failed":
         return plain(`Destination ${f.destination ?? ""} check failed`, err);
       case "snapshot_left":
         return plain(`Backup snapshot left on ${f.array || f.path || ""}`, err);
       case "stack_path_on_partition":
-        return plain(`Stack ${stack} keeps a folder on a partition`, `${f.path ?? ""} is for copying files only. Move it to a Pool or Cache.`);
+        return plain(`Stack ${stack} uses a directory on a partition`, `Path: ${f.path ?? ""}. Move it to a Pool or Cache.`);
       case "stack_state_missing":
-        return plain(`Stack ${stack} state is missing`, "Restore its state folder before starting.");
+        return plain(`Stack ${stack} state directory is missing`, "Restore the state directory before starting.");
       case "appdata_on_system":
-        return plain("App data is on the system disk", f.error ? `The Cache was not made: ${f.error}` : `${count(f.count, "stack keeps", "stacks keep")} state on /var.`);
+        return plain("App data is on the system disk", f.error ? `Cache setup failed: ${f.error}` : `${count(f.count, "stack stores", "stacks store")} state on /var.`);
       case "storage_missing":
         return plain(`${f.array || "Storage"} did not mount`, f.stacks ? `Waiting stacks: ${f.stacks.split(",").join(", ")}` : "");
       case "storage_readonly":
@@ -125,19 +125,24 @@
       case "storage_full":
         return plain(`${f.array || "Storage"} is ${f.percent ?? ""}% full`, f.level === "bad" ? "Writes fail when it is full." : "");
       case "image_building":
-        return plain("Host image build started");
+        return plain("OS Image build started");
       case "image_built":
-        return plain(f.version ? `Image ${f.version} built` : "Host image built");
+        return plain(f.version ? `OS Image ${f.version} built` : "OS Image built");
       case "image_build_failed":
-        return plain("Host image build failed", err);
+        return plain("OS Image build failed", err);
       case "core_updated":
-        return plain(f.version ? `Core updated to ${f.version}` : "Core updated", f.failed_units ? `Failed units: ${f.failed_units.split(",").join(", ")}` : "");
+        return plain(f.version ? `Live Extension updated to ${f.version}` : "Live Extension updated", f.failed_units ? `Failed units: ${f.failed_units.split(",").join(", ")}` : "");
       case "core_update_rolled_back":
-        return plain("Core update rolled back", err);
+        return plain("Live Extension update rolled back", err);
       case "core_update_failed":
-        return plain("Core update failed", err);
+        return plain("Live Extension update failed", err);
       case "host_update_installed":
-        return plain(f.version ? `Version ${f.version} installed` : "Update installed", f.reboot === "true" ? "It takes effect at the next restart." : "");
+        return plain(
+          f.reboot === "true"
+            ? f.version ? `OS Image ${f.version} pending reboot` : "OS Image update pending reboot"
+            : f.version ? `Host update ${f.version} installed` : "Host update installed",
+          f.reboot === "true" ? "Status: Pending reboot. Activates at the next reboot." : "",
+        );
       case "host_update_rolled_back":
         return plain("Host update rolled back", err);
       case "host_update_failed":
@@ -147,19 +152,22 @@
       case "release_download_failed":
         return plain("Release download failed", err);
       case "release_ready":
-        return plain(`Version ${f.version ?? ""} is ready to install`, "It is downloaded and verified. It boots at the next restart.");
+        return plain(
+          `Release ${f.version ?? ""} ready to install`,
+          f.reboot === "false" ? "Downloaded and verified. No reboot required." : "Downloaded and verified. Activates at the next reboot.",
+        );
       case "boot_check_failed":
-        return plain("This boot did not pass its check", f.check ? `Found: ${f.check}` : "");
+        return plain("Boot check failed", f.check ? `Failed check: ${f.check}` : "");
       case "core_fell_back":
-        return plain(`Core ${f.from ?? ""} did not start`, `The host runs core ${f.to ?? ""}, the version before.`);
+        return plain(`Live Extension ${f.from ?? ""} failed to start`, `Active Version: ${f.to ?? ""} (previous version).`);
       case "unit_restarting":
-        return plain(`${f.unit ?? ""} keeps restarting`, `Starts in the last hour: ${f.starts ?? 0}`);
+        return plain(`${f.unit ?? ""} is restarting repeatedly`, `Starts in the last hour: ${f.starts ?? 0}`);
       case "check_failed":
         return plain(`${CHECK_LABEL[f.check ?? ""] ?? f.check ?? ""} check failed`, f.detail ?? "");
       case "tunnel_route_not_migrated":
         return plain(
           `Tunnel route ${f.hostname ?? ""} was not migrated`,
-          f.target ? `No route matched ${f.target}. Add it on Routes and turn Publish on.` : "",
+          f.target ? `Target: ${f.target}. Add it in Routes and enable Publish.` : "",
         );
       case "problems": {
         const all = count(f.count, "problem", "problems");

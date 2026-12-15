@@ -201,10 +201,10 @@ var checkPaths = map[string]string{
 	"disk": "/storage", "smart": "/storage", "bcachefs": "/storage", "arrays": "/storage", "systemd-units": "/services", "daemon": "/services",
 }
 
-// checkLabels are the short, emoji-led names shown in notifications.
+// checkLabels are the short administrative titles shown in notifications.
 var checkLabels = map[string]string{
-	"daemon": "🧠 Daemon", "caddy": "🌐 Caddy", "disk": "💽 Disk", "systemd-units": "⚙️ Units",
-	"bcachefs": "🧱 bcachefs", "arrays": "💾 Arrays", "smart": "🩺 SMART", "cloudflare-tunnel": "☁️ Tunnel", "db-snapshot": "🗄️ DB snapshot",
+	"daemon": "Daemon check failed", "caddy": "Caddy check failed", "disk": "Disk check failed", "systemd-units": "System Services check failed",
+	"bcachefs": "bcachefs check failed", "arrays": "Arrays check failed", "smart": "SMART check failed", "cloudflare-tunnel": "Tunnel check failed", "db-snapshot": "Database snapshot check failed",
 }
 
 func pathFor(check string) string {
@@ -217,7 +217,7 @@ func pathFor(check string) string {
 func problemFor(res Result) notifications.Problem {
 	title, ok := checkLabels[res.Name]
 	if !ok {
-		title = "🔧 " + res.Name
+		title = res.Name + " check failed"
 	}
 	return notifications.Problem{Key: ProblemScope + res.Name, Title: title, Detail: tidyDetail(res.Detail), Path: pathFor(res.Name), Event: "doctor.check",
 		Code: notifications.CodeCheckFailed, Fields: notifications.Fields{"check": res.Name, "detail": strings.ReplaceAll(res.Detail, ".service", "")}}
@@ -275,10 +275,10 @@ func RunDaily(ctx context.Context, cfg DailyConfig) DailyResult {
 func DailySummary(d DailyResult) string {
 	s := "Daily health audit: " + Summary(d.Report)
 	if len(d.Outcome.Opened)+len(d.Outcome.Resolved) > 0 {
-		s += fmt.Sprintf(" · alerts: %d opened, %d resolved", len(d.Outcome.Opened), len(d.Outcome.Resolved))
+		s += fmt.Sprintf(" · problems: %d opened, %d resolved", len(d.Outcome.Opened), len(d.Outcome.Resolved))
 	}
 	if d.Outcome.Delivery != nil {
-		s += " · info: alerts not delivered (" + oneLine(d.Outcome.Delivery) + ")"
+		s += " · info: notifications not delivered (" + oneLine(d.Outcome.Delivery) + ")"
 	}
 	if d.Outcome.Streak != nil {
 		s += " · info: streak state unavailable (" + oneLine(d.Outcome.Streak) + ")"

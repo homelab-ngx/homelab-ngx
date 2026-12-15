@@ -36,9 +36,9 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			if strings.HasPrefix(d.Phase, "Already") || strings.HasPrefix(d.Phase, "Up to date") {
 				return notifications.Message{}, false
 			}
-			title := "Host image built"
+			title := "OS Image built"
 			if d.Version != "" {
-				title = "Built image " + d.Version
+				title = "OS Image " + d.Version + " built"
 			}
 			return notifications.Message{
 				Severity: notifications.Info, Title: title, Body: d.Phase,
@@ -47,7 +47,7 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			}, true
 		case DeployBuildFailed, DeployFailed, DeployInterrupted:
 			return notifications.Message{
-				Severity: notifications.Alert, Title: "Host image build failed", Body: d.Reason,
+				Severity: notifications.Alert, Title: "OS Image build failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "host.rebuild", Key: key,
 				Code: notifications.CodeImageBuildFailed, Fields: errorFields(d.Reason),
 			}, true
@@ -60,9 +60,9 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			if strings.HasPrefix(d.Phase, "Already") {
 				return notifications.Message{}, false
 			}
-			title := "Core updated"
+			title := "Live Extension updated"
 			if d.Version != "" {
-				title = "Updated core to " + d.Version
+				title = "Live Extension updated to " + d.Version
 			}
 			body := ""
 			fields := versionFields(d.Version)
@@ -80,13 +80,13 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 			}, true
 		case DeployRolledBack:
 			return notifications.Message{
-				Severity: notifications.Alert, Title: "Core update rolled back", Body: d.Reason,
+				Severity: notifications.Alert, Title: "Live Extension update rolled back", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
 				Code: notifications.CodeCoreUpdateRolledBack, Fields: errorFields(d.Reason),
 			}, true
 		case DeployFailed, DeployInterrupted:
 			return notifications.Message{
-				Severity: notifications.Alert, Title: "Core update failed", Body: d.Reason,
+				Severity: notifications.Alert, Title: "Live Extension update failed", Body: d.Reason,
 				Path: deployUpdatesPath, Event: "core.update", Key: key,
 				Code: notifications.CodeCoreUpdateFailed, Fields: errorFields(d.Reason),
 			}, true
@@ -100,9 +100,9 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 				return notifications.Message{}, false
 			}
 			if strings.Contains(d.Phase, "next reboot") {
-				title := "Update installed; reboot needed"
+				title := "OS Image update pending reboot"
 				if d.Version != "" {
-					title = "Installed " + d.Version + "; reboot needed"
+					title = "OS Image " + d.Version + " pending reboot"
 				}
 				fields := versionFields(d.Version)
 				if fields == nil {
@@ -115,9 +115,9 @@ func deployNotification(d CoreDeploy) (notifications.Message, bool) {
 					Code: notifications.CodeHostUpdateInstalled, Fields: fields,
 				}, true
 			}
-			title := "Update installed"
+			title := "Host update installed"
 			if d.Version != "" {
-				title = "Installed " + d.Version
+				title = "Host update " + d.Version + " installed"
 			}
 			return notifications.Message{
 				Severity: notifications.Info, Title: title, Body: d.Phase,

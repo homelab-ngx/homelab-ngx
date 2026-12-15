@@ -92,16 +92,16 @@ const isHttp = (s: string) => /^https?:\/\/[^\s/]+/.test(s.trim());
 
 /** Why the form cannot be saved yet, or "". */
 export function channelProblem(d: ChannelDraft): string {
-  if (!d.name.trim()) return "Give the channel a name.";
+  if (!d.name.trim()) return "Enter a channel name.";
   if (d.kind === "ntfy") {
-    if (d.server.trim() && !isHttp(d.server)) return "The server is an http or https address.";
-    if (!/^[-_A-Za-z0-9]{1,64}$/.test(d.topic.trim())) return "The topic is letters, digits, - and _.";
+    if (d.server.trim() && !isHttp(d.server)) return "Enter an http:// or https:// server URL.";
+    if (!/^[-_A-Za-z0-9]{1,64}$/.test(d.topic.trim())) return "Enter a topic using 1 to 64 letters, digits, hyphens, or underscores.";
     return "";
   }
-  if (!isHttp(d.url)) return "The address is an http or https address.";
+  if (!isHttp(d.url)) return "Enter an http:// or https:// webhook URL.";
   if (d.pin.trim()) {
-    if (!/^[0-9a-fA-F]{64}$/.test(d.pin.trim())) return "The certificate pin is 64 hex characters.";
-    if (!d.url.trim().startsWith("https://")) return "A certificate pin needs an https address.";
+    if (!/^[0-9a-fA-F]{64}$/.test(d.pin.trim())) return "Enter a 64-character hexadecimal SHA-256 certificate pin.";
+    if (!d.url.trim().startsWith("https://")) return "A certificate pin requires an https:// URL.";
   }
   return "";
 }
@@ -112,12 +112,12 @@ export function channelWhere(c: Channel): string {
   return c.url ?? "";
 }
 
-/** A channel's row state: the last test, else whether it is off or failing. */
+/** A channel's row state: the last test, else whether it is disabled or failing. */
 export function channelState(c: Channel, failing: boolean, test: Schema<"ChannelTest"> | "running" | undefined): { tone: Tone; label: string } {
-  if (test === "running") return { tone: "info", label: "testing" };
-  if (test) return test.ok ? { tone: "ok", label: "test sent" } : { tone: "bad", label: "test failed" };
-  if (!c.enabled) return { tone: "idle", label: "off" };
-  return failing ? { tone: "bad", label: "failing" } : { tone: "ok", label: "on" };
+  if (test === "running") return { tone: "info", label: "Testing" };
+  if (test) return test.ok ? { tone: "ok", label: "Test sent" } : { tone: "bad", label: "Test failed" };
+  if (!c.enabled) return { tone: "idle", label: "Disabled" };
+  return failing ? { tone: "bad", label: "Failing" } : { tone: "ok", label: "Enabled" };
 }
 
 /** The snapshot: open problems and failing channels. The header's bell reads it on every page. */
@@ -153,14 +153,47 @@ export function attention(s: Snapshot | undefined): number {
   return problemCount(s) + (s?.unread ?? 0);
 }
 
-export type UrgencyLevel = "info" | "warning" | "error" | "resolved";
+export type SeverityLevel = "info" | "warning" | "error";
 
-/** A history row's urgency mark and level from its kind and severity. */
-export function entryUrgency(e: Entry): { tone: Tone; level: UrgencyLevel } {
-  if (e.kind === "resolved") return { tone: "ok", level: "resolved" };
-  if (e.kind === "opened") return { tone: "bad", level: "error" };
-  if (e.kind === "reminded") return { tone: "warn", level: "warning" };
-  return e.severity === "alert" ? { tone: "warn", level: "warning" } : { tone: "info", level: "info" };
+const ERROR_CODES = new Set([
+  "daemon_recovered",
+  "stack_not_started",
+  "stack_install_failed",
+  "stack_update_failed",
+  "stack_build_failed",
+  "stack_update_rolled_back",
+  "stack_rollback_failed",
+  "disk_removal_failed",
+  "host_reboot_failed",
+  "host_poweroff_failed",
+  "security_audit_failed",
+  "image_build_failed",
+  "core_update_rolled_back",
+  "core_update_failed",
+  "host_update_rolled_back",
+  "host_update_failed",
+  "host_update_not_started",
+  "release_download_failed",
+]);
+
+/** Tone for an open problem's status mark. */
+export function openProblemTone(p: { code?: string | null; fields?: Record<string, string> | null }): Tone {
+  if (p.code === "appdata_on_system") return "info";
+  if (p.fields?.level === "warn") return "warn";
+  return "bad";
+}
+
+/** A history row's severity mark, level, and problem status from its kind, severity, and fields. */
+export function entryUrgency(e: Entry): { tone: Tone; level: SeverityLevel; resolved: boolean; reminded: boolean } {
+  if (e.kind === "resolved") return { tone: "info", level: "info", resolved: true, reminded: false };
+  if (e.severity === "info") return { tone: "info", level: "info", resolved: false, reminded: e.kind === "reminded" };
+  if (e.kind === "opened") {
+    if (e.fields?.level === "warn") return { tone: "warn", level: "warning", resolved: false, reminded: false };
+    return { tone: "bad", level: "error", resolved: false, reminded: false };
+  }
+  if (e.kind === "reminded") return { tone: "warn", level: "warning", resolved: false, reminded: true };
+  if (e.code && ERROR_CODES.has(e.code)) return { tone: "bad", level: "error", resolved: false, reminded: false };
+  return { tone: "warn", level: "warning", resolved: false, reminded: false };
 }
 
 export interface DeliveryIssue {

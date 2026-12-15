@@ -188,7 +188,7 @@ func TestHTTPChannels(t *testing.T) {
 		t.Fatalf("invalid: %d %v", code, m)
 	}
 	var res ChannelTest
-	if do(t, h, "POST", "/api/notification-channels/"+jsonInt(c.ID)+"/test", "", &res); !res.OK || len(*got) != 1 || (*got)[0].title != "Test" {
+	if do(t, h, "POST", "/api/notification-channels/"+jsonInt(c.ID)+"/test", "", &res); !res.OK || len(*got) != 1 || (*got)[0].title != "Test notification" {
 		t.Fatalf("test: %+v %+v", res, *got)
 	}
 	var list []Channel

@@ -553,7 +553,7 @@ func (s *Service) emitAction(ctx context.Context, a PowerAction, failMsg string)
 		sev = notifications.Alert
 		title, code = "Host reboot failed", notifications.CodeHostRebootFailed
 		if a == PowerOff {
-			title, code = "Host poweroff failed", notifications.CodeHostPoweroffFailed
+			title, code = "Host shutdown failed", notifications.CodeHostPoweroffFailed
 		}
 		fields = notifications.Fields{"error": failMsg}
 	}

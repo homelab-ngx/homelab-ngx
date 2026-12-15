@@ -102,7 +102,7 @@ func TestAlertOpensOnlyAfterTwoConsecutiveFailures(t *testing.T) {
 	if !reflect.DeepEqual(out.Opened, []string{"audit:disk"}) {
 		t.Fatalf("second failure should open audit:disk: %+v", out)
 	}
-	if sink.open["audit:disk"] != "💽 Disk" {
+	if sink.open["audit:disk"] != "Disk check failed" {
 		t.Fatalf("title = %q", sink.open["audit:disk"])
 	}
 }

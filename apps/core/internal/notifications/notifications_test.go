@@ -195,8 +195,79 @@ func TestGroupedMessageHasNoTag(t *testing.T) {
 	now := time.Now()
 	n := testNotifier(t, srv.URL, &now)
 	_, _ = n.Reconcile(context.Background(), "audit:", []Problem{{Key: "audit:a", Title: "a"}, {Key: "audit:b", Title: "b"}})
-	if len(*got) != 1 || (*got)[0].key != "" || (*got)[0].title != "🔴 2 problems" {
+	if len(*got) != 1 || (*got)[0].key != "" || (*got)[0].title != "2 problems" {
 		t.Fatalf("pushes = %+v", *got)
+	}
+}
+
+// External delivery captures for webhook and ntfy across failure, reminder,
+// grouped problems, and recovery.
+func TestExternalDeliveryCaptures(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var ntfyBodies []map[string]any
+	ntfySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("ntfy decode: %v", err)
+		}
+		mu.Lock()
+		ntfyBodies = append(ntfyBodies, body)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(ntfySrv.Close)
+
+	hookSrv, hookPushes := newHook(t, http.StatusOK)
+	now := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+	n := New(Config{
+		LinkBase: "https://homelab.example.com",
+		Targets: fixed{
+			{Name: "hook", Sender: Webhook{URL: hookSrv.URL, Token: testToken}},
+			{Name: "phone", Sender: Ntfy{Server: ntfySrv.URL, Topic: "homelab-test"}},
+		},
+	}, nil, func() time.Time { return now })
+
+	ctx := context.Background()
+	p1 := Problem{Key: "audit:disk", Title: "Disk check failed", Detail: "/pool is 95% full", Path: "/storage", Event: "doctor.check", Code: CodeCheckFailed, Fields: Fields{"check": "disk", "detail": "/pool is 95% full"}}
+	if _, err := n.Reconcile(ctx, "audit:", []Problem{p1}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(25 * time.Hour)
+	if _, err := n.Reconcile(ctx, "audit:", []Problem{p1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Reconcile(ctx, "audit:", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(*hookPushes) != 3 {
+		t.Fatalf("webhook pushes = %d, want 3: %+v", len(*hookPushes), *hookPushes)
+	}
+	if (*hookPushes)[0].title != "Disk check failed" || (*hookPushes)[0].severity != "alert" {
+		t.Fatalf("open webhook = %+v", (*hookPushes)[0])
+	}
+	if (*hookPushes)[1].title != "Reminder: Disk check failed" || (*hookPushes)[1].severity != "alert" {
+		t.Fatalf("reminder webhook = %+v", (*hookPushes)[1])
+	}
+	if (*hookPushes)[2].title != "Resolved: Disk check failed" || (*hookPushes)[2].severity != "info" {
+		t.Fatalf("resolved webhook = %+v", (*hookPushes)[2])
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(ntfyBodies) != 3 {
+		t.Fatalf("ntfy pushes = %d, want 3", len(ntfyBodies))
+	}
+	if ntfyBodies[0]["title"] != "Disk check failed" || ntfyBodies[0]["priority"] != float64(4) {
+		t.Fatalf("open ntfy = %+v", ntfyBodies[0])
+	}
+	if ntfyBodies[1]["title"] != "Reminder: Disk check failed" || ntfyBodies[1]["priority"] != float64(4) {
+		t.Fatalf("reminder ntfy = %+v", ntfyBodies[1])
+	}
+	// Resolved has empty body so ntfy promotes title to message at default priority 3.
+	if ntfyBodies[2]["message"] != "Resolved: Disk check failed" || ntfyBodies[2]["priority"] != float64(3) {
+		t.Fatalf("resolved ntfy = %+v", ntfyBodies[2])
 	}
 }
 

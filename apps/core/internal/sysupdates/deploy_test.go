@@ -238,7 +238,7 @@ func TestDeployNotificationMessages(t *testing.T) {
 			wantOK:    true,
 			wantSev:   notifications.Info,
 			wantEvent: "host.rebuild",
-			wantTitle: "Built image 0.9.0",
+			wantTitle: "OS Image 0.9.0 built",
 		},
 		{
 			name:      "build failed",
@@ -246,7 +246,7 @@ func TestDeployNotificationMessages(t *testing.T) {
 			wantOK:    true,
 			wantSev:   notifications.Alert,
 			wantEvent: "host.rebuild",
-			wantTitle: "Host image build failed",
+			wantTitle: "OS Image build failed",
 		},
 		{
 			name:      "core update rolled back",
@@ -254,7 +254,7 @@ func TestDeployNotificationMessages(t *testing.T) {
 			wantOK:    true,
 			wantSev:   notifications.Alert,
 			wantEvent: "core.update",
-			wantTitle: "Core update rolled back",
+			wantTitle: "Live Extension update rolled back",
 		},
 		{
 			name:      "install needs reboot",
@@ -262,7 +262,7 @@ func TestDeployNotificationMessages(t *testing.T) {
 			wantOK:    true,
 			wantSev:   notifications.Info,
 			wantEvent: "core.reboot_needed",
-			wantTitle: "Installed 0.9.0; reboot needed",
+			wantTitle: "OS Image 0.9.0 pending reboot",
 		},
 		{
 			name:      "image update rebooting",
@@ -270,7 +270,7 @@ func TestDeployNotificationMessages(t *testing.T) {
 			wantOK:    true,
 			wantSev:   notifications.Info,
 			wantEvent: "core.update",
-			wantTitle: "Installed 0.9.0",
+			wantTitle: "Host update 0.9.0 installed",
 		},
 		{
 			name:   "download healthy skipped",
@@ -330,7 +330,7 @@ func TestStartBuildAndFinishedDeploysDeduplicate(t *testing.T) {
 
 	m.notifyFinishedDeploys(context.Background())
 	m.notifyFinishedDeploys(context.Background())
-	if len(n.sent) != 2 || n.sent[1].Title != "Built image 0.9.0" {
+	if len(n.sent) != 2 || n.sent[1].Title != "OS Image 0.9.0 built" {
 		t.Fatalf("finished deploy sent = %+v", n.sent)
 	}
 }

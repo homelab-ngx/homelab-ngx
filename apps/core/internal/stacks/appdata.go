@@ -441,8 +441,8 @@ func (s *Service) CheckStateProblems(ctx context.Context) {
 			missingKeys[key] = true
 			if _, err := s.notifier.Report(ctx, notifications.Problem{
 				Key:    key,
-				Title:  "Stack " + r.Name + " state is missing",
-				Detail: "The stack's state folder was not found. It will not start until its state is restored.",
+				Title:  "Stack " + r.Name + " state directory is missing",
+				Detail: "The stack's state directory was not found. Restore the state directory before starting.",
 				Path:   "/stacks/" + r.Name,
 				Event:  "stack.state_missing",
 				Code:   notifications.CodeStackStateMissing,

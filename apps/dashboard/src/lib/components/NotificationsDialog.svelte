@@ -21,22 +21,22 @@
     LOG_PAGE,
     notificationKeys,
     openOf,
+    openProblemTone,
     type DeliveryStatus,
     type Entry,
+    type SeverityLevel,
     type Snapshot,
-    type UrgencyLevel,
   } from "#lib/notifications.ts";
 
-  const URGENCY_LABEL: Record<UrgencyLevel, string> = {
-    info: "info",
-    warning: "warning",
-    error: "error",
-    resolved: "resolved",
+  const SEVERITY_LABEL: Record<SeverityLevel, string> = {
+    info: "Information",
+    warning: "Warning",
+    error: "Error",
   };
 
   function formatDelivery(status: DeliveryStatus): string {
     if (status.kind === "none") return "";
-    if (status.kind === "all_filtered") return "filtered";
+    if (status.kind === "all_filtered") return "Filtered";
     return status.items.map((i) => `${i.channel} ${i.outcome}`).join(", ");
   }
 
@@ -103,13 +103,18 @@
   }));
 </script>
 
-<!-- A history row's time with its first body line, then where delivery failed or was filtered, on a labelled line. -->
-{#snippet subtitle(e: Entry, more: string, expanded: boolean, statusText: string, hasError: boolean)}
+<!-- A history row's time with its first body line, problem resolution when present, and delivery issues on labeled lines. -->
+{#snippet subtitle(e: Entry, more: string, expanded: boolean, statusText: string, hasError: boolean, resolved: boolean, reminded: boolean)}
   <span class="block text-xs text-muted {expanded ? 'break-words' : 'truncate'}">
     <time datetime={e.at}>{stamp(e.at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
   </span>
+  {#if resolved}
+    <span class="block text-xs text-muted">Status: <span class="text-ok">Resolved</span></span>
+  {:else if reminded}
+    <span class="block text-xs text-muted">Status: Reminder</span>
+  {/if}
   {#if statusText}
-    <span class="block truncate text-xs text-muted">Delivery <span class={hasError ? "text-bad" : "text-fg"}>{statusText}</span></span>
+    <span class="block truncate text-xs text-muted">Delivery: <span class={hasError ? "text-bad" : "text-fg"}>{statusText}</span></span>
   {/if}
 {/snippet}
 
@@ -148,7 +153,7 @@
                         <time datetime={f.since} title={stamp(f.since)}>{ago(f.since)}</time>{#if f.error}&nbsp;·&nbsp;{f.error}{/if}
                       </p>
                     </div>
-                    <span class="min-w-18 shrink-0"><Pill tone="bad">failing</Pill></span>
+                    <span class="min-w-18 shrink-0"><Pill tone="bad">Failing</Pill></span>
                     <span class="w-7 shrink-0" aria-hidden="true"></span>
                   </div>
                 </li>
@@ -187,7 +192,7 @@
                         <time datetime={p.opened_at} title={stamp(p.opened_at)}>{ago(p.opened_at)}</time>{#if !expanded && more}&nbsp;·&nbsp;{more}{/if}
                       </p>
                     </div>
-                    <span class="min-w-18 shrink-0"><Pill tone="bad">open</Pill></span>
+                    <span class="min-w-18 shrink-0"><Pill tone={openProblemTone(p)}>Open</Pill></span>
                     <button
                       type="button"
                       class="btn btn-sm shrink-0 px-1.5"
@@ -259,7 +264,7 @@
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full {isCore ? 'bg-core' : 'bg-accent'}" aria-label="Unread"></span>{/if}
                           <span class="min-w-0 flex-1 group-hover:underline {isCore ? 'text-core' : 'text-accent'} {expanded ? 'font-medium break-words' : 'truncate'}" title={words.title}>{words.title}</span>
                         </span>
-                        {@render subtitle(e, more, expanded, statusText, hasError)}
+                        {@render subtitle(e, more, expanded, statusText, hasError, urgency.resolved, urgency.reminded)}
                       </a>
                     {:else}
                       <div class="min-w-0 flex-1">
@@ -267,10 +272,10 @@
                           {#if unread}<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-label="Unread"></span>{/if}
                           <span class="min-w-0 flex-1 {expanded ? 'font-medium break-words' : 'truncate'}" title={words.title}>{words.title}</span>
                         </span>
-                        {@render subtitle(e, more, expanded, statusText, hasError)}
+                        {@render subtitle(e, more, expanded, statusText, hasError, urgency.resolved, urgency.reminded)}
                       </div>
                     {/if}
-                    <span class="min-w-18 shrink-0"><Pill tone={urgency.tone}>{URGENCY_LABEL[urgency.level]}</Pill></span>
+                    <span class="min-w-24 shrink-0"><Pill tone={urgency.tone}>{SEVERITY_LABEL[urgency.level]}</Pill></span>
                     {#if expandable}
                       <button
                         type="button"

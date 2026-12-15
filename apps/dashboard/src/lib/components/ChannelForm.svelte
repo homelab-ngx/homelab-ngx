@@ -22,8 +22,8 @@
   const problem = $derived(channelProblem(draft));
 
   const KINDS: { kind: ChannelKind; about: string }[] = [
-    { kind: "ntfy", about: "Push to the ntfy app" },
-    { kind: "webhook", about: "JSON to any address" },
+    { kind: "ntfy", about: "Push notifications to the ntfy app" },
+    { kind: "webhook", about: "Send JSON payloads to a URL" },
   ];
 
   async function submit(e: SubmitEvent) {
@@ -57,8 +57,8 @@
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">
           <Help label="Kind">
-            ntfy pushes to its phone app through a topic. A webhook POSTs each notification as JSON (title, message, severity, event, key, url, sent_at)
-            to an address.
+            ntfy pushes notifications to the ntfy app through a topic. A webhook sends each notification as JSON (title, message, severity, event, key, url, sent_at)
+            to a URL.
           </Help>
         </legend>
         {#each KINDS as k (k.kind)}
@@ -81,30 +81,30 @@
     {#if draft.kind === "ntfy"}
       <div class="grid gap-1">
         <label for="{id}-topic" class="text-muted">
-          <Help label="Topic">The name the app subscribes to. On the public server anyone who knows it can read it, so make it hard to guess.</Help>
+          <Help label="Topic">The topic name the app subscribes to. On the public server anyone who knows the topic can read it, so choose a hard-to-guess name.</Help>
         </label>
         <input id="{id}-topic" class="input" autocomplete="off" spellcheck="false" bind:value={draft.topic} />
       </div>
       <div class="grid gap-1">
         <div class="flex items-baseline justify-between gap-2">
           <label for="{id}-server" class="text-muted">Server</label>
-          <span class="text-xs text-muted">optional</span>
+          <span class="text-xs text-muted">(optional)</span>
         </div>
         <input id="{id}-server" class="input" autocomplete="off" placeholder={DEFAULT_NTFY} bind:value={draft.server} />
       </div>
     {:else}
       <div class="grid gap-1">
-        <label for="{id}-url" class="text-muted">Address</label>
+        <label for="{id}-url" class="text-muted">URL</label>
         <input id="{id}-url" class="input" autocomplete="off" spellcheck="false" placeholder="https://example.com/hook" bind:value={draft.url} />
       </div>
       <div class="grid gap-1">
         <div class="flex items-baseline justify-between gap-2">
           <label for="{id}-pin" class="text-muted">
             <Help label="Certificate Pin">
-              For a receiver with a self-signed certificate: the SHA-256 of the certificate, in hex. Only that certificate is then accepted.
+              SHA-256 fingerprint of a self-signed certificate in hexadecimal. Only a server presenting that certificate is accepted.
             </Help>
           </label>
-          <span class="text-xs text-muted">optional</span>
+          <span class="text-xs text-muted">(optional)</span>
         </div>
         <input id="{id}-pin" class="input" autocomplete="off" spellcheck="false" bind:value={draft.pin} />
       </div>
@@ -113,9 +113,9 @@
     <div class="grid gap-1">
       <div class="flex items-baseline justify-between gap-2">
         <label for="{id}-token" class="text-muted">
-          <Help label="Token">Sent as a bearer token. For ntfy, an access token for a protected topic.</Help>
+          <Help label="Token">Sent as a Bearer token. For ntfy, use an access token for a protected topic.</Help>
         </label>
-        <span class="text-xs text-muted">optional</span>
+        <span class="text-xs text-muted">(optional)</span>
       </div>
       <input
         id="{id}-token"
@@ -129,7 +129,7 @@
       {#if !creating && channel?.has_token}
         <label class="mt-1 flex items-center gap-2 text-muted">
           <input type="checkbox" class="accent-accent" bind:checked={draft.clearToken} />
-          Remove the stored token
+          Remove stored token
         </label>
       {/if}
     </div>
@@ -137,25 +137,25 @@
     <fieldset class="grid gap-2">
       <legend class="mb-1 text-muted">
         <Help label="Send">
-          Choose whether info events leave this host too. Open problems and failed recoveries always deliver.
+          Choose whether informational notifications leave this host. Open problems and resolutions always deliver.
         </Help>
       </legend>
       <div class="grid grid-cols-2 gap-2">
         <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'all' ? 'border-accent bg-accent-soft' : 'border-line'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="all" bind:group={draft.minSeverity} />
-          <span>Alerts and Info</span>
+          <span>All notifications</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'alert' ? 'border-accent bg-accent-soft' : 'border-line'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="alert" bind:group={draft.minSeverity} />
-          <span>Alerts Only</span>
+          <span>Warnings and errors</span>
         </label>
       </div>
     </fieldset>
 
     <fieldset class="grid gap-1.5">
       <legend class="mb-1 text-muted">
-        <Help label="Kinds">
-          Uncheck a kind to mute its info events and one-off alerts on this channel. Open problems still deliver.
+        <Help label="Categories">
+          Uncheck a category to mute its informational notifications and one-off warnings or errors on this channel. Open problems still deliver.
         </Help>
       </legend>
       <div class="flex flex-wrap gap-x-4 gap-y-2">
@@ -185,7 +185,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={!!problem || pending} title={problem}>
-      {pending ? "Saving…" : creating ? "Add Channel" : "Save Channel"}
+      {pending ? "Saving…" : creating ? "Add" : "Save"}
     </button>
   {/snippet}
 </Modal>

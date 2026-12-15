@@ -686,19 +686,21 @@ func (m *Module) notifyImageRelease(ctx context.Context) {
 	case st.Notified != "" && !reboot && !coreOnly:
 		st.Notified = ""
 	case (reboot || coreOnly) && st.Latest != st.Notified:
-		body := "It is downloaded and verified. Install it from Settings when it suits you; it boots at the next reboot."
+		body := "Downloaded and verified. Install from Settings > Updates. Activates at the next reboot."
+		rebootField := "true"
 		if coreOnly {
-			body = "It is downloaded and verified. Install it from Settings when it suits you; it needs no reboot."
+			body = "Downloaded and verified. Install from Settings > Updates. No reboot required."
+			rebootField = "false"
 		}
 		if _, err := m.notify.Send(ctx, notifications.Message{
 			Severity: notifications.Info,
 			Key:      imageReleaseScope + st.Latest,
-			Title:    "Version " + st.Latest + " is ready to install",
+			Title:    "Release " + st.Latest + " ready to install",
 			Body:     body,
 			Path:     "/settings/updates",
 			Event:    "core.available",
 			Code:     notifications.CodeReleaseReady,
-			Fields:   notifications.Fields{"version": st.Latest},
+			Fields:   notifications.Fields{"version": st.Latest, "reboot": rebootField},
 		}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 			log.Warn("release notification not sent", "error", err)
 		}

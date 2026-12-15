@@ -201,18 +201,18 @@ func (n *Notifier) alertMessage(fresh, reminders []Problem) Message {
 	case total == 1 && len(fresh) == 1:
 		m.Title = fresh[0].Title
 	case total == 1:
-		m.Title = "🔁 " + reminders[0].Title
+		m.Title = "Reminder: " + reminders[0].Title
 	case len(reminders) == 0:
-		m.Title = fmt.Sprintf("🔴 %d problems", total)
+		m.Title = fmt.Sprintf("%d problems", total)
 	default:
-		m.Title = fmt.Sprintf("🔴 %d problems · %d new", total, len(fresh))
+		m.Title = fmt.Sprintf("%d problems (%d new)", total, len(fresh))
 	}
 	var lines []string
 	for _, p := range fresh {
 		lines = append(lines, line(p))
 	}
 	for _, p := range reminders {
-		lines = append(lines, "🔁 "+line(p))
+		lines = append(lines, "Reminder: "+line(p))
 	}
 	m.Body = strings.Join(lines, "\n")
 	return m

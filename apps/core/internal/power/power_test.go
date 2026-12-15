@@ -780,7 +780,7 @@ func TestRequestAndFailureEmitHostPowerNotifications(t *testing.T) {
 	n2.mu.Lock()
 	defer n2.mu.Unlock()
 	if len(n2.sent) != 2 || n2.sent[0].Severity != notifications.Info || n2.sent[0].Title != "Host shutting down" ||
-		n2.sent[1].Severity != notifications.Alert || n2.sent[1].Event != "host.power" || n2.sent[1].Title != "Host poweroff failed" {
+		n2.sent[1].Severity != notifications.Alert || n2.sent[1].Event != "host.power" || n2.sent[1].Title != "Host shutdown failed" {
 		t.Fatalf("poweroff failure sent = %+v", n2.sent)
 	}
 }

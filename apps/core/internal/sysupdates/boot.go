@@ -147,8 +147,8 @@ func (m *Module) notifyBoot(ctx context.Context) {
 	if why := bootCheckFailure(); why != "" {
 		current = append(current, notifications.Problem{
 			Key:    imageBootScope + "check",
-			Title:  "This boot did not pass its check",
-			Detail: "The boot check found: " + why + ". The host stayed up, because this version ran before; restarting it would not help.",
+			Title:  "Boot check failed",
+			Detail: "Failed check: " + why + ". The host stayed up on a previously verified OS Image; rebooting will not clear this condition.",
 			Path:   "/settings/updates",
 			Event:  "core.update",
 			Code:   notifications.CodeBootCheckFailed,
@@ -158,8 +158,8 @@ func (m *Module) notifyBoot(ctx context.Context) {
 	if fb, ok := coreFellBack(); ok {
 		current = append(current, notifications.Problem{
 			Key:    imageBootScope + "core:" + fb.From,
-			Title:  "Core " + fb.From + " did not start",
-			Detail: "The daemon did not answer on it at boot, so the host runs core " + fb.To + ", the version before.",
+			Title:  "Live Extension " + fb.From + " failed to start",
+			Detail: "The daemon did not respond at boot. Active Version: " + fb.To + ".",
 			Path:   "/settings/updates",
 			Event:  "core.update",
 			Code:   notifications.CodeCoreFellBack,

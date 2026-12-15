@@ -401,7 +401,7 @@ func (c *Channels) Test(ctx context.Context, id int64, linkBase string) (Channel
 	if err != nil {
 		return ChannelTest{}, err
 	}
-	p := Payload{Title: "Test", Message: "A test from the homelab.", Severity: Info, SentAt: c.now().Unix()}
+	p := Payload{Title: "Test notification", Message: "Test notification from homelab-ngx.", Severity: Info, SentAt: c.now().Unix()}
 	if linkBase != "" {
 		p.URL = strings.TrimRight(linkBase, "/") + "/settings/notifications"
 	}

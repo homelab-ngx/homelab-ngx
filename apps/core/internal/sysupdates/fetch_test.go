@@ -498,7 +498,7 @@ func TestACoreOnlyReleaseIsNotifiedWithoutAReboot(t *testing.T) {
 	}
 	m.notifyImageRelease(ctx)
 	m.notifyImageRelease(ctx)
-	if len(n.sent) != 1 || n.sent[0].Key != "image-release:0.2.1" || !strings.Contains(n.sent[0].Body, "needs no reboot") {
+	if len(n.sent) != 1 || n.sent[0].Key != "image-release:0.2.1" || !strings.Contains(n.sent[0].Body, "No reboot required") || n.sent[0].Fields["reboot"] != "false" {
 		t.Fatalf("sent = %+v", n.sent)
 	}
 	useCore(t, "0.2.1")

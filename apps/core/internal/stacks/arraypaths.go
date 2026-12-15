@@ -81,7 +81,7 @@ func (s *Service) CheckPartitionPaths(ctx context.Context) {
 		key := partitionProblemKey(stack)
 		current[key] = true
 		if _, err := s.notifier.Report(ctx, notifications.Problem{
-			Key: key, Title: "Stack " + stack + " keeps a folder on a partition",
+			Key: key, Title: "Stack " + stack + " uses a directory on a partition",
 			Detail: paths[i] + " is on a partition, which is for copying files only. Move it to a Pool or Cache.",
 			Path:   "/stacks/" + stack, Event: "stack.path_on_partition",
 			Code: notifications.CodeStackPathOnPartition, Fields: notifications.Fields{"stack": stack, "path": paths[i]},

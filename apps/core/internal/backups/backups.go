@@ -798,9 +798,9 @@ func (s *Service) FoldersAdded(ctx context.Context, stack string, keys []string)
 		return
 	}
 	n := len(keys)
-	body := fmt.Sprintf("%s recommends %d folders that no backup includes yet.", stack, n)
+	body := fmt.Sprintf("%s recommends %d directories that no backup includes yet.", stack, n)
 	if n == 1 {
-		body = stack + " recommends a folder that no backup includes yet."
+		body = stack + " recommends a directory that no backup includes yet."
 	}
 	if _, err := s.notify.Send(ctx, notificationFor(stack, body, n)); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("failed to send the not-backed-up notification", "stack", stack, "error", err)

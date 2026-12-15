@@ -271,7 +271,8 @@ func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreD
 	if m.notify != nil && kind == KindBuild {
 		if _, nerr := m.notify.Send(ctx, notifications.Message{
 			Severity: notifications.Info,
-			Title:    "Building host image from main",
+			Title:    "OS Image build started",
+			Body:     "Source: main",
 			Path:     deployUpdatesPath,
 			Event:    "host.rebuild",
 			Key:      fmt.Sprintf("host-rebuild:%d", d.Id),
