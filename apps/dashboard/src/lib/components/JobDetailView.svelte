@@ -25,6 +25,8 @@
     hostComponent,
     isActiveState,
     isFailureState,
+    itemFeatureHref,
+    itemLogHref,
     itemTone,
     jobHref,
     logHref,
@@ -227,9 +229,20 @@
           </thead>
           <tbody class="divide-y divide-line">
             {#each job.items as item (item.key)}
+              {@const iHref = itemFeatureHref(job, item)}
+              {@const iLogHref = itemLogHref(job, item)}
               <tr>
                 <td class="px-3 py-2 align-top">
-                  <div class="font-medium text-fg">{item.label || item.key}</div>
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {#if iHref}
+                      <a class="link font-medium" href={iHref}>{item.label || item.key}</a>
+                    {:else}
+                      <span class="font-medium text-fg">{item.label || item.key}</span>
+                    {/if}
+                    {#if iLogHref}
+                      <a class="link text-muted" href={iLogHref}>Logs</a>
+                    {/if}
+                  </div>
                   <div class="mt-1 space-y-0.5 sm:hidden">
                     <Pill tone={itemTone(item.state)}>{ITEM_STATE_LABEL[item.state]}</Pill>
                     {#if item.error?.message}

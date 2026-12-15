@@ -340,7 +340,13 @@ func (s *Service) OnArrayMounted(ctx context.Context, mountPath, label string) {
 		if r.Autostart == 0 || r.WantRunning == 0 || r.ApprovedRev == "" {
 			continue
 		}
-		if s.invalid(bg, r) != nil || s.isRunning(bg, r.Name) {
+		if err := s.invalid(bg, r); err != nil {
+			code, msg := stackErrorCode(err)
+			s.bootJobSetFailed(r.Name, code, msg, 0)
+			continue
+		}
+		if s.isRunning(bg, r.Name) {
+			s.bootJobSetReady(r.Name, 0)
 			continue
 		}
 		loc := s.resolveState(bg, r.Name)
@@ -355,6 +361,7 @@ func (s *Service) OnArrayMounted(ctx context.Context, mountPath, label string) {
 		s.event(r.Name, journal.Info, "starting now that %s (%s) is mounted", label, mountPath)
 		s.startWanted(bg, o, r.Name)
 	}
+	s.bootJobMaybeFinish()
 }
 
 // OnArrayReadOnly stops every stack whose state lives on the read-only array

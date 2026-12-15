@@ -2406,6 +2406,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks-restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restart multiple stacks as one grouped job. A single stack restarts without creating a job. */
+        post: operations["restartStacks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks-settings": {
         parameters: {
             query?: never;
@@ -2441,6 +2458,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start multiple stacks as one grouped job. A single already-built stack starts without creating a job. */
+        post: operations["startStacks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop multiple stacks as one grouped job. A single stack stops without creating a job. */
+        post: operations["stopStacks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks-store": {
         parameters: {
             query?: never;
@@ -2467,7 +2518,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Update every stack whose approved commit is not running yet. */
+        /** Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job. */
         post: operations["updateAllStacks"];
         delete?: never;
         options?: never;
@@ -7319,6 +7370,19 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        StackBulkRequest: {
+            /** @description Installed stack names to act on, in order. */
+            stacks: string[];
+        };
+        StackBulkResult: {
+            /**
+             * Format: int64
+             * @description Durable Jobs identifier when tracked as a job; omitted for a single ordinary start, stop, or restart.
+             */
+            job_id?: number;
+            /** @description The stacks accepted for the action, in order. */
+            stacks: string[];
+        };
         StackCommit: {
             /** Format: date-time */
             at: string;
@@ -8035,6 +8099,11 @@ export interface components {
             dropped_links?: {
                 [key: string]: string[];
             };
+            /**
+             * Format: int64
+             * @description Durable Jobs identifier when starting restored stacks is tracked as a grouped job.
+             */
+            job_id?: number;
             /** @description Stacks whose variables.age were re-sealed to this host's key. */
             resealed?: string[];
             restored: string[];
@@ -8173,6 +8242,11 @@ export interface components {
             to_generation: number;
         };
         StackUpdateAll: {
+            /**
+             * Format: int64
+             * @description Durable Jobs identifier for the update job, when one was created.
+             */
+            job_id?: number;
             /** @description The stacks that will be updated, in order. */
             queued: string[];
         };
@@ -20195,6 +20269,49 @@ export interface operations {
             };
         };
     };
+    restartStacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackBulkResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     getStackSettings: {
         parameters: {
             query?: never;
@@ -20316,6 +20433,92 @@ export interface operations {
             };
         };
     };
+    startStacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackBulkResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    stopStacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StackBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackBulkResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     getNixStore: {
         parameters: {
             query?: never;
@@ -20362,7 +20565,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StackBulkRequest"];
+            };
+        };
         responses: {
             /** @description Accepted */
             202: {

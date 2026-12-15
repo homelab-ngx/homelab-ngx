@@ -16,6 +16,7 @@ import (
 
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -196,6 +197,13 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string, start []st
 		res.Starting = append(res.Starting, name)
 	}
 	if len(res.Starting) > 0 {
+		if len(res.Starting) >= 2 && s.jobsService() != nil {
+			if job, jerr := s.enqueueBulkStackJob(ctx, JobActionBulkStart, slices.Clone(res.Starting), jobs.JobInitiator{}); jerr == nil {
+				id := job.ID
+				res.JobId = &id
+				return res, nil
+			}
+		}
 		s.mu.Lock()
 		bg := s.ctx
 		s.mu.Unlock()

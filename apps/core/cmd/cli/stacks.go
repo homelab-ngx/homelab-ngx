@@ -278,13 +278,16 @@ func stacksCmd() *cli.Command {
 			stackOpCmd("restart", "Stop and start a stack", nil),
 			{
 				Name:      "stop",
-				Usage:     "Stop a stack and remove its routes and network rules",
-				ArgsUsage: "<name>",
+				Usage:     "Stop one or more stacks and remove their routes and network rules",
+				ArgsUsage: "<name> [name...]",
 				Flags:     []cli.Flag{&cli.BoolFlag{Name: "force", Usage: "cancel a start waiting for health and stop the stack"}},
 				Action: func(c *cli.Context) error {
 					args, flags := argsAndBools(c, "force")
 					if len(args) < 1 {
-						return fmt.Errorf("usage: homelab stacks stop <name> [--force]")
+						return fmt.Errorf("usage: homelab stacks stop <name> [name...] [--force]")
+					}
+					if len(args) > 1 {
+						return runBulkStackOp(c, "stop", args)
 					}
 					var in any
 					if flags["force"] {
@@ -1021,11 +1024,22 @@ var stackOpPoll = 2 * time.Second
 // end, printing each phase. It fails when the operation does. body, when
 // not nil, gives the request body.
 func stackOpCmd(verb, usage string, body func(*cli.Context) any) *cli.Command {
+	multi := verb == "start" || verb == "restart" || verb == "update"
+	argsUsage := "<name>"
+	if multi {
+		argsUsage = "<name> [name...]"
+	}
 	return &cli.Command{
 		Name:      verb,
 		Usage:     usage,
-		ArgsUsage: "<name>",
+		ArgsUsage: argsUsage,
 		Action: func(c *cli.Context) error {
+			if c.NArg() < 1 {
+				return fmt.Errorf("usage: homelab stacks %s %s", verb, argsUsage)
+			}
+			if multi && c.NArg() > 1 {
+				return runBulkStackOp(c, verb, c.Args().Slice())
+			}
 			if err := requireArgs(c, 1, "homelab stacks "+verb+" <name>"); err != nil {
 				return err
 			}
@@ -1036,6 +1050,28 @@ func stackOpCmd(verb, usage string, body func(*cli.Context) any) *cli.Command {
 			return runStackOp(c, verb, c.Args().First(), in)
 		},
 	}
+}
+
+func runBulkStackOp(c *cli.Context, verb string, names []string) error {
+	req := stacks.StackBulkRequest{Stacks: names}
+	if verb == "update" {
+		res, err := call[stacks.StackUpdateAll](c.Context, http.MethodPost, "/stacks-update", req)
+		if err != nil {
+			return err
+		}
+		if res != nil && res.JobId != nil {
+			return emit(c, res, fmt.Sprintf("Job #%d queued (%d stacks). Follow with: homelab jobs follow %d", *res.JobId, len(res.Queued), *res.JobId))
+		}
+		return emit(c, res, fmt.Sprintf("Queued %d stacks for update.", len(res.Queued)))
+	}
+	res, err := call[stacks.StackBulkResult](c.Context, http.MethodPost, "/stacks-"+verb, req)
+	if err != nil {
+		return err
+	}
+	if res != nil && res.JobId != nil {
+		return emit(c, res, fmt.Sprintf("Job #%d queued (%d stacks). Follow with: homelab jobs follow %d", *res.JobId, len(res.Stacks), *res.JobId))
+	}
+	return emit(c, res, fmt.Sprintf("Queued %d stacks.", len(res.Stacks)))
 }
 
 func runStackOp(c *cli.Context, verb, name string, in any) error {

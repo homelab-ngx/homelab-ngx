@@ -544,28 +544,30 @@ const metaBoot = "stacks_boot_id"
 // applyAutostart, on the daemon's first start in a boot, sets each stack to
 // run when it starts at boot. A daemon restarted within the same boot (an
 // update of the core) leaves the stacks as the operator left them, a frozen
-// one frozen.
-func (s *Service) applyAutostart(ctx context.Context) {
+// one frozen. It returns the current boot ID and whether this is the first
+// start in that boot.
+func (s *Service) applyAutostart(ctx context.Context) (string, bool) {
 	boot := s.bootID()
 	if boot == "" {
-		return
+		return "", false
 	}
 	last, _, err := s.st.Meta(ctx, metaBoot)
 	if err != nil {
 		s.log.Warn("cannot read the boot autostart was applied in", "error", err)
-		return
+		return boot, false
 	}
 	if last == boot {
-		return
+		return boot, false
 	}
 	if err := s.st.Queries().ApplyStackAutostart(ctx); err != nil {
 		s.log.Warn("cannot apply the stacks' autostart", "error", err)
-		return
+		return boot, false
 	}
 	if err := s.st.SetMeta(ctx, metaBoot, boot); err != nil {
 		s.log.Warn("cannot record the boot autostart was applied in", "error", err)
 	}
 	s.log.Info("applied the stacks' autostart for this boot")
+	return boot, true
 }
 
 func readBootID() string {
@@ -578,36 +580,11 @@ func readBootID() string {
 // variables all have values. A stack waiting for approval has an older
 // approved commit, so it is not among them. It returns the stacks it will update, in order.
 func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
-	rows, err := s.st.Queries().ListStacks(ctx)
+	res, err := s.UpdateAllWithJob(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	queued := []string{}
-	for _, r := range rows {
-		if r.ApprovedRev == "" || r.Generation == 0 {
-			continue
-		}
-		g, err := s.generation(ctx, r)
-		if err != nil || g == nil || !pending(r, *g) {
-			continue
-		}
-		if s.invalid(ctx, r) != nil || s.variablesGate(r) != nil || s.disabledGate(r) != nil || s.frozen(ctx, r.Name) || s.resolveState(ctx, r.Name).Status != stateOK {
-			continue
-		}
-		queued = append(queued, r.Name)
-	}
-	s.mu.Lock()
-	bg := s.ctx
-	s.mu.Unlock()
-	go func() {
-		for _, name := range queued {
-			if bg.Err() != nil {
-				return
-			}
-			s.updateAndWait(bg, name, false)
-		}
-	}()
-	return queued, nil
+	return res.Queued, nil
 }
 
 // updateAndWait starts an update of one stack and waits for it to end. A
@@ -679,7 +656,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 	if err := s.st.Queries().InterruptStackUpdates(ctx, s.now().UnixMilli()); err != nil {
 		s.log.Warn("cannot close interrupted stack attempts", "error", err)
 	}
-	s.applyAutostart(ctx)
+	boot, newBoot := s.applyAutostart(ctx)
 	s.CheckStateProblems(ctx)
 	go s.backfillOwnNixpkgs(ctx)
 	// Before any stack is started or connected; a stack that cannot have
@@ -717,30 +694,69 @@ func (s *Service) StartWanted(ctx context.Context) {
 			s.finish(r.Name, o, s.resume(ctx, o, r))
 		}
 	}
+	s.initBootJob(ctx, boot, newBoot, rows)
+	// Reflect any autostart stacks whose interrupted op was just resumed above.
+	for _, r := range rows {
+		if r.OpKind == "" {
+			continue
+		}
+		if _, terminal := s.bootJobItemTerminal(r.Name); terminal {
+			continue
+		}
+		s.mu.Lock()
+		o := s.ops[r.Name]
+		var errMsg string
+		var attemptID int64
+		var done bool
+		if o != nil && o.resumed {
+			errMsg = o.err
+			attemptID = o.attempt
+			done = !o.finished.IsZero()
+		}
+		s.mu.Unlock()
+		if done {
+			if errMsg != "" {
+				s.bootJobSetFailed(r.Name, resultFailed, errMsg, attemptID)
+			} else {
+				s.bootJobSetReady(r.Name, attemptID)
+			}
+		}
+	}
 	s.signalRecoveryReady()
 	for _, r := range rows {
 		if r.OpKind != "" || r.WantRunning == 0 {
 			continue
+		}
+		if prevState, terminal := s.bootJobItemTerminal(r.Name); terminal {
+			if prevState == jobs.ItemFailed {
+				// Do not replay a failed boot item on a mid-boot daemon restart.
+				continue
+			}
 		}
 		loc := s.resolveState(ctx, r.Name)
 		if err := s.invalid(ctx, r); err != nil {
 			// Its manifest is one this host cannot read: it stays stopped,
 			// and the list shows why.
 			s.event(r.Name, journal.Warning, "not started with the host: %v", err)
+			code, msg := stackErrorCode(err)
+			s.bootJobSetFailed(r.Name, code, msg, 0)
 			continue
 		}
 		switch loc.Status {
 		case stateUnavailable:
 			s.log.Warn("stack waiting for unmounted storage", "stack", r.Name, "array", loc.Array, "mountpoint", loc.MountPath)
 			s.event(r.Name, journal.Warning, "waiting for %s (%s)", loc.Array, loc.MountPath)
+			s.bootJobSetWaiting(r.Name, "storage_wait", fmt.Sprintf("Waiting for storage %s (%s).", loc.Array, loc.MountPath))
 			continue
 		case stateReadOnly:
 			s.log.Warn("stack not started because storage is read-only", "stack", r.Name, "array", loc.Array, "mountpoint", loc.MountPath)
 			s.event(r.Name, journal.Warning, "not started: %s (%s) is read-only", loc.Array, loc.MountPath)
+			s.bootJobSetFailed(r.Name, "storage_read_only", fmt.Sprintf("Storage %s (%s) is read-only.", loc.Array, loc.MountPath), 0)
 			continue
 		case stateMissing:
 			s.log.Warn("stack not started because its state folder is missing", "stack", r.Name)
 			s.event(r.Name, journal.Warning, "not started: state folder is missing")
+			s.bootJobSetFailed(r.Name, "storage_missing", "State directory is missing.", 0)
 			continue
 		}
 		o, err := s.begin(r.Name, opStart)
@@ -749,18 +765,38 @@ func (s *Service) StartWanted(ctx context.Context) {
 			// not yet started. That update only builds; start the stack
 			// once it is done, without holding up the stacks after it.
 			s.event(r.Name, journal.Info, "not started with the host yet: %v; it starts when that is done", err)
+			s.bootJobSetWaiting(r.Name, "stack_busy", fmt.Sprintf("Waiting for another operation on stack %s.", r.Name))
 			go s.startOnceIdle(ctx, r.Name)
 			continue
 		}
 		s.startWanted(ctx, o, r.Name)
 	}
+	s.bootJobMaybeFinish()
 }
 
 // startWanted starts a stack for StartWanted and tells the operator when it
 // does not start.
 func (s *Service) startWanted(ctx context.Context, o *operation, name string) {
+	_, alreadyDone := s.bootJobItemTerminal(name)
+	if !alreadyDone {
+		s.bootJobSetStarting(name)
+		s.bootJobAttachProgress(o, name)
+	}
 	err := s.start(ctx, o, name)
 	s.finish(name, o, err)
+	s.mu.Lock()
+	attemptID := o.attempt
+	s.mu.Unlock()
+	if !alreadyDone && !s.daemonStopping() {
+		if err == nil {
+			s.bootJobSetReady(name, attemptID)
+		} else if errors.Is(err, errStartCancelled) {
+			s.bootJobSetSkipped(name)
+		} else {
+			code, msg := stackErrorCode(err)
+			s.bootJobSetFailed(name, code, msg, attemptID)
+		}
+	}
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errStartCancelled) {
 		s.notify(ctx, name, "stack.start", "Stack "+name+" did not start", err, notifications.CodeStackNotStarted)
 	}
@@ -773,7 +809,14 @@ func (s *Service) startOnceIdle(ctx context.Context, name string) {
 		return
 	}
 	r, err := s.row(ctx, name)
-	if err != nil || r.WantRunning == 0 || s.isRunning(ctx, name) {
+	if err != nil || r.WantRunning == 0 {
+		s.bootJobSetSkipped(name)
+		s.bootJobMaybeFinish()
+		return
+	}
+	if s.isRunning(ctx, name) {
+		s.bootJobSetReady(name, 0)
+		s.bootJobMaybeFinish()
 		return
 	}
 	o, err := s.begin(name, opStart)
@@ -781,6 +824,7 @@ func (s *Service) startOnceIdle(ctx context.Context, name string) {
 		return
 	}
 	s.startWanted(ctx, o, name)
+	s.bootJobMaybeFinish()
 }
 
 func (s *Service) notify(ctx context.Context, name, event, title string, cause error, code notifications.Code) {

@@ -160,6 +160,9 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 			return s.reconcileStackJob(ctx, job, name, rebooted)
 		},
 	})
+
+	s.registerBootJobHandler(j)
+	s.registerBulkJobHandlers(j)
 }
 
 func (s *Service) enqueueStackJob(ctx context.Context, action, name string, quiet bool, to int64, initiator jobs.JobInitiator) (Stack, jobs.Job, error) {

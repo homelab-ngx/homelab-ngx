@@ -92,6 +92,7 @@
     build: "Building",
     switch: "Switching",
     start: "Starting",
+    stop: "Stopping",
     health: "Health check",
     download: "Downloading",
     verify: "Verifying",
@@ -186,7 +187,7 @@
   export function featureLinkLabel(job: Job): string {
     switch (job.feature) {
       case "stacks":
-        return "Open Stack";
+        return job.links.feature_path === "/stacks" ? "Open Stacks" : "Open Stack";
       case "drafts":
         return "Open Draft";
       case "backups":

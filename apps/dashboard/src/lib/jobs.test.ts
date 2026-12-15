@@ -10,6 +10,8 @@ import {
   isActiveState,
   isFailureState,
   isUnreadFailure,
+  itemFeatureHref,
+  itemLogHref,
   itemSummary,
   jobHref,
   jobTone,
@@ -166,6 +168,26 @@ describe("links and summaries", () => {
 
     expect(jobHref(7)).toBe("/jobs?job=7");
     expect(jobHref(7, "failed")).toBe("/jobs?filter=failed&job=7");
+
+    const bootJob = makeJob({ feature: "stacks", action: "system.boot_stacks" });
+    const stackItem = {
+      key: "immich",
+      label: "Immich",
+      state: "failed" as const,
+      wait: null,
+      error: { code: "unhealthy", message: "Health check timed out." },
+      feature_record_kind: "stack",
+      feature_record_id: "immich",
+      started_at: null,
+      finished_at: null,
+    };
+    expect(itemFeatureHref(bootJob, stackItem)).toBe("/stacks/immich");
+    expect(itemLogHref(bootJob, stackItem)).toBe("/settings/logs?unit=immich.stack");
+
+    const serverRestore = makeJob({ feature: "restore", action: "restore.server" });
+    const sectionItem = { key: "arrays", state: "completed" as const, wait: null, error: null, started_at: null, finished_at: null };
+    expect(itemFeatureHref(serverRestore, sectionItem)).toBeNull();
+    expect(itemLogHref(serverRestore, sectionItem)).toBeNull();
   });
 
   it("summarizes grouped job items and badge counts", () => {

@@ -110,6 +110,12 @@ type updateIn struct {
 	Id int64 `path:"id"`
 }
 
+type bulkIn struct{ Body StackBulkRequest }
+
+type updateAllIn struct {
+	Body *StackBulkRequest `required:"false"`
+}
+
 type restoreIn struct{ Body StackRestore }
 
 type backupIn struct{ Body StackBackupRequest }
@@ -366,16 +372,29 @@ func (h *HTTP) Register(a httpx.APIs) {
 		func(ctx context.Context, _ *struct{}) (*httpx.Response[[]Stack], error) {
 			return httpx.Reply(h.svc.CheckUpdates(ctx))
 		})
+	httpx.Register(a, httpx.ScopeControl, op("startStacks", http.MethodPost, "/stacks-start",
+		"Start multiple stacks as one grouped job. A single already-built stack starts without creating a job.", http.StatusAccepted),
+		func(ctx context.Context, in *bulkIn) (*httpx.Response[StackBulkResult], error) {
+			return httpx.Reply(h.svc.BulkStart(ctx, in.Body.Stacks))
+		})
+	httpx.Register(a, httpx.ScopeControl, op("stopStacks", http.MethodPost, "/stacks-stop",
+		"Stop multiple stacks as one grouped job. A single stack stops without creating a job.", http.StatusAccepted),
+		func(ctx context.Context, in *bulkIn) (*httpx.Response[StackBulkResult], error) {
+			return httpx.Reply(h.svc.BulkStop(ctx, in.Body.Stacks))
+		})
+	httpx.Register(a, httpx.ScopeControl, op("restartStacks", http.MethodPost, "/stacks-restart",
+		"Restart multiple stacks as one grouped job. A single stack restarts without creating a job.", http.StatusAccepted),
+		func(ctx context.Context, in *bulkIn) (*httpx.Response[StackBulkResult], error) {
+			return httpx.Reply(h.svc.BulkRestart(ctx, in.Body.Stacks))
+		})
 	httpx.Register(a, httpx.ScopeOperator, op("updateAllStacks", http.MethodPost, "/stacks-update",
-		"Update every stack whose approved commit is not running yet.", http.StatusAccepted),
-		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackUpdateAll], error) {
-			q, err := h.svc.UpdateAll(ctx)
-			if err != nil {
-				return nil, err
+		"Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job.", http.StatusAccepted),
+		func(ctx context.Context, in *updateAllIn) (*httpx.Response[StackUpdateAll], error) {
+			var names []string
+			if in != nil && in.Body != nil {
+				names = in.Body.Stacks
 			}
-			out := &httpx.Response[StackUpdateAll]{}
-			out.Body.Queued = q
-			return out, nil
+			return httpx.Reply(h.svc.UpdateAllWithJob(ctx, names))
 		})
 	httpx.Register(a, httpx.ScopeRead, op("listStackUpdates", http.MethodGet, "/stack-updates",
 		"Installs, updates and rollbacks of stacks, newest first.", 0),

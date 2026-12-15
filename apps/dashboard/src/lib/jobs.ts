@@ -200,6 +200,24 @@ export function logHref(job: Job): string | null {
   return null;
 }
 
+function isStackItem(job: Job, item: JobItem): boolean {
+  if (!item.key?.trim()) return false;
+  if (item.feature_record_kind === "stack" || item.feature_record_kind === "stack_update" || item.feature_record_kind === "backup_restore_stack") {
+    return true;
+  }
+  return job.feature === "stacks" || job.action === "system.boot_stacks" || job.action === "restore.stacks";
+}
+
+export function itemFeatureHref(job: Job, item: JobItem): string | null {
+  if (!isStackItem(job, item)) return null;
+  return `/stacks/${encodeURIComponent(item.key)}`;
+}
+
+export function itemLogHref(job: Job, item: JobItem): string | null {
+  if (!isStackItem(job, item)) return null;
+  return `/settings/logs?unit=${encodeURIComponent(item.key + ".stack")}`;
+}
+
 export function jobHref(id: number, filter?: JobFilter): string {
   const params = new URLSearchParams();
   if (filter && filter !== "all") params.set("filter", filter);

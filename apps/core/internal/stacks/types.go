@@ -1020,6 +1020,9 @@ type StackRestoreResult struct {
 	// before it has finished.
 	Starting []string `json:"starting" doc:"Stacks queued to start, in order: each starts after the one before it has finished."`
 
+	// JobId Durable Jobs identifier when starting restored stacks is tracked as a grouped job.
+	JobId *int64 `json:"job_id,omitempty" doc:"Durable Jobs identifier when starting restored stacks is tracked as a grouped job."`
+
 	// RestoredDrafts Drafts restored from a stacks backup archive.
 	RestoredDrafts []string `json:"restored_drafts,omitempty" doc:"Drafts restored from a stacks backup archive."`
 
@@ -1445,6 +1448,19 @@ type StackStop struct {
 type StackUpdateAll struct {
 	// Queued The stacks that will be updated, in order.
 	Queued []string `json:"queued" doc:"The stacks that will be updated, in order."`
+	// JobId Durable Jobs identifier for the update job, when one was created.
+	JobId *int64 `json:"job_id,omitempty" doc:"Durable Jobs identifier for the update job, when one was created."`
+}
+
+// StackBulkRequest names the stacks for a grouped bulk action.
+type StackBulkRequest struct {
+	Stacks []string `json:"stacks" minItems:"1" doc:"Installed stack names to act on, in order."`
+}
+
+// StackBulkResult reports the stacks accepted by a bulk action and its job ID when grouped.
+type StackBulkResult struct {
+	Stacks []string `json:"stacks" doc:"The stacks accepted for the action, in order."`
+	JobId  *int64   `json:"job_id,omitempty" doc:"Durable Jobs identifier when tracked as a job; omitted for a single ordinary start, stop, or restart."`
 }
 
 // StackFolderCreate makes a path variable's folder.

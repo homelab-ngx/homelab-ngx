@@ -178,6 +178,8 @@ type Service struct {
 	recoveryReady func()
 	recoveryOnce  sync.Once
 	jobs          *jobs.Service
+	bootJobMu     sync.Mutex
+	bootJob       *bootJobTracker
 
 	// backupAdded hears of recommended backup folders a healthy install or
 	// update brought (OnBackupFoldersAdded); guarded by mu.

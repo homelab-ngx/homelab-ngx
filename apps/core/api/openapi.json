@@ -10699,6 +10699,44 @@
         ],
         "type": "object"
       },
+      "StackBulkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "stacks": {
+            "description": "Installed stack names to act on, in order.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "stacks"
+        ],
+        "type": "object"
+      },
+      "StackBulkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "Durable Jobs identifier when tracked as a job; omitted for a single ordinary start, stop, or restart.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stacks": {
+            "description": "The stacks accepted for the action, in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "stacks"
+        ],
+        "type": "object"
+      },
       "StackCommit": {
         "additionalProperties": false,
         "properties": {
@@ -12623,6 +12661,11 @@
             "description": "Links removed during restore because their target stack is not installed, by client stack.",
             "type": "object"
           },
+          "job_id": {
+            "description": "Durable Jobs identifier when starting restored stacks is tracked as a grouped job.",
+            "format": "int64",
+            "type": "integer"
+          },
           "resealed": {
             "description": "Stacks whose variables.age were re-sealed to this host's key.",
             "items": {
@@ -12987,6 +13030,11 @@
       "StackUpdateAll": {
         "additionalProperties": false,
         "properties": {
+          "job_id": {
+            "description": "Durable Jobs identifier for the update job, when one was created.",
+            "format": "int64",
+            "type": "integer"
+          },
           "queued": {
             "description": "The stacks that will be updated, in order.",
             "items": {
@@ -35356,6 +35404,75 @@
         ]
       }
     },
+    "/stacks-restart": {
+      "post": {
+        "operationId": "restartStacks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackBulkResult"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restart multiple stacks as one grouped job. A single stack restarts without creating a job.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
     "/stacks-settings": {
       "get": {
         "operationId": "getStackSettings",
@@ -35541,6 +35658,144 @@
         ]
       }
     },
+    "/stacks-start": {
+      "post": {
+        "operationId": "startStacks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackBulkResult"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start multiple stacks as one grouped job. A single already-built stack starts without creating a job.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks-stop": {
+      "post": {
+        "operationId": "stopStacks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackBulkResult"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop multiple stacks as one grouped job. A single stack stops without creating a job.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
     "/stacks-store": {
       "get": {
         "operationId": "getNixStore",
@@ -35603,6 +35858,15 @@
     "/stacks-update": {
       "post": {
         "operationId": "updateAllStacks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackBulkRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -35653,7 +35917,7 @@
             "description": "Error"
           }
         },
-        "summary": "Update every stack whose approved commit is not running yet.",
+        "summary": "Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job.",
         "tags": [
           "stacks"
         ]
