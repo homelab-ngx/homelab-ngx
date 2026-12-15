@@ -67,6 +67,25 @@ func jobsCmd() *cli.Command {
 					"Stopping this command ends only the watch. With --json, prints the finished Job object on stdout.",
 				Action: runJobsFollow,
 			},
+			{
+				Name:      "cancel",
+				Usage:     "Cancel a queued job, or a running job when safe to stop",
+				ArgsUsage: "<id>",
+				Description: "Cancels a queued job before it starts, or stops a running job when its feature allows safe cancellation. " +
+					"With --json, prints the updated Job object on stdout.",
+				Action: runJobsCancel,
+			},
+			{
+				Name:      "retry",
+				Usage:     "Retry a finished job as a new linked attempt",
+				ArgsUsage: "<id>",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "follow", Usage: "follow the new attempt until it finishes"},
+				},
+				Description: "Rechecks authorization and prerequisites, then queues a new job linked to the earlier attempt. " +
+					"With --json, prints the new Job object on stdout (or the finished Job when --follow is set).",
+				Action: runJobsRetry,
+			},
 		},
 	}
 }
@@ -129,6 +148,53 @@ func runJobsFollow(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	return followJobByID(c, id)
+}
+
+func runJobsCancel(c *cli.Context) error {
+	id, err := parseJobID(c, "homelab jobs cancel <id>")
+	if err != nil {
+		return err
+	}
+	job, err := call[jobs.Job](c.Context, http.MethodPost, fmt.Sprintf("/jobs/%d/cancel", id), nil)
+	if err != nil {
+		return err
+	}
+	if jsonFlag(c) {
+		return printJSON(job)
+	}
+	fmt.Fprintf(os.Stdout, "Job %d: %s\n", job.ID, job.State.DisplayLabel())
+	if job.State.IsActive() {
+		fmt.Fprintf(os.Stdout, "Cancellation requested. Follow with: homelab jobs follow %d\n", job.ID)
+	}
+	return nil
+}
+
+func runJobsRetry(c *cli.Context) error {
+	args, bools := argsAndBools(c, "follow")
+	if len(args) < 1 {
+		return fmt.Errorf("usage: homelab jobs retry <id> [--follow]")
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(args[0]), 10, 64)
+	if err != nil || id <= 0 {
+		return fmt.Errorf("invalid job ID %q; expected a positive integer", args[0])
+	}
+	retried, err := call[jobs.Job](c.Context, http.MethodPost, fmt.Sprintf("/jobs/%d/retry", id), nil)
+	if err != nil {
+		return err
+	}
+	if bools["follow"] {
+		return followJobByID(c, retried.ID)
+	}
+	if jsonFlag(c) {
+		return printJSON(retried)
+	}
+	fmt.Fprintf(os.Stdout, "Job %d queued (attempt %d, retry of %d)\n", retried.ID, retried.Attempt, id)
+	fmt.Fprintf(os.Stdout, "Follow with: homelab jobs follow %d\n", retried.ID)
+	return nil
+}
+
+func followJobByID(c *cli.Context, id int64) error {
 	cur, err := call[jobs.Job](c.Context, http.MethodGet, fmt.Sprintf("/jobs/%d", id), nil)
 	if err != nil {
 		return err
@@ -448,6 +514,11 @@ func printJobDetail(w io.Writer, j jobs.Job) {
 
 	if j.State.IsActive() {
 		fmt.Fprintf(w, "\nFollow with: homelab jobs follow %d\n", j.ID)
+		if j.CanCancel {
+			fmt.Fprintf(w, "Cancel with: homelab jobs cancel %d\n", j.ID)
+		}
+	} else if j.CanRetry {
+		fmt.Fprintf(w, "\nRetry with: homelab jobs retry %d\n", j.ID)
 	}
 }
 

@@ -467,6 +467,9 @@ func run(configPath string) error {
 		// Backups read the pools, so they wait for the mount.
 		g.Go(func() error { svcs.Watch(gctx); return nil })
 		g.Go(func() error { bk.Run(gctx); return nil })
+		// Reconcile interrupted jobs against their features before dispatching
+		// persisted queued work.
+		g.Go(func() error { return jobsSvc.Run(gctx) })
 		return nil
 	})
 

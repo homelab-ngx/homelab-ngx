@@ -14,8 +14,28 @@ var (
 	ErrInvalid         = errors.New("invalid job")
 	ErrDuplicateActive = errors.New("an active job with the same dedupe key already exists")
 	ErrAlreadyFinished = errors.New("job is already finished")
+	ErrJobActive       = errors.New("cannot retry a job while it is still active")
+	ErrNotCancellable  = errors.New("this job cannot be safely canceled while running")
+	ErrNotRetryable    = errors.New("this job cannot be retried")
+	ErrForbidden       = errors.New("not authorized for this job")
+	ErrUnknownAction   = errors.New("no handler registered for this job action")
 	ErrPayloadUnsafe   = errors.New("job payload contains credentials or raw request data")
 )
+
+// ValidationError carries a structured code when prerequisite, target, or
+// approval checks fail at enqueue, before start, or on retry.
+type ValidationError struct {
+	Code    string
+	Message string
+	Status  int // optional HTTP status (defaults to 422 Unprocessable Entity)
+}
+
+func (e *ValidationError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return e.Code
+}
 
 // JobState is the lifecycle state of a job attempt.
 type JobState string

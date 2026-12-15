@@ -29,7 +29,7 @@ func TestOperationalCommandsAreExposed(t *testing.T) {
 		{systemCmd(), []string{"reboot", "poweroff", "status", "cancel", "profile"}},
 		{updateCmd(), []string{"status", "download", "build", "extension", "image"}},
 		{stacksCmd(), []string{"shell", "services", "grants", "fmt"}},
-		{jobsCmd(), []string{"list", "show", "follow"}},
+		{jobsCmd(), []string{"list", "show", "follow", "cancel", "retry"}},
 		{marketplaceCmd(), []string{"list", "search"}},
 	}
 	for _, tt := range tests {

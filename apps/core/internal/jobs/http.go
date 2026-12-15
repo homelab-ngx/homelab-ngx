@@ -64,18 +64,66 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"ping":  JobPing{},
 		"error": JobStreamError{},
 	}, h.streamJob)
+
+	// Cancel and retry are registered at ScopeControl so a stack with the
+	// control API grant can cancel or retry control-scoped jobs without adding
+	// new permissions; operator-scoped jobs are refused with 403 for stack callers.
+	httpx.Register(a, httpx.ScopeControl, huma.Operation{
+		OperationID: "cancelJob", Method: http.MethodPost, Path: "/jobs/{id}/cancel", Tags: tags,
+		Summary:     "Cancel a queued job, or cancel a running job when the feature supports safe cancellation.",
+		Description: "Uses the same authorization as the underlying action. Returns 409 if the job is already finished or cannot be safely stopped while running.",
+		Errors:      []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+	}, h.cancelJob)
+	httpx.Register(a, httpx.ScopeControl, huma.Operation{
+		OperationID: "retryJob", Method: http.MethodPost, Path: "/jobs/{id}/retry", Tags: tags,
+		Summary:       "Retry a finished job as a new linked attempt after rechecking authorization and prerequisites.",
+		Description:   "Uses the same authorization as the underlying action and rechecks target existence, approvals, and prerequisites before queueing.",
+		DefaultStatus: http.StatusCreated,
+		Errors:        []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+	}, h.retryJob)
 }
 
 func mapError(err error) error {
+	var p *httpx.Problem
+	if errors.As(err, &p) {
+		return p
+	}
+	var ve *ValidationError
+	if errors.As(err, &ve) {
+		code := ve.Code
+		if code == "" {
+			code = "prerequisite_failed"
+		}
+		switch ve.Status {
+		case http.StatusConflict:
+			return httpx.Conflict(code, "%s", ve.Error())
+		case http.StatusNotFound:
+			return httpx.NotFound(code, "%s", ve.Error())
+		case http.StatusForbidden:
+			return httpx.Forbidden(code, "%s", ve.Error())
+		case http.StatusBadRequest:
+			return httpx.BadRequest(code, "%s", ve.Error())
+		default:
+			return httpx.Unprocessable(code, "%s", ve.Error())
+		}
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return httpx.NotFound("job_not_found", "%s", err)
+	case errors.Is(err, ErrForbidden):
+		return httpx.Forbidden("forbidden", "%s", err)
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrPayloadUnsafe):
 		return httpx.BadRequest("invalid_job", "%s", err)
 	case errors.Is(err, ErrDuplicateActive):
 		return httpx.Conflict("duplicate_job", "%s", err)
 	case errors.Is(err, ErrAlreadyFinished):
 		return httpx.Conflict("job_finished", "%s", err)
+	case errors.Is(err, ErrJobActive):
+		return httpx.Conflict("job_active", "%s", err)
+	case errors.Is(err, ErrNotCancellable):
+		return httpx.Conflict("not_cancellable", "%s", err)
+	case errors.Is(err, ErrNotRetryable), errors.Is(err, ErrUnknownAction):
+		return httpx.Conflict("not_retryable", "%s", err)
 	default:
 		return err
 	}
@@ -97,6 +145,22 @@ func (h *HTTP) listJobs(ctx context.Context, in *listJobsIn) (*httpx.Response[Jo
 
 func (h *HTTP) getJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
 	job, err := h.svc.Get(ctx, in.ID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &httpx.Response[Job]{Body: job}, nil
+}
+
+func (h *HTTP) cancelJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
+	job, err := h.svc.Cancel(ctx, in.ID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &httpx.Response[Job]{Body: job}, nil
+}
+
+func (h *HTTP) retryJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
+	job, err := h.svc.Retry(ctx, in.ID)
 	if err != nil {
 		return nil, mapError(err)
 	}

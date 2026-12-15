@@ -12,6 +12,10 @@ All read and stream endpoints are on the operator API (`/run/homelab-daemon/daem
 | `GET` | `/api/jobs/{id}` | Inspect one job, its items, retry links, feature record link, and safe log link. |
 | `GET` | `/api/jobs/stream` | Server-Sent Events stream with an initial `snapshot` event, then `job` and `ping` events. |
 | `GET` | `/api/jobs/{id}/stream` | Server-Sent Events stream of `job` updates until the job reaches a terminal state. |
+| `POST` | `/api/jobs/{id}/cancel` | Cancel a queued job, or a running job when its feature allows safe cancellation. |
+| `POST` | `/api/jobs/{id}/retry` | Retry a finished job as a new linked attempt after rechecking authorization and prerequisites. |
+
+`POST /api/jobs/{id}/cancel` and `POST /api/jobs/{id}/retry` enforce the same authorization scope and checks as the underlying action. Stack callers on the stack API listener need the `control` API grant and are refused (`403`) for operator-only actions.
 
 `GET /api/jobs` accepts these query parameters:
 
@@ -46,6 +50,8 @@ homelab jobs [--active | --failed] [--state <state>] [--feature <feature>] [--be
 homelab jobs list [--active | --failed] [--state <state>] [--feature <feature>] [--before <id>] [--limit <n>]
 homelab jobs show <id>
 homelab jobs follow <id>
+homelab jobs cancel <id>
+homelab jobs retry <id> [--follow]
 ```
 
 Put `--json` before `jobs` for machine-readable JSON on stdout. Prompts and error objects go to stderr.
@@ -53,8 +59,16 @@ Put `--json` before `jobs` for machine-readable JSON on stdout. Prompts and erro
 - `homelab --json jobs list` prints a `JobListResponse` object: `jobs`, `counts`, and `has_more`.
 - `homelab --json jobs show <id>` prints one `Job` object.
 - `homelab --json jobs follow <id>` prints the finished `Job` object when the job ends.
+- `homelab --json jobs cancel <id>` prints the updated `Job` object.
+- `homelab --json jobs retry <id>` prints the new queued `Job` object (or the finished `Job` with `--follow`).
 
 `homelab jobs follow <id>` reconnects if the daemon restarts and exits `0` for `completed` or `1` for any other terminal state. Stopping it ends only the watch.
+
+## Queue, contention, and restart recovery
+
+Conflicting jobs share a resource lock and run in request order (FIFO) with no manual priority or reorder controls. Independent jobs hold disjoint locks and run in parallel. Waiting jobs report their wait code, explanation, and blocking job ID.
+
+Before starting a queued job, the daemon rechecks permissions, targets, approvals, and prerequisites. After a daemon restart or host reboot, the daemon reconciles every running attempt with its owning feature before dispatching waiting work. Surviving external work can be adopted without duplicate dispatch. Interrupted writes are recorded as `interrupted` and never replayed automatically.
 
 Measured progress appears in `progress` (`kind`, `current`, optional `total`). Clients display a percentage only when `total` is present and greater than zero.
 

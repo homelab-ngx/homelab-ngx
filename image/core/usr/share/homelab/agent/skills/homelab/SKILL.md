@@ -21,7 +21,7 @@ homelab stacks show <stack>      # generations, the last operation and its error
 homelab stacks services <stack>  # services, grouped units, dependencies, enabled/disabled/skipped state
 homelab stacks grants <stack>    # grants by key, approved/declined status, live vs restart effect
 homelab services status          # every service unit of every stack, as <stack>-<unit>, with its state
-homelab jobs                     # durable job history across the host (--active, --failed, show <id>, follow <id>)
+homelab jobs                     # durable job history and queue (--active, --failed, show/follow/cancel/retry <id>)
 homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, arrays, failed units, SMART, tunnel
 homelab update status            # active OS Image and Live Extension versions, available Release, staged or pending reboot state
 homelab backup status            # each backup's last and next run

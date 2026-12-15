@@ -27,8 +27,8 @@ type Event struct {
 	Job Job
 }
 
-// Service owns durable job records, grouped items, retention pruning, and live
-// change subscriptions.
+// Service owns durable job records, grouped items, retention pruning, live
+// change subscriptions, and the persistent queue/reconciliation runtime.
 type Service struct {
 	st     *store.Store
 	log    *slog.Logger
@@ -37,6 +37,15 @@ type Service struct {
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
+
+	qMu        sync.Mutex
+	handlers   map[string]ActionHandler
+	activeRuns map[int64]*activeRun
+	dispatchCh chan struct{}
+	bgCtx      context.Context
+	started    bool
+	holdSched  *JobWait
+	runWG      sync.WaitGroup
 }
 
 // New constructs a Jobs service backed by st.
@@ -45,11 +54,14 @@ func New(st *store.Store, log *slog.Logger) *Service {
 		log = logging.Logger("jobs")
 	}
 	return &Service{
-		st:     st,
-		log:    log,
-		now:    time.Now,
-		bootID: readBootID(),
-		subs:   make(map[chan Event]struct{}),
+		st:         st,
+		log:        log,
+		now:        time.Now,
+		bootID:     readBootID(),
+		subs:       make(map[chan Event]struct{}),
+		handlers:   make(map[string]ActionHandler),
+		activeRuns: make(map[int64]*activeRun),
+		dispatchCh: make(chan struct{}, 1),
 	}
 }
 

@@ -212,3 +212,87 @@ func TestJobsFollowReconnectAndExitCode(t *testing.T) {
 		t.Fatalf("follow 8 json = %q err=%v", outFail, err)
 	}
 }
+
+func TestJobsCancelAndRetryCLI(t *testing.T) {
+	now := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	prevID := int64(5)
+	var canceledID, retriedID int64
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/jobs/5/cancel", func(w http.ResponseWriter, _ *http.Request) {
+		canceledID = 5
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(jobs.Job{
+			ID:         5,
+			Feature:    "backups",
+			Action:     "backup.run",
+			Target:     jobs.JobTarget{Kind: "backup", ID: "1", Label: "Nightly"},
+			Initiator:  jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+			State:      jobs.StateCanceled,
+			Attempt:    1,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+			FinishedAt: &now,
+		})
+	})
+	mux.HandleFunc("POST /api/jobs/5/retry", func(w http.ResponseWriter, _ *http.Request) {
+		retriedID = 5
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(jobs.Job{
+			ID:        6,
+			Feature:   "backups",
+			Action:    "backup.run",
+			Target:    jobs.JobTarget{Kind: "backup", ID: "1", Label: "Nightly"},
+			Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+			State:     jobs.StateQueued,
+			Attempt:   2,
+			RetryOf:   &prevID,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	})
+	mux.HandleFunc("GET /api/jobs/6", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(jobs.Job{
+			ID:         6,
+			Feature:    "backups",
+			Action:     "backup.run",
+			Target:     jobs.JobTarget{Kind: "backup", ID: "1", Label: "Nightly"},
+			Initiator:  jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+			State:      jobs.StateCompleted,
+			Attempt:    2,
+			RetryOf:    &prevID,
+			CreatedAt:  now,
+			StartedAt:  &now,
+			UpdatedAt:  now,
+			FinishedAt: &now,
+		})
+	})
+	serve(t, mux)
+
+	cancelOut, err := captureJobsStdout(t, func() error { return runApp(t, "jobs", "cancel", "5") })
+	if err != nil {
+		t.Fatalf("jobs cancel 5: %v", err)
+	}
+	if canceledID != 5 || !strings.Contains(cancelOut, "Job 5: Canceled") {
+		t.Fatalf("cancel output = %q (id=%d)", cancelOut, canceledID)
+	}
+
+	retryOut, err := captureJobsStdout(t, func() error { return runApp(t, "jobs", "retry", "5") })
+	if err != nil {
+		t.Fatalf("jobs retry 5: %v", err)
+	}
+	if retriedID != 5 || !strings.Contains(retryOut, "Job 6 queued (attempt 2, retry of 5)") || !strings.Contains(retryOut, "homelab jobs follow 6") {
+		t.Fatalf("retry output = %q", retryOut)
+	}
+
+	retryFollowJSON, err := captureJobsStdout(t, func() error { return runApp(t, "--json", "jobs", "retry", "5", "--follow") })
+	if err != nil {
+		t.Fatalf("jobs retry --follow: %v", err)
+	}
+	var finished jobs.Job
+	if err := json.Unmarshal([]byte(retryFollowJSON), &finished); err != nil || finished.ID != 6 || finished.State != jobs.StateCompleted {
+		t.Fatalf("retry --follow json = %q err=%v", retryFollowJSON, err)
+	}
+}
