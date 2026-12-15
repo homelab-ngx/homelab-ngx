@@ -100,6 +100,12 @@ export const keys = {
     audits: ["daemon", "security", "audits"] as const,
     audit: (id: number) => ["daemon", "security", "audits", id] as const,
   },
+  jobs: {
+    all: ["daemon", "jobs"] as const,
+    snapshot: ["daemon", "jobs", "snapshot"] as const,
+    list: (filter: string) => ["daemon", "jobs", "list", filter] as const,
+    detail: (id: number) => ["daemon", "jobs", "detail", id] as const,
+  },
 };
 
 // ---- how often ----
@@ -193,6 +199,7 @@ const stale = {
   backups: [keys.backups.all],
   backupSettings: [keys.backups.settings, keys.backups.coverage],
   notifications: [keys.notifications.snapshot],
+  jobs: [keys.jobs.all],
   security: [keys.security.audits],
   power: [keys.power, keys.settingsStatus],
   settings: [keys.settingsStatus],

@@ -7,6 +7,7 @@
   import { api, call, DEMO, type Schema } from "#lib/api/client.ts";
   import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
   import { clock, hostZone } from "#lib/clock.svelte.ts";
+  import JobsTopBar from "#lib/components/JobsTopBar.svelte";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { help, toggleHelp } from "#lib/help.svelte.ts";
@@ -143,6 +144,7 @@
         {/each}
       </div>
       <div class="order-2 ml-auto flex shrink-0 items-center gap-1 max-sm:py-2 max-sm:pr-4 sm:order-3 sm:ml-0">
+        <JobsTopBar />
         <button
           type="button"
           class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"

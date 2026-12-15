@@ -8,6 +8,7 @@
  */
 import type { paths } from "#lib/api/schema.gen.ts";
 import type { Schema } from "#lib/api/client.ts";
+import { cancelDemoJob, getDemoJob, listDemoJobs, retryDemoJob } from "./jobs.ts";
 import {
   addMarketplace,
   addPoolDisk,
@@ -725,83 +726,19 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/drafts/{name}": () => {
     throw missing("draft");
   },
-  "/jobs": (h) => {
-    const started = iso(h.now() - 10 * MIN);
-    const finished = iso(h.now() - 8 * MIN);
-    return {
-      jobs: [
-        {
-          id: 1,
-          feature: "backups",
-          action: "backup.run",
-          target: { kind: "backup", id: "1", label: "Nightly" },
-          initiator: { kind: "schedule", name: "Nightly" },
-          state: "completed",
-          outcome_code: "healthy",
-          step: "cleanup",
-          steps: ["snapshots", "copy", "cleanup"],
-          progress: null,
-          wait: null,
-          error: null,
-          links: {
-            feature_record_kind: "backup_run",
-            feature_record_id: "100",
-            feature_path: "/backups",
-            log_unit: "homelab-backup-1.service",
-          },
-          attempt: 1,
-          retried_by: [],
-          read_at: null,
-          can_cancel: false,
-          can_retry: true,
-          item_count: 0,
-          items: [],
-          created_at: started,
-          started_at: started,
-          updated_at: finished,
-          finished_at: finished,
-        },
-      ],
-      counts: { running: 0, queued: 0, unread_failed: 0 },
-      has_more: false,
-    };
-  },
+  "/jobs": (h, c) =>
+    listDemoJobs(h, {
+      filter: c.query.get("filter") ?? undefined,
+      state: c.query.get("state") ?? undefined,
+      feature: c.query.get("feature") ?? undefined,
+      before: c.query.get("before") ?? undefined,
+      limit: c.query.get("limit") ?? undefined,
+    }),
   "/jobs/{id}": (h, c) => {
     const id = Number(c.path.id);
-    if (id !== 1) throw missing("job");
-    const started = iso(h.now() - 10 * MIN);
-    const finished = iso(h.now() - 8 * MIN);
-    return {
-      id: 1,
-      feature: "backups",
-      action: "backup.run",
-      target: { kind: "backup", id: "1", label: "Nightly" },
-      initiator: { kind: "schedule", name: "Nightly" },
-      state: "completed",
-      outcome_code: "healthy",
-      step: "cleanup",
-      steps: ["snapshots", "copy", "cleanup"],
-      progress: null,
-      wait: null,
-      error: null,
-      links: {
-        feature_record_kind: "backup_run",
-        feature_record_id: "100",
-        feature_path: "/backups",
-        log_unit: "homelab-backup-1.service",
-      },
-      attempt: 1,
-      retried_by: [],
-      read_at: null,
-      can_cancel: false,
-      can_retry: true,
-      item_count: 0,
-      items: [],
-      created_at: started,
-      started_at: started,
-      updated_at: finished,
-      finished_at: finished,
-    };
+    const job = getDemoJob(h, id);
+    if (!job) throw missing("job");
+    return job;
   },
   "/host-settings": (h) => ({
     managed: "image",
@@ -1162,6 +1099,22 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
 const posts: Acts<"post"> = {
+  "/jobs/{id}/cancel": (h, c) => {
+    const id = Number(c.path.id);
+    const job = getDemoJob(h, id);
+    if (!job) throw missing("job");
+    const canceled = cancelDemoJob(h, id);
+    if (!canceled) throw new DemoProblem(409, "not_cancellable", "Job cannot be canceled in its current state.");
+    return { status: 200, body: canceled };
+  },
+  "/jobs/{id}/retry": (h, c) => {
+    const id = Number(c.path.id);
+    const job = getDemoJob(h, id);
+    if (!job) throw missing("job");
+    const retried = retryDemoJob(h, id);
+    if (!retried) throw new DemoProblem(409, "not_retryable", "Job cannot be retried.");
+    return { status: 201, body: retried };
+  },
   "/routes": (h, c) => {
     const label = String(c.body.label ?? "").trim().toLowerCase();
     const domain = String(c.body.domain ?? "").trim().toLowerCase();

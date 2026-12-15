@@ -7,7 +7,7 @@ import { DEMO_URL, serveDemo } from "./demo-server.mjs";
 const pages = [
   "/", "/?updated=0.2.5&from=0.2.2", "/stacks", "/stacks/photos", "/stacks/home", "/stacks/photos/configuration", "/stacks/photos/logs",
   "/stacks/photos/history", "/stacks/photos/access", "/stacks/add", "/routes", "/storage", "/storage/browse", "/storage/browse?path=/media",
-  "/backups", "/backups/1", "/backups/destinations/1",
+  "/backups", "/backups/1", "/backups/destinations/1", "/jobs",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001&stack=photos",
   "/settings", "/settings/notifications", "/settings/updates", "/settings/security",

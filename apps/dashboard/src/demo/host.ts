@@ -12,6 +12,7 @@ import {
   seedNotifications,
   type DemoNotificationsState,
 } from "./notifications.ts";
+import { seedJobs, type DemoJobsState } from "./jobs.ts";
 
 type Stack = Schema<"Stack">;
 type Manifest = Schema<"StackManifest">;
@@ -99,6 +100,7 @@ export interface Host {
     idle_only: boolean;
   };
   notifications: DemoNotificationsState;
+  jobs: DemoJobsState;
   /** Until when the host is down (ms): every request fails, as when it reboots. */
   downUntil: number;
   pending: Pending[];
@@ -1338,6 +1340,7 @@ export function newHost(now: () => number = Date.now): Host {
       idle_only: false,
     },
     notifications: seedNotifications(t),
+    jobs: seedJobs(t),
     marketplaces: [
       {
         id: 1,
