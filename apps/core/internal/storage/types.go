@@ -106,6 +106,7 @@ type Pool struct {
 // background: poll the storage status for it.
 type PoolOperation struct {
 	Kind       string     `json:"kind" enum:"remove"`
+	JobId      *int64     `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	Disk       string     `json:"disk" doc:"The device that leaves, such as /dev/sdc."`
 	Phase      string     `json:"phase" enum:"moving,removing,erasing,done,failed"`
 	StartedAt  time.Time  `json:"started_at"`

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/llm"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
@@ -128,6 +129,7 @@ type Progress struct {
 // SecurityAuditItem is one audit in the list.
 type SecurityAuditItem struct {
 	ID         int64      `json:"id"`
+	JobId      *int64     `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	Result     Result     `json:"result" enum:"running,done,partial,failed" doc:"partial: some areas could not be audited."`
@@ -185,9 +187,16 @@ type Service struct {
 	now       func() time.Time
 	wait      func(ctx context.Context, d time.Duration) error
 
-	mu      sync.Mutex
-	running bool
-	life    context.Context
+	mu             sync.Mutex
+	running        bool
+	life           context.Context
+	jobs           *jobs.Service
+	activeID       int64
+	activeJobID    int64
+	activeDone     chan struct{}
+	activeStop     context.CancelFunc
+	activeCanceled bool
+	onStep         func(area Area, done, total int)
 }
 
 // New builds the service; Resume gives it the daemon's lifetime.
@@ -221,23 +230,34 @@ func (s *Service) Start(ctx context.Context) (SecurityAudit, error) {
 	if err != nil {
 		return SecurityAudit{}, err
 	}
+	if s.jobsService() != nil {
+		return s.enqueueAuditJob(ctx)
+	}
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
 		return SecurityAudit{}, httpx.Conflict("audit_running", "an audit is already running")
 	}
 	s.running = true
+	s.activeCanceled = false
+	done := make(chan struct{})
+	s.activeDone = done
 	s.mu.Unlock()
 
 	id, err := s.create(ctx, model)
 	if err != nil {
 		s.mu.Lock()
 		s.running = false
+		s.activeDone = nil
+		close(done)
 		s.mu.Unlock()
 		return SecurityAudit{}, err
 	}
+	s.mu.Lock()
+	s.activeID = id
+	s.mu.Unlock()
 	s.log.Info("security audit started", "audit", id, "model", model)
-	go s.run(id)
+	go s.run(id, done)
 	return s.Get(ctx, id)
 }
 
@@ -290,37 +310,84 @@ func (s *Service) Resume(ctx context.Context) {
 			return
 		}
 		s.running = true
+		s.activeID = id
+		s.activeCanceled = false
+		done := make(chan struct{})
+		s.activeDone = done
 		s.mu.Unlock()
 		s.log.Info("security audit continues after a restart", "audit", id)
-		go s.run(id)
+		go s.run(id, done)
 	}
 }
 
 // run asks every chunk not yet done, in order, then closes the audit.
-func (s *Service) run(id int64) {
-	defer func() {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
-	}()
+func (s *Service) run(id int64, done chan struct{}) {
 	s.mu.Lock()
 	life := s.life
+	if life == nil {
+		life = context.Background()
+	}
+	runCtx, stop := context.WithCancel(life)
+	s.activeStop = stop
 	s.mu.Unlock()
 
-	chunks, err := s.st.Queries().ListSecurityAuditChunks(life, id)
+	defer func() {
+		stop()
+		s.mu.Lock()
+		s.running = false
+		s.activeStop = nil
+		if s.activeID == id {
+			s.activeID = 0
+			s.activeJobID = 0
+			s.onStep = nil
+		}
+		s.mu.Unlock()
+		if done != nil {
+			close(done)
+		}
+	}()
+
+	chunks, err := s.st.Queries().ListSecurityAuditChunks(runCtx, id)
 	if err != nil {
 		s.log.Warn("security audit: chunks could not be read", "audit", id, "error", err)
 		return
+	}
+	total := len(chunks)
+	doneCount := 0
+	for _, c := range chunks {
+		if ChunkState(c.State) == ChunkDone || ChunkState(c.State) == ChunkFailed {
+			doneCount++
+		}
 	}
 	for _, c := range chunks {
 		if ChunkState(c.State) == ChunkDone || ChunkState(c.State) == ChunkFailed {
 			continue
 		}
-		if !s.chunk(life, id, c) {
-			return // the daemon is stopping; the next one continues
+		s.notifyStep(Area(c.Area), doneCount, total)
+		if !s.chunk(runCtx, id, c) {
+			s.mu.Lock()
+			canceled := s.activeCanceled
+			s.mu.Unlock()
+			if canceled {
+				_ = s.st.Queries().FinishSecurityAudit(context.Background(), store.FinishSecurityAuditParams{
+					Now: s.now().UnixMilli(), Result: string(ResultFailed), Error: "canceled by request", ID: id,
+				})
+			}
+			return // user canceled or daemon is stopping
 		}
+		doneCount++
+		s.notifyStep(Area(c.Area), doneCount, total)
 	}
-	s.finish(life, id)
+	s.finish(runCtx, id)
+}
+
+func (s *Service) notifyStep(area Area, done, total int) {
+	s.mu.Lock()
+	cb := s.onStep
+	s.mu.Unlock()
+	if cb != nil {
+		cb(area, done, total)
+	}
 }
 
 // chunk asks one chunk until it is done or out of attempts. It reports
@@ -640,6 +707,7 @@ func (s *Service) List(ctx context.Context) ([]SecurityAuditItem, error) {
 			addUsage(&item.Usage, c.Usage)
 		}
 		item.Progress.finish()
+		s.attachJobID(ctx, &item)
 		out = append(out, item)
 	}
 	return out, nil
@@ -689,6 +757,7 @@ func (s *Service) Get(ctx context.Context, id int64) (SecurityAudit, error) {
 		out.Chunks = append(out.Chunks, ac)
 	}
 	out.Progress.finish()
+	s.attachJobID(ctx, &out.SecurityAuditItem)
 	return out, nil
 }
 

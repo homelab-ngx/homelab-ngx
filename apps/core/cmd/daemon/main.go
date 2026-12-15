@@ -354,6 +354,8 @@ func run(configPath string) error {
 	draftsSvc.UseJobs(jobsSvc)
 	bk.UseJobs(jobsSvc)
 	sysMod.UseJobs(jobsSvc)
+	stor.UseJobs(jobsSvc)
+	auditSvc.UseJobs(jobsSvc)
 
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,
@@ -448,8 +450,9 @@ func run(configPath string) error {
 	}
 	g.Go(func() error { met.Run(gctx); return nil })
 	// Gate Jobs per feature until each feature finishes its own startup
-	// recovery (stack attempt cleanup, backup runner adoption, audit resume).
-	jobsSvc.RequireFeatureReady("stacks", "backups", "restore", "audit")
+	// recovery (stack attempt cleanup, backup runner adoption, storage removal
+	// recovery, audit resume).
+	jobsSvc.RequireFeatureReady("stacks", "backups", "restore", "storage", "audit")
 	stacksSvc.SetRecoveryReady(func() { jobsSvc.MarkFeatureReady("stacks") })
 	bk.SetRecoveryReady(func() { jobsSvc.MarkFeatureReady("backups", "restore") })
 
@@ -469,6 +472,7 @@ func run(configPath string) error {
 		stor.AutoMount(gctx)
 		stor.MakeInstallCache(gctx, installer.TypeCache, installer.CacheLabel)
 		stor.ResumeRemovals(gctx)
+		jobsSvc.MarkFeatureReady("storage")
 		// Stacks bind paths on the pools, so they start after the mount; on
 		// their own goroutine, because a stack can take minutes to be healthy.
 		g.Go(func() error {

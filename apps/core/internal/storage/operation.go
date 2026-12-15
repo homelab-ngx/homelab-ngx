@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 )
@@ -28,15 +29,23 @@ type removal struct {
 	Serial     string    `json:"serial"`
 	Total      uint64    `json:"total"`
 	StartedAt  time.Time `json:"started_at"`
+	JobID      int64     `json:"job_id,omitempty"`
+	BootID     string    `json:"boot_id,omitempty"`
 }
 
-// poolOp is a removal that runs or last ran. opMu guards view.
+// poolOp is a removal that runs or last ran. opMu guards view and hooks.
 type poolOp struct {
 	rec    removal
 	view   PoolOperation
 	cancel context.CancelFunc
+	done   chan struct{}
+	jobID  int64
 	// stopped is set by Cancel: the tool's end is then not a failure.
 	stopped bool
+
+	onPhase      func(phase string)
+	onProgress   func(moved, total int64)
+	beforeCommit func() error
 }
 
 // operation is the pool's removal for the status view.
@@ -77,20 +86,30 @@ func (s *Service) forgetOperation(uuid string) {
 }
 
 // start runs a removal in the background and remembers it.
-func (s *Service) start(ctx context.Context, rec removal) {
+func (s *Service) start(ctx context.Context, rec removal) *poolOp {
 	run, cancel := context.WithCancel(s.bg)
-	op := &poolOp{rec: rec, cancel: cancel, view: PoolOperation{
-		Kind: "remove", Disk: rec.Disk, Phase: "moving", StartedAt: rec.StartedAt,
-		TotalBytes: int64(rec.Total), LeftBytes: int64(rec.Total),
-	}}
+	var jobIDPtr *int64
+	if rec.JobID != 0 {
+		id := rec.JobID
+		jobIDPtr = &id
+	}
+	op := &poolOp{
+		rec: rec, cancel: cancel, done: make(chan struct{}), jobID: rec.JobID,
+		view: PoolOperation{
+			Kind: "remove", JobId: jobIDPtr, Disk: rec.Disk, Phase: "moving", StartedAt: rec.StartedAt,
+			TotalBytes: int64(rec.Total), LeftBytes: int64(rec.Total),
+		},
+	}
 	s.opMu.Lock()
 	s.ops[rec.PoolUUID] = op
 	s.opMu.Unlock()
 	s.saveRemoval(ctx, rec.PoolUUID, &rec)
 	go func() {
 		defer cancel()
+		defer close(op.done)
 		s.remove(run, op)
 	}()
+	return op
 }
 
 // failed shows a removal a restart could not go on with.
@@ -109,8 +128,12 @@ func (s *Service) failed(rec removal, err error) {
 func (s *Service) setPhase(op *poolOp, phase string) {
 	s.opMu.Lock()
 	op.view.Phase = phase
+	cb := op.onPhase
 	s.opMu.Unlock()
 	s.invalidate()
+	if cb != nil {
+		cb(phase)
+	}
 }
 
 // remove is the removal itself: move the data off, take the disk out of the
@@ -118,6 +141,23 @@ func (s *Service) setPhase(op *poolOp, phase string) {
 func (s *Service) remove(ctx context.Context, op *poolOp) {
 	rec := op.rec
 	err := s.evacuate(ctx, op)
+	if err == nil {
+		// Lock out cancellation atomically before removing the device from the
+		// pool or erasing its superblock.
+		s.opMu.Lock()
+		beforeCommit := op.beforeCommit
+		s.opMu.Unlock()
+		if beforeCommit != nil {
+			if cerr := beforeCommit(); cerr != nil {
+				if errors.Is(cerr, jobs.ErrCancelRequested) {
+					s.opMu.Lock()
+					op.stopped = true
+					s.opMu.Unlock()
+				}
+				err = cerr
+			}
+		}
+	}
 	if err == nil {
 		s.setPhase(op, "removing")
 		err = s.bc.RemoveDevice(ctx, rec.Disk)
@@ -227,8 +267,17 @@ func (s *Service) evacuate(ctx context.Context, op *poolOp) error {
 				left, moved = now, s.now()
 				s.opMu.Lock()
 				op.view.LeftBytes = int64(left)
+				totalBytes := op.view.TotalBytes
+				cb := op.onProgress
 				s.opMu.Unlock()
 				s.invalidate()
+				if cb != nil {
+					doneBytes := totalBytes - int64(left)
+					if doneBytes < 0 {
+						doneBytes = 0
+					}
+					cb(doneBytes, totalBytes)
+				}
 			} else if left > 0 && s.now().Sub(moved) >= s.stallAfter {
 				stop()
 				<-done
@@ -257,6 +306,18 @@ func (s *Service) CancelRemoval(uuid string) error {
 	if op.view.Phase != "moving" {
 		s.opMu.Unlock()
 		return errors.New("the disk has left the pool; the removal cannot be stopped now")
+	}
+	jobID := op.jobID
+	j := s.jobs
+	if jobID != 0 && j != nil {
+		s.opMu.Unlock()
+		if _, err := j.Cancel(context.Background(), jobID); err != nil {
+			if errors.Is(err, jobs.ErrNotCancellable) {
+				return errors.New("the disk has left the pool; the removal cannot be stopped now")
+			}
+			return err
+		}
+		return nil
 	}
 	op.stopped = true
 	cancel := op.cancel
@@ -313,6 +374,13 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 		return
 	}
 	for uuid, rec := range recs {
+		// After a host reboot, never replay an interrupted disk removal tracked
+		// in Jobs: mark it interrupted so the operator reviews the pool first.
+		if j := s.jobsService(); j != nil && rec.BootID != "" && j.BootID() != "" && rec.BootID != j.BootID() {
+			s.saveRemoval(ctx, uuid, nil)
+			s.failed(rec, errors.New("interrupted by host reboot; review pool and disk state before retrying"))
+			continue
+		}
 		i := slices.IndexFunc(pools, func(p bcachefs.Pool) bool { return p.UUID == uuid })
 		if i < 0 {
 			s.log.Warn("a removal's pool is gone", "pool", uuid)
@@ -343,6 +411,15 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 			// It left the pool and was not wiped yet.
 			if err := s.bc.Wipe(ctx, rec.Disk, nil); err != nil {
 				s.failed(rec, err)
+			} else if rec.JobID != 0 {
+				now := s.now()
+				id := rec.JobID
+				s.opMu.Lock()
+				s.ops[rec.PoolUUID] = &poolOp{rec: rec, jobID: rec.JobID, view: PoolOperation{
+					Kind: "remove", JobId: &id, Disk: rec.Disk, Phase: "done", StartedAt: rec.StartedAt,
+					FinishedAt: &now, TotalBytes: int64(rec.Total), LeftBytes: 0,
+				}}
+				s.opMu.Unlock()
 			}
 			s.saveRemoval(ctx, uuid, nil)
 			continue

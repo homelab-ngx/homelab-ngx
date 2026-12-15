@@ -384,20 +384,23 @@ func removable(p bcachefs.Pool, usage []bcachefs.DeviceUsage, disk bcachefs.Disk
 // removal runs; the pool's operation shows how far it is.
 func (s *Service) RemoveDisk(ctx context.Context, uuid, disk string) (Pool, error) {
 	s.poolMu.Lock()
-	defer s.poolMu.Unlock()
 	if err := s.checkTools(ctx); err != nil {
+		s.poolMu.Unlock()
 		return Pool{}, err
 	}
 	pool, _, usage, err := s.mountedPool(ctx, uuid)
 	if err != nil {
+		s.poolMu.Unlock()
 		return Pool{}, err
 	}
 	i := slices.IndexFunc(pool.Disks, func(d bcachefs.Disk) bool { return d.Path == disk })
 	if i < 0 {
+		s.poolMu.Unlock()
 		return Pool{}, fmt.Errorf("%w: %s", ErrUnknownDisk, disk)
 	}
 	member := pool.Disks[i]
 	if err := removable(pool, usage, member); err != nil {
+		s.poolMu.Unlock()
 		return Pool{}, err
 	}
 	rec := removal{PoolUUID: uuid, Mountpoint: pool.Mountdir, Disk: member.Path, Name: member.Name, Serial: member.Serial, StartedAt: s.now()}
@@ -406,8 +409,13 @@ func (s *Service) RemoveDisk(ctx context.Context, uuid, disk string) (Pool, erro
 			rec.Total = u.Used
 		}
 	}
+	if s.jobsService() != nil {
+		s.poolMu.Unlock()
+		return s.enqueueRemoveDiskJob(ctx, rec)
+	}
 	s.start(ctx, rec)
 	s.invalidate()
+	s.poolMu.Unlock()
 	st, err := s.Status(ctx)
 	if err != nil {
 		return Pool{}, err

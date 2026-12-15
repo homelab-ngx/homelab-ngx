@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 	"homelab-ngx.com/core/internal/config"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 )
@@ -190,6 +191,7 @@ type Service struct {
 	rmdir      func(path string) error
 	usageEvery time.Duration // how often a removal reads its progress
 	stallAfter time.Duration // a removal with no progress for this long fails
+	jobs       *jobs.Service
 }
 
 // New wires a Service.

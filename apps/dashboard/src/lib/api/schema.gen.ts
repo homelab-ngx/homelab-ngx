@@ -6348,6 +6348,11 @@ export interface components {
             error?: string;
             /** Format: date-time */
             finished_at?: string;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @enum {string} */
             kind: "remove";
             /**
@@ -6855,6 +6860,11 @@ export interface components {
             first: string[];
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             model: string;
             /** @enum {string} */
             posture?: "good" | "fair" | "weak" | "poor";
@@ -6876,6 +6886,11 @@ export interface components {
             finished_at: string | null;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             model: string;
             /** @enum {string} */
             posture?: "good" | "fair" | "weak" | "poor";

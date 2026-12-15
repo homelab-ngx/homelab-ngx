@@ -7953,6 +7953,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "job_id": {
+            "description": "Durable job identifier when tracked in Jobs.",
+            "format": "int64",
+            "type": "integer"
+          },
           "kind": {
             "enum": [
               "remove"
@@ -9437,6 +9442,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "job_id": {
+            "description": "Durable job identifier when tracked in Jobs.",
+            "format": "int64",
+            "type": "integer"
+          },
           "model": {
             "type": "string"
           },
@@ -9503,6 +9513,11 @@
             ]
           },
           "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "job_id": {
+            "description": "Durable job identifier when tracked in Jobs.",
             "format": "int64",
             "type": "integer"
           },
