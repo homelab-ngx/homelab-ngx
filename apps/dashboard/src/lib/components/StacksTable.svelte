@@ -269,7 +269,7 @@
               <td class="px-3 py-2">
                 <div class="flex flex-wrap items-center gap-2">
                   {#if s.operation && !s.operation.finished_at}
-                    <Pill tone="info">{s.operation.kind}…</Pill>
+                    <Pill tone="info">{s.operation.kind[0]!.toUpperCase() + s.operation.kind.slice(1)}…</Pill>
                   {:else if s.invalid}
                     <Pill tone="bad">Invalid</Pill>
                   {:else if !s.running && s.app_data?.state === "waiting"}
@@ -277,7 +277,7 @@
                   {:else if !s.running && s.app_data?.state === "read_only"}
                     <Pill tone="bad">Stopped: {s.app_data.array || "storage"} is read-only</Pill>
                   {:else if !s.running && s.app_data?.state === "missing"}
-                    <Pill tone="bad">state missing</Pill>
+                    <Pill tone="bad">State missing</Pill>
                   {:else}
                     {@const mark = stackMark(s)}
                     <Pill tone={mark.tone}>

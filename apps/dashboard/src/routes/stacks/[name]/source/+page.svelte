@@ -63,7 +63,7 @@
         </span>
       {/if}
       {#if stack.data?.source_dirty}
-        <span class="text-warn">Uncommitted changes in the folder are not installed.</span>
+        <span class="text-warn">Uncommitted changes in the directory are not installed.</span>
       {/if}
     </div>
   {/if}

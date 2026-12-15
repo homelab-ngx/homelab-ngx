@@ -61,14 +61,14 @@ describe("StackLinks", () => {
 
     expect(screen.getByRole("link", { name: "Media" }).getAttribute("href")).toBe("/stacks/media/access");
     expect(screen.getByText(/Outbound →/)).toBeTruthy();
-    expect(screen.getByText("idle")).toBeTruthy();
+    expect(screen.getByText("Idle")).toBeTruthy();
     expect(screen.getByText("Stack stopped")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Media two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Media" })).toBeTruthy();
 
     expect(screen.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/stacks/downloads/access");
     expect(screen.getByText(/Inbound ←/)).toBeTruthy();
-    expect(screen.getByText("allowed")).toBeTruthy();
+    expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Make Downloads two-way" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove Downloads" })).toBeTruthy();
 

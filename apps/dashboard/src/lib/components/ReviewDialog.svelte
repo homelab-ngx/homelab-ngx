@@ -121,7 +121,7 @@
                   {:else if lastOne}
                     <span class="shrink-0 text-xs text-muted">last one</span>
                   {:else if !checked}
-                    <Pill tone="idle">off</Pill>
+                    <Pill tone="idle">Disabled</Pill>
                   {/if}
                 </label>
               </li>

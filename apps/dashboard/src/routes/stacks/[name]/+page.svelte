@@ -190,7 +190,7 @@
   function menu() {
     return [
       { label: "Rename Stack", onSelect: () => (renaming = true) },
-      { label: "Remove Stack…", danger: true, disabled: working, onSelect: () => (removing = true) },
+      { label: "Remove Stack", danger: true, disabled: working, onSelect: () => (removing = true) },
     ];
   }
 
@@ -332,7 +332,7 @@
                   {/if}
                   {#if banner.ownersChanged}
                     <dt class="label self-baseline">Owners</dt>
-                    <dd class="min-w-0 text-muted">folder IDs changed</dd>
+                    <dd class="min-w-0 text-muted">Directory owners changed</dd>
                   {/if}
                 </dl>
               </div>
@@ -391,7 +391,7 @@
         </p>
       {:else if s.app_data?.state === "missing"}
         <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">
-          State folder is missing. Restore it before starting.
+          State directory is missing. Restore it before starting.
         </p>
       {/if}
       {#if !s.variables_ready && !storageBlocked(s)}
@@ -420,19 +420,19 @@
               class="btn btn-sm"
               disabled={working || storageBlocked(s) || s.frozen}
               onclick={() => (swappingPrevious = true)}
-            >Swap Back…</button>
+            >Swap Back</button>
             <button
               type="button"
               class="btn btn-sm btn-danger"
               disabled={working || storageBlocked(s)}
               onclick={() => (removingPrevious = true)}
-            >Remove…</button>
+            >Delete</button>
           </div>
         </div>
       {/if}
       {#if s.restart_needed}
         <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>Changed values, routes, folders or grants apply after a restart.</p>
+          <p>Changed variables, routes, directories or grants apply after a restart.</p>
           <button type="button" class="btn btn-sm" disabled={working} onclick={() => restart.mutate()}>Restart</button>
         </div>
       {/if}
@@ -499,8 +499,8 @@
 
       <div class="-mx-4 flex flex-col gap-3 border-y border-line px-4 py-4">
         <div class="flex items-center justify-between gap-3">
-          <span>Start at Boot</span>
-          <Switch checked={s.autostart} label="Start at Boot" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
+          <Help label="Autostart">Automatically starts the stack when the host boots.</Help>
+          <Switch checked={s.autostart} label="Autostart" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <Help label="Quiet Updates">Dependency-only updates, at night, at most weekly.</Help>
@@ -538,7 +538,7 @@
           </dd>
         {/if}
         {#if src.folder}
-          <dt class="text-muted">Folder</dt>
+          <dt class="text-muted">Directory</dt>
           <dd class="break-words">{src.folder}</dd>
         {/if}
         <dt class="text-muted">Branch</dt>
@@ -567,7 +567,7 @@
             {:else if s.app_data.state === "waiting"}
               <span class="text-warn">Waiting for {s.app_data.array || "storage"}</span>
             {:else}
-              <span class="text-bad">missing</span>
+              <span class="text-bad">Missing</span>
             {/if}
           </dd>
         {/if}
@@ -584,12 +584,17 @@
   </Modal>
 
   <Modal open={removing} onOpenChange={(o) => (removing = o)} title={`Remove Stack "${title}"`}>
+    {@const kept = keptPaths(s)}
     <div class="space-y-3">
-      <p>This removes the stack's container, web addresses, firewall rules, versions and history.</p>
-      <div>
-        <p>The data folder, the variables and these host folders are kept:</p>
-        <ul class="mt-1">{#each keptPaths(s) as p (p)}<li class="break-words">{p}</li>{/each}</ul>
-      </div>
+      <p>Deletes the stack's container, routes, firewall rules, versions and history.</p>
+      {#if kept.length > 0}
+        <div>
+          <p>The data directory, stack variables and these host directories are retained:</p>
+          <ul class="mt-1">{#each kept as p (p)}<li class="break-words">{p}</li>{/each}</ul>
+        </div>
+      {:else}
+        <p>The data directory and stack variables are retained.</p>
+      {/if}
       {#if s.running}<p class="text-warn">Stop the stack before removing it.</p>{/if}
     </div>
     {#snippet actions()}
@@ -597,13 +602,13 @@
     {/snippet}
   </Modal>
 
-  <Modal open={removingPrevious} onOpenChange={(o) => (removingPrevious = o)} title={`Remove Previous Copy of "${title}"`}>
+  <Modal open={removingPrevious} onOpenChange={(o) => (removingPrevious = o)} title={`Delete Previous Copy of "${title}"`}>
     <div class="space-y-3">
-      <p>You are about to remove the previous state copy kept from the last restore.</p>
-      <p class="text-muted">The stack's current state stays in place.</p>
+      <p>Permanently deletes the previous state copy from the last restore.</p>
+      <p class="text-muted">The stack's current state is retained.</p>
     </div>
     {#snippet actions()}
-      <button type="button" class="btn btn-danger" disabled={removePrevious.isPending} onclick={() => removePrevious.mutate()}>Remove</button>
+      <button type="button" class="btn btn-danger" disabled={removePrevious.isPending} onclick={() => removePrevious.mutate()}>Delete</button>
     {/snippet}
   </Modal>
 

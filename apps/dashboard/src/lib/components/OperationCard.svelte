@@ -96,9 +96,9 @@
     {#if running}
       <span class="text-xs text-muted tabular-nums" aria-live="off">{op.step ? stepWord[op.step] : "Starting"} · {duration(op.started_at, op.finished_at, now)}</span>
     {:else if op.error}
-      <Pill tone="bad">failed</Pill>
+      <Pill tone="bad">Failed</Pill>
     {:else}
-      <Pill tone="ok">done</Pill>
+      <Pill tone="ok">Completed</Pill>
     {/if}
   </div>
   {#if steps.length > 0}

@@ -40,12 +40,12 @@
 
   /** The node's tooltip: every path's values, one line each. */
   function nodeTitle(node: ChartNode): string {
-    const lines = node.paths.map((p) => `${p.direction === "out" ? "Out" : "In"}: ${pathFields(node, p)}`);
+    const lines = node.paths.map((p) => `${p.direction === "out" ? "Outbound" : "Inbound"}: ${pathFields(node, p)}`);
     return [node.label, ...lines].join("\n");
   }
 
   function nodeAria(node: ChartNode): string {
-    return `${node.label}: Out ${edgeText(node.outbound)}; In ${edgeText(node.inbound)}`;
+    return `${node.label}: Outbound ${edgeText(node.outbound)}; Inbound ${edgeText(node.inbound)}`;
   }
 
   const chartSummary = $derived(
@@ -274,9 +274,9 @@
                 {@const v = edgeValue(edge)}
                 {@const ly = node.y + 46 + ei * 19}
                 <text x={chart.nodeX + 14} y={ly} font-size="11" fill="var(--muted)" font-family="var(--font-sans)">
-                  {edge.direction === "out" ? "Out" : "In"}
+                  {edge.direction === "out" ? "Outbound" : "Inbound"}
                 </text>
-                <text x={chart.nodeX + 48} y={ly} font-size="12" font-family="var(--font-sans)">
+                <text x={chart.nodeX + 74} y={ly} font-size="12" font-family="var(--font-sans)">
                   <tspan fill={edge.state === "open" ? "var(--fg)" : "var(--muted)"}>{v.main}</tspan>{#if v.extra}<tspan fill="var(--muted)">{` · ${v.extra}`}</tspan>{/if}
                 </text>
               {/each}
@@ -335,7 +335,7 @@
                       <path d="M11 2.5 L16 7.5 M16 2.5 L11 7.5" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round" />
                     {/if}
                   </svg>
-                  {edge.direction === "out" ? "Out" : "In"}
+                  {edge.direction === "out" ? "Outbound" : "Inbound"}
                   </dt>
                   <dd class={edge.state === "open" ? "text-ok" : "text-muted"}>
                     {v.main}{#if v.extra}<span class="text-muted">{` · ${v.extra}`}</span>{/if}

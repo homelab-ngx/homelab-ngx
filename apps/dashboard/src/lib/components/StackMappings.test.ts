@@ -38,8 +38,8 @@ describe("StackMappings", () => {
     // The description sits behind its label; every row carries one state word.
     expect(screen.queryByText("WireGuard key")).toBeNull();
     expect(screen.getByRole("button", { name: "VPN_KEY" })).toBeTruthy();
-    expect(screen.getAllByText("required")).toHaveLength(1);
-    expect(screen.getAllByText("set")).toHaveLength(2);
+    expect(screen.getAllByText("Required")).toHaveLength(1);
+    expect(screen.getAllByText("Set")).toHaveLength(2);
     expect((screen.getByLabelText("New value for VPN_KEY") as HTMLInputElement).type).toBe("password");
     expect((screen.getByLabelText("Value of TZ") as HTMLInputElement).value).toBe("Europe/Stockholm");
     // Only the set value that is not env-safe has a note (file only) behind its label.
@@ -96,9 +96,9 @@ describe("StackMappings", () => {
     expect(tz.value).toBe("");
     expect(tz.placeholder).toBe("UTC");
     // Only DOWNLOADS is required with no value; TZ runs on its default.
-    expect(screen.getAllByText("required")).toHaveLength(1);
-    expect(screen.getAllByText("default")).toHaveLength(1);
-    expect(screen.getAllByText("set")).toHaveLength(2);
+    expect(screen.getAllByText("Required")).toHaveLength(1);
+    expect(screen.getAllByText("Default")).toHaveLength(1);
+    expect(screen.getAllByText("Set")).toHaveLength(2);
     // Required and unset rows have nothing to clear: the secret has a menu (Generate), and the set path (Make read-only).
     expect(screen.getAllByRole("button", { name: /^More actions for/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
       "More actions for API_KEY",
@@ -111,7 +111,7 @@ describe("StackMappings", () => {
       props: { client: new QueryClient(), stack: stack([variable("LOG_LEVEL", { declared: true, value: "debug", default: "info" })]) },
     });
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for LOG_LEVEL" }), { key: "Enter" });
-    expect(await screen.findByRole("menuitem", { name: "Clear Value…" })).toBeTruthy();
+    expect(await screen.findByRole("menuitem", { name: "Clear Value" })).toBeTruthy();
   });
 
   it("shows a refused path under its row", async () => {
@@ -148,7 +148,7 @@ describe("StackMappings", () => {
       props: { client: new QueryClient(), stack: stack([variable("HOMELAB_API_TOKEN", { declared: true, builtin: true, kind: "secret", secret: true, set: true, in_env: false })]) },
     });
     expect(screen.getByText("issued")).toBeTruthy();
-    expect(screen.getByText("host")).toBeTruthy();
+    expect(screen.getByText("Host")).toBeTruthy();
     expect(screen.queryByLabelText("New value for HOMELAB_API_TOKEN")).toBeNull();
     expect(screen.queryByRole("button", { name: /^More actions for/ })).toBeNull();
   });
@@ -178,8 +178,8 @@ describe("StackMappings", () => {
     render(Harness, {
       props: { client: new QueryClient(), stack: stack([], [music, { ...music, mount: "/data/x", path: "/var/mnt/pool/x", shadowed_by: "its path DATA" }]) },
     });
-    expect(screen.getByText("read-only")).toBeTruthy();
-    expect(screen.getByText("not bound")).toBeTruthy();
+    expect(screen.getByText("Read-only")).toBeTruthy();
+    expect(screen.getByText("Not bound")).toBeTruthy();
     expect(screen.getByRole("button", { name: "/data/x" })).toBeTruthy();
   });
 
@@ -189,10 +189,10 @@ describe("StackMappings", () => {
       render(Harness, { props: { client: new QueryClient(), stack: stack([], [music]) } });
       await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
-      await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films/" } });
+      await fireEvent.input(screen.getByLabelText("Host directory"), { target: { value: "/var/mnt/pool/films/" } });
       expect((screen.getByLabelText("Mount in the stack") as HTMLInputElement).value).toBe("/mnt/films");
       await fireEvent.input(screen.getByLabelText("Mount in the stack"), { target: { value: "/films" } });
-      await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films" } });
+      await fireEvent.input(screen.getByLabelText("Host directory"), { target: { value: "/var/mnt/pool/films" } });
       expect((screen.getByLabelText("Mount in the stack") as HTMLInputElement).value).toBe("/films");
       expect(screen.getByRole("button", { name: "RO" }).getAttribute("aria-pressed")).toBe("true");
       await fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -232,7 +232,7 @@ describe("StackMappings", () => {
       render(Harness, { props: { client: new QueryClient(), stack: hinted([]) } });
       await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
-      await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/photos" } });
+      await fireEvent.input(screen.getByLabelText("Host directory"), { target: { value: "/var/mnt/pool/photos" } });
       expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("photos");
       expect(screen.getByRole("button", { name: "RO" }).getAttribute("aria-pressed")).toBe("false");
       expect(screen.getByRole("button", { name: "RW" }).getAttribute("aria-pressed")).toBe("true");
@@ -255,13 +255,13 @@ describe("StackMappings", () => {
       render(Harness, { props: { client: new QueryClient(), stack: stack([]) } });
       await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
-      await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films" } });
+      await fireEvent.input(screen.getByLabelText("Host directory"), { target: { value: "/var/mnt/pool/films" } });
       await fireEvent.click(screen.getByRole("button", { name: "Discard the new mapping" }));
-      expect(screen.queryByLabelText("Host folder")).toBeNull();
+      expect(screen.queryByLabelText("Host directory")).toBeNull();
       expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
       await fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
       await fireEvent.change(screen.getByLabelText("Mapping type"), { target: { value: "path" } });
-      await fireEvent.input(screen.getByLabelText("Host folder"), { target: { value: "/var/mnt/pool/films" } });
+      await fireEvent.input(screen.getByLabelText("Host directory"), { target: { value: "/var/mnt/pool/films" } });
       await fireEvent.click(screen.getByRole("button", { name: "RW" }));
       await fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       expect(put).toHaveBeenCalledWith("/stacks/{name}/folders", {

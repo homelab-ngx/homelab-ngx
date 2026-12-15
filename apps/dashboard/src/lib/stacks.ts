@@ -79,13 +79,13 @@ export const stateTone: Record<StackState, Tone> = {
 
 /** A stack's state in one word. */
 export const stateLabel: Record<StackState, string> = {
-  running: "running",
-  frozen: "frozen",
-  degraded: "degraded",
-  stopped: "stopped",
-  starting: "starting",
-  waiting: "waiting",
-  "not-installed": "not installed",
+  running: "Running",
+  frozen: "Frozen",
+  degraded: "Degraded",
+  stopped: "Stopped",
+  starting: "Starting",
+  waiting: "Waiting",
+  "not-installed": "Not installed",
 };
 
 /**
@@ -101,11 +101,11 @@ export const storageBlocked = (s: Pick<Stack, "app_data">): boolean =>
 /** The words and tone of a stack's state mark. */
 export function stackMark(s: Pick<Stack, "approved" | "generation" | "health"> & Partial<Pick<Stack, "running" | "app_data">>): { tone: Tone; label: string } {
   if (!s.running && s.app_data) {
-    if (s.app_data.state === "waiting") return { tone: "warn", label: "waiting" };
-    if (s.app_data.state === "read_only") return { tone: "bad", label: "read-only" };
-    if (s.app_data.state === "missing") return { tone: "bad", label: "state missing" };
+    if (s.app_data.state === "waiting") return { tone: "warn", label: "Waiting" };
+    if (s.app_data.state === "read_only") return { tone: "bad", label: "Read-only" };
+    if (s.app_data.state === "missing") return { tone: "bad", label: "State missing" };
   }
-  if (setupUnfinished(s)) return { tone: "warn", label: "setup not finished" };
+  if (setupUnfinished(s)) return { tone: "warn", label: "Setup not finished" };
   return { tone: stateTone[s.health.state], label: stateLabel[s.health.state] };
 }
 
@@ -118,8 +118,21 @@ export function unitTone(u: ServiceInfo): Tone {
   return "idle";
 }
 
-/** A service's state in one word: disabled, skipped, or its systemd state. */
-export const unitWord = (u: ServiceInfo) => (u.masked ? "disabled" : u.skipped ? "skipped" : u.active_state);
+const UNIT_STATE_WORD: Record<string, string> = {
+  active: "Running",
+  inactive: "Stopped",
+  activating: "Starting",
+  deactivating: "Stopping",
+  reloading: "Reloading",
+  failed: "Failed",
+};
+
+/** A service's state in one word: disabled, skipped, or its runtime state. */
+export function unitWord(u: ServiceInfo): string {
+  if (u.masked) return "Disabled";
+  if (u.skipped) return "Skipped";
+  return UNIT_STATE_WORD[u.active_state] ?? (u.active_state ? u.active_state[0]!.toUpperCase() + u.active_state.slice(1) : "");
+}
 
 /** The manifest a stack is shown with: the approved one, else the fetched one. */
 const shownManifest = (s: Stack): StackManifest | undefined => s.approved?.manifest ?? s.fetched?.manifest;

@@ -39,7 +39,7 @@
 <section id="grants" class="card mt-4 scroll-mt-16" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold">
     <Help label="Grants">
-      What this stack may reach outside its container. Route, port, egress, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
+      What this stack may reach outside its container. Route, port, outbound, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
     </Help>
   </h2>
 

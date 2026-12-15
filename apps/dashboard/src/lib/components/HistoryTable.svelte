@@ -81,23 +81,23 @@
                 <span class="text-muted">–</span>
               {:else}
                 {row.generation}
-                {#if row.generation === stack.generation}<Pill tone="ok">running</Pill>{/if}
+                {#if row.generation === stack.generation}<Pill tone="ok">Active</Pill>{/if}
               {/if}
             </td>
             <td class="px-3 py-2">{shortRev(row.rev)}</td>
             <td class="px-3 py-2 whitespace-nowrap">{stamp(row.at)}</td>
             <td class="px-3 py-2">
               {#if row.attempt?.result === "build_failed"}
-                <Pill tone="bad">build failed</Pill>
+                <Pill tone="bad">Build failed</Pill>
               {:else if row.failed || row.attempt?.result === "rolled_back"}
-                <Pill tone="bad">rolled back</Pill>
+                <Pill tone="bad">Rolled back</Pill>
                 {#if row.attempt?.reason}<span class="ml-1 text-xs text-muted">{row.attempt.reason.split(";")[0]}</span>{/if}
               {:else if row.attempt?.result === "failed"}
-                <Pill tone="bad">failed</Pill>
+                <Pill tone="bad">Failed</Pill>
               {:else if row.attempt?.result === "running"}
-                <Pill tone="info">running</Pill>
+                <Pill tone="info">Running</Pill>
               {:else}
-                <span class="text-muted">healthy</span>
+                <span class="text-muted">Healthy</span>
               {/if}
             </td>
             <td class="px-3 py-2 text-right whitespace-nowrap">

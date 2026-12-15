@@ -65,7 +65,7 @@ describe("StackGrid", () => {
     render(StackGrid, { props: { stacks: [stack("media", { health: { state: "degraded", active: 1, total: 2, failed: ["media-sonarr"] } })], services: [unit("media-plex", "active"), unit("media-sonarr", "failed")], view: "minimal" } });
     expect(within(card("media")).getByText(/degraded/i)).toBeTruthy();
     expect(within(card("media")).getByText("1/2")).toBeTruthy();
-    expect(within(card("media")).getByText("sonarr: failed")).toBeTruthy();
+    expect(within(card("media")).getByText("sonarr: Failed")).toBeTruthy();
     // Minimal shows the services as icons, not rows.
     expect(within(card("media")).queryByText("plex")).toBeNull();
   });
@@ -73,18 +73,18 @@ describe("StackGrid", () => {
   it("leaves a disabled service out of the count and shows it as disabled in detail", () => {
     const services = [unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }];
     render(StackGrid, { props: { stacks: [stack("media", { health: { state: "running", active: 1, total: 1, failed: [] } })], services, view: "detailed" } });
-    expect(within(card("media")).getByText(/running/i)).toBeTruthy();
+    expect(within(card("media")).getAllByText("Running").length).toBeGreaterThan(0);
     expect(within(card("media")).queryByText("1/2")).toBeNull();
     expect(within(card("media")).getByText("sonarr")).toBeTruthy();
-    expect(within(card("media")).getByText("disabled")).toBeTruthy();
+    expect(within(card("media")).getByText("Disabled")).toBeTruthy();
   });
 
   it("shows a condition-skipped service as skipped in detail", () => {
     const services = [unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }];
     render(StackGrid, { props: { stacks: [stack("media", { health: { state: "running", active: 1, total: 1, failed: [] } })], services, view: "detailed" } });
-    expect(within(card("media")).getByText(/running/i)).toBeTruthy();
+    expect(within(card("media")).getAllByText("Running").length).toBeGreaterThan(0);
     expect(within(card("media")).getByText("sonarr")).toBeTruthy();
-    expect(within(card("media")).getByText("skipped")).toBeTruthy();
+    expect(within(card("media")).getByText("Skipped")).toBeTruthy();
   });
 
   it("says what kind of update is waiting and when one needs approval", () => {
@@ -96,11 +96,11 @@ describe("StackGrid", () => {
       stack("media", { update_state: "needs_approval", update_reasons: ["definition"] } as Partial<Stack>),
     ];
     render(StackGrid, { props: { stacks, services: [], view: "minimal" } });
-    expect(within(card("email")).getByText("definition update")).toBeTruthy();
-    expect(within(card("photos")).getByText("package update")).toBeTruthy();
-    expect(within(card("arr")).getByText("definition and packages")).toBeTruthy();
-    expect(within(card("vault")).getByText("rebuild needed")).toBeTruthy();
-    expect(within(card("media")).getByText("needs approval")).toBeTruthy();
+    expect(within(card("email")).getByText("Definition update")).toBeTruthy();
+    expect(within(card("photos")).getByText("Package update")).toBeTruthy();
+    expect(within(card("arr")).getByText("Definition and packages")).toBeTruthy();
+    expect(within(card("vault")).getByText("Rebuild needed")).toBeTruthy();
+    expect(within(card("media")).getByText("Awaiting approval")).toBeTruthy();
   });
 
   it("adds a direct external link for one approved route and a route menu for several", async () => {

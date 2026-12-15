@@ -187,7 +187,7 @@ describe("StackGrants", () => {
     ];
     render(Harness, { props: { client: new QueryClient(), calls: fakeCalls(), stack: s } });
 
-    expect(await screen.findByText("idle")).toBeTruthy();
+    expect(await screen.findByText("Idle")).toBeTruthy();
     expect(screen.getByText("Tailscale not set up")).toBeTruthy();
   });
 });

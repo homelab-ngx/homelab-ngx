@@ -170,7 +170,7 @@
       ...items,
       { label: "View Logs", onSelect: () => void goto(`/stacks/${stack.name}/logs?unit=${encodeURIComponent(logId(u.name))}`) },
       {
-        label: "Disable Service…",
+        label: "Disable Service",
         danger: true,
         disabled: mutating || locked,
         title:

@@ -300,14 +300,14 @@
         {#if !embedded}<a class="btn btn-sm {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open Stack</a>{/if}
       {:else}
         <button type="button" class="btn btn-sm {dirty ? '' : 'btn-primary'}" disabled={dirty || !!working} onclick={install} title={dirty ? "Save first." : undefined}>
-          {working === "install" ? "Reading…" : "Install Stack…"}
+          {working === "install" ? "Reading…" : "Install Stack"}
         </button>
       {/if}
       <RowMenu
         name={draft.name}
         items={[
-          ...(dirty ? [{ label: "Discard Changes…", danger: true, onSelect: () => (confirmDiscard = true) }] : []),
-          ...(installedAs ? [] : [{ label: "Delete Draft…", danger: true, onSelect: () => (confirmDelete = true) }]),
+          ...(dirty ? [{ label: "Discard Changes", danger: true, onSelect: () => (confirmDiscard = true) }] : []),
+          ...(installedAs ? [] : [{ label: "Delete Draft", danger: true, onSelect: () => (confirmDelete = true) }]),
         ]}
       />
     </div>

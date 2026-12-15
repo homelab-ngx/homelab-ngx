@@ -185,7 +185,7 @@ describe("ReviewDialog", () => {
     expect(boxes()).toHaveLength(3);
 
     await fireEvent.click(boxes()[0]!);
-    expect(await screen.findByText("off")).toBeTruthy();
+    expect(await screen.findByText("Disabled")).toBeTruthy();
     expect(calls.check).toHaveBeenLastCalledWith("torrent", {
       rev: "9c1e2ab000",
       disabled: ["deluged.service"],
@@ -195,7 +195,7 @@ describe("ReviewDialog", () => {
 
     await vi.waitFor(() => expect(boxes()[2]!.disabled).toBe(false));
     await fireEvent.click(boxes()[2]!);
-    expect(await screen.findByText("may fail")).toBeTruthy();
+    expect(await screen.findByText("May fail")).toBeTruthy();
     expect(screen.getByText("The stack may not start without storage. A failed start rolls back.")).toBeTruthy();
 
     await vi.waitFor(() => expect((screen.getByRole("button", { name: "Approve and Update" }) as HTMLButtonElement).disabled).toBe(false));

@@ -21,10 +21,10 @@
 
   const buildTone: Record<DraftBuild["result"], Tone> = { running: "info", built: "ok", failed: "bad", interrupted: "warn" };
   const buildLabel: Record<DraftBuild["result"], string> = {
-    running: "building",
-    built: "built",
-    failed: "failed",
-    interrupted: "interrupted",
+    running: "Building",
+    built: "Built",
+    failed: "Failed",
+    interrupted: "Interrupted",
   };
 
 </script>
@@ -35,7 +35,7 @@
     <span class="font-medium">Output</span>
     {#if check}
       <span class="flex items-center gap-1.5 text-muted">
-        Check <Pill tone={check.ok ? "ok" : "bad"}>{check.ok ? "valid" : `${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}`}</Pill>
+        Check <Pill tone={check.ok ? "ok" : "bad"}>{check.ok ? "Valid" : `${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}`}</Pill>
         {#if checkStale}<span>outdated</span>{:else if !check.saved}<span>unsaved</span>{/if}
       </span>
     {/if}

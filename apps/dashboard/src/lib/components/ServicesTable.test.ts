@@ -73,7 +73,7 @@ describe("ServicesTable", () => {
     const { container } = show([{ ...unit("media-plex", "active"), disk_bytes: 2_400_000_000 }, unit("media-sonarr", "failed")]);
 
     expect(screen.getByText("plex")).toBeTruthy();
-    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.getByText("Failed")).toBeTruthy();
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/api/stacks/media/icon?unit=plex.service&rev=abcdef0123");
     expect(container.querySelectorAll("img")).toHaveLength(1);
     const cells = [...container.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent?.trim()));
@@ -100,7 +100,7 @@ describe("ServicesTable", () => {
     );
 
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }], stack(), calls);
-    expect(screen.getByText("disabled")).toBeTruthy();
+    expect(screen.getByText("Disabled")).toBeTruthy();
     await openMenu("sonarr");
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent?.trim())).toEqual(["Enable"]);
@@ -142,7 +142,7 @@ describe("ServicesTable", () => {
 
     show([unit("media-plex", "active"), unit("media-sonarr", "active")], stack(), calls);
     await openMenu("plex");
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service" }));
     expect(await screen.findByText('Disable Service "plex"')).toBeTruthy();
     expect(screen.getByText("Stops now and stays stopped after restarts and updates.")).toBeTruthy();
     expect(calls.setEnabled).not.toHaveBeenCalled();
@@ -164,13 +164,13 @@ describe("ServicesTable", () => {
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), masked: true }], stack(), calls);
     await vi.waitFor(async () => {
       await openMenu("plex");
-      expect((await screen.findByRole("menuitem", { name: "Disable Service…" })).hasAttribute("data-disabled")).toBe(true);
+      expect((await screen.findByRole("menuitem", { name: "Disable Service" })).hasAttribute("data-disabled")).toBe(true);
     });
   });
 
   it("shows a condition-skipped service as skipped", () => {
     show([unit("media-plex", "active"), { ...unit("media-sonarr", "inactive"), skipped: true }]);
-    expect(screen.getByText("skipped")).toBeTruthy();
+    expect(screen.getByText("Skipped")).toBeTruthy();
   });
 
   it("names a service group and its units when disabling any unit of the group", async () => {
@@ -187,7 +187,7 @@ describe("ServicesTable", () => {
     show([unit("torrent-vpn", "active", "torrent"), unit("torrent-deluged", "active", "torrent"), unit("torrent-delugeweb", "active", "torrent")], stack("torrent"), calls);
     await vi.waitFor(() => expect(calls.check).toHaveBeenCalled());
     await openMenu("delugeweb");
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service" }));
     expect(await screen.findByText('Disable Service "Deluge"')).toBeTruthy();
     expect(screen.getByText("Disables deluged and delugeweb. Both stop now and stay stopped until enabled.")).toBeTruthy();
   });
@@ -211,7 +211,7 @@ describe("ServicesTable", () => {
 
     show([unit("torrent-vpn", "active", "torrent"), unit("torrent-qbittorrent", "active", "torrent"), unit("torrent-qui", "active", "torrent")], stack("torrent"), calls);
     await openMenu("qbittorrent");
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service" }));
     expect(await screen.findByText('Disable Service "qBittorrent"')).toBeTruthy();
     expect(screen.getByText("qui needs it and is disabled too. Both stop now and stay stopped until enabled.")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Disable" }));
@@ -225,7 +225,7 @@ describe("ServicesTable", () => {
     });
     show([unit("media-plex", "active"), unit("media-sonarr", "active")], stack(), calls);
     await openMenu("plex");
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Disable Service" }));
     expect((await screen.findByRole("alert")).textContent).toContain("check failed");
     expect(screen.queryByText('Disable Service "plex"')).toBeNull();
   });

@@ -127,7 +127,7 @@
             <td class="px-3 py-2 align-middle max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 max-sm:p-0">
               <span class="label sm:hidden">State</span>
               <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
-                <Pill tone={l.idle ? "idle" : "ok"}>{l.idle ? "idle" : "allowed"}</Pill>
+                <Pill tone={l.idle ? "idle" : "ok"}>{l.idle ? "Idle" : "Active"}</Pill>
                 {#if l.idle && idleReasonText(l.idle_reason_code)}<span class="text-xs text-muted">{idleReasonText(l.idle_reason_code)}</span>{/if}
               </span>
             </td>

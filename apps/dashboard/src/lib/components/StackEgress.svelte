@@ -54,7 +54,7 @@
     if (!m) return "Enter a port, such as 8080, or a range, such as 8000-8100.";
     const lo = Number(m[1]);
     const hi = m[2] ? Number(m[2]) : 0;
-    if (lo < 1 || lo > 65535) return "The port must be between 1 and 65535.";
+    if (lo < 1 || lo > 65535) return "Enter a port from 1 to 65535.";
     if (hi !== 0) {
       if (hi < 1 || hi > 65535) return "The range must end between 1 and 65535.";
       if (hi < lo) return "The range must not end before it starts.";
@@ -170,7 +170,7 @@
             <td class="px-3 py-2 align-middle max-sm:col-span-full max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 max-sm:p-0">
               <span class="label sm:hidden">State</span>
               <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
-                <Pill tone={e.idle ? "idle" : "ok"}>{e.idle ? "idle" : "allowed"}</Pill>
+                <Pill tone={e.idle ? "idle" : "ok"}>{e.idle ? "Idle" : "Active"}</Pill>
                 {#if idleText}<span class="text-xs text-muted">{idleText}</span>{/if}
               </span>
             </td>
@@ -182,7 +182,7 @@
                 aria-label="Remove {label} {portSpec}"
                 onclick={() => removeEntry(e)}
               >
-                Remove Grant
+                Remove Rule
               </button>
             </td>
           </tr>

@@ -8,7 +8,7 @@
     route: "route",
     storage: "storage",
     gpu: "GPU",
-    egress: "egress",
+    egress: "outbound",
     port: "port",
     discovery: "discovery",
     announce: "announce",
@@ -124,13 +124,13 @@
   }
 
   function rowState(row: GrantRow): { tone: Tone; word: string } {
-    if (row.change === "removed") return { tone: "bad", word: "removed" };
+    if (row.change === "removed") return { tone: "bad", word: "Removed" };
     if (row.declined) {
-      if (mode === "select" && row.mayFail) return { tone: "warn", word: "may fail" };
-      return { tone: row.mayFail ? "warn" : "idle", word: "declined" };
+      if (mode === "select" && row.mayFail) return { tone: "warn", word: "May fail" };
+      return { tone: row.mayFail ? "warn" : "idle", word: "Declined" };
     }
-    if (row.idle) return { tone: "idle", word: "idle" };
-    return { tone: "ok", word: mode === "manage" ? "allowed" : "approved" };
+    if (row.idle) return { tone: "idle", word: "Idle" };
+    return { tone: "ok", word: mode === "manage" ? "Active" : "Approved" };
   }
 
   const fieldCols = $derived.by(() => {
@@ -163,7 +163,7 @@
   {:else if col === "txt"}
     DNS-SD text records announced with the service on the LAN.
   {:else if col === "mount"}
-    Path where the host folder is bound inside the stack.
+    Path where the host directory is bound inside the stack.
   {:else if col === "default"}
     Host path used when no value is set.
   {:else if col === "from"}
@@ -251,7 +251,7 @@
                   class="block size-4 accent-accent"
                   checked={!row.declined}
                   {disabled}
-                  aria-label="Approve {row.kind} {row.subject}"
+                  aria-label="Approve {GRANT_KIND_LABEL[row.kind]} {row.subject}"
                   onchange={(e) => onToggle?.(row, e.currentTarget.checked)}
                 />
               {/if}
@@ -263,7 +263,7 @@
               ? 'max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0'
               : 'max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0'}"
           >
-            {row.kind}
+            {GRANT_KIND_LABEL[row.kind]}
           </td>
 
           <td

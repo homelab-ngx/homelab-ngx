@@ -288,10 +288,10 @@ describe("icons", () => {
   });
 
   it("says a disabled service is disabled and a condition-skipped one is skipped", () => {
-    expect(unitWord({ ...unit("media-plex", "inactive"), masked: true } as ServiceInfo)).toBe("disabled");
-    expect(unitWord({ ...unit("media-plex", "inactive"), skipped: true } as ServiceInfo)).toBe("skipped");
-    expect(unitWord({ ...unit("media-plex", "inactive"), masked: true, skipped: true } as ServiceInfo)).toBe("disabled");
-    expect(unitWord(unit("media-plex", "failed"))).toBe("failed");
+    expect(unitWord({ ...unit("media-plex", "inactive"), masked: true } as ServiceInfo)).toBe("Disabled");
+    expect(unitWord({ ...unit("media-plex", "inactive"), skipped: true } as ServiceInfo)).toBe("Skipped");
+    expect(unitWord({ ...unit("media-plex", "inactive"), masked: true, skipped: true } as ServiceInfo)).toBe("Disabled");
+    expect(unitWord(unit("media-plex", "failed"))).toBe("Failed");
   });
 });
 
@@ -315,27 +315,27 @@ describe("setupUnfinished and stackMark", () => {
   it("marks a stack added and never approved", () => {
     const s = stack({ approved: undefined, generation: 0, health });
     expect(setupUnfinished(s)).toBe(true);
-    expect(stackMark(s)).toEqual({ tone: "warn", label: "setup not finished" });
+    expect(stackMark(s)).toEqual({ tone: "warn", label: "Setup not finished" });
   });
 
   it("an approved stack not built yet is not installed", () => {
     const s = stack({ approved: rev, generation: 0, health });
     expect(setupUnfinished(s)).toBe(false);
-    expect(stackMark(s)).toEqual({ tone: "idle", label: "not installed" });
+    expect(stackMark(s)).toEqual({ tone: "idle", label: "Not installed" });
   });
 
   it("a built stack shows its health", () => {
     const s = stack({ approved: rev, generation: 2, health: { ...health, state: "running" } });
-    expect(stackMark(s)).toEqual({ tone: "ok", label: "running" });
+    expect(stackMark(s)).toEqual({ tone: "ok", label: "Running" });
   });
 
   it("marks waiting, read-only, and missing app-data stacks and keeps them out of hidden stopped stacks", () => {
     const waiting = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "waiting" }, app_data: { state: "waiting", array: "Cache" } });
     const ro = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "stopped" }, app_data: { state: "read_only", array: "Cache" } });
     const missing = stack({ approved: rev, generation: 1, running: false, health: { ...health, state: "stopped" }, app_data: { state: "missing" } });
-    expect(stackMark(waiting)).toEqual({ tone: "warn", label: "waiting" });
-    expect(stackMark(ro)).toEqual({ tone: "bad", label: "read-only" });
-    expect(stackMark(missing)).toEqual({ tone: "bad", label: "state missing" });
+    expect(stackMark(waiting)).toEqual({ tone: "warn", label: "Waiting" });
+    expect(stackMark(ro)).toEqual({ tone: "bad", label: "Read-only" });
+    expect(stackMark(missing)).toEqual({ tone: "bad", label: "State missing" });
     expect(storageBlocked(waiting)).toBe(true);
     expect(storageBlocked(ro)).toBe(true);
     expect(isStoppedStack(waiting)).toBe(false);

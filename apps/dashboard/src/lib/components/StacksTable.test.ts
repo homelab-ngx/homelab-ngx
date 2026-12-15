@@ -85,8 +85,8 @@ describe("StacksTable (Grid view)", () => {
     expect(screen.queryByText("plex")).toBeNull();
     // Service icons appear inline on the stack row.
     const strip = screen.getByRole("list", { name: "Services of Media" });
-    expect(within(strip).getByText("plex: active")).toBeTruthy();
-    expect(within(strip).getByText("sonarr: failed")).toBeTruthy();
+    expect(within(strip).getByText("plex: Running")).toBeTruthy();
+    expect(within(strip).getByText("sonarr: Failed")).toBeTruthy();
 
     // Expanding again brings sub-rows back.
     await fireEvent.click(screen.getByRole("button", { name: "Expand services for Media" }));

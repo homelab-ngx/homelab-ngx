@@ -40,7 +40,7 @@
   const src = $derived(stack.source_parts);
   const title = $derived(stackTitle(stack));
   /** Why it cannot be forked here, or undefined: a draft holds a whole repo, so a stack in a folder of one is forked by hand. */
-  const unforkable = $derived(!stack.approved ? "Approve the stack first." : src.folder ? "Fork a folder's stack by hand." : undefined);
+  const unforkable = $derived(!stack.approved ? "Approve the stack first." : src.folder ? "Fork a directory's stack by hand." : undefined);
 
   /**
    * Moves the stack onto a copy on this host (a draft), then saves what was
@@ -105,11 +105,11 @@
     <p class="flex min-w-0 flex-1 flex-wrap gap-x-3 text-muted">
       <span>Read only</span>
       <span class="min-w-0 truncate">Source {#if src.web_url}<a class="link" href={src.web_url} target="_blank" rel="noreferrer">{src.name}</a>{:else}{src.name}{/if}</span>
-      {#if src.folder}<span class="min-w-0 truncate">Folder {src.folder}</span>{/if}
+      {#if src.folder}<span class="min-w-0 truncate">Directory {src.folder}</span>{/if}
       <span class="tabular-nums">Revision {shortRev(files.rev)}</span>
     </p>
     <div class="ml-auto flex items-center gap-2" role="toolbar" aria-label="Source code">
-      <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork Stack…</button>
+      <button type="button" class="btn btn-sm" disabled={working || !!unforkable} title={unforkable} onclick={() => (confirming = true)}>Fork Stack</button>
       <RowMenu name="Source code" items={[{ label: "Copy to New Draft", disabled: !!unforkable, title: unforkable, onSelect: () => (copying = true) }]} />
     </div>
   </div>
@@ -118,9 +118,9 @@
     <div role="status" class="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-3 py-1.5 text-warn">
       <p class="min-w-48 flex-1">
         {#if src.local && src.folder}
-          These edits are not saved. Commit them in the folder.
+          These edits are not saved. Commit them in the directory.
         {:else if src.local}
-          These edits are not saved. Commit them in the folder, or fork the stack.
+          These edits are not saved. Commit them in the directory, or fork the stack.
         {:else if src.folder}
           These edits are not saved: {src.name} is read only.
         {:else}

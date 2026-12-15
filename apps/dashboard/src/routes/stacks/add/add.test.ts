@@ -408,7 +408,7 @@ describe("stacks/add (Git repository)", () => {
     mockMarketplaceGet({ stacks: fake.stacks });
 
     render_(fake.calls);
-    await fireEvent.click(screen.getByRole("radio", { name: "Local Folder" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Local Directory" }));
     await fireEvent.input(screen.getByPlaceholderText("/srv/stacks/paperless"), { target: { value: "/srv/stacks/media" } });
     await fireEvent.click(screen.getByRole("button", { name: "Read Source" }));
 
@@ -578,7 +578,7 @@ describe("stacks/add (Git repository)", () => {
 
     const grantBoxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
     await fireEvent.click(grantBoxes[1]!);
-    expect(await screen.findByText("may fail")).toBeTruthy();
+    expect(await screen.findByText("May fail")).toBeTruthy();
     expect(screen.getByText("The stack may not start without storage. A failed start rolls back.")).toBeTruthy();
     expect(fake.calls.check).toHaveBeenLastCalledWith("torrent", {
       rev: "4d62b0d1234567890",
@@ -663,14 +663,14 @@ describe("stacks/add (Marketplace)", () => {
     // A failed fetch that kept the last listing: the app shows, but cannot be added.
     const rtorrentRow = (await screen.findByText("rTorrent")).closest("tr")!;
     expect(within(rtorrentRow).getByText("kim/stack-rtorrent")).toBeTruthy();
-    const fetchFailed = within(rtorrentRow).getAllByRole("button", { name: "fetch failed" });
+    const fetchFailed = within(rtorrentRow).getAllByRole("button", { name: "Fetch failed" });
     expect(fetchFailed[0]!.getAttribute("title")).toBe("git ls-remote: connection timed out");
     expect(within(rtorrentRow).queryByRole("button", { name: "Add" })).toBeNull();
     expect(within(rtorrentRow).queryByText(/Installed/)).toBeNull();
 
     // A manifest this host cannot read: one row named after the repo, with no unit.
     const jellyfinRow = screen.getAllByText("kim/stack-jellyfin")[0]!.closest("tr")!;
-    const tooNew = within(jellyfinRow).getAllByRole("button", { name: "needs newer host" });
+    const tooNew = within(jellyfinRow).getAllByRole("button", { name: "Needs newer host" });
     await fireEvent.click(tooNew[0]!);
     expect(within(jellyfinRow).getAllByText("manifest version 2.0 needs a newer host").length).toBeGreaterThan(0);
     expect(within(jellyfinRow).queryByRole("button", { name: "Add" })).toBeNull();
@@ -933,16 +933,16 @@ describe("stacks/add (Marketplace)", () => {
       expect(post).toHaveBeenCalledWith("/marketplaces/{id}/refresh", { params: { path: { id: 2 } } });
     });
 
-    // Add Marketplace… shows confirm step with Close, Back, Add Marketplace and the not-reviewed alert.
-    expect((within(dialog).getByRole("button", { name: "Add Marketplace…" }) as HTMLButtonElement).disabled).toBe(true);
+    // Add Marketplace shows confirm step with Cancel, Back, Add Marketplace and the not-reviewed alert.
+    expect((within(dialog).getByRole("button", { name: "Add Marketplace" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(within(dialog).getByLabelText("Marketplace URL"), {
       target: { value: "https://github.com/alex/homelab-market" },
     });
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Marketplace…" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Marketplace" }));
 
     expect(await within(dialog).findByText("https://github.com/alex/homelab-market")).toBeTruthy();
     expect(within(dialog).getByText(/Listings are not reviewed by homelab-ngx/)).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Back" })).toBeTruthy();
 
     await fireEvent.click(within(dialog).getByRole("button", { name: "Add Marketplace" }));

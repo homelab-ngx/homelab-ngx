@@ -91,14 +91,14 @@
       },
     },
     {
-      label: "Backup Stacks…",
+      label: "Backup Stacks",
       separatorBefore: true,
       onSelect: (): void => {
         backingUp = true;
       },
     },
     {
-      label: "Restore Stacks…",
+      label: "Restore Stacks",
       disabled: anyBusy,
       onSelect: (): void => {
         restoring = true;

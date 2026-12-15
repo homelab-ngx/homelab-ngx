@@ -61,10 +61,10 @@
 
   /** The state word for a stack that cannot be added, and its help. */
   const problems: Record<Problem, { word: string; help: string }> = {
-    manifest_too_new: { word: "needs newer host", help: "Needs a newer homelab-ngx. Update the host to add it." },
-    invalid_manifest: { word: "invalid manifest", help: "Its homelab-stack.json fails this host's checks." },
-    no_manifest: { word: "no manifest", help: "The repository has no homelab-stack.json." },
-    fetch_failed: { word: "fetch failed", help: "The repository could not be read." },
+    manifest_too_new: { word: "Needs newer host", help: "Needs a newer homelab-ngx. Update the host to add it." },
+    invalid_manifest: { word: "Invalid manifest", help: "Its homelab-stack.json fails this host's checks." },
+    no_manifest: { word: "No manifest", help: "The repository has no homelab-stack.json." },
+    fetch_failed: { word: "Fetch failed", help: "The repository could not be read." },
   };
 
   function rowMenuItems(app: MarketplaceSearchApp): MenuItem[] {
@@ -100,7 +100,7 @@
     {/if}
     {#if app.problem}
       {@const p = problems[app.problem]}
-      <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-normal lowercase">
+      <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-normal">
         <StatusMark tone="warn" />
         <Help label={p.word} title={app.problem_detail} class="whitespace-nowrap">
           {p.help}

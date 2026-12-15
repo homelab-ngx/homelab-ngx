@@ -146,7 +146,7 @@
   );
 </script>
 
-<Modal {open} onOpenChange={handleOpenChange} {title} wide={view === "list"}>
+<Modal {open} onOpenChange={handleOpenChange} {title} wide={view === "list"} closeLabel={view === "list" ? "Close" : "Cancel"}>
   {#snippet headerActions()}
     {#if view === "list"}
       <button type="button" class="btn btn-sm" disabled={rows.length === 0 || busy} onclick={() => void refreshAll()}>
@@ -186,16 +186,16 @@
               <tr class="border-b border-line last:border-0">
                 <td class="px-3 py-2">
                   {#if rowRefreshing}
-                    <Pill tone="info">refreshing</Pill>
+                    <Pill tone="info">Refreshing</Pill>
                   {:else if m.state === "fetched"}
-                    <Pill tone="ok">fetched</Pill>
+                    <Pill tone="ok">Fetched</Pill>
                   {:else if m.state === "failed"}
-                    <Pill tone="bad">failed</Pill>
+                    <Pill tone="bad">Failed</Pill>
                     {#if m.error}
                       <span class="block text-xs text-muted">{errorWord(m.error)}</span>
                     {/if}
                   {:else}
-                    <Pill tone="idle">pending</Pill>
+                    <Pill tone="idle">Pending</Pill>
                   {/if}
                 </td>
                 <td class="px-3 py-2 font-semibold">{m.name}</td>
@@ -214,7 +214,7 @@
                         onSelect: () => void refreshOne(m.id),
                       },
                       {
-                        label: "Remove Marketplace…",
+                        label: "Remove Marketplace",
                         danger: true,
                         disabled: busy,
                         onSelect: () => {
@@ -248,7 +248,7 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <button type="submit" class="btn" disabled={!typedAdd || busy}>Add Marketplace…</button>
+        <button type="submit" class="btn" disabled={!typedAdd || busy}>Add Marketplace</button>
       </div>
     </form>
   {:else if view === "add" && pendingAdd}

@@ -283,10 +283,10 @@
           ),
       },
       {
-        label: "Remove Folder",
+        label: "Remove Directory",
         danger: true,
         onSelect: () =>
-          void act(async () => ((await saveFolders(key, folders.filter((o) => o.mount !== f.mount).map(asIn))) ? `${label} removed. The folder stays.` : "")),
+          void act(async () => ((await saveFolders(key, folders.filter((o) => o.mount !== f.mount).map(asIn))) ? `${label} removed. The directory is retained.` : "")),
       },
     ];
   }
@@ -307,14 +307,14 @@
 
   /** A row's state: one mark and one word. */
   function stateOf(v: StackVariable): { tone: Tone; word: string } {
-    if (v.builtin) return { tone: "info", word: "host" };
-    if (isDeclinedPath(v)) return { tone: "idle", word: "declined" };
-    if (needsValue(v)) return { tone: "warn", word: "required" };
-    if (v.owner_state === "root") return { tone: "warn", word: "root's" };
-    if (v.owner_state === "group_differs") return { tone: "warn", word: "own group" };
-    if (v.set || v.source === "stored") return { tone: "ok", word: "set" };
-    if (v.source === "default" || stackValue(v)) return { tone: "idle", word: "default" };
-    return { tone: "idle", word: "empty" };
+    if (v.builtin) return { tone: "info", word: "Host" };
+    if (isDeclinedPath(v)) return { tone: "idle", word: "Declined" };
+    if (needsValue(v)) return { tone: "warn", word: "Required" };
+    if (v.owner_state === "root") return { tone: "warn", word: "Root-owned" };
+    if (v.owner_state === "group_differs") return { tone: "warn", word: "Own group" };
+    if (v.set || v.source === "stored") return { tone: "ok", word: "Set" };
+    if (v.source === "default" || stackValue(v)) return { tone: "idle", word: "Default" };
+    return { tone: "idle", word: "Empty" };
   }
 
   /** Bind a declared path read-only although the stack asks to write, or as it asks again. */
@@ -332,14 +332,14 @@
     const items: MenuItem[] = [];
     if (v.secret) items.push({ label: "Generate", onSelect: () => (drafts[v.name] = generateKey()) });
     if (!v.declared && !v.secret && v.value) items.push({ label: "Make Secret", onSelect: () => void act(async () => ((await put(v, v.value!, true)) ? `${v.name} is a secret now.` : "")) });
-    if (!v.declared) items.push({ label: "Remove Variable…", danger: true, onSelect: () => (removing = v) });
-    else if (!v.required && v.set) items.push({ label: "Clear Value…", danger: true, onSelect: () => (removing = v) });
+    if (!v.declared) items.push({ label: "Remove Variable", danger: true, onSelect: () => (removing = v) });
+    else if (!v.required && v.set) items.push({ label: "Clear Value", danger: true, onSelect: () => (removing = v) });
     if (v.kind === "path" && v.declared && v.set && v.value && !declaredReadOnly(v)) {
       const ro = !v.read_only_by_operator;
       items.push({ label: ro ? "Make Read-Only" : "Allow Writes", onSelect: () => setReadOnly(v, ro) });
     }
     if (v.kind === "path" && v.value && v.owner_state && v.owner_state !== "ok")
-      items.push({ label: "Change Owner…", danger: true, onSelect: () => ((owning = v), (typed = ""), delete errors[v.name]) });
+      items.push({ label: "Change Owner", danger: true, onSelect: () => ((owning = v), (typed = ""), delete errors[v.name]) });
     return items;
   }
 </script>
@@ -363,24 +363,24 @@
         </dd>
       {/if}
       {#if v.owner_state}
-        <dt class="label self-baseline">Folder IDs</dt>
+        <dt class="label self-baseline">Directory IDs</dt>
         <dd class="min-w-0">
           {ids(v.folder_uid, v.folder_gid)} ·
           {#if v.owner_state === "ok"}
             host IDs
           {:else if v.owner_state === "own"}
-            folder's own
+            directory's own
           {:else if v.owner_state === "root"}
             root
           {:else if v.owner_state === "group_differs"}
-            group {v.group} differs from another stack's folder
+            group {v.group} differs from another stack's directory
           {/if}
         </dd>
       {/if}
     </dl>
-    {#if v.owner_state === "root"}<span class="mt-1 block">Change Owner, in the row's menu, gives the folder the stack's IDs.</span>{/if}
+    {#if v.owner_state === "root"}<span class="mt-1 block">Change Owner, in the row's menu, gives the directory the stack's IDs.</span>{/if}
     {#if v.owner || v.group}
-      <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this folder's IDs.</span>
+      <span class="mt-1 block">The stack's {v.owner && v.group ? "user and group take" : v.owner ? "user takes" : "group takes"} this directory's IDs.</span>
     {/if}
   {/if}
   {#if v.builtin}<span class="block">This host fills it in{v.secret ? ", and issues a new one when the stack's API access changes" : ""}.</span>{/if}
@@ -528,7 +528,7 @@
             <FolderOpen class="size-4" aria-hidden="true" />
           </a>
         {:else if v.kind === "path" && v.declared}
-          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create Folder</button>
+          <button type="button" class="btn btn-sm whitespace-nowrap" disabled={pending} onclick={() => askCreate(v)}>Create Directory</button>
         {/if}
         <RowMenu name={v.name} items={menuOf(v)} />
       </span>
@@ -544,15 +544,15 @@
       {#if folderName(f)}
         <span class="block">Mounted at {f.mount} in the stack.</span>
       {:else}
-        <span class="block">An added folder: bound into the stack on this host, with no change to its repo.</span>
+        <span class="block">An added directory: bound into the stack on this host, with no change to its repo.</span>
       {/if}
       {#if f.shadowed_by}<span class="block">Not bound: {f.shadowed_by} in the manifest claims this mount.</span>{/if}
       {#if f.updated_at}<span class="block">Set {stamp(f.updated_at)}</span>{/if}
     </Help>
     {#if f.shadowed_by}
-      <Pill tone="warn">not bound</Pill>
+      <Pill tone="warn">Not bound</Pill>
     {:else}
-      <Pill tone="ok">{f.read_only ? "read-only" : "writable"}</Pill>
+      <Pill tone="ok">{f.read_only ? "Read-only" : "Writable"}</Pill>
     {/if}
     <span class="min-w-0 truncate" title={f.path}>{f.path}</span>
     <span class="flex justify-end gap-1">
@@ -569,8 +569,8 @@
   <h2 id="{id}-h" class="mb-3 font-semibold">
     <Help label="Mappings">
       What this stack reads from this host. An env mapping is a value, stored encrypted; a service reads it from
-      /run/secrets/NAME, and settings and addresses are also in /run/secrets/env. A path mapping is a host folder mounted into
-      the stack. Folder changes apply at the next restart.
+      /run/secrets/NAME, and settings and addresses are also in /run/secrets/env. A path mapping is a host directory mounted into
+      the stack. Directory changes apply at the next restart.
     </Help>
   </h2>
 
@@ -606,15 +606,15 @@
               <span class="block">Where this stack keeps its root, variables, and network state.</span>
             </Help>
             {#if ad.state === "waiting"}
-              <Pill tone="warn">waiting</Pill>
+              <Pill tone="warn">Waiting</Pill>
             {:else if ad.state === "read_only"}
-              <Pill tone="bad">read-only</Pill>
+              <Pill tone="bad">Read-only</Pill>
             {:else if ad.state === "missing"}
-              <Pill tone="bad">missing</Pill>
+              <Pill tone="bad">Missing</Pill>
             {:else if ad.on_system}
-              <Pill tone="warn">system disk</Pill>
+              <Pill tone="warn">System disk</Pill>
             {:else}
-              <Pill tone="ok">app data</Pill>
+              <Pill tone="ok">App data</Pill>
             {/if}
             <span class="min-w-0 truncate" title={ad.path || undefined}>
               {#if ad.path}
@@ -622,7 +622,7 @@
               {:else if ad.state === "waiting"}
                 Waiting for {ad.array || "storage"}
               {:else}
-                State folder is missing
+                State directory is missing
               {/if}
             </span>
             <span class="flex justify-end gap-1">
@@ -648,7 +648,7 @@
       <h4 class="label border-t border-line pt-2">
         <Help label={hint.label}>
           {#if hint.description}<span class="block">{hint.description}</span>{/if}
-          <span class="block">Each is a host folder with a name, mounted at {hint.under}/name. Add one with Add Mapping, as a path.</span>
+          <span class="block">Each is a host directory with a name, mounted at {hint.under}/name. Add one with Add Mapping, as a path.</span>
         </Help>
       </h4>
       {#if named.length}
@@ -658,7 +658,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="py-2 text-muted">No folders have been added.</p>
+        <p class="py-2 text-muted">No directories have been added.</p>
       {/if}
     {/if}
 
@@ -696,7 +696,7 @@
         {:else}
           <PathInput
             class="flex-[2] basis-56"
-            aria-label="Host folder"
+            aria-label="Host directory"
             placeholder="/pool/…"
             bind:value={newPath}
             oninput={(e) => fillMount(e.currentTarget.value)}
@@ -768,7 +768,7 @@
   onOpenChange={(o) => {
     if (!o) creating = null;
   }}
-  title="New Folder for {creating?.name}"
+  title="New Directory for {creating?.name}"
   description={creating?.owner || creating?.group ? "It is made with the owner the stack needs." : undefined}
 >
   <form id="{id}-create" class="grid gap-3" onsubmit={create}>

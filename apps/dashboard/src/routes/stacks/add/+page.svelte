@@ -24,7 +24,7 @@
   const KINDS: [Kind, string][] = [
     ["marketplace", "Marketplace"],
     ["git", "Git Repository"],
-    ["folder", "Local Folder"],
+    ["folder", "Local Directory"],
     ["write", "Write a Stack"],
   ];
 
@@ -232,7 +232,7 @@
       <dd class="truncate">{s.draft ? "written in the dashboard" : s.source_parts.name}</dd>
     </div>
     {#if s.source_parts.folder}
-      <div class="flex min-w-0 gap-1.5"><dt class="text-muted">Folder</dt><dd class="truncate">{s.source_parts.folder}</dd></div>
+      <div class="flex min-w-0 gap-1.5"><dt class="text-muted">Directory</dt><dd class="truncate">{s.source_parts.folder}</dd></div>
     {/if}
     <div class="flex gap-1.5"><dt class="text-muted">Revision</dt><dd class="tabular-nums">{s.fetched.rev.slice(0, 7)}</dd></div>
   </dl>
@@ -361,7 +361,7 @@
       <div class="flex max-w-xs flex-col gap-1">
         <span class="label">
           <Help label="Name">
-            The stack's services and folders are named after it, so it cannot change later; its label on the dashboard can.
+            The stack's services and directories are named after it, so it cannot change later; its label on the dashboard can.
             {#if kind !== "write"}Empty uses the stack's own name. Another name installs the same stack a second time.{/if}
           </Help>
         </span>
@@ -429,7 +429,7 @@
               {:else if lastOne}
                 <span class="shrink-0 text-xs text-muted">last one</span>
               {:else if !checked}
-                <Pill tone="idle">off</Pill>
+                <Pill tone="idle">Disabled</Pill>
               {/if}
             </label>
           </li>
@@ -458,7 +458,7 @@
     <section class="card mt-5 max-w-4xl" aria-labelledby="asks-h">
       <h2 id="asks-h" class="font-semibold">
         <Help label="Access">
-          What the stack may reach outside its own container: host folders, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
+          What the stack may reach outside its own container: host directories, web addresses, ports, the GPU. Unchecked grants are declined and can be changed later.
         </Help>
       </h2>
       {#if !wizard.hasServicesStep}{@render stackFacts(s)}{/if}
@@ -470,7 +470,7 @@
           The stack may not start without {session.declinedMayFail.map((k) => GRANT_KIND_LABEL[k]).join(", ")}. A failed start rolls back.
         </p>
       {/if}
-      {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+      {#if s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the directory are not installed.</p>{/if}
     </section>
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
@@ -496,7 +496,7 @@
         {/if}
       </p>
     {/if}
-    {#if !wizard.hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the folder are not installed.</p>{/if}
+    {#if !wizard.hasAccessStep && s.source_dirty}<p class="mt-2 text-xs text-warn">Uncommitted changes in the directory are not installed.</p>{/if}
     <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={back}>Back</button>
       <a class="btn" href="/stacks/{s.name}">Install Later</a>

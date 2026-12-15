@@ -91,7 +91,7 @@ describe("StackSource", () => {
   it("tells a folder's stack to edit the folder and commit", async () => {
     show(stack(folder));
     await type("changed");
-    expect(screen.getByRole("status").textContent).toMatch(/Commit them in the folder/);
+    expect(screen.getByRole("status").textContent).toMatch(/Commit them in the directory/);
   });
 
   it("confirms in a modal before leaving with unsaved changes", async () => {
@@ -108,17 +108,17 @@ describe("StackSource", () => {
 
   it("explains why Fork is disabled before a stack is approved", () => {
     show(stack(github, false));
-    const btn = screen.getByRole("button", { name: "Fork Stack…" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "Fork Stack" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe("Approve the stack first.");
   });
 
   it("names a stack's folder and does not fork it", async () => {
     show(stack({ ...github, folder: "stacks/media", web_url: "https://github.com/homelab-ngx/stack-media/tree/HEAD/stacks/media" }));
-    expect(screen.getByText("Folder stacks/media")).toBeTruthy();
-    const btn = screen.getByRole("button", { name: "Fork Stack…" }) as HTMLButtonElement;
+    expect(screen.getByText("Directory stacks/media")).toBeTruthy();
+    const btn = screen.getByRole("button", { name: "Fork Stack" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn.title).toBe("Fork a folder's stack by hand.");
+    expect(btn.title).toBe("Fork a directory's stack by hand.");
     await type("changed");
     expect(screen.getByRole("status").textContent).not.toMatch(/Fork the stack/);
     expect((screen.getByRole("button", { name: "Fork and Save" }) as HTMLButtonElement).disabled).toBe(true);

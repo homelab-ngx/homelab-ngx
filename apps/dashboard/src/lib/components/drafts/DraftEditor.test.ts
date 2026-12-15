@@ -49,21 +49,21 @@ describe("DraftEditor", () => {
   it("keeps Install primary while clean and moves primary to Save when dirty", async () => {
     show();
     const saveBtn = screen.getByRole("button", { name: "Saved" });
-    const installBtn = screen.getByRole("button", { name: "Install Stack…" });
+    const installBtn = screen.getByRole("button", { name: "Install Stack" });
     expect(installBtn.className).toContain("btn-primary");
     expect(saveBtn.className).not.toContain("btn-primary");
 
     await typeManifest('{ "version": 10, "name": "demo" }\n');
     const dirtySave = screen.getByRole("button", { name: "Save" });
     expect(dirtySave.className).toContain("btn-primary");
-    expect(screen.getByRole("button", { name: "Install Stack…" }).className).not.toContain("btn-primary");
+    expect(screen.getByRole("button", { name: "Install Stack" }).className).not.toContain("btn-primary");
   });
 
   it("discards unsaved changes through a confirmation modal", async () => {
     show();
     await typeManifest('{ "changed": true }\n');
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for demo" }), { key: "Enter" });
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Discard Changes…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Discard Changes" }));
     expect(await screen.findByRole("heading", { name: 'Discard Changes to "demo"' })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect((screen.getByLabelText("homelab-stack.json") as HTMLTextAreaElement).value).toBe(manifest);
@@ -74,7 +74,7 @@ describe("DraftEditor", () => {
     const del = vi.spyOn(api, "DELETE").mockResolvedValue(ok(null, 204));
     show();
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for demo" }), { key: "Enter" });
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Draft…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Draft" }));
     expect(await screen.findByRole("heading", { name: 'Delete Draft "demo"' })).toBeTruthy();
     expect(del).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Delete" }));

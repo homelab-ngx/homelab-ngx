@@ -53,11 +53,11 @@ describe("GrantsTable", () => {
     expect(bodyRows[0]!.textContent).toContain("stack name");
     expect(bodyRows[0]!.textContent).toContain("SMB_NAME");
     expect(bodyRows[0]!.textContent).toContain("445");
-    expect(bodyRows[0]!.textContent).toContain("approved");
+    expect(bodyRows[0]!.textContent).toContain("Approved");
 
     expect(bodyRows[1]!.textContent).toContain("_device-info._tcp");
     expect(bodyRows[1]!.textContent).toContain("model=MacSamba");
-    expect(bodyRows[1]!.textContent).toContain("declined");
+    expect(bodyRows[1]!.textContent).toContain("Declined");
 
     // Clicking the Name column header opens its Help explanation.
     await fireEvent.click(within(table).getByRole("button", { name: "Name" }));
@@ -91,7 +91,7 @@ describe("GrantsTable", () => {
     const bodyRows = table.querySelectorAll<HTMLElement>("tbody tr");
     expect(bodyRows).toHaveLength(3);
     expect(within(table).getAllByRole("checkbox")).toHaveLength(2);
-    expect(within(bodyRows[2]!).getByText("removed")).toBeTruthy();
+    expect(within(bodyRows[2]!).getByText("Removed")).toBeTruthy();
     expect(within(bodyRows[2]!).getByText("5357/tcp")).toBeTruthy();
   });
 
@@ -167,11 +167,11 @@ describe("GrantsTable", () => {
     render(Harness, { props: { rows, mode: "manage" } });
 
     const bodyRows = screen.getByRole("table").querySelectorAll<HTMLElement>("tbody tr");
-    expect(within(bodyRows[0]!).getByText("idle")).toBeTruthy();
+    expect(within(bodyRows[0]!).getByText("Idle")).toBeTruthy();
     expect(within(bodyRows[0]!).getByText("Tailscale not set up")).toBeTruthy();
-    expect(within(bodyRows[0]!).queryByText("approved")).toBeNull();
+    expect(within(bodyRows[0]!).queryByText("Approved")).toBeNull();
     // Declined takes precedence over idle.
-    expect(within(bodyRows[1]!).getByText("declined")).toBeTruthy();
+    expect(within(bodyRows[1]!).getByText("Declined")).toBeTruthy();
     expect(within(bodyRows[1]!).queryByText("Tailscale not set up")).toBeNull();
   });
 });
