@@ -86,7 +86,7 @@ func servicesCmd() *cli.Command {
 			},
 			{
 				Name:      "logs",
-				Usage:     "Tail logs for a service",
+				Usage:     "Follow logs for a service",
 				ArgsUsage: "<unit>",
 				Action: func(c *cli.Context) error {
 					if c.NArg() < 1 {
@@ -113,7 +113,7 @@ func disableServiceAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	chk, _, err := checkDisableServices(c, stackName, "", nil, []string{unit}, bools["with-dependents"], "disable cancelled")
+	chk, _, err := checkDisableServices(c, stackName, "", nil, []string{unit}, bools["with-dependents"], "disable canceled")
 	if err != nil {
 		return err
 	}

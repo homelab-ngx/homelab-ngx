@@ -24,11 +24,11 @@ func restoreCmd() *cli.Command {
 			&cli.StringFlag{Name: "server", Usage: "server id or name in the repository (optional when only one server is present)"},
 			&cli.StringSliceFlag{Name: "stack", Usage: "stack to restore, optionally pinning a snapshot as <stack>@<snapshot> (repeatable)"},
 			&cli.BoolFlag{Name: "all", Usage: "restore all stacks of the selected server at their latest snapshot"},
-			&cli.StringSliceFlag{Name: "target", Usage: "override a folder target as <stack>:<key>=<path> (repeatable)"},
-			&cli.StringSliceFlag{Name: "skip", Usage: "skip restoring a folder as <stack>:<key> (repeatable)"},
-			&cli.BoolFlag{Name: "restore-settings", Usage: "for installed stacks, also restore variables, links, added folders and egress"},
+			&cli.StringSliceFlag{Name: "target", Usage: "override a directory target as <stack>:<key>=<path> (repeatable)"},
+			&cli.StringSliceFlag{Name: "skip", Usage: "skip restoring a directory as <stack>:<key> (repeatable)"},
+			&cli.BoolFlag{Name: "restore-settings", Usage: "for installed stacks, also restore variables, links, added directories, and outbound access"},
 			&cli.BoolFlag{Name: "restore-version", Usage: "for installed stacks, also restore the stack commit and nixpkgs revision"},
-			&cli.BoolFlag{Name: "plan", Usage: "show the folder checklist, sizes and compatibility checks without restoring"},
+			&cli.BoolFlag{Name: "plan", Usage: "show the directory checklist, sizes, and compatibility checks without restoring"},
 			&cli.BoolFlag{Name: "no-wait", Usage: "start the restore and return without waiting for it to finish"},
 		},
 		Action: func(c *cli.Context) error {
@@ -95,7 +95,7 @@ func restoreCmd() *cli.Command {
 					continue
 				}
 				if !all {
-					return fmt.Errorf("folder override for %q does not match any --stack", stackName)
+					return fmt.Errorf("directory override for %q does not match any --stack", stackName)
 				}
 				reqs = append(reqs, backups.RestoreStackRequest{
 					Stack:   stackName,
@@ -300,7 +300,7 @@ func printRestorePlan(p backups.RestorePlan) error {
 		if st.Installed {
 			mode = "installed"
 		}
-		fmt.Fprintf(os.Stdout, "\nStack %s (%s, snapshot %s, core %s)\n", st.Stack, mode, dash(snap), dash(st.CoreVersion))
+		fmt.Fprintf(os.Stdout, "\nStack %s (%s, snapshot %s, Live Extension %s)\n", st.Stack, mode, dash(snap), dash(st.CoreVersion))
 		if st.Installed && st.NewerCommit {
 			fmt.Fprintln(os.Stdout, "  Note: snapshot is from a newer commit than installed (pass --restore-version to restore it)")
 		}
@@ -308,11 +308,11 @@ func printRestorePlan(p backups.RestorePlan) error {
 			fmt.Fprintf(os.Stdout, "  Blocked: %s\n", st.Error)
 		}
 		if len(st.Folders) == 0 {
-			fmt.Fprintln(os.Stdout, "  No data folders.")
+			fmt.Fprintln(os.Stdout, "  No data directories.")
 			continue
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(w, "  FOLDER\tKIND\tSIZE\tTARGET\tSTATUS")
+		fmt.Fprintln(w, "  DIRECTORY\tKIND\tSIZE\tTARGET\tSTATUS")
 		for _, f := range st.Folders {
 			status := "ok"
 			if f.MissingArray {

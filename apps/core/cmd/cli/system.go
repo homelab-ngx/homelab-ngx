@@ -28,7 +28,7 @@ func systemCmd() *cli.Command {
 			powerCmd(power.PowerOff, "Stop the stacks, unmount the pools, then power off", []string{"shutdown"}),
 			{
 				Name:  "status",
-				Usage: "Show a shutdown under way or scheduled, and what one would interrupt",
+				Usage: "Show active or scheduled power actions and blocking work",
 				Action: func(c *cli.Context) error {
 					st, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil)
 					if err != nil {
@@ -45,12 +45,12 @@ func systemCmd() *cli.Command {
 			memoryCmd(),
 			{
 				Name:  "cancel",
-				Usage: "Call off the scheduled reboot or poweroff",
+				Usage: "Cancel a scheduled reboot or power off",
 				Action: func(c *cli.Context) error {
 					if err := send(c.Context, http.MethodDelete, "/system/power/scheduled", nil); err != nil {
 						return err
 					}
-					return emit(c, map[string]any{"success": true}, "✔ The scheduled shutdown is called off.")
+					return emit(c, map[string]any{"success": true}, "✔ Canceled scheduled power action.")
 				},
 			},
 		},
@@ -143,7 +143,7 @@ func askFrozen(c *cli.Context, req *power.PowerRequest) error {
 			req.Force = true
 			return nil
 		case "c", "cancel", "":
-			return fmt.Errorf("the %s was cancelled", req.Action)
+			return fmt.Errorf("the %s was canceled", req.Action)
 		}
 	}
 }
@@ -346,7 +346,7 @@ func printProfile(st powerprofile.PowerProfileStatus) {
 		fmt.Printf("governor: %s (%s; %s)\n", gov, st.Driver, strings.Join(st.Governors, ", "))
 	}
 	if st.ReadOnly {
-		fmt.Println("read only: the host is not on the image")
+		fmt.Println("read only: the host does not run the OS Image")
 	}
 	idle := st.Idle
 	line := fmt.Sprintf("idle:     %.0f%% over %.0f s", 100*(1-idle.Active), idle.WindowSeconds)
@@ -443,7 +443,7 @@ func gib(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
 func printMemory(st memprofile.MemoryProfileStatus) {
 	fmt.Printf("profile:   %s\n", st.Profile)
 	if st.ReadOnly {
-		fmt.Println("read only: the host is not on the image")
+		fmt.Println("read only: the host does not run the OS Image")
 	}
 	sp := st.Spare
 	fmt.Printf("spare:     %s of %s (working set %s from %s, floor %s)\n",

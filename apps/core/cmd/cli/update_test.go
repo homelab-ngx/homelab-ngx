@@ -1,0 +1,231 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/urfave/cli/v2"
+	"homelab-ngx.com/core/internal/sysupdates"
+)
+
+func TestUpdateExtensionAndCoreAliasInvokeSameOperation(t *testing.T) {
+	oldPoll := deployPoll
+	deployPoll = time.Millisecond
+	t.Cleanup(func() { deployPoll = oldPoll })
+
+	var paths []string
+	var polls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/system-updates/image/core", func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":42,"kind":"core-update","version":"0.8.1","phase":"Apply core","step":"apply","result":"running"}`)
+	})
+	mux.HandleFunc("GET /api/system-updates/deploys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if polls.Add(1)%2 == 1 {
+			fmt.Fprint(w, `[{"id":42,"kind":"core-update","version":"0.8.1","phase":"Restart","step":"restart","result":"running"}]`)
+			return
+		}
+		fmt.Fprint(w, `[{"id":42,"kind":"core-update","version":"0.8.1","phase":"Health check","step":"health","result":"healthy"}]`)
+	})
+	serve(t, mux)
+
+	extOut, err := captureStdout(t, func() error { return runApp(t, "update", "extension") })
+	if err != nil {
+		t.Fatalf("update extension: %v", err)
+	}
+	coreOut, err := captureStdout(t, func() error { return runApp(t, "update", "core") })
+	if err != nil {
+		t.Fatalf("update core: %v", err)
+	}
+	if extOut != coreOut {
+		t.Fatalf("human output differs:\nextension:\n%s\ncore:\n%s", extOut, coreOut)
+	}
+	for _, want := range []string{"Operation: Live Extension update", "Version:   0.8.1", "Result:    Completed"} {
+		if !strings.Contains(extOut, want) {
+			t.Errorf("output missing %q:\n%s", want, extOut)
+		}
+	}
+	if strings.Contains(strings.ToLower(extOut), "reboot") {
+		t.Errorf("Live Extension update output should not mention reboot:\n%s", extOut)
+	}
+
+	extJSON, err := captureStdout(t, func() error { return runApp(t, "--json", "update", "extension") })
+	if err != nil {
+		t.Fatalf("--json update extension: %v", err)
+	}
+	coreJSON, err := captureStdout(t, func() error { return runApp(t, "--json", "update", "core") })
+	if err != nil {
+		t.Fatalf("--json update core: %v", err)
+	}
+	if extJSON != coreJSON {
+		t.Fatalf("JSON output differs:\nextension:\n%s\ncore:\n%s", extJSON, coreJSON)
+	}
+	var got sysupdates.CoreDeploy
+	if err := json.Unmarshal([]byte(extJSON), &got); err != nil || got.Kind != sysupdates.KindCoreUpdate || got.Version != "0.8.1" {
+		t.Fatalf("unexpected JSON %q (err=%v)", extJSON, err)
+	}
+
+	wantPaths := []string{
+		"POST /api/system-updates/image/core",
+		"POST /api/system-updates/image/core",
+		"POST /api/system-updates/image/core",
+		"POST /api/system-updates/image/core",
+	}
+	if !slices.Equal(paths, wantPaths) {
+		t.Fatalf("paths = %v, want %v", paths, wantPaths)
+	}
+}
+
+func TestUpdateExtensionAndCoreAliasFailureAndExitCode(t *testing.T) {
+	oldPoll := deployPoll
+	deployPoll = time.Millisecond
+	t.Cleanup(func() { deployPoll = oldPoll })
+
+	var exitCode int
+	oldExiter := cli.OsExiter
+	cli.OsExiter = func(code int) { exitCode = code }
+	t.Cleanup(func() { cli.OsExiter = oldExiter })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/system-updates/image/core", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":99,"kind":"core-update","version":"0.8.2","phase":"Apply core","step":"apply","result":"running"}`)
+	})
+	mux.HandleFunc("GET /api/system-updates/deploys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":99,"kind":"core-update","version":"0.8.2","phase":"Roll back","step":"health","rolling_back":true,"result":"rolled_back","reason":"health check failed","failed_units":["caddy.service"]}]`)
+	})
+	serve(t, mux)
+
+	for _, cmd := range []string{"extension", "core"} {
+		exitCode = 0
+		out, err := captureStdout(t, func() error { return runApp(t, "update", cmd) })
+		var exitErr cli.ExitCoder
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 || exitCode != 1 {
+			t.Fatalf("update %s: want exit code 1, got err=%v exitCode=%d", cmd, err, exitCode)
+		}
+		for _, want := range []string{"Operation: Live Extension update", "Result:    Rolled back", "Reason:    health check failed", "Failed unit: caddy.service"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("update %s output missing %q:\n%s", cmd, want, out)
+			}
+		}
+	}
+}
+
+func TestUpdateStatusSeparatesComponentsReleaseAndScheduledReboot(t *testing.T) {
+	var scheduledBody string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/system-updates/image", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{
+			"booted": "0.7.0",
+			"installed": [
+				{"version": "0.8.0", "state": "pending", "tries_left": 3},
+				{"version": "0.7.0", "state": "booted"},
+				{"version": "0.6.0", "state": "good"},
+				{"version": "0.7.1", "state": "bad"}
+			],
+			"available": ["0.8.1"],
+			"pending_reboot": true,
+			"fell_back_from": "0.7.1",
+			"boot_check": "stacks did not start",
+			"core": {
+				"active": "0.7.2",
+				"installed": ["0.8.0", "0.7.2", "0.7.1"],
+				"available": ["0.8.1"],
+				"fell_back_from": "0.7.3"
+			},
+			"release": {
+				"latest": "0.8.1",
+				"image": "0.8.0"
+			}
+		}`)
+	})
+	mux.HandleFunc("GET /api/system/power", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, scheduledBody)
+	})
+	serve(t, mux)
+
+	// Without a scheduled reboot, output must not imply one is scheduled.
+	scheduledBody = `{"phase":"idle","steps":[],"busy":[],"boot_id":"b1","expected_seconds":90}`
+	out, err := captureStdout(t, func() error { return runApp(t, "update", "status") })
+	if err != nil {
+		t.Fatalf("update status: %v", err)
+	}
+	for _, want := range []string{
+		"OS Image\n",
+		"  Active:          0.7.0\n",
+		"  Pending reboot:  0.8.0 (3 tries left)\n",
+		"  Fallback:        0.6.0\n",
+		"  Failed:          0.7.1\n",
+		"  Fell back from:  0.7.1\n",
+		"  Staged:          0.8.1 (install with: homelab update image)\n",
+		"  Boot check:      stacks did not start\n",
+		"Live Extension\n",
+		"  Active:          0.7.2\n",
+		"  Pending reboot:  0.8.0\n",
+		"  Fallback:        0.7.1\n",
+		"  Fell back from:  0.7.3\n",
+		"  Staged:          0.8.1 (install with: homelab update extension)\n",
+		"Release\n",
+		"  Available:       0.8.1 (OS Image 0.8.0)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("update status missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Scheduled ") {
+		t.Errorf("update status implied scheduled reboot when none was scheduled:\n%s", out)
+	}
+
+	// With a scheduled reboot, show it clearly.
+	at := time.Date(2026, 12, 16, 3, 30, 0, 0, time.UTC)
+	scheduledBody = fmt.Sprintf(`{"phase":"idle","steps":[],"busy":[],"boot_id":"b1","expected_seconds":90,"scheduled":{"action":"reboot","at":%q}}`, at.Format(time.RFC3339))
+	outWithSched, err := captureStdout(t, func() error { return runApp(t, "update", "status") })
+	if err != nil {
+		t.Fatalf("update status (scheduled): %v", err)
+	}
+	if !strings.Contains(outWithSched, "Scheduled reboot: ") || !strings.Contains(outWithSched, "homelab system cancel") {
+		t.Errorf("update status missing scheduled reboot:\n%s", outWithSched)
+	}
+
+	// --json preserves the ImageStatus contract verbatim.
+	jsonOut, err := captureStdout(t, func() error { return runApp(t, "--json", "update", "status") })
+	if err != nil {
+		t.Fatalf("--json update status: %v", err)
+	}
+	var st sysupdates.ImageStatus
+	if err := json.Unmarshal([]byte(jsonOut), &st); err != nil || st.Booted != "0.7.0" || st.Core.Active != "0.7.2" || st.Release.Latest != "0.8.1" {
+		t.Fatalf("unexpected JSON %q (err=%v)", jsonOut, err)
+	}
+}
+
+func TestUpdateHelpShowsExtensionPreferredAndCoreAlias(t *testing.T) {
+	var buf bytes.Buffer
+	app := &cli.App{
+		Name:      "homelab",
+		Writer:    &buf,
+		ErrWriter: &buf,
+		Commands:  []*cli.Command{updateCmd()},
+	}
+	if err := app.Run([]string{"homelab", "update", "--help"}); err != nil {
+		t.Fatalf("update --help: %v", err)
+	}
+	help := buf.String()
+	for _, want := range []string{"extension, core", "Live Extension", "OS Image", "status", "image"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("update --help missing %q:\n%s", want, help)
+		}
+	}
+}

@@ -24,7 +24,7 @@ func storageCmd() *cli.Command {
 func storageBaseCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "storage",
-		Usage: "Show and change the Caches, Pools and partitions",
+		Usage: "Manage Caches, Pools, and partitions",
 		Subcommands: []*cli.Command{
 			{Name: "mount", Usage: "Mount a Cache or a Pool", ArgsUsage: "<array>", Description: "It mounts by UUID at its mount path. <array> is its label, mount path or UUID.", Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage mount <array>"); err != nil {
@@ -39,7 +39,7 @@ func storageBaseCmd() *cli.Command {
 				}
 				return emit(c, nil, "Mounted "+p.Label)
 			}},
-			{Name: "unmount", Usage: "Safely unmount a storage pool", ArgsUsage: "<mountpoint>", Action: func(c *cli.Context) error {
+			{Name: "unmount", Usage: "Unmount a storage array", ArgsUsage: "<mountpoint>", Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage unmount <mountpoint>"); err != nil {
 					return err
 				}
@@ -160,15 +160,15 @@ func storageBaseCmd() *cli.Command {
 			}},
 			{
 				Name:  "appdata",
-				Usage: "Show or set the app-data folder for new stacks",
+				Usage: "Show or set the app-data directory for new stacks",
 				Subcommands: []*cli.Command{
 					{
 						Name:        "set",
-						Usage:       "Set the app-data folder on a mounted Cache or Pool",
-						ArgsUsage:   "<array> [folder]",
-						Description: "Sets where new stacks keep their state (default folder: appdata). Existing stacks stay where they are.",
+						Usage:       "Set the app-data directory on a mounted Cache or Pool",
+						ArgsUsage:   "<array> [directory]",
+						Description: "Sets where new stacks keep their state (default directory: appdata). Existing stacks stay where they are.",
 						Action: func(c *cli.Context) error {
-							if err := requireArgs(c, 1, "homelab storage appdata set <array> [folder]"); err != nil {
+							if err := requireArgs(c, 1, "homelab storage appdata set <array> [directory]"); err != nil {
 								return err
 							}
 							p, err := findPool(c, c.Args().First())
@@ -183,7 +183,7 @@ func storageBaseCmd() *cli.Command {
 							if jsonFlag(c) {
 								return printJSON(ad)
 							}
-							return emit(c, ad, "App-data folder set to "+ad.Path)
+							return emit(c, ad, "App-data directory set to "+ad.Path)
 						},
 					},
 				},
@@ -201,7 +201,7 @@ func storageBaseCmd() *cli.Command {
 			},
 			{
 				Name:  "status",
-				Usage: "Show status of all storage pools",
+				Usage: "Show status of all Caches, Pools, and spare disks",
 				Action: func(c *cli.Context) error {
 					st, err := call[storage.StorageStatus](c.Context, http.MethodGet, "/storage", nil)
 					if err != nil {

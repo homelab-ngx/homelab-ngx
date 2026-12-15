@@ -261,7 +261,7 @@ func stacksCmd() *cli.Command {
 			},
 			{
 				Name:      "remove",
-				Usage:     "Forget a stopped stack, its approvals and its built generations; its state directory stays",
+				Usage:     "Remove a stopped stack, its approvals, and its built generations; its state directory stays",
 				ArgsUsage: "<name>",
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 1, "homelab stacks remove <name>"); err != nil {
@@ -386,23 +386,23 @@ func folderMount(s stacks.Stack, arg string) (string, error) {
 func stackFolderCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "folder",
-		Usage: "Bind more host folders into a stack; make the folder of a path variable, or change its owner to the stack ids",
+		Usage: "Bind additional host directories into a stack, create a path variable directory, or set its owner to the stack ids",
 		Subcommands: []*cli.Command{
 			{
 				Name:      "list",
-				Usage:     "List the folders you bind into a stack on top of its manifest",
+				Usage:     "List added directories bound into a stack",
 				ArgsUsage: "<stack>",
 				Action:    listStackField("folder", func(s stacks.Stack) any { return s.Folders }, printStackFolders),
 			},
 			{
 				Name:      "add",
-				Usage:     "Bind a host folder into a stack at a mount, read-only unless --read-write; the stack sees it at its next restart. A stack whose manifest names its added folders (such as shares) takes a name instead of a mount",
-				ArgsUsage: "<stack> <host-folder> <mount|name>",
-				Flags:     []cli.Flag{&cli.BoolFlag{Name: "read-write", Usage: "let the stack write to the folder"}},
+				Usage:     "Bind a host directory into a stack at a mount point, read-only unless --read-write; applied on next restart",
+				ArgsUsage: "<stack> <host-dir> <mount|name>",
+				Flags:     []cli.Flag{&cli.BoolFlag{Name: "read-write", Usage: "let the stack write to the directory"}},
 				Action: func(c *cli.Context) error {
 					args, flags := argsAndBools(c, "read-write")
 					if len(args) < 3 {
-						return fmt.Errorf("usage: homelab stacks folder add <stack> <host-folder> <mount|name> [--read-write]")
+						return fmt.Errorf("usage: homelab stacks folder add <stack> <host-dir> <mount|name> [--read-write]")
 					}
 					name := args[0]
 					cur, err := getStack(c, name)
@@ -420,7 +420,7 @@ func stackFolderCmd() *cli.Command {
 			},
 			{
 				Name:      "rm",
-				Usage:     "Stop binding the folder at a mount (or by its name); the stack loses it at its next restart, and the folder stays",
+				Usage:     "Remove a directory bind at a mount point (or name); applied on next restart, and the directory stays",
 				ArgsUsage: "<stack> <mount|name>",
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 2, "homelab stacks folder rm <stack> <mount|name>"); err != nil {
@@ -437,21 +437,21 @@ func stackFolderCmd() *cli.Command {
 					}
 					in := foldersIn(cur, mount)
 					if len(in) == len(cur.Folders) {
-						return fmt.Errorf("%s binds no added folder at %s", name, mount)
+						return fmt.Errorf("%s binds no added directory at %s", name, mount)
 					}
-					return setStackFolders(c, name, in, fmt.Sprintf("✔ %s no longer binds a folder at %s.", name, mount))
+					return setStackFolders(c, name, in, fmt.Sprintf("✔ %s no longer binds a directory at %s.", name, mount))
 				},
 			},
 			{
 				Name:      "create",
-				Usage:     "Make the folder (a subvolume on a pool), owned by the stack ids, and set it as the value",
+				Usage:     "Create the directory (a subvolume on a pool), owned by the stack ids, and set it as the value",
 				ArgsUsage: "<stack> <NAME>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "place", Usage: "the pool or partition, by its directory; needed when the host has more than one"},
-					&cli.StringFlag{Name: "name", Usage: "the folder's name there (default: the stack's name)"},
+					&cli.StringFlag{Name: "name", Usage: "the directory name there (default: the stack's name)"},
 				},
 				Action: func(c *cli.Context) error {
-					if err := requireArgs(c, 2, "homelab stacks folder create <stack> <NAME> [--place DIR] [--name FOLDER]"); err != nil {
+					if err := requireArgs(c, 2, "homelab stacks folder create <stack> <NAME> [--place DIR] [--name NAME]"); err != nil {
 						return err
 					}
 					name, v := c.Args().Get(0), c.Args().Get(1)
@@ -465,9 +465,9 @@ func stackFolderCmd() *cli.Command {
 			},
 			{
 				Name:      "own",
-				Usage:     "Change the owner of the folder and everything in it to the stack ids; cannot be undone",
+				Usage:     "Change the owner of the directory and everything in it to the stack ids; cannot be undone",
 				ArgsUsage: "<stack> <NAME>",
-				Flags:     []cli.Flag{&cli.StringFlag{Name: "confirm", Usage: "the folder's path, to confirm", Required: true}},
+				Flags:     []cli.Flag{&cli.StringFlag{Name: "confirm", Usage: "the directory path, to confirm", Required: true}},
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 2, "homelab stacks folder own <stack> <NAME> --confirm <path>"); err != nil {
 						return err
@@ -510,11 +510,11 @@ func setStackFolders(c *cli.Context, name string, in []stacks.StackFolderIn, msg
 // printStackFolders prints a stack's added folders as a table.
 func printStackFolders(s stacks.Stack) {
 	if len(s.Folders) == 0 {
-		fmt.Println("No added folders.")
+		fmt.Println("No added directories.")
 		return
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "MOUNT\tFOLDER\tMODE\tNOTES")
+	fmt.Fprintln(w, "MOUNT\tDIRECTORY\tMODE\tNOTES")
 	for _, f := range s.Folders {
 		mode := "read-write"
 		if f.ReadOnly {
@@ -662,7 +662,7 @@ func stackEgressCmd() *cli.Command {
 		Subcommands: []*cli.Command{
 			{
 				Name:      "list",
-				Usage:     "List a stack's added egress entries",
+				Usage:     "List a stack's added outbound access rules",
 				ArgsUsage: "<stack>",
 				Action:    listStackField("egress", func(s stacks.Stack) any { return s.AddedEgress }, printStackEgress),
 			},
@@ -703,7 +703,7 @@ func stackEgressCmd() *cli.Command {
 			},
 			{
 				Name:      "rm",
-				Usage:     "Remove an added egress entry (takes effect live)",
+				Usage:     "Remove an added outbound access rule (takes effect live)",
 				ArgsUsage: "<stack> <to> <port>[-<port>][/proto]",
 				Action: func(c *cli.Context) error {
 					if err := requireArgs(c, 3, "homelab stacks egress rm <stack> <to> <port>[-<port>][/proto]"); err != nil {
@@ -731,9 +731,9 @@ func stackEgressCmd() *cli.Command {
 					entries := egressInputs(cur, drop)
 					spec := stacks.FormatPortSpec(port, portEnd, proto)
 					if len(entries) == len(cur.AddedEgress) {
-						return fmt.Errorf("%s has no added egress to %s %s", name, to, spec)
+						return fmt.Errorf("%s has no added outbound access to %s %s", name, to, spec)
 					}
-					return setStackEgress(c, name, entries, fmt.Sprintf("✔ Removed added egress to %s %s from %s.", to, spec, name))
+					return setStackEgress(c, name, entries, fmt.Sprintf("✔ Removed outbound access to %s %s from %s.", to, spec, name))
 				},
 			},
 		},
@@ -767,7 +767,7 @@ func setStackEgress(c *cli.Context, name string, entries []stacks.StackEgressIn,
 
 func printStackEgress(s stacks.Stack) {
 	if len(s.AddedEgress) == 0 {
-		fmt.Println("No added egress.")
+		fmt.Println("No added outbound access.")
 		return
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -813,7 +813,7 @@ func stackIDsCmd() *cli.Command {
 		},
 		Subcommands: []*cli.Command{{
 			Name:      "set",
-			Usage:     "Pin a name's id; folders made before keep the id they have",
+			Usage:     "Pin a name's id; existing directories keep their current id",
 			ArgsUsage: "<name> <id>",
 			Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 2, "homelab stacks ids set <name> <id>"); err != nil {
@@ -851,7 +851,7 @@ func stackVarCmd() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "secret", Usage: "make the variable write-only (declared secrets always are; declared env and path ones cannot be)"},
 					&cli.BoolFlag{Name: "value-stdin", Usage: "read the value from stdin"},
-					&cli.BoolFlag{Name: "read-only", Usage: "bind a path read-only although the manifest asks for read-write; without a new value it keeps the folder"},
+					&cli.BoolFlag{Name: "read-only", Usage: "bind a path read-only although the manifest asks for read-write; without a new value it keeps the directory"},
 					&cli.BoolFlag{Name: "writable", Usage: "bind a path as its manifest says again"},
 				},
 				Action: func(c *cli.Context) error {
@@ -873,7 +873,7 @@ func stackVarCmd() *cli.Command {
 							return err
 						}
 						if val = stackVarValue(&s, v); val == v {
-							return fmt.Errorf("%s has no folder set; give one with --value-stdin", v)
+							return fmt.Errorf("%s has no directory set; give one with --value-stdin", v)
 						}
 					} else if val, err = readSecretFor(name+" "+v, flags["value-stdin"]); err != nil {
 						return err
@@ -1330,9 +1330,9 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 	}
 	fmt.Printf("Quiet:    %s\n", quietWords(s.QuietUpdates))
 	if s.Autostart {
-		fmt.Println("At boot:  starts")
+		fmt.Println("Autostart: enabled")
 	} else {
-		fmt.Println("At boot:  stays stopped")
+		fmt.Println("Autostart: disabled")
 	}
 	if s.Address != "" {
 		fmt.Printf("Address:  %s\n", s.Address)

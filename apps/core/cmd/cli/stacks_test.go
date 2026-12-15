@@ -716,7 +716,7 @@ func TestStackEgressCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved) != 1 || saved[0].To != "host" || !strings.Contains(out, "Removed added egress") {
+	if len(saved) != 1 || saved[0].To != "host" || !strings.Contains(out, "Removed outbound access") {
 		t.Errorf("egress rm: saved=%+v out=%q", saved, out)
 	}
 

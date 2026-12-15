@@ -34,7 +34,7 @@ func notifyCmd() *cli.Command {
 			},
 			{
 				Name:  "push",
-				Usage: "Open a problem (alert, deduplicated), or send a one-shot note with --once/--severity info",
+				Usage: "Open a problem (deduplicated), or send a one-shot notification with --once or --severity info",
 				Flags: append([]cli.Flag{
 					&cli.StringFlag{Name: "severity", Usage: "alert or info", Value: "alert"},
 					&cli.BoolFlag{Name: "once", Usage: "one-shot: no dedup state, send at the given severity"},
@@ -63,7 +63,7 @@ func notifyCmd() *cli.Command {
 			},
 			{
 				Name:  "resolve",
-				Usage: "Close a problem; pushes one 'resolved' note if it was open",
+				Usage: "Resolve a problem; sends one resolved notification if it was open",
 				Flags: []cli.Flag{&cli.StringFlag{Name: "key", Required: true}},
 				Action: func(c *cli.Context) error {
 					return runNotify(c.Context, notifications.NotifyRequest{Action: "resolve", Key: c.String("key")})

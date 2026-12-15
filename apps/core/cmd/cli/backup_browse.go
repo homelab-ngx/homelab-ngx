@@ -16,7 +16,7 @@ import (
 func browseCmd() *cli.Command {
 	return &cli.Command{
 		Name:      "browse",
-		Usage:     "Browse a restic destination: servers, stacks, snapshots and a snapshot's folders with sizes",
+		Usage:     "Browse a restic destination: servers, stacks, snapshots, and snapshot directories with sizes",
 		ArgsUsage: "<dest> [server] [stack] [snapshot]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "snapshot", Usage: "inspect one snapshot by id or short id"},
@@ -101,7 +101,7 @@ func browseServersCLI(c *cli.Context, dest backups.Destination) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "SERVER\tSERVER ID\tSTACKS\tSERVER SNAPSHOTS\tPATHS\tCORE\tLAST BACKUP")
+	fmt.Fprintln(w, "SERVER\tSERVER ID\tSTACKS\tSERVER SNAPSHOTS\tPATHS\tLIVE EXTENSION\tLAST BACKUP")
 	for _, s := range res.Servers {
 		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%s\t%s\n",
 			s.ServerName, s.ServerID, s.StackCount, s.ServerSnapshots, s.PathCount,
@@ -119,7 +119,7 @@ func browseServerCLI(c *cli.Context, dest backups.Destination, serverID string) 
 	if jsonFlag(c) {
 		return printJSON(res)
 	}
-	fmt.Fprintf(os.Stdout, "Server: %s (%s)   Core: %s\n", res.ServerName, res.ServerId, dash(res.CoreVersion))
+	fmt.Fprintf(os.Stdout, "Server: %s (%s)   Live Extension: %s\n", res.ServerName, res.ServerId, dash(res.CoreVersion))
 	if len(res.Stacks) > 0 {
 		fmt.Fprintln(os.Stdout)
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -140,7 +140,7 @@ func browseServerCLI(c *cli.Context, dest backups.Destination, serverID string) 
 		fmt.Fprintln(os.Stdout, "\nNo stack snapshots.")
 	}
 	if len(res.ServerSnapshots) > 0 {
-		fmt.Fprintln(os.Stdout, "\nServer settings snapshots:")
+		fmt.Fprintln(os.Stdout, "\nServer Settings snapshots:")
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		fmt.Fprintln(w, "SNAPSHOT\tDATE\tBACKUP\tSIZE")
 		for _, sn := range res.ServerSnapshots {
@@ -199,7 +199,7 @@ func browseStackCLI(c *cli.Context, dest backups.Destination, serverID, stackNam
 		return err
 	}
 	if latest != nil {
-		fmt.Fprintf(os.Stdout, "\nFolders in latest snapshot (%s):\n", latest.ShortId)
+		fmt.Fprintf(os.Stdout, "\nDirectories in latest snapshot (%s):\n", latest.ShortId)
 		return printSnapshotFolders(*latest)
 	}
 	return nil
@@ -221,11 +221,11 @@ func browseSnapshotCLI(c *cli.Context, dest backups.Destination, snapshotID stri
 		fmt.Fprintf(os.Stdout, "Backup:   %s\n", res.Backup)
 	}
 	if res.CoreVersion != "" {
-		fmt.Fprintf(os.Stdout, "Core:     %s\n", res.CoreVersion)
+		fmt.Fprintf(os.Stdout, "Live Extension: %s\n", res.CoreVersion)
 	}
 	if res.NewerFormat {
 		if res.CoreVersion != "" {
-			fmt.Fprintf(os.Stdout, "Note:     Update this server to core %s or later first.\n", res.CoreVersion)
+			fmt.Fprintf(os.Stdout, "Note:     Update this server to Live Extension %s or later first.\n", res.CoreVersion)
 		} else {
 			fmt.Fprintln(os.Stdout, "Note:     Snapshot uses a newer format than this server supports.")
 		}
@@ -257,10 +257,10 @@ func browseSnapshotCLI(c *cli.Context, dest backups.Destination, snapshotID stri
 
 func printSnapshotFolders(snap backups.BrowseSnapshotDetail) error {
 	if len(snap.Folders) == 0 {
-		fmt.Fprintln(os.Stdout, "No data folders in this snapshot.")
+		fmt.Fprintln(os.Stdout, "No data directories in this snapshot.")
 	} else {
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(w, "FOLDER\tKEY\tKIND\tHOST PATH\tFILES\tSIZE")
+		fmt.Fprintln(w, "DIRECTORY\tKEY\tKIND\tHOST PATH\tFILES\tSIZE")
 		for _, f := range snap.Folders {
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\n",
 				dash(f.Label), f.Key, dash(f.Kind), dash(f.HostPath), f.Files, fmtBytes(f.Size))
@@ -270,7 +270,7 @@ func printSnapshotFolders(snap backups.BrowseSnapshotDetail) error {
 		}
 	}
 	if len(snap.SkippedFolders) > 0 {
-		fmt.Fprintf(os.Stdout, "Skipped folders: %s\n", strings.Join(snap.SkippedFolders, ", "))
+		fmt.Fprintf(os.Stdout, "Skipped directories: %s\n", strings.Join(snap.SkippedFolders, ", "))
 	}
 	return nil
 }

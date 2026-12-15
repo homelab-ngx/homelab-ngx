@@ -310,7 +310,7 @@ if [ "$core_only" -eq 1 ]; then
 
 ## Install
 
-This release has no new installer image. For a fresh install, write [homelab-ngx_$image.img]($release_url/$image/homelab-ngx_$image.img) to a USB stick of 8 GB or more and boot from it, then update the core from Settings > Updates. The README has the steps. $release_url/installer is always the newest installer.
+This release has no new installer image. For a fresh install, write [homelab-ngx_$image.img]($release_url/$image/homelab-ngx_$image.img) to a USB stick of 8 GB or more and boot from it, then update the Live Extension from Settings > Updates. The README has the steps. $release_url/installer is always the newest installer.
 
 ## Update
 
@@ -318,10 +318,10 @@ A host finds this version on its daily check. Install it under Settings > Update
 
 \`\`\`bash
 homelab update download   # fetch and stage this version
-homelab update core       # the core extension, without a reboot
+homelab update extension  # the Live Extension, without a reboot
 \`\`\`
 
-Hosts on an image older than $image also stage image $image and apply it with \`homelab update image\`.
+Hosts on an OS Image older than $image also stage OS Image $image and apply it with \`homelab update image\`.
 
 ## Verify
 
@@ -348,8 +348,8 @@ A host finds this version on its daily check. Install it under Settings > Update
 
 \`\`\`bash
 homelab update download   # fetch and stage this version
-homelab update core       # the core extension, without a reboot
-homelab update image      # the image, into the free slot; it starts at the next reboot
+homelab update extension  # the Live Extension, without a reboot
+homelab update image      # the OS Image, into the free slot; it starts at the next reboot
 \`\`\`
 
 ## Verify

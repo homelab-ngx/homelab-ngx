@@ -14,7 +14,7 @@ import (
 func authCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "auth",
-		Usage: "The dashboard's password",
+		Usage: "Manage the dashboard sign-in password",
 		Subcommands: []*cli.Command{
 			{
 				Name:  "status",

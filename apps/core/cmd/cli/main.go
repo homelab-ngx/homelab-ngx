@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,13 +44,13 @@ func printVersions(c *cli.Context) {
 	}
 	image := sysupdates.BootedImage()
 	if image == "" {
-		image = "none (not an image host)"
+		image = "unavailable (not an OS Image host)"
 	}
-	fmt.Printf("homelab %s\n", cliVersion())
-	fmt.Printf("daemon  %s\n", daemonV)
-	fmt.Printf("image   %s\n", image)
+	fmt.Printf("CLI:      %s\n", cliVersion())
+	fmt.Printf("Daemon:   %s\n", daemonV)
+	fmt.Printf("OS Image: %s\n", image)
 	if daemonV != "unreachable" && daemonV != cliV {
-		fmt.Println("The daemon runs another core than this CLI's: it has not restarted since the core changed.")
+		fmt.Println("Note: The daemon is running a different Live Extension version than this CLI; it has not restarted since the Live Extension changed.")
 	}
 }
 
@@ -58,7 +59,7 @@ func main() {
 	cli.VersionPrinter = printVersions
 	app := &cli.App{
 		Name:                 "homelab",
-		Usage:                "Manage your homelab services, backups, secrets, and health",
+		Usage:                "Manage homelab services, backups, storage, stacks, and host updates",
 		Version:              cliVersion(),
 		EnableBashCompletion: true,
 		Flags: []cli.Flag{
@@ -87,7 +88,7 @@ func main() {
 			if c.Args().First() == "" {
 				return cli.ShowAppHelp(c)
 			}
-			return fmt.Errorf("unknown command %q — run 'homelab help'", c.Args().First())
+			return fmt.Errorf("unknown command %q; run 'homelab help'", c.Args().First())
 		},
 	}
 
@@ -127,11 +128,11 @@ func jsonFlag(c *cli.Context) bool {
 func updateCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "update",
-		Usage: "Build, download, install and inspect updates of the image and the core extension",
+		Usage: "Inspect, download, build, and install OS Image and Live Extension updates",
 		Subcommands: []*cli.Command{
 			{
 				Name:  "status",
-				Usage: "Show the booted, installed and staged versions",
+				Usage: "Show active, staged, pending, and fallback OS Image and Live Extension versions",
 				Action: func(c *cli.Context) error {
 					st, err := call[sysupdates.ImageStatus](c.Context, http.MethodGet, "/system-updates/image", nil)
 					if err != nil {
@@ -140,55 +141,34 @@ func updateCmd() *cli.Command {
 					if jsonFlag(c) {
 						return printJSON(st)
 					}
-					fmt.Printf("image %s booted\n", st.Booted)
-					for _, v := range st.Installed {
-						if v.Version != st.Booted {
-							fmt.Printf("  %s %s\n", v.Version, v.State)
-						}
+					var scheduled *power.PowerScheduled
+					if p, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil); err == nil {
+						scheduled = p.Scheduled
 					}
-					if st.FellBackFrom != "" {
-						fmt.Printf("  fell back from %s\n", st.FellBackFrom)
-					}
-					if len(st.Available) > 0 {
-						fmt.Printf("  staged: %s\n", strings.Join(st.Available, ", "))
-					}
-					switch r := st.Release; {
-					case r.Error != "":
-						fmt.Printf("  release check failed: %s\n", r.Error)
-					case r.Latest != "" && r.Image != "":
-						fmt.Printf("  newest release %s (image %s)\n", r.Latest, r.Image)
-					case r.Latest != "":
-						fmt.Printf("  newest release %s\n", r.Latest)
-					}
-					fmt.Printf("core %s\n", st.Core.Active)
-					if len(st.Core.Available) > 0 {
-						fmt.Printf("  staged: %s\n", strings.Join(st.Core.Available, ", "))
-					}
-					if p, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil); err == nil && p.Scheduled != nil {
-						fmt.Printf("%s scheduled at %s (homelab system cancel calls it off)\n", p.Scheduled.Action, p.Scheduled.At.Local().Format("2006-01-02 15:04"))
-					}
+					printUpdateStatus(*st, scheduled)
 					return nil
 				},
 			},
 			{
 				Name:   "download",
-				Usage:  "Look for a newer release, download it and stage it; nothing is installed",
+				Usage:  "Check for a newer release, download it, and stage it without installing",
 				Action: func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/download", nil) },
 			},
 			{
 				Name:   "build",
-				Usage:  "Build the image and the core extension from main and stage them",
+				Usage:  "Build the OS Image and Live Extension from main and stage them",
 				Action: func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/build", nil) },
 			},
 			{
-				Name:   "core",
-				Usage:  "Update the core extension to the newest staged one, without a reboot",
-				Action: func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/core", nil) },
+				Name:    "extension",
+				Aliases: []string{"core"},
+				Usage:   "Install the newest staged Live Extension without rebooting (restarts System Services)",
+				Action:  func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/core", nil) },
 			},
 			{
 				Name:  "image",
-				Usage: "Install the newest staged image into the free slot",
-				Flags: []cli.Flag{&cli.StringFlag{Name: "reboot", Usage: `"now", or a time today such as 03:30; unset: at the next reboot`}},
+				Usage: "Install the newest staged OS Image into the free slot for the next reboot",
+				Flags: []cli.Flag{&cli.StringFlag{Name: "reboot", Usage: `"now", or a time today such as 03:30 (omit to apply at the next reboot)`}},
 				Action: func(c *cli.Context) error {
 					return runDeploy(c, "/system-updates/image/install", map[string]string{"reboot": c.String("reboot")})
 				},
@@ -197,22 +177,141 @@ func updateCmd() *cli.Command {
 	}
 }
 
+func printUpdateStatus(st sysupdates.ImageStatus, scheduled *power.PowerScheduled) {
+	fmt.Println("OS Image")
+	booted := st.Booted
+	if booted == "" {
+		booted = "Unknown"
+	}
+	fmt.Printf("  Active:          %s\n", booted)
+	bootedIdx := slices.IndexFunc(st.Installed, func(v sysupdates.ImageVersion) bool {
+		return v.Version == st.Booted || v.State == "booted"
+	})
+	var pending, fallback, failed []string
+	for i, v := range st.Installed {
+		if v.Version == st.Booted || v.State == "booted" {
+			continue
+		}
+		switch v.State {
+		case "pending":
+			entry := v.Version
+			if v.TriesLeft > 0 {
+				entry = fmt.Sprintf("%s (%d tries left)", v.Version, v.TriesLeft)
+			}
+			pending = append(pending, entry)
+		case "good":
+			if st.PendingReboot && bootedIdx >= 0 && i < bootedIdx {
+				pending = append(pending, v.Version)
+			} else {
+				fallback = append(fallback, v.Version)
+			}
+		case "bad":
+			failed = append(failed, v.Version)
+		default:
+			fallback = append(fallback, fmt.Sprintf("%s (%s)", v.Version, v.State))
+		}
+	}
+	if len(pending) > 0 {
+		fmt.Printf("  Pending reboot:  %s\n", strings.Join(pending, ", "))
+	}
+	if len(fallback) > 0 {
+		fmt.Printf("  Fallback:        %s\n", strings.Join(fallback, ", "))
+	}
+	if len(failed) > 0 {
+		fmt.Printf("  Failed:          %s\n", strings.Join(failed, ", "))
+	}
+	if st.FellBackFrom != "" {
+		fmt.Printf("  Fell back from:  %s\n", st.FellBackFrom)
+	}
+	if len(st.Available) > 0 {
+		fmt.Printf("  Staged:          %s (install with: homelab update image)\n", strings.Join(st.Available, ", "))
+	}
+	if st.Default != "" {
+		fmt.Printf("  Default boot:    %s\n", st.Default)
+	}
+	if st.Oneshot != "" {
+		fmt.Printf("  Next boot:       %s (one-time)\n", st.Oneshot)
+	}
+	if st.BootCheck != "" {
+		fmt.Printf("  Boot check:      %s\n", st.BootCheck)
+	}
+
+	fmt.Println()
+	fmt.Println("Live Extension")
+	activeCore := st.Core.Active
+	if activeCore == "" {
+		activeCore = "Not installed"
+	}
+	fmt.Printf("  Active:          %s\n", activeCore)
+	activeCoreIdx := -1
+	if st.Core.Active != "" {
+		activeCoreIdx = slices.Index(st.Core.Installed, st.Core.Active)
+	}
+	var corePending, coreFallback, coreInstalled []string
+	for i, v := range st.Core.Installed {
+		if v == st.Core.Active || v == st.Core.FellBackFrom {
+			continue
+		}
+		switch {
+		case activeCoreIdx >= 0 && i < activeCoreIdx:
+			corePending = append(corePending, v)
+		case activeCoreIdx >= 0 && i > activeCoreIdx:
+			coreFallback = append(coreFallback, v)
+		default:
+			coreInstalled = append(coreInstalled, v)
+		}
+	}
+	if len(corePending) > 0 {
+		fmt.Printf("  Pending reboot:  %s\n", strings.Join(corePending, ", "))
+	}
+	if len(coreFallback) > 0 {
+		fmt.Printf("  Fallback:        %s\n", strings.Join(coreFallback, ", "))
+	}
+	if len(coreInstalled) > 0 {
+		fmt.Printf("  Installed:       %s\n", strings.Join(coreInstalled, ", "))
+	}
+	if st.Core.FellBackFrom != "" {
+		fmt.Printf("  Fell back from:  %s\n", st.Core.FellBackFrom)
+	}
+	if len(st.Core.Available) > 0 {
+		fmt.Printf("  Staged:          %s (install with: homelab update extension)\n", strings.Join(st.Core.Available, ", "))
+	}
+
+	fmt.Println()
+	fmt.Println("Release")
+	switch r := st.Release; {
+	case r.Error != "":
+		fmt.Printf("  Check failed:    %s\n", r.Error)
+	case r.Latest != "" && r.Image != "":
+		fmt.Printf("  Available:       %s (OS Image %s)\n", r.Latest, r.Image)
+	case r.Latest != "":
+		fmt.Printf("  Available:       %s\n", r.Latest)
+	default:
+		fmt.Println("  Available:       Not checked")
+	}
+
+	if scheduled != nil {
+		fmt.Println()
+		fmt.Printf("Scheduled %s: %s (cancel with: homelab system cancel)\n", scheduled.Action, scheduled.At.Local().Format("2006-01-02 15:04"))
+	}
+}
+
 // deployPoll is how often runDeploy asks for the result; deployWait is how
-// long it puts up with a daemon that does not answer (a core update restarts
-// it).
+// long it puts up with a daemon that does not answer (a Live Extension update
+// restarts it).
 var (
 	deployPoll = 2 * time.Second
 	deployWait = 10 * time.Minute
 )
 
 // runDeploy starts an update operation and follows it to its result. The
-// daemon restarts during a core update, so a failed call is retried.
+// daemon restarts during a Live Extension update, so a failed call is retried.
 func runDeploy(c *cli.Context, path string, body any) error {
 	started, err := call[sysupdates.CoreDeploy](c.Context, http.MethodPost, path, body)
 	if err != nil {
 		return err
 	}
-	phase, silentSince := "", time.Now()
+	stepLabel, silentSince := "", time.Now()
 	for {
 		select {
 		case <-c.Context.Done():
@@ -222,7 +321,7 @@ func runDeploy(c *cli.Context, path string, body any) error {
 		list, err := call[[]sysupdates.CoreDeploy](c.Context, http.MethodGet, "/system-updates/deploys", nil)
 		if err != nil {
 			if time.Since(silentSince) > deployWait {
-				return fmt.Errorf("the daemon has not answered for %s: %w", deployWait, err)
+				return fmt.Errorf("daemon did not respond for %s: %w", deployWait, err)
 			}
 			continue
 		}
@@ -234,11 +333,11 @@ func runDeploy(c *cli.Context, path string, body any) error {
 			}
 		}
 		if d == nil {
-			return fmt.Errorf("the daemon no longer lists update %d", started.Id)
+			return fmt.Errorf("update %d is no longer listed by the daemon", started.Id)
 		}
-		if d.Phase != phase && !jsonFlag(c) {
-			phase = d.Phase
-			fmt.Fprintln(os.Stderr, "►", phase)
+		if label := deployStepLabel(*d); label != "" && label != stepLabel && !jsonFlag(c) {
+			stepLabel = label
+			fmt.Fprintln(os.Stderr, "►", stepLabel)
 		}
 		if d.Result == sysupdates.DeployRunning {
 			continue
@@ -253,8 +352,71 @@ func runDeploy(c *cli.Context, path string, body any) error {
 	}
 }
 
-// printDeploy prints a finished update: the record as JSON, or a few lines.
-// The log is left out of the text form unless it failed.
+func deployStepLabel(d sysupdates.CoreDeploy) string {
+	if d.RollingBack {
+		return "Rolling back to previous version"
+	}
+	switch d.Step {
+	case sysupdates.StepFetch:
+		return "Fetching source"
+	case sysupdates.StepBuild:
+		return "Building update"
+	case sysupdates.StepPrepare:
+		return "Staging update"
+	case sysupdates.StepVerify:
+		return "Verifying signature"
+	case sysupdates.StepDownload:
+		return "Downloading release"
+	case sysupdates.StepInstall:
+		return "Installing OS Image for next reboot"
+	case sysupdates.StepApply:
+		return "Applying Live Extension"
+	case sysupdates.StepRestart:
+		return "Restarting System Services"
+	case sysupdates.StepHealth:
+		return "Running health check"
+	}
+	return d.Phase
+}
+
+func deployKindLabel(kind string) string {
+	switch kind {
+	case sysupdates.KindCoreUpdate:
+		return "Live Extension update"
+	case sysupdates.KindImageUpdate:
+		return "OS Image update"
+	case sysupdates.KindDownload:
+		return "Release download"
+	case sysupdates.KindBuild:
+		return "Update build"
+	case sysupdates.KindInstall:
+		return "Host update"
+	default:
+		return kind
+	}
+}
+
+func deployResultLabel(d sysupdates.CoreDeploy) string {
+	if d.Result == sysupdates.DeployHealthy && d.Unchanged {
+		return "Up to date"
+	}
+	switch d.Result {
+	case sysupdates.DeployHealthy:
+		return "Completed"
+	case sysupdates.DeployRolledBack:
+		return "Rolled back"
+	case sysupdates.DeployBuildFailed:
+		return "Build failed"
+	case sysupdates.DeployFailed:
+		return "Failed"
+	case sysupdates.DeployInterrupted:
+		return "Interrupted"
+	default:
+		return d.Result
+	}
+}
+
+// printDeploy prints a finished update: the record as JSON, or labeled fields.
 func printDeploy(c *cli.Context, d sysupdates.CoreDeploy) error {
 	if jsonFlag(c) {
 		return printJSON(d)
@@ -266,12 +428,16 @@ func printDeploy(c *cli.Context, d sysupdates.CoreDeploy) error {
 	if d.Version != "" {
 		rev = d.Version
 	}
-	fmt.Printf("%s %s: %s\n", d.Kind, rev, d.Result)
+	fmt.Printf("Operation: %s\n", deployKindLabel(d.Kind))
+	if rev != "" {
+		fmt.Printf("Version:   %s\n", rev)
+	}
+	fmt.Printf("Result:    %s\n", deployResultLabel(d))
 	if d.Reason != "" {
-		fmt.Println(d.Reason)
+		fmt.Printf("Reason:    %s\n", d.Reason)
 	}
 	for _, u := range d.FailedUnits {
-		fmt.Println("failed unit:", u)
+		fmt.Printf("Failed unit: %s\n", u)
 	}
 	return nil
 }

@@ -18,13 +18,13 @@ func stacksBuildCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "build",
 		Usage:     "Build a stack the way the daemon would, here and as you; nothing is installed (manifest version 7 or later)",
-		ArgsUsage: "[--name <name>] [--nixpkgs <channel|commit>] <folder|source>",
+		ArgsUsage: "[--name <name>] [--nixpkgs <channel|commit>] <directory|source>",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "name", Usage: "the stack name to build for (its hostname); default the manifest's"},
 			&cli.StringFlag{Name: "nixpkgs", Usage: "build with this nixpkgs instead of the manifest's (nixos-unstable, nixos-YY.MM or a commit)"},
 		},
 		Action: func(c *cli.Context) error {
-			if err := requireArgs(c, 1, "homelab stacks build [--name <name>] [--nixpkgs <channel|commit>] <folder|source>"); err != nil {
+			if err := requireArgs(c, 1, "homelab stacks build [--name <name>] [--nixpkgs <channel|commit>] <directory|source>"); err != nil {
 				return err
 			}
 			path, err := buildStack(c.Context, c.Args().First(), c.String("name"), c.String("nixpkgs"))

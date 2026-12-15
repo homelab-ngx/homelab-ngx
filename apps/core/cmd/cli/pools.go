@@ -67,7 +67,7 @@ func poolCmds() []*cli.Command {
 	erase := &cli.BoolFlag{Name: "erase", Usage: "erase a disk that has partitions or a file system on it"}
 	return []*cli.Command{
 		{
-			Name: "create", Aliases: []string{"pool-create"}, Usage: "Make a Cache or a Pool from spare disks or partitions and mount it",
+			Name: "create", Aliases: []string{"pool-create"}, Usage: "Create a Cache or Pool from spare disks or partitions and mount it",
 			ArgsUsage: "<disk> [disk...]",
 			Description: "It mounts at the lowest free mount path of its role: /pool, /pool2 … or /cache, /cache2 ….\n" +
 				"`homelab storage status` lists the spare disks and partitions. A Cache keeps 1 copy on its disks.\n" +
@@ -206,8 +206,8 @@ func poolCmds() []*cli.Command {
 			},
 		},
 		{
-			Name: "pool-delete", Usage: "Unmount a pool, erase every disk in it and forget it", ArgsUsage: "<pool>",
-			Description: "Refused while a stack or a backup keeps a folder on the pool.",
+			Name: "pool-delete", Usage: "Unmount a pool, erase every disk in it, and delete it", ArgsUsage: "<pool>",
+			Description: "Refused while a stack or backup uses a directory on the pool.",
 			Flags:       []cli.Flag{&cli.StringFlag{Name: "confirm", Usage: "the label again"}},
 			Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage pool-delete <pool> --confirm <pool>"); err != nil {

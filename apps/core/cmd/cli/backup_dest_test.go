@@ -144,7 +144,7 @@ func TestBackupDestAddExistingProbesAndParsesRecoveryKit(t *testing.T) {
 	if createIn.Restic == nil || createIn.Restic.Env == nil || (*createIn.Restic.Env)["B2_ACCOUNT_KEY"] != "my-key" {
 		t.Fatalf("createIn = %+v", createIn.Restic)
 	}
-	if !strings.Contains(out, "homelab: 28 stacks") || !strings.Contains(out, "core 0.7.3") {
+	if !strings.Contains(out, "homelab: 28 stacks") || !strings.Contains(out, "Live Extension 0.7.3") {
 		t.Errorf("stdout missing summary:\n%s", out)
 	}
 }

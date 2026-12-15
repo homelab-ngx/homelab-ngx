@@ -123,9 +123,9 @@ func backupCmd() *cli.Command {
 					&cli.BoolFlag{Name: "disabled", Usage: "create the backup turned off"},
 					&cli.StringSliceFlag{Name: "dest", Usage: "destination name or id (repeatable)"},
 					&cli.StringSliceFlag{Name: "stack", Usage: "include a stack (repeatable)"},
-					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended folder of an included stack as <stack>:<key> (repeatable)"},
-					&cli.StringSliceFlag{Name: "path", Usage: "include a custom host folder (repeatable)"},
-					&cli.BoolFlag{Name: "server", Usage: "include the server snapshot"},
+					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended directory of an included stack as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "path", Usage: "include a custom host directory (repeatable)"},
+					&cli.BoolFlag{Name: "server", Usage: "include Server Settings"},
 					&cli.StringFlag{Name: "bwlimit", Usage: "upload limit, e.g. 4M"},
 					&cli.IntFlag{Name: "transfers", Usage: "parallel transfers; 0 keeps the tool's default"},
 					&cli.StringFlag{Name: "healthcheck", Usage: "healthcheck ping URL or check id"},
@@ -168,11 +168,11 @@ func backupCmd() *cli.Command {
 					&cli.StringSliceFlag{Name: "dest", Usage: "replace destinations with these names or ids (repeatable)"},
 					&cli.StringSliceFlag{Name: "add-stack", Usage: "add a stack source (repeatable)"},
 					&cli.StringSliceFlag{Name: "rm-stack", Usage: "remove a stack source (repeatable)"},
-					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended folder as <stack>:<key> (repeatable)"},
-					&cli.StringSliceFlag{Name: "unskip-folder", Usage: "stop skipping a recommended folder as <stack>:<key> (repeatable)"},
-					&cli.StringSliceFlag{Name: "add-path", Usage: "add a custom host folder (repeatable)"},
-					&cli.StringSliceFlag{Name: "rm-path", Usage: "remove a custom host folder (repeatable)"},
-					&cli.BoolFlag{Name: "server", Usage: "include (--server) or remove (--server=false) the server snapshot"},
+					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended directory as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "unskip-folder", Usage: "stop skipping a recommended directory as <stack>:<key> (repeatable)"},
+					&cli.StringSliceFlag{Name: "add-path", Usage: "add a custom host directory (repeatable)"},
+					&cli.StringSliceFlag{Name: "rm-path", Usage: "remove a custom host directory (repeatable)"},
+					&cli.BoolFlag{Name: "server", Usage: "include (--server) or remove (--server=false) Server Settings"},
 					&cli.StringFlag{Name: "bwlimit", Usage: "upload limit, e.g. 4M"},
 					&cli.IntFlag{Name: "transfers", Usage: "parallel transfers; 0 keeps the tool's default"},
 					&cli.StringFlag{Name: "healthcheck", Usage: "healthcheck ping URL or check id"},
@@ -272,7 +272,7 @@ func backupCmd() *cli.Command {
 						fmt.Sprintf("Started a preview of %s. Follow it: homelab backup preview-show %s --watch", ref, ref))
 				})},
 			{
-				Name: "preview-show", Usage: "Show a backup's newest preview: what a run would do per folder", ArgsUsage: "<backup>",
+				Name: "preview-show", Usage: "Show a backup's newest preview: what a run would do per directory", ArgsUsage: "<backup>",
 				Flags: []cli.Flag{&cli.BoolFlag{Name: "watch", Usage: "follow the preview until it ends"}},
 				Action: func(c *cli.Context) error {
 					args, flags := argsAndBools(c, "watch")
@@ -339,7 +339,7 @@ func backupCmd() *cli.Command {
 					return w.Flush()
 				})},
 			{
-				Name: "run-show", Usage: "Show one run: its result per destination and folder", ArgsUsage: "<run>",
+				Name: "run-show", Usage: "Show one run: its result per destination and directory", ArgsUsage: "<run>",
 				Flags: []cli.Flag{&cli.BoolFlag{Name: "watch", Usage: "follow the run until it ends"}},
 				Action: func(c *cli.Context) error {
 					args, flags := argsAndBools(c, "watch")
@@ -385,7 +385,7 @@ func backupCmd() *cli.Command {
 						return printJSON(cov)
 					}
 					w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-					fmt.Fprintln(w, "STACK\tSTATE\tBACKED UP BY\tFOLDERS")
+					fmt.Fprintln(w, "STACK\tSTATE\tBACKED UP BY\tDIRECTORIES")
 					for _, st := range cov.Stacks {
 						state := "stopped"
 						if st.Running {
@@ -422,7 +422,7 @@ func destCmd() *cli.Command {
 		&cli.StringFlag{Name: "endpoint", Usage: "s3: the provider's endpoint URL"},
 		&cli.StringFlag{Name: "region", Usage: "s3: region"},
 		&cli.StringFlag{Name: "bucket", Usage: "s3: bucket"},
-		&cli.StringFlag{Name: "prefix", Usage: "s3: folder inside the bucket"},
+		&cli.StringFlag{Name: "prefix", Usage: "s3: directory prefix inside the bucket"},
 		&cli.StringFlag{Name: "access-key-id", Usage: "s3: access key id"},
 		&cli.StringFlag{Name: "repository", Usage: "restic: the repository"},
 		&cli.BoolFlag{Name: "delete-removed", Usage: "s3: also remove files that are gone on the host"},
@@ -596,7 +596,7 @@ func destCmd() *cli.Command {
 								line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 								ans := strings.ToLower(strings.TrimSpace(line))
 								if ans != "y" && ans != "yes" {
-									return fmt.Errorf("cancelled")
+									return fmt.Errorf("canceled")
 								}
 							}
 						}
@@ -864,7 +864,7 @@ func formatServerSummary(s backups.DestinationServerSummary, now time.Time) stri
 		"last backup " + relAge(s.LastBackup, now),
 	}
 	if s.CoreVersion != "" {
-		parts = append(parts, "core "+s.CoreVersion)
+		parts = append(parts, "Live Extension "+s.CoreVersion)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -1085,7 +1085,7 @@ func printRun(d backups.BackupRunDetail) error {
 	fmt.Fprintf(os.Stdout, "\nStarted %s, took %s, %d files, %s\n\n", d.StartedAt.Local().Format(time.RFC3339),
 		took(d.StartedAt, d.FinishedAt), d.Files, fmtBytes(d.Bytes))
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "DESTINATION\tFOLDER\tRESULT\tFILES\tSIZE\tTOOK\tDETAIL")
+	fmt.Fprintln(w, "DESTINATION\tDIRECTORY\tRESULT\tFILES\tSIZE\tTOOK\tDETAIL")
 	for _, it := range d.Items {
 		label := it.Label
 		if it.Kind == "destination" {
@@ -1114,7 +1114,7 @@ func printPreview(name string, p backups.BackupPreview) error {
 	fmt.Fprintf(os.Stdout, "\nStarted %s, took %s. Nothing was copied or deleted.\n\n",
 		p.StartedAt.Local().Format(time.RFC3339), took(p.StartedAt, p.FinishedAt))
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "DESTINATION\tFOLDER\tRESULT\tNEW\tCHANGED\tUNCHANGED\tONLY AT DESTINATION\tDETAIL")
+	fmt.Fprintln(w, "DESTINATION\tDIRECTORY\tRESULT\tNEW\tCHANGED\tUNCHANGED\tONLY AT DESTINATION\tDETAIL")
 	for _, it := range p.Items {
 		detail := it.Error
 		if detail == "" {

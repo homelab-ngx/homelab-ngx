@@ -25,8 +25,8 @@ func getJSONCmd[T any](name, usage, path string) *cli.Command {
 
 func hostCmd() *cli.Command {
 	return &cli.Command{Name: "host", Usage: "Inspect host and API state", Subcommands: []*cli.Command{
-		getJSONCmd[[]services.ServiceInfo]("core-services", "Show critical infrastructure services", "/core-services"),
-		getJSONCmd[system.Version]("version", "Show daemon API version", "/version"),
+		getJSONCmd[[]services.ServiceInfo]("core-services", "Show System Services as JSON", "/core-services"),
+		getJSONCmd[system.Version]("version", "Show daemon version as JSON", "/version"),
 	}}
 }
 
@@ -35,7 +35,7 @@ func configCmd() *cli.Command {
 		Name:  "config",
 		Usage: "Inspect daemon configuration",
 		Subcommands: []*cli.Command{
-			getJSONCmd[config.ConfigView]("show", "Dump the current resolved configuration as JSON", "/config"),
+			getJSONCmd[config.ConfigView]("show", "Show resolved daemon configuration as JSON", "/config"),
 		},
 	}
 }
@@ -47,7 +47,7 @@ func daemonCmd() *cli.Command {
 		Subcommands: []*cli.Command{
 			{
 				Name:  "status",
-				Usage: "Lightweight ping to the daemon socket",
+				Usage: "Check whether the daemon socket responds",
 				Action: func(c *cli.Context) error {
 					_, err := call[system.Version](c.Context, http.MethodGet, "/version", nil)
 					if err != nil {

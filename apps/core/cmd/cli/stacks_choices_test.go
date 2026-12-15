@@ -328,7 +328,7 @@ func TestStackApproveDependentsPromptAndFlag(t *testing.T) {
 			_, _, err := captureOutput(t, func() error {
 				return runApp(t, "stacks", "approve", "torrent", "abcdef1", "--disable", "qbittorrent.service")
 			})
-			if err == nil || !strings.Contains(err.Error(), "cancelled") {
+			if err == nil || !strings.Contains(err.Error(), "canceled") {
 				t.Fatalf("want cancel error, got %v", err)
 			}
 			if len(*calls) != 0 {

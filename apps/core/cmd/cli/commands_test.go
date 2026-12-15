@@ -27,6 +27,7 @@ func TestOperationalCommandsAreExposed(t *testing.T) {
 			"create", "import", "rename", "pool-add-disk", "pool-remove-disk", "pool-cancel", "pool-delete"}},
 		{hostCmd(), []string{"core-services", "version"}},
 		{systemCmd(), []string{"reboot", "poweroff", "status", "cancel", "profile"}},
+		{updateCmd(), []string{"status", "download", "build", "extension", "image"}},
 		{stacksCmd(), []string{"shell", "services", "grants", "fmt"}},
 		{marketplaceCmd(), []string{"list", "search"}},
 	}

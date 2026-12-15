@@ -64,7 +64,7 @@ func stackApproveAction(c *cli.Context) error {
 	req := stacks.StackApprove{Rev: rev}
 	if vals := sliceFlags["disable"]; len(vals) > 0 {
 		empty := []string{}
-		chk, _, err := checkDisableServices(c, name, rev, &empty, vals, bools["with-dependents"], "approval cancelled")
+		chk, _, err := checkDisableServices(c, name, rev, &empty, vals, bools["with-dependents"], "approval canceled")
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func stackServicesSetAction(c *cli.Context) error {
 		target = []string{}
 	} else {
 		empty := []string{}
-		chk, _, err := checkDisableServices(c, name, "", &empty, disableVals, bools["with-dependents"], "cancelled")
+		chk, _, err := checkDisableServices(c, name, "", &empty, disableVals, bools["with-dependents"], "canceled")
 		if err != nil {
 			return err
 		}
@@ -208,7 +208,7 @@ func stackServicesDisableAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	chk, resolved, err := checkDisableServices(c, name, "", nil, targets, bools["with-dependents"], "cancelled")
+	chk, resolved, err := checkDisableServices(c, name, "", nil, targets, bools["with-dependents"], "canceled")
 	if err != nil {
 		return err
 	}

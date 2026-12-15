@@ -29,7 +29,7 @@ func sectionNames() string {
 func restoreSettingsCmd() *cli.Command {
 	return &cli.Command{
 		Name:      "restore-settings",
-		Usage:     "Restore sections of a server snapshot onto this server; each one replaces what is here",
+		Usage:     "Restore sections of a Server Settings snapshot onto this server; each replaces current settings",
 		ArgsUsage: "<dest> <snapshot>",
 		Description: "Sections: " + sectionNames() + ". Find a server snapshot with `homelab backup browse <dest> <server>`.\n" +
 			"Restoring settings together with stacks: run this first, then `homelab backup restore`.",
@@ -113,7 +113,7 @@ func restoreSettingsCmd() *cli.Command {
 }
 
 func printSettingsRestore(res backups.ServerSettingsRestore) {
-	fmt.Fprintf(os.Stdout, "Settings of %s (core %s, %s)\n", res.ServerName, res.CoreVersion, res.TakenAt.Local().Format("2006-01-02 15:04"))
+	fmt.Fprintf(os.Stdout, "Server Settings of %s (Live Extension %s, %s)\n", res.ServerName, res.CoreVersion, res.TakenAt.Local().Format("2006-01-02 15:04"))
 	for _, s := range res.Sections {
 		switch s.Result {
 		case backups.SettingsRestored:
