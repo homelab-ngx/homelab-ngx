@@ -4217,11 +4217,12 @@ func (s *S) nixBuildQuota(when string, evalSlice bool) {
 			s.die("%s: nix-daemon.service is in %s, want %s", when, v, nixbuild.Slice)
 		}
 		// The daemon stopped an idle nix-daemon left in system.slice; a
-		// client starts it again, in nix.slice.
+		// client starts it again, in nix.slice. Query the daemon directly so
+		// this also works in step 4 before anything is in /nix/store.
 		if cg := s.out("systemctl show -p ControlGroup --value " + nixbuild.Unit); strings.HasPrefix(cg, "/system.slice/") {
 			s.die("%s: nix-daemon still runs in %s", when, cg)
 		}
-		s.out(`p=$(find /nix/store -mindepth 1 -maxdepth 1 ! -name '*.drv' ! -name '.*' | head -n1); NIX_REMOTE=daemon nix-store -q --hash "$p"`)
+		s.must(`nix --extra-experimental-features nix-command store info --store daemon`)
 		if cg := s.out("systemctl show -p ControlGroup --value " + nixbuild.Unit); !strings.HasPrefix(cg, "/"+nixbuild.Slice+"/") {
 			s.die("%s: nix-daemon started in %q, want %s", when, cg, nixbuild.Slice)
 		}
