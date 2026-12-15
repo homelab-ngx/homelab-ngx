@@ -1898,8 +1898,8 @@ func (s *S) backupStackSnapshotLifecycle() {
 		s.must("cd " + futureDir + " && RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo +
 			" backup --host " + serverID + " --tag homelab-ngx --tag stack=futurecheck --tag backup=snap-check homelab >/dev/null")
 		d17Out := s.out("homelab backup restore --server " + serverID + " --stack futurecheck RestoreRepo 2>&1 || true")
-		if !strings.Contains(d17Out, "Update this server to core 9.9.9 or later first") {
-			s.die("D17 newer format refusal output = %q, want Update this server to core 9.9.9 or later first", d17Out)
+		if !strings.Contains(d17Out, "Update this server to Live Extension 9.9.9 or later first") {
+			s.die("D17 newer format refusal output = %q, want Update this server to Live Extension 9.9.9 or later first", d17Out)
 		}
 
 		// Verify --plan lists folders for both stacks.

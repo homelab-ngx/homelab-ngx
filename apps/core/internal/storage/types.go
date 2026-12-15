@@ -92,7 +92,7 @@ type Pool struct {
 	MetadataTarget   string         `json:"metadata_target" doc:"Disk group metadata is kept on; empty = none."`
 	Missing          []string       `json:"missing,omitempty" doc:"Members the superblock names that are not here, by the device name each last had. Mounted with one missing, the array is degraded."`
 	Mountdir         string         `json:"mountdir" doc:"Where it is mounted; empty when it is not."`
-	MountPath        string         `json:"mount_path" doc:"Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder."`
+	MountPath        string         `json:"mount_path" doc:"Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the OS Image has this directory."`
 	Operation        *PoolOperation `json:"operation,omitempty" doc:"The removal of a disk that runs or last ran."`
 	Role             string         `json:"role" enum:"pool,cache"`
 	PromoteTarget    string         `json:"promote_target" doc:"Disk group reads are cached on; empty = none."`
@@ -174,24 +174,24 @@ type StorageStatus struct {
 // AppDataStatus describes the host's app-data folder: where new stacks keep
 // their state, and how many stacks live there vs on the system disk.
 type AppDataStatus struct {
-	Path              string `json:"path,omitempty" doc:"Configured app-data folder, such as /cache/appdata. Absent until set."`
-	PoolUUID          string `json:"pool_uuid,omitempty" doc:"UUID of the Cache or Pool holding the app-data folder. Absent until set."`
-	PoolLabel         string `json:"pool_label,omitempty" doc:"Display label of the array holding the app-data folder."`
-	PoolRole          string `json:"pool_role,omitempty" enum:"pool,cache" doc:"Role of the array holding the app-data folder."`
-	Folder            string `json:"folder,omitempty" doc:"Folder name at the array's root, default appdata."`
+	Path              string `json:"path,omitempty" doc:"Configured app-data directory, such as /cache/appdata. Absent until set."`
+	PoolUUID          string `json:"pool_uuid,omitempty" doc:"UUID of the Cache or Pool holding the app-data directory. Absent until set."`
+	PoolLabel         string `json:"pool_label,omitempty" doc:"Display label of the array holding the app-data directory."`
+	PoolRole          string `json:"pool_role,omitempty" enum:"pool,cache" doc:"Role of the array holding the app-data directory."`
+	Folder            string `json:"folder,omitempty" doc:"Directory name at the array's root, default appdata."`
 	Mounted           bool   `json:"mounted,omitempty" doc:"True when the app-data array is mounted now."`
 	ReadOnly          bool   `json:"read_only,omitempty" doc:"True when the app-data array is mounted read-only."`
 	SuggestedPoolUUID string `json:"suggested_pool_uuid,omitempty" doc:"When unset, the array Set up suggests: a Cache, else a Pool, else absent."`
-	StacksOnAppData   int    `json:"stacks_on_app_data" doc:"Added stacks whose state lives in the app-data folder."`
+	StacksOnAppData   int    `json:"stacks_on_app_data" doc:"Added stacks whose state lives in the app-data directory."`
 	StacksOnSystem    int    `json:"stacks_on_system" doc:"Added stacks whose state lives on the system disk (/var)."`
-	Setup             string `json:"setup,omitempty" enum:"running,failed" doc:"After an install that split the system disk: the first start is making the Cache and setting the folder, or that failed and app data stays on /var."`
+	Setup             string `json:"setup,omitempty" enum:"running,failed" doc:"After an install that split the system disk: the first start is making the Cache and setting the directory, or that failed and app data stays on /var."`
 	SetupError        string `json:"setup_error,omitempty" doc:"With setup failed: why."`
 }
 
 // AppDataSetRequest sets or changes the host's app-data folder.
 type AppDataSetRequest struct {
 	PoolUUID string `json:"pool_uuid" minLength:"1" doc:"UUID of the Cache or Pool to hold new stacks' state."`
-	Folder   string `json:"folder,omitempty" maxLength:"64" doc:"Folder name at the array's root. Empty defaults to appdata."`
+	Folder   string `json:"folder,omitempty" maxLength:"64" doc:"Directory name at the array's root. Empty defaults to appdata."`
 }
 
 // Partition is a file system that is not bcachefs: a partition of a disk, or
@@ -271,7 +271,7 @@ type SubvolumeProfileRequest struct {
 type Entry struct {
 	Name       string    `json:"name"`
 	Type       string    `json:"type" enum:"dir,file,symlink,other"`
-	Size       int64     `json:"size" doc:"Apparent size in bytes. Not meaningful for a folder."`
+	Size       int64     `json:"size" doc:"Apparent size in bytes. Not meaningful for a directory."`
 	DiskBytes  int64     `json:"disk_bytes" doc:"Bytes allocated on disk, as stat reports them."`
 	ModifiedAt time.Time `json:"modified_at"`
 	Mode       string    `json:"mode" doc:"Type and permissions, as ls prints them."`
@@ -281,10 +281,10 @@ type Entry struct {
 
 // Listing is one browsed folder.
 type Listing struct {
-	Path      string  `json:"path" doc:"The folder, symlinks resolved."`
-	Root      string  `json:"root" doc:"The browse root the folder is in. Empty above a root, where only the folders leading to one are listed."`
+	Path      string  `json:"path" doc:"The directory, symlinks resolved."`
+	Root      string  `json:"root" doc:"The browse root the directory is in. Empty above a root, where only the directories leading to one are listed."`
 	Entries   []Entry `json:"entries"`
-	Total     int     `json:"total" doc:"How many entries the folder has."`
+	Total     int     `json:"total" doc:"How many entries the directory has."`
 	Truncated bool    `json:"truncated" doc:"True when entries holds only the first of total, by name."`
 }
 
@@ -294,12 +294,12 @@ type FolderFigures struct {
 	Available  bool                            `json:"available" doc:"False when there are no figures: see reason."`
 	Reason     string                          `json:"reason,omitempty" enum:"not_bcachefs,failed" doc:"Why there are no figures. Absent above a browse root."`
 	MeasuredAt *time.Time                      `json:"measured_at,omitempty"`
-	Folders    map[string]bcachefs.FolderUsage `json:"folders" doc:"By folder name."`
+	Folders    map[string]bcachefs.FolderUsage `json:"folders" doc:"By directory name."`
 }
 
 // HostFile is a file in a browse root, as the editor reads it.
 type HostFile struct {
-	Path       string    `json:"path" doc:"The file, its folder's symlinks resolved."`
+	Path       string    `json:"path" doc:"The file, its directory's symlinks resolved."`
 	Root       string    `json:"root" doc:"The browse root the file is in."`
 	Size       int64     `json:"size"`
 	ModifiedAt time.Time `json:"modified_at"`

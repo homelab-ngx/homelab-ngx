@@ -19,8 +19,8 @@ func registerVersion(a httpx.APIs, serverID string, serverName func(context.Cont
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getVersion", Method: http.MethodGet, Path: "/version", Tags: []string{"system"},
 		Summary: "Daemon build version.",
-		Description: "The version and commit the daemon started as. After a core update it " +
-			"changes when the daemon restarts into the new core.",
+		Description: "The version and commit the daemon started as. After a Live Extension update it " +
+			"changes when the daemon restarts into the new Live Extension.",
 	}, func(ctx context.Context, _ *struct{}) (*httpx.Response[Version], error) {
 		v, c := Running()
 		name := ""
@@ -48,7 +48,7 @@ func (s *System) Register(a httpx.APIs) {
 	})
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getLogViewerConfig", Method: http.MethodGet, Path: "/log-viewer-config", Tags: tags,
-		Summary: "Log viewer units generated from the core units and backups.",
+		Summary: "Log viewer units generated from System Services and backups.",
 		Errors:  []int{http.StatusServiceUnavailable},
 	}, func(ctx context.Context, _ *struct{}) (*httpx.Response[LogViewerConfig], error) {
 		return httpx.Reply(s.LogViewerConfig(ctx))

@@ -38,7 +38,7 @@ func (s *Service) Tree(ctx context.Context, name string) (dir, src, rev string, 
 	if sub := source.RefDir(url); sub != "" {
 		fi, err := lstatNoLinks(dir, sub)
 		if err != nil || !fi.IsDir() {
-			return "", "", "", httpx.Conflict("no_folder", "%s has no folder %s at %s", name, sub, rev)
+			return "", "", "", httpx.Conflict("no_folder", "%s has no directory %s at %s", name, sub, rev)
 		}
 		dir = filepath.Join(dir, sub)
 	}

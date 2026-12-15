@@ -21,7 +21,7 @@ type Version struct {
 // LogViewerConfig is the Logs page's unit list.
 type LogViewerConfig struct {
 	// Units Grouped core, then backup, then stack; sorted by label within a group.
-	Units []LogViewerUnit `json:"units" doc:"Grouped core, then backup, then stack; sorted by label within a group."`
+	Units []LogViewerUnit `json:"units" doc:"Grouped System Services (core), then backup, then stack; sorted by label within a group."`
 }
 
 // LogViewerUnit is one unit the Logs page can show.

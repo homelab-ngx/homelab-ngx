@@ -226,7 +226,7 @@ func (t tree) fits(p string) error {
 	}
 	for q := range t {
 		if strings.HasPrefix(q, p+"/") {
-			return httpx.Conflict("path_taken", "%s is a folder", p)
+			return httpx.Conflict("path_taken", "%s is a directory", p)
 		}
 	}
 	return nil

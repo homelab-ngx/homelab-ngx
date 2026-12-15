@@ -102,7 +102,7 @@ type ServerSettingsSection struct {
 	Result ServerSettingsResult    `json:"result" doc:"missing: the snapshot has no such section, and this server's stays as it is."`
 	Error  string                  `json:"error"`
 	Count  int                     `json:"count" doc:"Items written: arrays, keys, host settings sections, channels or backup jobs."`
-	Kept   []string                `json:"kept" doc:"host_settings: the sections left as they are (network, and any this core does not restore)."`
+	Kept   []string                `json:"kept" doc:"host_settings: the sections left as they are (network, and any this Live Extension does not restore)."`
 	Arrays []ServerSettingsArray   `json:"arrays" doc:"arrays: what happened to each."`
 }
 
@@ -366,7 +366,7 @@ func (s *Service) restoreBackupsSection(ctx context.Context, b ServerSnapshotBac
 			in.Restic = &ResticInput{Intent: IntentExisting, Repository: sd.Restic.Repository,
 				Password: sd.Restic.Password, Env: &env}
 		default:
-			return invalid("invalid_snapshot", "destination %q is a %s destination, which this core no longer has", sd.Name, sd.Kind)
+			return invalid("invalid_snapshot", "destination %q is a %s destination, which this Live Extension no longer supports", sd.Name, sd.Kind)
 		}
 		cfg, sec, err := buildDestination(in, nil)
 		if err != nil {

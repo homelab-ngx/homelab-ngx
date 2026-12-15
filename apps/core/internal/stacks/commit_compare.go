@@ -52,7 +52,7 @@ func (s *Service) CheckRestoreCommit(ctx context.Context, name, backupRev string
 	}
 	if order == CommitNewer {
 		return httpx.Conflict("newer_stack_version",
-			"backup data for stack %q is from a newer commit (%s) than installed (%s); tick Restore version to restore it",
+			"backup data for stack %q is from a newer commit (%s) than installed (%s); enable Restore version to restore it",
 			name, short(backupRev), short(installedRev))
 	}
 	return nil

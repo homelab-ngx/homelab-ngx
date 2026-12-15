@@ -82,7 +82,7 @@ func buildJobs() string {
 
 // Errors of the image operations.
 var (
-	ErrNotImageHost = errors.New("this host does not run the homelab image, so it has no updates")
+	ErrNotImageHost = errors.New("this host does not run the homelab-ngx OS Image, so host updates are unavailable")
 	ErrBadReboot    = errors.New(`reboot: "" (later), "now" or a time today such as 03:30`)
 )
 
@@ -99,31 +99,31 @@ type ImageVersion struct {
 
 // CoreExtension is the homelab-core system extension's versions.
 type CoreExtension struct {
-	Active    string   `json:"active" doc:"The version merged now; empty when none is installed."`
+	Active    string   `json:"active" doc:"The active Live Extension version; empty when none is installed."`
 	Installed []string `json:"installed"`
-	Available []string `json:"available" doc:"Staged in the update folder, newer than the active one."`
+	Available []string `json:"available" doc:"Staged in the update directory, newer than the active Live Extension version."`
 	// FellBackFrom: the boot check put the core before back (boot.go).
-	FellBackFrom string `json:"fell_back_from,omitempty" doc:"A core version that did not start at boot; the host runs the one before."`
+	FellBackFrom string `json:"fell_back_from,omitempty" doc:"A Live Extension version that failed to start at boot; the host fell back to the previous version."`
 }
 
 // ImageStatus is where the image host stands.
 type ImageStatus struct {
-	Booted    string         `json:"booted" doc:"The image version running now."`
-	Installed []ImageVersion `json:"installed" doc:"Versions in the boot menu, newest first."`
-	Available []string       `json:"available" doc:"Staged in the update folder, newer than every installed one."`
+	Booted    string         `json:"booted" doc:"The active OS Image version."`
+	Installed []ImageVersion `json:"installed" doc:"Installed OS Image versions in the boot menu, newest first."`
+	Available []string       `json:"available" doc:"OS Image versions staged in the update directory, newer than every installed one."`
 	// PendingReboot: a newer version is installed and boots next.
 	PendingReboot bool `json:"pending_reboot"`
 	// FellBackFrom is a newer version that failed its tries, so the host is
 	// back on the one before.
 	FellBackFrom string `json:"fell_back_from,omitempty"`
-	Default      string `json:"default,omitempty" doc:"The version set to boot by default with bootImage; empty: the newest version that is not bad."`
-	Oneshot      string `json:"oneshot,omitempty" doc:"The version set to boot once, at the next reboot."`
+	Default      string `json:"default,omitempty" doc:"The OS Image version set to boot by default with bootImage; empty: the newest version that is not bad."`
+	Oneshot      string `json:"oneshot,omitempty" doc:"The OS Image version set to boot once, at the next reboot."`
 	BootCheck    string `json:"boot_check,omitempty" doc:"Why this boot did not pass its check; empty when it did. The host stays up on a version that was good before."`
 	// AutoInstallAt: see SetAutoInstall.
-	AutoInstallAt string        `json:"auto_install_at,omitempty" doc:"The time of day (HH:MM, the host's time zone) a downloaded release installs by itself, with a reboot for a new image; empty: only when asked."`
+	AutoInstallAt string        `json:"auto_install_at,omitempty" doc:"The time of day (HH:MM, the host's time zone) a downloaded Release installs automatically, with a reboot for a new OS Image; empty: only when requested."`
 	Core          CoreExtension `json:"core"`
-	Source        string        `json:"source" doc:"What a build fetches: the repository core comes from."`
-	Release       ReleaseCheck  `json:"release" doc:"The last look at the release server."`
+	Source        string        `json:"source" doc:"What a build fetches: the repository the OS Image and Live Extension are built from."`
+	Release       ReleaseCheck  `json:"release" doc:"The last check against the release server."`
 }
 
 // SetImage says the host runs the homelab image.
@@ -364,7 +364,7 @@ func (x *deployRun) build(ctx context.Context) (string, string) {
 		return DeployFailed, err.Error()
 	}
 	if from.Dir() != "" {
-		return DeployFailed, "the image is built from the root of its repo; the source names the folder " + from.Dir()
+		return DeployFailed, "the OS Image is built from the root of its repository; the source names directory " + from.Dir()
 	}
 	// The build fetches the repo's HEAD, whatever branch the source names.
 	url, _, local := from.Remote()
@@ -602,9 +602,9 @@ type coreNeed struct {
 
 func (n coreNeed) String() string {
 	if n.image != "" {
-		return fmt.Sprintf("core %s needs image %s or newer", n.core, n.image)
+		return fmt.Sprintf("Live Extension %s requires OS Image %s or newer", n.core, n.image)
 	}
-	return fmt.Sprintf("core %s needs image level %d or higher", n.core, n.level)
+	return fmt.Sprintf("Live Extension %s requires OS Image level %d or higher", n.core, n.level)
 }
 
 // metBy reports whether the newer image version, just installed, takes
@@ -701,7 +701,7 @@ func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 	prev := activeCore()
 	if need := x.coreWaits(ctx); need.core != "" {
 		x.d.Version = need.core
-		return DeployFailed, fmt.Sprintf("%s, and the host runs image %s: install the image and restart", need, bootedVersion())
+		return DeployFailed, fmt.Sprintf("%s, and the host runs OS Image %s; install the OS Image and reboot", need, bootedVersion())
 	}
 	x.step(StepApply)
 	if out, err := x.cmd(ctx, 10*time.Minute, nil, sysupdateBin, "--component=homelab-core", "--verify=no", "update"); err != nil {
@@ -710,7 +710,7 @@ func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 	now := activeCore()
 	x.d.Version = now
 	if now == prev {
-		x.unchanged("Already the newest core " + now)
+		x.unchanged("Already the newest Live Extension " + now)
 		return DeployHealthy, ""
 	}
 	// A unit in its own mount namespace (Caddy) keeps the old /usr until it
@@ -741,7 +741,7 @@ func (x *deployRun) coreUpdate(ctx context.Context) (string, string) {
 	_, _ = x.cmd(ctx, time.Minute, nil, "systemd-sysext", "refresh")
 	_, _ = x.cmd(ctx, 2*time.Minute, nil, "systemctl", "restart", "homelab-daemon.service", "caddy.service")
 	if again := x.waitHealthy(ctx); again != "" {
-		return DeployFailed, why + "; core " + prev + " did not come back either: " + again
+		return DeployFailed, why + "; Live Extension " + prev + " did not come back either: " + again
 	}
 	return DeployRolledBack, why
 }
@@ -775,11 +775,11 @@ func (x *deployRun) install(ctx context.Context) (string, string) {
 		return DeployFailed, why
 	}
 	if image != "" && x.o.Reboot == "now" {
-		x.logf("the core is applied when image %s starts", image)
+		x.logf("Live Extension activation is deferred until OS Image %s boots", image)
 		return x.rebootChoice(ctx)
 	}
 	if need := x.coreWaits(ctx); image != "" && need.core != "" && need.metBy(image) {
-		x.logf("%s: it is applied when image %s starts", need, image)
+		x.logf("%s: activation is deferred until OS Image %s boots", need, image)
 		return x.rebootChoice(ctx)
 	}
 	result, reason := x.coreUpdate(ctx)
@@ -788,7 +788,7 @@ func (x *deployRun) install(ctx context.Context) (string, string) {
 	}
 	x.d.Version = image
 	if result != DeployHealthy {
-		return result, reason + "; image " + image + " is installed and boots at the next reboot"
+		return result, reason + "; OS Image " + image + " is installed and pending reboot"
 	}
 	return x.rebootChoice(ctx)
 }

@@ -40,7 +40,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	tags := []string{"metrics"}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getMetricsHistory", Method: http.MethodGet, Path: "/metrics/history", Tags: tags,
-		Summary: "Stored CPU, memory, pressure, disk, network and temperature of the host, core and each stack.",
+		Summary: "Stored CPU, memory, pressure, disk, network and temperature of the host, System and each stack.",
 		Description: "Averages of the stored minutes (the highest reading in `cpu_max` and " +
 			"`memory_max`). Minutes are kept 30 days.",
 		Errors: []int{http.StatusBadRequest},

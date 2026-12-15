@@ -317,12 +317,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.SetVariable(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("createStackFolder", http.MethodPost, "/stacks/{name}/variables/{var}/folder",
-		"Make the folder for a path variable, owned by the stack ids of its owner and group, and store it as the value.", 0),
+		"Create the directory for a path variable, owned by the stack ids of its owner and group, and store it as the value.", 0),
 		func(ctx context.Context, in *folderCreateIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.CreateFolder(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackFolders", http.MethodPut, "/stacks/{name}/folders",
-		"Replace the folders the operator binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
+		"Replace the added directories the operator binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
 		func(ctx context.Context, in *foldersSetIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.SetFolders(ctx, in.Name, in.Body))
 		})
@@ -337,12 +337,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.RemoveLink(ctx, in.Name, in.Target))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackEgress", http.MethodPut, "/stacks/{name}/egress",
-		"Replace the operator-added egress entries for a stack; its firewall updates live without a restart.", 0),
+		"Replace the operator-added outbound access entries for a stack; its firewall updates live without a restart.", 0),
 		func(ctx context.Context, in *egressSetIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.SetEgress(ctx, in.Name, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("ownStackFolder", http.MethodPost, "/stacks/{name}/variables/{var}/own",
-		"Change the owner of a path variable's folder, and of everything in it, to the stack ids. It cannot be undone; the stack must be stopped.", 0),
+		"Change the owner of a path variable's directory, and of everything in it, to the stack ids. It cannot be undone; the stack must be stopped.", 0),
 		func(ctx context.Context, in *folderOwnIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.OwnFolder(ctx, in.Name, in.Var, in.Body))
 		})
@@ -352,7 +352,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.StackIDs(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackID", http.MethodPut, "/stacks-ids/{name}",
-		"Pin the id of a user or group name. Folders made before keep the id they have.", 0),
+		"Pin the id of a user or group name. Directories created before keep the id they have.", 0),
 		func(ctx context.Context, in *stackIDIn) (*httpx.Response[StackIDList], error) {
 			return httpx.Reply(h.svc.SetStackID(ctx, in.Name, in.Body.ID))
 		})

@@ -139,7 +139,7 @@ func (s *Service) SetEgress(ctx context.Context, name string, in StackEgressSet)
 		return Stack{}, err
 	}
 	if len(in.Egress) > maxAddedEgress {
-		return Stack{}, httpx.Unprocessable("too_many_egress", "a stack takes at most %d added egress entries", maxAddedEgress)
+		return Stack{}, httpx.Unprocessable("too_many_egress", "a stack takes at most %d added outbound access entries", maxAddedEgress)
 	}
 
 	type key struct {

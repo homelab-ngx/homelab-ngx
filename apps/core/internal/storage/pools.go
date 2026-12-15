@@ -39,7 +39,7 @@ var (
 	ErrPoolDegraded = errors.New("a disk of the pool is missing")
 	// ErrImageTooOld is an image whose bcachefs tools are older than the
 	// daemon's pool commands.
-	ErrImageTooOld = errors.New("this image's bcachefs tools are too old to change a pool: update the system")
+	ErrImageTooOld = errors.New("this OS Image's bcachefs tools are too old to change an array; update the OS Image")
 	// ErrConfirm is a change that erases something, without its confirmation.
 	ErrConfirm = errors.New("not confirmed")
 )

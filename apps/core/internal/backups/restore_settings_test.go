@@ -274,7 +274,7 @@ func TestRestoreServerSettingsNewerFormat(t *testing.T) {
 	var m map[string]any
 	code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-settings", here.Id),
 		`{"snapshot":"cccc3333","sections":["notifications"]}`, &m)
-	if code != 400 || m["code"] != "unsupported_snapshot_format" || !strings.Contains(fmt.Sprint(m["detail"]), "core 9.1.0 or later") {
+	if code != 400 || m["code"] != "unsupported_snapshot_format" || !strings.Contains(fmt.Sprint(m["detail"]), "Live Extension 9.1.0 or later") {
 		t.Fatalf("newer format = %d %v", code, m)
 	}
 	if len(rec.order) != 0 {

@@ -273,7 +273,7 @@ func (f *fakeStacks) CheckRestoreManifest(raw json.RawMessage, minVersion, coreV
 		Version string `json:"version"`
 	}
 	if json.Unmarshal(raw, &head) == nil && strings.HasPrefix(head.Version, "2.") {
-		return fmt.Errorf("Update this server to core %s or later first", coreVersion)
+		return fmt.Errorf("Update this server to Live Extension %s or later first", coreVersion)
 	}
 	return nil
 }

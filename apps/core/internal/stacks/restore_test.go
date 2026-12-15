@@ -29,14 +29,14 @@ func TestCheckRestoreManifestVersionRefusal(t *testing.T) {
 	major2 := json.RawMessage(`{"version":"2.0","name":"pgcheck","nixpkgs":"nixos-unstable","services":[{"unit":"postgresql.service"}]}`)
 	err := svc.CheckRestoreManifest(major2, "2.0", "0.9.0")
 	var upd *UpdateRequiredError
-	if !errors.As(err, &upd) || upd.CoreVersion != "0.9.0" || err.Error() != "Update this server to core 0.9.0 or later first" {
+	if !errors.As(err, &upd) || upd.CoreVersion != "0.9.0" || err.Error() != "Update this server to Live Extension 0.9.0 or later first" {
 		t.Fatalf("manifest 2.0 err = %v, want UpdateRequiredError for 0.9.0", err)
 	}
 
 	// Newer minor that fails this host's validation (unknown grant/rule).
 	newerMinor := json.RawMessage(`{"version":"1.99","name":"pgcheck","nixpkgs":"nixos-unstable","services":[{"unit":"postgresql.service"}],"grants":{"ports":[{"port":53,"proto":"udp"}]}}`)
 	err = svc.CheckRestoreManifest(newerMinor, "1.99", "0.8.2")
-	if !errors.As(err, &upd) || upd.CoreVersion != "0.8.2" || err.Error() != "Update this server to core 0.8.2 or later first" {
+	if !errors.As(err, &upd) || upd.CoreVersion != "0.8.2" || err.Error() != "Update this server to Live Extension 0.8.2 or later first" {
 		t.Fatalf("manifest 1.99 err = %v, want UpdateRequiredError for 0.8.2", err)
 	}
 }

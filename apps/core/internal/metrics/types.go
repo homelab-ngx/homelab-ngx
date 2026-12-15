@@ -43,7 +43,7 @@ func (Num) Schema(huma.Registry) *huma.Schema {
 // stopped, or has no network of its own).
 type MetricSeries struct {
 	// CPU is the share of the whole machine in percent: the stacks and the parts of core add up to the host.
-	CPU []Num `json:"cpu" doc:"Share of the whole machine in percent; the stacks and the core parts (services, sessions, kernel) add up to the host."`
+	CPU []Num `json:"cpu" doc:"Share of the whole machine in percent; the stacks and the System parts (services, sessions, kernel) add up to the host."`
 	// Memory in use in bytes, leaving out page cache the kernel can drop at once.
 	Memory []Num `json:"memory" doc:"Bytes in use, leaving out page cache the kernel can drop at once."`
 	// PressureCPU is the share of time some task waited for CPU, in percent.
@@ -52,7 +52,7 @@ type MetricSeries struct {
 	PressureIO     []Num `json:"pressure_io" doc:"Share of time some task waited for disk, in percent."`
 	DiskRead       []Num `json:"disk_read" doc:"Bytes per second."`
 	DiskWrite      []Num `json:"disk_write" doc:"Bytes per second."`
-	NetRx          []Num `json:"net_rx" doc:"Bytes per second received; null for the core parts and for a stack without its own network."`
+	NetRx          []Num `json:"net_rx" doc:"Bytes per second received; null for the System parts and for a stack without its own network."`
 	NetTx          []Num `json:"net_tx" doc:"Bytes per second sent."`
 	// CPUMax and MemoryMax are the highest 2 s reading in each point (history only).
 	CPUMax    []Num `json:"cpu_max,omitempty" doc:"Highest reading within each point (history only)."`

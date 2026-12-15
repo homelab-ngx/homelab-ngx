@@ -39,7 +39,7 @@ type NewerFormatError struct {
 
 func (e *NewerFormatError) Error() string {
 	if e.CoreVersion != "" {
-		return fmt.Sprintf("Update this server to core %s or later first (%s snapshot format %d, supported up to %d)",
+		return fmt.Sprintf("Update this server to Live Extension %s or later first (%s snapshot format %d, supported up to %d)",
 			e.CoreVersion, e.Kind, e.Format, e.MaxFormat)
 	}
 	return fmt.Sprintf("Update this server first (%s snapshot format %d, supported up to %d)",

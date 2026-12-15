@@ -151,15 +151,15 @@ type (
 		Path string `query:"path" required:"true" minLength:"1"`
 	}
 	browseIn struct {
-		Path string `query:"path" default:"/" doc:"Absolute host path of the folder."`
+		Path string `query:"path" default:"/" doc:"Absolute host path of the directory."`
 	}
 	fileIn struct {
 		Path string `query:"path" required:"true" minLength:"2" doc:"Absolute host path of the file."`
 	}
 	writeFileIn   struct{ Body FileWrite }
 	deleteEntryIn struct {
-		Path    string `query:"path" required:"true" minLength:"2" doc:"Absolute host path of the file or folder."`
-		Confirm string `query:"confirm" doc:"The folder's name. Needed for a folder that holds anything."`
+		Path    string `query:"path" required:"true" minLength:"2" doc:"Absolute host path of the file or directory."`
+		Confirm string `query:"confirm" doc:"The directory's name. Required for a directory that holds anything."`
 	}
 	setAppDataIn struct{ Body AppDataSetRequest }
 	settingsIn   struct{ Body StorageSettings }
@@ -171,7 +171,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	tags := []string{"storage"}
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getStorage", Method: http.MethodGet, Path: "/storage", Tags: tags,
-		Summary: "Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s).",
+		Summary: "Arrays, the bcachefs found that no array records, spare disks, partitions and subvolumes (cached for ~10 s).",
 	}, h.getStorage)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "mountPool", Method: http.MethodPost, Path: "/storage/mount", Tags: tags,
@@ -211,7 +211,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "deletePool", Method: http.MethodDelete, Path: "/storage/pools/{uuid}", Tags: tags,
 		Summary: "Unmount a pool, erase its disks and forget it.",
-		Description: "`409 pool_in_use` while a stack or a backup keeps a folder on it, `422 confirm` without its name, " +
+		Description: "`409 pool_in_use` while a stack or a backup keeps a directory on it, `422 confirm` without its name, " +
 			"`409 busy` while a disk is being removed.",
 		DefaultStatus: http.StatusNoContent,
 	}, h.deletePool)
@@ -274,42 +274,42 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.deleteSubvolume)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "browseFolder", Method: http.MethodGet, Path: "/storage/browse", Tags: tags,
-		Summary: "List a folder in a subvolume or a stack's host folder.",
-		Description: "Above those folders only the folders leading to one are listed. " +
-			"`403 outside_roots` for any other path, `404 not_found` for a missing folder. At most 5,000 entries.",
+		Summary: "List a directory in a subvolume or a stack's host directory.",
+		Description: "Above those directories only the directories leading to one are listed. " +
+			"`403 outside_roots` for any other path, `404 not_found` for a missing directory. At most 5,000 entries.",
 	}, h.browse)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "getBrowseUsage", Method: http.MethodGet, Path: "/storage/browse/usage", Tags: tags,
-		Summary: "bcdu's figures for the folders in a browsed folder (bcachefs only).",
-		Description: "One bcdu run measures a whole subvolume or stack folder and is kept for 30 minutes, " +
+		Summary: "bcdu's figures for the directories in a browsed directory (bcachefs only).",
+		Description: "One bcdu run measures a whole subvolume or stack directory and is kept for 30 minutes, " +
 			"so the first call takes a few seconds.",
 	}, h.browseUsage)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "readFile", Method: http.MethodGet, Path: "/storage/file", Tags: tags,
-		Summary: "Read a file in a subvolume or a stack's host folder.",
+		Summary: "Read a file in a subvolume or a stack's host directory.",
 		Description: "A file over 1 MiB, or one that is not UTF-8, comes back as binary without its content. " +
 			"`403 outside_roots`, `404 not_found`, `422 not_a_file`.",
 	}, h.readFile)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "writeFile", Method: http.MethodPut, Path: "/storage/file", Tags: tags,
-		Summary: "Save a file in a subvolume or a stack's host folder.",
+		Summary: "Save a file in a subvolume or a stack's host directory.",
 		Description: "Written to a temporary file and renamed over the old one. An existing file keeps its mode and owner; " +
-			"a new one takes its folder's owner and mode 0644. `409 changed_on_disk` when version is stale, " +
+			"a new one takes its directory's owner and mode 0644. `409 changed_on_disk` when version is stale, " +
 			"`409 exists` for create on a taken path, `422 symlink` or `not_a_file` for anything but a file.",
 	}, h.writeFile)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "deleteEntry", Method: http.MethodDelete, Path: "/storage/entry", Tags: tags,
-		Summary: "Delete a file, symlink or folder in a subvolume or a stack's host folder.",
-		Description: "A folder goes with everything in it, and needs confirm to be its name when it holds anything (`422 confirm`). " +
+		Summary: "Delete a file, symlink or directory in a subvolume or a stack's host directory.",
+		Description: "A directory goes with everything in it, and needs confirm to be its name when it holds anything (`422 confirm`). " +
 			"A symlink is deleted, not what it points to. `403 is_root` or `holds_root` for a subvolume, mounted partition " +
-			"or stack folder, `409 mount_point` when something is mounted inside.",
+			"or stack directory, `409 mount_point` when something is mounted inside.",
 		DefaultStatus: http.StatusNoContent,
 	}, h.deleteEntry)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "setAppData", Method: http.MethodPut, Path: "/storage/appdata", Tags: tags,
-		Summary: "Set or change the host's app-data folder.",
+		Summary: "Set or change the host's app-data directory.",
 		Description: "New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. " +
-			"`409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, " +
+			"`409 appdata_in_use` when changing the directory while added stacks still have their state in the current directory, " +
 			"`409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.",
 	}, h.setAppData)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{

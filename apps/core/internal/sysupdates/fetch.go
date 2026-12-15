@@ -91,7 +91,7 @@ var releaseClient = &http.Client{Transport: &http.Transport{
 type ReleaseCheck struct {
 	Url       string     `json:"url" doc:"Where the host looks for releases."`
 	Latest    string     `json:"latest" doc:"The newest release there; empty until a check succeeds."`
-	Image     string     `json:"image,omitempty" doc:"The image version the newest release comes with: its own, or an older one it reuses. Empty when it could not be read."`
+	Image     string     `json:"image,omitempty" doc:"The OS Image version the newest Release comes with: its own, or an older one it reuses. Empty when it could not be read."`
 	CheckedAt *time.Time `json:"checked_at" doc:"The last check, successful or not; null: not yet."`
 	Error     string     `json:"error,omitempty" doc:"Why the last check failed."`
 }
@@ -246,7 +246,7 @@ func coreFile(sums []byte, v string) (name, sum string, err error) {
 	name = "core/homelab-core_" + v + ".raw"
 	sum, ok := sumsOf(sums)[name]
 	if !ok {
-		return "", "", fmt.Errorf("SHA256SUMS of %s lacks the core extension", v)
+		return "", "", fmt.Errorf("SHA256SUMS of %s lacks the Live Extension", v)
 	}
 	return name, sum, nil
 }

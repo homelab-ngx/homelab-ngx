@@ -176,7 +176,7 @@ func (s *Service) CreateFolder(ctx context.Context, name, varName string, in Sta
 		return Stack{}, err
 	}
 	if s.places == nil {
-		return Stack{}, httpx.Conflict("no_places", "this host has nowhere to make a folder")
+		return Stack{}, httpx.Conflict("no_places", "this host has nowhere to create a directory")
 	}
 	place := in.Place
 	if place == "" {
@@ -198,7 +198,7 @@ func (s *Service) CreateFolder(ctx context.Context, name, varName string, in Sta
 		folder = name
 	}
 	if !folderNameRE.MatchString(folder) {
-		return Stack{}, httpx.Unprocessable("invalid_folder", "%q is not a folder name: letters, digits, '.', '_' and '-'", folder)
+		return Stack{}, httpx.Unprocessable("invalid_folder", "%q is not a directory name: use letters, digits, '.', '_' and '-'", folder)
 	}
 	uid, gid, err := s.ownerIDs(ctx, d)
 	if err != nil {
@@ -256,7 +256,7 @@ func (s *Service) OwnFolder(ctx context.Context, name, varName string, in StackF
 		return Stack{}, err
 	}
 	if d.Owner == "" && d.Group == "" {
-		return Stack{}, httpx.Unprocessable("no_owner", "%s declares no owner or group for its folder", varName)
+		return Stack{}, httpx.Unprocessable("no_owner", "%s declares no owner or group for its directory", varName)
 	}
 	s.varsMu.Lock()
 	vars, err := s.loadVars(name)
@@ -266,7 +266,7 @@ func (s *Service) OwnFolder(ctx context.Context, name, varName string, in StackF
 	}
 	path, src := resolve(d, vars, s.host.StateDir)
 	if src == SourceUnset {
-		return Stack{}, httpx.Conflict("unset", "%s has no folder", varName)
+		return Stack{}, httpx.Conflict("unset", "%s has no directory", varName)
 	}
 	if in.Confirm != path {
 		return Stack{}, httpx.Unprocessable("confirm", "type %s to change its owner", path)

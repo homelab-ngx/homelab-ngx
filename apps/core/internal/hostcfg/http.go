@@ -47,7 +47,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	put := func(id, section, summary string) huma.Operation {
 		return huma.Operation{
 			OperationID: id, Method: http.MethodPut, Path: "/host-settings/" + section, Tags: tags, Summary: summary,
-			Description: "Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.", Errors: errs,
+			Description: "Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.", Errors: errs,
 		}
 	}
 	httpx.Register(a, httpx.ScopeOperator, put("setHostBasics", "host", "Set the host name and time zone."), h.setHost)
@@ -110,7 +110,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.tunnelRestart)
 	httpx.Register(a, httpx.ScopeControl, huma.Operation{
 		OperationID: "checkTunnelRoute", Method: http.MethodPost, Path: "/host-settings/tunnel/routes/{hostname}/check", Tags: tags, Errors: []int{http.StatusBadRequest},
-		Summary: "Probe one published tunnel route now and return the updated tunnel status.",
+		Summary: "Probe one published host route now and return the updated tunnel status.",
 	}, h.checkTunnelRoute)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getTunnelLogin", Method: http.MethodGet, Path: "/host-settings/tunnel/login", Tags: tags,

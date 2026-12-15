@@ -126,7 +126,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every installed stack, its recommended folders and the backups that include them. */
+        /** Every installed stack, its recommended directories and the backups that include them. */
         get: operations["getBackupCoverage"];
         put?: never;
         post?: never;
@@ -247,7 +247,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List one server's stacks, server settings snapshots and custom paths in a restic destination.
+         * List one server's stacks, Server Settings snapshots and custom directories in a restic destination.
          * @description Reads the repository through the runner's sandbox. Errors: `400`, `404 unknown_destination`, `404 unknown_server`, `502 destination_unreachable`.
          */
         get: operations["browseBackupDestinationServer"];
@@ -287,7 +287,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Inspect one homelab-ngx snapshot: metadata and, for a stack, its folders with sizes.
+         * Inspect one homelab-ngx snapshot: metadata and, for a stack, its directories with sizes.
          * @description Reads the repository through the runner's sandbox without returning secrets or individual file listings. Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.
          */
         get: operations["browseBackupDestinationSnapshot"];
@@ -407,7 +407,7 @@ export interface paths {
         put?: never;
         /**
          * Restore one, several or all stacks from a restic destination.
-         * @description Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. Uninstalled stacks are installed from `stack.json`; explicitly picked installed stacks restore data into a fresh state directory and keep the old state as `<name>.old`. Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.
+         * @description Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. Uninstalled stacks are installed from `stack.json`; explicitly picked installed stacks restore data into a fresh state directory and keep the old state as `<name>.old`. Errors: `400` on invalid input, missing array target, or snapshot requiring a newer Live Extension (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.
          */
         post: operations["startBackupRestore"];
         delete?: never;
@@ -426,8 +426,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Inspect selected stack snapshots and build the restore folder checklist.
-         * @description Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core, targets on a missing array, and installed-stack guards (previous copy, newer commit).
+         * Inspect selected stack snapshots and build the restore directory checklist.
+         * @description Reads `/homelab/stack.json` and directory sizes through the runner without modifying anything. Flags snapshots requiring a newer Live Extension, targets on a missing array, and installed-stack guards (previous copy, newer commit).
          */
         post: operations["planBackupRestore"];
         delete?: never;
@@ -541,7 +541,7 @@ export interface paths {
         put?: never;
         /**
          * Stop a running backup restore operation.
-         * @description Stops the current extraction or start and marks remaining stacks as cancelled. Errors: `404 unknown_restore`; `409 not_running`.
+         * @description Stops the current extraction or start and marks remaining stacks as canceled. Errors: `404 unknown_restore`; `409 not_running`.
          */
         post: operations["cancelBackupRestore"];
         delete?: never;
@@ -558,7 +558,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One run with its result per destination and folder.
+         * One run with its result per destination and directory.
          * @description While the run is in flight the items and `progress` are live; poll it. A run that is still preparing (prepare steps, database snapshot) has no items yet.
          */
         get: operations["getBackupRun"];
@@ -686,7 +686,7 @@ export interface paths {
         put?: never;
         /**
          * Start a preview: what a run would do, without copying.
-         * @description Compares every folder with its S3 destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.
+         * @description Compares every directory with its S3 destinations and changes nothing there. Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; `409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when every destination is restic.
          */
         post: operations["previewBackup"];
         delete?: never;
@@ -759,7 +759,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Critical systemd-owned units on the host, read-only. */
+        /** System Services managed by systemd on the host, read-only. */
         get: operations["listCoreServices"];
         put?: never;
         post?: never;
@@ -884,7 +884,7 @@ export interface paths {
         get?: never;
         /**
          * Set the console's keyboard layout. The console restarts with it.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostConsole"];
         post?: never;
@@ -904,7 +904,7 @@ export interface paths {
         get?: never;
         /**
          * Set dynamic DNS: a name under the domain kept pointed at the home's public address, through the domain's DNS provider.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostDDNS"];
         post?: never;
@@ -924,7 +924,7 @@ export interface paths {
         get?: never;
         /**
          * Set the host's domains and their certificates.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostDomain"];
         post?: never;
@@ -944,7 +944,7 @@ export interface paths {
         get?: never;
         /**
          * Set the firewall's openings.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostFirewall"];
         post?: never;
@@ -964,7 +964,7 @@ export interface paths {
         get?: never;
         /**
          * Set the host name and time zone.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostBasics"];
         post?: never;
@@ -1001,7 +1001,7 @@ export interface paths {
         get?: never;
         /**
          * Set the LAN's subnets.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostNetwork"];
         post?: never;
@@ -1021,7 +1021,7 @@ export interface paths {
         get?: never;
         /**
          * Set the host's OIDC sign-in gate.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostSignin"];
         post?: never;
@@ -1058,7 +1058,7 @@ export interface paths {
         get?: never;
         /**
          * Set the host SMTP relay for stacks.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostSMTP"];
         post?: never;
@@ -1078,7 +1078,7 @@ export interface paths {
         get?: never;
         /**
          * Set root's authorized SSH keys.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostSSH"];
         post?: never;
@@ -1098,7 +1098,7 @@ export interface paths {
         get?: never;
         /**
          * Set Tailscale.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostTailscale"];
         post?: never;
@@ -1189,7 +1189,7 @@ export interface paths {
         get?: never;
         /**
          * Set the clock's format and its time servers.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostTime"];
         post?: never;
@@ -1209,7 +1209,7 @@ export interface paths {
         get?: never;
         /**
          * Set the Cloudflare tunnel connector.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostTunnel"];
         post?: never;
@@ -1300,7 +1300,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Probe one published tunnel route now and return the updated tunnel status. */
+        /** Probe one published host route now and return the updated tunnel status. */
         post: operations["checkTunnelRoute"];
         delete?: never;
         options?: never;
@@ -1335,7 +1335,7 @@ export interface paths {
         get?: never;
         /**
          * Set the WireGuard VPN and its peers.
-         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         * @description Applied at once on an OS Image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostWireGuard"];
         post?: never;
@@ -1528,7 +1528,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Log viewer units generated from the core units and backups. */
+        /** Log viewer units generated from System Services and backups. */
         get: operations["getLogViewerConfig"];
         put?: never;
         post?: never;
@@ -1655,7 +1655,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Stored CPU, memory, pressure, disk, network and temperature of the host, core and each stack.
+         * Stored CPU, memory, pressure, disk, network and temperature of the host, System and each stack.
          * @description Averages of the stored minutes (the highest reading in `cpu_max` and `memory_max`). Minutes are kept 30 days.
          */
         get: operations["getMetricsHistory"];
@@ -2218,7 +2218,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Pin the id of a user or group name. Folders made before keep the id they have. */
+        /** Pin the id of a user or group name. Directories created before keep the id they have. */
         put: operations["setStackID"];
         post?: never;
         delete?: never;
@@ -2408,7 +2408,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the operator-added egress entries for a stack; its firewall updates live without a restart. */
+        /** Replace the operator-added outbound access entries for a stack; its firewall updates live without a restart. */
         put: operations["setStackEgress"];
         post?: never;
         delete?: never;
@@ -2493,7 +2493,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the folders the operator binds into a stack on top of its manifest; the stack sees them at its next restart. */
+        /** Replace the added directories the operator binds into a stack on top of its manifest; the stack sees them at its next restart. */
         put: operations["setStackFolders"];
         post?: never;
         delete?: never;
@@ -2767,7 +2767,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make the folder for a path variable, owned by the stack ids of its owner and group, and store it as the value. */
+        /** Create the directory for a path variable, owned by the stack ids of its owner and group, and store it as the value. */
         post: operations["createStackFolder"];
         delete?: never;
         options?: never;
@@ -2784,7 +2784,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the owner of a path variable's folder, and of everything in it, to the stack ids. It cannot be undone; the stack must be stopped. */
+        /** Change the owner of a path variable's directory, and of everything in it, to the stack ids. It cannot be undone; the stack must be stopped. */
         post: operations["ownStackFolder"];
         delete?: never;
         options?: never;
@@ -2799,7 +2799,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Arrays, the bcachefs found that no array records, unassigned disks, partitions and subvolumes (cached for ~10 s). */
+        /** Arrays, the bcachefs found that no array records, spare disks, partitions and subvolumes (cached for ~10 s). */
         get: operations["getStorage"];
         put?: never;
         post?: never;
@@ -2839,8 +2839,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set or change the host's app-data folder.
-         * @description New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. `409 appdata_in_use` when changing the folder while added stacks still have their state in the current folder, `409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.
+         * Set or change the host's app-data directory.
+         * @description New stacks get their state subvolume here at Add. Stacks already on the system disk stay where they are. `409 appdata_in_use` when changing the directory while added stacks still have their state in the current directory, `409 pool_state` when the target array is not mounted, `409 storage_readonly` when it is read-only.
          */
         put: operations["setAppData"];
         post?: never;
@@ -2858,8 +2858,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List a folder in a subvolume or a stack's host folder.
-         * @description Above those folders only the folders leading to one are listed. `403 outside_roots` for any other path, `404 not_found` for a missing folder. At most 5,000 entries.
+         * List a directory in a subvolume or a stack's host directory.
+         * @description Above those directories only the directories leading to one are listed. `403 outside_roots` for any other path, `404 not_found` for a missing directory. At most 5,000 entries.
          */
         get: operations["browseFolder"];
         put?: never;
@@ -2878,8 +2878,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * bcdu's figures for the folders in a browsed folder (bcachefs only).
-         * @description One bcdu run measures a whole subvolume or stack folder and is kept for 30 minutes, so the first call takes a few seconds.
+         * bcdu's figures for the directories in a browsed directory (bcachefs only).
+         * @description One bcdu run measures a whole subvolume or stack directory and is kept for 30 minutes, so the first call takes a few seconds.
          */
         get: operations["getBrowseUsage"];
         put?: never;
@@ -2901,8 +2901,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a file, symlink or folder in a subvolume or a stack's host folder.
-         * @description A folder goes with everything in it, and needs confirm to be its name when it holds anything (`422 confirm`). A symlink is deleted, not what it points to. `403 is_root` or `holds_root` for a subvolume, mounted partition or stack folder, `409 mount_point` when something is mounted inside.
+         * Delete a file, symlink or directory in a subvolume or a stack's host directory.
+         * @description A directory goes with everything in it, and needs confirm to be its name when it holds anything (`422 confirm`). A symlink is deleted, not what it points to. `403 is_root` or `holds_root` for a subvolume, mounted partition or stack directory, `409 mount_point` when something is mounted inside.
          */
         delete: operations["deleteEntry"];
         options?: never;
@@ -2918,13 +2918,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read a file in a subvolume or a stack's host folder.
+         * Read a file in a subvolume or a stack's host directory.
          * @description A file over 1 MiB, or one that is not UTF-8, comes back as binary without its content. `403 outside_roots`, `404 not_found`, `422 not_a_file`.
          */
         get: operations["readFile"];
         /**
-         * Save a file in a subvolume or a stack's host folder.
-         * @description Written to a temporary file and renamed over the old one. An existing file keeps its mode and owner; a new one takes its folder's owner and mode 0644. `409 changed_on_disk` when version is stale, `409 exists` for create on a taken path, `422 symlink` or `not_a_file` for anything but a file.
+         * Save a file in a subvolume or a stack's host directory.
+         * @description Written to a temporary file and renamed over the old one. An existing file keeps its mode and owner; a new one takes its directory's owner and mode 0644. `409 changed_on_disk` when version is stale, `409 exists` for create on a taken path, `422 symlink` or `not_a_file` for anything but a file.
          */
         put: operations["writeFile"];
         post?: never;
@@ -3060,7 +3060,7 @@ export interface paths {
         post?: never;
         /**
          * Unmount a pool, erase its disks and forget it.
-         * @description `409 pool_in_use` while a stack or a backup keeps a folder on it, `422 confirm` without its name, `409 busy` while a disk is being removed.
+         * @description `409 pool_in_use` while a stack or a backup keeps a directory on it, `422 confirm` without its name, `409 busy` while a disk is being removed.
          */
         delete: operations["deletePool"];
         options?: never;
@@ -3216,7 +3216,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The booted, installed and staged versions of the image and the core extension. */
+        /**
+         * The active, installed, pending reboot, fallback, failed and staged versions of the OS Image and Live Extension.
+         * @description Reports the OS Image and Live Extension versions separately from the latest published Release.
+         */
         get: operations["getImageStatus"];
         put?: never;
         post?: never;
@@ -3235,8 +3238,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * The time of day a downloaded release installs by itself.
-         * @description At that time a staged release is installed as installRelease does, with a reboot at once when it brings a new image. Each release is tried once.
+         * The time of day a downloaded Release installs automatically.
+         * @description At that time a staged Release is installed as installRelease does, rebooting immediately when it includes a new OS Image and restarting System Services without a reboot when only the Live Extension changes. Each Release is tried once.
          */
         put: operations["setImageAutoInstall"];
         post?: never;
@@ -3256,8 +3259,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Boot another installed image version, once or by default.
-         * @description The way back to the version before, and the way to try a version again that failed its boots: one that comes up counts as good again. A default lasts until the next image is installed.
+         * Boot another installed OS Image version, once or by default.
+         * @description Selects an earlier OS Image version or retries one that failed its boots: a version that boots cleanly counts as good again. A default lasts until the next OS Image is installed.
          */
         post: operations["bootImage"];
         delete?: never;
@@ -3276,8 +3279,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Build the image and the core extension from main.
-         * @description Fetches main and runs image/build.sh; the result is staged in the update folder. Follow it in /system-updates/deploys.
+         * Build the OS Image and Live Extension from main.
+         * @description Fetches main and runs image/build.sh; the result is staged in the update directory. Follow it in /system-updates/deploys.
          */
         post: operations["buildImage"];
         delete?: never;
@@ -3296,8 +3299,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Update the core extension, without a reboot.
-         * @description Merges the newest staged core extension and restarts the daemon and Caddy; if they do not come back, the version before goes back.
+         * Update the Live Extension without a reboot.
+         * @description Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. If health checks fail, the previous Live Extension version is restored and the failed version is marked so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead.
          */
         post: operations["updateCoreExtension"];
         delete?: never;
@@ -3316,8 +3319,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Look for a newer release and download it.
-         * @description Asks the release server for its newest release and, when it is newer than what the host has, downloads it, checks its signed checksums and stages it in the update folder. Nothing is installed. Follow it in /system-updates/deploys.
+         * Look for a newer Release and download it.
+         * @description Checks the release server for its newest Release and, when its OS Image or Live Extension is newer than what the host has, downloads it, checks its signed checksums and stages it in the update directory. Nothing is installed. Follow it in /system-updates/deploys.
          */
         post: operations["downloadRelease"];
         delete?: never;
@@ -3336,8 +3339,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Install the newest staged image into the free slot.
-         * @description It boots at the next reboot, which this can start now or at a time. A version that does not boot falls back to the one before by itself.
+         * Install the newest staged OS Image into the inactive slot.
+         * @description Writes the OS Image as Pending reboot. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM. If the new OS Image fails to boot, the host falls back to the previous slot automatically.
          */
         post: operations["installImage"];
         delete?: never;
@@ -3356,8 +3359,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Install what is staged, the image and the core extension, in one operation.
-         * @description The image goes into the free slot, then the core extension is merged and checked (the version before goes back when it does not start), then the reboot choice applies. Follow it in /system-updates/deploys.
+         * Install the staged OS Image and Live Extension in one operation.
+         * @description Writes the staged OS Image to the inactive slot (Pending reboot), then handles the staged Live Extension. When the Live Extension requires the new OS Image or reboot is now, Live Extension activation is deferred until that boot (Pending reboot); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in /system-updates/deploys.
          */
         post: operations["installRelease"];
         delete?: never;
@@ -3528,7 +3531,7 @@ export interface paths {
         };
         /**
          * Daemon build version.
-         * @description The version and commit the daemon started as. After a core update it changes when the daemon restarts into the new core.
+         * @description The version and commit the daemon started as. After a Live Extension update it changes when the daemon restarts into the new Live Extension.
          */
         get: operations["getVersion"];
         put?: never;
@@ -3572,31 +3575,31 @@ export interface components {
             reasoning_tokens?: number;
         };
         AppDataSetRequest: {
-            /** @description Folder name at the array's root. Empty defaults to appdata. */
+            /** @description Directory name at the array's root. Empty defaults to appdata. */
             folder?: string;
             /** @description UUID of the Cache or Pool to hold new stacks' state. */
             pool_uuid: string;
         };
         AppDataStatus: {
-            /** @description Folder name at the array's root, default appdata. */
+            /** @description Directory name at the array's root, default appdata. */
             folder?: string;
             /** @description True when the app-data array is mounted now. */
             mounted?: boolean;
-            /** @description Configured app-data folder, such as /cache/appdata. Absent until set. */
+            /** @description Configured app-data directory, such as /cache/appdata. Absent until set. */
             path?: string;
-            /** @description Display label of the array holding the app-data folder. */
+            /** @description Display label of the array holding the app-data directory. */
             pool_label?: string;
             /**
-             * @description Role of the array holding the app-data folder.
+             * @description Role of the array holding the app-data directory.
              * @enum {string}
              */
             pool_role?: "pool" | "cache";
-            /** @description UUID of the Cache or Pool holding the app-data folder. Absent until set. */
+            /** @description UUID of the Cache or Pool holding the app-data directory. Absent until set. */
             pool_uuid?: string;
             /** @description True when the app-data array is mounted read-only. */
             read_only?: boolean;
             /**
-             * @description After an install that split the system disk: the first start is making the Cache and setting the folder, or that failed and app data stays on /var.
+             * @description After an install that split the system disk: the first start is making the Cache and setting the directory, or that failed and app data stays on /var.
              * @enum {string}
              */
             setup?: "running" | "failed";
@@ -3604,7 +3607,7 @@ export interface components {
             setup_error?: string;
             /**
              * Format: int64
-             * @description Added stacks whose state lives in the app-data folder.
+             * @description Added stacks whose state lives in the app-data directory.
              */
             stacks_on_app_data: number;
             /**
@@ -3864,7 +3867,7 @@ export interface components {
             new: number;
             /** Format: int64 */
             new_bytes: number;
-            /** @description The first 100 new paths, relative to the folder. */
+            /** @description The first 100 new paths, relative to the directory. */
             new_sample: string[];
             note: string;
             path: string;
@@ -4018,7 +4021,7 @@ export interface components {
         BackupRunStep: {
             /**
              * Format: int64
-             * @description Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy.
+             * @description Stacks for dumps, snapshots for snapshots/cleanup, or directories for copy.
              */
             count: number;
             error: string;
@@ -4028,7 +4031,7 @@ export interface components {
             kind: "dumps" | "snapshots" | "copy" | "cleanup";
             /**
              * Format: int64
-             * @description For copy: how many folders were read live instead of from a snapshot.
+             * @description For copy: how many directories were read live instead of from a snapshot.
              */
             live_count: number;
             /** @enum {string} */
@@ -4052,13 +4055,13 @@ export interface components {
         };
         BootInBody: {
             /**
-             * @description once: at the next reboot only. default: every boot, until the next image is installed.
+             * @description once: at the next reboot only. default: every boot, until the next OS Image is installed.
              * @enum {string}
              */
             mode: "once" | "default";
             /** @description Reboot after the answer. */
             reboot?: boolean;
-            /** @description An installed image version; empty with mode default: the newest again. */
+            /** @description An installed OS Image version; empty with mode default selects the newest version. */
             version: string;
         };
         BrowseCustomPath: {
@@ -4308,15 +4311,15 @@ export interface components {
             steps: ("fetch" | "build" | "prepare" | "verify" | "download" | "install" | "apply" | "restart" | "health")[];
             /** @description It found nothing newer and changed nothing. */
             unchanged?: boolean;
-            /** @description The image or core version built, downloaded or installed. */
+            /** @description The OS Image or Live Extension version built, downloaded or installed. */
             version?: string;
         };
         CoreExtension: {
-            /** @description The version merged now; empty when none is installed. */
+            /** @description The active Live Extension version; empty when none is installed. */
             active: string;
-            /** @description Staged in the update folder, newer than the active one. */
+            /** @description Staged in the update directory, newer than the active Live Extension version. */
             available: string[];
-            /** @description A core version that did not start at boot; the host runs the one before. */
+            /** @description A Live Extension version that failed to start at boot; the host fell back to the previous version. */
             fell_back_from?: string;
             installed: string[];
         };
@@ -4688,7 +4691,7 @@ export interface components {
             content?: string;
             /** @description Delete the file. homelab-stack.json and flake.nix cannot be deleted. */
             delete?: boolean;
-            /** @description The file's path in the repo, with / between folders; nothing under .git. */
+            /** @description The file's path in the repo, with / between directories; nothing under .git. */
             path: string;
         };
         DraftCheck: {
@@ -4716,7 +4719,7 @@ export interface components {
             binary: boolean;
             /** @description The file's text; empty when binary is true. */
             content: string;
-            /** @description The file's path in the repo, with / between folders. */
+            /** @description The file's path in the repo, with / between directories. */
             path: string;
             /**
              * Format: int64
@@ -4770,14 +4773,14 @@ export interface components {
             owner: string;
             /**
              * Format: int64
-             * @description Apparent size in bytes. Not meaningful for a folder.
+             * @description Apparent size in bytes. Not meaningful for a directory.
              */
             size: number;
             /** @enum {string} */
             type: "dir" | "file" | "symlink" | "other";
         };
         Exclude: {
-            /** @description Anchored at the folder: starts with / or **\/ and uses only literals, *, ** and ?. */
+            /** @description Anchored at the directory: starts with / or **\/ and uses only literals, *, ** and ?. */
             pattern: string;
             reason: string;
         };
@@ -4811,19 +4814,19 @@ export interface components {
             openings: components["schemas"]["Opening"][];
         };
         FolderCoverage: {
-            /** @description The enabled backups with a destination that include this stack without skipping this folder. */
+            /** @description The enabled backups with a destination that include this stack without skipping this directory. */
             covered_by: string[];
             excludes: components["schemas"]["Exclude"][];
             host_path: string;
             key: string;
             label: string;
-            /** @description Why the folder cannot be resolved; empty when it can. */
+            /** @description Why the directory cannot be resolved; empty when it can. */
             problem: string;
         };
         FolderFigures: {
             /** @description False when there are no figures: see reason. */
             available: boolean;
-            /** @description By folder name. */
+            /** @description By directory name. */
             folders: {
                 [key: string]: components["schemas"]["FolderUsage"];
             };
@@ -4887,7 +4890,7 @@ export interface components {
             content?: string;
             /** Format: date-time */
             modified_at: string;
-            /** @description The file, its folder's symlinks resolved. */
+            /** @description The file, its directory's symlinks resolved. */
             path: string;
             /** @description The browse root the file is in. */
             root: string;
@@ -5038,26 +5041,26 @@ export interface components {
             stack: string;
         };
         ImageStatus: {
-            /** @description The time of day (HH:MM, the host's time zone) a downloaded release installs by itself, with a reboot for a new image; empty: only when asked. */
+            /** @description The time of day (HH:MM, the host's time zone) a downloaded Release installs automatically, with a reboot for a new OS Image; empty: only when requested. */
             auto_install_at?: string;
-            /** @description Staged in the update folder, newer than every installed one. */
+            /** @description OS Image versions staged in the update directory, newer than every installed one. */
             available: string[];
             /** @description Why this boot did not pass its check; empty when it did. The host stays up on a version that was good before. */
             boot_check?: string;
-            /** @description The image version running now. */
+            /** @description The active OS Image version. */
             booted: string;
             core: components["schemas"]["CoreExtension"];
-            /** @description The version set to boot by default with bootImage; empty: the newest version that is not bad. */
+            /** @description The OS Image version set to boot by default with bootImage; empty: the newest version that is not bad. */
             default?: string;
             fell_back_from?: string;
-            /** @description Versions in the boot menu, newest first. */
+            /** @description Installed OS Image versions in the boot menu, newest first. */
             installed: components["schemas"]["ImageVersion"][];
-            /** @description The version set to boot once, at the next reboot. */
+            /** @description The OS Image version set to boot once, at the next reboot. */
             oneshot?: string;
             pending_reboot: boolean;
-            /** @description The last look at the release server. */
+            /** @description The last check against the release server. */
             release: components["schemas"]["ReleaseCheck"];
-            /** @description What a build fetches: the repository core comes from. */
+            /** @description What a build fetches: the repository the OS Image and Live Extension are built from. */
             source: string;
         };
         ImageVersion: {
@@ -5284,13 +5287,13 @@ export interface components {
         };
         Listing: {
             entries: components["schemas"]["Entry"][];
-            /** @description The folder, symlinks resolved. */
+            /** @description The directory, symlinks resolved. */
             path: string;
-            /** @description The browse root the folder is in. Empty above a root, where only the folders leading to one are listed. */
+            /** @description The browse root the directory is in. Empty above a root, where only the directories leading to one are listed. */
             root: string;
             /**
              * Format: int64
-             * @description How many entries the folder has.
+             * @description How many entries the directory has.
              */
             total: number;
             /** @description True when entries holds only the first of total, by name. */
@@ -5314,7 +5317,7 @@ export interface components {
             more: boolean;
         };
         LogViewerConfig: {
-            /** @description Grouped core, then backup, then stack; sorted by label within a group. */
+            /** @description Grouped System Services (core), then backup, then stack; sorted by label within a group. */
             units: components["schemas"]["LogViewerUnit"][];
         };
         LogViewerUnit: {
@@ -5572,7 +5575,7 @@ export interface components {
             zram: (number | null)[];
         };
         MetricSeries: {
-            /** @description Share of the whole machine in percent; the stacks and the core parts (services, sessions, kernel) add up to the host. */
+            /** @description Share of the whole machine in percent; the stacks and the System parts (services, sessions, kernel) add up to the host. */
             cpu: (number | null)[];
             /** @description Highest reading within each point (history only). */
             cpu_max?: (number | null)[];
@@ -5584,7 +5587,7 @@ export interface components {
             memory: (number | null)[];
             /** @description Highest reading within each point (history only). */
             memory_max?: (number | null)[];
-            /** @description Bytes per second received; null for the core parts and for a stack without its own network. */
+            /** @description Bytes per second received; null for the System parts and for a stack without its own network. */
             net_rx: (number | null)[];
             /** @description Bytes per second sent. */
             net_tx: (number | null)[];
@@ -5947,7 +5950,7 @@ export interface components {
             metadata_target: string;
             /** @description Members the superblock names that are not here, by the device name each last had. Mounted with one missing, the array is degraded. */
             missing?: string[];
-            /** @description Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the image has this folder. */
+            /** @description Its mount path, fixed by role and number: /pool, /pool2 … /cache …. An array made before roles mounts at its old /var/mnt path until the OS Image has this directory. */
             mount_path: string;
             /** @description Where it is mounted; empty when it is not. */
             mountdir: string;
@@ -6302,7 +6305,7 @@ export interface components {
             checked_at: string | null;
             /** @description Why the last check failed. */
             error?: string;
-            /** @description The image version the newest release comes with: its own, or an older one it reuses. Empty when it could not be read. */
+            /** @description The OS Image version the newest Release comes with: its own, or an older one it reuses. Empty when it could not be read. */
             image?: string;
             /** @description The newest release there; empty until a check succeeds. */
             latest: string;
@@ -6397,7 +6400,7 @@ export interface components {
         };
         RestoreStackRequest: {
             folders?: components["schemas"]["RestoreFolderOverride"][];
-            /** @description For an installed stack, also restore variables, links, added folders and egress from stack.json. */
+            /** @description For an installed stack, also restore variables, links, added directories and outbound access from stack.json. */
             restore_settings?: boolean;
             /** @description For an installed stack, also restore the snapshot's stack commit and nixpkgs revision. */
             restore_version?: boolean;
@@ -6466,7 +6469,7 @@ export interface components {
             bucket: string;
             /** @description The provider's S3 endpoint, e.g. https://s3.eu-central-003.backblazeb2.com. */
             endpoint: string;
-            /** @description Folder inside the bucket; empty for the bucket's root. */
+            /** @description Directory inside the bucket; empty for the bucket's root. */
             prefix: string;
             region: string;
         };
@@ -6587,7 +6590,7 @@ export interface components {
              */
             count: number;
             error: string;
-            /** @description host_settings: the sections left as they are (network, and any this core does not restore). */
+            /** @description host_settings: the sections left as they are (network, and any this Live Extension does not restore). */
             kept: string[];
             /** @enum {string} */
             kind: "backups" | "notifications" | "host_settings" | "arrays" | "ssh_keys";
@@ -6602,15 +6605,15 @@ export interface components {
             description: string;
             /**
              * Format: int64
-             * @description Bytes the unit's user owns in its stack's root, measured weekly and after each update or rollback. It leaves out /nix/store and the host folders bound into the stack. Absent for a unit that runs as root and before the first measurement.
+             * @description Bytes the unit's user owns in its stack's root, measured weekly and after each update or rollback. It leaves out /nix/store and the host directories bound into the stack. Absent for a unit that runs as root and before the first measurement.
              */
             disk_bytes?: number;
-            /** @description The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a core unit. */
+            /** @description The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service. */
             masked: boolean;
             name: string;
-            /** @description A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a core unit. */
+            /** @description A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a System Service. */
             skipped: boolean;
-            /** @description The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a core unit on the host. */
+            /** @description The stack the unit runs in; only these units can be started, stopped and restarted. Absent for a System Service on the host. */
             stack?: string;
             /**
              * Format: date-time
@@ -6682,9 +6685,9 @@ export interface components {
         };
         Source: {
             excludes: components["schemas"]["Exclude"][];
-            /** @description kind stack: the stack's recommended folders right now, with skipped ones marked. */
+            /** @description kind stack: the stack's recommended directories right now, with skipped ones marked. */
             folders: components["schemas"]["SourceFolder"][];
-            /** @description kind path: the folder on the host; empty for stack and server sources. */
+            /** @description kind path: the directory on the host; empty for stack and server sources. */
             host_path: string;
             /** @enum {string} */
             kind: "stack" | "path" | "server";
@@ -6702,7 +6705,7 @@ export interface components {
             host_path: string;
             key: string;
             label: string;
-            /** @description Why the folder cannot be backed up right now; empty when it can. */
+            /** @description Why the directory cannot be backed up right now; empty when it can. */
             problem: string;
             skipped: boolean;
         };
@@ -6711,19 +6714,19 @@ export interface components {
             excludes?: components["schemas"]["Exclude"][];
             /** @enum {string} */
             kind: "stack" | "path" | "server";
-            /** @description kind path: an absolute folder on the host. */
+            /** @description kind path: an absolute directory on the host. */
             path?: string;
-            /** @description kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root. */
+            /** @description kind path: directory at an s3 destination. Absent mirrors the host path; an empty string is the destination's root. */
             remote_path?: string;
             /** @description s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded. */
             size_only?: boolean;
-            /** @description kind stack: keys of recommended folders of the stack to leave out. */
+            /** @description kind stack: keys of recommended directories of the stack to leave out. */
             skip_folders?: string[];
             /** @description kind stack: the stack. */
             stack?: string;
         };
         Stack: {
-            /** @description The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval. */
+            /** @description The added outbound access rules: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval. */
             added_egress: components["schemas"]["StackEgress"][];
             /** @description The stack's address on its private network. Empty until one is allocated. */
             address: string;
@@ -6753,7 +6756,7 @@ export interface components {
             /** @description The draft the stack is installed from, when its source is the repo of a stack written in the dashboard. Absent otherwise. */
             draft?: string;
             fetched: components["schemas"]["StackRevision"];
-            /** @description The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval. */
+            /** @description The added directories: host directories the operator binds into the stack on top of its manifest, by mount. They need no approval. */
             folders: components["schemas"]["StackFolder"][];
             /** @description The stack's processes are frozen where they are: they keep their memory and use no CPU, and its addresses do not answer until it is thawed. A reboot loses what they held. Running stays true. */
             frozen: boolean;
@@ -6768,7 +6771,7 @@ export interface components {
             grant_changes: components["schemas"]["StackGrantChange"][];
             /** @description The stack's state, from its container and its services together, read at one moment. */
             health: components["schemas"]["StackHealth"];
-            /** @description Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given. */
+            /** @description Port and outbound grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given. */
             idle_grants: components["schemas"]["StackIdleGrant"][];
             /** @description The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads. */
             invalid?: components["schemas"]["StackInvalid"];
@@ -6813,7 +6816,7 @@ export interface components {
             started_at?: string;
             /** @description Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled. */
             update_blocker?: components["schemas"]["StackDisabledBlocker"];
-            /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build. */
+            /** @description Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (directory owners changed). Empty when up to date or before the first build. */
             update_reasons: ("definition" | "packages" | "app" | "dependencies" | "owners")[];
             /**
              * @description needs_approval: the fetched commit asks for new grants or adds new services. commits_available: an approved update is waiting (see update_reasons).
@@ -6975,7 +6978,7 @@ export interface components {
             folders: components["schemas"]["FolderCoverage"][];
             /** @description The operator chose to permanently ignore warnings for this stack. */
             ignored: boolean;
-            /** @description The unit the stack asks to run before its folders are copied; empty for none. */
+            /** @description The unit the stack asks to run before its directories are copied; empty for none. */
             prepare: string;
             /** @description Whether the stack's container is running. */
             running: boolean;
@@ -7039,7 +7042,7 @@ export interface components {
             to: string;
         };
         StackEgressSet: {
-            /** @description Every added egress entry; one left out is removed. Changes take effect live without a restart. */
+            /** @description Every added outbound access entry; one left out is removed. Changes take effect live without a restart. */
             egress: components["schemas"]["StackEgressIn"][];
         };
         StackEnabledCheck: {
@@ -7101,45 +7104,45 @@ export interface components {
         StackFolder: {
             /**
              * Format: int64
-             * @description The folder's gid; absent when the folder cannot be read.
+             * @description The directory's gid; absent when the directory cannot be read.
              */
             folder_gid?: number;
             /**
              * Format: int64
-             * @description The uid that owns the folder; absent when the folder cannot be read.
+             * @description The uid that owns the directory; absent when the directory cannot be read.
              */
             folder_uid?: number;
             /** @description Where it is bound inside the stack. */
             mount: string;
-            /** @description The host folder. */
+            /** @description The host directory. */
             path: string;
             /** @description It is bound read-only. */
             read_only: boolean;
-            /** @description What in the running manifest claims the same mount, or one above or under it. Such a folder is not bound: the manifest wins. */
+            /** @description What in the running manifest claims the same mount, or one above or under it. Such a directory is not bound: the manifest wins. */
             shadowed_by?: string;
             /** Format: date-time */
             updated_at: string;
         };
         StackFolderCreate: {
-            /** @description The folder's name there. Empty: the stack's name. */
+            /** @description The directory's name there. Empty: the stack's name. */
             folder?: string;
             /** @description The Pool or Cache to make it on, by its mount path (/pool). Empty: the host's only one. */
             place?: string;
         };
         StackFolderIn: {
-            /** @description Where to bind it inside the stack: an absolute path that no grant or other folder claims, nor one above or under it. */
+            /** @description Where to bind it inside the stack: an absolute path that no grant or other directory claims, nor one above or under it. */
             mount: string;
-            /** @description An existing folder on the host, under the same rules as a path variable's value. */
+            /** @description An existing directory on the host, under the same rules as a path variable's value. */
             path: string;
             /** @description Bind it read-only. */
             read_only: boolean;
         };
         StackFolderOwn: {
-            /** @description The folder's path, typed to confirm: the change cannot be undone. */
+            /** @description The directory's path, typed to confirm: the change cannot be undone. */
             confirm: string;
         };
         StackFoldersSet: {
-            /** @description Every added folder; one left out is no longer bound. A change takes effect at the stack's next restart. */
+            /** @description Every added directory; one left out is no longer bound. A change takes effect at the stack's next restart. */
             folders: components["schemas"]["StackFolderIn"][];
         };
         StackGeneration: {
@@ -7175,7 +7178,7 @@ export interface components {
             may_fail?: boolean;
             /** @description Why the stack asks for this grant, as its manifest states it. */
             reason?: string;
-            /** @description True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live. */
+            /** @description True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, outbound, discovery and announce grants, which apply live. */
             requires_restart?: boolean;
             /** @description Primary value naming this grant: the host, path, variable, port, service type, protocol, device or scope. */
             subject: string;
@@ -7392,7 +7395,7 @@ export interface components {
         };
         /** @description Non-grant metadata from the validated homelab-stack.json of a commit, with defaults filled in. Grants are carried alongside it in StackRevision.Grants. */
         StackManifest: {
-            /** @description How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant. */
+            /** @description How the dashboard asks for added directories: each is named and mounted under one directory. A hint, not a grant. */
             added_folders?: components["schemas"]["StackManifestAddedFolders"];
             /** @description The stack's apps come from its own definition, such as a container image pinned by digest or a package in its repo: a moved nixpkgs is a dependency update. */
             apps_pinned?: boolean;
@@ -7416,25 +7419,25 @@ export interface components {
         StackManifestAddedFolders: {
             /** @description What the stack does with them. */
             description?: string;
-            /** @description What the stack calls the folders, such as Shares. */
+            /** @description What the stack calls the directories, such as Shares. */
             label: string;
-            /** @description Whether a new folder starts read-only; the operator may change it. */
+            /** @description Whether a new directory starts read-only; the operator may change it. */
             read_only: boolean;
-            /** @description The directory in the stack each named folder is mounted in, as <under>/<name>. */
+            /** @description The directory in the stack each named directory is mounted in, as <under>/<name>. */
             under: string;
         };
         StackManifestBackup: {
-            /** @description A oneshot unit inside the stack that is started and waited for after its folders are backed up, whether the backup succeeded or failed. */
+            /** @description A oneshot unit inside the stack that is started and waited for after its directories are backed up, whether the backup succeeded or failed. */
             after?: string;
             /** @description Directories worth backing up. None is backed up until it is added to a backup. */
             folders?: components["schemas"]["StackManifestBackupFolder"][];
-            /** @description A oneshot unit inside the stack that is started and waited for before its folders are copied. */
+            /** @description A oneshot unit inside the stack that is started and waited for before its directories are copied. */
             prepare?: string;
             /** @description A oneshot unit inside the stack that is started once after a restore, once the stack is running. */
             restored?: string;
         };
         StackManifestBackupExclude: {
-            /** @description Starts with / (the folder itself) or **\/ (any depth); only literal characters, *, ** and ?. */
+            /** @description Starts with / (the directory itself) or **\/ (any depth); only literal characters, *, ** and ?. */
             pattern: string;
             reason: string;
         };
@@ -7443,7 +7446,7 @@ export interface components {
             label: string;
             /** @description A directory inside the stack. */
             path?: string;
-            /** @description A path variable whose host directory is the folder. */
+            /** @description A path variable whose host directory is backed up. */
             variable?: string;
         };
         StackManifestHealth: {
@@ -7828,12 +7831,12 @@ export interface components {
             enum?: string[];
             /**
              * Format: int64
-             * @description For a path with an owner or group: the gid of the folder now.
+             * @description For a path with an owner or group: the gid of the directory now.
              */
             folder_gid?: number;
             /**
              * Format: int64
-             * @description For a path with an owner or group: the uid that owns the folder now.
+             * @description For a path with an owner or group: the uid that owns the directory now.
              */
             folder_uid?: number;
             /** @description The group in the stack that takes the gid of the path's host directory. Only for a path. */
@@ -7841,7 +7844,7 @@ export interface components {
             /** @description The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment. */
             in_env: boolean;
             /**
-             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use. The operator's own are env or secret.
+             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The operator's own are env or secret.
              * @enum {string}
              */
             kind: "env" | "secret" | "path" | "address";
@@ -7853,7 +7856,7 @@ export interface components {
             /** @description The user in the stack that takes the uid of the path's host directory. Only for a path. */
             owner?: string;
             /**
-             * @description For a path with an owner or group and a folder: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's folder has another id for the same group).
+             * @description For a path with an owner or group and a directory: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's directory has another id for the same group).
              * @enum {string}
              */
             owner_state?: "ok" | "own" | "root" | "group_differs";
@@ -20927,7 +20930,7 @@ export interface operations {
     browseFolder: {
         parameters: {
             query?: {
-                /** @description Absolute host path of the folder. */
+                /** @description Absolute host path of the directory. */
                 path?: string;
             };
             header?: never;
@@ -20969,7 +20972,7 @@ export interface operations {
     getBrowseUsage: {
         parameters: {
             query?: {
-                /** @description Absolute host path of the folder. */
+                /** @description Absolute host path of the directory. */
                 path?: string;
             };
             header?: never;
@@ -21011,9 +21014,9 @@ export interface operations {
     deleteEntry: {
         parameters: {
             query: {
-                /** @description Absolute host path of the file or folder. */
+                /** @description Absolute host path of the file or directory. */
                 path: string;
-                /** @description The folder's name. Needed for a folder that holds anything. */
+                /** @description The directory's name. Required for a directory that holds anything. */
                 confirm?: string;
             };
             header?: never;

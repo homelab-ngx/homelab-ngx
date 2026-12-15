@@ -365,7 +365,7 @@ func (s *Service) SwapPreviousCopy(ctx context.Context, name string) (Stack, err
 
 	swapPath := filepath.Join(parent, name+".swap")
 	if exists(swapPath) {
-		opErr = httpx.Conflict("swap_in_progress", "temporary swap folder %s already exists", swapPath)
+		opErr = httpx.Conflict("swap_in_progress", "temporary swap directory %s already exists", swapPath)
 		return Stack{}, opErr
 	}
 

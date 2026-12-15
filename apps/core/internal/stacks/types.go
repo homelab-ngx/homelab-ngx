@@ -60,7 +60,7 @@ type Stack struct {
 	Invalid *StackInvalid `json:"invalid,omitempty" doc:"The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads."`
 
 	// IdleGrants Port and egress grants that open nothing on this host now.
-	IdleGrants []StackIdleGrant `json:"idle_grants" doc:"Port and egress grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given."`
+	IdleGrants []StackIdleGrant `json:"idle_grants" doc:"Port and outbound grants of the manifest the stack runs that open nothing on this host now, such as a port grant from lan while the host has no LAN subnet. The firewall leaves them out until the setting or value they wait for is given."`
 
 	// Label The name the dashboard shows for the stack, set by the operator.
 	// Empty: show the stack's name.
@@ -121,7 +121,7 @@ type Stack struct {
 	// moved, for a stack that names no app or whose versions are not known),
 	// owners (folder owners changed). Empty when up to date or before the
 	// first build.
-	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,app,dependencies,owners" doc:"Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (folder owners changed). Empty when up to date or before the first build."`
+	UpdateReasons []StackUpdateReason `json:"update_reasons" enum:"definition,packages,app,dependencies,owners" doc:"Why an update is waiting: definition (stack commits), app (nixpkgs moved and an app the manifest names changes version, see app_updates), dependencies (nixpkgs moved and no named app changes version), packages (nixpkgs moved, for a stack that names no app or whose versions are not known yet), owners (directory owners changed). Empty when up to date or before the first build."`
 
 	// AppVersions What the running generation runs, by app.
 	AppVersions []StackAppVersion `json:"app_versions" doc:"The versions the running generation runs: each app the manifest names (services[].package), then each container image's org.opencontainers.image.version label or pinned tag, shown as written. An app or image with none is left out. Read once per generation by the scheduled update check, so empty until then."`
@@ -143,11 +143,11 @@ type Stack struct {
 	UpdateBlocker *StackDisabledBlocker `json:"update_blocker,omitempty" doc:"Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."`
 
 	// Folders The added folders.
-	Folders []StackFolder `json:"folders" doc:"The added folders: host folders the operator binds into the stack on top of its manifest, by mount. They need no approval."`
+	Folders []StackFolder `json:"folders" doc:"The added directories: host directories the operator binds into the stack on top of its manifest, by mount. They need no approval."`
 
 	// AddedEgress The added egress: outbound destinations and ports the
 	// operator opened on top of the stack's manifest.
-	AddedEgress []StackEgress `json:"added_egress" doc:"The added egress: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval."`
+	AddedEgress []StackEgress `json:"added_egress" doc:"The added outbound access rules: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval."`
 
 	// Links The added links involving this stack (outbound, inbound, or two-way).
 	Links []StackLink `json:"links" doc:"The added links involving this stack (outbound, inbound, or two-way). They need no approval."`
@@ -468,7 +468,7 @@ type StackGrant struct {
 	// MayFail Declining this grant may keep the stack from starting.
 	MayFail bool `json:"may_fail,omitempty" doc:"True for storage, GPU and containers grants: declining one may keep the stack from starting."`
 	// RequiresRestart Changing this grant after install applies at the next restart.
-	RequiresRestart bool `json:"requires_restart,omitempty" doc:"True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, egress, discovery and announce grants, which apply live."`
+	RequiresRestart bool `json:"requires_restart,omitempty" doc:"True for storage, GPU, containers and API grants: approving or declining one after install applies at the next restart. Absent for route, port, outbound, discovery and announce grants, which apply live."`
 }
 
 // Summary formats g as a compact single line for text reports.
@@ -652,7 +652,7 @@ func (StackLockEntry) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Sch
 // StackRevision.Grants.
 type StackManifest struct {
 	// AddedFolders How the dashboard asks for added folders: each is named and mounted under one directory.
-	AddedFolders *StackManifestAddedFolders `json:"added_folders,omitempty" doc:"How the dashboard asks for added folders: each is named and mounted under one directory. A hint, not a grant."`
+	AddedFolders *StackManifestAddedFolders `json:"added_folders,omitempty" doc:"How the dashboard asks for added directories: each is named and mounted under one directory. A hint, not a grant."`
 	Health       StackManifestHealth        `json:"health"`
 
 	// Icon The stack's icon: an https URL, a file in the repo or an icon name.
@@ -682,16 +682,16 @@ type StackManifest struct {
 // StackManifestAddedFolders is a manifest's hint for added folders.
 type StackManifestAddedFolders struct {
 	// Under The directory in the stack each named folder is mounted in, as <under>/<name>.
-	Under string `json:"under" doc:"The directory in the stack each named folder is mounted in, as <under>/<name>."`
+	Under string `json:"under" doc:"The directory in the stack each named directory is mounted in, as <under>/<name>."`
 
 	// Label What the stack calls the folders, such as Shares.
-	Label string `json:"label" doc:"What the stack calls the folders, such as Shares."`
+	Label string `json:"label" doc:"What the stack calls the directories, such as Shares."`
 
 	// Description What the stack does with them.
 	Description string `json:"description,omitempty" doc:"What the stack does with them."`
 
 	// ReadOnly Whether a new folder starts read-only.
-	ReadOnly bool `json:"read_only" doc:"Whether a new folder starts read-only; the operator may change it."`
+	ReadOnly bool `json:"read_only" doc:"Whether a new directory starts read-only; the operator may change it."`
 }
 
 // StackManifestService is what a manifest says about one of its services.
@@ -730,10 +730,10 @@ type StackManifestBackup struct {
 	Folders []StackManifestBackupFolder `json:"folders,omitempty" doc:"Directories worth backing up. None is backed up until it is added to a backup."`
 
 	// Prepare Unit inside the stack started before its folders are copied.
-	Prepare string `json:"prepare,omitempty" doc:"A oneshot unit inside the stack that is started and waited for before its folders are copied."`
+	Prepare string `json:"prepare,omitempty" doc:"A oneshot unit inside the stack that is started and waited for before its directories are copied."`
 
 	// After Unit inside the stack started after its folders are backed up.
-	After string `json:"after,omitempty" doc:"A oneshot unit inside the stack that is started and waited for after its folders are backed up, whether the backup succeeded or failed."`
+	After string `json:"after,omitempty" doc:"A oneshot unit inside the stack that is started and waited for after its directories are backed up, whether the backup succeeded or failed."`
 
 	// Restored Unit inside the stack started once after a restore.
 	Restored string `json:"restored,omitempty" doc:"A oneshot unit inside the stack that is started once after a restore, once the stack is running."`
@@ -749,13 +749,13 @@ type StackManifestBackupFolder struct {
 	Path string `json:"path,omitempty" doc:"A directory inside the stack."`
 
 	// Variable A path variable whose host directory is the folder.
-	Variable string `json:"variable,omitempty" doc:"A path variable whose host directory is the folder."`
+	Variable string `json:"variable,omitempty" doc:"A path variable whose host directory is backed up."`
 }
 
 // StackManifestBackupExclude is a pattern left out of a recommended folder.
 type StackManifestBackupExclude struct {
 	// Pattern Anchored with / or **/; only literals, *, ** and ?.
-	Pattern string `json:"pattern" doc:"Starts with / (the folder itself) or **/ (any depth); only literal characters, *, ** and ?."`
+	Pattern string `json:"pattern" doc:"Starts with / (the directory itself) or **/ (any depth); only literal characters, *, ** and ?."`
 	Reason  string `json:"reason"`
 }
 
@@ -1126,7 +1126,7 @@ type StackVariable struct {
 	InEnv bool `json:"in_env" doc:"The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment."`
 
 	// Kind env, secret, path or address. The operator's own are env or secret.
-	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's egress and port grants that name the variable use. The operator's own are env or secret."`
+	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The operator's own are env or secret."`
 
 	// Mount Where a path is bound inside the stack.
 	Mount string `json:"mount,omitempty" doc:"Where a path is bound inside the stack. Only for a path."`
@@ -1146,13 +1146,13 @@ type StackVariable struct {
 	ReadOnlyByOperator bool `json:"read_only_by_operator,omitempty" doc:"The operator binds the path read-only although the manifest asks for read-write. Only for a path."`
 
 	// FolderUID and FolderGID are who owns a path's folder now.
-	FolderUID *int64 `json:"folder_uid,omitempty" doc:"For a path with an owner or group: the uid that owns the folder now."`
-	FolderGID *int64 `json:"folder_gid,omitempty" doc:"For a path with an owner or group: the gid of the folder now."`
+	FolderUID *int64 `json:"folder_uid,omitempty" doc:"For a path with an owner or group: the uid that owns the directory now."`
+	FolderGID *int64 `json:"folder_gid,omitempty" doc:"For a path with an owner or group: the gid of the directory now."`
 	// StackUID and StackGID are this host's ids for the owner and group.
 	StackUID *int64 `json:"stack_uid,omitempty" doc:"This host's id for the path's owner; absent until it has one."`
 	StackGID *int64 `json:"stack_gid,omitempty" doc:"This host's id for the path's group; absent until it has one."`
 	// OwnerState How the folder's owner stands against the stack ids.
-	OwnerState string `json:"owner_state,omitempty" enum:"ok,own,root,group_differs" doc:"For a path with an owner or group and a folder: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's folder has another id for the same group)."`
+	OwnerState string `json:"owner_state,omitempty" enum:"ok,own,root,group_differs" doc:"For a path with an owner or group and a directory: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's directory has another id for the same group)."`
 
 	// Required An install or update waits until it has a value.
 	Required bool `json:"required" doc:"An install or update waits until it has a value, stored or a default. False for the operator's own."`
@@ -1230,25 +1230,25 @@ type StackVariableSet struct {
 // StackFolder is an added folder: a host folder the operator binds into the
 // stack on top of its manifest.
 type StackFolder struct {
-	Path       string    `json:"path" doc:"The host folder."`
+	Path       string    `json:"path" doc:"The host directory."`
 	Mount      string    `json:"mount" doc:"Where it is bound inside the stack."`
 	ReadOnly   bool      `json:"read_only" doc:"It is bound read-only."`
-	ShadowedBy string    `json:"shadowed_by,omitempty" doc:"What in the running manifest claims the same mount, or one above or under it. Such a folder is not bound: the manifest wins."`
-	FolderUID  *int64    `json:"folder_uid,omitempty" doc:"The uid that owns the folder; absent when the folder cannot be read."`
-	FolderGID  *int64    `json:"folder_gid,omitempty" doc:"The folder's gid; absent when the folder cannot be read."`
+	ShadowedBy string    `json:"shadowed_by,omitempty" doc:"What in the running manifest claims the same mount, or one above or under it. Such a directory is not bound: the manifest wins."`
+	FolderUID  *int64    `json:"folder_uid,omitempty" doc:"The uid that owns the directory; absent when the directory cannot be read."`
+	FolderGID  *int64    `json:"folder_gid,omitempty" doc:"The directory's gid; absent when the directory cannot be read."`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // StackFolderIn is one added folder in StackFoldersSet.
 type StackFolderIn struct {
-	Path     string `json:"path" minLength:"1" maxLength:"4096" doc:"An existing folder on the host, under the same rules as a path variable's value."`
-	Mount    string `json:"mount" minLength:"1" maxLength:"4096" doc:"Where to bind it inside the stack: an absolute path that no grant or other folder claims, nor one above or under it."`
+	Path     string `json:"path" minLength:"1" maxLength:"4096" doc:"An existing directory on the host, under the same rules as a path variable's value."`
+	Mount    string `json:"mount" minLength:"1" maxLength:"4096" doc:"Where to bind it inside the stack: an absolute path that no grant or other directory claims, nor one above or under it."`
 	ReadOnly bool   `json:"read_only" doc:"Bind it read-only."`
 }
 
 // StackFoldersSet replaces a stack's added folders.
 type StackFoldersSet struct {
-	Folders []StackFolderIn `json:"folders" maxItems:"32" doc:"Every added folder; one left out is no longer bound. A change takes effect at the stack's next restart."`
+	Folders []StackFolderIn `json:"folders" maxItems:"32" doc:"Every added directory; one left out is no longer bound. A change takes effect at the stack's next restart."`
 }
 
 // StackLinkDirection is a stack link's direction from one stack's perspective.
@@ -1309,7 +1309,7 @@ type StackEgressIn struct {
 
 // StackEgressSet replaces a stack's added egress entries.
 type StackEgressSet struct {
-	Egress []StackEgressIn `json:"egress" maxItems:"64" doc:"Every added egress entry; one left out is removed. Changes take effect live without a restart."`
+	Egress []StackEgressIn `json:"egress" maxItems:"64" doc:"Every added outbound access entry; one left out is removed. Changes take effect live without a restart."`
 }
 
 // StackNetworkKind identifies a network node in a stack's network view.
@@ -1449,12 +1449,12 @@ type StackUpdateAll struct {
 // StackFolderCreate makes a path variable's folder.
 type StackFolderCreate struct {
 	Place  string `json:"place,omitempty" maxLength:"4096" doc:"The Pool or Cache to make it on, by its mount path (/pool). Empty: the host's only one."`
-	Folder string `json:"folder,omitempty" maxLength:"64" doc:"The folder's name there. Empty: the stack's name."`
+	Folder string `json:"folder,omitempty" maxLength:"64" doc:"The directory's name there. Empty: the stack's name."`
 }
 
 // StackFolderOwn changes the owner of a path variable's folder.
 type StackFolderOwn struct {
-	Confirm string `json:"confirm" minLength:"1" maxLength:"4096" doc:"The folder's path, typed to confirm: the change cannot be undone."`
+	Confirm string `json:"confirm" minLength:"1" maxLength:"4096" doc:"The directory's path, typed to confirm: the change cannot be undone."`
 }
 
 // StackID is this host's id for a user or group name its stacks declare.

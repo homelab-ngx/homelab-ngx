@@ -141,11 +141,11 @@ func TestPlanRestoreChecklistVersionAndMissingArray(t *testing.T) {
 	}
 
 	f2 := plan.Stacks[1]
-	if f2.ErrorCode != RestorePlanErrUpdateRequired || f2.Error != "Update this server to core 0.9.0 or later first" {
+	if f2.ErrorCode != RestorePlanErrUpdateRequired || f2.Error != "Update this server to Live Extension 0.9.0 or later first" {
 		t.Errorf("format 2 stack = %+v", f2)
 	}
 	m2 := plan.Stacks[2]
-	if m2.ErrorCode != RestorePlanErrUpdateRequired || m2.Error != "Update this server to core 0.9.5 or later first" {
+	if m2.ErrorCode != RestorePlanErrUpdateRequired || m2.Error != "Update this server to Live Extension 0.9.5 or later first" {
 		t.Errorf("manifest 2.0 stack = %+v", m2)
 	}
 	al := plan.Stacks[3]
@@ -373,7 +373,7 @@ func TestStartRestoreRefusesNewerFormatAndMissingArray(t *testing.T) {
 	})
 	_, err := h.svc.StartRestore(ctx, d.Id, RestoreStartInput{Stacks: []RestoreStackRequest{{Stack: "pgcheck", SnapshotId: "snap-new"}}})
 	var inv *InvalidError
-	if !errors.As(err, &inv) || inv.Code != "update_required" || inv.Msg != "Update this server to core 0.9.0 or later first" {
+	if !errors.As(err, &inv) || inv.Code != "update_required" || inv.Msg != "Update this server to Live Extension 0.9.0 or later first" {
 		t.Fatalf("newer format err = %v, want InvalidError(update_required)", err)
 	}
 

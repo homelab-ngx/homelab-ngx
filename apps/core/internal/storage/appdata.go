@@ -27,9 +27,9 @@ const mountWatchInterval = 5 * time.Second
 var (
 	// ErrAppDataInUse is changing the app-data folder while added stacks still
 	// have their state in the current folder.
-	ErrAppDataInUse = errors.New("stacks still have their state in the current app-data folder")
+	ErrAppDataInUse = errors.New("stacks still have their state in the current app-data directory")
 	// ErrInvalidFolder is an app-data folder name that is not one valid folder.
-	ErrInvalidFolder = errors.New("a folder name is letters, digits, '.', '_' and '-'")
+	ErrInvalidFolder = errors.New("a directory name uses letters, digits, '.', '_' and '-'")
 	// ErrReadOnly is a change to an array that is mounted read-only.
 	ErrReadOnly = errors.New("the array is mounted read-only")
 )

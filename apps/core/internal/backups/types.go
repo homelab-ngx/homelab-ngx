@@ -11,7 +11,7 @@ import (
 // Exclude is one skip pattern with the reason it is skipped.
 type Exclude struct {
 	// Pattern Anchored at the folder: starts with / or **/ and uses only literals, *, ** and ?.
-	Pattern string `json:"pattern" doc:"Anchored at the folder: starts with / or **/ and uses only literals, *, ** and ?."`
+	Pattern string `json:"pattern" doc:"Anchored at the directory: starts with / or **/ and uses only literals, *, ** and ?."`
 	Reason  string `json:"reason"`
 }
 
@@ -91,7 +91,7 @@ type S3Settings struct {
 	Endpoint    string `json:"endpoint" doc:"The provider's S3 endpoint, e.g. https://s3.eu-central-003.backblazeb2.com."`
 	Region      string `json:"region"`
 	Bucket      string `json:"bucket"`
-	Prefix      string `json:"prefix" doc:"Folder inside the bucket; empty for the bucket's root."`
+	Prefix      string `json:"prefix" doc:"Directory inside the bucket; empty for the bucket's root."`
 	AccessKeyId string `json:"access_key_id"`
 }
 
@@ -267,11 +267,11 @@ type SourceInput struct {
 	// Stack kind stack: the stack.
 	Stack string `json:"stack,omitempty" doc:"kind stack: the stack."`
 	// SkipFolders kind stack: keys of recommended folders of the stack to leave out.
-	SkipFolders []string `json:"skip_folders,omitempty" doc:"kind stack: keys of recommended folders of the stack to leave out."`
+	SkipFolders []string `json:"skip_folders,omitempty" doc:"kind stack: keys of recommended directories of the stack to leave out."`
 	// Path kind path: an absolute folder on the host.
-	Path string `json:"path,omitempty" doc:"kind path: an absolute folder on the host."`
+	Path string `json:"path,omitempty" doc:"kind path: an absolute directory on the host."`
 	// RemotePath kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root.
-	RemotePath *string `json:"remote_path,omitempty" doc:"kind path: folder at an s3 destination. Absent mirrors the host path; an empty string is the destination's root."`
+	RemotePath *string `json:"remote_path,omitempty" doc:"kind path: directory at an s3 destination. Absent mirrors the host path; an empty string is the destination's root."`
 	// Excludes Extra skip patterns, on top of the ones a stack declares.
 	Excludes []Exclude `json:"excludes,omitempty" doc:"Extra skip patterns, on top of the ones a stack declares."`
 	// SizeOnly s3: treat a file as unchanged when its size is, ignoring its modification time. For a copy that another tool uploaded.
@@ -286,7 +286,7 @@ type SourceFolder struct {
 	Skipped  bool      `json:"skipped"`
 	Excludes []Exclude `json:"excludes"`
 	// Problem Why the folder cannot be backed up right now; empty when it can.
-	Problem string `json:"problem" doc:"Why the folder cannot be backed up right now; empty when it can."`
+	Problem string `json:"problem" doc:"Why the directory cannot be backed up right now; empty when it can."`
 }
 
 // Source is a backup source with what it resolves to right now.
@@ -301,9 +301,9 @@ type Source struct {
 
 	Label string `json:"label"`
 	// HostPath kind path: the folder on the host; empty for stack and server sources.
-	HostPath string `json:"host_path" doc:"kind path: the folder on the host; empty for stack and server sources."`
+	HostPath string `json:"host_path" doc:"kind path: the directory on the host; empty for stack and server sources."`
 	// Folders kind stack: the stack's recommended folders right now, with skipped ones marked.
-	Folders []SourceFolder `json:"folders" doc:"kind stack: the stack's recommended folders right now, with skipped ones marked."`
+	Folders []SourceFolder `json:"folders" doc:"kind stack: the stack's recommended directories right now, with skipped ones marked."`
 	// Problem Why the source cannot be backed up right now; empty when it can.
 	Problem string `json:"problem" doc:"Why the source cannot be backed up right now; empty when it can."`
 }
@@ -448,9 +448,9 @@ type BackupRunStep struct {
 	Kind   BackupStepKind   `json:"kind"`
 	Result BackupStepResult `json:"result"`
 	// Count Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy.
-	Count int `json:"count" doc:"Stacks for dumps, snapshots for snapshots/cleanup, or folders for copy."`
+	Count int `json:"count" doc:"Stacks for dumps, snapshots for snapshots/cleanup, or directories for copy."`
 	// LiveCount For copy: how many folders were read live instead of from a snapshot.
-	LiveCount  int        `json:"live_count" doc:"For copy: how many folders were read live instead of from a snapshot."`
+	LiveCount  int        `json:"live_count" doc:"For copy: how many directories were read live instead of from a snapshot."`
 	StartedAt  *time.Time `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	Error      string     `json:"error"`
@@ -509,7 +509,7 @@ type BackupPreviewItem struct {
 	// Errors Files that could not be compared.
 	Errors int64 `json:"errors" doc:"Files that could not be compared."`
 	// NewSample The first 100 new paths, relative to the folder.
-	NewSample     []string `json:"new_sample" doc:"The first 100 new paths, relative to the folder."`
+	NewSample     []string `json:"new_sample" doc:"The first 100 new paths, relative to the directory."`
 	ChangedSample []string `json:"changed_sample"`
 	ExtraSample   []string `json:"extra_sample"`
 }
@@ -543,7 +543,7 @@ type StackCoverage struct {
 	// Running Whether the stack's container is running.
 	Running bool `json:"running" doc:"Whether the stack's container is running."`
 	// Prepare The unit the stack asks to run before its folders are copied; empty for none.
-	Prepare string `json:"prepare" doc:"The unit the stack asks to run before its folders are copied; empty for none."`
+	Prepare string `json:"prepare" doc:"The unit the stack asks to run before its directories are copied; empty for none."`
 	// CoveredBy The enabled backups with a destination that include this stack; empty means not backed up.
 	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack; empty means not backed up."`
 	// Ignored The operator chose to permanently ignore warnings for this stack.
@@ -558,9 +558,9 @@ type FolderCoverage struct {
 	HostPath string    `json:"host_path"`
 	Excludes []Exclude `json:"excludes"`
 	// Problem Why the folder cannot be resolved; empty when it can.
-	Problem string `json:"problem" doc:"Why the folder cannot be resolved; empty when it can."`
+	Problem string `json:"problem" doc:"Why the directory cannot be resolved; empty when it can."`
 	// CoveredBy The enabled backups with a destination that include this stack without skipping this folder.
-	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack without skipping this folder."`
+	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack without skipping this directory."`
 }
 
 // IgnoredStackInput identifies one stack to ignore for backup coverage warnings.
@@ -875,7 +875,7 @@ type RestoreFolderOverride struct {
 type RestoreStackRequest struct {
 	Stack           string                  `json:"stack" minLength:"1"`
 	SnapshotId      string                  `json:"snapshot_id,omitempty"`
-	RestoreSettings bool                    `json:"restore_settings,omitempty" doc:"For an installed stack, also restore variables, links, added folders and egress from stack.json."`
+	RestoreSettings bool                    `json:"restore_settings,omitempty" doc:"For an installed stack, also restore variables, links, added directories and outbound access from stack.json."`
 	RestoreVersion  bool                    `json:"restore_version,omitempty" doc:"For an installed stack, also restore the snapshot's stack commit and nixpkgs revision."`
 	Folders         []RestoreFolderOverride `json:"folders,omitempty"`
 }

@@ -33,10 +33,10 @@ const treeTimeout = 2 * time.Minute
 
 // ErrOutsideRoots means the path is neither in a browse root nor on the way
 // to one.
-var ErrOutsideRoots = errors.New("the path is outside the folders that can be browsed")
+var ErrOutsideRoots = errors.New("the path is outside the directories that can be browsed")
 
 // ErrNoSuchFolder means the path is in a browse root but is not a folder.
-var ErrNoSuchFolder = errors.New("no such folder")
+var ErrNoSuchFolder = errors.New("no such directory")
 
 // FolderSource lists host folders that are browse roots besides the
 // subvolumes; *stacks.Service satisfies it.

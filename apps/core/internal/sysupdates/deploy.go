@@ -68,7 +68,7 @@ var deploySteps = map[string][]string{
 
 var stepWords = map[string]string{
 	StepFetch: "Fetch", StepBuild: "Build", StepPrepare: "Prepare", StepVerify: "Verify signature", StepDownload: "Download",
-	StepInstall: "Install for next reboot", StepApply: "Apply core", StepRestart: "Restart", StepHealth: "Health check",
+	StepInstall: "Install for next reboot", StepApply: "Apply Live Extension", StepRestart: "Restart", StepHealth: "Health check",
 }
 
 // withSteps gives a record its steps. One written before records carried
@@ -87,6 +87,9 @@ func withSteps(d CoreDeploy) CoreDeploy {
 				d.Step = step
 			}
 		}
+		if d.Step == "" && d.Phase == "Apply core" && slices.Contains(d.Steps, StepApply) {
+			d.Step = StepApply
+		}
 		if d.Step == "" && (d.Phase == "Roll back" || d.Result == DeployRolledBack) && slices.Contains(d.Steps, StepHealth) {
 			d.Step = StepHealth
 		}
@@ -102,7 +105,7 @@ type CoreDeploy struct {
 	Id          int64      `json:"id" doc:"Start time in unix milliseconds."`
 	Kind        string     `json:"kind" enum:"build,download,core-update,image-update,install"`
 	Rev         string     `json:"rev" doc:"The commit of main a build is of; empty until it is fetched, and for every other kind."`
-	Version     string     `json:"version,omitempty" doc:"The image or core version built, downloaded or installed."`
+	Version     string     `json:"version,omitempty" doc:"The OS Image or Live Extension version built, downloaded or installed."`
 	Phase       string     `json:"phase" doc:"What it is doing now, or did last, in words. Read step for where it is."`
 	Steps       []string   `json:"steps" enum:"fetch,build,prepare,verify,download,install,apply,restart,health" doc:"The steps this kind of operation goes through, in order."`
 	Step        string     `json:"step,omitempty" enum:"fetch,build,prepare,verify,download,install,apply,restart,health" doc:"The step it is on, or stopped on. A healthy operation has done every step. Absent before the first."`

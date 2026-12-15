@@ -27,7 +27,7 @@ const maxEdit = 1 << 20
 
 var (
 	// ErrNoSuchFile means the path is in a browse root but nothing is there.
-	ErrNoSuchFile = errors.New("no such file or folder")
+	ErrNoSuchFile = errors.New("no such file or directory")
 	// ErrNotAFile means the path is a folder or a device, not a file.
 	ErrNotAFile = errors.New("not a regular file")
 	// ErrSymlink means the path is a symlink, which is not written through.
@@ -35,13 +35,13 @@ var (
 	// ErrChangedOnDisk means the file changed since the editor read it.
 	ErrChangedOnDisk = errors.New("the file changed on disk since it was read")
 	// ErrExists means a new file's path is taken.
-	ErrExists = errors.New("a file or folder with that name exists")
+	ErrExists = errors.New("a file or directory with that name exists")
 	// ErrIsRoot means the path is a browse root, which is not deleted here.
-	ErrIsRoot = errors.New("a subvolume, mounted partition or stack folder is not deleted here")
+	ErrIsRoot = errors.New("a subvolume, mounted partition or stack directory is not deleted here")
 	// ErrHoldsRoot means the folder holds a browse root.
-	ErrHoldsRoot = errors.New("the folder holds a subvolume, mounted partition or stack folder")
+	ErrHoldsRoot = errors.New("the directory holds a subvolume, mounted partition or stack directory")
 	// ErrMountPoint means something is mounted in the folder.
-	ErrMountPoint = errors.New("something is mounted in the folder")
+	ErrMountPoint = errors.New("something is mounted in the directory")
 	// ErrTooLarge means the content is over maxEdit.
 	ErrTooLarge = errors.New("the file is larger than 1 MiB")
 )

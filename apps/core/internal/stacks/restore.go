@@ -24,7 +24,7 @@ type UpdateRequiredError struct {
 
 func (e *UpdateRequiredError) Error() string {
 	if e.CoreVersion != "" {
-		return fmt.Sprintf("Update this server to core %s or later first", e.CoreVersion)
+		return fmt.Sprintf("Update this server to Live Extension %s or later first", e.CoreVersion)
 	}
 	return "Update this server first"
 }
@@ -98,7 +98,7 @@ func (s *Service) CheckRestoreManifest(rawManifest json.RawMessage, minVersion, 
 	if err == nil && ver.isStr && ver.major > ManifestMajor {
 		return &UpdateRequiredError{
 			CoreVersion: coreVersion,
-			Reason:      fmt.Sprintf("manifest version %q requires a newer core", ver.raw),
+			Reason:      fmt.Sprintf("manifest version %q requires a newer Live Extension", ver.raw),
 		}
 	}
 	_, err = s.readStored(string(rawManifest), minVersion)

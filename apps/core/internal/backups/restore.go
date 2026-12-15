@@ -59,7 +59,7 @@ type preparedRestoreStack struct {
 
 func updateRequiredMessage(coreVersion string) string {
 	if strings.TrimSpace(coreVersion) != "" {
-		return fmt.Sprintf("Update this server to core %s or later first", strings.TrimSpace(coreVersion))
+		return fmt.Sprintf("Update this server to Live Extension %s or later first", strings.TrimSpace(coreVersion))
 	}
 	return "Update this server first"
 }
@@ -588,7 +588,7 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 			if info.NewerCommit && !stReq.RestoreVersion {
 				if len(raw.Stacks) == 1 {
 					return BackupRestoreOperation{}, httpx.Conflict("newer_stack_version",
-						"backup data for stack %q is from a newer commit than installed; tick Restore version to restore it", snap.Stack)
+						"backup data for stack %q is from a newer commit than installed; enable Restore version to restore it", snap.Stack)
 				}
 				prepared = append(prepared, preparedRestoreStack{
 					stack:      snap.Stack,

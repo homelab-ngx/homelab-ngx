@@ -316,7 +316,7 @@ func statfs(path string) (total, free uint64, err error) {
 
 // ErrNotAPlace is a folder asked for somewhere that is not a mounted array,
 // or under a name that is not one folder.
-var ErrNotAPlace = errors.New("a folder is made on a mounted Pool or Cache")
+var ErrNotAPlace = errors.New("a directory is created on a mounted Pool or Cache")
 
 var folderNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 

@@ -149,7 +149,7 @@ func (s *Service) Add(ctx context.Context, given string) (Marketplace, error) {
 		return Marketplace{}, httpx.BadRequest("invalid_source", "%q is not a git repo: use %s", strings.TrimSpace(given), source.Forms)
 	}
 	if src.Dir() != "" {
-		return Marketplace{}, httpx.BadRequest("invalid_source", "%q names folder %s of a repo: a marketplace is a whole repo, with %s at its root", strings.TrimSpace(given), src.Dir(), IndexFile)
+		return Marketplace{}, httpx.BadRequest("invalid_source", "%q names directory %s of a repository: a marketplace is a whole repository, with %s at its root", strings.TrimSpace(given), src.Dir(), IndexFile)
 	}
 	rows, err := s.st.Queries().ListMarketplaces(ctx)
 	if err != nil {
@@ -490,7 +490,7 @@ func (s *Service) fetchIndex(ctx context.Context, given string, old cache) (Inde
 		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%v", err)
 	}
 	if src.Dir() != "" {
-		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%s names a folder: a marketplace is a whole repo, with %s at its root", given, IndexFile)
+		return Index{}, "", 0, httpx.Unprocessable("invalid_source", "%s names a directory: a marketplace is a whole repository, with %s at its root", given, IndexFile)
 	}
 	if !public(src) {
 		return Index{}, "", 0, httpx.Unprocessable("not_public", "%s: %v", given, ErrNotPublic)

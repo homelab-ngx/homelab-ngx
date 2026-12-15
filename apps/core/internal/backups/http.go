@@ -136,7 +136,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "previewBackup", Method: http.MethodPost, Path: "/backups/{id}/preview", Tags: tags,
 		Summary: "Start a preview: what a run would do, without copying.", DefaultStatus: http.StatusAccepted,
-		Description: "Compares every folder with its S3 destinations and changes nothing there. " +
+		Description: "Compares every directory with its S3 destinations and changes nothing there. " +
 			"Restic destinations are left out, and no prepare step runs. It replaces the backup's earlier " +
 			"preview; read it with `GET /backups/{id}/preview`. Errors: `404 unknown_backup`; " +
 			"`409 already_running`; `409 shutting_down`; `409 not_ready`; `409 nothing_to_preview` when " +
@@ -156,13 +156,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Run history of one backup (newest first).", http.StatusNotFound), h.listBackupRuns)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getBackupRun", Method: http.MethodGet, Path: "/backup-runs/{run}", Tags: tags,
-		Summary: "One run with its result per destination and folder.",
+		Summary: "One run with its result per destination and directory.",
 		Description: "While the run is in flight the items and `progress` are live; poll it. A run that is " +
 			"still preparing (prepare steps, database snapshot) has no items yet.",
 		Errors: []int{http.StatusNotFound},
 	}, h.getBackupRun)
 	httpx.Register(a, httpx.ScopeRead, read("getBackupCoverage", http.MethodGet, "/backup-coverage",
-		"Every installed stack, its recommended folders and the backups that include them."), h.getBackupCoverage)
+		"Every installed stack, its recommended directories and the backups that include them."), h.getBackupCoverage)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "ignoreBackupStack", Method: http.MethodPost, Path: "/backup-coverage/ignored", Tags: tags,
 		Summary: "Permanently ignore a stack for backup coverage warnings.", DefaultStatus: http.StatusNoContent,
@@ -277,7 +277,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "browseBackupDestinationServer", Method: http.MethodGet,
 		Path: "/backup-destinations/{id}/browse/servers/{server}", Tags: tags,
-		Summary: "List one server's stacks, server settings snapshots and custom paths in a restic destination.",
+		Summary: "List one server's stacks, Server Settings snapshots and custom directories in a restic destination.",
 		Description: "Reads the repository through the runner's sandbox. " +
 			"Errors: `400`, `404 unknown_destination`, `404 unknown_server`, `502 destination_unreachable`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
@@ -293,7 +293,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "browseBackupDestinationSnapshot", Method: http.MethodGet,
 		Path: "/backup-destinations/{id}/browse/snapshots/{snapshot}", Tags: tags,
-		Summary: "Inspect one homelab-ngx snapshot: metadata and, for a stack, its folders with sizes.",
+		Summary: "Inspect one homelab-ngx snapshot: metadata and, for a stack, its directories with sizes.",
 		Description: "Reads the repository through the runner's sandbox without returning secrets or individual file listings. " +
 			"Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
@@ -302,8 +302,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "planBackupRestore", Method: http.MethodPost,
 		Path: "/backup-destinations/{id}/restore-plan", Tags: tags,
-		Summary:     "Inspect selected stack snapshots and build the restore folder checklist.",
-		Description: "Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core, targets on a missing array, and installed-stack guards (previous copy, newer commit).",
+		Summary:     "Inspect selected stack snapshots and build the restore directory checklist.",
+		Description: "Reads `/homelab/stack.json` and directory sizes through the runner without modifying anything. Flags snapshots requiring a newer Live Extension, targets on a missing array, and installed-stack guards (previous copy, newer commit).",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.planRestore)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
@@ -313,7 +313,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		DefaultStatus: http.StatusAccepted,
 		Description: "Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. " +
 			"Uninstalled stacks are installed from `stack.json`; explicitly picked installed stacks restore data into a fresh state directory and keep the old state as `<name>.old`. " +
-			"Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.",
+			"Errors: `400` on invalid input, missing array target, or snapshot requiring a newer Live Extension (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.startRestore)
 	httpx.Register(a, httpx.ScopeRead, read("listBackupRestores", http.MethodGet, "/backup-restores",
@@ -325,7 +325,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Path: "/backup-restores/{id}/cancel", Tags: tags,
 		Summary:       "Stop a running backup restore operation.",
 		DefaultStatus: http.StatusNoContent,
-		Description:   "Stops the current extraction or start and marks remaining stacks as cancelled. Errors: `404 unknown_restore`; `409 not_running`.",
+		Description:   "Stops the current extraction or start and marks remaining stacks as canceled. Errors: `404 unknown_restore`; `409 not_running`.",
 		Errors:        []int{http.StatusNotFound, http.StatusConflict},
 	}, h.cancelRestore)
 }

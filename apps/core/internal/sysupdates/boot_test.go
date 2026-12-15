@@ -232,7 +232,7 @@ func TestInstallRelease(t *testing.T) {
 	if err := x.run(context.Background()); err == nil {
 		t.Fatal("an install whose core went back reported success")
 	}
-	if d := record(t, x); d.Result != DeployRolledBack || activeCore() != "1" || !strings.Contains(d.Reason, "image 2 is installed") || len(f.CallsMatching("shutdown")) != 0 {
+	if d := record(t, x); d.Result != DeployRolledBack || activeCore() != "1" || !strings.Contains(d.Reason, "OS Image 2 is installed and pending reboot") || len(f.CallsMatching("shutdown")) != 0 {
 		t.Fatalf("record = %+v, core %s, order %v", d, activeCore(), order)
 	}
 }

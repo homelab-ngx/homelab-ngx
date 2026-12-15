@@ -44,7 +44,7 @@ const (
 
 // Errors of the boot operations.
 var (
-	ErrNoSuchVersion = errors.New("that image version is not installed")
+	ErrNoSuchVersion = errors.New("that OS Image version is not installed")
 	ErrBadBootMode   = errors.New(`mode: "once" or "default"`)
 	ErrBadTime       = errors.New(`at: a time of day such as 03:30, or "" for never`)
 )

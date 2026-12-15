@@ -1082,7 +1082,7 @@ const MachineIDFile = "/var/lib/homelab/machine-id"
 // /var's are.
 func seedVar(dir string, setup Setup) error {
 	if _, err := os.Stat(filepath.Join(dir, "lib", "extensions", "homelab-core.raw")); err != nil {
-		return fmt.Errorf("the core extension is not in the new /var: %w", err)
+		return fmt.Errorf("the Live Extension is not in the new /var: %w", err)
 	}
 	p := filepath.Join(dir, strings.TrimPrefix(SetupFile, "/var/"))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

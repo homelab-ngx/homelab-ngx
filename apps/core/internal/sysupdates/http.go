@@ -19,8 +19,8 @@ func NewHTTP(mod *Module) *HTTP { return &HTTP{mod: mod} }
 type (
 	bootIn struct {
 		Body struct {
-			Version string `json:"version" doc:"An installed image version; empty with mode default: the newest again."`
-			Mode    string `json:"mode" enum:"once,default" doc:"once: at the next reboot only. default: every boot, until the next image is installed."`
+			Version string `json:"version" doc:"An installed OS Image version; empty with mode default selects the newest version."`
+			Mode    string `json:"mode" enum:"once,default" doc:"once: at the next reboot only. default: every boot, until the next OS Image is installed."`
 			Reboot  bool   `json:"reboot,omitempty" doc:"Reboot after the answer."`
 		}
 	}
@@ -52,8 +52,9 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.getDeploys)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getImageStatus", Method: http.MethodGet, Path: "/system-updates/image", Tags: tags,
-		Summary: "The booted, installed and staged versions of the image and the core extension.",
-		Errors:  []int{http.StatusConflict},
+		Summary:     "The active, installed, pending reboot, fallback, failed and staged versions of the OS Image and Live Extension.",
+		Description: "Reports the OS Image and Live Extension versions separately from the latest published Release.",
+		Errors:      []int{http.StatusConflict},
 	}, h.getImage)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getReleaseChangelog", Method: http.MethodGet, Path: "/system-updates/changelog", Tags: tags,
@@ -64,30 +65,30 @@ func (h *HTTP) Register(a httpx.APIs) {
 			DefaultStatus: http.StatusAccepted, Errors: []int{http.StatusBadRequest, http.StatusConflict}}
 	}
 	httpx.Register(a, httpx.ScopeOperator, imageOp("buildImage", "/system-updates/image/build",
-		"Build the image and the core extension from main.",
-		"Fetches main and runs image/build.sh; the result is staged in the update folder. Follow it in /system-updates/deploys."), h.build)
+		"Build the OS Image and Live Extension from main.",
+		"Fetches main and runs image/build.sh; the result is staged in the update directory. Follow it in /system-updates/deploys."), h.build)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("downloadRelease", "/system-updates/image/download",
-		"Look for a newer release and download it.",
-		"Asks the release server for its newest release and, when it is newer than what the host has, downloads it, checks its signed checksums and stages it in the update folder. Nothing is installed. Follow it in /system-updates/deploys."), h.download)
+		"Look for a newer Release and download it.",
+		"Checks the release server for its newest Release and, when its OS Image or Live Extension is newer than what the host has, downloads it, checks its signed checksums and stages it in the update directory. Nothing is installed. Follow it in /system-updates/deploys."), h.download)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("updateCoreExtension", "/system-updates/image/core",
-		"Update the core extension, without a reboot.",
-		"Merges the newest staged core extension and restarts the daemon and Caddy; if they do not come back, the version before goes back."), h.updateCore)
+		"Update the Live Extension without a reboot.",
+		"Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. If health checks fail, the previous Live Extension version is restored and the failed version is marked so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead."), h.updateCore)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("installImage", "/system-updates/image/install",
-		"Install the newest staged image into the free slot.",
-		"It boots at the next reboot, which this can start now or at a time. A version that does not boot falls back to the one before by itself."), h.install)
+		"Install the newest staged OS Image into the inactive slot.",
+		"Writes the OS Image as Pending reboot. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM. If the new OS Image fails to boot, the host falls back to the previous slot automatically."), h.install)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("installRelease", "/system-updates/image/release",
-		"Install what is staged, the image and the core extension, in one operation.",
-		"The image goes into the free slot, then the core extension is merged and checked (the version before goes back when it does not start), then the reboot choice applies. Follow it in /system-updates/deploys."), h.installRelease)
+		"Install the staged OS Image and Live Extension in one operation.",
+		"Writes the staged OS Image to the inactive slot (Pending reboot), then handles the staged Live Extension. When the Live Extension requires the new OS Image or reboot is now, Live Extension activation is deferred until that boot (Pending reboot); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in /system-updates/deploys."), h.installRelease)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "bootImage", Method: http.MethodPost, Path: "/system-updates/image/boot", Tags: tags,
-		Summary:     "Boot another installed image version, once or by default.",
-		Description: "The way back to the version before, and the way to try a version again that failed its boots: one that comes up counts as good again. A default lasts until the next image is installed.",
+		Summary:     "Boot another installed OS Image version, once or by default.",
+		Description: "Selects an earlier OS Image version or retries one that failed its boots: a version that boots cleanly counts as good again. A default lasts until the next OS Image is installed.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.boot)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "setImageAutoInstall", Method: http.MethodPut, Path: "/system-updates/image/auto-install", Tags: tags,
-		Summary:     "The time of day a downloaded release installs by itself.",
-		Description: "At that time a staged release is installed as installRelease does, with a reboot at once when it brings a new image. Each release is tried once.",
+		Summary:     "The time of day a downloaded Release installs automatically.",
+		Description: "At that time a staged Release is installed as installRelease does, rebooting immediately when it includes a new OS Image and restarting System Services without a reboot when only the Live Extension changes. Each Release is tried once.",
 		Errors:      []int{http.StatusBadRequest, http.StatusConflict},
 	}, h.autoInstall)
 }

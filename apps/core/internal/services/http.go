@@ -32,7 +32,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.listServices)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "listCoreServices", Method: http.MethodGet, Path: "/core-services", Tags: tags,
-		Summary: "Critical systemd-owned units on the host, read-only.",
+		Summary: "System Services managed by systemd on the host, read-only.",
 	}, h.listCoreServices)
 	for _, op := range []struct{ id, action, summary string }{
 		{"startService", "start", "Start a service unit inside a stack."},

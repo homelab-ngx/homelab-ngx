@@ -198,7 +198,7 @@ func TestACoreThatNeedsANewerImageWaitsForIt(t *testing.T) {
 		t.Fatal("a core that needs a newer image was applied")
 	}
 	d := record(t, x)
-	if d.Result != DeployFailed || !strings.Contains(d.Reason, "core 2 needs image 2 or newer") || activeCore() != "1" {
+	if d.Result != DeployFailed || !strings.Contains(d.Reason, "Live Extension 2 requires OS Image 2 or newer") || activeCore() != "1" {
 		t.Fatalf("record = %+v, active %s", d, activeCore())
 	}
 	if n := len(f.CallsMatching(sysupdateBin)); n != 0 {
@@ -252,7 +252,7 @@ func TestACoreThatNeedsAHigherImageLevelWaitsForIt(t *testing.T) {
 		t.Fatal("a core that needs a higher image level was applied")
 	}
 	d := record(t, x)
-	if d.Result != DeployFailed || !strings.Contains(d.Reason, "core 2 needs image level 2 or higher, and the host runs image 1") || activeCore() != "1" {
+	if d.Result != DeployFailed || !strings.Contains(d.Reason, "Live Extension 2 requires OS Image level 2 or higher, and the host runs OS Image 1") || activeCore() != "1" {
 		t.Fatalf("record = %+v, active %s", d, activeCore())
 	}
 	if n := len(f.CallsMatching(sysupdateBin)); n != 0 {

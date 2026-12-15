@@ -43,7 +43,7 @@ const (
 )
 
 // errStartCancelled is a start's error when a stop ended its health wait.
-var errStartCancelled = errors.New("cancelled by stop")
+var errStartCancelled = errors.New("canceled by stop")
 
 // operation is one start, stop, restart, update or rollback of a stack. They take
 // minutes (a build, a boot, a health check), so they run in the background

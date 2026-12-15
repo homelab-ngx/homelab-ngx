@@ -10,7 +10,7 @@ import (
 
 // DraftFile is one file of a draft's repo.
 type DraftFile struct {
-	Path    string `json:"path" doc:"The file's path in the repo, with / between folders."`
+	Path    string `json:"path" doc:"The file's path in the repo, with / between directories."`
 	Size    int64  `json:"size" doc:"Its size in bytes."`
 	Binary  bool   `json:"binary" doc:"A symlink, not UTF-8 text, or larger than 256 KiB: listed and kept, but not edited here, and content is empty."`
 	Content string `json:"content" doc:"The file's text; empty when binary is true."`
@@ -26,7 +26,7 @@ type StackFiles struct {
 // DraftChange is one change to a draft's files: a file written whole, or a
 // file deleted.
 type DraftChange struct {
-	Path    string  `json:"path" maxLength:"256" doc:"The file's path in the repo, with / between folders; nothing under .git."`
+	Path    string  `json:"path" maxLength:"256" doc:"The file's path in the repo, with / between directories; nothing under .git."`
 	Content *string `json:"content,omitempty" maxLength:"262144" doc:"The file's whole new text; a new path makes the file. Absent with delete."`
 	Delete  bool    `json:"delete,omitempty" doc:"Delete the file. homelab-stack.json and flake.nix cannot be deleted."`
 }
