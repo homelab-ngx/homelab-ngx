@@ -145,7 +145,7 @@ func updateCmd() *cli.Command {
 					if p, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil); err == nil {
 						scheduled = p.Scheduled
 					}
-					printUpdateStatus(*st, scheduled)
+					printUpdateStatus(*st, scheduled, extensionStatus(c.Context, *st))
 					return nil
 				},
 			},
@@ -167,8 +167,8 @@ func updateCmd() *cli.Command {
 			},
 			{
 				Name:  "image",
-				Usage: "Install the newest staged OS Image into the free slot for the next reboot",
-				Flags: []cli.Flag{&cli.StringFlag{Name: "reboot", Usage: `"now", or a time today such as 03:30 (omit to apply at the next reboot)`}},
+				Usage: "Write the newest staged OS Image to the inactive slot. Reboot to activate it.",
+				Flags: []cli.Flag{&cli.StringFlag{Name: "reboot", Usage: `"now" or a time today such as 03:30. Omit to leave the reboot unscheduled.`}},
 				Action: func(c *cli.Context) error {
 					return runDeploy(c, "/system-updates/image/install", map[string]string{"reboot": c.String("reboot")})
 				},
@@ -177,7 +177,67 @@ func updateCmd() *cli.Command {
 	}
 }
 
-func printUpdateStatus(st sysupdates.ImageStatus, scheduled *power.PowerScheduled) {
+type extensionVersions struct {
+	active, restart, reboot   string
+	fallback, unknown, staged []string
+}
+
+// The daemon remembers its startup version. Core.Active is the symlink
+// selected on disk, which changes before the services restart.
+func extensionStatus(ctx context.Context, st sysupdates.ImageStatus) extensionVersions {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	core := st.Core
+	v := extensionVersions{staged: core.Available}
+	if d, err := call[system.Version](ctx, http.MethodGet, "/version", nil); err == nil && d.Version != "dev" {
+		v.active = d.Version
+	}
+	selected := slices.Index(core.Installed, core.Active)
+	if selected >= 0 && v.active != "" && core.Active != v.active {
+		v.restart = core.Active
+	}
+	for i, version := range core.Installed {
+		switch {
+		case version == v.active || version == v.restart || version == core.FellBackFrom:
+			continue
+		case v.active != "" && selected >= 0 && i > selected:
+			v.fallback = append(v.fallback, version)
+		default:
+			v.unknown = append(v.unknown, version)
+		}
+	}
+	if st.PendingReboot && len(v.staged) > 0 && v.staged[0] != core.FellBackFrom && deferredExtension(ctx, st) {
+		v.reboot, v.staged = v.staged[0], v.staged[1:]
+	}
+	return v
+}
+
+// A combined install that finished at the image step left the newest
+// staged extension for boot. A later download can replace that candidate,
+// so only use the latest operation and check the boot selection.
+func deferredExtension(ctx context.Context, st sysupdates.ImageStatus) bool {
+	deploys, err := call[[]sysupdates.CoreDeploy](ctx, http.MethodGet, "/system-updates/deploys", nil)
+	if err != nil || len(*deploys) == 0 {
+		return false
+	}
+	d := (*deploys)[0]
+	if d.Kind != sysupdates.KindInstall || d.Result != sysupdates.DeployHealthy || d.Step != sysupdates.StepInstall || d.Unchanged {
+		return false
+	}
+	target := st.Oneshot
+	if target == "" {
+		target = st.Default
+	}
+	for _, image := range st.Installed {
+		if image.State == "bad" || (target != "" && image.Version != target) {
+			continue
+		}
+		return image.Version == d.Version && image.Version != st.Booted && (image.State == "pending" || image.State == "good")
+	}
+	return false
+}
+
+func printUpdateStatus(st sysupdates.ImageStatus, scheduled *power.PowerScheduled, ext extensionVersions) {
 	fmt.Println("OS Image")
 	booted := st.Booted
 	if booted == "" {
@@ -238,43 +298,31 @@ func printUpdateStatus(st sysupdates.ImageStatus, scheduled *power.PowerSchedule
 
 	fmt.Println()
 	fmt.Println("Live Extension")
-	activeCore := st.Core.Active
-	if activeCore == "" {
-		activeCore = "Not installed"
+	if ext.active == "" {
+		ext.active = "Unknown"
 	}
-	fmt.Printf("  Active:          %s\n", activeCore)
-	activeCoreIdx := -1
-	if st.Core.Active != "" {
-		activeCoreIdx = slices.Index(st.Core.Installed, st.Core.Active)
+	fmt.Printf("  Active:          %s\n", ext.active)
+	if ext.restart != "" {
+		fmt.Printf("  Pending restart: %s\n", ext.restart)
 	}
-	var corePending, coreFallback, coreInstalled []string
-	for i, v := range st.Core.Installed {
-		if v == st.Core.Active || v == st.Core.FellBackFrom {
-			continue
-		}
-		switch {
-		case activeCoreIdx >= 0 && i < activeCoreIdx:
-			corePending = append(corePending, v)
-		case activeCoreIdx >= 0 && i > activeCoreIdx:
-			coreFallback = append(coreFallback, v)
-		default:
-			coreInstalled = append(coreInstalled, v)
-		}
+	if ext.reboot != "" {
+		fmt.Printf("  Pending reboot:  %s\n", ext.reboot)
 	}
-	if len(corePending) > 0 {
-		fmt.Printf("  Pending reboot:  %s\n", strings.Join(corePending, ", "))
+	if len(ext.fallback) > 0 {
+		fmt.Printf("  Fallback:        %s\n", strings.Join(ext.fallback, ", "))
 	}
-	if len(coreFallback) > 0 {
-		fmt.Printf("  Fallback:        %s\n", strings.Join(coreFallback, ", "))
-	}
-	if len(coreInstalled) > 0 {
-		fmt.Printf("  Installed:       %s\n", strings.Join(coreInstalled, ", "))
+	if len(ext.unknown) > 0 {
+		fmt.Printf("  Unknown:         %s\n", strings.Join(ext.unknown, ", "))
 	}
 	if st.Core.FellBackFrom != "" {
 		fmt.Printf("  Fell back from:  %s\n", st.Core.FellBackFrom)
 	}
-	if len(st.Core.Available) > 0 {
-		fmt.Printf("  Staged:          %s (install with: homelab update extension)\n", strings.Join(st.Core.Available, ", "))
+	if len(ext.staged) > 0 {
+		hint := ""
+		if ext.reboot == "" && ext.restart == "" {
+			hint = " (install with: homelab update extension)"
+		}
+		fmt.Printf("  Staged:          %s%s\n", strings.Join(ext.staged, ", "), hint)
 	}
 
 	fmt.Println()
