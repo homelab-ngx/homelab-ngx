@@ -725,6 +725,84 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/drafts/{name}": () => {
     throw missing("draft");
   },
+  "/jobs": (h) => {
+    const started = iso(h.now() - 10 * MIN);
+    const finished = iso(h.now() - 8 * MIN);
+    return {
+      jobs: [
+        {
+          id: 1,
+          feature: "backups",
+          action: "backup.run",
+          target: { kind: "backup", id: "1", label: "Nightly" },
+          initiator: { kind: "schedule", name: "Nightly" },
+          state: "completed",
+          outcome_code: "healthy",
+          step: "cleanup",
+          steps: ["snapshots", "copy", "cleanup"],
+          progress: null,
+          wait: null,
+          error: null,
+          links: {
+            feature_record_kind: "backup_run",
+            feature_record_id: "100",
+            feature_path: "/backups",
+            log_unit: "homelab-backup-1.service",
+          },
+          attempt: 1,
+          retried_by: [],
+          read_at: null,
+          can_cancel: false,
+          can_retry: true,
+          item_count: 0,
+          items: [],
+          created_at: started,
+          started_at: started,
+          updated_at: finished,
+          finished_at: finished,
+        },
+      ],
+      counts: { running: 0, queued: 0, unread_failed: 0 },
+      has_more: false,
+    };
+  },
+  "/jobs/{id}": (h, c) => {
+    const id = Number(c.path.id);
+    if (id !== 1) throw missing("job");
+    const started = iso(h.now() - 10 * MIN);
+    const finished = iso(h.now() - 8 * MIN);
+    return {
+      id: 1,
+      feature: "backups",
+      action: "backup.run",
+      target: { kind: "backup", id: "1", label: "Nightly" },
+      initiator: { kind: "schedule", name: "Nightly" },
+      state: "completed",
+      outcome_code: "healthy",
+      step: "cleanup",
+      steps: ["snapshots", "copy", "cleanup"],
+      progress: null,
+      wait: null,
+      error: null,
+      links: {
+        feature_record_kind: "backup_run",
+        feature_record_id: "100",
+        feature_path: "/backups",
+        log_unit: "homelab-backup-1.service",
+      },
+      attempt: 1,
+      retried_by: [],
+      read_at: null,
+      can_cancel: false,
+      can_retry: true,
+      item_count: 0,
+      items: [],
+      created_at: started,
+      started_at: started,
+      updated_at: finished,
+      finished_at: finished,
+    };
+  },
   "/host-settings": (h) => ({
     managed: "image",
     applied: { at: iso(h.now() - 6 * DAY), errors: [] },

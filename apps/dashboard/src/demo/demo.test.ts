@@ -37,7 +37,7 @@ describe("the demo's API", () => {
     // Paths the demo answers 404 on purpose, the event streams (metrics.ts,
     // notifications.ts), and icons: an <img> never goes through the demo's fetch,
     // so the page draws its letter tiles.
-    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/stacks/{name}/icon", "/marketplaces-icon/{name}"]);
+    const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/jobs/stream", "/jobs/{id}/stream", "/stacks/{name}/icon", "/marketplaces-icon/{name}"]);
     for (const [path, ops] of Object.entries(openapi.paths)) {
       if (!("get" in ops) || none.has(path)) continue;
       const url = path.replace(/{(\w+)}/g, (_, n: string) => fill[n] ?? "1").replace("/stack-updates/1", "/stack-updates/1000");

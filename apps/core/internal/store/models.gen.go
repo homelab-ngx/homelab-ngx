@@ -137,6 +137,68 @@ type HostSetting struct {
 	UpdatedAt int64
 }
 
+type Job struct {
+	ID                      int64
+	RetryOf                 *int64
+	Attempt                 int64
+	DedupeKey               string
+	Feature                 string
+	Action                  string
+	TargetKind              string
+	TargetID                string
+	TargetLabel             string
+	InitiatorKind           string
+	InitiatorName           string
+	RequiredScope           string
+	State                   string
+	OutcomeCode             string
+	WaitCode                string
+	WaitDetail              string
+	WaitJobID               *int64
+	StepsJson               string
+	Step                    string
+	ProgressKind            string
+	ProgressCurrent         int64
+	ProgressTotal           *int64
+	ErrorCode               string
+	ErrorMessage            string
+	FeatureRecordKind       string
+	FeatureRecordID         string
+	FeaturePath             string
+	LogUnit                 string
+	LogPath                 string
+	ProblemKey              string
+	ReadAt                  *int64
+	CancellableWhileRunning bool
+	Retryable               bool
+	ReconcilePolicy         string
+	LocksJson               string
+	PayloadJson             string
+	BootID                  string
+	CreatedAt               int64
+	StartedAt               *int64
+	UpdatedAt               int64
+	FinishedAt              *int64
+}
+
+type JobItem struct {
+	ID                int64
+	JobID             int64
+	ItemKey           string
+	ItemLabel         string
+	Position          int64
+	State             string
+	Step              string
+	WaitCode          string
+	WaitDetail        string
+	ErrorCode         string
+	ErrorMessage      string
+	FeatureRecordKind string
+	FeatureRecordID   string
+	StartedAt         *int64
+	FinishedAt        *int64
+}
+
 type Marketplace struct {
 	ID        int64
 	Source    string

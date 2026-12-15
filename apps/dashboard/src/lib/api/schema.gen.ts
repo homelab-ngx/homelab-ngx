@@ -1521,6 +1521,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List durable job history (newest first) with active and unread failure counts.
+         * @description Supports preset filters (`all`, `active`, `failed`), exact `state` or `feature` filtering, and keyset pagination with `before`.
+         */
+        get: operations["listJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live job events: an initial snapshot, then updated jobs and keep-alive pings. */
+        get: operations["streamJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect one durable job attempt, its items, retry links, and feature/log links. */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Follow one job's updates until it finishes or the client disconnects. */
+        get: operations["streamJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/log-viewer-config": {
         parameters: {
             query?: never;
@@ -5251,6 +5322,186 @@ export interface components {
             name: string;
             /** @description The IPv4 subnets those addresses are in, such as 192.168.1.0/24: what the LAN's subnets usually are. */
             subnets: string[];
+        };
+        Job: {
+            /** @description Structured action code, such as stack.update, backup.run, or update.extension. */
+            action: string;
+            /**
+             * Format: int64
+             * @description Attempt number starting at 1.
+             */
+            attempt: number;
+            /** @description Whether this job can be canceled in its current state. */
+            can_cancel: boolean;
+            /** @description Whether this job can be retried as a new linked attempt. */
+            can_retry: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Redacted error summary when the job did not complete cleanly; null otherwise. */
+            error: components["schemas"]["JobError"] | null;
+            /** @description Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system. */
+            feature: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /**
+             * Format: int64
+             * @description Stable monotonic job identifier.
+             */
+            id: number;
+            initiator: components["schemas"]["JobInitiator"];
+            /**
+             * Format: int64
+             * @description Number of items in a grouped job; 0 for a single-target job.
+             */
+            item_count: number;
+            /** @description Per-item states and results for grouped jobs. */
+            items: components["schemas"]["JobItem"][];
+            links: components["schemas"]["JobLinks"];
+            /** @description Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown. */
+            outcome_code?: string;
+            /** @description Notification problem key linked to this job when applicable. */
+            problem_key?: string;
+            /** @description Measured progress while running or when finished; null when none is reported. */
+            progress: components["schemas"]["JobProgress"] | null;
+            /**
+             * Format: date-time
+             * @description When an operator read this failure; null when unread.
+             */
+            read_at: string | null;
+            /** @description Job IDs of retries linked to this attempt. */
+            retried_by: number[];
+            /**
+             * Format: int64
+             * @description Previous job ID when this attempt is a retry.
+             */
+            retry_of?: number;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "partially_completed" | "rolled_back" | "failed" | "canceled" | "interrupted" | "unknown";
+            /** @description Current or last step code. */
+            step?: string;
+            /** @description Ordered step codes for this job when known. */
+            steps: string[];
+            target: components["schemas"]["JobTarget"];
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Why the job is waiting in the queue; null when not waiting. */
+            wait: components["schemas"]["JobWait"] | null;
+        };
+        JobCounts: {
+            /**
+             * Format: int64
+             * @description Jobs waiting in the queue.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Jobs currently running.
+             */
+            running: number;
+            /**
+             * Format: int64
+             * @description Unread jobs that ended in failed, partially_completed, rolled_back, interrupted, or unknown.
+             */
+            unread_failed: number;
+        };
+        JobError: {
+            /** @description Structured error code. */
+            code?: string;
+            /** @description Redacted error summary. */
+            message: string;
+        };
+        JobInitiator: {
+            /**
+             * @description Who requested the job: operator, a named stack, a schedule, or the system.
+             * @enum {string}
+             */
+            kind: "operator" | "stack" | "schedule" | "system";
+            /** @description The calling stack, schedule, or subsystem name when applicable. */
+            name?: string;
+        };
+        JobItem: {
+            /** @description Redacted error for this item; null when none. */
+            error: components["schemas"]["JobError"] | null;
+            feature_record_id?: string;
+            feature_record_kind?: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @description Stable item key within the job, such as a stack name. */
+            key: string;
+            /** @description Display label for the item. */
+            label?: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "failed" | "canceled" | "interrupted" | "skipped" | "unknown";
+            /** @description Current or last step code for this item. */
+            step?: string;
+            /** @description Why this item is waiting; null when not waiting. */
+            wait: components["schemas"]["JobWait"] | null;
+        };
+        JobLinks: {
+            /** @description Dashboard path to the owning feature. */
+            feature_path?: string;
+            /** @description Identifier of the owning feature record. */
+            feature_record_id?: string;
+            /** @description Owning feature record type, such as backup_run, stack_update, core_deploy, or security_audit. */
+            feature_record_kind?: string;
+            /** @description Relative path to the job's safe logs. */
+            log_path?: string;
+            /** @description Systemd unit or log source identifier for safe logs. */
+            log_unit?: string;
+        };
+        JobListResponse: {
+            counts: components["schemas"]["JobCounts"];
+            /** @description True when older matching jobs exist before the last item's id. */
+            has_more: boolean;
+            jobs: components["schemas"]["Job"][];
+        };
+        JobPing: {
+            /** Format: date-time */
+            time: string;
+        };
+        JobProgress: {
+            /**
+             * Format: int64
+             * @description Measured units completed so far.
+             */
+            current: number;
+            /**
+             * @description Measured unit: items, bytes, files, or steps.
+             * @enum {string}
+             */
+            kind: "items" | "bytes" | "files" | "steps";
+            /**
+             * Format: int64
+             * @description Known total units; omitted or null when the total is unknown.
+             */
+            total?: number;
+        };
+        JobStreamError: {
+            code: string;
+            message: string;
+        };
+        JobTarget: {
+            /** @description Stable target identifier. */
+            id?: string;
+            /** @description Target resource kind, such as stack, stacks, backup, destination, host, pool, disk, draft, or audit. */
+            kind: string;
+            /** @description Human-readable target name captured when the job was accepted. */
+            label?: string;
+        };
+        JobWait: {
+            /**
+             * Format: int64
+             * @description Active job ID blocking this job, when known.
+             */
+            blocking_job_id?: number;
+            /** @description Structured wait reason code, such as resource_busy, backup_destination_busy, stack_busy, or power_hold. */
+            code: string;
+            /** @description Short explanation of what is blocking the job. */
+            detail?: string;
         };
         Keep: {
             /** Format: int64 */
@@ -15944,6 +16195,318 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /** @description Preset view: all, active (queued or running), or failed (failed, partially_completed, rolled_back, interrupted, or unknown). */
+                filter?: "all" | "active" | "failed";
+                /** @description Filter by one exact job state. */
+                state?: "queued" | "running" | "completed" | "partially_completed" | "rolled_back" | "failed" | "canceled" | "interrupted" | "unknown";
+                /** @description Filter by owning feature domain (e.g. stacks, backups, restore, updates, storage, audit). */
+                feature?: string;
+                /** @description Return only jobs with an id lower than this (keyset pagination). */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    streamJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": ({
+                        data: components["schemas"]["Job"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "job";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["JobPing"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "ping";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["JobListResponse"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "snapshot";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    })[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    streamJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": ({
+                        data: components["schemas"]["JobStreamError"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "error";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["Job"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "job";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["JobPing"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "ping";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    })[];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -99,14 +99,40 @@ func pruneSnapshots(dir string, keep int) error {
 	return nil
 }
 
-// runRetention is how long a finished backup run and its items are kept.
-const runRetention = 365 * 24 * time.Hour
+// Retention periods for history tables.
+const (
+	runRetention          = 365 * 24 * time.Hour
+	jobCompletedRetention = 30 * 24 * time.Hour
+	jobFailureRetention   = 90 * 24 * time.Hour
+)
+
+// PruneJobs deletes expired terminal jobs: completed and canceled jobs older
+// than 30 days, and failed, partial, rolled-back, interrupted or unknown jobs
+// older than 90 days. Active jobs and jobs linked to an open notification
+// problem are never removed.
+func (s *Store) PruneJobs(ctx context.Context, now time.Time) (int64, error) {
+	completedCutoff := now.Add(-jobCompletedRetention).UnixMilli()
+	c, err := s.q.PruneCompletedJobs(ctx, &completedCutoff)
+	if err != nil {
+		return 0, err
+	}
+	failedCutoff := now.Add(-jobFailureRetention).UnixMilli()
+	f, err := s.q.PruneFailedJobs(ctx, &failedCutoff)
+	if err != nil {
+		return c, err
+	}
+	return c + f, nil
+}
 
 // Prune deletes notifications (deliveries cascade) older than retain
 // relative to now and returns how many went. Backup runs older than a year
-// go with their items.
+// go with their items, and expired job history goes while keeping active jobs
+// and open problems intact.
 func (s *Store) Prune(ctx context.Context, now time.Time, retain time.Duration) (int64, error) {
 	if _, err := s.q.PruneBackupRuns(ctx, now.Add(-runRetention).UnixMilli()); err != nil {
+		return 0, err
+	}
+	if _, err := s.PruneJobs(ctx, now); err != nil {
 		return 0, err
 	}
 	return s.q.PruneNotifications(ctx, now.Add(-retain).UnixMilli())

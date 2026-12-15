@@ -17,6 +17,7 @@ import (
 	"homelab-ngx.com/core/internal/hostcfg"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/installer"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/llm"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/marketplace"
@@ -59,6 +60,7 @@ type deps struct {
 	assistant     *llm.Settings
 	ask           *ask.Service
 	audit         *audit.Service
+	jobs          *jobs.Service
 	installer     *installer.Service // nil: only the installer stick runs it
 	auth          *auth.Service
 	power         *power.Service
@@ -86,6 +88,7 @@ func features(d deps) []feature {
 		llm.NewHTTP(d.assistant),
 		ask.NewHTTP(d.ask),
 		audit.NewHTTP(d.audit),
+		jobs.NewHTTP(d.jobs),
 		installer.NewHTTP(d.installer),
 		auth.NewHTTP(d.auth),
 		power.NewHTTP(d.power),

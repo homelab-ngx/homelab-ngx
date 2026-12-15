@@ -35,6 +35,7 @@ import (
 	"homelab-ngx.com/core/internal/hostcfg"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/installer"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/llm"
 	logging "homelab-ngx.com/core/internal/logging"
@@ -343,10 +344,12 @@ func run(configPath string) error {
 		Runner: r, Stacks: stacksSvc, Backups: bk, Updates: sysMod, Problems: notify, Assistant: assistant,
 	}, notify, logging.Logger("llm"))
 
+	jobsSvc := jobs.New(st, logging.Logger("jobs"))
+
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,
 		sysupdates: sysMod, notifications: notify, channels: channels, hostcfg: hostSvc, config: cfg, runner: r, metrics: met,
-		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc,
+		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc, jobs: jobsSvc,
 		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, memoryProfile: mp, powerMeter: pm,
 		serverID: serverID, serverName: hostSvc.ServerName,
 	})

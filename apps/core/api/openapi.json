@@ -5115,6 +5115,491 @@
         ],
         "type": "object"
       },
+      "Job": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "Structured action code, such as stack.update, backup.run, or update.extension.",
+            "type": "string"
+          },
+          "attempt": {
+            "description": "Attempt number starting at 1.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "can_cancel": {
+            "description": "Whether this job can be canceled in its current state.",
+            "type": "boolean"
+          },
+          "can_retry": {
+            "description": "Whether this job can be retried as a new linked attempt.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Redacted error summary when the job did not complete cleanly; null otherwise.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feature": {
+            "description": "Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system.",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable monotonic job identifier.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "initiator": {
+            "$ref": "#/components/schemas/JobInitiator"
+          },
+          "item_count": {
+            "description": "Number of items in a grouped job; 0 for a single-target job.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Per-item states and results for grouped jobs.",
+            "items": {
+              "$ref": "#/components/schemas/JobItem"
+            },
+            "type": "array"
+          },
+          "links": {
+            "$ref": "#/components/schemas/JobLinks"
+          },
+          "outcome_code": {
+            "description": "Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown.",
+            "type": "string"
+          },
+          "problem_key": {
+            "description": "Notification problem key linked to this job when applicable.",
+            "type": "string"
+          },
+          "progress": {
+            "description": "Measured progress while running or when finished; null when none is reported.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_at": {
+            "description": "When an operator read this failure; null when unread.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retried_by": {
+            "description": "Job IDs of retries linked to this attempt.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "retry_of": {
+            "description": "Previous job ID when this attempt is a retry.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "partially_completed",
+              "rolled_back",
+              "failed",
+              "canceled",
+              "interrupted",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "Current or last step code.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Ordered step codes for this job when known.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/JobTarget"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "wait": {
+            "description": "Why the job is waiting in the queue; null when not waiting.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobWait"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "feature",
+          "action",
+          "target",
+          "initiator",
+          "state",
+          "steps",
+          "progress",
+          "wait",
+          "error",
+          "links",
+          "attempt",
+          "retried_by",
+          "read_at",
+          "can_cancel",
+          "can_retry",
+          "item_count",
+          "items",
+          "created_at",
+          "started_at",
+          "updated_at",
+          "finished_at"
+        ],
+        "type": "object"
+      },
+      "JobCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "queued": {
+            "description": "Jobs waiting in the queue.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "description": "Jobs currently running.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unread_failed": {
+            "description": "Unread jobs that ended in failed, partially_completed, rolled_back, interrupted, or unknown.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "queued",
+          "unread_failed"
+        ],
+        "type": "object"
+      },
+      "JobError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Structured error code.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Redacted error summary.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "JobInitiator": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "Who requested the job: operator, a named stack, a schedule, or the system.",
+            "enum": [
+              "operator",
+              "stack",
+              "schedule",
+              "system"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The calling stack, schedule, or subsystem name when applicable.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "JobItem": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Redacted error for this item; null when none.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feature_record_id": {
+            "type": "string"
+          },
+          "feature_record_kind": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Stable item key within the job, such as a stack name.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Display label for the item.",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "canceled",
+              "interrupted",
+              "skipped",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "Current or last step code for this item.",
+            "type": "string"
+          },
+          "wait": {
+            "description": "Why this item is waiting; null when not waiting.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobWait"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "wait",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "type": "object"
+      },
+      "JobLinks": {
+        "additionalProperties": false,
+        "properties": {
+          "feature_path": {
+            "description": "Dashboard path to the owning feature.",
+            "type": "string"
+          },
+          "feature_record_id": {
+            "description": "Identifier of the owning feature record.",
+            "type": "string"
+          },
+          "feature_record_kind": {
+            "description": "Owning feature record type, such as backup_run, stack_update, core_deploy, or security_audit.",
+            "type": "string"
+          },
+          "log_path": {
+            "description": "Relative path to the job's safe logs.",
+            "type": "string"
+          },
+          "log_unit": {
+            "description": "Systemd unit or log source identifier for safe logs.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "JobListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/JobCounts"
+          },
+          "has_more": {
+            "description": "True when older matching jobs exist before the last item's id.",
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "counts",
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "JobPing": {
+        "additionalProperties": false,
+        "properties": {
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "type": "object"
+      },
+      "JobProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "Measured units completed so far.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Measured unit: items, bytes, files, or steps.",
+            "enum": [
+              "items",
+              "bytes",
+              "files",
+              "steps"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "description": "Known total units; omitted or null when the total is unknown.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "current"
+        ],
+        "type": "object"
+      },
+      "JobStreamError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "JobTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable target identifier.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Target resource kind, such as stack, stacks, backup, destination, host, pool, disk, draft, or audit.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Human-readable target name captured when the job was accepted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "JobWait": {
+        "additionalProperties": false,
+        "properties": {
+          "blocking_job_id": {
+            "description": "Active job ID blocking this job, when known.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Structured wait reason code, such as resource_busy, backup_destination_busy, stack_busy, or power_hold.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Short explanation of what is blocking the job.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "Keep": {
         "additionalProperties": false,
         "properties": {
@@ -27611,6 +28096,702 @@
         "summary": "Take the installer from the browser that holds it, with the code the machine's console shows.",
         "tags": [
           "installer"
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "description": "Supports preset filters (`all`, `active`, `failed`), exact `state` or `feature` filtering, and keyset pagination with `before`.",
+        "operationId": "listJobs",
+        "parameters": [
+          {
+            "description": "Preset view: all, active (queued or running), or failed (failed, partially_completed, rolled_back, interrupted, or unknown).",
+            "explode": false,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "default": "all",
+              "description": "Preset view: all, active (queued or running), or failed (failed, partially_completed, rolled_back, interrupted, or unknown).",
+              "enum": [
+                "all",
+                "active",
+                "failed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by one exact job state.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Filter by one exact job state.",
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "partially_completed",
+                "rolled_back",
+                "failed",
+                "canceled",
+                "interrupted",
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by owning feature domain (e.g. stacks, backups, restore, updates, storage, audit).",
+            "explode": false,
+            "in": "query",
+            "name": "feature",
+            "schema": {
+              "description": "Filter by owning feature domain (e.g. stacks, backups, restore, updates, storage, audit).",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return only jobs with an id lower than this (keyset pagination).",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "Return only jobs with an id lower than this (keyset pagination).",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List durable job history (newest first) with active and unread failure counts.",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/stream": {
+      "get": {
+        "operationId": "streamJobs",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/Job"
+                          },
+                          "event": {
+                            "const": "job",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event job",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/JobPing"
+                          },
+                          "event": {
+                            "const": "ping",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event ping",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/JobListResponse"
+                          },
+                          "event": {
+                            "const": "snapshot",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event snapshot",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Live job events: an initial snapshot, then updated jobs and keep-alive pings.",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{id}": {
+      "get": {
+        "operationId": "getJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Inspect one durable job attempt, its items, retry links, and feature/log links.",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{id}/stream": {
+      "get": {
+        "operationId": "streamJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/JobStreamError"
+                          },
+                          "event": {
+                            "const": "error",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event error",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/Job"
+                          },
+                          "event": {
+                            "const": "job",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event job",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/JobPing"
+                          },
+                          "event": {
+                            "const": "ping",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event ping",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow one job's updates until it finishes or the client disconnects.",
+        "tags": [
+          "jobs"
         ]
       }
     },
