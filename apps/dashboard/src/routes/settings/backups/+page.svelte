@@ -18,11 +18,7 @@
   }
 </script>
 
-<SettingsHead title="Backups">
-  {#snippet help()}
-    Settings every backup shares. Each backup's own schedule, upload limit and destinations are on <a class="link" href="/backups">Backups</a>.
-  {/snippet}
-</SettingsHead>
+<SettingsHead title="Backups" />
 
 {#if settings.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>

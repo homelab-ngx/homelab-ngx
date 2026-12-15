@@ -3,7 +3,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { page } from "$app/state";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
-  import Help from "#lib/components/Help.svelte";
   import LogViewer, { type LogUnit } from "#lib/components/LogViewer.svelte";
 
   type LogViewerConfig = Schema<"LogViewerConfig">;
@@ -26,9 +25,7 @@
 <svelte:head><title>Logs · Settings · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
-<h1 class="mt-1 text-xl font-semibold">
-  <Help label="Logs">Log lines of System Services and backup runs, newest first. A stack's services have their logs on the stack's page.</Help>
-</h1>
+<h1 class="mt-1 text-xl font-semibold">Logs</h1>
 
 <div class="mt-4">
   {#if config.error}

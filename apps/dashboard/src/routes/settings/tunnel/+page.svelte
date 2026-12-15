@@ -152,9 +152,6 @@
 </script>
 
 <SettingsHead title="Cloudflare Tunnel">
-  {#snippet help()}
-    Publishes chosen routes on the internet over an outbound connection to Cloudflare, with no open ports at home.
-  {/snippet}
   {#snippet status()}
     {#if headerPill}<Pill tone={headerPill.tone}>{headerPill.word}</Pill>{/if}
   {/snippet}
@@ -218,12 +215,12 @@
       <section class="rounded-lg border border-line bg-surface p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-semibold">Published Routes</h2>
+            <h2 class="text-sm font-semibold">Published Proxy Rules</h2>
             <p class="mt-0.5 text-muted tabular-nums">
-              {publishedRoutes.length === 0 ? "No routes are published." : `${publishedRoutes.length} ${publishedRoutes.length === 1 ? "route" : "routes"}`}
+              {publishedRoutes.length === 0 ? "No proxy rules are published." : `${publishedRoutes.length} ${publishedRoutes.length === 1 ? "proxy rule" : "proxy rules"}`}
             </p>
           </div>
-          <a class="btn" href="/routes">Go to Routes</a>
+          <a class="btn" href="/settings/proxy-rules">Go to Proxy Rules</a>
         </div>
       </section>
     {/if}
@@ -234,7 +231,7 @@
 
 <Modal open={confirmForget} onOpenChange={(o) => (confirmForget = o)} title={s?.tunnel.name ? `Forget Tunnel "${s.tunnel.name}"` : "Forget Tunnel"}>
   <p>You are about to forget the tunnel. Its credentials are removed and it stops.</p>
-  <p class="mt-2 text-muted">Published routes stay on Routes.</p>
+  <p class="mt-2 text-muted">Published proxy rules stay in Proxy Rules.</p>
   <p class="mt-2 text-muted">The tunnel and its DNS records stay at Cloudflare until deleted there.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={pending} onclick={forget}>Forget</button>

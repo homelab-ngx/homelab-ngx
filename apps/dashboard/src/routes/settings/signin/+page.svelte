@@ -35,7 +35,6 @@
 
 <HostSettingsPage
   title="Sign-in"
-  help="OIDC sign-in gate in front of host routes that require sign-in."
   section={(s) => s.signin}
 >
   {#snippet card(p)}
@@ -52,7 +51,7 @@
     {@const urls = p.settings.signin.callback_urls ?? []}
     <section class="card">
       <h2 class="font-semibold">
-        <Help label="Callback URLs">Register these redirect URLs in your OIDC provider client, one per domain with sign-in routes.</Help>
+        <Help label="Callback URLs">Register these redirect URLs in your OIDC provider client, one per domain with sign-in proxy rules.</Help>
       </h2>
       {#if urls.length > 0}
         <ul class="mt-3 divide-y divide-line">
@@ -67,8 +66,8 @@
         </ul>
       {:else}
         <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-muted">
-          <p>No routes require sign-in yet.</p>
-          <a class="link" href="/routes">Go to Routes</a>
+          <p>No proxy rules require sign-in yet.</p>
+          <a class="link" href="/settings/proxy-rules">Go to Proxy Rules</a>
         </div>
       {/if}
     </section>

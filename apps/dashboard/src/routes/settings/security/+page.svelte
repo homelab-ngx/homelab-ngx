@@ -2,7 +2,6 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type SecurityAudit } from "#lib/api/client.ts";
   import { fetchAssistant, keys, markStale, poll } from "#lib/api/queries.ts";
-  import Help from "#lib/components/Help.svelte";
   import AuditProgress from "#lib/components/security/AuditProgress.svelte";
   import AuditReport from "#lib/components/security/AuditReport.svelte";
   import AuditsDialog from "#lib/components/security/AuditsDialog.svelte";
@@ -44,12 +43,7 @@
 <svelte:head><title>Security Audit · Settings · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
-<h1 class="mt-1 text-xl font-semibold">
-  <Help label="Security Audit">
-    The assistant's audit model reviews what the daemon knows about the host, one area at a time: exposure, access, stacks,
-    secrets and backups, updates. Secret values are removed first. It suggests; it changes nothing.
-  </Help>
-</h1>
+<h1 class="mt-1 text-xl font-semibold">Security Audit</h1>
 
 <div class="mt-4 flex flex-wrap items-center gap-2">
   <button type="button" class="btn btn-primary" disabled={!!blocked || start.isPending} title={blocked || undefined} onclick={() => start.mutate()}>

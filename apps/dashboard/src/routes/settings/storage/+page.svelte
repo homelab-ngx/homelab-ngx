@@ -18,11 +18,7 @@
   }
 </script>
 
-<SettingsHead title="Storage">
-  {#snippet help()}
-    How the host checks its Caches and Pools. The arrays themselves are on <a class="link" href="/storage">Storage</a>.
-  {/snippet}
-</SettingsHead>
+<SettingsHead title="Storage" />
 
 {#if settings.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>

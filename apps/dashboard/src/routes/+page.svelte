@@ -1,19 +1,17 @@
 <script lang="ts">
-  import { createQuery, keepPreviousData, useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import { Check, ChevronRight } from "@lucide/svelte";
-  import { api, call, describe, type Schema, type ServiceInfo } from "#lib/api/client.ts";
-  import { keys, poll, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import { api, call, describe, type Schema } from "#lib/api/client.ts";
+  import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
   import Chart from "#lib/components/Chart.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import UpdatedDialog from "#lib/components/core/UpdatedDialog.svelte";
-  import { backupKeys, type Backup, type Coverage, type Destination } from "#lib/backups.ts";
+  import { backupKeys, type Backup, type Destination } from "#lib/backups.ts";
   import { bytes } from "#lib/format.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
-  import { notificationKeys, type Snapshot } from "#lib/notifications.ts";
-  import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
-  import { attentionItems, offersRestore, RESTORE_HREF, setupChecklist, type AttentionItem, type SetupStepId } from "#lib/overview.ts";
+  import { offersRestore, RESTORE_HREF, setupChecklist, type SetupStepId } from "#lib/overview.ts";
 
   const SETUP_LABEL: Record<SetupStepId, string> = {
     storage: "Create a Storage Pool",
@@ -21,40 +19,10 @@
     stack: "Add a Stack",
     backup: "Configure a Backup",
   };
-
-  function attentionLabel(item: AttentionItem): string {
-    const n = item.count ?? 0;
-    const plural = (s: string) => `${n} ${n === 1 ? s : `${s}s`}`;
-    switch (item.id) {
-      case "failed-services":
-        return plural("failed service");
-      case "failed-host-services":
-        return plural("failed system service");
-      case "core-update-failed":
-        return "Host update rolled back";
-      case "failing-channels":
-        return plural("failing channel");
-      case "open-problems":
-        return plural("open problem");
-      case "degraded-disks":
-        return plural("degraded disk");
-      case "appdata-on-system":
-        return "App data is on the system disk · Set up";
-      case "appdata-setup":
-        return "Making the Cache for app data…";
-      case "stack-updates":
-        return plural("stack update");
-      case "core-update":
-        return "Host update ready";
-      case "uncovered-backups":
-        return `${plural("stack")} not backed up`;
-    }
-  }
   import { profileMarks } from "#lib/power-meter.ts";
   import { watts } from "#lib/power-profile.ts";
   import { LiveMetrics } from "#lib/live-metrics.svelte.ts";
   import { assignStackHues, byScope, CORE_HUE, latest, mood, PAIR_HUES, PARTS, powerStat, stackTableRows, statOrNone, summaryRange, topStacks, type Frames, type Line, type Mood, type Resource, type Summary } from "#lib/metrics.ts";
-  import { fetchSettingsStatus, settingsStatusKey } from "#lib/settings.ts";
   import { stackTitles } from "#lib/stacks.ts";
   import { fullness, poolsSummary } from "#lib/storage.ts";
 
@@ -106,25 +74,7 @@
     ].filter((t) => t.stat !== undefined),
   );
   const power = $derived(powerStat(summary.data));
-  const client = useQueryClient();
   const stacks = createQuery(() => stacksQuery());
-  const services = createQuery(() => servicesQuery(client));
-  const coreServices = createQuery(() => ({
-    queryKey: keys.coreServices,
-    queryFn: () => call<ServiceInfo[]>(api.GET("/core-services")),
-    refetchInterval: poll.normal,
-    retry: false,
-  }));
-  const notifications = createQuery(() => ({
-    queryKey: notificationKeys.snapshot,
-    queryFn: () => call<Snapshot>(api.GET("/notifications")),
-    refetchInterval: poll.normal,
-  }));
-  const settingsStatus = createQuery(() => ({
-    queryKey: settingsStatusKey,
-    queryFn: fetchSettingsStatus,
-    refetchInterval: poll.normal,
-  }));
   const storage = createQuery(() => ({
     queryKey: keys.storage,
     queryFn: () => call<Schema<"StorageStatus">>(api.GET("/storage")),
@@ -143,11 +93,6 @@
   const destinations = createQuery(() => ({
     queryKey: backupKeys.destinations,
     queryFn: () => call<Destination[]>(api.GET("/backup-destinations")),
-    refetchInterval: poll.slow,
-  }));
-  const coverage = createQuery(() => ({
-    queryKey: backupKeys.coverage,
-    queryFn: () => call<Coverage>(api.GET("/backup-coverage")),
     refetchInterval: poll.slow,
   }));
 
@@ -181,18 +126,6 @@
           stacks: stacks.data,
           backups: backups.data,
         }),
-  );
-
-  const attention = $derived(
-    attentionItems({
-      services: services.data,
-      coreServices: coreServices.data,
-      notifications: notifications.data,
-      stacks: stacks.data,
-      settingsStatus: settingsStatus.data,
-      storage: storage.data,
-      coverage: coverage.data,
-    }),
   );
 
   const now = $derived(live.frames);
@@ -274,12 +207,7 @@
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
     <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-xl font-semibold">
-        <Help label="Overview">
-          Over the last minute. Idle and light load: nothing waits, with CPU usage under or over 10%. Medium and heavy load: work waits
-          for CPU, memory or disks.
-        </Help>
-      </h1>
+      <h1 class="text-xl font-semibold">Overview</h1>
       {#if health}
         {#if health.mood === "idle"}
           <span class="inline-flex items-center" title="Idle">
@@ -295,40 +223,6 @@
     {#if system}<p class="mt-0.5 text-xs text-muted">System <span class="text-fg">{system}</span></p>{/if}
   </div>
 </div>
-
-{#if attention.length > 0}
-  <section aria-label="Needs Attention" class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5">
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h2 class="font-semibold">Needs Attention</h2>
-      <ul class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        {#each attention as item (item.id)}
-          <li>
-            {#if item.href}
-              <a
-                href={item.href}
-                class="inline-flex items-center gap-1.5 rounded-sm text-fg hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                <StatusMark tone={item.tone} />
-                <span>{attentionLabel(item)}</span>
-                <ChevronRight class="size-3.5 text-muted" aria-hidden="true" />
-              </a>
-            {:else}
-              <button
-                type="button"
-                class="inline-flex items-center gap-1.5 rounded-sm text-fg hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                onclick={() => (notificationsTray.open = true)}
-              >
-                <StatusMark tone={item.tone} />
-                <span>{attentionLabel(item)}</span>
-                <ChevronRight class="size-3.5 text-muted" aria-hidden="true" />
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </div>
-  </section>
-{/if}
 
 {#if restore}
   <section aria-label="Restore from a Backup" class="card mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -467,21 +361,11 @@
 {#if shown && shown.at.length > 1}
   <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 {reloading ? 'opacity-60' : ''}">
     <section class="card min-w-0">
-      <h2 class="font-semibold">
-        <Help label="CPU Usage">
-          Share of total CPU ({cores || "all"} cores) each stack used. System is the host outside stacks: System Services are the
-          host's services, backups and this dashboard, System Sessions are sign-ins and what they start, and System Kernel is the kernel's own work.
-        </Help>
-      </h2>
+      <h2 class="font-semibold">CPU Usage</h2>
       <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
     </section>
     <section class="card min-w-0">
-      <h2 class="font-semibold">
-        <Help label="Memory">
-          Memory each stack uses, without file cache the host can hand back at once. System Kernel is memory the host keeps for
-          itself, much of it file cache.
-        </Help>
-      </h2>
+      <h2 class="font-semibold">Memory</h2>
       <Chart
         at={shown.at}
         lines={byScope(shown, "memory", memHues, title)}
@@ -516,12 +400,7 @@
     </section>
     <section class="card min-w-0">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 class="font-semibold">
-          <Help label="Network">
-            Received and Sent are the bytes the host's network ports moved over the span, 24 hours while Live is on. Time
-            the host was off or restarting is not counted.
-          </Help>
-        </h2>
+        <h2 class="font-semibold">Network</h2>
         {#if netRx !== undefined || netTx !== undefined}
           <!-- Two rows, like the Temperature card's beside it, so the two charts line up. -->
           <dl class="grid grid-cols-[auto_auto] gap-x-3 text-xs text-muted" aria-label="Network totals">
@@ -534,12 +413,7 @@
     </section>
     <section class="card min-w-0">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 class="font-semibold">
-          <Help label="Temperature">
-            Average and P99 are over the span, 24 hours while Live is on. P99 is the temperature only 1% of the minutes went
-            above.
-          </Help>
-        </h2>
+        <h2 class="font-semibold">Temperature</h2>
         {#if tempStats.length}
           <dl class="grid grid-cols-[auto_auto_auto] gap-x-3 text-xs text-muted" aria-label="Temperature over the span">
             {#each tempStats as t (t.label)}
@@ -557,13 +431,7 @@
     {#if powerLines(shown).length}
       <section class="card min-w-0">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h2 class="font-semibold">
-            <Help label="Power">
-              Wall is the power meter's reading of the whole machine, CPU the processor alone. A dashed line marks a profile
-              change. Average and P99 are the wall's over the span (the CPU's without a meter), 24 hours while Live is on.
-              P99 is the power only 1% of the minutes went above.
-            </Help>
-          </h2>
+          <h2 class="font-semibold">Power</h2>
           {#if power}
             <dl class="flex gap-x-3 text-xs text-muted" aria-label="{power.source === 'wall' ? 'Wall' : 'CPU'} power over the span">
               <div class="flex gap-1"><dt>Average</dt><dd class="tabular-nums text-fg">{watts(power.stat.avg)}</dd></div>

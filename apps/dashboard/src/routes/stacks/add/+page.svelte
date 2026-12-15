@@ -289,12 +289,7 @@
   <a class="btn mt-3 {!busy(s) && !s.operation?.error ? 'btn-primary' : ''}" href="/stacks/{s.name}">Open Stack</a>
 {:else if wizard.step === 0}
   <fieldset class="mt-5 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-4">
-    <legend class="label mb-2">
-      <Help label="Source">
-        Search configured marketplaces, paste a git repository URL (private repositories use an SSH deploy key), pick a
-        git checkout on this host, or write a stack in the dashboard.
-      </Help>
-    </legend>
+    <legend class="label mb-2">Source</legend>
     {#each KINDS as [value, label] (value)}
       <label class="card flex cursor-pointer items-center gap-2.5 px-3 py-2.5 has-checked:border-accent">
         <input type="radio" name="kind" {value} bind:group={kind} onchange={leaveNameRetry} class="accent-accent" />
@@ -396,11 +391,7 @@
   {@const s = stack.data}
   {#if wizard.step === 1}
     <section class="card mt-5 max-w-2xl" aria-labelledby="services-step-h">
-      <h2 id="services-step-h" class="font-semibold">
-        <Help label="Services">
-          Services this stack runs. Unchecked ones start disabled and stay stopped across restarts and updates. They can be enabled later on the stack page.
-        </Help>
-      </h2>
+      <h2 id="services-step-h" class="font-semibold">Services</h2>
       {@render stackFacts(s)}
       <ul class="mt-2 divide-y divide-line">
         {#each session.services as svc (svc.unit)}

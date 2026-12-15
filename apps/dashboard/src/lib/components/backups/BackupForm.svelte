@@ -234,9 +234,7 @@
       {/if}
 
       <div>
-        <h3 class="font-semibold">
-          <Help label="Other Directories">Any directory on the host, as its full path. For data that belongs to no stack.</Help>
-        </h3>
+        <h3 class="font-semibold">Other Directories</h3>
         <div class="mt-1 grid gap-1.5">
           {#each custom as s, i (i)}
             <div class="flex items-center gap-1.5">
@@ -250,9 +248,7 @@
     </fieldset>
 
     <fieldset class="grid gap-1.5">
-      <legend class="mb-2 font-semibold">
-        <Help label="Destinations">Several destinations keep copies in several places. A run shows the result for each.</Help>
-      </legend>
+      <legend class="mb-2 font-semibold">Destinations</legend>
       {#each destinations as d (d.id)}
         {@const ready = d.kind !== "restic" || d.password_confirmed}
         <div class="flex flex-wrap items-center gap-2">
@@ -307,10 +303,10 @@
           </div>
         </div>
       {/if}
-      <div class="mt-1 flex flex-wrap items-center gap-x-2">
-        <input type="checkbox" class="accent-accent" aria-label="Enabled" bind:checked={draft.enabled} />
-        <Help label="Enabled">When disabled, the backup does not run on its schedule, and nothing warns that it has stopped.</Help>
-      </div>
+      <label class="mt-1 flex flex-wrap items-center gap-x-2">
+        <input type="checkbox" class="accent-accent" bind:checked={draft.enabled} />
+        <span>Enabled</span>
+      </label>
     </fieldset>
 
     <Disclosure label="Advanced" boxed>

@@ -15,7 +15,6 @@
   }
   interface Props {
     title: string;
-    help: string;
     /** The part of the settings the card edits: a change to it mounts the card afresh. */
     section: (s: HostSettings) => unknown;
     actions?: Snippet<[CardProps]>;
@@ -23,7 +22,7 @@
     card: Snippet<[CardProps]>;
     below?: Snippet<[CardProps]>;
   }
-  let { title, help: helpText, section, actions: headActions, above, card, below }: Props = $props();
+  let { title, section, actions: headActions, above, card, below }: Props = $props();
 
   const client = useQueryClient();
   const settings = createQuery(() => ({
@@ -42,7 +41,6 @@
 
 <!-- One section of the host's settings on a page of its own: the head, how the last apply went, and the card. -->
 <SettingsHead {title}>
-  {#snippet help()}{helpText}{/snippet}
   {#snippet actions()}
     {#if s && headActions}{@render headActions({ settings: s, readOnly, onSaved })}{/if}
   {/snippet}

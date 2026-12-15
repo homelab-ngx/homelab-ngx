@@ -7,11 +7,12 @@ describe("current", () => {
     expect(current("/stacks")).toBe("/stacks");
     expect(current("/stacks/immich")).toBe("/stacks");
     expect(current("/stacks/immich/logs")).toBe("/stacks");
-    expect(current("/routes")).toBe("/routes");
+    expect(current("/settings/proxy-rules")).toBe("/settings");
     expect(current("/settings/logs")).toBe("/settings");
   });
-  it("has no Notifications page: the bell's tray and Settings hold it", () => {
+  it("has no Notifications or Routes top-level page: Settings holds them", () => {
     expect(NAV.map((n) => n.href)).not.toContain("/notifications");
+    expect(NAV.map((n) => n.href)).not.toContain("/routes");
     expect(current("/settings/notifications")).toBe("/settings");
   });
 });

@@ -162,7 +162,7 @@
   }
 </script>
 
-<Modal {open} {onOpenChange} title={route ? "Edit Route" : "Add Route"}>
+<Modal {open} {onOpenChange} title={route ? "Edit Proxy Rule" : "Add Proxy Rule"}>
   <form id="host-route-form" onsubmit={submit} class="space-y-4">
     <div class="grid gap-3 sm:grid-cols-2">
       <div>
@@ -222,7 +222,7 @@
 
     {#if showPublish}
       <div class="flex items-center justify-between gap-2">
-        <Help label="Publish">Exposes this route on the internet through the Cloudflare tunnel.</Help>
+        <Help label="Publish">Exposes this proxy rule on the internet through the Cloudflare tunnel.</Help>
         <Switch
           checked={publish}
           label="Publish"
@@ -234,7 +234,7 @@
     {/if}
 
     <div class="flex items-center justify-between gap-2">
-      <Help label="Require Sign-in">Requires sign-in through the host OIDC gate before reaching this route.</Help>
+      <Help label="Require Sign-in">Requires sign-in through the host OIDC gate before reaching this proxy rule.</Help>
       <Switch
         checked={requireSignin}
         label="Require sign-in"
@@ -315,7 +315,7 @@
       disabled={saving || Boolean(problem)}
       title={problem || undefined}
     >
-      {saving ? "Saving…" : route ? "Save Route" : "Add Route"}
+      {saving ? "Saving…" : route ? "Save Proxy Rule" : "Add Proxy Rule"}
     </button>
   {/snippet}
 </Modal>

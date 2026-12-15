@@ -1,6 +1,5 @@
 <script lang="ts">
   import Disclosure from "#lib/components/Disclosure.svelte";
-  import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { releaseBadge, splitChangelog, type ReleaseNote } from "./changelog.ts";
   import type { ImageStatus } from "./core.ts";
@@ -39,9 +38,7 @@
 
 <section class="card mt-4" aria-labelledby="{id}-h">
   <div class="flex items-center justify-between gap-2">
-    <h2 id="{id}-h" class="font-semibold">
-      <Help label="Changelog">Short list of user-facing changes for each release. Full notes and package diffs are on GitHub.</Help>
-    </h2>
+    <h2 id="{id}-h" class="font-semibold">Changelog</h2>
     <div class="flex items-center gap-2">
       {#if releases.length > 0}
         <span class="text-xs text-muted tabular-nums">{releases.length} {releases.length === 1 ? "release" : "releases"}</span>

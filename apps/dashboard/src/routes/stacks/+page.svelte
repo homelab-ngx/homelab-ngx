@@ -4,7 +4,6 @@
   import { api, call, describe } from "#lib/api/client.ts";
   import { busy, fetchDrafts, keys, markStale, routesQuery, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
   import BackupStacksDialog from "#lib/components/BackupStacksDialog.svelte";
-  import Help from "#lib/components/Help.svelte";
   import RestoreStacksDialog from "#lib/components/RestoreStacksDialog.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import StackGrid from "#lib/components/StackGrid.svelte";
@@ -118,12 +117,11 @@
 <svelte:head><title>Stacks · Homelab-ngx</title></svelte:head>
 
 <div class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 sm:items-end">
-  <h1 class="text-xl font-semibold">
-    <Help label="Stacks">
-      Each stack runs its services in an isolated system. Updates that change grants or routes wait for approval on the stack's page; ready updates run together from the actions menu.
-    </Help>
-  </h1>
-  <a class="btn btn-primary shrink-0 sm:row-span-2" href="/stacks/add">Add Stack</a>
+  <h1 class="text-xl font-semibold">Stacks</h1>
+  <div class="flex shrink-0 items-center gap-4 sm:row-span-2">
+    <a class="link" href="/settings/proxy-rules">Proxy Rules</a>
+    <a class="btn btn-primary" href="/stacks/add">Add Stack</a>
+  </div>
   <ul class="col-span-2 flex flex-wrap gap-x-4 text-muted sm:col-span-1" aria-label="Summary">
     {#each summary as fact (fact)}<li>{fact}</li>{/each}
   </ul>

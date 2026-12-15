@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Finding, SecurityAudit } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
-  import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import UsageFacts from "#lib/components/ask/UsageFacts.svelte";
   import { stamp } from "#lib/format.ts";
@@ -32,11 +31,7 @@
 {#if audit.result !== "running"}
   <section class="card" aria-labelledby="report-h">
     <div class="flex flex-wrap items-center gap-2">
-      <h2 id="report-h" class="font-semibold">
-        <Help label="Report">
-          Each finding quotes the line it rests on. Unverified: that line is not in what the model was given.
-        </Help>
-      </h2>
+      <h2 id="report-h" class="font-semibold">Report</h2>
       {#if audit.posture}<Pill tone={POSTURE[audit.posture]}>{audit.posture}</Pill>
       {:else}<Pill tone={RESULT[audit.result].tone}>{RESULT[audit.result].label}</Pill>{/if}
     </div>

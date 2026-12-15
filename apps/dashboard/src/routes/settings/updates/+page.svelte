@@ -135,9 +135,6 @@
 </script>
 
 <SettingsHead title="Updates" core>
-  {#snippet help()}
-    OS Image and Live Extension updates. Failed updates return to the fallback automatically. Stacks update on their own pages.
-  {/snippet}
   {#snippet actions()}
     {#if image.data}
       <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot Host</button>

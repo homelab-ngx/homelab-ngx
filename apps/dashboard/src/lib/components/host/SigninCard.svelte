@@ -80,7 +80,7 @@
 </script>
 
 <HostCard
-  subtitle="Protects selected routes behind an OIDC provider stack."
+  subtitle="Protects selected proxy rules behind an OIDC provider stack."
   {readOnly}
   dirty={changed(draft, stored())}
   {problem}
@@ -94,9 +94,9 @@
   <div class="grid gap-3 sm:grid-cols-2">
     <div class="grid gap-1 sm:col-span-2">
       <div class="text-muted">
-        <Help label="Provider Route">Host route serving your OIDC provider stack. Its https:// address is used as the issuer.</Help>
+        <Help label="Provider Proxy Rule">Proxy rule serving your OIDC provider stack. Its https:// address is used as the issuer.</Help>
       </div>
-      <select aria-label="Provider Route" class="input" bind:value={draft.providerRouteId}>
+      <select aria-label="Provider Proxy Rule" class="input" bind:value={draft.providerRouteId}>
         <option value="0">None (Off)</option>
         {#each eligibleRoutes as r (r.id)}
           <option value={String(r.id)}>{r.host}</option>

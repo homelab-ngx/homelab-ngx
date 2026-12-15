@@ -256,12 +256,7 @@
 <main class="mx-auto grid max-w-5xl gap-4 px-4 py-8">
   <header class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
     <span class="text-muted">Homelab-ngx</span>
-    <h1 class="flex flex-wrap items-center gap-2 text-xl font-semibold">
-      <Help label="Install">
-        <p>The installer writes the system onto a disk of this machine: erased, or into free space next to another system such as Windows.</p>
-        <p class="mt-2">It needs 64 GB. Partitions are only removed when deleted here. To make room beside Windows, shrink its volume in Windows Disk Management first.</p>
-      </Help>
-    </h1>
+    <h1 class="flex flex-wrap items-center gap-2 text-xl font-semibold">Install</h1>
     <ol class="ml-auto flex gap-1 text-sm">
       {#each STEPS as s, i (s)}
         <li class="rounded-full px-2.5 py-0.5 {i === step ? 'bg-accent-soft font-medium text-accent' : i < step ? 'text-ok' : 'text-muted'}">{i < step ? "✓ " : ""}{s}</li>
@@ -376,15 +371,11 @@
       </div>
       <div class="grid gap-4 p-3 sm:grid-cols-2">
         <div class="grid gap-1">
-          <label for="{id}-host" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="Host Name">The installed system answers at this name followed by .local on the network.</Help>
-          </label>
+          <label for="{id}-host" class="text-muted">Host Name</label>
           <input id="{id}-host" class="input" autocomplete="off" bind:value={hostname} />
         </div>
         <div class="grid gap-1">
-          <label for="{id}-tz" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="Time Zone">Preset from this browser. Logs and schedules use it; it can be changed later in Settings.</Help>
-          </label>
+          <label for="{id}-tz" class="text-muted">Time Zone</label>
           <select id="{id}-tz" class="input" bind:value={timezone}>
             {#each zones as z (z)}
               <option value={z}>{z.replaceAll("_", " ")}</option>
@@ -392,9 +383,7 @@
           </select>
         </div>
         <div class="grid gap-1 sm:col-span-2">
-          <label for="{id}-ssh" class="flex flex-wrap items-center gap-1 text-muted">
-            <Help label="SSH Keys">Optional. Public keys that may log in as root over SSH, one per line; they can be changed later in Settings. Without one, only the host's own screen gives a shell.</Help>
-          </label>
+          <label for="{id}-ssh" class="text-muted">SSH Keys</label>
           <textarea id="{id}-ssh" class="input min-h-20" autocomplete="off" spellcheck="false" placeholder="ssh-ed25519 AAAA… user@laptop" bind:value={sshKeys}></textarea>
         </div>
       </div>
@@ -405,9 +394,7 @@
   {:else if pick && disk && page === "network"}
     <section class="card grid gap-0 overflow-hidden p-0" aria-labelledby="{id}-network">
       <div class="flex flex-wrap items-center gap-2 border-b border-line p-3">
-        <h2 id="{id}-network" class="flex flex-1 flex-wrap items-center gap-1 font-semibold">
-          <Help label="Network">DHCP takes an address from the router. A static address fits a router without reservations; it can be changed later in Settings.</Help>
-        </h2>
+        <h2 id="{id}-network" class="flex-1 font-semibold">Network</h2>
         <button type="button" class="btn" onclick={() => (page = "system")}>Back</button>
       </div>
       <div class="p-3">

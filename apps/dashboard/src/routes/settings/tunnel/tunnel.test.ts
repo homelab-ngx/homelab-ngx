@@ -57,10 +57,10 @@ describe("Settings → Cloudflare Tunnel page", () => {
     render(TunnelPageHarness, { props: { client: setupClient("image") } });
 
     expect(screen.getByText("Connection")).toBeTruthy();
-    expect(screen.getByText("1 route")).toBeTruthy();
-    const link = screen.getByRole("link", { name: "Go to Routes" });
-    expect(link.getAttribute("href")).toBe("/routes");
-    expect(screen.queryByRole("button", { name: "Add Route" })).toBeNull();
+    expect(screen.getByText("1 proxy rule")).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Go to Proxy Rules" });
+    expect(link.getAttribute("href")).toBe("/settings/proxy-rules");
+    expect(screen.queryByRole("button", { name: "Add Proxy Rule" })).toBeNull();
 
     // Toggling the tunnel sends only { enabled }, without routes.
     await fireEvent.click(screen.getByRole("switch", { name: "Cloudflare Tunnel" }));

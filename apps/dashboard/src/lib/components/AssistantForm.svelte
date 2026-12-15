@@ -209,9 +209,7 @@
   </div>
 
   <div class="flex max-w-md flex-col gap-1">
-    <span class="label">
-      <Help label="Model">The model's name as the server knows it. A small local model may struggle with Nix.</Help>
-    </span>
+    <span class="label">Model</span>
     <div class="flex gap-2">
       <input
         class="input min-w-0 flex-1"
@@ -254,11 +252,7 @@
 
   <div class="flex max-w-md flex-col gap-1">
     <div class="flex items-baseline justify-between gap-2">
-      <span class="label">
-        <Help label="API Key">
-          Stored encrypted on the server and never shown again. Typing a new one replaces it.
-        </Help>
-      </span>
+      <span class="label">API Key</span>
       {#if provider === "openai"}<span class="text-xs text-muted">optional</span>{/if}
     </div>
     <input class="input" type="password" aria-label="API Key" bind:value={apiKey} placeholder={keyKept ? "Stored" : ""} autocomplete="off" />
@@ -298,9 +292,7 @@
 
   {#if enabled && limits.data?.limits.length}
     <div class="card" role="group" aria-labelledby="limits-h">
-      <h2 id="limits-h" class="label">
-        <Help label="Usage">The share of the plan's allowance spent in each window, as the provider reports it.</Help>
-      </h2>
+      <h2 id="limits-h" class="label">Usage</h2>
       <table class="mt-2 w-full border-collapse text-left tabular-nums">
         <thead>
           <tr class="border-b border-line">

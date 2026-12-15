@@ -5,7 +5,6 @@
 
 <HostSettingsPage
   title="Mail Relay"
-  help="Outbound SMTP relay for the host and stacks on port 25."
   section={(s) => s.smtp}
 >
   {#snippet card(p)}<MailCard {...p} />{/snippet}

@@ -5,15 +5,15 @@ import { api, type Stack } from "#lib/api/client.ts";
 import { keys } from "#lib/api/sync.ts";
 import type { HostSettings, TunnelStatus } from "#lib/host.ts";
 import type { HostRoute } from "#lib/routes.ts";
-import RoutesPageHarness from "./RoutesPageHarness.test.svelte";
+import ProxyRulesPageHarness from "./ProxyRulesPageHarness.test.svelte";
 
-const pageState = vi.hoisted(() => ({ url: new URL("http://localhost/routes") }));
+const pageState = vi.hoisted(() => ({ url: new URL("http://localhost/settings/proxy-rules") }));
 vi.mock("$app/state", () => ({ page: pageState }));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  pageState.url = new URL("http://localhost/routes");
+  pageState.url = new URL("http://localhost/settings/proxy-rules");
 });
 
 const settings = (
@@ -108,7 +108,7 @@ function setupClient(
   return client;
 }
 
-describe("Routes page", () => {
+describe("Proxy Rules page", () => {
   it("lists host routes, flags removed suggestions, and adds a new route", async () => {
     const post = vi.spyOn(api, "POST").mockResolvedValue({
       data: {
@@ -133,7 +133,7 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
 
     expect(screen.getByRole("link", { name: "photos.home.example.com" }).getAttribute("href")).toBe("https://photos.home.example.com");
     expect(screen.getByRole("link", { name: "legacy.extra.example.net" })).toBeTruthy();
@@ -141,12 +141,12 @@ describe("Routes page", () => {
     expect(screen.getByText("Serving")).toBeTruthy();
     expect(screen.getByText("Stopped")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add Proxy Rule" }));
     const dialog = screen.getByRole("dialog");
     await fireEvent.input(within(dialog).getByLabelText("Label"), { target: { value: "pics" } });
     await fireEvent.change(within(dialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
     await fireEvent.change(within(dialog).getByLabelText("Stack"), { target: { value: "immich" } });
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Route" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Proxy Rule" }));
 
     await vi.waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]![0]).toBe("/routes");
@@ -175,14 +175,14 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Proxy Rule" }));
     const editDialog = screen.getByRole("dialog");
     await fireEvent.input(within(editDialog).getByLabelText("Label"), { target: { value: "gallery" } });
     await fireEvent.change(within(editDialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
-    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Proxy Rule" }));
 
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     expect(put.mock.calls[0]![0]).toBe("/routes/{id}");
@@ -192,10 +192,10 @@ describe("Routes page", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Proxy Rule" }));
     const rmDialog = screen.getByRole("dialog");
     expect(within(rmDialog).getByText(/declines the stack's suggested route grant/i)).toBeTruthy();
-    await fireEvent.click(within(rmDialog).getByRole("button", { name: "Remove Route" }));
+    await fireEvent.click(within(rmDialog).getByRole("button", { name: "Remove Proxy Rule" }));
 
     await vi.waitFor(() => expect(del).toHaveBeenCalled());
     expect(del.mock.calls[0]![0]).toBe("/routes/{id}");
@@ -203,9 +203,9 @@ describe("Routes page", () => {
   });
 
   it("shows read-only state on NixOS-managed hosts", () => {
-    render(RoutesPageHarness, { props: { client: setupClient("nixos") } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient("nixos") } });
     expect(screen.getByText(/managed by NixOS/i)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add Route" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Proxy Rule" })).toBeNull();
   });
 
   it("shows a restart notice after renaming a suggested route of a running stack and restarts it", async () => {
@@ -224,17 +224,17 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
     expect(screen.queryByText(/so its apps use the new address/i)).toBeNull();
 
     // Rename suggested route on running stack -> notice appears.
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Proxy Rule" }));
     const editDialog = screen.getByRole("dialog");
     await fireEvent.input(within(editDialog).getByLabelText("Label"), { target: { value: "pics" } });
     await fireEvent.change(within(editDialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
     currentStacks = [{ ...stacks[0]!, restart_needed: true } as Stack, stacks[1]!];
-    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Proxy Rule" }));
 
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     const notice = await screen.findByRole("status");
@@ -259,13 +259,13 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Proxy Rule" }));
     const editDialog = screen.getByRole("dialog");
     await fireEvent.input(within(editDialog).getByLabelText("Body Limit"), { target: { value: "10GB" } });
-    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Proxy Rule" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByText(/so its apps use the new address/i)).toBeNull();
@@ -282,11 +282,11 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
-    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Proxy Rule" }));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Proxy Rule" }));
     await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
     expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 2 } } });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -304,11 +304,11 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient() } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
-    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Proxy Rule" }));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Proxy Rule" }));
     await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
     expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 1 } } });
     const notice = await screen.findByRole("status");
@@ -359,7 +359,7 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image", tunnel), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient("image", publishedRoutes, tunnel, tunnelStatus) } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", publishedRoutes, tunnel, tunnelStatus) } });
 
     // Route on home.example.com is outside zone -> no Publish switch.
     expect(screen.queryByRole("switch", { name: "Publish photos.home.example.com" })).toBeNull();
@@ -437,7 +437,7 @@ describe("Routes page", () => {
       return Promise.resolve({ data: settings("image", tunnel, signin), response: new Response(null, { status: 200 }) }) as never;
     });
 
-    render(RoutesPageHarness, { props: { client: setupClient("image", allRoutes, tunnel, undefined, signin) } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", allRoutes, tunnel, undefined, signin) } });
 
     const pubSw = screen.getByRole("switch", { name: "Require sign-in for legacy.extra.example.net" });
     expect((pubSw as HTMLButtonElement).disabled).toBe(true);
@@ -445,7 +445,7 @@ describe("Routes page", () => {
 
     const provSw = screen.getByRole("switch", { name: "Require sign-in for auth.home.example.com" });
     expect((provSw as HTMLButtonElement).disabled).toBe(true);
-    expect(provSw.getAttribute("title")).toBe("This route is the sign-in provider.");
+    expect(provSw.getAttribute("title")).toBe("This proxy rule is the sign-in provider.");
 
     const okSw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
     expect((okSw as HTMLButtonElement).disabled).toBe(false);
@@ -465,7 +465,7 @@ describe("Routes page", () => {
   });
 
   it("disables Require sign-in switches when no sign-in provider is configured", () => {
-    render(RoutesPageHarness, { props: { client: setupClient("image", routesData) } });
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", routesData) } });
     const sw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
     expect((sw as HTMLButtonElement).disabled).toBe(true);
     expect(sw.getAttribute("title")).toBe("Set up a sign-in provider in Settings first.");

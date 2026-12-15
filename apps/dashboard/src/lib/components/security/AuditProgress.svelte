@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { SecurityAudit } from "#lib/api/client.ts";
-  import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { duration } from "#lib/format.ts";
   import FindingCounts from "./FindingCounts.svelte";
@@ -23,11 +22,7 @@
 
 <section class="card" aria-live="polite" aria-label="Audit progress">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="font-semibold">
-      <Help label="Auditing">
-        One area at a time, then a summary. It keeps running when this page is closed, and goes on after the daemon restarts.
-      </Help>
-    </h2>
+    <h2 class="font-semibold">Auditing</h2>
     <Pill tone="info">running</Pill>
   </div>
   <div

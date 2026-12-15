@@ -2,7 +2,6 @@
   import { markStale, poll } from "#lib/api/queries.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
-  import Help from "#lib/components/Help.svelte";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
@@ -65,9 +64,7 @@
   }));
 </script>
 
-<SettingsHead title="System Settings">
-  {#snippet help()}Host identity, time zone, power profile, power meter, memory profile, and reboot or shutdown.{/snippet}
-</SettingsHead>
+<SettingsHead title="System Settings" />
 
 {#if host.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(host.error)}</p>
@@ -103,9 +100,7 @@
   {/if}
 
   <section id="power" class="card scroll-mt-16" aria-labelledby="power-h">
-    <h2 id="power-h" class="font-semibold">
-      <Help label="Power">Reboot or shut down the host. Stacks stop and pools unmount before the host goes down.</Help>
-    </h2>
+    <h2 id="power-h" class="font-semibold">Power</h2>
     {#if powerError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{powerError}</p>{/if}
     {#if scheduled}
       <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-accent-soft px-3 py-2 text-accent">

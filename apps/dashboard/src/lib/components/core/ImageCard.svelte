@@ -111,11 +111,7 @@
 </script>
 
 <section class="card mt-5 border-core/40" aria-labelledby="{id}-h">
-  <h2 id="{id}-h" class="font-semibold text-core">
-    <Help label="Versions">
-      Downloads and verifies updates before installing beside the active OS Image. Failed boots return to the fallback automatically.
-    </Help>
-  </h2>
+  <h2 id="{id}-h" class="font-semibold text-core">Versions</h2>
 
   <div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
     <p class="flex flex-wrap items-center gap-x-2">

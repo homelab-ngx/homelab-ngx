@@ -36,9 +36,7 @@
   }
 </script>
 
-<SettingsHead title="Account">
-  {#snippet help()}Dashboard sign-in uses one password across browsers. Theme is stored in this browser.{/snippet}
-</SettingsHead>
+<SettingsHead title="Account" />
 
 <div class="mt-5 grid max-w-4xl gap-4">
   <PasswordForm />

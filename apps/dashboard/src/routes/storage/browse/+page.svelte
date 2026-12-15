@@ -56,11 +56,7 @@
 <svelte:head><title>{here} · Storage · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/storage">Storage</a> /</p>
-<h1 class="mt-1 text-xl font-semibold">
-  <Help label="Files">
-    Subvolumes and stack directories. Select a file to open it in the editor. Above browse roots, only the path down to them is listed.
-  </Help>
-</h1>
+<h1 class="mt-1 text-xl font-semibold">Files</h1>
 
 <nav aria-label="Directory" class="mt-2 flex flex-wrap items-center gap-x-1 gap-y-0.5">
   {#each trail as c, i (c.path)}

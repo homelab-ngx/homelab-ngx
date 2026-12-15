@@ -70,7 +70,7 @@ describe("routes helpers", () => {
     expect(routeFormProblem({ label: "", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("Enter a label.");
     expect(routeFormProblem({ label: "bad.name", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("Use lower-case letters, digits and hyphens.");
     expect(routeFormProblem({ label: "homelab", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("This name is reserved for the dashboard.");
-    expect(routeFormProblem({ label: "photos", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("A route with this name already exists.");
+    expect(routeFormProblem({ label: "photos", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("A proxy rule with this name already exists.");
     // Editing the same route id is not a duplicate.
     expect(routeFormProblem({ label: "photos", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "50GB", editId: 1, existing, domains })).toBe("");
     // Same label on second domain is allowed.
@@ -152,13 +152,13 @@ describe("routes helpers", () => {
         label: "app", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "",
         publish: true, requireSignin: true, tunnel: { credentials_set: true, zone: "example.net" }, signin: signinOn, editId: null, existing: [], domains,
       }),
-    ).toBe("A route cannot both publish and require sign-in.");
+    ).toBe("A proxy rule cannot both publish and require sign-in.");
     expect(
       routeFormProblem({
         label: "auth", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "",
         requireSignin: true, signin: signinOn, editId: 5, existing: [], domains,
       }),
-    ).toBe("This route is the sign-in provider.");
+    ).toBe("This proxy rule is the sign-in provider.");
     expect(
       routeFormProblem({
         label: "app", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "",
@@ -174,7 +174,7 @@ describe("routes helpers", () => {
 
     expect(signinToggleBlocked(mkRoute({ id: 1 }), signinOff)).toBe("Set up a sign-in provider in Settings first.");
     expect(signinToggleBlocked(mkRoute({ id: 1, publish: true }), signinOn)).toBe("Turn Publish off first.");
-    expect(signinToggleBlocked(mkRoute({ id: 5 }), signinOn)).toBe("This route is the sign-in provider.");
+    expect(signinToggleBlocked(mkRoute({ id: 5 }), signinOn)).toBe("This proxy rule is the sign-in provider.");
     expect(signinToggleBlocked(mkRoute({ id: 1 }), signinOn)).toBe("");
     expect(signinToggleBlocked(mkRoute({ id: 1, require_signin: true }), signinOff)).toBe("");
     expect(publishToggleBlocked(mkRoute({ domain: "extra.example.net", require_signin: true }), { credentials_set: true, zone: "example.net" })).toBe("Turn Require sign-in off first.");

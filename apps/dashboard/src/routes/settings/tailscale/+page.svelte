@@ -81,7 +81,6 @@
 
 <HostSettingsPage
   title="Tailscale"
-  help="Connects the host to a Tailscale network (tailnet) with no open router ports. Approved subnets reach the LAN through the host."
   section={(s) => s.tailscale}
 >
   {#snippet actions({ readOnly })}

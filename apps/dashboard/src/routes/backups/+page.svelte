@@ -513,11 +513,7 @@
 
 <section id="destinations" class="mt-8 scroll-mt-20" aria-labelledby="destinations-heading">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 id="destinations-heading" class="min-w-0 flex-1 font-semibold">
-      <Help label="Destinations">
-        The places backups are copied to. At least one should be in another building, so a fire or a failed disk does not take the copies too.
-      </Help>
-    </h2>
+    <h2 id="destinations-heading" class="min-w-0 flex-1 font-semibold">Destinations</h2>
     <button type="button" class="btn" onclick={() => (destForm = { destination: null })}>Add Destination</button>
   </div>
   {#if destinations.data && dests.length === 0}

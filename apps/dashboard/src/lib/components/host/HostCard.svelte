@@ -49,7 +49,7 @@
 <section id={anchor} class="card scroll-mt-16" aria-labelledby={title ? `${id}-h` : undefined}>
   <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
     <div class="min-w-0">
-      {#if title}<h3 id="{id}-h" class="mb-0.5 font-semibold"><Help label={title}>{help}</Help></h3>{/if}
+      {#if title}<h3 id="{id}-h" class="mb-0.5 font-semibold">{#if help}<Help label={title}>{help}</Help>{:else}{title}{/if}</h3>{/if}
       <p class="text-xs text-muted">{subtitle}</p>
     </div>
     {#if status}<div class="pt-0.5">{@render status()}</div>{/if}

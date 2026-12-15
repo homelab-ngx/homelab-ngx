@@ -224,7 +224,7 @@
 
   function rowItems(r: HostRoute): MenuItem[] {
     if (readOnly) return [];
-    const items: MenuItem[] = [{ label: "Edit Route", onSelect: () => openEdit(r) }];
+    const items: MenuItem[] = [{ label: "Edit Proxy Rule", onSelect: () => openEdit(r) }];
     if (r.publish) {
       if (r.public) {
         items.push({
@@ -240,25 +240,22 @@
         onSelect: () => void recheckRoute(r.host),
       });
     }
-    items.push({ label: "Remove Route", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) });
+    items.push({ label: "Remove Proxy Rule", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) });
     return items;
   }
 </script>
 
-<svelte:head><title>Routes · Homelab-ngx</title></svelte:head>
+<svelte:head><title>Proxy Rules · Settings · Homelab-ngx</title></svelte:head>
 
-<div class="flex flex-wrap items-start justify-between gap-3">
+<p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
+<div class="mt-1 flex flex-wrap items-start justify-between gap-3">
   <div>
-    <h1 class="text-xl leading-7 font-semibold">
-      <Help label="Routes">
-        Reverse proxy names served by Caddy across your domains. Stacks suggest routes on approval; your edits always take precedence.
-      </Help>
-    </h1>
+    <h1 class="text-xl leading-7 font-semibold">Proxy Rules</h1>
     <p class="mt-0.5 text-muted tabular-nums">
-      {shown.length} {shown.length === 1 ? "route" : "routes"}
+      {shown.length} {shown.length === 1 ? "proxy rule" : "proxy rules"}
       {#if stackFilter}
         · {stackTitleByName.get(stackFilter) ?? stackFilter}
-        <a class="link ml-2" href="/routes">Show All</a>
+        <a class="link ml-2" href="/settings/proxy-rules">Show All</a>
       {/if}
     </p>
   </div>
@@ -271,14 +268,14 @@
       onclick={openAdd}
     >
       <Plus class="size-4 shrink-0" aria-hidden="true" />
-      <span>Add Route</span>
+      <span>Add Proxy Rule</span>
     </button>
   {/if}
 </div>
 
 {#if readOnly}
   <p class="mt-4 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-    This host is managed by NixOS. Routes are read-only here.
+    This host is managed by NixOS. Proxy rules are read-only here.
   </p>
 {/if}
 
@@ -288,7 +285,7 @@
 
 {#if openCount > 0}
   <p role="status" class="mt-4 rounded-md bg-warn-soft px-3 py-2 text-warn">
-    {openCount} {openCount === 1 ? "route answers" : "routes answer"} without Cloudflare Access. Add Access at Cloudflare, or mark {openCount === 1 ? "it" : "them"} public.
+    {openCount} {openCount === 1 ? "proxy rule answers" : "proxy rules answer"} without Cloudflare Access. Add Access at Cloudflare, or mark {openCount === 1 ? "it" : "them"} public.
   </p>
 {/if}
 
@@ -314,10 +311,10 @@
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(routes.error)}</p>
   {:else if routes.data && shown.length === 0}
     <div class="card text-center">
-      <p>{stackFilter ? "No routes target this stack." : "No routes are configured."}</p>
+      <p>{stackFilter ? "No proxy rules target this stack." : "No proxy rules are configured."}</p>
       {#if !readOnly && !addBlockedReason}
         <div class="mt-3 flex justify-center">
-          <button type="button" class="btn btn-primary" onclick={openAdd}>Add Route</button>
+          <button type="button" class="btn btn-primary" onclick={openAdd}>Add Proxy Rule</button>
         </div>
       {:else if !readOnly && domains.domains.length === 0}
         <div class="mt-3 flex justify-center">
@@ -343,7 +340,7 @@
               </th>
             {/if}
             <th class="label px-3 py-2">
-              <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this route.</Help>
+              <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this proxy rule.</Help>
             </th>
             <th class="label px-3 py-2">State</th>
             {#if !readOnly}<th class="label w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
@@ -490,17 +487,17 @@
 <Modal
   open={removeTarget !== null}
   onOpenChange={(o) => !o && (removeTarget = null)}
-  title={removeTarget ? `Remove Route "${removeTarget.host}"` : "Remove Route"}
+  title={removeTarget ? `Remove Proxy Rule "${removeTarget.host}"` : "Remove Proxy Rule"}
 >
   {#if removeTarget}
-    <p>You are about to remove the route "{removeTarget.host}".</p>
+    <p>You are about to remove the proxy rule "{removeTarget.host}".</p>
     {#if removeTarget.suggestion === "suggested"}
       <p class="mt-2 text-muted">This declines the stack's suggested route grant.</p>
     {/if}
   {/if}
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={removing} onclick={confirmRemove}>
-      {removing ? "Removing…" : "Remove Route"}
+      {removing ? "Removing…" : "Remove Proxy Rule"}
     </button>
   {/snippet}
 </Modal>

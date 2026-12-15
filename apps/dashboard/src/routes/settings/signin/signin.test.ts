@@ -116,9 +116,9 @@ describe("Settings Sign-in page", () => {
       props: { client: setupClient(initial, { state: "off", recent_errors: [] }) },
     });
 
-    expect(screen.getByText("No routes require sign-in yet.")).toBeTruthy();
+    expect(screen.getByText("No proxy rules require sign-in yet.")).toBeTruthy();
 
-    await fireEvent.change(screen.getByLabelText("Provider Route"), { target: { value: "1" } });
+    await fireEvent.change(screen.getByLabelText("Provider Proxy Rule"), { target: { value: "1" } });
     expect(screen.getByText("https://auth.home.example.com")).toBeTruthy();
 
     await fireEvent.input(screen.getByLabelText("Client ID"), { target: { value: "pocket-client" } });

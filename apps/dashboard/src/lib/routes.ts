@@ -76,7 +76,7 @@ export function signinToggleBlocked(
 ): string {
   if (r.require_signin) return "";
   if (r.publish) return "Turn Publish off first.";
-  if (signin?.provider_route_id === r.id) return "This route is the sign-in provider.";
+  if (signin?.provider_route_id === r.id) return "This proxy rule is the sign-in provider.";
   if (!signin?.enabled) return "Set up a sign-in provider in Settings first.";
   return "";
 }
@@ -126,7 +126,7 @@ export function routeFormProblem(d: RouteFormDraft): string {
   if (!d.stack) return "Choose a stack.";
   if (!Number.isInteger(d.port) || d.port < 1 || d.port > 65535) return "Choose a port.";
   if (maxBody && !MAX_BODY_RE.test(maxBody)) return "Use a size such as 500MB or 50GB.";
-  if (d.publish && d.requireSignin) return "A route cannot both publish and require sign-in.";
+  if (d.publish && d.requireSignin) return "A proxy rule cannot both publish and require sign-in.";
   if (d.publish) {
     if (!d.tunnel?.credentials_set) return "Connect the Cloudflare tunnel first.";
     if (d.tunnel.zone && !inZone(domain, d.tunnel.zone)) return `Domain is not in ${d.tunnel.zone}.`;
@@ -141,7 +141,7 @@ export function routeFormProblem(d: RouteFormDraft): string {
   }
   if (d.requireSignin) {
     if (d.editId !== null && d.signin?.provider_route_id === d.editId) {
-      return "This route is the sign-in provider.";
+      return "This proxy rule is the sign-in provider.";
     }
     if (!d.signin?.enabled) return "Set up a sign-in provider in Settings first.";
     if (signinBypass) {
@@ -154,6 +154,6 @@ export function routeFormProblem(d: RouteFormDraft): string {
     }
   }
   const dup = d.existing.some((r) => r.id !== d.editId && r.label.toLowerCase() === label && r.domain.toLowerCase() === domain);
-  if (dup) return "A route with this name already exists.";
+  if (dup) return "A proxy rule with this name already exists.";
   return "";
 }
