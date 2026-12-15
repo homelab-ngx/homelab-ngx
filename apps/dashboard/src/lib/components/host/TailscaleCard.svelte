@@ -139,7 +139,10 @@
 >
   {#if st?.state === "expired" || (st?.state === "running" && expiryDays !== null && expiryDays <= 0)}
     <div role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-bad-soft px-3 py-2 text-bad">
-      <span>The node key has expired, and the host has left the tailnet.</span>
+      <div class="grid gap-0.5">
+        <p class="font-medium">The node key has expired.</p>
+        <p class="text-xs">Tailnet devices cannot reach this host. Log in again to reconnect.</p>
+      </div>
       {#if !readOnly && onLogin}
         <button type="button" class="btn btn-primary btn-sm" disabled={loginPending} onclick={() => void onLogin({ force_reauth: true })}>
           Log In Again
@@ -148,26 +151,53 @@
     </div>
   {:else if st?.state === "running" && expiryDays !== null && expiryDays > 0 && expiryDays <= 14}
     <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-      <span>The node key expires in {expiryDays} {expiryDays === 1 ? "day" : "days"}.</span>
+      <div class="grid gap-0.5">
+        <p class="font-medium">The node key expires in {expiryDays} {expiryDays === 1 ? "day" : "days"}.</p>
+        <p class="text-xs">Log in again before expiry, or disable key expiry in the admin console.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if st.admin_url}
+          <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
+        {/if}
+        {#if !readOnly && onLogin}
+          <button type="button" class="btn btn-sm" disabled={loginPending} onclick={() => void onLogin({ force_reauth: true })}>
+            Log In Again
+          </button>
+        {/if}
+      </div>
+    </div>
+  {:else if st?.state === "stopped"}
+    <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+      <div class="grid gap-0.5">
+        <p class="font-medium">Tailscale is stopped.</p>
+        <p class="text-xs">Tailnet devices cannot reach this host. Log in again to reconnect.</p>
+      </div>
       {#if !readOnly && onLogin}
-        <button type="button" class="btn btn-sm" disabled={loginPending} onclick={() => void onLogin({ force_reauth: true })}>
+        <button type="button" class="btn btn-primary btn-sm" disabled={loginPending} onclick={() => void onLogin({ force_reauth: true })}>
           Log In Again
         </button>
       {/if}
     </div>
-  {:else if st?.state === "stopped"}
-    <div role="status" class="rounded-md bg-warn-soft px-3 py-2 text-warn">Tailscale is stopped. Log in again to reconnect.</div>
   {/if}
 
   {#if st?.health && st.health.length > 0}
-    <ul role="status" class="grid gap-1.5 rounded-md bg-warn-soft px-3 py-2 text-warn">
-      {#each st.health as msg, i (i)}
-        <li class="flex items-start gap-2">
-          <StatusMark tone="warn" class="mt-1" />
-          <span class="min-w-0 break-words">{msg}</span>
-        </li>
-      {/each}
-    </ul>
+    <div role="status" class="flex flex-wrap items-start justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+      <div class="grid min-w-0 gap-1">
+        <p class="font-medium">Tailscale reported a connection warning.</p>
+        <ul class="grid gap-1">
+          {#each st.health as msg, i (i)}
+            <li class="flex items-start gap-2">
+              <StatusMark tone="warn" class="mt-1" />
+              <span class="min-w-0 break-words">{msg}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="text-xs">Check internet access and firewall rules, or review this host in the admin console.</p>
+      </div>
+      {#if st.admin_url}
+        <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
+      {/if}
+    </div>
   {/if}
 
   <div class="flex items-center gap-2">
@@ -208,7 +238,7 @@
 
   {#if showLoginControls}
     <div class="grid gap-3">
-      {#if !st?.auth_url && st?.state !== "expired" && onLogin}
+      {#if !st?.auth_url && st?.state !== "expired" && st?.state !== "stopped" && onLogin}
         <div>
           <button type="button" class="btn btn-primary" disabled={loginPending} onclick={() => void onLogin({})}>
             {loginPending ? "Starting…" : "Log In to Tailscale"}

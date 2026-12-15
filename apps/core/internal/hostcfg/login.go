@@ -369,6 +369,22 @@ type rawTailscaleStatus struct {
 	}
 }
 
+// ignoreTailscaleHealth reports tailscaled health messages that describe
+// intentional host configuration or duplicate the reported state.
+func ignoreTailscaleHealth(msg string, state TailscaleState) bool {
+	lower := strings.ToLower(msg)
+	// tailscalePrefArgs always pins --accept-routes=false so remote subnet
+	// routers never hijack LAN traffic; peers advertising routes is expected.
+	if strings.Contains(lower, "--accept-routes is false") {
+		return true
+	}
+	// TailscaleStopped is already shown as its own state and banner.
+	if state == TailscaleStopped && strings.EqualFold(strings.TrimSuffix(msg, "."), "tailscale is stopped") {
+		return true
+	}
+	return false
+}
+
 // parseTailscale reads tailscale status --json and enriches routes and exit
 // node status from cfg.
 func parseTailscale(out string, cfg Tailscale, now time.Time) TailscaleStatus {
@@ -394,7 +410,7 @@ func parseTailscale(out string, cfg Tailscale, now time.Time) TailscaleStatus {
 	st.AuthURL = raw.AuthURL
 	st.Version = strings.TrimSpace(raw.Version)
 	for _, h := range raw.Health {
-		if h = strings.TrimSpace(h); h != "" {
+		if h = strings.TrimSpace(h); h != "" && !ignoreTailscaleHealth(h, st.State) {
 			st.Health = append(st.Health, h)
 		}
 	}

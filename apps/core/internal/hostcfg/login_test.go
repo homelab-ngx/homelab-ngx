@@ -105,6 +105,38 @@ func TestParseTailscale(t *testing.T) {
 			t.Fatalf("routes = %+v, want %+v", got.Routes, wantRoutes)
 		}
 	})
+
+	t.Run("filters harmless health warnings", func(t *testing.T) {
+		runningRaw := `{
+			"BackendState":"Running",
+			"Health":[
+				"Some peers are advertising routes but --accept-routes is false",
+				"Tailscale could not reach the control server."
+			]
+		}`
+		got := parseTailscale(runningRaw, Tailscale{Enabled: true}, now)
+		if !slices.Equal(got.Health, []string{"Tailscale could not reach the control server."}) {
+			t.Fatalf("running health = %v, want only genuine warning", got.Health)
+		}
+
+		onlyAcceptRoutes := `{
+			"BackendState":"Running",
+			"Health":["Some peers are advertising routes but --accept-routes is false"]
+		}`
+		gotClean := parseTailscale(onlyAcceptRoutes, Tailscale{Enabled: true}, now)
+		if len(gotClean.Health) != 0 {
+			t.Fatalf("expected empty health, got %v", gotClean.Health)
+		}
+
+		stoppedRaw := `{
+			"BackendState":"Stopped",
+			"Health":["Tailscale is stopped."]
+		}`
+		gotStopped := parseTailscale(stoppedRaw, Tailscale{Enabled: true}, now)
+		if len(gotStopped.Health) != 0 {
+			t.Fatalf("stopped health = %v, want empty", gotStopped.Health)
+		}
+	})
 }
 
 func TestParseTailscalePeers(t *testing.T) {

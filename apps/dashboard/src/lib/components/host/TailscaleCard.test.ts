@@ -74,6 +74,8 @@ describe("TailscaleCard", () => {
     expect(screen.getByText("homelab.tail1234.ts.net")).toBeTruthy();
     expect(screen.getByText("1.104.7")).toBeTruthy();
     expect(screen.getByText(/node key expires in 5 days/)).toBeTruthy();
+    expect(screen.getByText(/disable key expiry in the admin console/)).toBeTruthy();
+    expect(screen.getByText("Tailscale reported a connection warning.")).toBeTruthy();
     expect(screen.getByText("Tailscale could not reach the control server.")).toBeTruthy();
     expect(screen.getByText("Approved")).toBeTruthy();
 
@@ -165,5 +167,40 @@ describe("TailscaleCard", () => {
     expect(screen.getByText("Tags")).toBeTruthy();
     expect(screen.getByText("server")).toBeTruthy();
     expect(screen.queryByText(/tag:server/)).toBeNull();
+  });
+
+  it("shows stopped warning with impact and a Log In Again action", async () => {
+    const onLogin = vi.fn().mockResolvedValue(true);
+    render(TailscaleCard, {
+      props: {
+        settings: makeSettings(),
+        readOnly: false,
+        onSaved: () => {},
+        status: makeStatus({ state: "stopped", routes: [] }),
+        onLogin,
+      },
+    });
+
+    expect(screen.getByText("Tailscale is stopped.")).toBeTruthy();
+    expect(screen.getByText(/Tailnet devices cannot reach this host/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Log In Again" }));
+    expect(onLogin).toHaveBeenCalledWith({ force_reauth: true });
+  });
+
+  it("links to the admin console from health warnings when admin_url is set", () => {
+    render(TailscaleCard, {
+      props: {
+        settings: makeSettings(),
+        readOnly: false,
+        onSaved: () => {},
+        status: makeStatus({
+          admin_url: "https://login.tailscale.com/admin/machines",
+          health: ["Tailscale could not reach the control server."],
+        }),
+      },
+    });
+
+    const link = screen.getByRole("link", { name: "Open Admin Console" });
+    expect(link.getAttribute("href")).toBe("https://login.tailscale.com/admin/machines");
   });
 });

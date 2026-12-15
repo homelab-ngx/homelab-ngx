@@ -135,12 +135,18 @@
 
   {#snippet above()}
     {#if pending.any && st}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
-        <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <StatusMark tone="warn" />
-          <span class="font-medium">Awaiting Approval</span>
-          <span class="text-muted">{pendingItems.join(", ")}</span>
-        </span>
+      <div role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+        <div class="flex items-start gap-2">
+          <StatusMark tone="warn" class="mt-1" />
+          <div class="grid gap-0.5">
+            <span class="font-medium">Awaiting approval</span>
+            {#if pending.device}
+              <span class="text-xs text-muted">Approve this host in the tailnet admin console so devices can reach it.</span>
+            {:else}
+              <span class="text-xs text-muted">Approve {pendingItems.join(", ")} in the tailnet admin console to activate.</span>
+            {/if}
+          </div>
+        </div>
         {#if st.admin_url}
           <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
         {/if}
