@@ -55,7 +55,7 @@ curl -s --unix-socket /run/homelab-daemon/daemon.sock \
   'http://unix/api/logs?unit=<id>&lines=200&priority=4&q=<text>' | jq
 ```
 
-- `unit` is an id from `log-viewer-config`: a core unit (`homelab-daemon`),
+- `unit` is an id from `log-viewer-config`: a System Services unit (`homelab-daemon`),
   a backup's unit, or a stack's unit as `<stack>-<unit>`.
 - `lines` is 50 by default and 500 at most. Lines come newest first.
 - `priority` is the highest syslog priority to include: 3 error, 4 warning,

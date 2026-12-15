@@ -218,14 +218,14 @@ fi
 
 if [ "$core_only" -eq 1 ]; then
   if [ -n "$previous" ]; then
-    echo "Changes since [$previous]($repo_url/releases/tag/v$previous). Image $image, unchanged. These notes are generated from the commits."
+    echo "Changes since [$previous]($repo_url/releases/tag/v$previous). OS Image $image, unchanged. These notes are generated from the commits."
   else
-    echo "Image $image, unchanged. These notes are generated from the commits."
+    echo "OS Image $image, unchanged. These notes are generated from the commits."
   fi
 elif [ -n "$previous" ]; then
-  echo "Changes since [$previous]($repo_url/releases/tag/v$previous). These notes are generated from the commits and the image's package list."
+  echo "Changes since [$previous]($repo_url/releases/tag/v$previous). These notes are generated from the commits and the OS Image's package list."
 else
-  echo "The first release. These notes are generated from the commits and the image's package list."
+  echo "The first release. These notes are generated from the commits and the OS Image's package list."
 fi
 
 echo
@@ -233,8 +233,8 @@ echo "## Versions"
 echo
 echo "| Component | Version |"
 echo "| --- | --- |"
-echo "| Core | $version |"
-echo "| Image | $image |"
+echo "| Live Extension | $version |"
+echo "| OS Image | $image |"
 if [ "$core_only" -eq 0 ] && [ -n "$manifest" ]; then
   jq -r '
     (.packages | map({(.name): .version}) | add) as $p
@@ -314,14 +314,14 @@ This release has no new installer image. For a fresh install, write [homelab-ngx
 
 ## Update
 
-A host finds this version on its daily check. Install it under Settings > Updates in the dashboard, or on the host:
+A host finds this release on its daily check. Install it under Settings > Updates in the dashboard, or on the host:
 
 \`\`\`bash
 homelab update download   # fetch and stage this version
-homelab update extension  # the Live Extension, without a reboot
+homelab update extension  # apply the Live Extension without a reboot (compatibility alias: homelab update core)
 \`\`\`
 
-Hosts on an OS Image older than $image also stage OS Image $image and apply it with \`homelab update image\`.
+The daemon and Caddy restart during a Live Extension update, so the dashboard can briefly disconnect; if the health check fails, the host restores the previous version. Hosts on an OS Image older than $image also stage OS Image $image and apply it with \`homelab update image\`, which activates on the next reboot.
 
 ## Verify
 
@@ -344,13 +344,15 @@ Write [homelab-ngx_$version.img]($release_url/$version/homelab-ngx_$version.img)
 
 ## Update
 
-A host finds this version on its daily check. Install it under Settings > Updates in the dashboard, or on the host:
+A host finds this release on its daily check. Install it under Settings > Updates in the dashboard, or on the host:
 
 \`\`\`bash
 homelab update download   # fetch and stage this version
-homelab update extension  # the Live Extension, without a reboot
-homelab update image      # the OS Image, into the free slot; it starts at the next reboot
+homelab update extension  # apply the Live Extension without a reboot (compatibility alias: homelab update core)
+homelab update image      # write the OS Image to the inactive slot; it activates on the next reboot
 \`\`\`
+
+The daemon and Caddy restart during a Live Extension update, so the dashboard can briefly disconnect; if the health check fails, the host restores the previous version. A Live Extension that requires a newer OS Image waits for that reboot to activate. If the new OS Image fails to boot three times, the host falls back to the previous slot.
 
 ## Verify
 

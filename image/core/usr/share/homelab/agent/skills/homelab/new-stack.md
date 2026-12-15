@@ -29,12 +29,12 @@ Tell the user what the stack asks of the host before you install it.
 homelab stacks add github:homelab-ngx/stack-<name>   # nothing is approved, built or started
 homelab stacks show <stack>                          # the fetched commit, its services, grant keys and variables
 homelab stacks var set <stack> <NAME> --value-stdin  # each required variable (declined path variables need no value)
-homelab stacks folder create <stack> <NAME>          # makes a path variable's folder, owned by the stack
+homelab stacks folder create <stack> <NAME>          # makes a path variable's directory, owned by the stack
 homelab stacks approve <stack> <rev>                 # add --disable <service> or --decline <grant-key> to turn any off
 homelab stacks start <stack>                         # the first start builds it
 ```
 
-Approving grants the stack its routes, folders, ports and other access, so
+Approving grants the stack its routes, directories, ports and other access, so
 ask the user before you approve. A route answers at
 `https://<label>.<the host's domain>` once the stack is healthy.
 
@@ -45,9 +45,9 @@ rules for the NixOS module. The dashboard's draft assistant uses the same
 rules.
 
 1. Propose a name (1 to 12 characters: a-z, 0-9 and `-`, starting with a
-   letter) and the folder `~/stacks/stack-<name>`. Ask before creating it.
+   letter) and the directory `~/stacks/stack-<name>`. Ask before creating it.
 2. Start from the template in `/usr/share/homelab/agent/template`. It
-   serves a folder with nginx. Replace `NAME` in it with the name:
+   serves a directory with nginx. Replace `NAME` in it with the name:
 
    ```sh
    mkdir -p ~/stacks/stack-<name> && cd ~/stacks/stack-<name>

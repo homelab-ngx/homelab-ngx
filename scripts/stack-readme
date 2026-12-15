@@ -81,10 +81,10 @@ jq -r --arg project "$project_url" '
         + (if .max_body then ", with requests up to \(.max_body)" else "" end) + "."
         + with_reason ]
     + [ (.variables // [])[] | select(.kind == "path")
-      | "Storage: the folder in \(.name | code), at \(.mount | code) in the stack, \((.read_only // false) | mode)." ]
+      | "Storage: the directory in \(.name | code), at \(.mount | code) in the stack, \((.read_only // false) | mode)." ]
     + (if .grants.gpu then ["GPU: the render devices of the host, `/dev/dri`."] else [] end)
     + [ (.grants.egress // [])[]
-      | "Network: out to \(.to | addr) on port \(.port)/\(.proto // "tcp")."
+      | "Outbound access: to \(.to | addr) on port \(.port)/\(.proto // "tcp")."
         + with_reason ]
     + [ (.grants.ports // [])[]
       | "Port: \(.port)/\(.proto // "tcp") on the host to port \(.stack_port // .port) in the stack, from \([.from[] | addr] | join(", "))."
@@ -164,7 +164,7 @@ jq -r --arg project "$project_url" '
      "## \(.added_folders.label | cell)",
      "",
      (if .added_folders.description then (.added_folders.description | cell), "" else empty end),
-     "You add each on the stack\u0027s page, under Path mappings: a host folder and a name. "
+     "You add each on the stack\u0027s page, under Path Mappings: a host directory and a name. "
      + "It is mounted at \(.added_folders.under + "/<name>" | code), "
      + (if .added_folders.read_only then "read-only" else "writable" end)
      + " unless you change it, from the stack\u0027s next restart.",
@@ -174,11 +174,11 @@ jq -r --arg project "$project_url" '
    else
      "## Backup",
      "",
-     "The stack recommends these folders. None is backed up until you add it to a backup.",
+     "The stack recommends these directories. None is backed up until you add it to a backup.",
      "",
      (.backup.folders[]
       | "- \(.label): "
-        + (if .variable then "the folder in \(.variable | code)" else "\(.path | code) in the stack" end)
+        + (if .variable then "the directory in \(.variable | code)" else "\(.path | code) in the stack" end)
         + ".",
         ((.exclude // [])[] | "  - Without \(.pattern | code). \(.reason | cell)")),
      "",

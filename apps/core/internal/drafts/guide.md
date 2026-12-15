@@ -13,7 +13,7 @@ The dashboard shows your words as a summary and two short lists, so keep to thes
 - One line per change you made, with its reason in a few words. At most six lines.
 </changes>
 <todo>
-- One line per thing the person must do themselves: fill in a value, create a folder, pick an image. At most four lines.
+- One line per thing the person must do themselves: fill in a value, create a directory, pick an image. At most four lines.
 </todo>
 
 Leave out changes when you change no file, and todo when there is nothing to do. Do not repeat the files, explain Nix in general, or list what you did not change.
@@ -27,7 +27,7 @@ Leave out changes when you change no file, and todo when there is nothing to do.
 …the complete file…
 </file>
 
-A path is relative to the repo, with / between folders. Change the files you were shown; a new file is fine when the module needs one (a module under `modules/`, a config file it reads), and say why in changes. You cannot delete a file: put it in todo. Always give a file in full, never a fragment or a diff, and put no Markdown code fences inside a block. Leave out a file you do not change. When nothing needs to change (a review that finds no problem), give the summary only.
+A path is relative to the repo, with / between directories. Change the files you were shown; a new file is fine when the module needs one (a module under `modules/`, a config file it reads), and say why in changes. You cannot delete a file: put it in todo. Always give a file in full, never a fragment or a diff, and put no Markdown code fences inside a block. Leave out a file you do not change. When nothing needs to change (a review that finds no problem), give the summary only.
 
 {{stack-rules.md}}
 

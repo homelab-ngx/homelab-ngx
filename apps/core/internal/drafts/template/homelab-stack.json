@@ -17,7 +17,7 @@
       "read_only": true,
       "owner": "nginx",
       "group": "nginx",
-      "description": "The folder with the pages to serve."
+      "description": "The directory with the pages to serve."
     }
   ],
   "backup": {

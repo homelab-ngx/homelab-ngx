@@ -43,7 +43,7 @@ Earlier releases kept a separate tunnel route list in **Settings › Cloudflare 
 
 ## Sign-in
 
-The host can guard routes behind one OpenID Connect (OIDC) provider running as a stack (such as `stack-pocket-id` or `stack-authelia`). The gate is `oauth2-proxy`, run by the core extension in its own unprivileged unit (`homelab-signin.service` on `127.0.0.1:4180`). Caddy serves the gate at `signin.<domain>` in each domain that has a sign-in route. You can change the gate label in **Settings › Sign-in**; that label is reserved in every configured domain and cannot match the dashboard label.
+The host can guard routes behind one OpenID Connect (OIDC) provider running as a stack (such as `stack-pocket-id` or `stack-authelia`). The gate is `oauth2-proxy`, run by the Live Extension in its own unprivileged unit (`homelab-signin.service` on `127.0.0.1:4180`). Caddy serves the gate at `signin.<domain>` in each domain that has a sign-in route. You can change the gate label in **Settings › Sign-in**; that label is reserved in every configured domain and cannot match the dashboard label.
 
 On every route with **Require Sign-in** on, Caddy strips `X-Forwarded-User`, `X-Forwarded-Email` and `X-Forwarded-Groups` from the client and checks `/oauth2/auth` on the gate. Unauthenticated visitors are redirected to `https://<gate>.<domain>/oauth2/start` and through the OIDC provider. Any user the provider authenticates passes the gate; restrict access on the client inside the provider if you need per-user limits. Sessions last 30 days (`720h`), scoped per domain, and refresh against the provider every hour (`1h`).
 
@@ -67,8 +67,8 @@ On a fresh host with `home.example.com`:
 4. Open `https://auth.home.example.com/setup` and create the admin account and passkey.
 5. In Pocket ID's admin pages, add a confidential OIDC client with callback `https://signin.home.example.com/oauth2/callback`.
 6. Open **Settings › Sign-in**, pick `auth.home.example.com` as the provider route, paste Client ID and Client Secret, and apply.
-7. Check that the gate status shows `running`.
-8. On **Routes**, turn **Sign-in** on for a route without **Publish**, and add any **Bypass Paths** under **Advanced**.
+7. Check that the gate status shows `Running`.
+8. On **Routes**, turn **Require Sign-in** on for a route without **Publish**, and add any **Bypass Paths** under **Advanced**.
 9. Open **Settings › Sign-in** and confirm every listed callback URL is registered on the Pocket ID client.
 10. Open the route in a private browser window; it goes to `signin.home.example.com`, then Pocket ID, then back.
 

@@ -9,8 +9,8 @@ users.
 apps/core/          # Go daemon + CLI: cmd/ internal/ db/; api/ holds the emitted openapi.json
 apps/backup-runner/ # the program a backup run starts: its own Go module, standard library only; runfile/ is its contract with the daemon
 apps/dashboard/     # Svelte dashboard (SvelteKit SPA)
-image/              # base/ is the mkosi definition (Arch), core/ the core extension's files
-nix/                # flake outputs, dev shells, pkgs/ (the packages and the core extension)
+image/              # base/ is the mkosi definition (Arch), core/ the Live Extension's files (homelab-core)
+nix/                # flake outputs, dev shells, pkgs/ (the packages and the Live Extension)
 ```
 
 There are two Go modules:
@@ -89,21 +89,22 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
   [docs/manifest.md](docs/manifest.md) before changing `manifest.schema.json`
   or `apps/core/internal/stacks/testdata/manifests/1/`.
 
-**A core runs on older images.** Image and core update apart, so a new core
-meets hosts whose image is older. When the daemon uses something of the
-image (a program, a unit, a file), it treats its absence as that feature
-being unavailable and still starts. When it cannot do without, raise the
-image level in one commit:
+**A Live Extension runs on older OS Images.** The OS Image and Live Extension
+update independently, so a new Live Extension meets hosts on an older OS
+Image. When the daemon uses something from the OS Image (a program, a unit, a
+file), it treats its absence as that feature being unavailable and still
+starts. When it cannot do without, raise the image level in one commit:
 
 - add 1 to `HOMELAB_IMAGE_LEVEL` in `image/base/mkosi.finalize.chroot`;
 - set `minImageLevel` in `nix/pkgs/core-extension.nix` to the new level;
 - the first time the level goes above 0, set `minImage` there to the first
-  released image that has a level. Images from before the level read only
-  that version.
+  released OS Image that has a level. OS Images from before the level read
+  only that version.
 
-Hosts then apply that core only on an image of that level, and install the
-image first. The core extension does not build when `minImageLevel` is above
-the level in the tree.
+Hosts then apply that Live Extension only on an OS Image of that level, and
+install the OS Image first (both stay pending reboot until the host reboots).
+The Live Extension does not build when `minImageLevel` is above the level in
+the tree.
 
 ## Writing
 
@@ -195,11 +196,11 @@ tag `imagecheck`.
 It uses the newest three versions in `image/out`, or the ones `VERSIONS`
 names. The first is installed, the second is the update to it, and the third
 is installed broken to see the host fall back. With one version, steps 9 to 11
-are left out. A version with a `homelab_<v>.image` file naming an earlier image
-in `image/out` has no image of its own: the check installs that image, updates
-only the core in step 9, checks in steps 10 and 11 that no image is staged and
-a reboot keeps the new core on the same image, and leaves out `beside` and
-`under`.
+are left out. A version with a `homelab_<v>.image` file naming an earlier OS Image in
+`image/out` has no OS Image of its own: the check installs that OS Image,
+updates only the Live Extension in step 9, checks in steps 10 and 11 that no
+OS Image is staged and a reboot keeps the new Live Extension on the same OS
+Image, and leaves out `beside` and `under`.
 
 The steps run in five scenarios. A scenario starts from fresh disks, or from
 the snapshot another one saved: its disks, powered off, and the firmware's
@@ -245,19 +246,19 @@ version `X.Y.Z` (`gh workflow run release.yml --ref main -f version=X.Y.Z`).
 Pushing an annotated or lightweight tag `vX.Y.Z` on main runs the same
 workflow. If the check fails, nothing is uploaded and no tag is pushed.
 
-Every release builds the core extension, and builds a new image only when
-the image's inputs changed. `scripts/image-key` prints the sha256 of
-`git ls-tree <commit> -- image/base image/build.sh`. Each image release
-publishes `/<version>/image` (naming itself) and `/<version>/image-key`
+Every release builds the Live Extension (`homelab-core`), and builds a new OS
+Image only when the OS Image's inputs changed. `scripts/image-key` prints the
+sha256 of `git ls-tree <commit> -- image/base image/build.sh`. Each OS Image
+release publishes `/<version>/image` (naming itself) and `/<version>/image-key`
 inside its signed `SHA256SUMS`. With the default `image=auto`, `release.yml`
-compares the commit's key against the newest published image's key.
+compares the commit's key against the newest published OS Image's key.
 
 When the keys match, the job runs `make core` (`image/build.sh --core`),
-writes `image/out/homelab_<version>.image`, and checks the core on the
-reused image (`installer`, `host`, `updates`, no broken variant, no `beside`
-or `under`). It uploads `core/homelab-core_<version>.raw`, `image`,
+writes `image/out/homelab_<version>.image`, and checks the Live Extension on
+the reused OS Image (`installer`, `host`, `updates`, no broken variant, no
+`beside` or `under`). It uploads `core/homelab-core_<version>.raw`, `image`,
 `SHA256SUMS` and `SHA256SUMS.gpg`, and leaves `/installer` pointing at the
-newest image's installer.
+newest OS Image's installer.
 
 When the key changed, the previous image has no `image-key`, or you pass
 `image=build` (`gh workflow run release.yml --ref main -f version=X.Y.Z -f image=build`),
@@ -279,10 +280,9 @@ workflow dispatch.
 The **image check** workflow (`.github/workflows/image-check.yml`) runs twice
 a week on main, on pushes to main that change storage, stacks, backups, the
 API or the check, and by hand as a dry run without publishing or tagging.
-The scheduled run always builds an image and runs all 19 steps. Push runs
-and manual runs default to `image=auto`, reusing the newest published image
-when the key matches and building only the core, unless `image=build` is
-passed or `only` names `beside` or `under`. Runs on main fill the Nix store
+The scheduled run always builds an image and runs all 19 steps. Push runs and manual runs default to `image=auto`, reusing the newest
+published OS Image when the key matches and building only the Live Extension,
+unless `image=build` is passed or `only` names `beside` or `under`. Runs on main fill the Nix store
 and Arch build root caches that releases read. To check a branch, run it
 there: `gh workflow run image-check.yml --ref <branch>`, with
 `-f only=updates,under`, `-f build=true` for step 12, or `-f image=build` to
@@ -303,8 +303,8 @@ The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if
 their `SHA256SUMS` differ. Pass `-f tag=vX.Y.Z` to rebuild a release tag on
 two runners and check both against the published `SHA256SUMS` on
-`dl.homelab-ngx.com`. A core-only tag builds only the core and is compared
-on the core and `image`.
+`dl.homelab-ngx.com`. A Live Extension-only tag builds only the Live Extension and is compared on
+`homelab-core` and `image`.
 
 The run on main also proves the image key. When main's key equals the
 newest published image's key, it builds the image at that image's version
@@ -316,27 +316,26 @@ builds a new image.
 When a release run fails after tagging or uploading, run it again with
 **Re-run failed jobs**; never move a tag or take the next version number
 for a workflow failure. Once `X.Y.Z` is uploaded, only `announce` runs
-again, and each of its steps can run twice. On a core-only release `announce`
-verifies the core extension and the reused image's signature; on an image
-release it verifies the UKI. To announce an uploaded version outside its
+again, and each of its steps can run twice. On a Live Extension-only release `announce` verifies the Live Extension and
+the reused OS Image's signature; on an OS Image release it verifies the UKI. To announce an uploaded version outside its
 run, run **release** by hand with that version.
 
 Nobody writes the release notes. `scripts/release-notes X.Y.Z` makes them
-from the commit subjects since the release before and, on image releases,
-from the two images' package lists. On a core-only release it notes that the
-image is unchanged and leaves out the Packages section. Run it with
-`--to main` (and `--image <I>` for a core-only preview) before tagging to
-read the notes the tag would get; a subject that reads badly there is fixed
-in the next commit's subject, not in the notes. The workflow also publishes
-`/changelog.json` (`scripts/release-notes --changelog-json`) for the
-dashboard's Updates page and post-upgrade dialog.
+from the commit subjects since the release before and, on OS Image releases,
+from the two OS Images' package lists. On a Live Extension-only release it
+notes that the OS Image is unchanged and leaves out the Packages section. Run
+it with `--to main` (and `--image <I>` for a Live Extension-only preview)
+before tagging to read the notes the tag would get; a subject that reads badly
+there is fixed in the next commit's subject, not in the notes. The workflow
+also publishes `/changelog.json` (`scripts/release-notes --changelog-json`)
+for the dashboard's Updates page and post-upgrade dialog.
 
 ## Knowledge
 
 When a solved problem's reasoning can't be recovered from the code or the
 tests, write it as a comment at the code it explains, in the same change.
 
-Docs live in `README.md` and this file.
+Docs live in `README.md`, this file and `docs/`.
 
 ## Agent tools
 
@@ -345,7 +344,7 @@ The repo holds no agent instructions or tool settings. `AGENTS.md`,
 the repo or uncommitted.
 
 `image/core/usr/share/homelab/agent` is product, not instructions for
-contributors. The core ships it to the agents a user runs on the host, and
-`apps/core/internal/hostcfg/agents.go` links it into their config under
-`/etc`. Change it when a `homelab` command or a log's place changes. The
+contributors. The Live Extension ships it to the agents a user runs on the
+host, and `apps/core/internal/hostcfg/agents.go` links it into their config
+under `/etc`. Change it when a `homelab` command or a log's place changes. The
 stack rules and the template it ships come from `apps/core/internal/drafts`.

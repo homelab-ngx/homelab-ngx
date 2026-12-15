@@ -1,12 +1,14 @@
 # This machine runs homelab-ngx
 
-homelab-ngx is a home server OS. You are on the host, as root. The core
-(homelab-core) ships this file, so it describes the core this host runs.
+homelab-ngx is a home server OS. You are on the host, as root. The Live
+Extension (`homelab-core`) ships this file, so it describes the Live Extension
+this host runs.
 
 ## How the host is built
 
-- `/usr` and `/etc` are read-only. The root is an image, replaced whole by
-  each update. The core is a system extension merged over `/usr`.
+- `/usr` and `/etc` are read-only. The root is a read-only OS Image in two
+  slots, replaced whole by each update and activated on reboot. The Live
+  Extension (`homelab-core`) is a systemd system extension merged over `/usr`.
 - `/var` is writable and holds every piece of state.
 - There is no package manager to use: `pacman` cannot write to `/usr`.
   `nix shell nixpkgs#<tool>` runs a tool once; `nix profile install` keeps it.
@@ -27,7 +29,7 @@ Don't:
 
 - edit files under `/etc` or `/var/lib/confexts`; the daemon rewrites them
   from its settings;
-- edit a stack's files under `<app-data folder>/<name>/root` (for example
+- edit a stack's files under `<app-data directory>/<name>/root` (for example
   `/cache/appdata/<name>/root`) or `/var/lib/homelab/appdata/stacks/<name>/root`
   to change its config; that is the stack's own system, rebuilt by an
   update. A stack is changed in its repo, and a new one is written in a

@@ -9,7 +9,7 @@
       { ... }:
       {
         # A plain NixOS module that holds only this stack's services. This one
-        # serves the folder SITE_DIR as web pages; replace it with your own.
+        # serves the directory SITE_DIR as web pages; replace it with your own.
         services.nginx = {
           enable = true;
           virtualHosts.default = {
