@@ -424,7 +424,7 @@
                   <th scope="col" class="label px-3 py-1.5">Server</th>
                   <th scope="col" class="label px-3 py-1.5">Stacks</th>
                   <th scope="col" class="label px-3 py-1.5">Last Backup</th>
-                  <th scope="col" class="label px-3 py-1.5">Live Extension Version</th>
+                  <th scope="col" class="label px-3 py-1.5">Ext. version</th>
                 </tr>
               </thead>
               <tbody>
@@ -478,8 +478,10 @@
       </p>
     {/if}
     {#if error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
-    {#if problem}<p class="text-muted">{problem}</p>{/if}
   </form>
+  {#snippet notice()}
+    {#if problem}<p class="text-right text-xs text-muted">{problem}</p>{/if}
+  {/snippet}
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || !!problem} title={problem}>
       {#if destination}

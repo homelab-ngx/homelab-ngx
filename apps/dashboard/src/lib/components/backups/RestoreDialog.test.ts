@@ -212,6 +212,9 @@ describe("RestoreDialog", () => {
     });
 
     const submit = (await screen.findByRole("button", { name: "Restore 1 Stack" })) as HTMLButtonElement;
+    // Visible warning at the top of the plan when an installed stack is ticked.
+    expect(screen.getByRole("status").textContent).toContain("replaces the current data of 1 installed stack");
+    expect(screen.getByRole("status").textContent).toContain("photos.old");
     // Blocked because snapshot is from a newer commit and Restore Version is unchecked.
     expect(submit.disabled).toBe(true);
 

@@ -108,6 +108,7 @@
 
   const restorableStacks = $derived((plan?.stacks ?? []).filter((s) => s.error_code === ""));
   const chosenStacks = $derived(restorableStacks.filter((s) => selectedStacks[s.stack]));
+  const chosenInstalled = $derived(chosenStacks.filter((s) => s.installed));
 
   function folderNeedsFix(stack: RestorePlanStack, f: RestorePlanFolder): boolean {
     const k = fKey(stack.stack, f.key);
@@ -223,6 +224,15 @@
     {#if loading}
       <p class="text-muted">Inspecting snapshots…</p>
     {:else if plan}
+      {#if chosenInstalled.length > 0}
+        <p role="status" class="rounded-md bg-warn-soft px-3 py-2 text-warn">
+          {#if chosenInstalled.length === 1}
+            Restoring replaces the current data of 1 installed stack ({chosenInstalled[0]!.stack}). The previous copy is kept as {chosenInstalled[0]!.stack}.old.
+          {:else}
+            Restoring replaces the current data of {chosenInstalled.length} installed stacks. Each previous copy is kept as &lt;stack&gt;.old.
+          {/if}
+        </p>
+      {/if}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs text-muted">
           <Help label="Directory Targets">

@@ -103,7 +103,7 @@
       <dd class="truncate" title={snapshot.server_id}>{snapshot.server_name}</dd>
       <dt class="text-muted">Snapshot</dt>
       <dd>{stamp(snapshot.time)}</dd>
-      <dt class="text-muted">Live Extension Version</dt>
+      <dt class="text-muted">Ext. version</dt>
       <dd>{snapshot.core_version || "–"}</dd>
     </dl>
 

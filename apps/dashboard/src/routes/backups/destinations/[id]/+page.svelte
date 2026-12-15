@@ -206,7 +206,7 @@
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Stacks</th>
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Server Settings</th>
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Custom Paths</th>
-                  <th scope="col" class="label px-3 py-2 max-md:hidden">Live Extension Version</th>
+                  <th scope="col" class="label px-3 py-2 max-md:hidden">Ext. version</th>
                   <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Backup</th>
                   <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -220,7 +220,7 @@
                       <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
                         <dt class="text-muted">Stacks</dt>
                         <dd class="tabular-nums">{s.stack_count}</dd>
-                        <dt class="text-muted">Live Extension Version</dt>
+                        <dt class="text-muted">Ext. version</dt>
                         <dd>{s.core_version || "–"}</dd>
                         <dt class="text-muted sm:hidden">Last Backup</dt>
                         <dd class="sm:hidden" title={stamp(s.last_backup)}>{ago(s.last_backup)}</dd>
@@ -256,7 +256,7 @@
       <dl class="card mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
         <dt class="text-muted">Server ID</dt>
         <dd class="truncate" title={srv.server_id}>{srv.server_id}</dd>
-        <dt class="text-muted">Live Extension Version</dt>
+        <dt class="text-muted">Ext. version</dt>
         <dd>{srv.core_version || "–"}</dd>
         <dt class="text-muted">Last Backup</dt>
         <dd title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
@@ -539,7 +539,7 @@
                 <dt class="text-muted">Nixpkgs</dt>
                 <dd title={snap.nixpkgs_rev}>{snap.nixpkgs}</dd>
               {/if}
-              <dt class="text-muted">Live Extension Version</dt>
+              <dt class="text-muted">Ext. version</dt>
               <dd>{snap.core_version || "–"}</dd>
               {#if snap.source}
                 <dt class="text-muted">Source</dt>
@@ -617,7 +617,7 @@
       <dl class="card mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
         <dt class="text-muted">Taken</dt>
         <dd>{stamp(snap.time)}</dd>
-        <dt class="text-muted">Live Extension Version</dt>
+        <dt class="text-muted">Ext. version</dt>
         <dd>{snap.core_version || "–"}</dd>
         <dt class="text-muted">Backup</dt>
         <dd>{snap.backup || "–"}</dd>

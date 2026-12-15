@@ -433,9 +433,11 @@
     </Disclosure>
 
     {#if error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
-    <!-- A disabled button's title does not show on a phone: say what is missing. -->
-    {#if problem}<p class="text-muted">{problem}</p>{/if}
   </form>
+  {#snippet notice()}
+    <!-- A disabled button's title does not show on a phone: say what is missing. -->
+    {#if problem}<p class="text-right text-xs text-muted">{problem}</p>{/if}
+  {/snippet}
   {#snippet actions()}
     {#if backup && onDelete}
       <button type="button" class="btn btn-danger" disabled={backup.running} title={backup.running ? "Wait for the run to end." : ""} onclick={() => onDelete(backup)}>Delete Backup</button>

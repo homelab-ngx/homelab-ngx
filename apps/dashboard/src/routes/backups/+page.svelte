@@ -70,12 +70,21 @@
   const latestRestore = $derived((restores.data ?? [])[0] ?? null);
   const missing = $derived(uncovered(coverage.data));
   const ignored = $derived(ignoredStacks(coverage.data));
+  const SUMMARY_ORDER = ["Failed", "Partially completed", "Overdue", "Canceled", "Running", "Previewing", "Never run", "Disabled", "Unknown"] as const;
   const summary = $derived.by(() => {
-    if (backups.isPending) return "Loading…";
-    if (list.length === 0) return "No backups";
-    const bad = list.filter((b) => ["bad", "warn"].includes(backupState(b).tone)).length;
-    const n = `${list.length} backup${list.length === 1 ? "" : "s"}`;
-    return bad > 0 ? `${n} · ${bad} with problems` : n;
+    if (backups.isPending) return ["Loading…"];
+    if (list.length === 0) return ["No backups"];
+    const counts = new Map<string, number>();
+    for (const b of list) {
+      const label = backupState(b).label;
+      if (label !== "OK") counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const parts = [`${list.length} backup${list.length === 1 ? "" : "s"}`];
+    for (const label of SUMMARY_ORDER) {
+      const n = counts.get(label);
+      if (n) parts.push(`${n} ${label.toLowerCase()}`);
+    }
+    return parts;
   });
 
   let error = $state("");
@@ -208,7 +217,9 @@
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
     <h1 class="text-xl font-semibold">Backups</h1>
-    <p class="mt-0.5 text-muted">{summary}</p>
+    <ul class="mt-0.5 flex flex-wrap gap-x-4 text-muted" aria-label="Summary">
+      {#each summary as fact (fact)}<li>{fact}</li>{/each}
+    </ul>
   </div>
   <div class="flex flex-wrap gap-2">
     <a class="btn" href="/settings/backups">Backup Settings</a>
@@ -470,7 +481,7 @@
             <dt class="text-muted">Last Backup</dt>
             <dd class="whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
             {#if srv.core_version}
-              <dt class="text-muted">Live Extension Version</dt>
+              <dt class="text-muted">Ext. version</dt>
               <dd>{srv.core_version}</dd>
             {/if}
           </dl>
@@ -526,12 +537,6 @@
             <th scope="col" class="label px-3 py-2">Destination</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
             <th scope="col" class="label px-3 py-2">State</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Contents</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">
-              <Help label="Last Check">
-                Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
-              </Help>
-            </th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
             <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
@@ -550,10 +555,10 @@
                   {d.name}
                 {/if}
                 {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
-                <!-- On a phone the columns sit under the name as labelled lines. -->
-                <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
-                  <dt class="text-muted">Kind</dt>
-                  <dd>
+                <!-- Contents and Last Check sit under the name; on a phone the rest join them. -->
+                <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {d.kind !== 'restic' ? 'md:hidden' : ''}">
+                  <dt class="text-muted md:hidden">Kind</dt>
+                  <dd class="md:hidden">
                     {KIND_LABEL[d.kind]}
                     {#if d.kind === "s3"}<span class="block text-muted">Cannot be restored</span>{/if}
                   </dd>
@@ -561,17 +566,21 @@
                     <dt class="text-muted">Contents</dt>
                     <dd>{@render destSummary(d)}</dd>
                   {/if}
-                  <dt class="text-muted">Where</dt>
-                  <dd class="truncate" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
-                  <dt class="text-muted">Retention</dt>
-                  <dd>{@render retention(d)}</dd>
+                  <dt class="text-muted md:hidden">Where</dt>
+                  <dd class="truncate md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
+                  <dt class="text-muted md:hidden">Retention</dt>
+                  <dd class="md:hidden">{@render retention(d)}</dd>
                   {#if d.kind === "restic"}
-                    <dt class="text-muted">Last Check</dt>
+                    <dt class="text-muted">
+                      <Help label="Last Check">
+                        Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
+                      </Help>
+                    </dt>
                     <dd>{@render lastCheck(d)}</dd>
                   {/if}
                   {#if d.used_by.length > 0}
-                    <dt class="text-muted">Used By</dt>
-                    <dd class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</dd>
+                    <dt class="text-muted md:hidden">Used By</dt>
+                    <dd class="flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</dd>
                   {/if}
                 </dl>
               </td>
@@ -583,10 +592,8 @@
                 <Pill tone={st.tone}>{st.label}</Pill>
                 {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
               </td>
-              <td class="px-3 py-2.5 max-md:hidden">{@render destSummary(d)}</td>
-              <td class="px-3 py-2.5 max-md:hidden">{@render lastCheck(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">
-                <span class="block max-w-xs truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
+                <span class="block max-w-44 truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
               </td>
               <td class="px-3 py-2.5 max-md:hidden">{@render retention(d)}</td>
               <td class="px-3 py-2.5 max-md:hidden">
@@ -648,7 +655,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="9" class="px-3 py-3 text-muted">Loading…</td></tr>
+            <tr><td colspan="7" class="px-3 py-3 text-muted">Loading…</td></tr>
           {/each}
         </tbody>
       </table>

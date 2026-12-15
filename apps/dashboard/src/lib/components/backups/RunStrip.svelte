@@ -35,10 +35,12 @@
   };
   /** A day with more runs is named for its latest one, and says so. */
   const named = (d: DayMark) => (d.runs > 1 ? `${d.label}, latest of ${d.runs} runs` : d.label);
+  const dayDate = (d: DayMark) => d.label.split(":")[0] ?? d.key;
   const size = $derived(large ? "h-9 w-4 max-sm:w-3" : "h-5 w-2.5 max-sm:w-2");
 </script>
 
-<ol class="flex items-end {large ? 'gap-1' : 'gap-[3px]'}" aria-label="{name}: the last {days.length} days">
+<div class={large ? "inline-flex flex-col gap-1" : "contents"}>
+  <ol class="flex items-end {large ? 'gap-1' : 'gap-[3px]'}" aria-label="{name}: the last {days.length} days">
   {#each days as d (d.key)}
     <li class="flex shrink">
       {#if d.run}
@@ -61,4 +63,11 @@
       {/if}
     </li>
   {/each}
-</ol>
+  </ol>
+  {#if large && days.length > 0}
+    <div class="flex justify-between text-xs text-muted tabular-nums" aria-hidden="true">
+      <span>{dayDate(days[0]!)}</span>
+      <span>{dayDate(days[days.length - 1]!)}</span>
+    </div>
+  {/if}
+</div>

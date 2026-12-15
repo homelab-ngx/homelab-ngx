@@ -55,4 +55,15 @@ describe("RunStrip", () => {
     expect(fill(/^16 Nov/)).toContain("h-2/3");
     expect(fill(/^15 Nov/)).toContain("h-1/4");
   });
+
+  it("prints the first and last day under the ends of the large strip only", () => {
+    const { unmount } = render(RunStrip, { props: { days, href: () => "#", name: "Photos" } });
+    expect(screen.queryByText("3 Nov")).toBeNull();
+    expect(screen.queryByText("16 Nov")).toBeNull();
+    unmount();
+
+    render(RunStrip, { props: { days, href: () => "#", name: "Photos", large: true } });
+    expect(screen.getByText("3 Nov")).toBeTruthy();
+    expect(screen.getByText("16 Nov")).toBeTruthy();
+  });
 });

@@ -15,9 +15,10 @@
     closeLabel?: string;
     children: Snippet;
     headerActions?: Snippet;
+    notice?: Snippet;
     actions?: Snippet;
   }
-  let { open, onOpenChange, title, description, wide = false, locked = false, closeLabel, children, headerActions, actions }: Props = $props();
+  let { open, onOpenChange, title, description, wide = false, locked = false, closeLabel, children, headerActions, notice, actions }: Props = $props();
   const dismissLabel = $derived(closeLabel ?? (actions ? "Cancel" : "Close"));
 </script>
 
@@ -41,9 +42,12 @@
         {/if}
       </div>
       <div class="min-h-0 overflow-auto">{@render children()}</div>
-      <div class="flex flex-wrap justify-end gap-2">
-        {#if !locked}<Dialog.Close class="btn">{dismissLabel}</Dialog.Close>{/if}
-        {@render actions?.()}
+      <div class="flex shrink-0 flex-col gap-2">
+        {#if notice}{@render notice()}{/if}
+        <div class="flex flex-wrap justify-end gap-2">
+          {#if !locked}<Dialog.Close class="btn">{dismissLabel}</Dialog.Close>{/if}
+          {@render actions?.()}
+        </div>
       </div>
     </Dialog.Content>
   </Dialog.Portal>
