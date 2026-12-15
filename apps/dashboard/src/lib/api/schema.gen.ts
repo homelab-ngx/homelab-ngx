@@ -6684,7 +6684,7 @@ export interface components {
              * @enum {string}
              */
             quiet_updates: "default" | "on" | "off";
-            /** @description What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own. */
+            /** @description What the stack was booted with differs from what it would get now: a variable's value, a route address, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own. */
             restart_needed: boolean;
             /** @description The stack's container is up. */
             running: boolean;

@@ -252,34 +252,26 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 		t.Fatalf("initial start: running=%v restart=%v op=%+v", s.Running, s.RestartNeeded, s.Operation)
 	}
 
-	// 1. Live grants: declining route, port, egress, discovery and announce applies immediately without restart_needed.
+	// 1. Live grants: declining port, egress, discovery and announce applies immediately without restart_needed.
 	nftBefore := len(h.CallsMatching("nft", "-f", "-"))
 	caddyBefore := len(h.CallsMatching("systemctl", "reload", "caddy.service"))
 
-	declLive := []string{
-		"route:a.home.example",
+	declNet := []string{
 		"port:445/tcp",
 		"egress:host:53/udp",
 		"discovery:21027",
 		"discovery:ssdp",
 		"announce:_smb._tcp",
 	}
-	s, err := svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declLive})
+	s, err := svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declNet})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.RestartNeeded {
-		t.Error("RestartNeeded = true after changing only live grants")
-	}
-	if got := len(h.CallsMatching("systemctl", "reload", "caddy.service")); got != caddyBefore+1 {
-		t.Errorf("caddy reloads = %d, want %d", got, caddyBefore+1)
+		t.Error("RestartNeeded = true after changing only live network grants")
 	}
 	if got := len(h.CallsMatching("nft", "-f", "-")); got != nftBefore+1 {
 		t.Errorf("nft reloads = %d, want %d", got, nftBefore+1)
-	}
-	routeBytes, _ := os.ReadFile(domainRouteFile(svc))
-	if strings.Contains(string(routeBytes), "a.example.com") || !strings.Contains(string(routeBytes), "b.example.com") {
-		t.Errorf("routes after live decline = %q", string(routeBytes))
 	}
 	rules := lastNftStdin(t, h)
 	for _, forbidden := range []string{"tcp dport 445", "udp dport 53 accept", "21027", "discovery_in", "announce_v6"} {
@@ -288,7 +280,24 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 		}
 	}
 
-	// Re-approve all live grants -> restored live without restart_needed.
+	// Declining a route grant also reloads Caddy live, and drops HOMELAB_URL_A for the stack's next restart.
+	declLive := append([]string{"route:a.home.example"}, declNet...)
+	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &declLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.RestartNeeded {
+		t.Error("RestartNeeded = false after declining a suggested route (HOMELAB_URL_A removed)")
+	}
+	if got := len(h.CallsMatching("systemctl", "reload", "caddy.service")); got != caddyBefore+1 {
+		t.Errorf("caddy reloads = %d, want %d", got, caddyBefore+1)
+	}
+	routeBytes, _ := os.ReadFile(domainRouteFile(svc))
+	if strings.Contains(string(routeBytes), "a.example.com") || !strings.Contains(string(routeBytes), "b.example.com") {
+		t.Errorf("routes after live decline = %q", string(routeBytes))
+	}
+
+	// Re-approve all live grants -> restored live, HOMELAB_URL_A returns to booted value so restart_needed clears.
 	empty := []string{}
 	s, err = svc.SetEnabled(ctx, "immich", StackEnabledSet{Declined: &empty})
 	if err != nil {

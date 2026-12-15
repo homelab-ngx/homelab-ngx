@@ -1486,6 +1486,10 @@ const puts: Acts<"put"> = {
       updated_at: h.now(),
     };
     h.routes[idx] = updated;
+    if (prev.suggestion === "suggested" && (prev.label !== label || prev.domain !== domain)) {
+      const s = h.stacks.find((x) => x.name === prev.stack);
+      if (s?.running) s.restart_needed = true;
+    }
     return { status: 200, body: updated };
   },
   "/storage/appdata": (h, c) => {
@@ -1623,6 +1627,9 @@ const deletes: Acts<"delete"> = {
       const s = h.stacks.find((x) => x.name === removed.stack);
       if (s && !s.declined_grants.includes(removed.grant_key)) {
         s.declined_grants = [...s.declined_grants, removed.grant_key];
+      }
+      if (removed.suggestion === "suggested" && s?.running) {
+        s.restart_needed = true;
       }
     }
     return { status: 204 };

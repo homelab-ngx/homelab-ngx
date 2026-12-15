@@ -412,11 +412,28 @@ func normalizeDomain(d string) string {
 // hostname.
 func IsLabel(host string) bool { return labelRE.MatchString(host) }
 
+// BuiltinURLPrefix is the prefix of the built-in variables carrying the real
+// https:// URL of each suggested host route: HOMELAB_URL_<LABEL>, where
+// <LABEL> is the manifest's first label in upper case with '-' replaced by '_'.
+const BuiltinURLPrefix = "HOMELAB_URL_"
+
 // builtinNames are the variables the host fills in itself.
 var builtinNames = []string{BuiltinToken, "HOMELAB_API_URL", BuiltinDomain, BuiltinDashboardURL, BuiltinGateway}
 
 // IsBuiltin reports whether name is a variable the host fills in.
-func IsBuiltin(name string) bool { return slices.Contains(builtinNames, name) }
+func IsBuiltin(name string) bool {
+	return slices.Contains(builtinNames, name) || strings.HasPrefix(name, BuiltinURLPrefix)
+}
+
+// RouteURLVarName returns the built-in variable name (HOMELAB_URL_<LABEL>) for
+// a manifest route grant host, or "" if host has no label.
+func RouteURLVarName(host string) string {
+	label, _, _ := strings.Cut(normalizeDomain(host), ".")
+	if label == "" {
+		return ""
+	}
+	return BuiltinURLPrefix + strings.ReplaceAll(strings.ToUpper(label), "-", "_")
+}
 
 var (
 	// A stack name is also the machine name, the container's hostname and

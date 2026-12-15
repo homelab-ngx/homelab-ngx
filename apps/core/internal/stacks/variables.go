@@ -407,13 +407,32 @@ func (s *Service) renderVars(ctx context.Context, name string, m Manifest) error
 			others = []Manifest{approved, fetched}
 		}
 	}
+	builtins := s.builtins(ctx, name, m, subnet)
 	s.varsMu.Lock()
 	defer s.varsMu.Unlock()
 	vars, err := s.loadVars(name)
 	if err != nil {
 		return err
 	}
-	return s.renderVarsLocked(name, m, append(delivered(m, vars, others...), s.builtins(m, subnet)...))
+	return s.renderVarsLocked(name, m, append(delivered(m, vars, others...), builtins...))
+}
+
+// RefreshVars delivers the stack's variables again under its running (or
+// approved) manifest, for its next restart. Called when host-owned routes
+// change so HOMELAB_URL_<LABEL> values stay current.
+func (s *Service) RefreshVars(ctx context.Context, name string) error {
+	if s.host.VarsDir == "" {
+		return nil
+	}
+	r, err := s.st.Queries().GetStack(ctx, name)
+	if err != nil {
+		return nil
+	}
+	m, err := s.runningManifest(ctx, r)
+	if err != nil || !m.Present {
+		return err
+	}
+	return s.renderVars(ctx, name, m)
 }
 
 // renderVarsLocked writes /run/secrets as the stack sees it: a file per
@@ -695,7 +714,7 @@ func variablesView(vars []storedVar, approved, fetched Manifest, declined []stri
 	for _, b := range builtins {
 		out = append(out, StackVariable{
 			Name: b.Name, Kind: StackVariableKindEnv, Declared: true, Builtin: true, Set: true, Value: b.Value,
-			Source: StackVariableSourceStored, InEnv: envSafe(b.Value), Description: builtinDescriptions[b.Name],
+			Source: StackVariableSourceStored, InEnv: envSafe(b.Value), Description: builtinDescription(b.Name),
 		})
 	}
 	var own []string
@@ -801,6 +820,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 	if err != nil {
 		return Stack{}, err
 	}
+	builtins := s.builtins(ctx, name, running, r.Subnet)
 	err = func() error {
 		s.varsMu.Lock()
 		defer s.varsMu.Unlock()
@@ -841,7 +861,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 		if err := s.saveVars(name, vars); err != nil {
 			return fmt.Errorf("storing %s: %w", varName, err)
 		}
-		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), s.builtins(running, r.Subnet)...)); err != nil {
+		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), builtins...)); err != nil {
 			return fmt.Errorf("%s is stored but not delivered to the stack: %w", varName, err)
 		}
 		s.log.Info("stack variable set", "stack", name, "variable", varName, "secret", secret, "read_only", v.ReadOnly)
@@ -898,6 +918,7 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 	if err != nil {
 		return Stack{}, err
 	}
+	builtins := s.builtins(ctx, name, running, r.Subnet)
 	err = func() error {
 		s.varsMu.Lock()
 		defer s.varsMu.Unlock()
@@ -913,7 +934,7 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 		if err := s.saveVars(name, vars); err != nil {
 			return fmt.Errorf("removing %s: %w", varName, err)
 		}
-		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), s.builtins(running, r.Subnet)...)); err != nil {
+		if err := s.renderVarsLocked(name, running, append(delivered(running, vars, approved, fetched), builtins...)); err != nil {
 			return fmt.Errorf("%s is removed from the store but still delivered to the stack: %w", varName, err)
 		}
 		s.log.Info("stack variable removed", "stack", name, "variable", varName)
@@ -1020,13 +1041,24 @@ var builtinDescriptions = map[string]string{
 	BuiltinGateway:      "The stack's gateway address on the host.",
 }
 
+func builtinDescription(name string) string {
+	if d, ok := builtinDescriptions[name]; ok {
+		return d
+	}
+	if suffix, ok := strings.CutPrefix(name, BuiltinURLPrefix); ok && suffix != "" {
+		label := strings.ToLower(strings.ReplaceAll(suffix, "_", "-"))
+		return fmt.Sprintf("The address of the %s route.", label)
+	}
+	return ""
+}
+
 func builtinVariable(name string) *httpx.Problem {
 	return httpx.Conflict("builtin_variable", "%s is filled in by the host", name)
 }
 
 // builtins are the values the host gives a stack booting m, as delivered
 // variables.
-func (s *Service) builtins(m Manifest, subnet string) []storedVar {
+func (s *Service) builtins(ctx context.Context, name string, m Manifest, subnet string) []storedVar {
 	if !m.Present {
 		return nil
 	}
@@ -1039,6 +1071,29 @@ func (s *Service) builtins(m Manifest, subnet string) []storedVar {
 	}
 	if g := gatewayAddr(subnet); g != "" {
 		out = append(out, storedVar{Name: BuiltinGateway, Value: g})
+	}
+	if s.routes != nil && name != "" {
+		byGrant := map[string]string{}
+		for _, hr := range s.routes.StackRoutes(ctx, name) {
+			if hr.GrantKey != "" && hr.Host != "" {
+				byGrant[hr.GrantKey] = "https://" + hr.Host
+			}
+		}
+		if len(byGrant) > 0 {
+			seen := map[string]bool{}
+			for _, rt := range grantsOf[Route](m.GrantEntries()) {
+				u, ok := byGrant[rt.GrantKey()]
+				if !ok {
+					continue
+				}
+				varName := RouteURLVarName(rt.Host)
+				if varName == "" || seen[varName] {
+					continue
+				}
+				seen[varName] = true
+				out = append(out, storedVar{Name: varName, Value: u})
+			}
+		}
 	}
 	return out
 }

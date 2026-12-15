@@ -15,7 +15,7 @@
     domain: HostSettings["domain"];
     stacks: readonly Stack[] | undefined;
     defaultStack?: string;
-    onSaved: () => void;
+    onSaved: (saved: HostRoute) => void;
   }
   let { open, onOpenChange, route, routes, domain, stacks, defaultStack = "", onSaved }: Props = $props();
 
@@ -77,8 +77,9 @@
     const trimmedLabel = label.trim().toLowerCase();
     const trimmedMaxBody = maxBody.trim();
     try {
+      let saved: HostRoute;
       if (route) {
-        await call<HostRoute>(
+        saved = await call<HostRoute>(
           api.PUT("/routes/{id}", {
             params: { path: { id: route.id } },
             body: {
@@ -90,7 +91,7 @@
           }),
         );
       } else {
-        await call<HostRoute>(
+        saved = await call<HostRoute>(
           api.POST("/routes", {
             body: {
               label: trimmedLabel,
@@ -102,7 +103,7 @@
           }),
         );
       }
-      onSaved();
+      onSaved(saved);
       onOpenChange(false);
     } catch (err) {
       error = describe(err);

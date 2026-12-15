@@ -47,6 +47,18 @@ export function hostRouteLinks(routes: readonly HostRoute[] | undefined, stackNa
     .map((r) => `https://${r.host}`);
 }
 
+/** Whether changing or removing a host route requires restarting its stack so apps read the new HOMELAB_URL_* value. */
+export function routeChangeNeedsRestart(
+  prev: Pick<HostRoute, "label" | "domain" | "stack" | "suggestion">,
+  next: Pick<HostRoute, "label" | "domain"> | null,
+  stack: Pick<Stack, "running"> | undefined,
+): boolean {
+  if (!stack?.running) return false;
+  if (prev.suggestion !== "suggested") return false;
+  if (next === null) return true;
+  return prev.label !== next.label || prev.domain !== next.domain;
+}
+
 export interface RouteFormDraft {
   label: string;
   domain: string;

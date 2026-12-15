@@ -771,6 +771,7 @@ func (a stackRouteSyncer) StackRoutes(ctx context.Context, stack string) []stack
 			Host:      r.Host,
 			Port:      r.Port,
 			Suggested: r.Suggested,
+			GrantKey:  r.GrantKey,
 		}
 	}
 	return out

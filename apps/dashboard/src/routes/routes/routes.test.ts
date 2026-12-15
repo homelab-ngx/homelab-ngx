@@ -184,4 +184,111 @@ describe("Routes page", () => {
     expect(screen.getByText(/managed by NixOS/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add Route" })).toBeNull();
   });
+
+  it("shows a restart notice after renaming a suggested route of a running stack and restarts it", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: { ...routesData[0], label: "pics", domain: "extra.example.net", host: "pics.extra.example.net" },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { ...stacks[0], restart_needed: false },
+      response: new Response(null, { status: 202 }),
+    } as never);
+    let currentStacks = stacks.map((s) => ({ ...s, restart_needed: false }));
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: currentStacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+    expect(screen.queryByText(/so its apps use the new address/i)).toBeNull();
+
+    // Rename suggested route on running stack -> notice appears.
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    const editDialog = screen.getByRole("dialog");
+    await fireEvent.input(within(editDialog).getByLabelText("Label"), { target: { value: "pics" } });
+    await fireEvent.change(within(editDialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
+    currentStacks = [{ ...stacks[0]!, restart_needed: true } as Stack, stacks[1]!];
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toContain("Restart Photos so its apps use the new address.");
+    expect(within(notice).getByRole("link", { name: "Photos" }).getAttribute("href")).toBe("/stacks/immich");
+
+    // Clicking Restart posts to /stacks/{name}/restart and clears notice once restart_needed is false.
+    currentStacks = [{ ...stacks[0]!, restart_needed: false } as Stack, stacks[1]!];
+    await fireEvent.click(within(notice).getByRole("button", { name: "Restart" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/stacks/{name}/restart", { params: { path: { name: "immich" } } }));
+    await vi.waitFor(() => expect(screen.queryByText(/so its apps use the new address/i)).toBeNull());
+  });
+
+  it("does not show a restart notice for body-limit-only edits", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: { ...routesData[0], max_body: "10GB" },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    const editDialog = screen.getByRole("dialog");
+    await fireEvent.input(within(editDialog).getByLabelText("Body Limit"), { target: { value: "10GB" } });
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/so its apps use the new address/i)).toBeNull();
+  });
+
+  it("does not show a restart notice after removing a route of a stopped stack", async () => {
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      response: new Response(null, { status: 204 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
+    await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 2 } } });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/so its apps use the new address/i)).toBeNull();
+  });
+
+  it("shows a restart notice after removing a suggested route of a running stack", async () => {
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      response: new Response(null, { status: 204 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
+    await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 1 } } });
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toContain("Restart Photos so its apps use the new address.");
+  });
 });

@@ -82,6 +82,7 @@ func TestV8Refuses(t *testing.T) {
 		{"bad group", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","group":"Media"}]`), "not a group name"},
 		{"builtin name", base(`,"variables":[{"name":"HOMELAB_DOMAIN","kind":"env"}]`), "filled in by the host"},
 		{"builtin gateway", base(`,"variables":[{"name":"HOMELAB_GATEWAY","kind":"env"}]`), "filled in by the host"},
+		{"builtin route url", base(`,"variables":[{"name":"HOMELAB_URL_PHOTOS","kind":"env"}]`), "filled in by the host"},
 		{"lan as egress", base(`,"grants":{"egress":[{"to":"lan","port":1}]}`), "CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -245,6 +246,7 @@ func TestV8StackGetsTheHostsValues(t *testing.T) {
 		"HOMELAB_DOMAIN=example.com\n",
 		"HOMELAB_DASHBOARD_URL=https://homelab.example.com\n",
 		"HOMELAB_GATEWAY=10.99.0.1\n",
+		"HOMELAB_URL_JELLYFIN=https://jellyfin.example.com\n",
 	} {
 		if !strings.Contains(string(env), want) {
 			t.Errorf("env file lacks %q:\n%s", want, env)
@@ -266,7 +268,7 @@ func TestV8StackGetsTheHostsValues(t *testing.T) {
 			t.Errorf("MEDIA_DIR = %+v", v)
 		}
 	}
-	if !slices.Equal(builtins, []string{BuiltinDomain, BuiltinDashboardURL, BuiltinGateway}) {
+	if !slices.Equal(builtins, []string{BuiltinDomain, BuiltinDashboardURL, BuiltinGateway, "HOMELAB_URL_JELLYFIN"}) {
 		t.Errorf("builtins = %v", builtins)
 	}
 	mu.Lock()

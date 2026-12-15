@@ -98,10 +98,12 @@ type DomainsProvider interface {
 	DomainInfo(ctx context.Context) (DomainInfo, error)
 }
 
-// StacksProvider reads installed stack state and declines a stack's route grant
-// when the operator removes a suggested route.
+// StacksProvider reads installed stack state, declines a stack's route grant
+// when the operator removes a suggested route, and refreshes delivered stack
+// variables when a route changes.
 type StacksProvider interface {
 	StackSnapshots(ctx context.Context) ([]StackSnapshot, error)
 	StackSnapshot(ctx context.Context, name string) (StackSnapshot, bool, error)
 	DeclineRouteGrant(ctx context.Context, stack, grantKey string) error
+	RefreshVars(ctx context.Context, stack string) error
 }

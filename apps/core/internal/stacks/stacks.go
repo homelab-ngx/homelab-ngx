@@ -791,7 +791,14 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 			v.VariablesError = varsErr.Error()
 		}
 	}
-	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(fetched, r.Subnet), s.hostNets(), s.host.StateDir)
+	builtinMan := runningMan
+	if !builtinMan.Present {
+		builtinMan = approved
+	}
+	if !builtinMan.Present {
+		builtinMan = fetched
+	}
+	v.Variables, v.VariablesReady = variablesView(vars, approved, fetched, declined, r.ApiTokenHash != "", s.builtins(ctx, r.Name, builtinMan, r.Subnet), s.hostNets(), s.host.StateDir)
 	v.VariablesReady = v.VariablesReady && varsErr == nil && (loc.Status == stateOK || loc.Status == stateReadOnly)
 	s.ownerView(ctx, r.Name, v.Variables)
 	v.Folders = s.foldersView(ctx, r, folders)

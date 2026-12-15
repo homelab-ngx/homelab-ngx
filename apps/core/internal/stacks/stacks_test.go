@@ -102,6 +102,10 @@ func (p testRouteStacks) DeclineRouteGrant(ctx context.Context, stack, grantKey 
 	return p.svc.DeclineRouteGrant(ctx, stack, grantKey)
 }
 
+func (p testRouteStacks) RefreshVars(ctx context.Context, stack string) error {
+	return p.svc.RefreshVars(ctx, stack)
+}
+
 func convertTestSnap(s StackRouteSnapshot) routes.StackSnapshot {
 	grants := make([]routes.StackRouteGrant, len(s.RouteGrants))
 	for i, g := range s.RouteGrants {
@@ -131,7 +135,7 @@ func (s testRouteSyncer) StackRoutes(ctx context.Context, stack string) []StackH
 	}
 	out := make([]StackHostRoute, len(in))
 	for i, r := range in {
-		out[i] = StackHostRoute{Host: r.Host, Port: r.Port, Suggested: r.Suggested}
+		out[i] = StackHostRoute{Host: r.Host, Port: r.Port, Suggested: r.Suggested, GrantKey: r.GrantKey}
 	}
 	return out
 }

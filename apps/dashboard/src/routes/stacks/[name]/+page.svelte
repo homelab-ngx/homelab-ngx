@@ -432,7 +432,7 @@
       {/if}
       {#if s.restart_needed}
         <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>Changed values, folders or grants apply after a restart.</p>
+          <p>Changed values, routes, folders or grants apply after a restart.</p>
           <button type="button" class="btn btn-sm" disabled={working} onclick={() => restart.mutate()}>Restart</button>
         </div>
       {/if}

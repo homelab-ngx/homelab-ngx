@@ -25,8 +25,9 @@ type fakeDomains struct {
 func (f *fakeDomains) DomainInfo(context.Context) (DomainInfo, error) { return f.info, nil }
 
 type fakeStacks struct {
-	snaps    map[string]StackSnapshot
-	declined []string // "stack|grantKey"
+	snaps     map[string]StackSnapshot
+	declined  []string // "stack|grantKey"
+	refreshed []string
 }
 
 func (f *fakeStacks) StackSnapshots(context.Context) ([]StackSnapshot, error) {
@@ -55,6 +56,11 @@ func (f *fakeStacks) DeclineRouteGrant(_ context.Context, stack, grantKey string
 		}
 	}
 	f.snaps[stack] = s
+	return nil
+}
+
+func (f *fakeStacks) RefreshVars(_ context.Context, stack string) error {
+	f.refreshed = append(f.refreshed, stack)
 	return nil
 }
 
@@ -404,6 +410,86 @@ func TestCaddyPerDomainRenderingAndRollback(t *testing.T) {
 		if r.ID == photosID && r.Label != "pics" {
 			t.Fatalf("DB row not rolled back: label = %q, want pics", r.Label)
 		}
+	}
+}
+
+func TestRouteChangesRefreshStackVars(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, doms, stacks, runner, _ := newHarness(t, false)
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(stacks.refreshed) != 0 {
+		t.Fatalf("Migrate should not refresh vars: %v", stacks.refreshed)
+	}
+
+	// Add refreshes the target stack.
+	added, err := svc.Add(ctx, HostRouteAdd{Label: "extra", Domain: "home.example.com", Stack: "immich", Port: 2283})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stacks.refreshed, []string{"immich"}) {
+		t.Fatalf("after Add refreshed = %v, want [immich]", stacks.refreshed)
+	}
+
+	// Update refreshes the target stack.
+	stacks.refreshed = nil
+	if _, err := svc.Update(ctx, added.ID, HostRouteUpdate{Label: "extra2", Domain: "extra.example.net", Port: 2283}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stacks.refreshed, []string{"immich"}) {
+		t.Fatalf("after Update refreshed = %v, want [immich]", stacks.refreshed)
+	}
+
+	// Rolled-back Caddy refusal does not refresh vars.
+	stacks.refreshed = nil
+	runner.fail = true
+	if _, err := svc.Update(ctx, added.ID, HostRouteUpdate{Label: "broken", Domain: "extra.example.net", Port: 2283}); err == nil {
+		t.Fatal("expected caddy failure")
+	}
+	runner.fail = false
+	if len(stacks.refreshed) != 0 {
+		t.Fatalf("failed Update refreshed = %v, want empty", stacks.refreshed)
+	}
+
+	// Remove refreshes the target stack.
+	stacks.refreshed = nil
+	if err := svc.Remove(ctx, added.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stacks.refreshed, []string{"immich"}) {
+		t.Fatalf("after Remove refreshed = %v, want [immich]", stacks.refreshed)
+	}
+
+	// SyncStack refreshes only when routes changed.
+	stacks.refreshed = nil
+	if err := svc.SyncStack(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+	if len(stacks.refreshed) != 0 {
+		t.Fatalf("no-op SyncStack refreshed = %v, want empty", stacks.refreshed)
+	}
+	arr := stacks.snaps["arr"]
+	arr.RouteGrants[2].Declined = false // re-approve declined grant -> seeds new route
+	stacks.snaps["arr"] = arr
+	if err := svc.SyncStack(ctx, "arr"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stacks.refreshed, []string{"arr"}) {
+		t.Fatalf("changing SyncStack refreshed = %v, want [arr]", stacks.refreshed)
+	}
+
+	// OnDomainsChanged refreshes affected stacks when primary domain changes.
+	stacks.refreshed = nil
+	doms.info.Primary = "extra.example.net"
+	doms.info.Domains = []string{"extra.example.net", "home.example.com"}
+	doms.info.DashboardHost = "homelab.extra.example.net"
+	if err := svc.OnDomainsChanged(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(stacks.refreshed, "immich") || !slices.Contains(stacks.refreshed, "arr") {
+		t.Fatalf("after OnDomainsChanged refreshed = %v, want immich and arr", stacks.refreshed)
 	}
 }
 

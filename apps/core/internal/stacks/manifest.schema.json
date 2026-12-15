@@ -256,7 +256,7 @@
       "required": ["host", "port"],
       "properties": {
         "host": {
-          "description": "A label such as photos, served privately as photos.<the host's domain>, or a full hostname.",
+          "description": "A label such as photos, served privately as photos.<the host's domain>, or a full hostname. Each seeded route gives the stack HOMELAB_URL_<LABEL> (upper case, '-' replaced by '_') set to its https:// URL.",
           "type": "string",
           "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
           "x-since": "1.0"
@@ -304,10 +304,15 @@
       "required": ["name", "kind"],
       "properties": {
         "name": {
-          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY are the host's.",
+          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL, HOMELAB_GATEWAY and HOMELAB_URL_* are the host's.",
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] },
+          "not": {
+            "anyOf": [
+              { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] },
+              { "pattern": "^HOMELAB_URL_" }
+            ]
+          },
           "x-since": "1.0"
         },
         "kind": {

@@ -29,11 +29,12 @@ var routesEnforcer = grantEnforcer{
 }
 
 // StackHostRoute is one host-owned route pointing at a stack, shown in the
-// stack's network diagram.
+// stack's network diagram and matched to suggested route URL variables.
 type StackHostRoute struct {
 	Host      string
 	Port      int
 	Suggested bool
+	GrantKey  string
 }
 
 // StackRouteGrantInfo is one route grant from a stack's approved manifest,

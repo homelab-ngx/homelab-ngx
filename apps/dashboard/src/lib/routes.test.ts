@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Stack } from "./api/client.ts";
-import { hostRouteLinks, routeFormProblem, routeStackChoices, stackRoutePorts, type HostRoute } from "./routes.ts";
+import { hostRouteLinks, routeChangeNeedsRestart, routeFormProblem, routeStackChoices, stackRoutePorts, type HostRoute } from "./routes.ts";
 
 const mkStack = (name: string, label: string, ports: number[]): Stack =>
   ({
@@ -64,5 +64,22 @@ describe("routes helpers", () => {
     expect(routeFormProblem({ label: "photos", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("");
     // Invalid max body is refused.
     expect(routeFormProblem({ label: "gallery", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "50TB", editId: null, existing, domains })).toBe("Use a size such as 500MB or 50GB.");
+  });
+
+  it("flags restart needed only when a suggested route of a running stack changes address or is removed", () => {
+    const suggested = mkRoute({ label: "photos", domain: "home.example.com", suggestion: "suggested" });
+    const added = mkRoute({ label: "alt", domain: "home.example.com", suggestion: "none" });
+    const vanished = mkRoute({ label: "old", domain: "home.example.com", suggestion: "removed" });
+
+    expect(routeChangeNeedsRestart(suggested, { label: "pics", domain: "home.example.com" }, { running: true })).toBe(true);
+    expect(routeChangeNeedsRestart(suggested, { label: "photos", domain: "extra.example.net" }, { running: true })).toBe(true);
+    expect(routeChangeNeedsRestart(suggested, null, { running: true })).toBe(true);
+    // Port or body-limit-only edit keeps the same address.
+    expect(routeChangeNeedsRestart(suggested, { label: "photos", domain: "home.example.com" }, { running: true })).toBe(false);
+    // Stopped stack, operator-added route, or vanished suggestion need no restart.
+    expect(routeChangeNeedsRestart(suggested, { label: "pics", domain: "home.example.com" }, { running: false })).toBe(false);
+    expect(routeChangeNeedsRestart(added, { label: "alt2", domain: "home.example.com" }, { running: true })).toBe(false);
+    expect(routeChangeNeedsRestart(added, null, { running: true })).toBe(false);
+    expect(routeChangeNeedsRestart(vanished, null, { running: true })).toBe(false);
   });
 });

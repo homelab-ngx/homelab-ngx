@@ -102,7 +102,7 @@ type Stack struct {
 	// RestartNeeded The running container was booted with other binds than
 	// its generation and the stored values give now, such as after a path
 	// changed. Restarting the stack applies them; nothing restarts on its own.
-	RestartNeeded bool `json:"restart_needed" doc:"What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own."`
+	RestartNeeded bool `json:"restart_needed" doc:"What the stack was booted with differs from what it would get now: a variable's value, a route address, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own."`
 
 	Source string `json:"source"`
 

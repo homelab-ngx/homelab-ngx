@@ -9519,7 +9519,7 @@
             "type": "string"
           },
           "restart_needed": {
-            "description": "What the stack was booted with differs from what it would get now: a variable's value, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own.",
+            "description": "What the stack was booted with differs from what it would get now: a variable's value, a route address, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own.",
             "type": "boolean"
           },
           "running": {

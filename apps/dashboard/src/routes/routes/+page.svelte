@@ -2,15 +2,15 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { ExternalLink, Plus } from "@lucide/svelte";
   import { page } from "$app/state";
-  import { api, call, describe } from "#lib/api/client.ts";
-  import { markStale, routesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import { api, call, describe, type Stack } from "#lib/api/client.ts";
+  import { busy, markStale, routesQuery, stacksQuery } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import RouteForm from "#lib/components/routes/RouteForm.svelte";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
-  import { routeStackChoices, type HostRoute } from "#lib/routes.ts";
+  import { routeChangeNeedsRestart, routeStackChoices, type HostRoute } from "#lib/routes.ts";
   import { stackTitle } from "#lib/stacks.ts";
 
   const client = useQueryClient();
@@ -27,6 +27,7 @@
 
   const allRoutes = $derived(routes.data ?? []);
   const shown = $derived(stackFilter ? allRoutes.filter((r) => r.stack === stackFilter) : allRoutes);
+  const stackByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, s])));
   const stackTitleByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, stackTitle(s)])));
   const choices = $derived(routeStackChoices(stacks.data));
 
@@ -42,6 +43,26 @@
   let removeTarget = $state<HostRoute | null>(null);
   let removing = $state(false);
   let error = $state("");
+  let changedStacks = $state<string[]>([]);
+  let restartedStacks = $state<Record<string, boolean>>({});
+  let restartingStack = $state("");
+
+  const restartNotices = $derived(
+    changedStacks
+      .map((name) => ({ name, stack: stackByName.get(name) }))
+      .filter((entry): entry is { name: string; stack: Stack } => {
+        if (stackFilter && entry.name !== stackFilter) return false;
+        if (!entry.stack) return false;
+        if (restartedStacks[entry.name]) return busy(entry.stack) || entry.stack.restart_needed;
+        return entry.stack.running;
+      }),
+  );
+
+  function noteRestart(prev: HostRoute, next: HostRoute | null) {
+    if (!routeChangeNeedsRestart(prev, next, stackByName.get(prev.stack))) return;
+    if (!changedStacks.includes(prev.stack)) changedStacks.push(prev.stack);
+    delete restartedStacks[prev.stack];
+  }
 
   function openAdd() {
     editing = null;
@@ -53,22 +74,40 @@
     formOpen = true;
   }
 
-  function onSaved() {
+  function onSaved(saved: HostRoute) {
+    if (editing) noteRestart(editing, saved);
     void markStale(client, "routes");
   }
 
   async function confirmRemove() {
     if (!removeTarget || removing) return;
+    const target = removeTarget;
     removing = true;
     error = "";
     try {
-      await call(api.DELETE("/routes/{id}", { params: { path: { id: removeTarget.id } } }));
+      await call(api.DELETE("/routes/{id}", { params: { path: { id: target.id } } }));
+      noteRestart(target, null);
       removeTarget = null;
       void markStale(client, "routes");
     } catch (err) {
       error = describe(err);
     } finally {
       removing = false;
+    }
+  }
+
+  async function restartStack(name: string) {
+    if (restartingStack) return;
+    restartingStack = name;
+    error = "";
+    try {
+      await call<Stack>(api.POST("/stacks/{name}/restart", { params: { path: { name } } }));
+      restartedStacks[name] = true;
+      void markStale(client, "stacks");
+    } catch (err) {
+      error = describe(err);
+    } finally {
+      restartingStack = "";
     }
   }
 
@@ -121,6 +160,23 @@
 {#if error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
 {/if}
+
+{#each restartNotices as { name, stack: s } (name)}
+  {@const restarting = restartingStack === name || busy(s)}
+  <div role="status" class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+    <p>
+      Restart <a class="underline" href="/stacks/{name}">{stackTitle(s)}</a> so its apps use the new address.
+    </p>
+    <button
+      type="button"
+      class="btn btn-sm"
+      disabled={restarting || s.frozen}
+      onclick={() => restartStack(name)}
+    >
+      {restarting ? "Restarting…" : "Restart"}
+    </button>
+  </div>
+{/each}
 
 <div class="mt-4">
   {#if routes.error}
