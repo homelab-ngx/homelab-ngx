@@ -18,7 +18,14 @@
     type RouteStatus,
     type TunnelStatus,
   } from "#lib/host.ts";
-  import { canPublishOnDomain, routeChangeNeedsRestart, routeStackChoices, type HostRoute } from "#lib/routes.ts";
+  import {
+    canPublishOnDomain,
+    publishToggleBlocked,
+    routeChangeNeedsRestart,
+    routeStackChoices,
+    signinToggleBlocked,
+    type HostRoute,
+  } from "#lib/routes.ts";
   import { stackTitle } from "#lib/stacks.ts";
 
   const client = useQueryClient();
@@ -38,6 +45,7 @@
   const readOnly = $derived(settings.data?.managed === "nixos");
   const domains = $derived(settings.data?.domain ?? { dashboard_label: "", domains: [] });
   const tunnel = $derived(settings.data?.tunnel);
+  const signin = $derived(settings.data?.signin);
   const tunnelOn = $derived(Boolean(tunnel?.enabled && (readOnly || tunnel?.credentials_set)));
   const stackFilter = $derived(page.url.searchParams.get("stack")?.trim() ?? "");
 
@@ -123,6 +131,37 @@
             publish: nextPublish,
             ...(nextPublish && nextPublic ? { public: true } : {}),
             ...(nextPublish && r.tunnel_path ? { tunnel_path: r.tunnel_path } : {}),
+            require_signin: r.require_signin,
+            ...(r.require_signin && r.signin_bypass ? { signin_bypass: r.signin_bypass } : {}),
+          },
+        }),
+      );
+      void markStale(client, "routes");
+    } catch (err) {
+      error = describe(err);
+    } finally {
+      busyId = null;
+    }
+  }
+
+  async function updateSignin(r: HostRoute, nextSignin: boolean) {
+    if (busyId !== null) return;
+    busyId = r.id;
+    error = "";
+    try {
+      await call<HostRoute>(
+        api.PUT("/routes/{id}", {
+          params: { path: { id: r.id } },
+          body: {
+            label: r.label,
+            domain: r.domain,
+            port: r.port,
+            ...(r.max_body ? { max_body: r.max_body } : {}),
+            publish: r.publish,
+            ...(r.publish && r.public ? { public: true } : {}),
+            ...(r.publish && r.tunnel_path ? { tunnel_path: r.tunnel_path } : {}),
+            require_signin: nextSignin,
+            ...(nextSignin && r.signin_bypass ? { signin_bypass: r.signin_bypass } : {}),
           },
         }),
       );
@@ -303,6 +342,9 @@
                 </Help>
               </th>
             {/if}
+            <th class="label px-3 py-2">
+              <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this route.</Help>
+            </th>
             <th class="label px-3 py-2">State</th>
             {#if !readOnly}<th class="label w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
           </tr>
@@ -313,6 +355,9 @@
             {@const rs = tunnelByHost.get(r.host.toLowerCase())}
             {@const tPill = r.publish ? routePill(rs, tunnelOn) : null}
             {@const eligible = canPublishOnDomain(r.domain, tunnel)}
+            {@const pubBlocked = publishToggleBlocked(r, tunnel)}
+            {@const siBlocked = signinToggleBlocked(r, signin)}
+            {@const isProvider = Boolean(signin?.provider_route_id && signin.provider_route_id === r.id)}
             <tr>
               <td class="px-3 py-2.5">
                 <a
@@ -362,7 +407,8 @@
                         <Switch
                           checked={r.publish}
                           label="Publish {r.host}"
-                          disabled={busyId !== null}
+                          disabled={busyId !== null || Boolean(pubBlocked)}
+                          title={pubBlocked || undefined}
                           onChange={(on) => void updatePublish(r, on, on ? r.public : false)}
                         />
                       {/if}
@@ -389,6 +435,26 @@
                 </td>
               {/if}
               <td class="px-3 py-2.5">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {#if !readOnly}
+                    <Switch
+                      checked={r.require_signin}
+                      label="Require sign-in for {r.host}"
+                      disabled={busyId !== null || Boolean(siBlocked)}
+                      title={siBlocked || undefined}
+                      onChange={(on) => void updateSignin(r, on)}
+                    />
+                  {:else if r.require_signin}
+                    <Pill tone="ok">required</Pill>
+                  {:else}
+                    <span class="text-muted">–</span>
+                  {/if}
+                  {#if isProvider}
+                    <Pill tone="info">provider</Pill>
+                  {/if}
+                </div>
+              </td>
+              <td class="px-3 py-2.5">
                 <Pill tone={r.serving ? "ok" : "idle"}>{r.serving ? "serving" : "stopped"}</Pill>
               </td>
               {#if !readOnly}
@@ -414,6 +480,7 @@
     routes={allRoutes}
     domain={domains}
     {tunnel}
+    {signin}
     stacks={stacks.data}
     defaultStack={stackFilter}
     {onSaved}

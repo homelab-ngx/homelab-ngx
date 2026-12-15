@@ -1011,6 +1011,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/host-settings/signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the host's OIDC sign-in gate.
+         * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
+         */
+        put: operations["setHostSignin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/host-settings/signin/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live status of the host's OIDC sign-in gate. */
+        get: operations["getSigninStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/host-settings/smtp": {
         parameters: {
             query?: never;
@@ -1846,8 +1883,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Rename a host route, move it to another domain, or change its port, body limit or tunnel publishing.
-         * @description Applied to Caddy and the Cloudflare tunnel at once. `409 managed_by_nixos` on a NixOS host.
+         * Rename a host route, move it to another domain, or change its port, body limit, tunnel publishing or sign-in gate.
+         * @description Applied to Caddy, the Cloudflare tunnel and the sign-in gate at once. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["updateHostRoute"];
         post?: never;
@@ -4896,8 +4933,12 @@ export interface components {
             public: boolean;
             /** @description Published through the Cloudflare tunnel. */
             publish: boolean;
+            /** @description Requires sign-in through the host's OIDC gate before reaching the stack. */
+            require_signin: boolean;
             /** @description Whether Caddy serves this route right now (the stack is running and the domain is configured). */
             serving: boolean;
+            /** @description Paths matching this regular expression skip sign-in (headers are still stripped); empty requires sign-in on every path. */
+            signin_bypass?: string;
             stack: string;
             /**
              * @description Whether a stack manifest currently suggests this route, used to suggest it, or never did.
@@ -4925,6 +4966,10 @@ export interface components {
             public?: boolean;
             /** @description Publish this route through the Cloudflare tunnel. */
             publish?: boolean;
+            /** @description Require sign-in through the host's OIDC gate. */
+            require_signin?: boolean;
+            /** @description Paths matching this regular expression skip sign-in; empty is none. */
+            signin_bypass?: string;
             /** @description Installed stack name. */
             stack: string;
             /** @description Only paths matching this regular expression are published through the tunnel; empty is every path. */
@@ -4946,6 +4991,10 @@ export interface components {
             public?: boolean;
             /** @description Publish this route through the Cloudflare tunnel. */
             publish?: boolean;
+            /** @description Require sign-in through the host's OIDC gate. */
+            require_signin?: boolean;
+            /** @description Paths matching this regular expression skip sign-in; empty is none. */
+            signin_bypass?: string;
             /** @description Only paths matching this regular expression are published through the tunnel; empty is every path. */
             tunnel_path?: string;
         };
@@ -4962,6 +5011,7 @@ export interface components {
              */
             managed: "image" | "nixos";
             network: components["schemas"]["Network"];
+            signin: components["schemas"]["Signin"];
             smtp: components["schemas"]["SMTP"];
             tailscale: components["schemas"]["Tailscale"];
             time: components["schemas"]["Time"];
@@ -6579,6 +6629,56 @@ export interface components {
             tiles: {
                 [key: string]: components["schemas"]["TileStatus"];
             };
+        };
+        Signin: {
+            /** @description Callback URLs to register at the provider: one per domain that has a sign-in route. */
+            callback_urls: string[];
+            /** @description OIDC client ID registered at the provider. */
+            client_id?: string;
+            /** @description An OIDC client secret is stored; it is never shown. */
+            client_secret_set: boolean;
+            /** @description True when a provider route, client ID and client secret are configured. */
+            enabled: boolean;
+            /** @description DNS label for the sign-in gate in every domain; empty is signin. */
+            gate_label: string;
+            /** @description OIDC issuer URL derived from the provider route (https://<provider_host>). */
+            issuer_url?: string;
+            /** @description Full host name of the provider route, such as auth.example.com. */
+            provider_host?: string;
+            /**
+             * Format: int64
+             * @description ID of the host route serving the OIDC provider; 0 when sign-in is not configured.
+             */
+            provider_route_id: number;
+            /** @description Stack name of the provider route. */
+            provider_stack?: string;
+        };
+        SigninSet: {
+            /** @description OIDC client ID registered at the provider. */
+            client_id?: string;
+            /** @description OIDC client secret. Absent keeps the stored one; empty clears it. */
+            client_secret?: string;
+            /** @description DNS label for the sign-in gate in every domain; empty is signin. */
+            gate_label?: string;
+            /**
+             * Format: int64
+             * @description ID of the host route serving the OIDC provider, or 0 to turn sign-in off.
+             */
+            provider_route_id: number;
+        };
+        SigninStatus: {
+            /** @description Up to five recent error lines from homelab-signin.service when starting or down. */
+            recent_errors: string[];
+            /**
+             * Format: date-time
+             * @description When homelab-signin.service started.
+             */
+            started_at?: string;
+            /**
+             * @description Live gate health: off, running, starting or down.
+             * @enum {string}
+             */
+            state: "off" | "running" | "starting" | "down";
         };
         Source: {
             excludes: components["schemas"]["Exclude"][];
@@ -13465,6 +13565,145 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    setHostSignin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SigninSet"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostSettings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getSigninStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigninStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

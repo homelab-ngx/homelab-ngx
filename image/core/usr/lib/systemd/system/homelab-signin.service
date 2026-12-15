@@ -1,0 +1,26 @@
+[Unit]
+Description=Homelab sign-in gate
+# Turned on at run time by the daemon from the host settings
+# (systemctl enable --runtime), with the config it writes.
+ConditionPathExists=/var/lib/homelab/signin/config.cfg
+ConditionPathExists=/var/lib/homelab/signin/hosts
+After=network-online.target caddy.service
+Wants=network-online.target
+# Keep retrying when the provider stack is starting or temporarily down.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/oauth2-proxy --config /var/lib/homelab/signin/config.cfg
+Restart=always
+RestartSec=5s
+DynamicUser=yes
+LoadCredential=client_secret:/var/lib/homelab/signin/client_secret
+LoadCredential=cookie_secret:/var/lib/homelab/signin/cookie_secret
+BindReadOnlyPaths=/var/lib/homelab/signin/hosts:/etc/hosts
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

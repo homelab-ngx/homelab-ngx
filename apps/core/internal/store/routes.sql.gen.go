@@ -48,7 +48,7 @@ func (q *Queries) DeleteRoutesByStack(ctx context.Context, stack string) error {
 }
 
 const getRoute = `-- name: GetRoute :one
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 FROM routes
 WHERE id = ?
 `
@@ -69,28 +69,32 @@ func (q *Queries) GetRoute(ctx context.Context, id int64) (Route, error) {
 		&i.Publish,
 		&i.Public,
 		&i.TunnelPath,
+		&i.RequireSignin,
+		&i.SigninBypass,
 	)
 	return i, err
 }
 
 const insertRoute = `-- name: InsertRoute :one
-INSERT INTO routes (label, domain, stack, port, max_body, grant_key, publish, public, tunnel_path, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+INSERT INTO routes (label, domain, stack, port, max_body, grant_key, publish, public, tunnel_path, require_signin, signin_bypass, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 `
 
 type InsertRouteParams struct {
-	Label      string
-	Domain     string
-	Stack      string
-	Port       int64
-	MaxBody    string
-	GrantKey   string
-	Publish    int64
-	Public     int64
-	TunnelPath string
-	CreatedAt  int64
-	UpdatedAt  int64
+	Label         string
+	Domain        string
+	Stack         string
+	Port          int64
+	MaxBody       string
+	GrantKey      string
+	Publish       int64
+	Public        int64
+	TunnelPath    string
+	RequireSignin int64
+	SigninBypass  string
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
 func (q *Queries) InsertRoute(ctx context.Context, arg InsertRouteParams) (Route, error) {
@@ -104,6 +108,8 @@ func (q *Queries) InsertRoute(ctx context.Context, arg InsertRouteParams) (Route
 		arg.Publish,
 		arg.Public,
 		arg.TunnelPath,
+		arg.RequireSignin,
+		arg.SigninBypass,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -121,12 +127,14 @@ func (q *Queries) InsertRoute(ctx context.Context, arg InsertRouteParams) (Route
 		&i.Publish,
 		&i.Public,
 		&i.TunnelPath,
+		&i.RequireSignin,
+		&i.SigninBypass,
 	)
 	return i, err
 }
 
 const listPublishedRoutes = `-- name: ListPublishedRoutes :many
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 FROM routes
 WHERE publish = 1
 ORDER BY domain, label, id
@@ -154,6 +162,8 @@ func (q *Queries) ListPublishedRoutes(ctx context.Context) ([]Route, error) {
 			&i.Publish,
 			&i.Public,
 			&i.TunnelPath,
+			&i.RequireSignin,
+			&i.SigninBypass,
 		); err != nil {
 			return nil, err
 		}
@@ -169,7 +179,7 @@ func (q *Queries) ListPublishedRoutes(ctx context.Context) ([]Route, error) {
 }
 
 const listRoutes = `-- name: ListRoutes :many
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 FROM routes
 ORDER BY domain, label, id
 `
@@ -196,6 +206,8 @@ func (q *Queries) ListRoutes(ctx context.Context) ([]Route, error) {
 			&i.Publish,
 			&i.Public,
 			&i.TunnelPath,
+			&i.RequireSignin,
+			&i.SigninBypass,
 		); err != nil {
 			return nil, err
 		}
@@ -211,7 +223,7 @@ func (q *Queries) ListRoutes(ctx context.Context) ([]Route, error) {
 }
 
 const listRoutesByStack = `-- name: ListRoutesByStack :many
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 FROM routes
 WHERE stack = ?
 ORDER BY domain, label, id
@@ -239,6 +251,53 @@ func (q *Queries) ListRoutesByStack(ctx context.Context, stack string) ([]Route,
 			&i.Publish,
 			&i.Public,
 			&i.TunnelPath,
+			&i.RequireSignin,
+			&i.SigninBypass,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSigninRoutes = `-- name: ListSigninRoutes :many
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
+FROM routes
+WHERE require_signin = 1
+ORDER BY domain, label, id
+`
+
+func (q *Queries) ListSigninRoutes(ctx context.Context) ([]Route, error) {
+	rows, err := q.db.QueryContext(ctx, listSigninRoutes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Route
+	for rows.Next() {
+		var i Route
+		if err := rows.Scan(
+			&i.ID,
+			&i.Label,
+			&i.Domain,
+			&i.Stack,
+			&i.Port,
+			&i.MaxBody,
+			&i.GrantKey,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Publish,
+			&i.Public,
+			&i.TunnelPath,
+			&i.RequireSignin,
+			&i.SigninBypass,
 		); err != nil {
 			return nil, err
 		}
@@ -262,21 +321,25 @@ SET label = ?1,
     publish = ?5,
     public = ?6,
     tunnel_path = ?7,
-    updated_at = ?8
-WHERE id = ?9
-RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+    require_signin = ?8,
+    signin_bypass = ?9,
+    updated_at = ?10
+WHERE id = ?11
+RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path, require_signin, signin_bypass
 `
 
 type UpdateRouteParams struct {
-	Label      string
-	Domain     string
-	Port       int64
-	MaxBody    string
-	Publish    int64
-	Public     int64
-	TunnelPath string
-	UpdatedAt  int64
-	ID         int64
+	Label         string
+	Domain        string
+	Port          int64
+	MaxBody       string
+	Publish       int64
+	Public        int64
+	TunnelPath    string
+	RequireSignin int64
+	SigninBypass  string
+	UpdatedAt     int64
+	ID            int64
 }
 
 func (q *Queries) UpdateRoute(ctx context.Context, arg UpdateRouteParams) (Route, error) {
@@ -288,6 +351,8 @@ func (q *Queries) UpdateRoute(ctx context.Context, arg UpdateRouteParams) (Route
 		arg.Publish,
 		arg.Public,
 		arg.TunnelPath,
+		arg.RequireSignin,
+		arg.SigninBypass,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -305,6 +370,8 @@ func (q *Queries) UpdateRoute(ctx context.Context, arg UpdateRouteParams) (Route
 		&i.Publish,
 		&i.Public,
 		&i.TunnelPath,
+		&i.RequireSignin,
+		&i.SigninBypass,
 	)
 	return i, err
 }

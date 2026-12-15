@@ -830,6 +830,13 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       username: "",
       password_set: false,
     },
+    signin: {
+      enabled: false,
+      provider_route_id: 0,
+      client_secret_set: false,
+      gate_label: "",
+      callback_urls: [],
+    },
     time: { clock: "24h", ntp: [] },
     time_sync: { synced: true, server: "0.arch.pool.ntp.org" },
     console: { keyboard: "se" },
@@ -877,6 +884,10 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
         status_code: r.public ? 200 : 302,
         checked_at: iso(h.now() - 2 * MIN),
       })),
+  }),
+  "/host-settings/signin/status": () => ({
+    state: "off",
+    recent_errors: [],
   }),
   "/host-settings/wireguard/public-address": () => ({ ip: "203.0.113.7" }),
   "/installer": () => installer(),
@@ -933,6 +944,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
         s.tunnel.enabled && s.tunnel.credentials_set
           ? counted("ok", h.routes.filter((r) => r.publish).length)
           : { state: "off" },
+      signin: { state: "off" },
       firewall: { count: s.firewall.openings.length },
       ssh: { count: s.host.ssh_keys?.length ?? 0 },
       notifications: { state: "ok", count: 2 },
@@ -1081,6 +1093,8 @@ const posts: Acts<"post"> = {
     const publish = Boolean(c.body.publish);
     const isPublic = publish && Boolean(c.body.public);
     const tunnelPath = publish ? String(c.body.tunnel_path ?? "").trim() : "";
+    const requireSignin = !publish && Boolean(c.body.require_signin);
+    const signinBypass = requireSignin ? String(c.body.signin_bypass ?? "").trim() : "";
     if (!label || !domain || !stack || !port) {
       throw new DemoProblem(400, "invalid_route", "label, domain, stack and port are required");
     }
@@ -1102,6 +1116,8 @@ const posts: Acts<"post"> = {
       publish,
       public: isPublic,
       ...(tunnelPath ? { tunnel_path: tunnelPath } : {}),
+      require_signin: requireSignin,
+      ...(signinBypass ? { signin_bypass: signinBypass } : {}),
       created_at: now,
       updated_at: now,
     };
@@ -1487,6 +1503,8 @@ const puts: Acts<"put"> = {
     const publish = Boolean(c.body.publish);
     const isPublic = publish && Boolean(c.body.public);
     const tunnelPath = publish ? String(c.body.tunnel_path ?? "").trim() : "";
+    const requireSignin = !publish && Boolean(c.body.require_signin);
+    const signinBypass = requireSignin ? String(c.body.signin_bypass ?? "").trim() : "";
     if (h.routes.some((r) => r.id !== id && r.label === label && r.domain === domain)) {
       throw new DemoProblem(409, "duplicate_route", `a route for ${label}.${domain} already exists`);
     }
@@ -1500,6 +1518,8 @@ const puts: Acts<"put"> = {
       publish,
       public: isPublic,
       ...(tunnelPath ? { tunnel_path: tunnelPath } : { tunnel_path: undefined }),
+      require_signin: requireSignin,
+      ...(signinBypass ? { signin_bypass: signinBypass } : { signin_bypass: undefined }),
       updated_at: h.now(),
     };
     h.routes[idx] = updated;

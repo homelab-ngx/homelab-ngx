@@ -296,6 +296,7 @@ func TestLegacyDomainMigration(t *testing.T) {
 
 type fakeRouteCheck struct {
 	hosts  map[string]bool
+	labels map[string]bool
 	counts map[string]int
 }
 
@@ -305,6 +306,10 @@ func (f fakeRouteCheck) CountOnDomain(_ context.Context, domain string) (int, er
 
 func (f fakeRouteCheck) HasHost(_ context.Context, host string) (bool, error) {
 	return f.hosts[host], nil
+}
+
+func (f fakeRouteCheck) HasLabel(_ context.Context, label string) (bool, error) {
+	return f.labels[label], nil
 }
 
 func TestSetDomainRouteConflicts(t *testing.T) {

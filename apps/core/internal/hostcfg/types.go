@@ -39,6 +39,7 @@ type HostSettings struct {
 	Tailscale Tailscale `json:"tailscale"`
 	DDNS      DDNS      `json:"ddns"`
 	SMTP      SMTP      `json:"smtp"`
+	Signin    Signin    `json:"signin"`
 	Time      Time      `json:"time"`
 	Console   Console   `json:"console"`
 	// Wired is read from the host for every answer; it is not a setting.

@@ -110,6 +110,7 @@ type State struct {
 	BackupSnapshots      bool   `json:"backup_snapshots"`       // snapshot-then-backup (bcachefs snapshots, nested subvols, restic live paths, Postgres restore) was checked
 	BackupStackSnapshots bool   `json:"backup_stack_snapshots"` // stack + server restic snapshots (/homelab/stack.json, /stack/<key>, /homelab/server.json, backup.after) were checked
 	SMTPRelay            bool   `json:"smtp_relay"`             // the host SMTP relay was checked
+	SigninGate           bool   `json:"signin_gate"`            // the host sign-in gate was checked
 	LegacyRefused        bool   `json:"legacy_refused"`         // legacy integer manifest refusal was checked
 	EnabledLive          bool   `json:"enabled_live"`           // live service toggle and route decline via /enabled were checked
 	InvalidStack         bool   `json:"invalid_stack"`          // a stack whose stored manifest the host cannot read fails alone

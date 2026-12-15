@@ -23,7 +23,7 @@ type RestoredSection struct {
 // replacing them could take the server off the address the owner restores
 // it from.
 var restorableSections = []string{
-	"console", "ddns", "domain", "firewall", "host", "smtp", "tailscale", "time", "tunnel", "wireguard",
+	"console", "ddns", "domain", "firewall", "host", "signin", "smtp", "tailscale", "time", "tunnel", "wireguard",
 }
 
 // Restorable reports whether RestoreSections replaces section.

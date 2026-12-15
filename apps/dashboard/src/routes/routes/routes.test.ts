@@ -19,6 +19,7 @@ afterEach(() => {
 const settings = (
   managed: "image" | "nixos" = "image",
   tunnel: HostSettings["tunnel"] = { enabled: false, credentials_set: false, dns_managed: false },
+  signin: HostSettings["signin"] = { enabled: false, provider_route_id: 0, client_secret_set: false, gate_label: "", callback_urls: [] },
 ): HostSettings =>
   ({
     managed,
@@ -30,6 +31,7 @@ const settings = (
       ],
     },
     tunnel,
+    signin,
   }) as unknown as HostSettings;
 
 const stacks: Stack[] = [
@@ -69,6 +71,7 @@ const routesData: HostRoute[] = [
     serving: true,
     publish: false,
     public: false,
+    require_signin: false,
     created_at: 1,
     updated_at: 1,
   },
@@ -84,6 +87,7 @@ const routesData: HostRoute[] = [
     serving: false,
     publish: false,
     public: false,
+    require_signin: false,
     created_at: 1,
     updated_at: 1,
   },
@@ -94,11 +98,12 @@ function setupClient(
   initialRoutes = routesData,
   tunnel?: HostSettings["tunnel"],
   tunnelStatus?: TunnelStatus,
+  signin?: HostSettings["signin"],
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.routes, initialRoutes);
   client.setQueryData(keys.stacks, stacks);
-  client.setQueryData(keys.host.settings, settings(managed, tunnel));
+  client.setQueryData(keys.host.settings, settings(managed, tunnel, signin));
   if (tunnelStatus) client.setQueryData(keys.host.tunnelStatus, tunnelStatus);
   return client;
 }
@@ -151,6 +156,7 @@ describe("Routes page", () => {
       stack: "immich",
       port: 2283,
       publish: false,
+      require_signin: false,
     });
   });
 
@@ -182,7 +188,7 @@ describe("Routes page", () => {
     expect(put.mock.calls[0]![0]).toBe("/routes/{id}");
     expect(put.mock.calls[0]![1]).toEqual({
       params: { path: { id: 1 } },
-      body: { label: "gallery", domain: "extra.example.net", port: 2283, max_body: "50GB", publish: false },
+      body: { label: "gallery", domain: "extra.example.net", port: 2283, max_body: "50GB", publish: false, require_signin: false },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
@@ -373,6 +379,7 @@ describe("Routes page", () => {
         publish: true,
         public: true,
         tunnel_path: "^/api",
+        require_signin: false,
       },
     });
 
@@ -381,5 +388,86 @@ describe("Routes page", () => {
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/host-settings/tunnel/routes/{hostname}/check", {
       params: { path: { hostname: "legacy.extra.example.net" } },
     }));
+  });
+
+  it("shows Require sign-in switch with disabled reasons and toggles sign-in on eligible routes", async () => {
+    const tunnel: HostSettings["tunnel"] = {
+      enabled: true,
+      name: "homelab",
+      zone: "example.net",
+      credentials_set: true,
+      dns_managed: true,
+    };
+    const signin: HostSettings["signin"] = {
+      enabled: true,
+      provider_route_id: 3,
+      provider_host: "auth.home.example.com",
+      issuer_url: "https://auth.home.example.com",
+      client_id: "cid",
+      client_secret_set: true,
+      gate_label: "signin",
+      callback_urls: ["https://signin.home.example.com/oauth2/callback"],
+    };
+    const allRoutes: HostRoute[] = [
+      routesData[0]!,
+      { ...routesData[1]!, publish: true },
+      {
+        id: 3,
+        label: "auth",
+        domain: "home.example.com",
+        host: "auth.home.example.com",
+        stack: "immich",
+        port: 2283,
+        suggestion: "none",
+        serving: true,
+        publish: false,
+        public: false,
+        require_signin: false,
+        created_at: 1,
+        updated_at: 1,
+      },
+    ];
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: { ...allRoutes[0], require_signin: true },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: allRoutes, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image", tunnel, signin), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient("image", allRoutes, tunnel, undefined, signin) } });
+
+    const pubSw = screen.getByRole("switch", { name: "Require sign-in for legacy.extra.example.net" });
+    expect((pubSw as HTMLButtonElement).disabled).toBe(true);
+    expect(pubSw.getAttribute("title")).toBe("Turn Publish off first.");
+
+    const provSw = screen.getByRole("switch", { name: "Require sign-in for auth.home.example.com" });
+    expect((provSw as HTMLButtonElement).disabled).toBe(true);
+    expect(provSw.getAttribute("title")).toBe("This route is the sign-in provider.");
+
+    const okSw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
+    expect((okSw as HTMLButtonElement).disabled).toBe(false);
+    await fireEvent.click(okSw);
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0]![1]).toEqual({
+      params: { path: { id: 1 } },
+      body: {
+        label: "photos",
+        domain: "home.example.com",
+        port: 2283,
+        max_body: "50GB",
+        publish: false,
+        require_signin: true,
+      },
+    });
+  });
+
+  it("disables Require sign-in switches when no sign-in provider is configured", () => {
+    render(RoutesPageHarness, { props: { client: setupClient("image", routesData) } });
+    const sw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
+    expect((sw as HTMLButtonElement).disabled).toBe(true);
+    expect(sw.getAttribute("title")).toBe("Set up a sign-in provider in Settings first.");
   });
 });

@@ -6,7 +6,14 @@
   import Modal from "#lib/components/Modal.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import type { HostSettings } from "#lib/host.ts";
-  import { canPublishOnDomain, routeFormProblem, routeStackChoices, type HostRoute } from "#lib/routes.ts";
+  import {
+    canPublishOnDomain,
+    publishToggleBlocked,
+    routeFormProblem,
+    routeStackChoices,
+    signinToggleBlocked,
+    type HostRoute,
+  } from "#lib/routes.ts";
 
   interface Props {
     open: boolean;
@@ -15,11 +22,12 @@
     routes: readonly HostRoute[];
     domain: HostSettings["domain"];
     tunnel?: HostSettings["tunnel"];
+    signin?: HostSettings["signin"];
     stacks: readonly Stack[] | undefined;
     defaultStack?: string;
     onSaved: (saved: HostRoute) => void;
   }
-  let { open, onOpenChange, route, routes, domain, tunnel, stacks, defaultStack = "", onSaved }: Props = $props();
+  let { open, onOpenChange, route, routes, domain, tunnel, signin, stacks, defaultStack = "", onSaved }: Props = $props();
 
   const choices = $derived(routeStackChoices(stacks));
   const domainNames = $derived(domain.domains.map((d) => d.name));
@@ -43,6 +51,8 @@
   let publish = $state(untrack(() => Boolean(route?.publish)));
   let isPublic = $state(untrack(() => Boolean(route?.public)));
   let tunnelPath = $state(untrack(() => route?.tunnel_path ?? ""));
+  let requireSignin = $state(untrack(() => Boolean(route?.require_signin)));
+  let signinBypass = $state(untrack(() => route?.signin_bypass ?? ""));
   let saving = $state(false);
   let error = $state("");
 
@@ -57,6 +67,12 @@
 
   const domainPublishable = $derived(canPublishOnDomain(selectedDomain, tunnel));
   const showPublish = $derived(domainPublishable || publish);
+  const publishBlocked = $derived(
+    publishToggleBlocked({ domain: selectedDomain, publish, require_signin: requireSignin }, tunnel),
+  );
+  const signinBlocked = $derived(
+    signinToggleBlocked({ id: route?.id ?? 0, publish, require_signin: requireSignin }, signin),
+  );
 
   function handleStackChange(next: string) {
     selectedStack = next;
@@ -74,6 +90,9 @@
       publish,
       tunnelPath,
       tunnel,
+      requireSignin,
+      signinBypass,
+      signin,
       editId: route?.id ?? null,
       existing: routes,
       domains: domain,
@@ -88,6 +107,7 @@
     const trimmedLabel = label.trim().toLowerCase();
     const trimmedMaxBody = maxBody.trim();
     const trimmedPath = tunnelPath.trim();
+    const trimmedBypass = signinBypass.trim();
     const tunnelBody = publish
       ? {
           publish: true,
@@ -95,6 +115,12 @@
           ...(trimmedPath ? { tunnel_path: trimmedPath } : {}),
         }
       : { publish: false };
+    const signinBody = requireSignin
+      ? {
+          require_signin: true,
+          ...(trimmedBypass ? { signin_bypass: trimmedBypass } : {}),
+        }
+      : { require_signin: false };
     try {
       let saved: HostRoute;
       if (route) {
@@ -107,6 +133,7 @@
               port: selectedPort,
               ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
               ...tunnelBody,
+              ...signinBody,
             },
           }),
         );
@@ -120,6 +147,7 @@
               port: selectedPort,
               ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
               ...tunnelBody,
+              ...signinBody,
             },
           }),
         );
@@ -198,13 +226,25 @@
         <Switch
           checked={publish}
           label="Publish"
-          disabled={!domainPublishable && !publish}
+          disabled={Boolean(publishBlocked)}
+          title={publishBlocked || undefined}
           onChange={(on) => (publish = on)}
         />
       </div>
     {/if}
 
-    <Disclosure label="Advanced" open={Boolean(maxBody || (publish && (isPublic || tunnelPath)))}>
+    <div class="flex items-center justify-between gap-2">
+      <Help label="Require Sign-in">Requires sign-in through the host OIDC gate before reaching this route.</Help>
+      <Switch
+        checked={requireSignin}
+        label="Require sign-in"
+        disabled={Boolean(signinBlocked)}
+        title={signinBlocked || undefined}
+        onChange={(on) => (requireSignin = on)}
+      />
+    </div>
+
+    <Disclosure label="Advanced" open={Boolean(maxBody || (publish && (isPublic || tunnelPath)) || (requireSignin && signinBypass))}>
       <div class="space-y-3">
         <div>
           <div class="mb-1 flex items-baseline justify-between gap-2">
@@ -237,6 +277,23 @@
               placeholder="every path"
               autocomplete="off"
               bind:value={tunnelPath}
+            />
+          </div>
+        {/if}
+        {#if requireSignin}
+          <div>
+            <div class="mb-1 flex items-baseline justify-between gap-2">
+              <label class="text-muted" for="host-route-signin-bypass">
+                <Help label="Bypass Paths">Regular expression of paths that skip sign-in, such as ^/api. Empty requires sign-in on every path.</Help>
+              </label>
+              <span class="text-xs text-muted">optional</span>
+            </div>
+            <input
+              id="host-route-signin-bypass"
+              class="input w-full"
+              placeholder="none"
+              autocomplete="off"
+              bind:value={signinBypass}
             />
           </div>
         {/if}

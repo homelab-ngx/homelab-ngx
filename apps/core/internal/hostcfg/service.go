@@ -82,6 +82,14 @@ type Snapshot struct {
 	WireGuardKey string
 	// SMTPPassword is the upstream SMTP relay password.
 	SMTPPassword string
+	// SigninClientSecret is the OIDC client secret for oauth2-proxy.
+	SigninClientSecret string
+	// SigninCookieSecret is the generated cookie encryption key for oauth2-proxy.
+	SigninCookieSecret string
+	// SigninProviderDomain is the configured domain of the OIDC provider route.
+	SigninProviderDomain string
+	// SigninDomains are the configured domains that have at least one sign-in route.
+	SigninDomains []string
 	// Keymap is the console keyboard's kbd keymap, for getty's console.
 	Keymap string
 	// PublishedRoutes are the host routes with Publish turned on.
@@ -121,17 +129,19 @@ type Service struct {
 
 	// addrs are the wired interfaces' IPv4 addresses, and inferEvery how
 	// often InferLAN looks for one; variables for tests.
-	addrs      func() []string
-	inferEvery time.Duration
+	addrs       func() []string
+	inferEvery  time.Duration
+	signinReady func(context.Context) bool
 }
 
 // SetRunner gives the service the runner its logins use.
 func (s *Service) SetRunner(r cmdrunner.Runner) { s.run = r }
 
-// RouteChecker lets hostcfg refuse domain changes that conflict with host routes.
+// RouteChecker lets hostcfg refuse domain or sign-in label changes that conflict with host routes.
 type RouteChecker interface {
 	CountOnDomain(ctx context.Context, domain string) (int, error)
 	HasHost(ctx context.Context, host string) (bool, error)
+	HasLabel(ctx context.Context, label string) (bool, error)
 }
 
 // SetRouteChecker wires the host routes checker into domain updates.
@@ -376,6 +386,39 @@ func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	snap.SMTPPassword = ss.Password
 	snap.SMTP.PasswordSet = ss.Password != ""
+	var storedSI storedSignin
+	dec("signin", &storedSI)
+	var siSec signinSecret
+	if err := s.open(rs["signin"], &siSec); err != nil {
+		return snap, fmt.Errorf("signin: %w", err)
+	}
+	snap.SigninClientSecret = siSec.ClientSecret
+	snap.SigninCookieSecret = siSec.CookieSecret
+	signinDomains, _, err := s.signinDomains(ctx, snap.Domain.Names())
+	if err != nil {
+		return snap, err
+	}
+	snap.SigninDomains = signinDomains
+	snap.Signin = Signin{
+		ProviderRouteID: storedSI.ProviderRouteID,
+		ClientID:        storedSI.ClientID,
+		ClientSecretSet: siSec.ClientSecret != "",
+		GateLabel:       storedSI.GateLabel,
+		CallbackURLs:    SigninCallbackURLs(storedSI.GateLabel, signinDomains),
+	}
+	if storedSI.ProviderRouteID > 0 && s.st != nil {
+		if rt, err := s.st.Queries().GetRoute(ctx, storedSI.ProviderRouteID); err == nil {
+			host := normalizeDomain(rt.Label + "." + rt.Domain)
+			dom := normalizeDomain(rt.Domain)
+			snap.Signin.ProviderHost = host
+			snap.Signin.ProviderStack = rt.Stack
+			snap.Signin.IssuerURL = "https://" + host
+			snap.SigninProviderDomain = dom
+			if storedSI.ClientID != "" && siSec.ClientSecret != "" && siSec.CookieSecret != "" && slices.Contains(snap.Domain.Names(), dom) {
+				snap.Signin.Enabled = true
+			}
+		}
+	}
 	snap.Network.LAN = nonNil(snap.Network.LAN)
 	snap.Firewall.Openings = nonNil(snap.Firewall.Openings)
 	snap.WireGuard.Peers = nonNil(snap.WireGuard.Peers)
@@ -607,6 +650,7 @@ func (s *Service) fromNix() HostSettings {
 	st.Tunnel.Enabled = n.CloudflareTunnel.Enabled
 	st.Tailscale = tailscaleFromFlags(n.Security.Tailscale.UpFlags, n.Security.Tailscale.SetFlags)
 	st.Tailscale.Enabled = n.Security.Tailscale.Enabled
+	st.Signin.CallbackURLs = []string{}
 	st.Time = Time{Clock: Clock24h, NTP: []string{}}
 	return st
 }
@@ -841,6 +885,9 @@ func (s *Service) SetDomain(ctx context.Context, in DomainsSet) (HostSettings, e
 		oldByName := map[string]Domain{}
 		for _, d := range oldDoms.Domains {
 			oldByName[d.Name] = d
+		}
+		if dashboardLabel(next) == storedSigninLabel(rs["signin"]) {
+			return invalid("dashboard_label: %q is reserved for sign-in", dashboardLabel(next))
 		}
 		if s.routeCheck != nil {
 			if dash := DashboardHost(next); dash != "" {

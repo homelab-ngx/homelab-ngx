@@ -21,6 +21,7 @@ function makeSettings(domain: HostSettings["domain"], managed: HostSettings["man
     tailscale: { enabled: false, advertise_routes: [], exit_node: false, accept_dns: true, ssh: false },
     ddns: { enabled: false, name: "" },
     smtp: { enabled: false, host: "", port: 587, tls: "starttls", username: "", password_set: false },
+    signin: { enabled: false, provider_route_id: 0, client_secret_set: false, gate_label: "", callback_urls: [] },
     time: { clock: "24h", ntp: [] },
     console: { keyboard: "us" },
     wired: [],

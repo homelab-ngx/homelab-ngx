@@ -11,8 +11,8 @@ func TestTiles(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	var h HostSettings
 	h.Managed = ManagedImage
-	got := tiles(h, TailscaleStatus{}, nil, now)
-	for k, want := range map[string]tilestatus.TileState{"clock": tilestatus.Warn, "mail": tilestatus.Off, "domain": tilestatus.Off, "lan": tilestatus.Off, "tailscale": tilestatus.Off, "wireguard": tilestatus.Off, "tunnel": tilestatus.Off, "ssh": tilestatus.Off} {
+	got := tiles(h, TailscaleStatus{}, nil, nil, 0, now)
+	for k, want := range map[string]tilestatus.TileState{"clock": tilestatus.Warn, "mail": tilestatus.Off, "domain": tilestatus.Off, "lan": tilestatus.Off, "tailscale": tilestatus.Off, "wireguard": tilestatus.Off, "tunnel": tilestatus.Off, "signin": tilestatus.Off, "ssh": tilestatus.Off} {
 		if got[k].State != want || got[k].Count != nil {
 			t.Errorf("empty host: %s = %+v, want %s", k, got[k], want)
 		}
@@ -28,9 +28,10 @@ func TestTiles(t *testing.T) {
 	h.Tailscale.Enabled = true
 	h.WireGuard = WireGuard{Enabled: true, Peers: []Peer{{Name: "a"}, {Name: "b"}}}
 	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true}
+	h.Signin = Signin{Enabled: true, ProviderRouteID: 1}
 	h.Firewall.Openings = []Opening{{Port: 8080}, {Port: 8443}, {Port: 9000}}
 	h.Host.SSHKeys = []string{"ssh-ed25519 AAAA"}
-	got = tiles(h, TailscaleStatus{State: TailscaleNeedsLogin}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}}}, now)
+	got = tiles(h, TailscaleStatus{State: TailscaleNeedsLogin}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}}}, &SigninStatus{State: SigninRunning}, 2, now)
 	for _, k := range []string{"clock", "domain", "lan", "system"} {
 		if s, ok := got[k]; ok {
 			t.Errorf("%s = %+v, want no badge", k, s)
@@ -51,12 +52,13 @@ func TestTiles(t *testing.T) {
 	}
 	check("wireguard", tilestatus.OK, 2)
 	check("tunnel", tilestatus.OK, 1)
+	check("signin", tilestatus.OK, 2)
 	check("firewall", tilestatus.None, 3)
 	check("ssh", tilestatus.None, 1)
 
 	// Enabled without credentials is not on yet.
 	h.Tunnel.CredentialsSet = false
-	if s := tiles(h, TailscaleStatus{State: TailscaleRunning}, nil, now)["tunnel"]; s.State != tilestatus.Off {
+	if s := tiles(h, TailscaleStatus{State: TailscaleRunning}, nil, nil, 0, now)["tunnel"]; s.State != tilestatus.Off {
 		t.Errorf("tunnel without credentials = %+v", s)
 	}
 }
@@ -85,7 +87,7 @@ func TestTilesTunnel(t *testing.T) {
 		{"dns failed is bad", &TunnelStatus{State: TunnelConnected, Routes: two(RouteStatus{Hostname: "a.example.net", DNS: RouteDNSFailed, Protection: RouteProtectionUnreachable})}, tilestatus.Bad},
 	}
 	for _, tc := range cases {
-		got := tiles(base, TailscaleStatus{}, tc.st, now)["tunnel"]
+		got := tiles(base, TailscaleStatus{}, tc.st, nil, 0, now)["tunnel"]
 		if got.State != tc.want || got.Count == nil || *got.Count != 2 {
 			t.Errorf("%s: got %+v, want %s count=2", tc.name, got, tc.want)
 		}
@@ -132,9 +134,9 @@ func TestTilesApplyErrors(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	h := HostSettings{Managed: ManagedImage, TimeSync: TimeSync{Synced: true}}
 	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true}
-	h.Applied.Errors = []string{"caddy: reload failed", "tunnel: no route", "etc: write failed", "something else", "ssh: x", "smtp: failed"}
-	got := tiles(h, TailscaleStatus{}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}, {Hostname: "b.example.net"}}}, now)
-	for _, k := range []string{"domain", "tunnel", "system", "ssh", "mail"} {
+	h.Applied.Errors = []string{"caddy: reload failed", "tunnel: no route", "etc: write failed", "something else", "ssh: x", "smtp: failed", "signin: start failed"}
+	got := tiles(h, TailscaleStatus{}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}, {Hostname: "b.example.net"}}}, nil, 0, now)
+	for _, k := range []string{"domain", "tunnel", "system", "ssh", "mail", "signin"} {
 		if got[k].State != tilestatus.Bad {
 			t.Errorf("%s = %+v, want bad", k, got[k])
 		}
@@ -148,7 +150,7 @@ func TestTilesApplyErrors(t *testing.T) {
 
 	// A NixOS host's settings are not applied by the daemon.
 	h.Managed = ManagedNixOS
-	if s := tiles(h, TailscaleStatus{}, nil, now)["system"]; s.State == tilestatus.Bad {
+	if s := tiles(h, TailscaleStatus{}, nil, nil, 0, now)["system"]; s.State == tilestatus.Bad {
 		t.Errorf("nixos host = %+v", s)
 	}
 }

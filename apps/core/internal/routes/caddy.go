@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
@@ -27,17 +30,75 @@ func domainRouteFilename(domain string) string {
 }
 
 type renderedRoute struct {
-	ID      int64
-	Label   string
-	Domain  string
-	Addr    string
-	Port    int
-	MaxBody string
+	ID            int64
+	Label         string
+	Domain        string
+	Addr          string
+	Port          int
+	MaxBody       string
+	RequireSignin bool
+	SigninBypass  string
+}
+
+func validateBypassRegex(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(p, "\"`\r\n\x00") {
+		return "", fmt.Errorf("invalid bypass regex %q", raw)
+	}
+	if _, err := regexp.Compile(p); err != nil {
+		return "", fmt.Errorf("invalid bypass regex %q: %w", raw, err)
+	}
+	return p, nil
+}
+
+func validateGateAddr(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	host, portStr, err := net.SplitHostPort(s)
+	if err != nil {
+		return "", fmt.Errorf("invalid sign-in gate address %q", raw)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() {
+		return "", fmt.Errorf("sign-in gate address %q must be loopback", raw)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return "", fmt.Errorf("invalid sign-in gate port %q", portStr)
+	}
+	return net.JoinHostPort(ip.String(), strconv.Itoa(port)), nil
+}
+
+func writeForwardAuth(b *strings.Builder, indent string, id int64, gateHost, gateAddr string) {
+	fmt.Fprintf(b, "%sreverse_proxy %s {\n", indent, gateAddr)
+	fmt.Fprintf(b, "%s\tmethod GET\n", indent)
+	fmt.Fprintf(b, "%s\trewrite /oauth2/auth\n", indent)
+	fmt.Fprintf(b, "%s\theader_up X-Forwarded-Method {method}\n", indent)
+	fmt.Fprintf(b, "%s\theader_up X-Forwarded-Uri {uri}\n", indent)
+	fmt.Fprintf(b, "%s\t@good_%d status 2xx\n", indent, id)
+	fmt.Fprintf(b, "%s\thandle_response @good_%d {\n", indent, id)
+	fmt.Fprintf(b, "%s\t\tcopy_response_headers {\n", indent)
+	fmt.Fprintf(b, "%s\t\t\tinclude Set-Cookie\n", indent)
+	fmt.Fprintf(b, "%s\t\t}\n", indent)
+	fmt.Fprintf(b, "%s\t\t@has_user_%d not vars {rp.header.X-Auth-Request-User} \"\"\n", indent, id)
+	fmt.Fprintf(b, "%s\t\trequest_header @has_user_%d X-Forwarded-User {rp.header.X-Auth-Request-User}\n", indent, id)
+	fmt.Fprintf(b, "%s\t\t@has_email_%d not vars {rp.header.X-Auth-Request-Email} \"\"\n", indent, id)
+	fmt.Fprintf(b, "%s\t\trequest_header @has_email_%d X-Forwarded-Email {rp.header.X-Auth-Request-Email}\n", indent, id)
+	fmt.Fprintf(b, "%s\t\t@has_groups_%d not vars {rp.header.X-Auth-Request-Groups} \"\"\n", indent, id)
+	fmt.Fprintf(b, "%s\t\trequest_header @has_groups_%d X-Forwarded-Groups {rp.header.X-Auth-Request-Groups}\n", indent, id)
+	fmt.Fprintf(b, "%s\t}\n", indent)
+	fmt.Fprintf(b, "%s\t@unauth_%d status 401\n", indent, id)
+	fmt.Fprintf(b, "%s\thandle_response @unauth_%d {\n", indent, id)
+	fmt.Fprintf(b, "%s\t\tredir https://%s/oauth2/start?rd=https://{host}{http.request.uri_escaped} 302\n", indent, gateHost)
+	fmt.Fprintf(b, "%s\t}\n", indent)
+	fmt.Fprintf(b, "%s}\n", indent)
 }
 
 // renderDomainSnippet builds the Caddyfile route blocks for one domain.
 // Every field is validated again here so unvalidated text can never reach Caddy.
-func renderDomainSnippet(items []renderedRoute) (string, error) {
+func renderDomainSnippet(domain string, items []renderedRoute, hasSignin bool, gateLabel, gateAddr string) (string, error) {
 	sorted := slices.Clone(items)
 	slices.SortFunc(sorted, func(a, b renderedRoute) int {
 		if c := strings.Compare(a.Label, b.Label); c != 0 {
@@ -51,11 +112,45 @@ func renderDomainSnippet(items []renderedRoute) (string, error) {
 		}
 		return 0
 	})
+	d := normalizeDomain(domain)
+	if d == "" && len(sorted) > 0 {
+		d = normalizeDomain(sorted[0].Domain)
+	}
+	needsGate := hasSignin
+	for _, r := range sorted {
+		if r.RequireSignin {
+			needsGate = true
+			break
+		}
+	}
+	var validGateHost, validGateAddr string
+	if needsGate {
+		gl := normalizeLabel(gateLabel)
+		if gl == "" {
+			gl = DefaultSigninLabel
+		}
+		if !labelRE.MatchString(gl) || !domainRE.MatchString(d) {
+			return "", fmt.Errorf("invalid sign-in gate host %q.%q", gateLabel, domain)
+		}
+		if gateAddr == "" {
+			gateAddr = DefaultSigninGateAddr
+		}
+		var err error
+		validGateAddr, err = validateGateAddr(gateAddr)
+		if err != nil {
+			return "", err
+		}
+		validGateHost = gl + "." + d
+	}
+
 	var b strings.Builder
+	if needsGate {
+		fmt.Fprintf(&b, "@signin host %s\nhandle @signin {\n\treverse_proxy %s\n}\n", validGateHost, validGateAddr)
+	}
 	for _, r := range sorted {
 		label := normalizeLabel(r.Label)
-		domain := normalizeDomain(r.Domain)
-		if !labelRE.MatchString(label) || !domainRE.MatchString(domain) {
+		dom := normalizeDomain(r.Domain)
+		if !labelRE.MatchString(label) || !domainRE.MatchString(dom) {
 			return "", fmt.Errorf("route %d has an invalid host %q.%q", r.ID, r.Label, r.Domain)
 		}
 		addr, err := netip.ParseAddr(strings.TrimSpace(r.Addr))
@@ -70,18 +165,46 @@ func renderDomainSnippet(items []renderedRoute) (string, error) {
 			return "", fmt.Errorf("route %d has an invalid max_body %q", r.ID, r.MaxBody)
 		}
 		m := fmt.Sprintf("@route_%d", r.ID)
-		fmt.Fprintf(&b, "%s host %s.%s\nhandle %s {\n", m, label, domain, m)
-		if maxBody != "" {
-			fmt.Fprintf(&b, "\trequest_body {\n\t\tmax_size %s\n\t}\n", maxBody)
+		if !r.RequireSignin {
+			fmt.Fprintf(&b, "%s host %s.%s\nhandle %s {\n", m, label, dom, m)
+			if maxBody != "" {
+				fmt.Fprintf(&b, "\trequest_body {\n\t\tmax_size %s\n\t}\n", maxBody)
+			}
+			fmt.Fprintf(&b, "\treverse_proxy %s:%d\n}\n", addr.String(), r.Port)
+			continue
 		}
-		fmt.Fprintf(&b, "\treverse_proxy %s:%d\n}\n", addr.String(), r.Port)
+		bypass, err := validateBypassRegex(r.SigninBypass)
+		if err != nil {
+			return "", fmt.Errorf("route %d: %w", r.ID, err)
+		}
+		fmt.Fprintf(&b, "%s host %s.%s\nhandle %s {\n\troute {\n", m, label, dom, m)
+		b.WriteString("\t\trequest_header -X-Forwarded-User\n")
+		b.WriteString("\t\trequest_header -X-Forwarded-Email\n")
+		b.WriteString("\t\trequest_header -X-Forwarded-Groups\n")
+		if maxBody != "" {
+			fmt.Fprintf(&b, "\t\trequest_body {\n\t\t\tmax_size %s\n\t\t}\n", maxBody)
+		}
+		if bypass != "" {
+			fmt.Fprintf(&b, "\t\t@bypass_%d path_regexp `%s`\n", r.ID, bypass)
+			fmt.Fprintf(&b, "\t\thandle @bypass_%d {\n", r.ID)
+			fmt.Fprintf(&b, "\t\t\treverse_proxy %s:%d\n", addr.String(), r.Port)
+			b.WriteString("\t\t}\n\t\thandle {\n")
+			writeForwardAuth(&b, "\t\t\t", r.ID, validGateHost, validGateAddr)
+			fmt.Fprintf(&b, "\t\t\treverse_proxy %s:%d\n", addr.String(), r.Port)
+			b.WriteString("\t\t}\n")
+		} else {
+			writeForwardAuth(&b, "\t\t", r.ID, validGateHost, validGateAddr)
+			fmt.Fprintf(&b, "\t\treverse_proxy %s:%d\n", addr.String(), r.Port)
+		}
+		b.WriteString("\t}\n}\n")
 	}
 	return b.String(), nil
 }
 
 // renderAllFiles renders per-domain route files keyed by base filename for all
-// routes whose domain is configured and whose stack is running with an address.
-func renderAllFiles(rows []renderedRoute, configuredDomains []string) (map[string]string, error) {
+// routes whose domain is configured and whose stack is running with an address,
+// plus a sign-in gate handler for every configured domain with sign-in routes.
+func renderAllFiles(rows []renderedRoute, configuredDomains []string, signinDomains map[string]bool, gateLabel, gateAddr string) (map[string]string, error) {
 	allowed := map[string]bool{}
 	for _, d := range configuredDomains {
 		if n := normalizeDomain(d); n != "" {
@@ -96,9 +219,19 @@ func renderAllFiles(rows []renderedRoute, configuredDomains []string) (map[strin
 		}
 		byDomain[d] = append(byDomain[d], r)
 	}
-	out := make(map[string]string, len(byDomain))
-	for d, list := range byDomain {
-		snippet, err := renderDomainSnippet(list)
+	domains := map[string]bool{}
+	for d := range byDomain {
+		domains[d] = true
+	}
+	for d, on := range signinDomains {
+		n := normalizeDomain(d)
+		if on && allowed[n] {
+			domains[n] = true
+		}
+	}
+	out := make(map[string]string, len(domains))
+	for d := range domains {
+		snippet, err := renderDomainSnippet(d, byDomain[d], signinDomains[d], gateLabel, gateAddr)
 		if err != nil {
 			return nil, err
 		}

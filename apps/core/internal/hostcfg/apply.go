@@ -150,6 +150,7 @@ func (a *ImageApplier) Apply(ctx context.Context, s Snapshot) []error {
 		{"tailscale", a.tailscale},
 		{"ssh", a.ssh},
 		{"smtp", a.smtp},
+		{"signin", a.signin},
 	} {
 		if err := part.fn(ctx, s); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", part.name, err))

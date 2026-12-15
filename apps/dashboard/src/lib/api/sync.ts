@@ -71,6 +71,7 @@ export const keys = {
     tailscalePeers: ["daemon", "host-settings", "tailscale", "peers"] as const,
     tunnelLogin: ["daemon", "host-settings", "tunnel-login"] as const,
     tunnelStatus: ["daemon", "host-settings", "tunnel-status"] as const,
+    signinStatus: ["daemon", "host-settings", "signin-status"] as const,
     keyboardLayouts: ["daemon", "host-settings", "keyboard-layouts"] as const,
   },
   backups: {
@@ -182,7 +183,7 @@ type Stale = QueryKey | { key: QueryKey; exact: true };
  */
 const stale = {
   stacks: [keys.stacks, keys.routes, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus, keys.marketplaceSearchAll],
-  routes: [keys.routes, keys.host.tunnelStatus, keys.stacks, keys.settingsStatus],
+  routes: [keys.routes, keys.host.tunnelStatus, keys.host.signinStatus, { key: keys.host.settings, exact: true }, keys.stacks, keys.settingsStatus],
   services: [keys.services, keys.stacks],
   drafts: [keys.drafts],
   marketplaces: [keys.marketplaces, keys.marketplaceSearchAll],
@@ -198,10 +199,11 @@ const stale = {
   powerProfile: [keys.powerProfiles],
   systemUpdates: [keys.systemUpdates, keys.version],
   installer: [keys.installer],
-  hostSettings: [{ key: keys.host.settings, exact: true }, keys.routes, keys.settingsStatus],
+  hostSettings: [{ key: keys.host.settings, exact: true }, keys.host.signinStatus, keys.routes, keys.settingsStatus],
   tailscale: [keys.host.tailscale, { key: keys.host.settings, exact: true }, keys.settingsStatus],
   tunnel: [{ key: keys.host.settings, exact: true }, keys.host.tunnelStatus, keys.settingsStatus],
   tunnelStatus: [keys.host.tunnelStatus, keys.settingsStatus],
+  signin: [{ key: keys.host.settings, exact: true }, keys.host.signinStatus, keys.routes, keys.settingsStatus],
 } satisfies Record<string, Stale[]>;
 
 export type Change = keyof typeof stale;

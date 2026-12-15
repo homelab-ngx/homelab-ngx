@@ -93,6 +93,11 @@ let
     }
   );
 
+  # oauth2-proxy is the host's OIDC sign-in gate (homelab-signin.service).
+  oauth2Proxy = (static pkgs.oauth2-proxy).overrideAttrs (_: {
+    doCheck = false;
+  });
+
   bcdu = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
     pname = "bcdu";
     version = (builtins.fromTOML (builtins.readFile "${bcduSrc}/Cargo.toml")).package.version;
@@ -166,6 +171,7 @@ pkgs.runCommand "homelab-core-extension"
         daemonStatic
         runner
         caddy
+        oauth2Proxy
         bcdu
         defaultConfig
         sysextLevel
@@ -179,7 +185,7 @@ pkgs.runCommand "homelab-core-extension"
     mkdir -p $root/usr/bin $root/usr/share/homelab $root/usr/lib/extension-release.d
     for b in ${daemonStatic}/bin/homelab-daemon ${daemonStatic}/bin/homelab ${daemonStatic}/bin/homelab-stack-relay \
              ${runner}/bin/homelab-backup-runner \
-             ${caddy}/bin/caddy ${bcdu}/bin/bcdu; do
+             ${caddy}/bin/caddy ${oauth2Proxy}/bin/oauth2-proxy ${bcdu}/bin/bcdu; do
       # A dynamic binary would need the store at run time.
       if ! file -L "$b" | grep -qE 'statically linked|static-pie linked'; then echo "not static: $b" >&2; exit 1; fi
       install -m755 "$b" $root/usr/bin/

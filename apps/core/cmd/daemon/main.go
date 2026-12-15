@@ -211,6 +211,7 @@ func run(configPath string) error {
 	)
 	stacksSvc.UseRoutes(stackRouteSyncer{routesSvc})
 	routesSvc.SetTunnelSync(hostSvc)
+	routesSvc.SetSigninSync(hostSvc)
 	if err := routesSvc.Migrate(ctx); err != nil {
 		log.Warn("host routes migration failed", "error", err)
 	}
@@ -672,10 +673,14 @@ func (a logSources) CoreLogUnits(ctx context.Context) []string {
 	if err != nil {
 		return nil
 	}
+	var units []string
 	if hs.Tunnel.Enabled || hs.Tunnel.CredentialsSet {
-		return []string{"homelab-cloudflared.service"}
+		units = append(units, "homelab-cloudflared.service")
 	}
-	return nil
+	if hs.Signin.Enabled || hs.Signin.ProviderRouteID > 0 {
+		units = append(units, "homelab-signin.service")
+	}
+	return units
 }
 
 func (a logSources) BackupLogUnits(ctx context.Context) []system.BackupUnit {
@@ -719,11 +724,14 @@ func (a hostDomains) DomainInfo(ctx context.Context) (routes.DomainInfo, error) 
 		return routes.DomainInfo{}, err
 	}
 	return routes.DomainInfo{
-		Primary:         hs.Domain.PrimaryName(),
-		Domains:         hs.Domain.Names(),
-		DashboardHost:   hostcfg.DashboardHost(hs.Domain),
-		TunnelConnected: hs.Tunnel.CredentialsSet,
-		TunnelZone:      hs.Tunnel.Zone,
+		Primary:               hs.Domain.PrimaryName(),
+		Domains:               hs.Domain.Names(),
+		DashboardHost:         hostcfg.DashboardHost(hs.Domain),
+		TunnelConnected:       hs.Tunnel.CredentialsSet,
+		TunnelZone:            hs.Tunnel.Zone,
+		SigninLabel:           hostcfg.SigninLabel(hs.Signin),
+		SigninConfigured:      hs.Signin.Enabled,
+		SigninProviderRouteID: hs.Signin.ProviderRouteID,
 	}, nil
 }
 

@@ -1,6 +1,6 @@
 /** Pure logic for host-owned reverse proxy routes. */
 import type { Schema, Stack } from "./api/client.ts";
-import { inZone, isDashboardTarget, type HostSettings } from "./host.ts";
+import { inZone, isDashboardTarget, isSigninLabel, type HostSettings } from "./host.ts";
 import { stackTitle } from "./stacks.ts";
 
 export type HostRoute = Schema<"HostRoute">;
@@ -69,6 +69,30 @@ export function routeChangeNeedsRestart(
   return prev.label !== next.label || prev.domain !== next.domain;
 }
 
+/** Reason why Require sign-in cannot be toggled on for a route, or "". */
+export function signinToggleBlocked(
+  r: Pick<HostRoute, "id" | "publish" | "require_signin">,
+  signin: Pick<HostSettings["signin"], "enabled" | "provider_route_id"> | undefined,
+): string {
+  if (r.require_signin) return "";
+  if (r.publish) return "Turn Publish off first.";
+  if (signin?.provider_route_id === r.id) return "This route is the sign-in provider.";
+  if (!signin?.enabled) return "Set up a sign-in provider in Settings first.";
+  return "";
+}
+
+/** Reason why Publish cannot be toggled on for a route, or "". */
+export function publishToggleBlocked(
+  r: Pick<HostRoute, "domain" | "publish" | "require_signin">,
+  tunnel: Pick<HostSettings["tunnel"], "credentials_set" | "zone"> | undefined,
+): string {
+  if (r.publish) return "";
+  if (r.require_signin) return "Turn Require sign-in off first.";
+  if (!tunnel?.credentials_set) return "Connect the Cloudflare tunnel first.";
+  if (tunnel.zone && !inZone(r.domain, tunnel.zone)) return `Domain is not in ${tunnel.zone}.`;
+  return "";
+}
+
 export interface RouteFormDraft {
   label: string;
   domain: string;
@@ -78,6 +102,9 @@ export interface RouteFormDraft {
   publish?: boolean;
   tunnelPath?: string;
   tunnel?: Pick<HostSettings["tunnel"], "credentials_set" | "zone"> | undefined;
+  requireSignin?: boolean;
+  signinBypass?: string;
+  signin?: Pick<HostSettings["signin"], "enabled" | "provider_route_id" | "gate_label"> | undefined;
   editId: number | null;
   existing: readonly HostRoute[];
   domains: { domains?: readonly { name: string }[]; dashboard_label: string };
@@ -89,14 +116,17 @@ export function routeFormProblem(d: RouteFormDraft): string {
   const domain = (d.domain ?? "").trim().toLowerCase().replace(/\.$/, "");
   const maxBody = (d.maxBody ?? "").trim();
   const tunnelPath = (d.tunnelPath ?? "").trim();
+  const signinBypass = (d.signinBypass ?? "").trim();
   if (!label) return "Enter a label.";
   if (!LABEL_RE.test(label)) return "Use lower-case letters, digits and hyphens.";
   if (!domain) return "Choose a domain.";
   const host = `${label}.${domain}`;
   if (isDashboardTarget(host, d.domains)) return "This name is reserved for the dashboard.";
+  if (isSigninLabel(label, d.signin)) return "This label is reserved for sign-in.";
   if (!d.stack) return "Choose a stack.";
   if (!Number.isInteger(d.port) || d.port < 1 || d.port > 65535) return "Choose a port.";
   if (maxBody && !MAX_BODY_RE.test(maxBody)) return "Use a size such as 500MB or 50GB.";
+  if (d.publish && d.requireSignin) return "A route cannot both publish and require sign-in.";
   if (d.publish) {
     if (!d.tunnel?.credentials_set) return "Connect the Cloudflare tunnel first.";
     if (d.tunnel.zone && !inZone(domain, d.tunnel.zone)) return `Domain is not in ${d.tunnel.zone}.`;
@@ -104,6 +134,20 @@ export function routeFormProblem(d: RouteFormDraft): string {
       if (/["\n]/.test(tunnelPath)) return "Enter a valid regular expression.";
       try {
         new RegExp(tunnelPath);
+      } catch {
+        return "Enter a valid regular expression.";
+      }
+    }
+  }
+  if (d.requireSignin) {
+    if (d.editId !== null && d.signin?.provider_route_id === d.editId) {
+      return "This route is the sign-in provider.";
+    }
+    if (!d.signin?.enabled) return "Set up a sign-in provider in Settings first.";
+    if (signinBypass) {
+      if (/["`\r\n\0]/.test(signinBypass)) return "Enter a valid regular expression.";
+      try {
+        new RegExp(signinBypass);
       } catch {
         return "Enter a valid regular expression.";
       }

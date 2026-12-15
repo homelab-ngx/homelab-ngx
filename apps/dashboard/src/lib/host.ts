@@ -17,6 +17,9 @@ export type TailscalePeer = Schema<"TailscalePeer">;
 export type TailscalePeers = Schema<"TailscalePeers">;
 export type TailscaleLoginInput = Schema<"TailscaleLoginInput">;
 export type TunnelStatus = Schema<"TunnelStatus">;
+export type Signin = Schema<"Signin">;
+export type SigninSet = Schema<"SigninSet">;
+export type SigninStatus = Schema<"SigninStatus">;
 export type RouteStatus = Schema<"RouteStatus">;
 export type Login = Schema<"Login">;
 export type AddedDevice = Schema<"AddedDevice">;
@@ -28,6 +31,7 @@ export const fetchTailscale = () => call<TailscaleStatus>(api.GET("/host-setting
 export const fetchTailscalePeers = () => call<TailscalePeers>(api.GET("/host-settings/tailscale/peers"));
 export const fetchTunnelLogin = () => call<Login>(api.GET("/host-settings/tunnel/login"));
 export const fetchTunnelStatus = () => call<TunnelStatus>(api.GET("/host-settings/tunnel/status"));
+export const fetchSigninStatus = () => call<SigninStatus>(api.GET("/host-settings/signin/status"));
 
 const TAILSCALE_EXPIRY_WARN_DAYS = 14;
 
@@ -300,4 +304,29 @@ export function isDashboardTarget(target: string, d: { domains?: readonly { name
   if (!t.includes(".")) return t === label;
   const host = dashboardHost(d).toLowerCase();
   return Boolean(host) && t === host;
+}
+
+/** The effective sign-in gate DNS label, defaulting to signin. */
+export function signinGateLabel(s: Pick<Signin, "gate_label"> | undefined): string {
+  return (s?.gate_label || "signin").trim().toLowerCase();
+}
+
+/** Whether label collides with the reserved sign-in gate label. */
+export function isSigninLabel(label: string, s: Pick<Signin, "gate_label"> | undefined): boolean {
+  const l = label.trim().toLowerCase();
+  return Boolean(l) && l === signinGateLabel(s);
+}
+
+/** The sign-in gate's live state as a status mark and word. */
+export function signinPill(st: SigninStatus | undefined, enabled: boolean): { tone: Tone; word: string } {
+  if (!enabled) return { tone: "idle", word: "off" };
+  switch (st?.state) {
+    case "running":
+      return { tone: "ok", word: "running" };
+    case "starting":
+      return { tone: "info", word: "starting" };
+    case "down":
+      return { tone: "bad", word: "down" };
+  }
+  return { tone: "info", word: "starting" };
 }

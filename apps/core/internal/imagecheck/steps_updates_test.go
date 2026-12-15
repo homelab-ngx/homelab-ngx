@@ -605,6 +605,9 @@ func (s *S) postUpdateChecks() {
 			s.hostCheck()
 		}
 	}
+	if !s.st.SigninGate {
+		s.testSigninGate()
+	}
 	if !s.st.LegacyRefused {
 		s.legacyManifestRefused()
 	}

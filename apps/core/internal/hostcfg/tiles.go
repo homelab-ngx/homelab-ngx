@@ -27,14 +27,21 @@ func (s *Service) Tiles(ctx context.Context) (map[string]tilestatus.TileStatus, 
 		st := s.TunnelStatus(ctx)
 		tun = &st
 	}
-	return tiles(h, ts, tun, s.now()), nil
+	var si *SigninStatus
+	signinCount := 0
+	if h.Signin.Enabled {
+		st := s.SigninStatus(ctx)
+		si = &st
+		_, signinCount, _ = s.signinDomains(ctx, h.Domain.Names())
+	}
+	return tiles(h, ts, tun, si, signinCount, s.now()), nil
 }
 
 // applyTile is the tile each part of the apply belongs to (Apply's part
 // names); etc and anything else are the system tile's.
-var applyTile = map[string]string{"caddy": "domain", "firewall": "firewall", "tunnel": "tunnel", "tailscale": "tailscale", "ssh": "ssh", "smtp": "mail"}
+var applyTile = map[string]string{"caddy": "domain", "firewall": "firewall", "tunnel": "tunnel", "tailscale": "tailscale", "ssh": "ssh", "smtp": "mail", "signin": "signin"}
 
-func tiles(h HostSettings, ts TailscaleStatus, tun *TunnelStatus, now time.Time) map[string]tilestatus.TileStatus {
+func tiles(h HostSettings, ts TailscaleStatus, tun *TunnelStatus, si *SigninStatus, signinCount int, now time.Time) map[string]tilestatus.TileStatus {
 	t := map[string]tilestatus.TileStatus{}
 	if !h.TimeSync.Synced {
 		t["clock"] = tilestatus.Of(tilestatus.Warn)
@@ -57,6 +64,7 @@ func tiles(h HostSettings, ts TailscaleStatus, tun *TunnelStatus, now time.Time)
 		t["wireguard"] = tilestatus.Of(tilestatus.Off)
 	}
 	t["tunnel"] = tunnelTile(h, tun)
+	t["signin"] = signinTile(h, si, signinCount)
 	t["firewall"] = counted(tilestatus.None, len(h.Firewall.Openings))
 	if n := len(h.Host.SSHKeys); n > 0 {
 		t["ssh"] = counted(tilestatus.None, n)
@@ -140,6 +148,25 @@ func tunnelTile(h HostSettings, st *TunnelStatus) tilestatus.TileStatus {
 			if state != tilestatus.Bad && (r.Protection == RouteProtectionOpen || r.NoTarget) {
 				state = tilestatus.Warn
 			}
+		}
+	}
+	return counted(state, count)
+}
+
+// signinTile maps live sign-in gate health and route count to the Settings tile.
+func signinTile(h HostSettings, st *SigninStatus, count int) tilestatus.TileStatus {
+	if !h.Signin.Enabled {
+		return tilestatus.Of(tilestatus.Off)
+	}
+	state := tilestatus.OK
+	if st != nil {
+		switch st.State {
+		case SigninDown:
+			state = tilestatus.Bad
+		case SigninStarting:
+			state = tilestatus.Info
+		case SigninOff:
+			state = tilestatus.Off
 		}
 	}
 	return counted(state, count)

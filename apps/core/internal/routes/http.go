@@ -41,8 +41,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.add)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "updateHostRoute", Method: http.MethodPut, Path: "/routes/{id}", Tags: tags,
-		Summary:     "Rename a host route, move it to another domain, or change its port, body limit or tunnel publishing.",
-		Description: "Applied to Caddy and the Cloudflare tunnel at once. `409 managed_by_nixos` on a NixOS host.",
+		Summary:     "Rename a host route, move it to another domain, or change its port, body limit, tunnel publishing or sign-in gate.",
+		Description: "Applied to Caddy, the Cloudflare tunnel and the sign-in gate at once. `409 managed_by_nixos` on a NixOS host.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}, h.update)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{

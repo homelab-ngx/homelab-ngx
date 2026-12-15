@@ -1595,6 +1595,7 @@ export function newHost(now: () => number = Date.now): Host {
         serving: Boolean(s.running),
         publish: false,
         public: false,
+        require_signin: false,
         created_at: t,
         updated_at: t,
       });
@@ -1613,6 +1614,7 @@ export function newHost(now: () => number = Date.now): Host {
     serving: Boolean(photosStack?.running),
     publish: true,
     public: false,
+    require_signin: false,
     created_at: t,
     updated_at: t,
   });

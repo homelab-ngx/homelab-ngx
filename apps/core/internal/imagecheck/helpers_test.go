@@ -3518,6 +3518,180 @@ func (s *S) testTunnelStatus() {
 	}
 }
 
+// testSigninGate checks the host OIDC sign-in gate (oauth2-proxy + Caddy
+// forward-auth) offline on the VM: local OIDC discovery over tls internal via
+// bound /etc/hosts, unauthenticated 302 redirect to signin.<domain>/oauth2/start,
+// bypass path, stripping of forged X-Forwarded-* headers, and fail-closed 5xx
+// when the gate is stopped.
+func (s *S) testSigninGate() {
+	s.t.Helper()
+	if s.st.SigninGate {
+		return
+	}
+	if !s.has("host sign-in gate", s.apiHas("host-settings", func(v any) bool { return hasKey(v, "signin") })) {
+		return
+	}
+	pool := s.st.Pool
+	domain := s.r.Domain
+	idpHost := "idp." + domain
+	gatedHost := "gated." + domain
+	signinHost := "signin." + domain
+
+	siteRoute := find(s.getJ("routes"), "", "host", "site."+domain)
+	if siteRoute == nil {
+		s.die("site route missing before sign-in gate check")
+	}
+	port := int(nAt(siteRoute, "port"))
+
+	// Serve a minimal static OIDC discovery document + JWKS and a bypass path
+	// from stack site's nginx so oauth2-proxy completes discovery offline.
+	s.must("mkdir -p " + pool + "/site/.well-known " + pool + "/site/bypass")
+	oidcDoc := fmt.Sprintf(
+		`{"issuer":"https://%s","authorization_endpoint":"https://%s/authorize","token_endpoint":"https://%s/token","jwks_uri":"https://%s/jwks.json","response_types_supported":["code"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["RS256"]}`,
+		idpHost, idpHost, idpHost, idpHost,
+	)
+	s.putData(pool+"/site/.well-known/openid-configuration", oidcDoc)
+	s.putData(pool+"/site/jwks.json", `{"keys":[]}`)
+	s.putData(pool+"/site/bypass/ping", "bypass-ok")
+	s.must("chmod -R a+rX " + pool + "/site/.well-known " + pool + "/site/bypass " + pool + "/site/jwks.json")
+
+	idpRoute := s.post("routes", map[string]any{
+		"label":  "idp",
+		"domain": domain,
+		"stack":  "site",
+		"port":   port,
+	}, "idp route refused")
+	idpID := int64(nAt(idpRoute, "id"))
+
+	if !s.until(15*time.Second, func() bool {
+		return s.test(fmt.Sprintf("curl -sk --resolve %s:443:127.0.0.1 https://%s/.well-known/openid-configuration | grep -qF %q", idpHost, idpHost, "https://"+idpHost))
+	}) {
+		s.die("local OIDC discovery endpoint %s did not answer through Caddy", idpHost)
+	}
+
+	s.put("host-settings/signin", map[string]any{
+		"provider_route_id": idpID,
+		"client_id":         "check-client",
+		"client_secret":     "check-secret",
+	}, "signin settings refused")
+	if errs := list(s.getJ("host-settings"), "applied.errors"); len(errs) > 0 {
+		s.die("signin apply errors: %s", compact(errs))
+	}
+
+	gatedRoute := s.post("routes", map[string]any{
+		"label":          "gated",
+		"domain":         domain,
+		"stack":          "site",
+		"port":           port,
+		"require_signin": true,
+		"signin_bypass":  "^/bypass(/|$)",
+	}, "gated route refused")
+	gatedID := int64(nAt(gatedRoute, "id"))
+
+	hs := s.getJ("host-settings")
+	if !bAt(hs, "signin.enabled") || !bAt(hs, "signin.client_secret_set") {
+		s.die("signin settings not active: %s", compact(at(hs, "signin")))
+	}
+	if strings.Contains(compact(hs), "check-secret") {
+		s.die("signin client secret leaked in GET /host-settings")
+	}
+	wantCB := "https://" + signinHost + "/oauth2/callback"
+	if !strings.Contains(compact(at(hs, "signin.callback_urls")), wantCB) {
+		s.die("callback_urls missing %s: %s", wantCB, compact(at(hs, "signin")))
+	}
+
+	// oauth2-proxy must start from rendered config, resolve idp.<domain> via
+	// its bound /etc/hosts to local Caddy, trust Caddy's local root CA, and
+	// pass /ready.
+	if !s.until(30*time.Second, func() bool {
+		return s.test("systemctl is-active -q homelab-signin.service && curl -sf http://127.0.0.1:4180/ready >/dev/null")
+	}) {
+		s.note("homelab-signin diagnostics:\n%s", s.out(
+			"systemctl status homelab-signin.service --no-pager || true; "+
+				"echo '=== JOURNAL ==='; journalctl -b -u homelab-signin.service --no-pager -n 40; "+
+				"echo '=== CONFIG ==='; cat /var/lib/homelab/signin/config.cfg || true; "+
+				"echo '=== HOSTS ==='; cat /var/lib/homelab/signin/hosts || true; "+
+				"echo '=== ROUTES ==='; cat /var/lib/homelab-stack-routes/domain_"+domain+"_routes.caddy || true"))
+		s.die("homelab-signin.service did not become ready")
+	}
+	if st := sAt(s.getJ("host-settings/signin/status"), "state"); st != "running" {
+		s.die("signin status = %q, want running", st)
+	}
+
+	// 1. Unauthenticated request redirects to https://signin.<domain>/oauth2/start?rd=...
+	redirOut := strings.TrimSpace(s.must(fmt.Sprintf("curl -sk --resolve %s:443:127.0.0.1 -o /dev/null -w '%%{http_code} %%{redirect_url}' 'https://%s/hello?a=1'", gatedHost, gatedHost)))
+	if !strings.HasPrefix(redirOut, "302 https://"+signinHost+"/oauth2/start?rd=") {
+		s.die("unauthenticated request to %s did not redirect to %s/oauth2/start: %q", gatedHost, signinHost, redirOut)
+	}
+	startOut := strings.TrimSpace(s.must(fmt.Sprintf("curl -sk --resolve %s:443:127.0.0.1 -o /dev/null -w '%%{http_code} %%{redirect_url}' 'https://%s/oauth2/start?rd=https://%s/'", signinHost, signinHost, gatedHost)))
+	if !strings.HasPrefix(startOut, "302 https://"+idpHost+"/authorize?") {
+		s.die("signin start did not redirect to OIDC provider: %q", startOut)
+	}
+
+	// 2. Bypass path reaches the app directly.
+	bypassResp := s.must(fmt.Sprintf("curl -sk --resolve %s:443:127.0.0.1 -w '\\n%%{http_code}' https://%s/bypass/ping", gatedHost, gatedHost))
+	if !strings.Contains(bypassResp, "bypass-ok") || !strings.HasSuffix(strings.TrimSpace(bypassResp), "200") {
+		s.die("bypass path failed: %q", bypassResp)
+	}
+
+	// 3. Forged X-Forwarded-User/Email/Groups from the client never reach the app.
+	leader := s.out("machinectl show site -p Leader --value")
+	if leader == "" {
+		s.die("no leader PID for stack site")
+	}
+	s.must("systemctl -M site stop nginx.service")
+	s.must(fmt.Sprintf(
+		`systemd-run --unit=check-header-echo -- nsenter -t %s -n /usr/bin/caddy respond --listen 0.0.0.0:%d --body 'u={http.request.header.X-Forwarded-User};e={http.request.header.X-Forwarded-Email};g={http.request.header.X-Forwarded-Groups}'`,
+		leader, port,
+	))
+	var echoBody string
+	echoOK := s.until(10*time.Second, func() bool {
+		r := s.sh(fmt.Sprintf(
+			"curl -sk --resolve %s:443:127.0.0.1 -H 'X-Forwarded-User: forged-admin' -H 'X-Forwarded-Email: forged@example.com' -H 'X-Forwarded-Groups: wheel' https://%s/bypass/ping",
+			gatedHost, gatedHost,
+		))
+		if r.Code == 0 && strings.HasPrefix(r.Stdout, "u=") {
+			echoBody = strings.TrimSpace(r.Stdout)
+			return true
+		}
+		return false
+	})
+	s.must("systemctl stop check-header-echo.service || true; systemctl reset-failed check-header-echo.service || true")
+	s.must("systemctl -M site start nginx.service")
+	if !echoOK {
+		s.die("temporary header-echo responder did not answer through %s/bypass/ping", gatedHost)
+	}
+	if echoBody != "u=;e=;g=" {
+		s.die("forged X-Forwarded-* headers reached the app: got %q, want %q", echoBody, "u=;e=;g=")
+	}
+
+	// 4. With the gate stopped, the sign-in route fails closed (5xx, never reaches the app).
+	s.must("systemctl stop homelab-signin.service")
+	closedResp := s.must(fmt.Sprintf("curl -sk --resolve %s:443:127.0.0.1 -w '\\n%%{http_code}' https://%s/", gatedHost, gatedHost))
+	closedLines := strings.Split(strings.TrimSpace(closedResp), "\n")
+	closedCode := closedLines[len(closedLines)-1]
+	if !strings.HasPrefix(closedCode, "5") || strings.Contains(closedResp, "image-check") {
+		s.die("route did not fail closed with gate stopped: code=%s body=%q", closedCode, closedResp)
+	}
+	if st := sAt(s.getJ("host-settings/signin/status"), "state"); st != "down" {
+		s.die("signin status after stop = %q, want down", st)
+	}
+	if tile := sAt(s.getJ("settings/status"), "tiles.signin.state"); tile != "bad" {
+		s.die("signin tile after stop = %q, want bad", tile)
+	}
+
+	// Clean up temporary sign-in gate setup so the host snapshot stays tidy.
+	s.ask("DELETE", fmt.Sprintf("routes/%d", gatedID), nil, "deleting gated route refused")
+	s.put("host-settings/signin", map[string]any{"provider_route_id": 0}, "clearing signin settings refused")
+	s.ask("DELETE", fmt.Sprintf("routes/%d", idpID), nil, "deleting idp route refused")
+	s.must("rm -rf " + pool + "/site/.well-known " + pool + "/site/bypass " + pool + "/site/jwks.json")
+	if s.test("systemctl is-active -q homelab-signin.service") {
+		s.die("homelab-signin.service remained active after clearing sign-in settings")
+	}
+	s.st.SigninGate = true
+	s.ok("sign-in gate: oauth2-proxy ready over tls internal, 302 to %s/oauth2/start, forged headers stripped, bypass path works, fails closed (%s)", signinHost, closedCode)
+}
+
 // hostCheck: everything the host settings asked for is in place. It is how
 // long the stack took to run.
 func (s *S) hostCheck() time.Duration {
