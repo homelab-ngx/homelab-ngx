@@ -1897,10 +1897,11 @@ func (s *S) backupStackSnapshotLifecycle() {
 		s.putData(futureDir+"/homelab/stack.json", `{"format":2,"stack":"futurecheck","core_version":"9.9.9"}`)
 		s.must("cd " + futureDir + " && RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo +
 			" backup --host " + serverID + " --tag homelab-ngx --tag stack=futurecheck --tag backup=snap-check homelab >/dev/null")
+		// hostSteps runs against the previous published release, so assert the
+		// structured Problem code and required version rather than error prose.
 		d17Out := s.out("homelab backup restore --server " + serverID + " --stack futurecheck RestoreRepo 2>&1 || true")
-		if !strings.Contains(d17Out, "Update this server to Live Extension 9.9.9 or later first") &&
-			!strings.Contains(d17Out, "Update this server to core 9.9.9 or later first") {
-			s.die("D17 newer format refusal output = %q, want Update this server to Live Extension 9.9.9 or later first", d17Out)
+		if !strings.Contains(d17Out, "[update_required]") || !strings.Contains(d17Out, "9.9.9") {
+			s.die("D17 newer format refusal output = %q, want [update_required] and version 9.9.9", d17Out)
 		}
 
 		// Verify --plan lists folders for both stacks.
@@ -2121,13 +2122,15 @@ func (s *S) backupDestinationProbeCheck() {
 		s.die("probe existing summary = %s", compact(pOK))
 	}
 
+	// hostSteps runs against the previous published release; assert the
+	// version token on CLI output and structured fields on the stored API
+	// destination rather than product wording ("core" vs "Live Extension").
 	cliOut := s.must("printf 'RESTIC_PASSWORD=" + existingPass + "\\n' | homelab backup dest add --existing --repository " + existingRepo + " --value-stdin OldBox")
-	if !strings.Contains(cliOut, "oldbox: 2 stacks") ||
-		(!strings.Contains(cliOut, "Live Extension 0.7.3") && !strings.Contains(cliOut, "core 0.7.3")) {
+	if !strings.Contains(cliOut, "oldbox: 2 stacks") || !strings.Contains(cliOut, "0.7.3") {
 		s.die("CLI dest add --existing output missing summary:\n%s", cliOut)
 	}
 	oldDest := find(s.getJ("backup-destinations"), "", "name", "OldBox")
-	if oldDest == nil || !bAt(oldDest, "password_confirmed") || sAt(oldDest, "summary.servers.0.server_name") != "oldbox" || nAt(oldDest, "summary.servers.0.stacks") != 2 {
+	if oldDest == nil || !bAt(oldDest, "password_confirmed") || sAt(oldDest, "summary.servers.0.server_name") != "oldbox" || nAt(oldDest, "summary.servers.0.stacks") != 2 || sAt(oldDest, "summary.servers.0.core_version") != "0.7.3" {
 		s.die("stored OldBox destination missing summary: %s", compact(oldDest))
 	}
 	oldID = int(nAt(oldDest, "id"))

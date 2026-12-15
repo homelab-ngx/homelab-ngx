@@ -17,6 +17,11 @@ import (
 // The installed disk: it boots with its core, a pool, a stack and the host
 // settings, all of which hold after a reboot. It leaves the disks, powered
 // off, as the snapshot configured.
+//
+// In two-version runs (CI and releases), hostSteps runs against the previous
+// published release (r.Version) before updateSteps upgrades it to HEAD.
+// Assert structured API codes/fields or value tokens here and in any helper
+// called from hostSteps rather than HEAD's error or CLI prose.
 func hostSteps(s *S) {
 	r := s.r
 	v := r.Version
