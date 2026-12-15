@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +61,8 @@ type RunResult struct {
 	Error       string
 	Links       *JobLinks
 	ProblemKey  *string
+	// Secrets lists known secret values to scrub from Error before persistence.
+	Secrets []string
 }
 
 // ReconcileAction tells the queue how to handle a job that was running when the
@@ -94,8 +97,18 @@ type ReconcileDecision struct {
 type RunContext struct {
 	svc     *Service
 	ar      *activeRun
+	secrets []string
 	Job     Job
 	Payload map[string]any
+}
+
+// Redact scrubs known job secrets and standard credential patterns from s.
+func (rc *RunContext) Redact(s string, extraSecrets ...string) string {
+	all := rc.secrets
+	if len(extraSecrets) > 0 {
+		all = append(append([]string(nil), rc.secrets...), extraSecrets...)
+	}
+	return RedactKnown(s, all...)
 }
 
 // SetStep updates the job's current step.
@@ -144,8 +157,27 @@ func (rc *RunContext) BindFeatureRecord(ctx context.Context, kind, id string) er
 	})
 }
 
-// UpsertItems updates grouped item states for this job.
+// UpsertItems updates grouped item states for this job, scrubbing any known job
+// secrets from item labels, wait details, and error messages.
 func (rc *RunContext) UpsertItems(ctx context.Context, items []ItemSpec) error {
+	if len(rc.secrets) > 0 && len(items) > 0 {
+		scrubbed := make([]ItemSpec, len(items))
+		for i, it := range items {
+			it.Label = RedactKnown(it.Label, rc.secrets...)
+			if it.Wait != nil {
+				w := *it.Wait
+				w.Detail = RedactKnown(w.Detail, rc.secrets...)
+				it.Wait = &w
+			}
+			if it.Error != nil {
+				e := *it.Error
+				e.Message = RedactKnown(e.Message, rc.secrets...)
+				it.Error = &e
+			}
+			scrubbed[i] = it
+		}
+		items = scrubbed
+	}
 	j, err := rc.svc.UpsertItems(ctx, rc.Job.ID, items)
 	if err == nil {
 		rc.Job = j
@@ -192,6 +224,15 @@ type ActionHandler struct {
 	Retryable bool
 	// DefaultSteps lists the ordered step codes for this action when known.
 	DefaultSteps []string
+	// AllowedPayloadKeys restricts persisted payload parameters to an explicit
+	// allowlist of safe field names (such as IDs and references). When non-nil,
+	// any key outside this list is rejected with ErrPayloadUnsafe (an empty
+	// non-nil slice []string{} rejects all payload fields).
+	AllowedPayloadKeys []string
+	// SecretValues optionally returns known secret values associated with the
+	// job's target or payload so Jobs scrubs them before persisting errors,
+	// wait details, or item text.
+	SecretValues func(ctx context.Context, target JobTarget, payload map[string]any) []string
 
 	// Authorize checks whether the caller in ctx may enqueue, start, cancel, or
 	// retry this job. Called in addition to RequiredScope enforcement.
@@ -358,6 +399,11 @@ func (s *Service) Enqueue(ctx context.Context, req EnqueueRequest) (Job, error) 
 		steps = append([]string(nil), h.DefaultSteps...)
 	}
 
+	var secrets []string
+	if h.SecretValues != nil {
+		secrets = h.SecretValues(ctx, req.Target, req.Payload)
+	}
+
 	job, err := s.Create(ctx, CreateRequest{
 		Feature:                 req.Feature,
 		Action:                  action,
@@ -374,6 +420,8 @@ func (s *Service) Enqueue(ctx context.Context, req EnqueueRequest) (Job, error) 
 		ReconcilePolicy:         h.ReconcilePolicy,
 		Locks:                   locks,
 		Payload:                 req.Payload,
+		AllowedPayloadKeys:      h.AllowedPayloadKeys,
+		Secrets:                 secrets,
 		Items:                   req.Items,
 	})
 	if err != nil {
@@ -589,7 +637,18 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 	if err != nil {
 		return err
 	}
-	payload := decodePayload(row.PayloadJson)
+	payload, perr := decodePayload(row.PayloadJson)
+	if perr != nil {
+		return s.finishOrQueue(ctx, row.ID, FinishRequest{
+			State:       StateFailed,
+			OutcomeCode: "corrupt_job_metadata",
+			Error:       &JobError{Code: "corrupt_job_metadata", Message: perr.Error()},
+		})
+	}
+	var secrets []string
+	if h.SecretValues != nil {
+		secrets = h.SecretValues(ctx, job.Target, payload)
+	}
 	decision := h.Reconcile(ctx, job, payload, rebooted)
 
 	switch decision.Action {
@@ -601,7 +660,14 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 				Error:       &JobError{Code: "interrupted", Message: interruptMsg},
 			})
 		}
-		locks := decodeLocks(row.LocksJson)
+		locks, lerr := decodeLocks(row.LocksJson)
+		if lerr != nil {
+			return s.finishOrQueue(ctx, row.ID, FinishRequest{
+				State:       StateFailed,
+				OutcomeCode: "corrupt_job_metadata",
+				Error:       &JobError{Code: "corrupt_job_metadata", Message: lerr.Error()},
+			})
+		}
 		execCtx, execCancel := context.WithCancel(s.bgCtx)
 		ar := &activeRun{
 			jobID:       row.ID,
@@ -622,7 +688,7 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 		s.runWG.Add(1)
 		s.qMu.Unlock()
 
-		go s.runAdopted(execCtx, row, job, payload, ar, decision.Attach)
+		go s.runAdopted(execCtx, row, job, payload, secrets, ar, decision.Attach)
 		return nil
 
 	case ReconcileActionFinish:
@@ -630,9 +696,10 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 		if !st.IsTerminal() {
 			st = StateUnknown
 		}
+		allSecrets := append(append([]string(nil), secrets...), decision.Result.Secrets...)
 		var jerr *JobError
 		if decision.Result.Error != "" || decision.Result.ErrorCode != "" {
-			jerr = &JobError{Code: decision.Result.ErrorCode, Message: decision.Result.Error}
+			jerr = &JobError{Code: decision.Result.ErrorCode, Message: RedactKnown(decision.Result.Error, allSecrets...)}
 		}
 		return s.finishOrQueue(ctx, row.ID, FinishRequest{
 			State:       st,
@@ -920,7 +987,12 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		if pendingReconcileIDs[row.ID] {
 			unreconciledFeatures[strings.TrimSpace(row.Feature)] = true
 		}
-		for _, l := range decodeLocks(row.LocksJson) {
+		rowLocks, lerr := decodeLocks(row.LocksJson)
+		if lerr != nil {
+			s.log.Error("malformed locks_json on running job", "job_id", row.ID, "error", lerr)
+			continue
+		}
+		for _, l := range rowLocks {
 			if l.Key != "" {
 				if _, exists := claimed[l.Key]; !exists {
 					claimed[l.Key] = lockClaim{jobID: row.ID, label: jobLabel(row)}
@@ -941,7 +1013,18 @@ func (s *Service) dispatchPass(ctx context.Context) {
 			continue
 		}
 
-		locks := decodeLocks(row.LocksJson)
+		locks, lerr := decodeLocks(row.LocksJson)
+		if lerr != nil {
+			if ferr := s.finishOrQueue(ctx, row.ID, FinishRequest{
+				State:       StateFailed,
+				OutcomeCode: "corrupt_job_metadata",
+				Error:       &JobError{Code: "corrupt_job_metadata", Message: lerr.Error()},
+			}); ferr != nil {
+				s.recordPersistFailure("corrupt_locks", row.ID, ferr)
+				s.scheduleRetry()
+			}
+			continue
+		}
 		if pendingFinishIDs[row.ID] {
 			// Keep locks reserved until the queued terminal state (such as a
 			// handoff cancel or validation failure) commits cleanly.
@@ -1104,7 +1187,14 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		}
 	}()
 
-	payload := decodePayload(row.PayloadJson)
+	payload, perr := decodePayload(row.PayloadJson)
+	if perr != nil {
+		skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, &ValidationError{
+			Code:    "corrupt_job_metadata",
+			Message: perr.Error(),
+		}, nil)
+		return
+	}
 	jobSnap, snapErr := s.hydrateOne(context.WithoutCancel(handoffCtx), row)
 	if snapErr != nil {
 		s.recordPersistFailure("handoff_read", row.ID, snapErr)
@@ -1126,6 +1216,11 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		Items:      itemSpecsFromJobItems(jobSnap.Items),
 	}
 
+	var secrets []string
+	if h.SecretValues != nil {
+		secrets = h.SecretValues(context.WithoutCancel(handoffCtx), req.Target, payload)
+	}
+
 	// Recheck live grant, current required scope, handler authorization, and
 	// prerequisites immediately before starting.
 	startCtx := handoffCtx
@@ -1139,12 +1234,51 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		Payload: payload,
 		Job:     &jobSnap,
 	}); err != nil {
-		skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
+		skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err, secrets)
 		return
 	}
 	if h.Validate != nil {
 		if err := h.Validate(startCtx, req); err != nil {
-			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
+			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err, secrets)
+			return
+		}
+	}
+
+	// Recompute dynamic locks immediately before starting so a queued job whose
+	// target configuration changed while waiting (for example, a backup moved
+	// from destination A to B) cannot execute alongside work holding the new lock.
+	if h.Locks != nil {
+		freshLocks, lerr := h.Locks(startCtx, req)
+		if lerr != nil {
+			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, lerr, secrets)
+			return
+		}
+		if !sameLockKeys(ar.locks, freshLocks) {
+			locksJSON, eerr := encodeLocks(freshLocks)
+			if eerr != nil {
+				skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, eerr, secrets)
+				return
+			}
+			s.qMu.Lock()
+			if ar.canceledInHandoff {
+				s.qMu.Unlock()
+				skipImmediateDispatch = !s.finishCanceledInHandoff(row.ID, ar)
+				return
+			}
+			if s.bgCtx == nil || s.bgCtx.Err() != nil {
+				s.qMu.Unlock()
+				return
+			}
+			_, uerr := s.st.Queries().UpdateJobLocksIfQueued(context.Background(), store.UpdateJobLocksIfQueuedParams{
+				LocksJson: locksJSON,
+				UpdatedAt: s.now().UnixMilli(),
+				ID:        row.ID,
+			})
+			s.qMu.Unlock()
+			if uerr != nil {
+				s.recordPersistFailure("update_locks", row.ID, uerr)
+				skipImmediateDispatch = true
+			}
 			return
 		}
 	}
@@ -1209,14 +1343,15 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	rc := &RunContext{
 		svc:     s,
 		ar:      ar,
+		secrets: secrets,
 		Job:     runningJob,
 		Payload: payload,
 	}
 	res := h.Run(execCtx, rc)
-	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res)
+	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res, secrets)
 }
 
-func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, payload map[string]any, ar *activeRun, attach func(context.Context, *RunContext) RunResult) {
+func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, payload map[string]any, secrets []string, ar *activeRun, attach func(context.Context, *RunContext) RunResult) {
 	skipImmediateDispatch := false
 	defer s.runWG.Done()
 	defer close(ar.done)
@@ -1237,14 +1372,15 @@ func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, pa
 	rc := &RunContext{
 		svc:     s,
 		ar:      ar,
+		secrets: secrets,
 		Job:     job,
 		Payload: payload,
 	}
 	res := attach(execCtx, rc)
-	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res)
+	skipImmediateDispatch = !s.finishAfterRun(row.ID, ar, res, secrets)
 }
 
-func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) bool {
+func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error, secrets []string) bool {
 	s.qMu.Lock()
 	canceled := ar.canceledInHandoff
 	shuttingDown := s.bgCtx == nil || s.bgCtx.Err() != nil
@@ -1259,6 +1395,7 @@ func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) bool 
 	}
 
 	code, msg := classifyError(err, "prerequisite_failed")
+	msg = RedactKnown(msg, secrets...)
 	if ferr := s.finishOrQueue(context.Background(), id, FinishRequest{
 		State:       StateFailed,
 		OutcomeCode: code,
@@ -1305,7 +1442,7 @@ func (s *Service) finishCanceledInHandoff(id int64, ar *activeRun) bool {
 	return true
 }
 
-func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) bool {
+func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult, secrets []string) bool {
 	s.qMu.Lock()
 	ar.cancellable = false
 	ar.finished = true
@@ -1339,9 +1476,10 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) bool {
 	if outcome == "" {
 		outcome = string(state)
 	}
+	allSecrets := append(append([]string(nil), secrets...), res.Secrets...)
 	var jerr *JobError
 	if res.Error != "" || res.ErrorCode != "" {
-		jerr = &JobError{Code: res.ErrorCode, Message: res.Error}
+		jerr = &JobError{Code: res.ErrorCode, Message: RedactKnown(res.Error, allSecrets...)}
 	} else if state == StateCanceled {
 		jerr = &JobError{Code: "canceled", Message: "Canceled by request."}
 	}
@@ -1377,12 +1515,16 @@ func (s *Service) Cancel(ctx context.Context, id int64) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	payload, err := decodePayload(row.PayloadJson)
+	if err != nil {
+		return Job{}, err
+	}
 	h, ok := s.handlerFor(row.Action)
 	if err := s.checkAuthorization(ctx, effectiveRequiredScope(h, ok), h, ok, AuthRequest{
 		Op:      AuthOpCancel,
 		Action:  row.Action,
 		Target:  job.Target,
-		Payload: decodePayload(row.PayloadJson),
+		Payload: payload,
 		Job:     &job,
 	}); err != nil {
 		return Job{}, err
@@ -1516,12 +1658,16 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	payload, err := decodePayload(row.PayloadJson)
+	if err != nil {
+		return Job{}, err
+	}
 	h, ok := s.handlerFor(row.Action)
 	if err := s.checkAuthorization(ctx, effectiveRequiredScope(h, ok), h, ok, AuthRequest{
 		Op:      AuthOpRetry,
 		Action:  row.Action,
 		Target:  orig.Target,
-		Payload: decodePayload(row.PayloadJson),
+		Payload: payload,
 		Job:     &orig,
 	}); err != nil {
 		return Job{}, err
@@ -1533,7 +1679,16 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		return Job{}, ErrNotRetryable
 	}
 
-	payload := decodePayload(row.PayloadJson)
+	storedLocks, err := decodeLocks(row.LocksJson)
+	if err != nil {
+		return Job{}, err
+	}
+	// When the handler computes dynamic locks via h.Locks, do not carry stale
+	// stored locks into resolveLocks (unless PrepareRetry sets explicit locks).
+	initialLocks := storedLocks
+	if h.Locks != nil {
+		initialLocks = nil
+	}
 	initiator := initiatorFromContext(ctx)
 	req := EnqueueRequest{
 		Feature:    row.Feature,
@@ -1544,7 +1699,7 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		Links:      JobLinks{FeaturePath: row.FeaturePath, LogUnit: row.LogUnit},
 		DedupeKey:  row.DedupeKey,
 		ProblemKey: row.ProblemKey,
-		Locks:      decodeLocks(row.LocksJson),
+		Locks:      initialLocks,
 		Payload:    payload,
 		Items:      itemSpecsForRetry(orig.Items),
 	}
@@ -1569,6 +1724,10 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	var secrets []string
+	if h.SecretValues != nil {
+		secrets = h.SecretValues(ctx, req.Target, req.Payload)
+	}
 
 	prevID := orig.ID
 	created, err := s.Create(ctx, CreateRequest{
@@ -1589,6 +1748,8 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		ReconcilePolicy:         h.ReconcilePolicy,
 		Locks:                   locks,
 		Payload:                 req.Payload,
+		AllowedPayloadKeys:      h.AllowedPayloadKeys,
+		Secrets:                 secrets,
 		Items:                   req.Items,
 	})
 	if err != nil {
@@ -1705,15 +1866,42 @@ func resolveLocks(ctx context.Context, h ActionHandler, req EnqueueRequest) ([]L
 	return out, nil
 }
 
-func decodePayload(raw string) map[string]any {
+func sameLockKeys(a, b []Lock) bool {
+	ka := sortedLockKeys(a)
+	kb := sortedLockKeys(b)
+	return slices.Equal(ka, kb)
+}
+
+func sortedLockKeys(locks []Lock) []string {
+	if len(locks) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(locks))
+	out := make([]string, 0, len(locks))
+	for _, l := range locks {
+		k := strings.TrimSpace(l.Key)
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func decodePayload(raw string) (map[string]any, error) {
 	if raw == "" || raw == "{}" {
-		return map[string]any{}
+		return map[string]any{}, nil
 	}
 	var out map[string]any
-	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
-		return map[string]any{}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("%w: malformed payload_json: %v", ErrInvalid, err)
 	}
-	return out
+	if out == nil {
+		return nil, fmt.Errorf("%w: malformed payload_json: null", ErrInvalid)
+	}
+	return out, nil
 }
 
 func jobLabel(row store.Job) string {

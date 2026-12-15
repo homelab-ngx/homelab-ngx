@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -340,11 +341,18 @@ func TestRedactionAndPayloadSafety(t *testing.T) {
 	st, _ := storetest.Open(t)
 	svc := jobs.New(st, nil)
 
-	// Forbidden payload keys (credentials and raw request bodies) must be rejected.
+	// Forbidden payload keys (credentials, backup env keys, and raw request bodies) must be rejected.
 	badPayloads := []map[string]any{
 		{"password": "hunter2"},
 		{"nested": map[string]any{"api_key": "secret-123"}},
 		{"RESTIC_PASSWORD": "pw"},
+		{"B2_ACCOUNT_KEY": "K001synthAccountKey"},
+		{"B2_APPLICATION_KEY": "K001synthAppKey"},
+		{"AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+		{"S3_SECRET_KEY": "s3synthsecret"},
+		{"AZURE_ACCOUNT_KEY": "azuresynthkey"},
+		{"key": "rawkey"},
+		{"creds": "rawcreds"},
 		{"raw_body": `{"secret":true}`},
 		{"body": "raw http request"},
 		{"variables": map[string]any{"DB_PASS": "xyz"}},
@@ -362,6 +370,26 @@ func TestRedactionAndPayloadSafety(t *testing.T) {
 		}
 	}
 
+	// Per-action allowlist rejects unexpected fields while accepting safe reference IDs.
+	if _, err := svc.Create(ctx, jobs.CreateRequest{
+		Feature:            "backups",
+		Action:             "backup.run",
+		Initiator:          jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		AllowedPayloadKeys: []string{"backup_id", "destination_id"},
+		Payload:            map[string]any{"backup_id": 1, "unexpected": "blob"},
+	}); !errors.Is(err, jobs.ErrPayloadUnsafe) {
+		t.Fatalf("disallowed payload key: err = %v, want ErrPayloadUnsafe", err)
+	}
+	if _, err := svc.Create(ctx, jobs.CreateRequest{
+		Feature:            "backups",
+		Action:             "backup.run",
+		Initiator:          jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		AllowedPayloadKeys: []string{"backup_id", "destination_id"},
+		Payload:            map[string]any{"backup_id": 1, "destination_id": 2},
+	}); err != nil {
+		t.Fatalf("allowed payload keys rejected: %v", err)
+	}
+
 	// Oversized payload is rejected.
 	_, err := svc.Create(ctx, jobs.CreateRequest{
 		Feature:   "backups",
@@ -373,34 +401,54 @@ func TestRedactionAndPayloadSafety(t *testing.T) {
 		t.Fatalf("oversized payload: err = %v, want ErrPayloadUnsafe", err)
 	}
 
-	// Secret strings in error text, wait detail, target label, and log paths are redacted before storage.
-	secretErr := "failed https://alice:SuperSecret99@b2.example/repo Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret token=ghp_abcdefghijklmnopqrstuvwxyz123456 AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQ"
+	// Secret strings (including backup credentials, quoted passwords, JSON assignments,
+	// and known unlabeled secret values) are redacted before storage and in API output.
+	unlabeledSecret := "unlabeled-synth-repo-pass-98765"
+	secretErr := `failed https://alice:SuperSecret99@b2.example/repo Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret token=ghp_abcdefghijklmnopqrstuvwxyz123456 AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQ B2_ACCOUNT_KEY=K001synthBareKey B2_APPLICATION_KEY="K001 quoted app key" password="quoted space pass" passphrase='single quoted phrase' {"B2_ACCOUNT_KEY":"K001jsonB2Key"} raw=` + unlabeledSecret
 	j, err := svc.Create(ctx, jobs.CreateRequest{
 		Feature:   "backups",
 		Action:    "backup.run",
-		Target:    jobs.JobTarget{Kind: "backup", ID: "1", Label: "Repo https://user:Pass123@host/p"},
+		Target:    jobs.JobTarget{Kind: "backup", ID: "1", Label: "Repo https://user:Pass123@host/p " + unlabeledSecret},
 		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
 		State:     jobs.StateFailed,
 		Error:     &jobs.JobError{Code: "auth_failed", Message: secretErr},
+		Secrets:   []string{unlabeledSecret},
 		Links: jobs.JobLinks{
 			FeaturePath: "https://evil:pw@example.com/steal", // rejected (not relative)
-			LogPath:     "/settings/logs?unit=homelab-backup-1&token=leakme",
+			LogPath:     "/settings/logs?unit=homelab-backup-1&token=leakme&B2_ACCOUNT_KEY=queryb2leak",
 		},
 	})
 	if err != nil {
 		t.Fatalf("create redacted job: %v", err)
 	}
 
-	// Check both the returned Job and the raw SQLite row for leaked secrets.
+	// Check raw SQLite row AND HTTP API response for leaked secrets.
 	rawRow, err := st.Queries().GetJob(ctx, j.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaks := []string{"SuperSecret99", "eyJhbGciOiJIUzI1NiJ9", "ghp_abcdefghijklmnopqrstuvwxyz123456", "AGE-SECRET-KEY-1QQQQ", "Pass123", "leakme", "evil:pw"}
+	opMux := http.NewServeMux()
+	jobs.NewHTTP(svc).Register(httpx.APIs{Operator: httpx.NewAPI(opMux, "op", "1")})
+	rec := httptest.NewRecorder()
+	opMux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/jobs/"+strconv.FormatInt(j.ID, 10), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/jobs/%d = %d", j.ID, rec.Code)
+	}
+	apiBody := rec.Body.String()
+
+	leaks := []string{
+		"SuperSecret99", "eyJhbGciOiJIUzI1NiJ9", "ghp_abcdefghijklmnopqrstuvwxyz123456",
+		"AGE-SECRET-KEY-1QQQQ", "Pass123", "leakme", "evil:pw",
+		"K001synthBareKey", "K001 quoted app key", "quoted space pass",
+		"single quoted phrase", "K001jsonB2Key", "queryb2leak", unlabeledSecret,
+	}
 	combined := rawRow.ErrorMessage + " " + rawRow.TargetLabel + " " + rawRow.FeaturePath + " " + rawRow.LogPath + " " + rawRow.PayloadJson
 	for _, leak := range leaks {
 		if strings.Contains(combined, leak) {
 			t.Errorf("secret %q leaked into stored row: %q", leak, combined)
+		}
+		if strings.Contains(apiBody, leak) {
+			t.Errorf("secret %q leaked into HTTP API response: %q", leak, apiBody)
 		}
 	}
 	if rawRow.FeaturePath != "" {

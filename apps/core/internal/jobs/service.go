@@ -189,7 +189,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 		}
 	}
 
-	payloadJSON, err := SanitizePayload(req.Payload)
+	payloadJSON, err := SanitizePayloadAllowed(req.Payload, req.AllowedPayloadKeys, req.Secrets...)
 	if err != nil {
 		return Job{}, err
 	}
@@ -206,13 +206,13 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 	var waitJobID *int64
 	if req.Wait != nil {
 		waitCode = strings.TrimSpace(req.Wait.Code)
-		waitDetail = truncate(RedactText(strings.TrimSpace(req.Wait.Detail)), maxDetailBytes)
+		waitDetail = truncate(RedactKnown(strings.TrimSpace(req.Wait.Detail), req.Secrets...), maxDetailBytes)
 		waitJobID = req.Wait.BlockingJobID
 	}
 	var errCode, errMsg string
 	if req.Error != nil {
 		errCode = strings.TrimSpace(req.Error.Code)
-		errMsg = truncate(RedactText(strings.TrimSpace(req.Error.Message)), maxErrorBytes)
+		errMsg = truncate(RedactKnown(strings.TrimSpace(req.Error.Message), req.Secrets...), maxErrorBytes)
 	}
 
 	nowMS := s.now().UnixMilli()
@@ -269,7 +269,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 			Action:                  strings.TrimSpace(req.Action),
 			TargetKind:              strings.TrimSpace(req.Target.Kind),
 			TargetID:                strings.TrimSpace(req.Target.ID),
-			TargetLabel:             truncate(RedactText(strings.TrimSpace(req.Target.Label)), maxDetailBytes),
+			TargetLabel:             truncate(RedactKnown(strings.TrimSpace(req.Target.Label), req.Secrets...), maxDetailBytes),
 			InitiatorKind:           string(req.Initiator.Kind),
 			InitiatorName:           initName,
 			RequiredScope:           string(scope),
@@ -310,7 +310,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 			return err
 		}
 		for i, item := range req.Items {
-			if err := upsertItemTx(ctx, q, inserted.ID, i, item); err != nil {
+			if err := upsertItemTx(ctx, q, inserted.ID, i, item, req.Secrets...); err != nil {
 				return err
 			}
 		}
@@ -369,11 +369,14 @@ func (s *Service) CreateRetry(ctx context.Context, prevID int64, initiator JobIn
 	if err != nil {
 		return Job{}, err
 	}
-	var payload map[string]any
-	if prev.PayloadJson != "" && prev.PayloadJson != "{}" {
-		_ = json.Unmarshal([]byte(prev.PayloadJson), &payload)
+	payload, err := decodePayload(prev.PayloadJson)
+	if err != nil {
+		return Job{}, err
 	}
-	locks := decodeLocks(prev.LocksJson)
+	locks, err := decodeLocks(prev.LocksJson)
+	if err != nil {
+		return Job{}, err
+	}
 	steps := decodeStrings(prev.StepsJson)
 	id := prev.ID
 	return s.Create(ctx, CreateRequest{
@@ -1043,7 +1046,7 @@ func jobItemFromStore(r store.JobItem) JobItem {
 	}
 }
 
-func upsertItemTx(ctx context.Context, q *store.Queries, jobID int64, defaultPos int, item ItemSpec) error {
+func upsertItemTx(ctx context.Context, q *store.Queries, jobID int64, defaultPos int, item ItemSpec, secrets ...string) error {
 	if strings.TrimSpace(item.Key) == "" {
 		return fmt.Errorf("%w: item key is required", ErrInvalid)
 	}
@@ -1061,17 +1064,17 @@ func upsertItemTx(ctx context.Context, q *store.Queries, jobID int64, defaultPos
 	var waitCode, waitDetail string
 	if item.Wait != nil {
 		waitCode = strings.TrimSpace(item.Wait.Code)
-		waitDetail = truncate(RedactText(strings.TrimSpace(item.Wait.Detail)), maxDetailBytes)
+		waitDetail = truncate(RedactKnown(strings.TrimSpace(item.Wait.Detail), secrets...), maxDetailBytes)
 	}
 	var errCode, errMsg string
 	if item.Error != nil {
 		errCode = strings.TrimSpace(item.Error.Code)
-		errMsg = truncate(RedactText(strings.TrimSpace(item.Error.Message)), maxErrorBytes)
+		errMsg = truncate(RedactKnown(strings.TrimSpace(item.Error.Message), secrets...), maxErrorBytes)
 	}
 	return q.UpsertJobItem(ctx, store.UpsertJobItemParams{
 		JobID:             jobID,
 		ItemKey:           strings.TrimSpace(item.Key),
-		ItemLabel:         truncate(RedactText(strings.TrimSpace(item.Label)), maxDetailBytes),
+		ItemLabel:         truncate(RedactKnown(strings.TrimSpace(item.Label), secrets...), maxDetailBytes),
 		Position:          int64(pos),
 		State:             string(state),
 		Step:              strings.TrimSpace(item.Step),
@@ -1152,15 +1155,18 @@ func encodeLocks(in []Lock) (string, error) {
 	return string(b), nil
 }
 
-func decodeLocks(raw string) []Lock {
+func decodeLocks(raw string) ([]Lock, error) {
 	if raw == "" || raw == "[]" {
-		return []Lock{}
+		return []Lock{}, nil
 	}
 	var out []Lock
-	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
-		return []Lock{}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("%w: malformed locks_json: %v", ErrInvalid, err)
 	}
-	return out
+	if out == nil {
+		return nil, fmt.Errorf("%w: malformed locks_json: null", ErrInvalid)
+	}
+	return out, nil
 }
 
 func isUniqueConstraint(err error) bool {

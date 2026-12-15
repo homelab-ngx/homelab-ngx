@@ -108,6 +108,15 @@ UPDATE jobs SET
 WHERE id = ? AND state = 'queued'
 RETURNING *;
 
+-- name: UpdateJobLocksIfQueued :execrows
+UPDATE jobs SET
+    locks_json = ?,
+    wait_code = '',
+    wait_detail = '',
+    wait_job_id = NULL,
+    updated_at = ?
+WHERE id = ? AND state = 'queued';
+
 -- name: StartJobIfQueued :execrows
 UPDATE jobs SET
     state = 'running',

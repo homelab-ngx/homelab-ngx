@@ -1032,6 +1032,30 @@ func (q *Queries) StartJobIfQueued(ctx context.Context, arg StartJobIfQueuedPara
 	return result.RowsAffected()
 }
 
+const updateJobLocksIfQueued = `-- name: UpdateJobLocksIfQueued :execrows
+UPDATE jobs SET
+    locks_json = ?,
+    wait_code = '',
+    wait_detail = '',
+    wait_job_id = NULL,
+    updated_at = ?
+WHERE id = ? AND state = 'queued'
+`
+
+type UpdateJobLocksIfQueuedParams struct {
+	LocksJson string
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) UpdateJobLocksIfQueued(ctx context.Context, arg UpdateJobLocksIfQueuedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateJobLocksIfQueued, arg.LocksJson, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateJobProgress = `-- name: UpdateJobProgress :one
 UPDATE jobs SET
     step = ?,

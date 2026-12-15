@@ -420,6 +420,8 @@ type CreateRequest struct {
 	ReconcilePolicy         ReconcilePolicy
 	Locks                   []Lock
 	Payload                 map[string]any
+	AllowedPayloadKeys      []string
+	Secrets                 []string
 	Items                   []ItemSpec
 }
 
