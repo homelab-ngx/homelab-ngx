@@ -394,7 +394,7 @@ func (s *Service) evaluatePlanStack(ctx context.Context, rsk runfile.RestorePlan
 					ps.Error = fmt.Sprintf("stack %q is already installed", ps.Stack)
 				} else if info.HasPreviousCopy {
 					ps.ErrorCode = RestorePlanErrPreviousCopy
-					ps.Error = fmt.Sprintf("stack %q already has a previous copy; remove or swap it back before restoring again", ps.Stack)
+					ps.Error = fmt.Sprintf("stack %q already has a previous copy; delete or swap it back before restoring again", ps.Stack)
 				}
 			}
 		}
@@ -621,11 +621,11 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 					if !skip {
 						if !filepath.IsAbs(target) || target == "/" {
 							return BackupRestoreOperation{}, invalid("invalid_target",
-								"folder %q of stack %q has an invalid target path %q", f.Key, snap.Stack, target)
+								"directory %q of stack %q has an invalid target path %q", f.Key, snap.Stack, target)
 						}
 						if miss := missingArrayMount(target, mounted, knownPools); miss != "" {
 							return BackupRestoreOperation{}, invalid("missing_array",
-								"folder %q of stack %q targets %s on missing array %s; change its target or skip it", f.Key, snap.Stack, target, miss)
+								"directory %q of stack %q targets %s on missing array %s; change its target or skip it", f.Key, snap.Stack, target, miss)
 						}
 					}
 					if overridden && f.Variable != "" {
@@ -642,7 +642,7 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 					rel := path.Clean("/" + f.ContainerPath)
 					if rel == "/" || strings.Contains(rel, "..") {
 						return BackupRestoreOperation{}, invalid("invalid_snapshot",
-							"folder %q of stack %q has invalid container path %q", f.Key, snap.Stack, f.ContainerPath)
+							"directory %q of stack %q has invalid container path %q", f.Key, snap.Stack, f.ContainerPath)
 					}
 					displayTarget := f.HostPath
 					if info.StateDir != "" {
@@ -693,11 +693,11 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 			if !skip {
 				if !filepath.IsAbs(target) || target == "/" {
 					return BackupRestoreOperation{}, invalid("invalid_target",
-						"folder %q of stack %q has an invalid target path %q", f.Key, snap.Stack, target)
+						"directory %q of stack %q has an invalid target path %q", f.Key, snap.Stack, target)
 				}
 				if miss := missingArrayMount(target, mounted, knownPools); miss != "" {
 					return BackupRestoreOperation{}, invalid("missing_array",
-						"folder %q of stack %q targets %s on missing array %s; change its target or skip it", f.Key, snap.Stack, target, miss)
+						"directory %q of stack %q targets %s on missing array %s; change its target or skip it", f.Key, snap.Stack, target, miss)
 				}
 			}
 			folders = append(folders, preparedRestoreFolder{

@@ -73,7 +73,7 @@ describe("HostEditor", () => {
     await type("a = 2\n");
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/changed on disk/);
-    await fireEvent.click(screen.getByRole("button", { name: "Save Anyway" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Overwrite File" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2));
     expect(put).toHaveBeenLastCalledWith("/storage/file", { body: { path: "/srv/app/app.conf", content: "a = 2\n", version: undefined } });
   });
@@ -97,7 +97,7 @@ describe("HostEditor", () => {
     await fireEvent.click(screen.getByRole("button", { name: "New File" }));
     const field = screen.getByLabelText("Path of New File");
     await fireEvent.input(field, { target: { value: "app.conf" } });
-    expect(screen.getByRole("alert").textContent).toBe("app.conf is already there.");
+    expect(screen.getByRole("alert").textContent).toBe("app.conf already exists.");
     await fireEvent.input(field, { target: { value: "data/new.conf" } });
     await fireEvent.submit(field.closest("form")!);
     await vi.waitFor(() => expect(goto).toHaveBeenCalled());

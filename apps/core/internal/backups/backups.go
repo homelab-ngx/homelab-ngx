@@ -83,7 +83,7 @@ func cleanSkipFolders(in []string) ([]string, error) {
 	for _, raw := range in {
 		k := strings.TrimSpace(raw)
 		if k == "" || hasControl(k) {
-			return nil, invalid("invalid_source", "skip_folders entries must be non-empty folder keys")
+			return nil, invalid("invalid_source", "skip_folders entries must be non-empty directory keys")
 		}
 		if seen[k] {
 			continue
@@ -140,7 +140,7 @@ func cleanSourcesOn(in []SourceInput, statPaths bool) ([]store.InsertBackupSourc
 		case SourcePath:
 			p := storage.Canonical(filepath.Clean(strings.TrimSpace(src.Path)))
 			if !filepath.IsAbs(p) || p == "/" || hasControl(p) {
-				return nil, invalid("invalid_path", "%q is not an absolute folder", src.Path)
+				return nil, invalid("invalid_path", "%q is not an absolute directory path", src.Path)
 			}
 			for _, d := range pathDenied {
 				if p == d || strings.HasPrefix(p, d+"/") {
@@ -148,13 +148,13 @@ func cleanSourcesOn(in []SourceInput, statPaths bool) ([]store.InsertBackupSourc
 				}
 			}
 			if fi, err := os.Stat(p); statPaths && (err != nil || !fi.IsDir()) {
-				return nil, invalid("invalid_path", "%s is not a folder on this host", p)
+				return nil, invalid("invalid_path", "%s is not a directory on this host", p)
 			}
 			row.Path, row.SizeOnly = p, src.SizeOnly
 			if src.RemotePath != nil {
 				rp := strings.Trim(strings.TrimSpace(*src.RemotePath), "/")
 				if hasControl(rp) || strings.Contains("/"+rp+"/", "/../") {
-					return nil, invalid("invalid_remote_path", "%q is not a folder at the destination", *src.RemotePath)
+					return nil, invalid("invalid_remote_path", "%q is not a directory at the destination", *src.RemotePath)
 				}
 				row.RemotePath = &rp
 			}
@@ -454,7 +454,7 @@ func (s *Service) sourceView(row store.BackupSource, stacks []StackFolders) Sour
 	case SourcePath:
 		src.Label, src.HostPath = row.Path, row.Path
 		if fi, err := os.Stat(row.Path); err != nil || !fi.IsDir() {
-			src.Problem = "this folder does not exist on the host"
+			src.Problem = "this directory does not exist on the host"
 		}
 	case SourceStack:
 		src.Label = row.Stack

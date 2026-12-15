@@ -70,9 +70,9 @@ describe("CreatePoolDialog", () => {
       render(Harness, { props: { client: new QueryClient(), spare: [disk("sdg", "hdd", 'ext4 "Data"')], initial: ["/dev/sdg"], onClose: () => {} } });
       expect(screen.getByRole("checkbox", { name: /sdg/ })).toHaveProperty("checked", true);
       const create = screen.getByRole("button", { name: "Erase and Create" });
-      expect(screen.getByText("Everything on sdg is erased.")).toBeTruthy();
+      expect(screen.getByText("Everything on sdg will be permanently erased.")).toBeTruthy();
       expect(create).toHaveProperty("disabled", true);
-      await fireEvent.input(screen.getByLabelText("Type Pool"), { target: { value: "Pool" } });
+      await fireEvent.input(screen.getByLabelText("Type Pool to confirm"), { target: { value: "Pool" } });
       await fireEvent.click(create);
       await vi.waitFor(() => expect(post).toHaveBeenCalled());
       expect(post).toHaveBeenCalledWith("/storage/pools", { body: { role: "pool", label: undefined, disks: ["/dev/sdg"], copies: 1, confirm: "Pool" } });
@@ -100,10 +100,10 @@ describe("DeletePoolDialog", () => {
     const onClose = vi.fn();
     try {
       render(Harness, { props: { client: new QueryClient(), pool, onClose } });
-      const button = screen.getByRole("button", { name: "Delete" });
-      await fireEvent.input(screen.getByLabelText("Type vault"), { target: { value: "vaul" } });
+      const button = screen.getByRole("button", { name: "Erase and Delete" });
+      await fireEvent.input(screen.getByLabelText("Type vault to confirm"), { target: { value: "vaul" } });
       expect(button).toHaveProperty("disabled", true);
-      await fireEvent.input(screen.getByLabelText("Type vault"), { target: { value: "vault" } });
+      await fireEvent.input(screen.getByLabelText("Type vault to confirm"), { target: { value: "vault" } });
       await fireEvent.click(button);
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(del).toHaveBeenCalledWith("/storage/pools/{uuid}", { params: { path: { uuid: "u-1" }, query: { confirm: "vault" } } });
@@ -115,8 +115,8 @@ describe("DeletePoolDialog", () => {
   it("names the stacks that use the pool and offers no delete", () => {
     render(Harness, { props: { client: new QueryClient(), pool, users: ["Photos", "Media"], onClose: () => {} } });
     expect(screen.getByText("These stacks use the Pool: Photos, Media. Move or remove them first.")).toBeTruthy();
-    expect(screen.queryByLabelText("Type vault")).toBeNull();
-    expect(screen.getByRole("button", { name: "Delete" })).toHaveProperty("disabled", true);
+    expect(screen.queryByLabelText("Type vault to confirm")).toBeNull();
+    expect(screen.getByRole("button", { name: "Erase and Delete" })).toHaveProperty("disabled", true);
   });
 });
 

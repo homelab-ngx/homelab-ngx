@@ -19,9 +19,9 @@
   const candidates = $derived(appDataCandidates(pools));
   const suggested = $derived(suggestedAppDataPool(pools, appData.suggested_pool_uuid));
   const statePill = $derived.by(() => {
-    if (!isSet) return { tone: "warn" as const, label: "no snapshot support" };
-    if (!appData.mounted) return { tone: "bad" as const, label: "not mounted" };
-    if (appData.read_only) return { tone: "bad" as const, label: "read-only" };
+    if (!isSet) return { tone: "warn" as const, label: "No snapshot support" };
+    if (!appData.mounted) return { tone: "bad" as const, label: "Not mounted" };
+    if (appData.read_only) return { tone: "bad" as const, label: "Read-only" };
     return null;
   });
 </script>
@@ -69,9 +69,9 @@
         </div>
       </dl>
       {#if !appData.mounted}
-        <p class="text-bad">Array is not mounted. Stacks in this folder are waiting.</p>
+        <p class="text-bad">Array is not mounted. Stacks in this directory are waiting.</p>
       {:else if appData.read_only}
-        <p class="text-bad">Array is read-only. Stacks in this folder are stopped.</p>
+        <p class="text-bad">Array is read-only. Stacks in this directory are stopped.</p>
       {/if}
       {#if appData.stacks_on_system > 0}
         <p class="text-muted">

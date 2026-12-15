@@ -1148,7 +1148,7 @@ func (s *Service) stageResticMetadata(ctx context.Context, dir string, p *plan, 
 			continue
 		}
 		if err := os.MkdirAll(stackDir, 0o700); err != nil {
-			sk.Fail = fmt.Sprintf("stage stack folder root: %s", err)
+			sk.Fail = fmt.Sprintf("stage stack directory root: %s", err)
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(homelabDir, "stack.json"), raw, 0o600); err != nil {
@@ -1165,7 +1165,7 @@ func (s *Service) stageResticMetadata(ctx context.Context, dir string, p *plan, 
 			dstDir := filepath.Join(stageDir, filepath.FromSlash(sf.StageRel))
 			if ss, ok := snapSources[stackFolderKey{stackIdx: i, folderIdx: j}]; ok {
 				if err := os.MkdirAll(dstDir, 0o700); err != nil {
-					sf.Fail = fmt.Sprintf("stage folder %s: %s", sf.Key, err)
+					sf.Fail = fmt.Sprintf("stage directory %s: %s", sf.Key, err)
 					continue
 				}
 				binds = append(binds, bindMount{src: ss.root, dst: dstDir, key: ss.key})
@@ -1181,7 +1181,7 @@ func (s *Service) stageResticMetadata(ctx context.Context, dir string, p *plan, 
 			livePath := filepath.Clean(sf.Path)
 			if fi, err := os.Stat(livePath); err == nil && fi.IsDir() {
 				if err := os.MkdirAll(dstDir, 0o700); err != nil {
-					sf.Fail = fmt.Sprintf("stage folder %s: %s", sf.Key, err)
+					sf.Fail = fmt.Sprintf("stage directory %s: %s", sf.Key, err)
 					continue
 				}
 				binds = append(binds, bindMount{src: livePath, dst: dstDir})

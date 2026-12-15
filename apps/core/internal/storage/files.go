@@ -255,7 +255,7 @@ func (s *Service) DeleteEntry(ctx context.Context, path, confirm string) error {
 		return err
 	}
 	if !empty && confirm != filepath.Base(rel) {
-		return fmt.Errorf("%w: type the folder's name to delete it and everything in it", ErrConfirm)
+		return fmt.Errorf("%w: type the directory name to permanently delete it and all its contents", ErrConfirm)
 	}
 	if err := sameDevice(r, rel, info); err != nil {
 		return err

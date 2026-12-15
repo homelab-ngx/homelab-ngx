@@ -98,13 +98,13 @@
       label: "S3-Compatible Storage",
       field: "Address",
       placeholder: "s3.example.com/bucket/homelab",
-      help: "The provider's S3 endpoint, then the bucket and a folder in it. https:// is implied.",
+      help: "The provider's S3 endpoint, then the bucket and a directory in it. https:// is implied.",
     },
     b2: {
       label: "Backblaze B2",
-      field: "Bucket and Folder",
+      field: "Bucket and Directory",
       placeholder: "bucket/homelab",
-      help: "The bucket's name, then a folder in it.",
+      help: "The bucket's name, then a directory in it.",
     },
     rest: {
       label: "REST Server",
@@ -113,10 +113,10 @@
       help: "The address of a restic REST server. https:// is implied.",
     },
     local: {
-      label: "Folder on This Server",
-      field: "Folder",
+      label: "Directory on This Server",
+      field: "Directory",
       placeholder: "/mnt/usb/backups",
-      help: "A folder on a disk of this server, such as a USB disk.",
+      help: "A directory on a disk of this server, such as a USB disk.",
     },
     other: {
       label: "Other",
@@ -218,7 +218,7 @@
   open={true}
   onOpenChange={(o) => !o && onClose()}
   title={destination ? `Edit Destination "${destination.name}"` : "Add Destination"}
-  description={destination ? (destination.kind === "s3" ? `${KIND_LABEL.s3}, cannot be restored.` : KIND_LABEL[destination.kind]) : "Keys are stored encrypted on this host."}
+  description={destination ? (destination.kind === "s3" ? `${KIND_LABEL.s3}, cannot be restored.` : KIND_LABEL[destination.kind]) : "Credentials are stored encrypted on this host."}
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={submit}>
     {#if creating}
@@ -283,7 +283,7 @@
         </div>
         <div class="grid gap-1">
           <div class="flex items-baseline justify-between gap-2">
-            <label for="{id}-prefix" class="text-muted">Folder in the Bucket</label>
+            <label for="{id}-prefix" class="text-muted">Directory in Bucket</label>
             <span class="text-xs text-muted">optional</span>
           </div>
           <input id="{id}-prefix" class="input" autocomplete="off" bind:value={draft.prefix} />
@@ -424,7 +424,7 @@
                   <th scope="col" class="label px-3 py-1.5">Server</th>
                   <th scope="col" class="label px-3 py-1.5">Stacks</th>
                   <th scope="col" class="label px-3 py-1.5">Last Backup</th>
-                  <th scope="col" class="label px-3 py-1.5">Core</th>
+                  <th scope="col" class="label px-3 py-1.5">Live Extension Version</th>
                 </tr>
               </thead>
               <tbody>

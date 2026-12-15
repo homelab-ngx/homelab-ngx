@@ -60,8 +60,8 @@
     <label class="flex cursor-pointer items-start gap-2">
       <input type="checkbox" class="mt-1 accent-accent" bind:checked={warn} />
       <span>
-        Warn about folders not backed up
-        <span class="block text-xs text-muted">Stack folders worth keeping that no backup includes.</span>
+        Warn about directories not backed up
+        <span class="block text-xs text-muted">Recommended stack directories that no backup includes.</span>
       </span>
     </label>
   </div>

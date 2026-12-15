@@ -44,14 +44,14 @@
     onSettled: () => markStale(client, "storage"),
   }));
 
-  const kind = $derived(folder ? "Folder" : type === "symlink" ? "Link" : "File");
+  const kind = $derived(folder ? "Directory" : type === "symlink" ? "Link" : "File");
   const description = $derived.by(() => {
-    if (type === "symlink") return "The link is deleted. The file it points to is kept.";
-    const freeing = freed ? ` It frees ${bytes(freed)}.` : "";
-    if (!folder) return `The file is deleted for good.${freeing}`;
-    if (items === undefined) return "The folder and everything in it are deleted for good.";
-    if (!items) return "The empty folder is deleted.";
-    return `The folder and its ${items.toLocaleString()} item${items === 1 ? "" : "s"} are deleted for good.${freeing}`;
+    if (type === "symlink") return "The link will be permanently deleted. The target will be retained.";
+    const freeing = freed ? ` Frees ${bytes(freed)}.` : "";
+    if (!folder) return `The file will be permanently deleted.${freeing}`;
+    if (items === undefined) return "The directory and all its contents will be permanently deleted.";
+    if (!items) return "The empty directory will be permanently deleted.";
+    return `The directory and its ${items.toLocaleString()} item${items === 1 ? "" : "s"} will be permanently deleted.${freeing}`;
   });
 
   function submit(e: SubmitEvent) {
@@ -67,7 +67,7 @@
       <p role="alert" class="text-bad">{describe(inside.error)}</p>
     {:else if items}
       <div class="grid gap-1">
-        <label for="{id}-typed" class="text-muted">Type {name}</label>
+        <label for="{id}-typed" class="text-muted">Type {name} to confirm</label>
         <input id="{id}-typed" class="input" autocomplete="off" spellcheck="false" bind:value={typed} />
       </div>
     {/if}

@@ -79,7 +79,7 @@ func (s *Service) MakeInstallCache(ctx context.Context, typ, label string) {
 
 func (s *Service) makeInstallCache(ctx context.Context, typ, label string) error {
 	if s.AppDataPath() != "" {
-		return errors.New("the app-data folder is already set")
+		return errors.New("the app-data directory is already set")
 	}
 	part, ok, err := s.findSystemPart(ctx, typ, label)
 	switch {
@@ -98,7 +98,7 @@ func (s *Service) makeInstallCache(ctx context.Context, typ, label string) error
 		return fmt.Errorf("making the Cache on %s: %w", part.Path, err)
 	}
 	if _, err := s.SetAppData(ctx, AppDataSetRequest{PoolUUID: p.Uuid, Folder: AppdataDir}); err != nil {
-		return fmt.Errorf("setting the app-data folder: %w", err)
+		return fmt.Errorf("setting the app-data directory: %w", err)
 	}
 	return nil
 }

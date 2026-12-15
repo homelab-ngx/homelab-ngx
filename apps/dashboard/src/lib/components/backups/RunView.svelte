@@ -99,7 +99,7 @@
                   {:else if step.kind === "snapshots"}
                     Snapshots{#if step.count > 0}<span class="text-muted"> · {step.count}</span>{/if}
                   {:else if step.kind === "copy"}
-                    Copy{#if step.count > 0}<span class="text-muted"> · {step.count === 1 ? "1 folder" : `${step.count} folders`}{#if step.live_count > 0}, {step.live_count} live{/if}</span>{/if}
+                    Copy{#if step.count > 0}<span class="text-muted"> · {step.count === 1 ? "1 directory" : `${step.count} directories`}{#if step.live_count > 0}, {step.live_count} live{/if}</span>{/if}
                   {:else}
                     Snapshots Deleted
                   {/if}
@@ -134,7 +134,7 @@
           <table class="w-full border-collapse text-left">
             <thead>
               <tr class="border-b border-line bg-sunken">
-                <th scope="col" class="label px-3 py-1.5">Folder</th>
+                <th scope="col" class="label px-3 py-1.5">Directory</th>
                 <th scope="col" class="label px-3 py-1.5">Result</th>
                 <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Files Sent</th>
                 <th scope="col" class="label px-3 py-1.5 text-right">Size Sent</th>
@@ -168,7 +168,7 @@
     </section>
   {:else}
     {#if r.result !== "running"}
-      <p class="mt-3 text-muted">This run has no folder results.</p>
+      <p class="mt-3 text-muted">This run has no directory results.</p>
     {/if}
   {/each}
 

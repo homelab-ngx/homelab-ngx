@@ -43,7 +43,7 @@
 
 <Modal open={true} onOpenChange={(o) => !o && !pending && onClose()} title={`Change Password of "${destination.name}"`} locked={pending}>
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
-    <p>The backups stay as they are. The old password and old recovery kits keep working.</p>
+    <p>Existing snapshots remain unchanged. The old password and old recovery kits continue to work.</p>
     <div class="grid gap-1">
       <label for="{id}-password" class="text-muted">
         <Help label="New Password">Leave empty to have one generated. 12 to 128 letters, digits or - _ . + = @ % : , /</Help>
@@ -51,7 +51,7 @@
       <input id="{id}-password" class="input" type="password" autocomplete="new-password" placeholder="Generated" bind:value={newPassword} />
     </div>
     <div class="grid gap-1">
-      <label for="{id}-name" class="text-muted">Type {destination.name} to change it</label>
+      <label for="{id}-name" class="text-muted">Type {destination.name} to confirm</label>
       <input id="{id}-name" class="input" autocomplete="off" bind:value={typed} />
     </div>
     {#if pending}<p role="status" class="text-muted">Adding the new key to the repository.</p>{/if}

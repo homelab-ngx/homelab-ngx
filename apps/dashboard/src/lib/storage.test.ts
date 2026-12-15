@@ -55,10 +55,10 @@ describe("role", () => {
 
 describe("disk health", () => {
   it("ranks failing over bad sectors over healthy", () => {
-    expect(diskState(disk("x"))).toEqual({ tone: "idle", word: "unchecked" });
-    expect(diskState(disk("x", {}))).toEqual({ tone: "ok", word: "healthy" });
-    expect(diskState(disk("x", { bad_sectors: 3 }))).toEqual({ tone: "warn", word: "bad sectors" });
-    expect(diskState(disk("x", { passed: false, bad_sectors: 3 }))).toEqual({ tone: "bad", word: "failing" });
+    expect(diskState(disk("x"))).toEqual({ tone: "idle", word: "Unchecked" });
+    expect(diskState(disk("x", {}))).toEqual({ tone: "ok", word: "Healthy" });
+    expect(diskState(disk("x", { bad_sectors: 3 }))).toEqual({ tone: "warn", word: "Bad sectors" });
+    expect(diskState(disk("x", { passed: false, bad_sectors: 3 }))).toEqual({ tone: "bad", word: "Failing" });
   });
   it("summarises the worst first", () => {
     expect(disksSummary([disk("a", {}), disk("b", {})])).toEqual({ tone: "ok", failing: 0, worn: 0, allChecked: true, total: 2 });
@@ -234,8 +234,8 @@ describe("the system disk", () => {
       { channel: "nixos-26.11", rev: "a".repeat(40), state: "low_disk" },
     ] }));
     expect(bases).toEqual([
-      { id: "c555305170f8bdcc9d420912c04cdf3d6d61d08c", channel: "nixos-unstable", rev: "c555305", state: "ready", tone: "ok" },
-      { id: "a".repeat(40), channel: "nixos-26.11", rev: "aaaaaaa", state: "low disk", tone: "warn" },
+      { id: "c555305170f8bdcc9d420912c04cdf3d6d61d08c", channel: "nixos-unstable", rev: "c555305", state: "Ready", tone: "ok" },
+      { id: "a".repeat(40), channel: "nixos-26.11", rev: "aaaaaaa", state: "Low disk", tone: "warn" },
     ]);
   });
 
@@ -357,10 +357,10 @@ describe("the host editor", () => {
 
   it("checks a new file's name", () => {
     const rows = hostTree({ "": [entry("a.conf", "file"), entry("data", "dir")] }, new Set());
-    expect(hostPathProblem("", rows)).toBe("Give the file a name.");
-    expect(hostPathProblem("/etc/x", rows)).toBe("Leave out the leading /.");
-    expect(hostPathProblem("../x", rows)).toBe("No empty parts, ./ or ../.");
-    expect(hostPathProblem("a.conf", rows)).toBe("a.conf is already there.");
+    expect(hostPathProblem("", rows)).toBe("Enter a file name.");
+    expect(hostPathProblem("/etc/x", rows)).toBe("Enter a relative path without a leading /.");
+    expect(hostPathProblem("../x", rows)).toBe("Path cannot contain empty segments, ./, or ../.");
+    expect(hostPathProblem("a.conf", rows)).toBe("a.conf already exists.");
     expect(hostPathProblem("data/new.conf", rows)).toBe("");
   });
 });
@@ -403,9 +403,9 @@ describe("poolDiskState, flaggedDisks, and poolsSummary", () => {
     const ro = { ...disk("d", {}), state: "ro" };
     const failed = { ...disk("e", {}), state: "failed" };
 
-    expect(poolDiskState(ok)).toEqual({ tone: "ok", word: "healthy" });
-    expect(poolDiskState(ro)).toEqual({ tone: "warn", word: "read-only" });
-    expect(poolDiskState(failed)).toEqual({ tone: "bad", word: "failed" });
+    expect(poolDiskState(ok)).toEqual({ tone: "ok", word: "Healthy" });
+    expect(poolDiskState(ro)).toEqual({ tone: "warn", word: "Read-only" });
+    expect(poolDiskState(failed)).toEqual({ tone: "bad", word: "Failed" });
     expect(flaggedDisks([ok, worn, failing, ro, failed]).map((d) => d.bcachefs_label)).toEqual(["b", "c", "d", "e"]);
   });
 

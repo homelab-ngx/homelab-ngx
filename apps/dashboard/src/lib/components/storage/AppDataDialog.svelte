@@ -54,7 +54,7 @@
 <Modal
   open={true}
   onOpenChange={(o) => !o && onClose()}
-  title={appData.path ? "Change App-Data Folder" : "Set Up App-Data Folder"}
+  title={appData.path ? "Change App-Data Directory" : "Set Up App-Data Directory"}
   description="New stacks keep their state here. Existing stacks stay where they are."
 >
   <form id="{id}-form" class="grid gap-3" onsubmit={submit}>
@@ -82,7 +82,7 @@
       {/if}
 
       <label class="grid gap-1">
-        <span class="label">Folder</span>
+        <span class="label">Directory</span>
         <input
           id="{id}-folder"
           class="input"

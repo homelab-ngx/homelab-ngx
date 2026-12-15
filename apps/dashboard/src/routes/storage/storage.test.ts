@@ -39,7 +39,7 @@ describe("Storage page", () => {
     }) as never);
 
     render(Harness, { props: { client: new QueryClient() } });
-    expect(await screen.findByText("No Cache or Pool.")).toBeTruthy();
+    expect(await screen.findByText("No Cache or Pool configured.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Storage Settings" })).toBeNull();
   });
 });

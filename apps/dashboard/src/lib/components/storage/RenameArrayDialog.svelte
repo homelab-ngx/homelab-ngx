@@ -37,7 +37,7 @@
   open={true}
   onOpenChange={(o) => !o && onClose()}
   title={`Rename ${roleNoun(pool.role)} "${pool.label}"`}
-  description="Only the label changes. Paths stay at {pool.mount_path}."
+  description="Only the label changes. The mount point stays at {pool.mount_path}."
 >
   <form id="{id}-form" class="grid gap-1" onsubmit={submit}>
     <label for="{id}-label" class="text-muted">Label</label>

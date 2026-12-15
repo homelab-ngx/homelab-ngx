@@ -119,8 +119,8 @@ func backupCmd() *cli.Command {
 			{
 				Name: "add", Usage: "Create a backup (flags go before the name)", ArgsUsage: "<name>",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs only by hand"},
-					&cli.BoolFlag{Name: "disabled", Usage: "create the backup turned off"},
+					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs manually only"},
+					&cli.BoolFlag{Name: "disabled", Usage: "create the backup disabled"},
 					&cli.StringSliceFlag{Name: "dest", Usage: "destination name or id (repeatable)"},
 					&cli.StringSliceFlag{Name: "stack", Usage: "include a stack (repeatable)"},
 					&cli.StringSliceFlag{Name: "skip-folder", Usage: "skip a recommended directory of an included stack as <stack>:<key> (repeatable)"},
@@ -164,7 +164,7 @@ func backupCmd() *cli.Command {
 				Name: "set", Usage: "Change a backup's settings, destinations or sources (flags go before the name)", ArgsUsage: "<backup>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "name", Usage: "rename the backup"},
-					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs only by hand"},
+					&cli.StringFlag{Name: "schedule", Usage: "5-field cron expression; empty runs manually only"},
 					&cli.StringSliceFlag{Name: "dest", Usage: "replace destinations with these names or ids (repeatable)"},
 					&cli.StringSliceFlag{Name: "add-stack", Usage: "add a stack source (repeatable)"},
 					&cli.StringSliceFlag{Name: "rm-stack", Usage: "remove a stack source (repeatable)"},
@@ -240,7 +240,7 @@ func backupCmd() *cli.Command {
 					return emit(c, b, "Updated backup "+b.Name)
 				}),
 			},
-			{Name: "rm", Usage: "Delete a backup; its runs stay in the history", ArgsUsage: "<backup>",
+			{Name: "rm", Usage: "Delete a backup configuration; existing snapshots and copies at destinations are retained", ArgsUsage: "<backup>",
 				Action: one("homelab backup rm <backup>", func(c *cli.Context, id int64, ref string) error {
 					if err := send(c.Context, http.MethodDelete, backupPath(id, ""), nil); err != nil {
 						return err
@@ -256,7 +256,7 @@ func backupCmd() *cli.Command {
 					return emit(c, started, fmt.Sprintf("Started backup %s (run %d). Follow it: homelab backup run-show %d --watch",
 						ref, started.RunId, started.RunId))
 				})},
-			{Name: "cancel", Usage: "Stop a backup's run or preview; files already copied stay at the destination", ArgsUsage: "<backup>",
+			{Name: "cancel", Usage: "Stop a running backup or preview; files already copied at the destination are retained", ArgsUsage: "<backup>",
 				Action: one("homelab backup cancel <backup>", func(c *cli.Context, id int64, ref string) error {
 					if err := send(c.Context, http.MethodPost, backupPath(id, "/cancel"), nil); err != nil {
 						return err
@@ -654,7 +654,7 @@ func destCmd() *cli.Command {
 					return emit(c, out, "Updated destination "+out.Name)
 				}),
 			},
-			{Name: "rm", Usage: "Remove a destination no backup uses", ArgsUsage: "<destination>",
+			{Name: "rm", Usage: "Remove an unused destination; existing snapshots and copies there are retained", ArgsUsage: "<destination>",
 				Action: one("homelab backup dest rm <destination>", func(c *cli.Context, d backups.Destination) error {
 					if err := send(c.Context, http.MethodDelete, destPath(d.Id, ""), nil); err != nil {
 						return err
@@ -1155,7 +1155,7 @@ func printPreview(name string, p backups.BackupPreview) error {
 // previewLine is one line about a preview in flight.
 func previewLine(p backups.BackupPreview) string {
 	if p.Progress == nil {
-		return "getting ready..."
+		return "preparing..."
 	}
 	return fmt.Sprintf("%s -> %s: %d files compared", p.Progress.Folder, p.Progress.Destination, p.Progress.FilesDone)
 }

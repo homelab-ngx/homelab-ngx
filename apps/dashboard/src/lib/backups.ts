@@ -216,74 +216,74 @@ export interface State {
 
 /** What a backup's row says first. */
 export function backupState(b: Backup): State {
-  if (b.running) return { tone: "info", label: "running" };
-  if (b.previewing) return { tone: "info", label: "previewing" };
-  if (!b.enabled) return { tone: "idle", label: "off" };
+  if (b.running) return { tone: "info", label: "Running" };
+  if (b.previewing) return { tone: "info", label: "Previewing" };
+  if (!b.enabled) return { tone: "idle", label: "Disabled" };
   switch (b.last_run?.result) {
     case "failure":
-      return { tone: "bad", label: "failed" };
+      return { tone: "bad", label: "Failed" };
     case "partial":
-      return { tone: "warn", label: "partial" };
+      return { tone: "warn", label: "Partially completed" };
     case "cancelled":
-      return { tone: "warn", label: "stopped" };
+      return { tone: "warn", label: "Canceled" };
   }
-  if (b.overdue) return { tone: "warn", label: "overdue" };
-  if (b.last_run?.result === "success") return { tone: "ok", label: "ok" };
-  if (!b.last_run) return { tone: "idle", label: "never run" };
-  return { tone: "idle", label: "unknown" };
+  if (b.overdue) return { tone: "warn", label: "Overdue" };
+  if (b.last_run?.result === "success") return { tone: "ok", label: "OK" };
+  if (!b.last_run) return { tone: "idle", label: "Never run" };
+  return { tone: "idle", label: "Unknown" };
 }
 
 export const RUN_STATE: Record<Run["result"], State> = {
-  running: { tone: "info", label: "running" },
-  success: { tone: "ok", label: "ok" },
-  partial: { tone: "warn", label: "partial" },
-  failure: { tone: "bad", label: "failed" },
-  cancelled: { tone: "warn", label: "stopped" },
-  unknown: { tone: "idle", label: "unknown" },
+  running: { tone: "info", label: "Running" },
+  success: { tone: "ok", label: "OK" },
+  partial: { tone: "warn", label: "Partially completed" },
+  failure: { tone: "bad", label: "Failed" },
+  cancelled: { tone: "warn", label: "Canceled" },
+  unknown: { tone: "idle", label: "Unknown" },
 };
 
 export const ITEM_STATE: Record<RunItem["result"], State> = {
-  pending: { tone: "idle", label: "waiting" },
-  running: { tone: "info", label: "copying" },
-  success: { tone: "ok", label: "ok" },
-  partial: { tone: "warn", label: "partial" },
-  failure: { tone: "bad", label: "failed" },
-  skipped: { tone: "idle", label: "skipped" },
-  cancelled: { tone: "warn", label: "stopped" },
+  pending: { tone: "idle", label: "Waiting" },
+  running: { tone: "info", label: "Copying" },
+  success: { tone: "ok", label: "OK" },
+  partial: { tone: "warn", label: "Partially completed" },
+  failure: { tone: "bad", label: "Failed" },
+  skipped: { tone: "idle", label: "Skipped" },
+  cancelled: { tone: "warn", label: "Canceled" },
 };
 
 export const STEP_STATE: Record<RunStep["result"], State> = {
-  pending: { tone: "idle", label: "waiting" },
-  running: { tone: "info", label: "running" },
-  success: { tone: "ok", label: "done" },
-  partial: { tone: "warn", label: "partial" },
-  failure: { tone: "bad", label: "failed" },
-  skipped: { tone: "idle", label: "skipped" },
-  cancelled: { tone: "warn", label: "stopped" },
+  pending: { tone: "idle", label: "Waiting" },
+  running: { tone: "info", label: "Running" },
+  success: { tone: "ok", label: "Completed" },
+  partial: { tone: "warn", label: "Partially completed" },
+  failure: { tone: "bad", label: "Failed" },
+  skipped: { tone: "idle", label: "Skipped" },
+  cancelled: { tone: "warn", label: "Canceled" },
 };
 
 export const CHECK_STATE: Record<DestinationCheck["result"], State> = {
-  running: { tone: "info", label: "checking" },
-  success: { tone: "ok", label: "ok" },
-  failure: { tone: "bad", label: "failed" },
-  cancelled: { tone: "warn", label: "stopped" },
-  unknown: { tone: "idle", label: "unknown" },
+  running: { tone: "info", label: "Checking" },
+  success: { tone: "ok", label: "OK" },
+  failure: { tone: "bad", label: "Failed" },
+  cancelled: { tone: "warn", label: "Canceled" },
+  unknown: { tone: "idle", label: "Unknown" },
 };
 
 export const RESTORE_STATE: Record<RestoreOperation["result"], State> = {
-  running: { tone: "info", label: "restoring" },
-  success: { tone: "ok", label: "ok" },
-  partial: { tone: "warn", label: "partial" },
-  failure: { tone: "bad", label: "failed" },
-  cancelled: { tone: "warn", label: "stopped" },
+  running: { tone: "info", label: "Restoring" },
+  success: { tone: "ok", label: "Completed" },
+  partial: { tone: "warn", label: "Partially completed" },
+  failure: { tone: "bad", label: "Failed" },
+  cancelled: { tone: "warn", label: "Canceled" },
 };
 
 export const RESTORE_ITEM_STATE: Record<RestoreStackItem["result"], State> = {
-  pending: { tone: "idle", label: "waiting" },
-  running: { tone: "info", label: "restoring" },
-  success: { tone: "ok", label: "ok" },
-  failure: { tone: "bad", label: "failed" },
-  cancelled: { tone: "warn", label: "stopped" },
+  pending: { tone: "idle", label: "Waiting" },
+  running: { tone: "info", label: "Restoring" },
+  success: { tone: "ok", label: "Completed" },
+  failure: { tone: "bad", label: "Failed" },
+  cancelled: { tone: "warn", label: "Canceled" },
 };
 
 export const RESTORE_PHASE_LABEL: Record<RestoreStackItem["phase"], string> = {
@@ -329,7 +329,7 @@ const RESULT_TONE: Record<Run["result"], DayTone> = {
   unknown: "bad",
   running: "run",
 };
-const DAY_WORD: Record<DayTone, string> = { ok: "OK", warn: "Partly failed", bad: "Failed", run: "Running", none: "Did not run" };
+const DAY_WORD: Record<DayTone, string> = { ok: "OK", warn: "Partially completed", bad: "Failed", run: "Running", none: "Did not run" };
 
 /**
  * One mark per calendar day, oldest first and today last. A day takes its
@@ -359,7 +359,7 @@ export function dayMarks(runs: Run[], now = new Date(), days = 14): DayMark[] {
     }
     const tone = RESULT_TONE[newest.result];
     // A stopped run marks the day like a partly failed one, and says what it was.
-    let label = `${name}: ${newest.result === "cancelled" ? "Stopped" : DAY_WORD[tone]}`;
+    let label = `${name}: ${newest.result === "cancelled" ? "Canceled" : DAY_WORD[tone]}`;
     if (list.length === 1 && newest.result !== "running") label += `, ${duration(newest.started_at, newest.finished_at)}, ${bytes(newest.bytes)}`;
     out.push({ key, tone, run: newest, runs: list.length, label });
   }
@@ -375,9 +375,9 @@ export function covers(sources: { kind: SourceInput["kind"] }[]): string {
   const stack = sources.filter((s) => s.kind === "stack").length;
   const path = sources.filter((s) => s.kind === "path").length;
   const parts = [
-    sources.some((s) => s.kind === "server") ? "Server settings" : "",
+    sources.some((s) => s.kind === "server") ? "Server Settings" : "",
     stack ? plural(stack, "stack") : "",
-    path ? plural(path, "other folder") : "",
+    path ? (path === 1 ? "1 other directory" : `${path} other directories`) : "",
   ].filter(Boolean);
   return parts.join(", ") || "Nothing yet";
 }
@@ -550,7 +550,7 @@ export function draftProblem(d: BackupDraft): string {
   if (d.schedule.mode === "custom" && d.schedule.cron.trim().split(/\s+/).length !== 5)
     return "A cron schedule has five parts, like 0 4 * * *.";
   const paths = d.sources.filter((s) => s.kind === "path" && s.path.trim());
-  if (paths.some((s) => !s.path.trim().startsWith("/"))) return "Folder paths must start with /.";
+  if (paths.some((s) => !s.path.trim().startsWith("/"))) return "Directory paths must start with /.";
   return "";
 }
 

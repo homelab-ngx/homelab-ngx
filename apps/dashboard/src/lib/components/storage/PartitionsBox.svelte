@@ -23,7 +23,7 @@
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="partitions-h">
   <h2 id="partitions-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
     <Help label="Partitions">
-      A partition with another file system, for copying files in a terminal. A stack's folders cannot be on it. Its data is on one disk.
+      A partition with another file system, for copying files in a terminal. A stack's directories cannot be on it. Its data is on one disk.
     </Help>
   </h2>
   <div class="overflow-x-auto">
@@ -45,8 +45,8 @@
             <td class="px-3 py-2">
               <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <a class="link [overflow-wrap:anywhere]" href={browseHref(part.mountdir)} title={part.mountdir}>{part.mount_name}</a>
-                <Pill tone="warn">no parity</Pill>
-                {#if part.read_only}<Pill tone="idle">read-only</Pill>{/if}
+                <Pill tone="warn">No parity</Pill>
+                {#if part.read_only}<Pill tone="idle">Read-only</Pill>{/if}
               </span>
               {#if users.length > 0}
                 <span class="mt-1 flex flex-wrap gap-1 sm:hidden"><StackChips names={users} {stacks} /></span>
@@ -74,7 +74,7 @@
                 items={[
                   { label: part.auto_mount ? "Stop Mounting at Startup" : "Mount at Startup", disabled: busy, onSelect: () => onAutoMount(part, !part.auto_mount) },
                   {
-                    label: "Unmount Partition…",
+                    label: "Unmount Partition",
                     danger: true,
                     disabled: busy || users.length > 0,
                     title: users.length > 0 ? "Stacks use this partition." : undefined,

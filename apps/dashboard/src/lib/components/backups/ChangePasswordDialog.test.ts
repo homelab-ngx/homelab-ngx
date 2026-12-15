@@ -33,7 +33,7 @@ describe("ChangePasswordDialog", () => {
 
     const button = screen.getByRole("button", { name: "Change Password" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("Type Offsite to change it"), { target: { value: "Offsite" } });
+    await fireEvent.input(screen.getByLabelText("Type Offsite to confirm"), { target: { value: "Offsite" } });
     await fireEvent.input(screen.getByPlaceholderText("Generated"), { target: { value: "short" } });
     expect(screen.getByText(/12 to 128 characters/)).toBeTruthy();
     expect(button.disabled).toBe(true);
@@ -55,7 +55,7 @@ describe("ChangePasswordDialog", () => {
     } as never);
     const onChanged = vi.fn();
     render(ChangePasswordDialog, { props: { destination: dest, onChanged, onClose: () => {} } });
-    await fireEvent.input(screen.getByLabelText("Type Offsite to change it"), { target: { value: "Offsite" } });
+    await fireEvent.input(screen.getByLabelText("Type Offsite to confirm"), { target: { value: "Offsite" } });
     await fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
 
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/backup copies to it/));

@@ -123,20 +123,20 @@ describe("keep", () => {
 });
 
 describe("backupState", () => {
-  it("puts running first, then off, then the last result", () => {
-    expect(backupState(backup({ running: true, enabled: false })).label).toBe("running");
-    expect(backupState(backup({ enabled: false, last_run: run("failure") })).label).toBe("off");
-    expect(backupState(backup({ last_run: run("failure"), overdue: true }))).toEqual({ tone: "bad", label: "failed" });
-    expect(backupState(backup({ last_run: run("partial") })).label).toBe("partial");
-    expect(backupState(backup({ last_run: run("success"), overdue: true })).label).toBe("overdue");
-    expect(backupState(backup({ last_run: run("success") }))).toEqual({ tone: "ok", label: "ok" });
-    expect(backupState(backup()).label).toBe("never run");
+  it("puts running first, then disabled, then the last result", () => {
+    expect(backupState(backup({ running: true, enabled: false })).label).toBe("Running");
+    expect(backupState(backup({ enabled: false, last_run: run("failure") })).label).toBe("Disabled");
+    expect(backupState(backup({ last_run: run("failure"), overdue: true }))).toEqual({ tone: "bad", label: "Failed" });
+    expect(backupState(backup({ last_run: run("partial") })).label).toBe("Partially completed");
+    expect(backupState(backup({ last_run: run("success"), overdue: true })).label).toBe("Overdue");
+    expect(backupState(backup({ last_run: run("success") }))).toEqual({ tone: "ok", label: "OK" });
+    expect(backupState(backup()).label).toBe("Never run");
   });
 });
 
 describe("covers", () => {
   it("counts by kind", () => {
-    expect(covers([{ kind: "server" }, { kind: "stack" }, { kind: "stack" }, { kind: "path" }])).toBe("Server settings, 2 stacks, 1 other folder");
+    expect(covers([{ kind: "server" }, { kind: "stack" }, { kind: "stack" }, { kind: "path" }])).toBe("Server Settings, 2 stacks, 1 other directory");
     expect(covers([])).toBe("Nothing yet");
   });
 });
@@ -467,8 +467,8 @@ describe("dayMarks", () => {
   it("shows a day by its latest run when that one went worse", () => {
     const day = (h: number) => new Date(2026, 10, 16, h);
     const after = (res: Run["result"]) => dayMarks([r(1, day(4), "success"), r(2, day(5), res)], now)[13]!;
-    expect(after("cancelled")).toMatchObject({ tone: "warn", label: "16 Nov: Stopped", runs: 2 });
-    expect(after("partial")).toMatchObject({ tone: "warn", label: "16 Nov: Partly failed", runs: 2 });
+    expect(after("cancelled")).toMatchObject({ tone: "warn", label: "16 Nov: Canceled", runs: 2 });
+    expect(after("partial")).toMatchObject({ tone: "warn", label: "16 Nov: Partially completed", runs: 2 });
     expect(after("failure")).toMatchObject({ tone: "bad", label: "16 Nov: Failed", runs: 2 });
   });
 
@@ -477,13 +477,13 @@ describe("dayMarks", () => {
     expect(d).toMatchObject({ tone: "ok", label: "16 Nov: OK, 1 min 30 s, 212 MB" });
   });
 
-  it("counts unknown runs as failed, partial as partly failed, and a stopped run as neither", () => {
+  it("counts unknown runs as failed, partial as partially completed, and a canceled run as neither", () => {
     const tone = (res: Run["result"]) => dayMarks([r(1, new Date(2026, 10, 16, 4), res)], now)[13]!.tone;
     expect([tone("cancelled"), tone("unknown"), tone("failure"), tone("partial")]).toEqual(["warn", "bad", "bad", "warn"]);
     const day = (h: number) => new Date(2026, 10, 16, h);
-    expect(dayMarks([r(1, day(4), "cancelled")], now)[13]!.label).toMatch(/^16 Nov: Stopped/);
-    expect(dayMarks([r(1, day(4), "cancelled"), r(2, day(5), "partial")], now)[13]).toMatchObject({ label: "16 Nov: Partly failed", runs: 2 });
-    expect(dayMarks([r(1, day(4), "partial"), r(2, day(5), "cancelled")], now)[13]).toMatchObject({ label: "16 Nov: Stopped", runs: 2 });
+    expect(dayMarks([r(1, day(4), "cancelled")], now)[13]!.label).toMatch(/^16 Nov: Canceled/);
+    expect(dayMarks([r(1, day(4), "cancelled"), r(2, day(5), "partial")], now)[13]).toMatchObject({ label: "16 Nov: Partially completed", runs: 2 });
+    expect(dayMarks([r(1, day(4), "partial"), r(2, day(5), "cancelled")], now)[13]).toMatchObject({ label: "16 Nov: Canceled", runs: 2 });
   });
 
   it("shows a run in flight over whatever finished before it that day", () => {

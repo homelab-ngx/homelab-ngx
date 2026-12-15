@@ -50,7 +50,7 @@
   <section class="mt-5" aria-labelledby="preview-heading">
     <h2 id="preview-heading" class="font-semibold">Preview</h2>
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Pill tone={st.tone}>{p.result === "success" ? "done" : st.label}</Pill>
+      <Pill tone={st.tone}>{p.result === "success" ? "Completed" : st.label}</Pill>
       <p class="text-muted">Nothing was copied.</p>
     </div>
     <dl class="mt-2 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-5">
@@ -75,7 +75,7 @@
           </div>
           <p class="mt-1 text-xs text-muted tabular-nums">{p.progress.files_done} {p.progress.files_done === 1 ? "file" : "files"} compared</p>
         {:else}
-          <p>Getting ready…</p>
+          <p>Preparing…</p>
         {/if}
       </div>
     {/if}
@@ -102,7 +102,7 @@
             <table class="w-full border-collapse text-left">
               <thead>
                 <tr class="border-b border-line bg-sunken">
-                  <th scope="col" class="label px-3 py-1.5">Folder</th>
+                  <th scope="col" class="label px-3 py-1.5">Directory</th>
                   <th scope="col" class="label px-3 py-1.5 text-right">New</th>
                   <th scope="col" class="label px-3 py-1.5 text-right">Changed</th>
                   <th scope="col" class="label px-3 py-1.5 text-right max-sm:hidden">Unchanged</th>

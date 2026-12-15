@@ -14,14 +14,14 @@
   const pct = $derived(p ? percent(p.bytes_done, p.bytes_total) : null);
   const preparing = $derived(!!run && run.items.length === 0);
   /** Before the first folder starts there is only a word, no figures. */
-  const waiting = $derived(!run ? "Loading…" : preparing ? "Getting ready…" : !p ? "Working…" : "");
+  const waiting = $derived(!run ? "Loading…" : preparing ? "Preparing…" : !p ? "Working…" : "");
 </script>
 
 <div class={compact ? "mt-1 min-w-40" : ""} role="status">
   {#if p && !compact}
     <p>Copying {p.folder} to {p.destination}.</p>
   {:else if preparing && !compact}
-    <p>Getting ready: stacks prepare their data and the host saves its settings.</p>
+    <p>Preparing: stacks run prepare units and the host saves Server Settings.</p>
   {/if}
   {#if p}
     <div
@@ -38,7 +38,7 @@
   {#if p}
     <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs tabular-nums">
       {#if compact}
-        <dt class="text-muted max-md:hidden">Folder</dt>
+        <dt class="text-muted max-md:hidden">Directory</dt>
         <dd class="truncate max-md:hidden" title={p.folder}>{p.folder}</dd>
       {/if}
       <dt class="text-muted">Copied</dt>

@@ -28,7 +28,7 @@ describe("RunStrip", () => {
     expect(screen.getByRole("list", { name: "Photos: the last 14 days" }).children).toHaveLength(14);
     expect(screen.getByRole("link", { name: "12 Nov: OK, 6 min, 212 MB" }).getAttribute("href")).toBe("/backups/1?run=7");
     expect(screen.getByRole("link", { name: /^15 Nov: Failed/ }).getAttribute("href")).toBe("/backups/1?run=8");
-    expect(screen.getByRole("link", { name: /^16 Nov: Partly failed/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^16 Nov: Partially completed/ })).toBeTruthy();
     expect(screen.getByText("14 Nov: did not run")).toBeTruthy();
   });
 

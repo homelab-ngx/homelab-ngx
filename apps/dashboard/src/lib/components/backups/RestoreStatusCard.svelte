@@ -37,7 +37,7 @@
           disabled={cancelling}
           onclick={() => onCancel(operation.id)}
         >
-          Stop Restore…
+          Stop Restore
         </button>
       {:else if onDismiss}
         <button type="button" class="btn btn-sm" onclick={onDismiss}>Dismiss</button>

@@ -85,16 +85,16 @@ export interface DiskState {
 
 export function diskState(d: Disk): DiskState {
   const h = d.health;
-  if (!h) return { tone: "idle", word: "unchecked" };
-  if (!h.passed) return { tone: "bad", word: "failing" };
-  if (h.bad_sectors > 0) return { tone: "warn", word: "bad sectors" };
-  return { tone: "ok", word: "healthy" };
+  if (!h) return { tone: "idle", word: "Unchecked" };
+  if (!h.passed) return { tone: "bad", word: "Failing" };
+  if (h.bad_sectors > 0) return { tone: "warn", word: "Bad sectors" };
+  return { tone: "ok", word: "Healthy" };
 }
 
 /** Disk health in a pool: includes bcachefs member state alongside SMART health. */
 export function poolDiskState(d: Disk): DiskState {
-  if (d.state === "failed") return { tone: "bad", word: "failed" };
-  if (d.state === "ro") return { tone: "warn", word: "read-only" };
+  if (d.state === "failed") return { tone: "bad", word: "Failed" };
+  if (d.state === "ro") return { tone: "warn", word: "Read-only" };
   return diskState(d);
 }
 
@@ -263,13 +263,13 @@ export function hostTree(listings: Record<string, Entry[]>, expanded: ReadonlySe
   return rows;
 }
 
-/** Why a new file cannot be at rel in the host editor's folder; "" when it can. The daemon checks the rest. */
+/** Why a new file cannot be at rel in the host editor's directory; "" when it can. The daemon checks the rest. */
 export function hostPathProblem(rel: string, rows: TreeRow[]): string {
-  if (!rel) return "Give the file a name.";
-  if (rel.startsWith("/")) return "Leave out the leading /.";
+  if (!rel) return "Enter a file name.";
+  if (rel.startsWith("/")) return "Enter a relative path without a leading /.";
   const parts = rel.split("/");
-  if (parts.some((p) => p === "" || p === "." || p === "..")) return "No empty parts, ./ or ../.";
-  if (rows.some((r) => r.path === rel)) return `${rel} is already there.`;
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return "Path cannot contain empty segments, ./, or ../.";
+  if (rows.some((r) => r.path === rel)) return `${rel} already exists.`;
   return "";
 }
 
@@ -416,11 +416,11 @@ export interface PreparedBase {
 }
 
 const baseState: Record<Schema<"StackBase">["state"], [string, PreparedBase["tone"]]> = {
-  queued: ["queued", "info"],
-  building: ["building", "info"],
-  ready: ["ready", "ok"],
-  failed: ["failed", "bad"],
-  low_disk: ["low disk", "warn"],
+  queued: ["Queued", "info"],
+  building: ["Building", "info"],
+  ready: ["Ready", "ok"],
+  failed: ["Failed", "bad"],
+  low_disk: ["Low disk", "warn"],
 };
 
 export const preparedBases = (s: Schema<"NixStore">): PreparedBase[] =>

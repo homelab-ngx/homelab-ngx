@@ -98,7 +98,7 @@ describe("SubvolumeProfileDialog", () => {
       });
       expect(screen.getByText("Custom bcachefs targets are set.")).toBeTruthy();
 
-      await fireEvent.click(screen.getByRole("radio", { name: /2\s*default/ }));
+      await fireEvent.click(screen.getByRole("radio", { name: /2\s*Default/ }));
       await fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(patch).toHaveBeenCalledWith("/storage/subvolume", {

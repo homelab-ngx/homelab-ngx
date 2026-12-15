@@ -103,7 +103,7 @@
 
     <dl class="flex gap-1.5">
       <dt class="text-muted">
-        <Help label="Mounted at">The lowest free path of the role. It never changes; the label can.</Help>
+        <Help label="Mount Point">The lowest free path of the role. It never changes; the label can.</Help>
       </dt>
       <dd>{path || "–"}</dd>
     </dl>
@@ -148,8 +148,8 @@
 
     {#if erased.length > 0}
       <div class="grid gap-1">
-        <p class="text-warn">Everything on {erased.map((d) => d.name).join(", ")} is erased.</p>
-        <label for="{id}-typed" class="text-muted">Type {named}</label>
+        <p class="text-warn">Everything on {erased.map((d) => d.name).join(", ")} will be permanently erased.</p>
+        <label for="{id}-typed" class="text-muted">Type {named} to confirm</label>
         <input id="{id}-typed" class="input" autocomplete="off" spellcheck="false" bind:value={typed} />
       </div>
     {/if}

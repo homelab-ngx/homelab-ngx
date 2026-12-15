@@ -51,7 +51,7 @@ describe("AppDataBox", () => {
       },
     });
 
-    expect(screen.getByText("no snapshot support")).toBeTruthy();
+    expect(screen.getByText("No snapshot support")).toBeTruthy();
     expect(screen.queryByText("system disk")).toBeNull();
     expect(screen.getByText("App data is on the system disk. Backups cannot snapshot it.")).toBeTruthy();
   });
@@ -60,12 +60,12 @@ describe("AppDataBox", () => {
     render(AppDataBox, {
       props: { appData: { ...configured, mounted: false }, pools: [cachePool], onSetup: vi.fn() },
     });
-    expect(screen.getByText("not mounted")).toBeTruthy();
+    expect(screen.getByText("Not mounted")).toBeTruthy();
 
     cleanup();
     render(AppDataBox, {
       props: { appData: { ...configured, read_only: true }, pools: [cachePool], onSetup: vi.fn() },
     });
-    expect(screen.getByText("read-only")).toBeTruthy();
+    expect(screen.getByText("Read-only")).toBeTruthy();
   });
 });

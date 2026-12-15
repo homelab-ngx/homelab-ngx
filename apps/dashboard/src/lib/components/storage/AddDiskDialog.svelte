@@ -58,8 +58,8 @@
     {/if}
     {#if disk?.contents}
       <div class="grid gap-1">
-        <p class="text-warn">Everything on {disk.name} is erased.</p>
-        <label for="{id}-typed" class="text-muted">Type {pool.label}</label>
+        <p class="text-warn">Everything on {disk.name} will be permanently erased.</p>
+        <label for="{id}-typed" class="text-muted">Type {pool.label} to confirm</label>
         <input id="{id}-typed" class="input" autocomplete="off" spellcheck="false" bind:value={typed} />
       </div>
     {/if}
@@ -67,7 +67,7 @@
   </form>
   {#snippet actions()}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={!ready || add.isPending}>
-      {add.isPending ? "Adding…" : "Add Disk"}
+      {add.isPending ? "Adding…" : disk?.contents ? "Erase and Add Disk" : "Add Disk"}
     </button>
   {/snippet}
 </Modal>

@@ -47,11 +47,11 @@ describe("PoolBox", () => {
 
   it("names an unmounted or read-only array's state in words", () => {
     render(PoolBox, { props: props(pool({ state: "unmounted" })) });
-    expect(screen.getByText("unmounted")).toBeTruthy();
+    expect(screen.getByText("Unmounted")).toBeTruthy();
     expect(screen.queryByTitle("Mounted")).toBeNull();
     cleanup();
     render(PoolBox, { props: props(pool({ read_only: true })) });
-    expect(screen.getByText("read-only")).toBeTruthy();
+    expect(screen.getByText("Read-only")).toBeTruthy();
     expect(screen.queryByTitle("Mounted")).toBeNull();
   });
 

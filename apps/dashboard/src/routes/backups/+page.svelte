@@ -107,8 +107,8 @@
   const askCancelRestore = (id: number) =>
     (confirm = {
       title: "Stop Restore",
-      body: "The current stack restore stops and remaining stacks are cancelled. Stacks already restored stay installed.",
-      label: "Stop",
+      body: "The current stack restore will stop and remaining stacks will be canceled. Restored stacks remain installed.",
+      label: "Stop Restore",
       run: () => call(api.POST("/backup-restores/{id}/cancel", at(id))),
     });
 
@@ -128,8 +128,8 @@
   const askStop = (b: Backup) =>
     (confirm = {
       title: b.previewing ? `Stop Preview of "${b.name}"` : `Stop Run of "${b.name}"`,
-      body: b.previewing ? "The preview ends without a result." : "The run ends now. Files already copied stay at the destination.",
-      label: "Stop",
+      body: b.previewing ? "The preview will end without a result." : "The run will stop now. Files already copied will be retained at the destination.",
+      label: b.previewing ? "Stop Preview" : "Stop Run",
       run: () => call(api.POST("/backups/{id}/cancel", at(b.id))),
     });
   const runHref = (b: Backup) => (run: number) => `/backups/${b.id}?run=${run}`;
@@ -138,7 +138,7 @@
     form = null;
     confirm = {
       title: `Delete Backup "${b.name}"`,
-      body: "The backup and its schedule are deleted. Files already copied stay at its destinations.",
+      body: "The backup configuration and schedule will be permanently deleted. Existing snapshots and copies will be retained.",
       label: "Delete",
       run: () => call(api.DELETE("/backups/{id}", at(b.id))),
     };
@@ -146,7 +146,7 @@
   const askDeleteDestination = (d: Destination) =>
     (confirm = {
       title: `Remove Destination "${d.name}"`,
-      body: "The destination and its stored keys are removed. Files already copied there stay.",
+      body: "The destination and its stored credentials will be removed. Existing snapshots and copies will be retained.",
       label: "Remove",
       run: () => call(api.DELETE("/backup-destinations/{id}", at(d.id))),
     });
@@ -170,10 +170,10 @@
 
   /** A destination's row state: the last test's answer, else whether it is ready for runs. */
   function destinationState(d: Destination, t: Schema<"DestinationTest"> | "running" | undefined): { tone: Tone; label: string } {
-    if (t === "running") return { tone: "info", label: "testing" };
-    if (t) return t.ok ? { tone: "ok", label: "tested" } : { tone: "bad", label: "failed" };
-    if (d.kind === "restic" && !d.password_confirmed) return { tone: "warn", label: "skipped" };
-    return d.used_by.length > 0 ? { tone: "ok", label: "ready" } : { tone: "idle", label: "unused" };
+    if (t === "running") return { tone: "info", label: "Testing" };
+    if (t) return t.ok ? { tone: "ok", label: "Tested" } : { tone: "bad", label: "Failed" };
+    if (d.kind === "restic" && !d.password_confirmed) return { tone: "warn", label: "Skipped" };
+    return d.used_by.length > 0 ? { tone: "ok", label: "Ready" } : { tone: "idle", label: "Unused" };
   }
 
   function destinationSaved(created: Schema<"DestinationCreated">) {
@@ -245,7 +245,7 @@
     <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Pill tone="warn">not backed up</Pill>
+          <Pill tone="warn">Not backed up</Pill>
           <p>
             <Help label="{missing.length} stack{missing.length === 1 ? '' : 's'}">
               Running stacks are not copied until they are added to a backup, so nothing uploads unasked.
@@ -413,7 +413,7 @@
                   type="button"
                   role="switch"
                   aria-checked={b.enabled}
-                  aria-label="{b.name} turned on"
+                  aria-label="{b.name} enabled"
                   disabled={op.isPending}
                   onclick={() => setEnabled(b, !b.enabled)}
                   class="relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 {b.enabled ? 'bg-accent' : 'bg-line'}"
@@ -421,7 +421,7 @@
                   <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {b.enabled ? 'left-3.5' : 'left-0.5'}"></span>
                 </button>
                 {#if busy(b)}
-                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>{b.previewing ? "Stop Preview…" : "Stop Run…"}</button>
+                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>{b.previewing ? "Stop Preview" : "Stop Run"}</button>
                 {:else}
                   <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run Now</button>
                 {/if}
@@ -430,7 +430,7 @@
                   items={[
                     { label: "Edit Backup", onSelect: () => (form = { backup: b, preselect: [] }) },
                     { label: "Preview Run", disabled: busy(b) || !canPreview(b), onSelect: () => preview(b) },
-                    { label: "Delete Backup…", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
+                    { label: "Delete Backup", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
                   ]}
                 />
               </div>
@@ -470,7 +470,7 @@
             <dt class="text-muted">Last Backup</dt>
             <dd class="whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
             {#if srv.core_version}
-              <dt class="text-muted">Core</dt>
+              <dt class="text-muted">Live Extension Version</dt>
               <dd>{srv.core_version}</dd>
             {/if}
           </dl>
@@ -635,12 +635,12 @@
                               label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
                               onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
                             },
-                            { label: "Change Password…", onSelect: () => (changePassword = d) },
+                            { label: "Change Password", onSelect: () => (changePassword = d) },
                           ]
                         : []),
                       { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
                       {
-                        label: "Remove Destination…",
+                        label: "Remove Destination",
                         danger: true,
                         disabled: d.used_by.length > 0,
                         title: d.used_by.length > 0 ? "Backups use this destination." : undefined,

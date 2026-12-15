@@ -49,7 +49,7 @@
               <span>{d.name}</span>
               <span class="ml-1.5 text-muted max-sm:ml-0 max-sm:block max-sm:text-xs">{d.parent ? `Partition of ${d.parent}` : d.friendly_name || d.model || ""}</span>
             </td>
-            <td class="px-3 py-2 max-sm:hidden {d.contents ? '' : 'text-muted'}">{d.contents || "nothing"}</td>
+            <td class="px-3 py-2 max-sm:hidden {d.contents ? '' : 'text-muted'}">{d.contents || "Empty"}</td>
             <td class="px-3 py-2"><Pill tone={st.tone}>{st.word}</Pill></td>
             <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden {h && h.temperature_c >= 55 ? 'text-warn' : ''}">{h ? `${h.temperature_c} °C` : "–"}</td>
             <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">{h ? h.power_on_hours.toLocaleString() : "–"}</td>

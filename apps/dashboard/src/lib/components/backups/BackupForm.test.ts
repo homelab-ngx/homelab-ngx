@@ -65,7 +65,7 @@ describe("BackupForm", () => {
     await fireEvent.click(screen.getByLabelText(/^Server Settings/));
     await fireEvent.click(screen.getByLabelText(/Backblaze/));
     // A restic destination whose recovery kit is not saved offers the way to save it.
-    await fireEvent.click(screen.getByRole("button", { name: "Save Recovery Kit…" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save Recovery Kit" }));
     expect(onConfirmPassword).toHaveBeenCalledWith(destinations[1]);
 
     expect(save.disabled).toBe(false);

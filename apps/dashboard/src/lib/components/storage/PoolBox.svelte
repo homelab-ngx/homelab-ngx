@@ -51,9 +51,9 @@
   const metaBlocked = $derived(metadataReconcileBlocked(p));
   const noun = $derived(roleNoun(p.role));
 
-  const roleWord = { fast: "fast disk", storage: "storage disk", "": "–" } as const;
-  /** The removal's state, one plain word per phase. */
-  const phaseWord = { moving: "moving files", removing: "removing", erasing: "erasing", done: "removed", failed: "failed" } as const;
+  const roleWord = { fast: "Fast disk", storage: "Storage disk", "": "–" } as const;
+  /** The removal's state, one plain phrase per phase. */
+  const phaseWord = { moving: "Moving files", removing: "Removing", erasing: "Erasing", done: "Removed", failed: "Failed" } as const;
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
 </script>
 
@@ -102,7 +102,7 @@
       </span>
     {:else}
       <span class="text-muted">{p.mountdir || p.mount_path}</span>
-      <Pill tone={p.read_only ? "bad" : "idle"}>{p.read_only ? "read-only" : "unmounted"}</Pill>
+      <Pill tone={p.read_only ? "bad" : "idle"}>{p.read_only ? "Read-only" : "Unmounted"}</Pill>
     {/if}
     {#if appDataPath}
       <Tooltip class="inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
@@ -116,7 +116,7 @@
           {#if p.data_replicas > 1}
             Each copy is on a different disk, so one disk can fail without losing files. Sizes on this page count one copy.
           {:else}
-            If a disk fails, the files on it are gone and only backups still have them.
+            If a disk fails, data on it is lost and can only be recovered from backups.
           {/if}
         </Help>
       </span>
@@ -169,7 +169,7 @@
             {@const badCount = h && h.bad_sectors > 0 ? h.bad_sectors : 0}
             <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
               <Pill tone={st.tone}>
-                {#if st.word === "bad sectors" && badCount > 0}
+                {#if st.word === "Bad sectors" && badCount > 0}
                   {badCount} bad sector{badCount === 1 ? "" : "s"}
                 {:else}
                   {st.word}
@@ -179,7 +179,7 @@
               {#if d.friendly_name || d.model}
                 <span class="text-muted">{d.friendly_name || d.model}</span>
               {/if}
-              {#if badCount > 0 && st.word !== "bad sectors"}
+              {#if badCount > 0 && st.word !== "Bad sectors"}
                 <span class="text-xs text-warn">{badCount} bad sector{badCount === 1 ? "" : "s"}</span>
               {/if}
             </li>
@@ -222,7 +222,7 @@
               <td class="px-3 py-2 whitespace-nowrap text-muted max-md:hidden">{d.bcachefs_label || "–"}</td>
               <td class="px-3 py-2 whitespace-nowrap max-md:hidden">{roleWord[role(p, d)]}</td>
               <td class="px-3 py-2">
-                {#if leaving === d.path}<Pill tone="info">leaving</Pill>{:else}<Pill tone={st.tone}>{st.word}</Pill>{/if}
+                {#if leaving === d.path}<Pill tone="info">Leaving</Pill>{:else}<Pill tone={st.tone}>{st.word}</Pill>{/if}
               </td>
               <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden {h && h.temperature_c >= 55 ? 'text-warn' : ''}">{h ? `${h.temperature_c} °C` : "–"}</td>
               <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">{h ? h.power_on_hours.toLocaleString() : "–"}</td>
@@ -235,7 +235,7 @@
               <td class="px-3 py-2 text-right whitespace-nowrap">{bytes(d.size)}</td>
               {#if mounted}
                 <td class="px-3 py-2 text-right">
-                  <RowMenu name={d.name} items={[{ label: "Remove Disk…", danger: true, disabled: running(p.operation), onSelect: () => onRemoveDisk(d) }]} />
+                  <RowMenu name={d.name} items={[{ label: "Remove Disk", danger: true, disabled: running(p.operation), onSelect: () => onRemoveDisk(d) }]} />
                 </td>
               {/if}
             </tr>
@@ -296,9 +296,9 @@
       <span class="ml-auto flex flex-wrap gap-2">
         {#if mounted}
           <button type="button" class="btn btn-sm" disabled={busy || !!blocked} title={blocked || undefined} onclick={onAddDisk}>Add Disk</button>
-          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount {noun}…</button>
+          <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onUnmount}>Unmount {noun}</button>
         {/if}
-        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete {noun}…</button>
+        <button type="button" class="btn btn-sm btn-danger" disabled={busy || !!blocked} title={blocked || undefined} onclick={onDelete}>Delete {noun}</button>
       </span>
     </div>
   {/if}

@@ -261,7 +261,7 @@
     <div role="alert" class="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-3 py-1.5">
       <p>{open} has changed on disk since it was opened.</p>
       <button type="button" class="btn btn-sm ml-auto" onclick={reload}>Reload File</button>
-      <button type="button" class="btn btn-sm btn-danger" onclick={() => save(true)}>Save Anyway</button>
+      <button type="button" class="btn btn-sm btn-danger" onclick={() => save(true)}>Overwrite File</button>
     </div>
   {/if}
 
@@ -290,7 +290,7 @@
         {#if file.error}
           <p role="alert" class="p-4 text-bad">{describe(file.error)}</p>
         {:else if !file.data}
-          <p class="p-4 text-muted">Reading the file…</p>
+          <p class="p-4 text-muted">Reading file…</p>
         {:else if file.data.binary}
           <p class="p-4 text-muted">This file is binary or larger than 1 MB, so it cannot be edited here.</p>
         {:else}
@@ -339,9 +339,9 @@
   }}
   title="Leave Without Saving"
 >
-  <p class="text-muted">You are about to leave the editor. The unsaved edits are lost.</p>
+  <p class="text-muted">Unsaved changes in {unsaved.length} {unsaved.length === 1 ? "file" : "files"} will be discarded.</p>
   {#snippet actions()}
-    <button type="button" class="btn btn-danger" onclick={confirmLeave}>Leave</button>
+    <button type="button" class="btn btn-danger" onclick={confirmLeave}>Discard and Leave</button>
   {/snippet}
 </Modal>
 

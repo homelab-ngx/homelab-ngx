@@ -126,7 +126,7 @@
     if (chosenStacks.length === 0) return "Select at least one stack to restore.";
     for (const st of chosenStacks) {
       if (st.installed && st.newer_commit && !restoreVersion[st.stack]) {
-        return `Tick Restore Version for ${st.stack} (snapshot is from a newer commit).`;
+        return `Select Restore Version for ${st.stack} (snapshot is from a newer commit).`;
       }
       for (const f of st.folders) {
         if (folderNeedsFix(st, f)) {
@@ -225,8 +225,8 @@
     {:else if plan}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs text-muted">
-          <Help label="Folder Targets">
-            State folders go to the default app-data array (or a fresh copy beside an installed stack). Path-variable folders return to their path unless changed or skipped.
+          <Help label="Directory Targets">
+            State directories go to the default app-data array (or a fresh copy beside an installed stack). Path-variable directories return to their path unless changed or skipped.
           </Help>
         </div>
         {#if restorableStacks.length > 1}
@@ -267,20 +267,20 @@
                   <span>{stamp(st.taken_at)}</span>
                 {/if}
                 {#if st.core_version}
-                  <span>Core {st.core_version}</span>
+                  <span>Live Extension {st.core_version}</span>
                 {/if}
                 {#if st.error_code === "update_required"}
-                  <Pill tone="bad">update required</Pill>
+                  <Pill tone="bad">Update required</Pill>
                 {:else if st.error_code === "previous_copy_exists"}
-                  <Pill tone="warn">previous copy</Pill>
+                  <Pill tone="warn">Previous copy</Pill>
                 {:else if st.error_code === "already_installed"}
-                  <Pill tone="warn">installed</Pill>
+                  <Pill tone="warn">Installed</Pill>
                 {:else if st.error_code}
-                  <Pill tone="bad">unavailable</Pill>
+                  <Pill tone="bad">Unavailable</Pill>
                 {:else if st.installed}
-                  <Pill tone="info">installed</Pill>
+                  <Pill tone="info">Installed</Pill>
                 {:else}
-                  <Pill tone="ok">ready</Pill>
+                  <Pill tone="ok">Ready</Pill>
                 {/if}
               </div>
             </div>
@@ -300,7 +300,7 @@
                   <dt class="text-muted">Backup Version</dt>
                   <dd title={st.commit}>{shortRev(st.commit ?? "")}</dd>
                   {#if st.state_dir}
-                    <dt class="text-muted">State Folder</dt>
+                    <dt class="text-muted">State Directory</dt>
                     <dd class="truncate sm:col-span-3" title={st.state_dir}>{st.state_dir}</dd>
                   {/if}
                 </dl>
@@ -317,7 +317,7 @@
                     />
                     <span>
                       <Help label="Restore Settings">
-                        Replace this stack's variables, links, added folders and outbound access from the backup.
+                        Replace this stack's variables, links, added directories and outbound access from the backup.
                       </Help>
                     </span>
                   </label>
@@ -344,7 +344,7 @@
                     <thead>
                       <tr class="border-b border-line bg-sunken">
                         <th scope="col" class="label px-2.5 py-1.5">Restore</th>
-                        <th scope="col" class="label px-2.5 py-1.5">Folder</th>
+                        <th scope="col" class="label px-2.5 py-1.5">Directory</th>
                         <th scope="col" class="label px-2.5 py-1.5">Size</th>
                         <th scope="col" class="label px-2.5 py-1.5">Target</th>
                       </tr>
@@ -399,15 +399,14 @@
                   </table>
                 </div>
               {:else}
-                <p class="mt-2 text-xs text-muted">No data folders in this snapshot.</p>
+                <p class="mt-2 text-xs text-muted">No data directories in this snapshot.</p>
               {/if}
 
               {#if st.installed}
                 <p class="mt-2 text-xs text-muted">
-                  {#if st.autostart}
-                    Old state stays as {st.stack}.old until removed.
-                  {:else}
-                    Start at Boot is off; {st.stack} stays stopped.
+                  Previous copy stays as {st.stack}.old until deleted.
+                  {#if !st.autostart}
+                    Autostart is disabled; {st.stack} stays stopped.
                   {/if}
                 </p>
               {/if}

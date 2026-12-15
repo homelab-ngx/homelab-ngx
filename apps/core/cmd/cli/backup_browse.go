@@ -119,7 +119,7 @@ func browseServerCLI(c *cli.Context, dest backups.Destination, serverID string) 
 	if jsonFlag(c) {
 		return printJSON(res)
 	}
-	fmt.Fprintf(os.Stdout, "Server: %s (%s)   Live Extension: %s\n", res.ServerName, res.ServerId, dash(res.CoreVersion))
+	fmt.Fprintf(os.Stdout, "Server: %s (%s)   Live Extension Version: %s\n", res.ServerName, res.ServerId, dash(res.CoreVersion))
 	if len(res.Stacks) > 0 {
 		fmt.Fprintln(os.Stdout)
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
@@ -221,7 +221,7 @@ func browseSnapshotCLI(c *cli.Context, dest backups.Destination, snapshotID stri
 		fmt.Fprintf(os.Stdout, "Backup:   %s\n", res.Backup)
 	}
 	if res.CoreVersion != "" {
-		fmt.Fprintf(os.Stdout, "Live Extension: %s\n", res.CoreVersion)
+		fmt.Fprintf(os.Stdout, "Live Extension Version: %s\n", res.CoreVersion)
 	}
 	if res.NewerFormat {
 		if res.CoreVersion != "" {

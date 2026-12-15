@@ -38,15 +38,15 @@
   const rows = $derived(browseRows(listing.data?.entries ?? [], figures.data, sort));
   /** The pool columns show while the figures load and once there are some. */
   const measured = $derived(!above && (figures.isPending || !!figures.data?.available));
-  /** Where the folder sizes stand; its help says what the size columns count. */
+  /** Where the directory sizes stand; its help says what the size columns count. */
   const sizesLabel = $derived(
     figures.isPending
-      ? "Measuring folders…"
+      ? "Measuring directories…"
       : figures.data?.available
         ? `Sizes measured ${ago(figures.data.measured_at)}`
         : figures.data?.reason === "failed" || figures.error
-          ? "Folder sizes could not be measured"
-          : "No folder sizes on this disk",
+          ? "Directory sizes could not be measured"
+          : "Directory sizes unavailable on this disk",
   );
   const child = (name: string) => `${here === "/" ? "" : here}/${name}`;
   /** The row whose delete dialog is open. */
@@ -58,11 +58,11 @@
 <p class="text-muted"><a class="link" href="/storage">Storage</a> /</p>
 <h1 class="mt-1 text-xl font-semibold">
   <Help label="Files">
-    The subvolumes and the stacks' folders. A file opens in the editor. Above those folders only the way down to them is listed.
+    Subvolumes and stack directories. Select a file to open it in the editor. Above browse roots, only the path down to them is listed.
   </Help>
 </h1>
 
-<nav aria-label="Folder" class="mt-2 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+<nav aria-label="Directory" class="mt-2 flex flex-wrap items-center gap-x-1 gap-y-0.5">
   {#each trail as c, i (c.path)}
     {#if i > 1}<span class="text-muted" aria-hidden="true">/</span>{/if}
     {#if i === trail.length - 1}
@@ -86,7 +86,7 @@
     </span>
     {#if !above}
       <Help label={sizesLabel}>
-          A folder's size counts data its files share once, before compression and without snapshots. Freed if deleted is the space
+          A directory's size counts data its files share once, before compression and without snapshots. Freed If Deleted is the space
           deleting it returns. Shared is data that files elsewhere also use, so it stays.
       </Help>
     {/if}
@@ -163,18 +163,18 @@
               <td class="px-3 py-2 whitespace-nowrap max-lg:hidden">{r.owner}:{r.group}</td>
               <td class="px-3 py-2 whitespace-nowrap text-muted max-lg:hidden">{r.mode}</td>
               <td class="px-3 py-1 text-right">
-                <RowMenu name={r.name} items={[{ label: r.type === "dir" ? "Delete Folder…" : r.type === "symlink" ? "Delete Link…" : "Delete File…", danger: true, onSelect: () => (deleting = r) }]} />
+                <RowMenu name={r.name} items={[{ label: r.type === "dir" ? "Delete Directory" : r.type === "symlink" ? "Delete Link" : "Delete File", danger: true, onSelect: () => (deleting = r) }]} />
               </td>
             {/if}
           </tr>
         {:else}
-          <tr><td colspan="8" class="px-3 py-3 text-muted">This folder is empty.</td></tr>
+          <tr><td colspan="8" class="px-3 py-3 text-muted">This directory is empty.</td></tr>
         {/each}
       </tbody>
     </table>
   </div>
 {:else}
-  <p class="mt-4 text-muted">Reading the folder…</p>
+  <p class="mt-4 text-muted">Reading directory…</p>
 {/if}
 
 {#if deleting}

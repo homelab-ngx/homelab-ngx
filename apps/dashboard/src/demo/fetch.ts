@@ -1344,7 +1344,7 @@ const posts: Acts<"post"> = {
               newer_commit: false,
               error_code: st?.previous_copy ? "previous_copy_exists" : "",
               error: st?.previous_copy
-                ? `stack "${snap.stack}" already has a previous copy; remove or swap it back before restoring again`
+                ? `stack "${snap.stack}" already has a previous copy; delete or swap it back before restoring again`
                 : "",
               folders: snap.folders.map((f) => ({
                 key: f.key,

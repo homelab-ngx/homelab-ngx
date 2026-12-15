@@ -17,7 +17,7 @@
   }
   let { found, busy, onImport, onErase }: Props = $props();
 
-  const stateWord = { encrypted: "encrypted", member_missing: "member missing" } as const;
+  const stateWord = { encrypted: "Encrypted", member_missing: "Member missing" } as const;
 </script>
 
 <!-- The bcachefs arrays no Cache or Pool records: a part of the Unassigned card. -->
@@ -46,14 +46,14 @@
                 <Pill tone="warn">{stateWord[refusal]}</Pill>
               </span>
             {:else if f.state === "mounted"}
-              <Pill tone="info">mounted</Pill>
+              <Pill tone="info">Mounted</Pill>
             {:else}
-              <Pill tone="idle">not imported</Pill>
+              <Pill tone="idle">Not imported</Pill>
             {/if}
           </td>
           <td class="px-3 py-2 max-sm:hidden">{f.disks.map((d) => d.name).join(", ")}</td>
           <td class="px-3 py-2 text-right max-md:hidden">{f.data_replicas}</td>
-          <td class="px-3 py-2 max-md:hidden {f.compression ? '' : 'text-muted'}">{f.compression || "none"}</td>
+          <td class="px-3 py-2 max-md:hidden {f.compression ? '' : 'text-muted'}">{f.compression || "Disabled"}</td>
           <td class="px-3 py-2 text-right whitespace-nowrap">{bytes(f.size)}</td>
           <td class="px-3 py-2">
             <span class="flex items-center justify-end gap-2">
@@ -62,7 +62,7 @@
                 {name}
                 items={[
                   {
-                    label: "Erase Disks…",
+                    label: "Erase Disks",
                     danger: true,
                     disabled: busy || f.state === "mounted",
                     title: f.state === "mounted" ? "It is mounted." : undefined,

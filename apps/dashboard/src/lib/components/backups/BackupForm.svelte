@@ -146,7 +146,7 @@
       <div class="flex flex-wrap items-center gap-x-2">
         <input type="checkbox" class="accent-accent" aria-label="Server Settings" checked={hasServer} onchange={(e) => setServer(e.currentTarget.checked)} />
         <Help label="Server Settings">
-          Backup jobs, destinations, notification channels, host settings, array roles and stack deploy keys. Needed to restore settings on a rebuilt server.
+          Backup configurations, destinations, notification channels, host settings, array roles and stack deploy keys. Needed to restore settings on a rebuilt server.
         </Help>
       </div>
 
@@ -225,7 +225,7 @@
             {#each orphans as s (s.stack)}
               <li class="flex flex-wrap items-center gap-3">
                 <span class="min-w-0 truncate" title={s.stack}>{s.stack}</span>
-                <Pill tone="warn">missing</Pill>
+                <Pill tone="warn">Missing</Pill>
                 <button type="button" class="btn btn-sm" onclick={() => remove(s)}>Remove Stack</button>
               </li>
             {/each}
@@ -235,16 +235,16 @@
 
       <div>
         <h3 class="font-semibold">
-          <Help label="Other Folders">Any folder on the host, as its full path. For data that belongs to no stack.</Help>
+          <Help label="Other Directories">Any directory on the host, as its full path. For data that belongs to no stack.</Help>
         </h3>
         <div class="mt-1 grid gap-1.5">
           {#each custom as s, i (i)}
             <div class="flex items-center gap-1.5">
-              <PathInput class="flex-1" aria-label="Folder path" placeholder="/var/mnt/pool/documents" bind:value={s.path} />
-              <button type="button" class="btn btn-sm" aria-label="Remove {s.path || 'this folder'}" onclick={() => remove(s)}>Remove Folder</button>
+              <PathInput class="flex-1" aria-label="Directory path" placeholder="/var/mnt/pool/documents" bind:value={s.path} />
+              <button type="button" class="btn btn-sm" aria-label="Remove {s.path || 'this directory'}" onclick={() => remove(s)}>Remove Directory</button>
             </div>
           {/each}
-          <div><button type="button" class="btn btn-sm" onclick={() => draft.sources.push(newSource("path"))}>Add Folder</button></div>
+          <div><button type="button" class="btn btn-sm" onclick={() => draft.sources.push(newSource("path"))}>Add Directory</button></div>
         </div>
       </div>
     </fieldset>
@@ -262,8 +262,8 @@
             <span class="text-muted">{d.kind === "s3" ? `${KIND_LABEL.s3}, cannot be restored` : KIND_LABEL[d.kind]}</span>
           </label>
           {#if !ready}
-            <Pill tone="warn">skipped</Pill>
-            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Recovery Kit…</button>
+            <Pill tone="warn">Skipped</Pill>
+            <button type="button" class="btn btn-sm" onclick={() => onConfirmPassword(d)}>Save Recovery Kit</button>
           {/if}
         </div>
       {:else}
@@ -308,8 +308,8 @@
         </div>
       {/if}
       <div class="mt-1 flex flex-wrap items-center gap-x-2">
-        <input type="checkbox" class="accent-accent" aria-label="Turned On" bind:checked={draft.enabled} />
-        <Help label="Turned On">When off, the backup does not run on its schedule, and nothing warns that it has stopped.</Help>
+        <input type="checkbox" class="accent-accent" aria-label="Enabled" bind:checked={draft.enabled} />
+        <Help label="Enabled">When disabled, the backup does not run on its schedule, and nothing warns that it has stopped.</Help>
       </div>
     </fieldset>
 
@@ -348,8 +348,8 @@
                     <div class="grid gap-1">
                       <div class="flex items-baseline justify-between gap-2">
                         <label for="{id}-remote-{i}" class="text-muted">
-                          <Help label="Folder at the Destination">
-                            Where this folder goes at an S3 destination. Empty keeps the path it has on the host; / is the top of the destination.
+                          <Help label="Directory at Destination">
+                            Where this directory goes at an S3 destination. Empty keeps the path it has on the host; / is the top of the destination.
                           </Help>
                         </label>
                         <span class="text-xs text-muted">optional</span>
@@ -360,13 +360,13 @@
                   <div class="flex flex-wrap items-center gap-x-2">
                     <input type="checkbox" class="accent-accent" aria-label="Compare by Size Only" bind:checked={s.sizeOnly} />
                     <Help label="Compare by Size Only">
-                      Treats a file as unchanged when its size is the same, whatever its date. For a folder first uploaded with another tool. S3 only.
+                      Treats a file as unchanged when its size is the same, whatever its date. For a directory first uploaded with another tool. S3 only.
                     </Help>
                   </div>
                   <div class="grid gap-1.5">
                     <span class="text-muted">
                       <Help label="Skip Patterns">
-                        Leaves files out, such as caches. A pattern starts with / (top of the folder) or **/ (anywhere) and may use * and ?. A destination
+                        Leaves files out, such as caches. A pattern starts with / (top of the directory) or **/ (anywhere) and may use * and ?. A destination
                         that deletes removed files deletes skipped ones too.
                       </Help>
                     </span>
@@ -442,7 +442,7 @@
   </form>
   {#snippet actions()}
     {#if backup && onDelete}
-      <button type="button" class="btn btn-danger" disabled={backup.running} title={backup.running ? "Wait for the run to end." : ""} onclick={() => onDelete(backup)}>Delete Backup…</button>
+      <button type="button" class="btn btn-danger" disabled={backup.running} title={backup.running ? "Wait for the run to end." : ""} onclick={() => onDelete(backup)}>Delete Backup</button>
     {/if}
     <button type="submit" form="{id}-form" class="btn btn-primary" disabled={pending || !!problem} title={problem}>
       {backup ? "Save" : "Create Backup"}

@@ -57,7 +57,7 @@
 
   /** The header's summary: the disk count, then their health when it is known. */
   const status = $derived.by(() => {
-    if (storage.isPending) return "Reading the disks…";
+    if (storage.isPending) return "Reading disks…";
     const n = allDisks.length;
     const count = `${n} disk${n === 1 ? "" : "s"}`;
     const health =
@@ -133,7 +133,7 @@
   const askUnmountPartition = (p: Partition) =>
     (confirm = {
       title: `Unmount Partition "${p.mount_name}"`,
-      body: `${p.mountdir} is unmounted. Stop the stacks that use it first. The files are kept.`,
+      body: `${p.mountdir} will be unmounted. Existing files will be retained. Stop stacks using it first.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/partitions/{uuid}/unmount", { params: { path: { uuid: p.uuid } } })),
     });
@@ -142,14 +142,14 @@
   const askUnmount = (p: Pool) =>
     (confirm = {
       title: `Unmount ${roleNoun(p.role)} "${p.label}"`,
-      body: `${p.mountdir} is unmounted. Stop the stacks that use it first. The files are kept.`,
+      body: `${p.mountdir} will be unmounted. Existing files will be retained. Stop stacks using it first.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/unmount", { body: { mountpoint: p.mountdir } })),
     });
   const askDelete = (path: string) =>
     (confirm = {
       title: `Delete Subvolume "${path}"`,
-      body: "The subvolume is deleted. Only an empty subvolume can be deleted.",
+      body: "The subvolume will be permanently deleted. Only an empty subvolume can be deleted.",
       label: "Delete",
       run: () => call(api.DELETE("/storage/subvolume", { params: { query: { path } } })),
     });
@@ -192,7 +192,7 @@
 <div class="mt-5 grid gap-5">
   {#if storage.data && pools.length === 0}
     <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-      No Cache or Pool. <a class="link" href="/storage/browse">Browse Stack Folders</a>
+      No Cache or Pool configured. <a class="link" href="/storage/browse">Browse Stack Directories</a>
     </p>
   {/if}
 
@@ -273,7 +273,7 @@
     <form id="new-subvolume" class="grid gap-1.5" onsubmit={create}>
       <div class="text-muted">
         <Help label="Name">
-          A folder the Cache or Pool keeps as its own unit, with its own size and snapshots. Moving files between subvolumes copies them, and
+          A directory the Cache or Pool keeps as its own unit, with its own size and snapshots. Moving files between subvolumes copies them, and
           hard links cannot cross: keep downloads and the library they link to in one.
         </Help>
       </div>

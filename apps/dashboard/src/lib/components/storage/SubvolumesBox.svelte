@@ -44,7 +44,7 @@
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-sunken px-3 py-2 {single ? 'border-b border-line' : ''}">
     <h2 id="subvolumes-h" class="min-w-0 font-semibold">
       <Help label="Subvolumes">
-        Folders where stacks and backups keep files. Sizes are recalculated every few hours, before compression; data that files share
+        Directories where stacks and backups keep files. Sizes are recalculated every few hours, before compression; data that files share
         is counted once.
       </Help>
     </h2>
@@ -107,7 +107,7 @@
             {@const menuItems = [
               ...(editable && onProfile ? [{ label: "Edit Storage Profile", disabled: busy, onSelect: () => onProfile(g.pool, f) }] : []),
               {
-                label: "Delete Subvolume…",
+                label: "Delete Subvolume",
                 danger: true,
                 disabled: busy || users.length > 0,
                 title: users.length > 0 ? "Stacks use this subvolume." : undefined,

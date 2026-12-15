@@ -325,7 +325,7 @@ func (s *Service) SetAppData(ctx context.Context, req AppDataSetRequest) (AppDat
 
 	targetPath := mp + "/" + folder
 	if err := s.mkdir(targetPath); err != nil {
-		return AppDataStatus{}, fmt.Errorf("create app-data folder %s: %w", targetPath, err)
+		return AppDataStatus{}, fmt.Errorf("create app-data directory %s: %w", targetPath, err)
 	}
 
 	next := appDataRecord{PoolUUID: sp.UUID, Folder: folder}
@@ -335,7 +335,7 @@ func (s *Service) SetAppData(ctx context.Context, req AppDataSetRequest) (AppDat
 			return AppDataStatus{}, err
 		}
 		if err := s.meta.SetMeta(ctx, appDataKey, string(b)); err != nil {
-			return AppDataStatus{}, fmt.Errorf("storing app-data folder: %w", err)
+			return AppDataStatus{}, fmt.Errorf("storing app-data directory: %w", err)
 		}
 	}
 	s.dataMu.Lock()
@@ -362,7 +362,7 @@ func (s *Service) SetAppData(ctx context.Context, req AppDataSetRequest) (AppDat
 func (s *Service) CreateAppDataSubvolume(ctx context.Context, path string) error {
 	parent := filepath.Dir(path)
 	if err := s.mkdir(parent); err != nil {
-		return fmt.Errorf("create app-data folder %s: %w", parent, err)
+		return fmt.Errorf("create app-data directory %s: %w", parent, err)
 	}
 	if s.onBcachefs(parent) {
 		if err := s.CreateSubvolume(ctx, path); err != nil {

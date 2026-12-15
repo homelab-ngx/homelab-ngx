@@ -30,15 +30,15 @@
   open={true}
   onOpenChange={(o) => !o && onClose()}
   title={`Remove Disk "${disk.name}"`}
-  description="The disk {disk.name} leaves the {roleNoun(pool.role)} {pool.label} and is erased."
+  description={`Disk ${disk.name} will be removed from ${roleNoun(pool.role)} "${pool.label}" and erased.`}
 >
-  <p>Its files move to the other disks first, which can take hours.</p>
-  <p class="mt-2">The files stay in the {roleNoun(pool.role)}.</p>
+  <p>Its data moves to the remaining disks first, which can take hours.</p>
+  <p class="mt-2">All {roleNoun(pool.role)} data will be retained.</p>
   {#if blocked}<p class="mt-2 text-muted">{blocked}</p>{/if}
   {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
   {#snippet actions()}
     <button type="button" class="btn btn-danger" title={blocked} disabled={!!blocked || remove.isPending} onclick={() => remove.mutate()}>
-      Remove
+      Remove and Erase
     </button>
   {/snippet}
 </Modal>

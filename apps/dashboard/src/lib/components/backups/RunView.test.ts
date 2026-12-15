@@ -72,14 +72,14 @@ describe("RunView", () => {
     expect(rows[0]!.textContent).toContain("Dumps");
     expect(rows[0]!.textContent).toContain("6 stacks");
     expect(rows[0]!.textContent).toContain("41 s");
-    expect(rows[0]!.textContent).toContain("done");
+    expect(rows[0]!.textContent).toContain("Completed");
 
     expect(rows[1]!.textContent).toContain("Snapshots");
     expect(rows[1]!.textContent).toContain("9");
     expect(rows[1]!.textContent).toContain("1 s");
 
     expect(rows[2]!.textContent).toContain("Copy");
-    expect(rows[2]!.textContent).toContain("15 folders, 2 live");
+    expect(rows[2]!.textContent).toContain("15 directories, 2 live");
     expect(rows[2]!.textContent).toContain("18 min");
 
     expect(rows[3]!.textContent).toContain("Snapshots Deleted");
@@ -95,7 +95,7 @@ describe("RunView", () => {
     mount();
     await waitFor(() => expect(screen.getByLabelText("Run steps")).toBeTruthy());
     const copyRow = screen.getByLabelText("Run steps").querySelector("tbody tr")!;
-    expect(copyRow.textContent).toContain("3 folders");
+    expect(copyRow.textContent).toContain("3 directories");
     expect(copyRow.textContent).not.toContain("live");
 
     cleanup();

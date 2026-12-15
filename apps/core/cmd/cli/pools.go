@@ -69,7 +69,7 @@ func poolCmds() []*cli.Command {
 		{
 			Name: "create", Aliases: []string{"pool-create"}, Usage: "Create a Cache or Pool from spare disks or partitions and mount it",
 			ArgsUsage: "<disk> [disk...]",
-			Description: "It mounts at the lowest free mount path of its role: /pool, /pool2 … or /cache, /cache2 ….\n" +
+			Description: "It mounts at the lowest free mount point of its role: /pool, /pool2 … or /cache, /cache2 ….\n" +
 				"`homelab storage status` lists the spare disks and partitions. A Cache keeps 1 copy on its disks.\n" +
 				"A Pool keeps 2 copies (1 on one disk); with SSDs and HDDs together the SSDs (fast disks) take\n" +
 				"new writes and the data moves to the HDDs (storage disks).",
@@ -103,7 +103,7 @@ func poolCmds() []*cli.Command {
 		{
 			Name: "import", Usage: "Import a bcachefs no array records, with its data, as a Cache or a Pool", ArgsUsage: "<uuid>",
 			Description: "`homelab storage status` lists what was found. Its own settings stay: copies, compression,\n" +
-				"targets, disk labels, subvolumes and data. It mounts at the lowest free mount path of the role.",
+				"targets, disk labels, subvolumes and data. It mounts at the lowest free mount point of the role.",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "role", Value: storage.RolePool, Usage: "pool or cache"},
 				&cli.StringFlag{Name: "label", Usage: "its display label; default Pool 2, Cache …"},
@@ -125,7 +125,7 @@ func poolCmds() []*cli.Command {
 		},
 		{
 			Name: "rename", Usage: "Change a Cache's or a Pool's label", ArgsUsage: "<array> <label>",
-			Description: "Only the label changes: its mount path, and the paths stacks and backups use, stay.",
+			Description: "Only the label changes: its mount point, and the paths stacks and backups use, stay.",
 			Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 2, "homelab storage rename <array> <label>"); err != nil {
 					return err
@@ -163,7 +163,7 @@ func poolCmds() []*cli.Command {
 			},
 		},
 		{
-			Name: "pool-remove-disk", Usage: "Move a disk's data to the pool's other disks and take it out", ArgsUsage: "<pool> <disk>",
+			Name: "pool-remove-disk", Usage: "Move a disk's data to the remaining disks, remove it from the array, and erase it", ArgsUsage: "<pool> <disk>",
 			Description: "This can take hours. The command follows the removal to its end; it goes on in the daemon\n" +
 				"when the command is stopped. `homelab storage pool-cancel` stops the removal.",
 			Flags: []cli.Flag{&cli.BoolFlag{Name: "no-wait", Usage: "start the removal and return"}},
@@ -220,7 +220,7 @@ func poolCmds() []*cli.Command {
 				if err := send(c.Context, http.MethodDelete, poolPath(p, "?confirm="+url.QueryEscape(c.String("confirm"))), nil); err != nil {
 					return err
 				}
-				return emit(c, nil, fmt.Sprintf("Deleted %s; its %d disks are spare", p.Label, len(p.Disks)))
+				return emit(c, nil, fmt.Sprintf("Deleted %s and erased its %d disk(s); they are now spare", p.Label, len(p.Disks)))
 			},
 		},
 	}
@@ -262,7 +262,7 @@ func followRemoval(c *cli.Context, p storage.Pool) error {
 		return fmt.Errorf("remove %s: %s", p.Operation.Disk, e)
 	}
 	if !jsonFlag(c) {
-		fmt.Printf("✔ %s left %s and is spare.\n", p.Operation.Disk, p.Label)
+		fmt.Printf("✔ %s was removed from %s, erased, and is now spare.\n", p.Operation.Disk, p.Label)
 	}
 	return nil
 }

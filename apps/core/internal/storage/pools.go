@@ -446,7 +446,7 @@ func (s *Service) DeletePool(ctx context.Context, uuid, confirm string) error {
 		mountpoint = sp.MountedAt()
 	}
 	if rec := s.loadAppData(ctx); rec.PoolUUID == uuid {
-		return fmt.Errorf("%w: it is set as the app-data folder", ErrPoolInUse)
+		return fmt.Errorf("%w: it is set as the app-data directory", ErrPoolInUse)
 	}
 	if s.users != nil && mountpoint != "" {
 		users, err := s.users.PoolUsers(ctx, mountpoint)

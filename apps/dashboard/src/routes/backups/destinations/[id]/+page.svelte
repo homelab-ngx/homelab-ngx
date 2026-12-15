@@ -206,7 +206,7 @@
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Stacks</th>
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Server Settings</th>
                   <th scope="col" class="label px-3 py-2 max-md:hidden">Custom Paths</th>
-                  <th scope="col" class="label px-3 py-2 max-md:hidden">Core Version</th>
+                  <th scope="col" class="label px-3 py-2 max-md:hidden">Live Extension Version</th>
                   <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Backup</th>
                   <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -220,7 +220,7 @@
                       <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
                         <dt class="text-muted">Stacks</dt>
                         <dd class="tabular-nums">{s.stack_count}</dd>
-                        <dt class="text-muted">Core Version</dt>
+                        <dt class="text-muted">Live Extension Version</dt>
                         <dd>{s.core_version || "–"}</dd>
                         <dt class="text-muted sm:hidden">Last Backup</dt>
                         <dd class="sm:hidden" title={stamp(s.last_backup)}>{ago(s.last_backup)}</dd>
@@ -256,7 +256,7 @@
       <dl class="card mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
         <dt class="text-muted">Server ID</dt>
         <dd class="truncate" title={srv.server_id}>{srv.server_id}</dd>
-        <dt class="text-muted">Core Version</dt>
+        <dt class="text-muted">Live Extension Version</dt>
         <dd>{srv.core_version || "–"}</dd>
         <dt class="text-muted">Last Backup</dt>
         <dd title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
@@ -303,7 +303,7 @@
                         <div class="text-xs text-muted">{sk.stack}</div>
                       {/if}
                       {#if sk.newer_format}
-                        <div class="mt-1"><Pill tone="warn">newer format</Pill></div>
+                        <div class="mt-1"><Pill tone="warn">Newer format</Pill></div>
                       {/if}
                       <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs md:hidden">
                         <dt class="text-muted">Version</dt>
@@ -380,7 +380,7 @@
         <section class="mt-6" aria-labelledby="custom-paths-heading">
           <h2 id="custom-paths-heading" class="font-semibold">
             <Help label="Custom Paths">
-              Custom folders outside stacks. Restore them by hand with restic on the host.
+              Custom directories outside stacks. Restore them manually with restic on the host.
             </Help>
           </h2>
           <div class="relative mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
@@ -470,13 +470,13 @@
                     <td class="px-3 py-2.5 whitespace-nowrap tabular-nums max-sm:hidden">{bytes(sn.size)}</td>
                     <td class="w-px px-3 py-2.5 whitespace-nowrap">
                       {#if active}
-                        <Pill tone="info">selected</Pill>
+                        <Pill tone="info">Selected</Pill>
                       {:else}
                         <a
                           class="btn btn-sm whitespace-nowrap"
                           href={stackSnapshotHref(sk.server_id, sk.stack, sn.id)}
                         >
-                          View Folders
+                          View Directories
                         </a>
                       {/if}
                     </td>
@@ -496,7 +496,7 @@
                 Snapshot {snapshotQuery.data?.short_id ?? shortRev(selectedSnapshot)}
               </h2>
               {#if snapshotQuery.data?.newer_format}
-                <Pill tone="warn">newer format</Pill>
+                <Pill tone="warn">Newer format</Pill>
               {/if}
             </div>
             {#if snapshotQuery.data?.kind === "stack"}
@@ -517,13 +517,13 @@
               {describe(snapshotQuery.error)}
             </p>
           {:else if snapshotQuery.isPending}
-            <p class="mt-2 text-muted">Reading snapshot folders…</p>
+            <p class="mt-2 text-muted">Reading snapshot directories…</p>
           {:else if snapshotQuery.data}
             {@const snap = snapshotQuery.data}
             {#if snap.newer_format}
               <p role="alert" class="mt-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
                 {#if snap.core_version}
-                  Update this server to core {snap.core_version} or later before restoring.
+                  Update this server to Live Extension {snap.core_version} or later before restoring.
                 {:else}
                   Update this server before restoring this snapshot.
                 {/if}
@@ -539,29 +539,29 @@
                 <dt class="text-muted">Nixpkgs</dt>
                 <dd title={snap.nixpkgs_rev}>{snap.nixpkgs}</dd>
               {/if}
-              <dt class="text-muted">Core Version</dt>
+              <dt class="text-muted">Live Extension Version</dt>
               <dd>{snap.core_version || "–"}</dd>
               {#if snap.source}
                 <dt class="text-muted">Source</dt>
                 <dd class="truncate" title={snap.source}>{snap.source}</dd>
               {/if}
               {#if snap.skipped_folders.length > 0}
-                <dt class="text-muted">Skipped Folders</dt>
+                <dt class="text-muted">Skipped Directories</dt>
                 <dd>{snap.skipped_folders.join(", ")}</dd>
               {/if}
             </dl>
 
-            <h3 class="mt-4 font-semibold">Folders</h3>
+            <h3 class="mt-4 font-semibold">Directories</h3>
             {#if snap.folders.length === 0}
               <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-                No data folders in this snapshot.
+                No data directories in this snapshot.
               </p>
             {:else}
               <div class="relative mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
                 <table class="w-full border-collapse text-left md:min-w-[760px]">
                   <thead>
                     <tr class="border-b border-line bg-sunken">
-                      <th scope="col" class="label px-3 py-2">Folder</th>
+                      <th scope="col" class="label px-3 py-2">Directory</th>
                       <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
                       <th scope="col" class="label px-3 py-2 max-md:hidden">Host Path</th>
                       <th scope="col" class="label px-3 py-2 max-sm:hidden">Files</th>
@@ -617,7 +617,7 @@
       <dl class="card mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
         <dt class="text-muted">Taken</dt>
         <dd>{stamp(snap.time)}</dd>
-        <dt class="text-muted">Core Version</dt>
+        <dt class="text-muted">Live Extension Version</dt>
         <dd>{snap.core_version || "–"}</dd>
         <dt class="text-muted">Backup</dt>
         <dd>{snap.backup || "–"}</dd>
@@ -631,7 +631,7 @@
             <h2 id="sections-heading" class="font-semibold">Sections</h2>
             {#if snap.kind === "server"}
               <button type="button" class="btn btn-primary" onclick={() => (restoringSettings = true)}>
-                Restore Settings…
+                Restore Server Settings
               </button>
             {/if}
           </div>

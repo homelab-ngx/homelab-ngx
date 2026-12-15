@@ -29,9 +29,9 @@ describe("DeleteEntryDialog", () => {
     const del = vi.spyOn(api, "DELETE").mockResolvedValue(answer(null, 204));
     show("/srv/app/data", "dir");
     const button = await screen.findByRole("button", { name: "Delete" });
-    expect(await screen.findByText(/its 3 items are deleted/)).toBeTruthy();
+    expect(await screen.findByText(/its 3 items will be permanently deleted/)).toBeTruthy();
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("Type data"), { target: { value: "data" } });
+    await fireEvent.input(screen.getByLabelText("Type data to confirm"), { target: { value: "data" } });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(button);
     await vi.waitFor(() => expect(del).toHaveBeenCalledWith("/storage/entry", { params: { query: { path: "/srv/app/data", confirm: "data" } } }));
@@ -40,8 +40,8 @@ describe("DeleteEntryDialog", () => {
   it("deletes an empty folder without its name", async () => {
     vi.spyOn(api, "GET").mockResolvedValue(answer({ path: "/srv/app/data", root: "/srv", entries: [], total: 0, truncated: false }));
     show("/srv/app/data", "dir");
-    expect(await screen.findByText("The empty folder is deleted.")).toBeTruthy();
-    expect(screen.queryByLabelText("Type data")).toBeNull();
+    expect(await screen.findByText("The empty directory will be permanently deleted.")).toBeTruthy();
+    expect(screen.queryByLabelText("Type data to confirm")).toBeNull();
     expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

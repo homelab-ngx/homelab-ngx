@@ -56,10 +56,10 @@
   const blocker = $derived.by(() => {
     if (snapshot.newer_format) {
       return snapshot.core_version
-        ? `Update this server to core ${snapshot.core_version} or later first.`
+        ? `Update this server to Live Extension ${snapshot.core_version} or later first.`
         : "Update this server before restoring this snapshot.";
     }
-    if (picked.length === 0) return "Pick at least one section.";
+    if (picked.length === 0) return "Select at least one section.";
     return "";
   });
 
@@ -70,11 +70,18 @@
     failed: "bad",
   };
 
+  const RESULT_LABEL: Record<ServerSettingsRestore["result"], string> = {
+    restored: "Restored",
+    partial: "Partially completed",
+    missing: "Missing",
+    failed: "Failed",
+  };
+
   const ARRAY_OUTCOME: Record<string, string> = {
-    relabelled: "renamed",
-    imported: "imported",
-    not_found: "not found",
-    failed: "failed",
+    relabelled: "Renamed",
+    imported: "Imported",
+    not_found: "Not found",
+    failed: "Failed",
   };
 
   function sectionLabel(kind: BrowseServerSection["kind"]): string {
@@ -89,14 +96,14 @@
   }
 </script>
 
-<Modal {open} onOpenChange={handleOpenChange} wide title={`Restore Settings of "${snapshot.server_name}"`}>
+<Modal {open} onOpenChange={handleOpenChange} wide title={`Restore Server Settings from "${snapshot.server_name}"`}>
   <div class="space-y-4">
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
       <dt class="text-muted">Server</dt>
       <dd class="truncate" title={snapshot.server_id}>{snapshot.server_name}</dd>
       <dt class="text-muted">Snapshot</dt>
       <dd>{stamp(snapshot.time)}</dd>
-      <dt class="text-muted">Core Version</dt>
+      <dt class="text-muted">Live Extension Version</dt>
       <dd>{snapshot.core_version || "–"}</dd>
     </dl>
 
@@ -139,7 +146,7 @@
                     </dl>
                   {/if}
                 </td>
-                <td class="px-3 py-2.5 whitespace-nowrap"><Pill tone={RESULT_TONE[sec.result]}>{sec.result}</Pill></td>
+                <td class="px-3 py-2.5 whitespace-nowrap"><Pill tone={RESULT_TONE[sec.result]}>{RESULT_LABEL[sec.result]}</Pill></td>
                 <td class="px-3 py-2.5 tabular-nums">{sec.count}</td>
               </tr>
             {/each}
@@ -187,7 +194,7 @@
         </div>
       </fieldset>
 
-      <p>You are about to replace the picked sections on this server.</p>
+      <p>Selected sections on this server will be replaced. Unselected sections and the network address remain unchanged.</p>
 
       {#if blocker}
         <p role="alert" class="text-xs text-warn">{blocker}</p>
@@ -204,7 +211,7 @@
         title={blocker || undefined}
         onclick={() => restore.mutate()}
       >
-        {restore.isPending ? "Restoring…" : "Restore Settings"}
+        {restore.isPending ? "Restoring…" : "Restore Server Settings"}
       </button>
     {/if}
   {/snippet}

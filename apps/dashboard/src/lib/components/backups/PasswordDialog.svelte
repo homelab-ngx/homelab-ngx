@@ -75,7 +75,7 @@
       await navigator.clipboard.writeText(kit);
       copied = true;
     } catch {
-      error = "Copying failed in this browser. Select the text and copy it by hand.";
+      error = "Copying failed in this browser. Select the text and copy it manually.";
     }
   }
 
@@ -90,7 +90,7 @@
 >
   {#if kit}
     <div class="grid gap-3">
-      <p>Without this kit nobody can read the backups in {destination.name}.</p>
+      <p>Without this recovery kit, snapshots in {destination.name} cannot be decrypted or restored.</p>
       <p>Save the file off this host, for example in a password manager.</p>
       <pre class="overflow-x-auto rounded-md border border-line bg-sunken px-3 py-2 font-mono text-xs select-all" aria-label="Recovery kit">{kit}</pre>
       <div class="flex flex-wrap gap-2">
@@ -98,7 +98,7 @@
         <button type="button" class="btn" onclick={copy}>{copied ? "Copied" : "Copy Recovery Kit"}</button>
       </div>
       {#if changed}
-        <p>The old kit still opens the backups too.</p>
+        <p>The previous recovery kit still opens the repository.</p>
       {/if}
       {#if fresh}
         <p class="text-xs text-muted">It can be downloaded again from the destination's menu.</p>
@@ -107,7 +107,7 @@
     </div>
   {:else}
     <form id="{id}-reveal" class="grid gap-1.5" onsubmit={reveal}>
-      <label for="{id}-name" class="text-muted">Type {destination.name} to show the recovery kit</label>
+      <label for="{id}-name" class="text-muted">Type {destination.name} to confirm</label>
       <input id="{id}-name" class="input" autocomplete="off" bind:value={typed} />
       {#if error}<p role="alert" class="text-bad">{error}</p>{/if}
     </form>

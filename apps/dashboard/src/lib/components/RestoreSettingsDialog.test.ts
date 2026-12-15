@@ -51,21 +51,21 @@ describe("RestoreSettingsDialog", () => {
 
     render(Harness, { props: { client: new QueryClient(), snapshot } });
     await fireEvent.click(screen.getByLabelText("Include Notification Channels"));
-    await fireEvent.click(screen.getByRole("button", { name: "Restore Settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Restore Server Settings" }));
 
     await waitFor(() => expect(screen.getByText("a backup is running")).toBeTruthy());
     expect(post).toHaveBeenCalledWith("/backup-destinations/{id}/restore-settings", {
       params: { path: { id: 3 } },
       body: { snapshot: snapshot.id, sections: ["backups", "arrays"] },
     });
-    expect(screen.getByText("imported")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Restore Settings" })).toBeNull();
+    expect(screen.getByText("Imported")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore Server Settings" })).toBeNull();
   });
 
   it("refuses a snapshot from a newer core", () => {
     render(Harness, { props: { client: new QueryClient(), snapshot: { ...snapshot, newer_format: true } } });
-    const btn = screen.getByRole("button", { name: "Restore Settings" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "Restore Server Settings" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toContain("core 0.7.9 or later");
+    expect(screen.getByRole("alert").textContent).toContain("Live Extension 0.7.9 or later");
   });
 });

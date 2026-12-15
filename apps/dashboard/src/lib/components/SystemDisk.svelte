@@ -40,7 +40,7 @@
       {#if store.data.collecting || store.data.collected_at}
         <dl class="ml-auto flex gap-1.5 text-xs font-normal">
           <dt class="text-muted">Last Cleanup</dt>
-          <dd>{store.data.collecting ? "running" : ago(store.data.collected_at)}</dd>
+          <dd>{store.data.collecting ? "Running" : ago(store.data.collected_at)}</dd>
         </dl>
       {/if}
     </div>

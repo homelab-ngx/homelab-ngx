@@ -122,13 +122,13 @@
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={() => (editing = true)}>Edit Backup</button>
       {#if busy(b)}
-        <button type="button" class="btn" onclick={() => (stopping = true)}>{b.previewing ? "Stop Preview…" : "Stop Run…"}</button>
+        <button type="button" class="btn" onclick={() => (stopping = true)}>{b.previewing ? "Stop Preview" : "Stop Run"}</button>
       {:else}
         <button
           type="button"
           class="btn"
           disabled={!canPreview(b) || preview.isPending || run.isPending}
-          title={canPreview(b) ? "Compares the folders with the destinations and copies nothing." : "Only S3 destinations can be previewed."}
+          title={canPreview(b) ? "Compares directories with destinations and copies nothing." : "Only S3 destinations can be previewed."}
           onclick={() => preview.mutate()}
         >
           Preview Run
@@ -233,7 +233,7 @@
                   {#if !d.ready}<div class="text-xs text-warn">Runs skip it until its password is saved.</div>{/if}
                 </td>
                 <td class="py-1.5 pr-3 text-muted">{KIND_LABEL[d.kind]}</td>
-                <td class="py-1.5">{#if d.ready}<Pill tone="ok">ready</Pill>{:else}<Pill tone="warn">skipped</Pill>{/if}</td>
+                <td class="py-1.5">{#if d.ready}<Pill tone="ok">Ready</Pill>{:else}<Pill tone="warn">Skipped</Pill>{/if}</td>
               </tr>
             {/each}
           </tbody>
@@ -244,7 +244,7 @@
       <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
         <dt class="text-muted">Schedule</dt>
         <dd><Schedule cron={b.schedule} /></dd>
-        <dt class="text-muted">Turned On</dt>
+        <dt class="text-muted">Enabled</dt>
         <dd>{b.enabled ? "Yes" : "No"}</dd>
       </dl>
     </Disclosure>
@@ -295,12 +295,12 @@
       open={true}
       onOpenChange={(o) => !o && (stopping = false)}
       title={b.previewing ? `Stop Preview of "${b.name}"` : `Stop Run of "${b.name}"`}
-      description={b.previewing ? "The preview ends without a result." : "The run ends now. Files already copied stay at the destination."}
+      description={b.previewing ? "The preview will end without a result." : "The run will stop now. Files already copied will be retained at the destination."}
     >
       {#if error}<p class="text-bad">{error}</p>{/if}
       {#snippet actions()}
         <button type="button" class="btn btn-danger" disabled={stop.isPending} onclick={() => stop.mutate()}>
-          {stop.isPending ? "Stopping…" : "Stop"}
+          {stop.isPending ? "Stopping…" : b.previewing ? "Stop Preview" : "Stop Run"}
         </button>
       {/snippet}
     </Modal>
@@ -311,7 +311,7 @@
       open={true}
       onOpenChange={(o) => !o && (deleting = false)}
       title={`Delete Backup "${b.name}"`}
-      description="The backup and its schedule are deleted. Files already copied stay at its destinations."
+      description="The backup configuration and schedule will be permanently deleted. Existing snapshots and copies will be retained."
     >
       {#if error}<p class="text-bad">{error}</p>{/if}
       {#snippet actions()}

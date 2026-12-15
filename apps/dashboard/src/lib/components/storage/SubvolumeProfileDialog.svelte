@@ -74,7 +74,7 @@
             <input type="radio" name="{id}-profile" value={opt.value} bind:group={profile} />
             <span class="font-medium">{opt.label}</span>
             <span class="text-muted">{opt.desc}</span>
-            {#if opt.value === "cached"}<span class="ml-auto text-xs text-muted">default</span>{/if}
+            {#if opt.value === "cached"}<span class="ml-auto text-xs text-muted">Default</span>{/if}
           </label>
         {/each}
         {#if subvolume.profile === "custom" && !profile}
@@ -98,7 +98,7 @@
             <label class="flex items-center gap-1.5 {n > most ? 'text-muted' : ''}">
               <input type="radio" name="{id}-copies" value={n} checked={copies === n} disabled={n > most} onchange={() => (copies = n)} />
               <span>{n}</span>
-              {#if n === poolCopies}<span class="text-xs text-muted">default</span>{/if}
+              {#if n === poolCopies}<span class="text-xs text-muted">Default</span>{/if}
             </label>
           {/each}
         </div>

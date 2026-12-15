@@ -26,7 +26,7 @@ func storageBaseCmd() *cli.Command {
 		Name:  "storage",
 		Usage: "Manage Caches, Pools, and partitions",
 		Subcommands: []*cli.Command{
-			{Name: "mount", Usage: "Mount a Cache or a Pool", ArgsUsage: "<array>", Description: "It mounts by UUID at its mount path. <array> is its label, mount path or UUID.", Action: func(c *cli.Context) error {
+			{Name: "mount", Usage: "Mount a Cache or a Pool", ArgsUsage: "<array>", Description: "It mounts by UUID at its mount point. <array> is its label, mount point or UUID.", Action: func(c *cli.Context) error {
 				if err := requireArgs(c, 1, "homelab storage mount <array>"); err != nil {
 					return err
 				}
@@ -117,7 +117,7 @@ func storageBaseCmd() *cli.Command {
 					return printJSON(st.Partitions)
 				}
 				w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-				fmt.Fprintln(w, "DEVICE\tFILE SYSTEM\tLABEL\tSTATE\tMOUNT\tUUID")
+				fmt.Fprintln(w, "DEVICE\tFILE SYSTEM\tLABEL\tSTATE\tMOUNT POINT\tUUID")
 				for _, p := range st.Partitions {
 					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Path, p.Fstype, p.Label, p.State, p.Mountdir, p.Uuid)
 				}
@@ -252,7 +252,7 @@ func printStorageStatus(c *cli.Context, st *storage.StorageStatus) error {
 		return cmp.Compare(roleOrder(a.Role), roleOrder(b.Role))
 	})
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "LABEL\tROLE\tMOUNT PATH\tSTATE\tUSED\tTOTAL\tUSED%")
+	fmt.Fprintln(w, "LABEL\tROLE\tMOUNT POINT\tSTATE\tUSED\tTOTAL\tUSED%")
 	for _, p := range pools {
 		used, total, pct := "-", "-", "-"
 		if p.Usage != nil {

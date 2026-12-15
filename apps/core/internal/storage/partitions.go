@@ -348,12 +348,12 @@ func (s *Service) MakeFolder(ctx context.Context, place, name string) (string, e
 		return "", fmt.Errorf("%w: %s is neither", ErrNotAPlace, place)
 	}
 	if !folderNameRE.MatchString(name) {
-		return "", fmt.Errorf("%w: %q is not a folder name", ErrNotAPlace, name)
+		return "", fmt.Errorf("%w: %q is not a directory name", ErrNotAPlace, name)
 	}
 	path := place + "/" + name
 	if entries, err := s.readDir(path); err == nil {
 		if len(entries) > 0 {
-			return "", fmt.Errorf("%s is there already and has files in it: set it as the folder instead", path)
+			return "", fmt.Errorf("%s already exists and is not empty: select it as the directory instead", path)
 		}
 		return path, nil
 	} else if !errors.Is(err, os.ErrNotExist) {

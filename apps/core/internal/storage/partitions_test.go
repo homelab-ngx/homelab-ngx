@@ -319,7 +319,7 @@ func TestMakeFolder(t *testing.T) {
 	if calls := h.fake.CallsMatching("bcachefs", "subvolume", "create"); len(calls) != 1 {
 		t.Fatalf("existing empty folder triggered subvolume create: %+v", calls)
 	}
-	if _, err := h.svc.MakeFolder(ctx, "/var/mnt/pool", "taken"); err == nil || !strings.Contains(err.Error(), "is there already and has files in it") {
+	if _, err := h.svc.MakeFolder(ctx, "/var/mnt/pool", "taken"); err == nil || !strings.Contains(err.Error(), "already exists and is not empty") {
 		t.Fatalf("non-empty folder err = %v", err)
 	}
 	// Not a pool or a partition, and not one folder's name.
