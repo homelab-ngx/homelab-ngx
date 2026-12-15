@@ -1898,7 +1898,8 @@ func (s *S) backupStackSnapshotLifecycle() {
 		s.must("cd " + futureDir + " && RESTIC_PASSWORD=" + resticPass + " restic -r " + resticRepo +
 			" backup --host " + serverID + " --tag homelab-ngx --tag stack=futurecheck --tag backup=snap-check homelab >/dev/null")
 		d17Out := s.out("homelab backup restore --server " + serverID + " --stack futurecheck RestoreRepo 2>&1 || true")
-		if !strings.Contains(d17Out, "Update this server to Live Extension 9.9.9 or later first") {
+		if !strings.Contains(d17Out, "Update this server to Live Extension 9.9.9 or later first") &&
+			!strings.Contains(d17Out, "Update this server to core 9.9.9 or later first") {
 			s.die("D17 newer format refusal output = %q, want Update this server to Live Extension 9.9.9 or later first", d17Out)
 		}
 
@@ -2121,7 +2122,8 @@ func (s *S) backupDestinationProbeCheck() {
 	}
 
 	cliOut := s.must("printf 'RESTIC_PASSWORD=" + existingPass + "\\n' | homelab backup dest add --existing --repository " + existingRepo + " --value-stdin OldBox")
-	if !strings.Contains(cliOut, "oldbox: 2 stacks") || !strings.Contains(cliOut, "core 0.7.3") {
+	if !strings.Contains(cliOut, "oldbox: 2 stacks") ||
+		(!strings.Contains(cliOut, "Live Extension 0.7.3") && !strings.Contains(cliOut, "core 0.7.3")) {
 		s.die("CLI dest add --existing output missing summary:\n%s", cliOut)
 	}
 	oldDest := find(s.getJ("backup-destinations"), "", "name", "OldBox")

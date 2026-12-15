@@ -385,7 +385,10 @@ func updateSteps(s *S) {
 					s.putFile(newer, "/var/lib/homelab/updates/core/homelab-core_"+need+".raw")
 					_ = os.Remove(newer)
 					d := s.op("system-updates/image/core", nil, 15*time.Minute)
-					if d.Result != "failed" || !(strings.Contains(d.Reason, "needs image 9999") || strings.Contains(d.Reason, "needs image level 9999")) {
+					if d.Result != "failed" || !(strings.Contains(d.Reason, "requires OS Image 9999") ||
+						strings.Contains(d.Reason, "requires OS Image level 9999") ||
+						strings.Contains(d.Reason, "needs image 9999") ||
+						strings.Contains(d.Reason, "needs image level 9999")) {
 						s.die("a core for a newer image was not refused: %s", deployString(d))
 					}
 					s.rebootVM()
