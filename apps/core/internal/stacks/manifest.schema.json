@@ -304,15 +304,10 @@
       "required": ["name", "kind"],
       "properties": {
         "name": {
-          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL, HOMELAB_GATEWAY and HOMELAB_URL_* are the host's.",
+          "description": "1-64 characters of A-Z, 0-9 and '_', starting with a letter. HOMELAB_API_TOKEN, HOMELAB_API_URL, HOMELAB_DOMAIN, HOMELAB_DASHBOARD_URL and HOMELAB_GATEWAY are the host's.",
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
-          "not": {
-            "anyOf": [
-              { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] },
-              { "pattern": "^HOMELAB_URL_" }
-            ]
-          },
+          "not": { "enum": ["HOMELAB_API_TOKEN", "HOMELAB_API_URL", "HOMELAB_DOMAIN", "HOMELAB_DASHBOARD_URL", "HOMELAB_GATEWAY"] },
           "x-since": "1.0"
         },
         "kind": {

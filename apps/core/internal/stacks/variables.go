@@ -760,7 +760,7 @@ func (s *Service) SetVariable(ctx context.Context, name, varName string, in Stac
 	if err != nil {
 		return Stack{}, err
 	}
-	if IsBuiltin(varName) {
+	if IsBuiltin(varName) || isRouteURLVar(varName) {
 		return Stack{}, builtinVariable(varName)
 	}
 	if !ValidVariableName(varName) {
@@ -904,7 +904,7 @@ func (s *Service) DeleteVariable(ctx context.Context, name, varName string) (Sta
 	if err != nil {
 		return Stack{}, err
 	}
-	if IsBuiltin(varName) {
+	if IsBuiltin(varName) || isRouteURLVar(varName) {
 		return Stack{}, builtinVariable(varName)
 	}
 	if !ValidVariableName(varName) {
@@ -1088,6 +1088,10 @@ func (s *Service) builtins(ctx context.Context, name string, m Manifest, subnet 
 				}
 				varName := RouteURLVarName(rt.Host)
 				if varName == "" || seen[varName] {
+					continue
+				}
+				// A variable the stack declares under the same name is its own.
+				if _, declared := m.Variable(varName); declared {
 					continue
 				}
 				seen[varName] = true

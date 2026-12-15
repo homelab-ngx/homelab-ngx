@@ -421,9 +421,12 @@ const BuiltinURLPrefix = "HOMELAB_URL_"
 var builtinNames = []string{BuiltinToken, "HOMELAB_API_URL", BuiltinDomain, BuiltinDashboardURL, BuiltinGateway}
 
 // IsBuiltin reports whether name is a variable the host fills in.
-func IsBuiltin(name string) bool {
-	return slices.Contains(builtinNames, name) || strings.HasPrefix(name, BuiltinURLPrefix)
-}
+func IsBuiltin(name string) bool { return slices.Contains(builtinNames, name) }
+
+// isRouteURLVar reports whether name has the prefix of the route URL
+// built-ins. Manifests may still declare such a name (the manifest rules
+// stay as they were); the operator cannot set one by hand.
+func isRouteURLVar(name string) bool { return strings.HasPrefix(name, BuiltinURLPrefix) }
 
 // RouteURLVarName returns the built-in variable name (HOMELAB_URL_<LABEL>) for
 // a manifest route grant host, or "" if host has no label.

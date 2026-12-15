@@ -34,13 +34,11 @@ func TestRouteURLVarName(t *testing.T) {
 
 func TestRouteURLBuiltinRefusals(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"HOMELAB_URL_PHOTOS", "HOMELAB_URL_HA_BRIDGE", "HOMELAB_URL_"} {
-		if !IsBuiltin(name) {
-			t.Errorf("IsBuiltin(%q) = false, want true", name)
-		}
+	// The manifest rules are unchanged: a manifest may declare such a name.
+	for _, name := range []string{"HOMELAB_URL_PHOTOS", "HOMELAB_URL_HA_BRIDGE"} {
 		raw := `{"version":"1.0","name":"app","nixpkgs":"nixos-unstable","variables":[{"name":"` + name + `","kind":"env"}]}`
-		if _, err := ParseManifest([]byte(raw), "example.com"); err == nil || !strings.Contains(err.Error(), "filled in by the host") {
-			t.Errorf("ParseManifest with %s = %v, want built-in refusal", name, err)
+		if _, err := ParseManifest([]byte(raw), "example.com"); err != nil {
+			t.Errorf("ParseManifest with %s = %v, want it accepted", name, err)
 		}
 	}
 
@@ -273,5 +271,43 @@ func TestRouteURLsDeliveredAndUpdatedOnRouteChanges(t *testing.T) {
 	}
 	if s, err := svc.Get(ctx, "immich"); err != nil || !s.RestartNeeded {
 		t.Fatalf("after domain change: restart_needed=%v err=%v", s.RestartNeeded, err)
+	}
+}
+
+func TestRouteURLDeclaredByTheStackIsItsOwn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, fs, h := newServiceOn(t)
+	doms := &multiDomainProvider{primary: "home.example.com", domains: []string{"home.example.com"}}
+	rsvc := routes.New(svc.st, h, svc.host.RoutesDir, false, doms, testRouteStacks{svc}, nil)
+	svc.UseRoutes(testRouteSyncer{rsvc})
+	svc.SetHostValues("home.example.com", "https://homelab.home.example.com", Nets{})
+	fs.set("aaaaaaa1", `{"version":"1.0","name":"immich","nixpkgs":"nixos-unstable",
+  "grants":{"routes":[{"host":"photos","port":2283},{"host":"music","port":4533}]},
+  "variables":[{"name":"HOMELAB_URL_PHOTOS","kind":"env"}],
+  "health":{"units":["immich.service"]}}`)
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, "immich", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := svc.row(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := svc.approvedManifest(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range svc.builtins(ctx, "immich", m, "10.99.0.0/24") {
+		got[v.Name] = v.Value
+	}
+	if _, ok := got["HOMELAB_URL_PHOTOS"]; ok {
+		t.Errorf("HOMELAB_URL_PHOTOS is filled in by the host, but the stack declares it: %v", got)
+	}
+	if got["HOMELAB_URL_MUSIC"] != "https://music.home.example.com" {
+		t.Errorf("HOMELAB_URL_MUSIC = %q, want https://music.home.example.com", got["HOMELAB_URL_MUSIC"])
 	}
 }

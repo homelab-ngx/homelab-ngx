@@ -82,7 +82,6 @@ func TestV8Refuses(t *testing.T) {
 		{"bad group", base(`,"variables":[{"name":"X","kind":"path","mount":"/x","group":"Media"}]`), "not a group name"},
 		{"builtin name", base(`,"variables":[{"name":"HOMELAB_DOMAIN","kind":"env"}]`), "filled in by the host"},
 		{"builtin gateway", base(`,"variables":[{"name":"HOMELAB_GATEWAY","kind":"env"}]`), "filled in by the host"},
-		{"builtin route url", base(`,"variables":[{"name":"HOMELAB_URL_PHOTOS","kind":"env"}]`), "filled in by the host"},
 		{"lan as egress", base(`,"grants":{"egress":[{"to":"lan","port":1}]}`), "CIDR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
