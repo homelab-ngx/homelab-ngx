@@ -53,7 +53,10 @@ func Open(ctx context.Context, path string, o Options) (*Store, error) {
 	qv := url.Values{}
 	qv.Add("_pragma", "journal_mode(WAL)")
 	qv.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", bt.Milliseconds()))
-	qv.Add("_pragma", "synchronous(NORMAL)")
+	// FULL syncs every WAL commit to disk so a host crash or power loss cannot
+	// lose an accepted job or roll back a Running transition after external
+	// effects have started.
+	qv.Add("_pragma", "synchronous(FULL)")
 	qv.Add("_pragma", "foreign_keys(ON)")
 	// Zero freed space, so text an update replaced (a peer body scrubbed of a
 	// secret value) leaves no copy in the page.

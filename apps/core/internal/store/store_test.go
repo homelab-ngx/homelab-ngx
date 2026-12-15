@@ -310,3 +310,53 @@ func TestConcurrentTwoHandles(t *testing.T) {
 		t.Fatalf("rows %d want %d", c, 2*4*n)
 	}
 }
+
+func TestStoreSynchronousFull(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, p := storetest.Open(t)
+
+	check := func(st *store.Store, label string) {
+		t.Helper()
+		db := store.DB(st)
+		db.SetMaxOpenConns(4)
+
+		var mode string
+		if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+			t.Fatalf("%s: journal_mode: %v", label, err)
+		}
+		if mode != "wal" {
+			t.Fatalf("%s: journal_mode = %q, want wal", label, mode)
+		}
+
+		// Hold 4 distinct connections open at once so every pooled connection is checked.
+		conns := make([]interface{ Close() error }, 0, 4)
+		for i := 0; i < 4; i++ {
+			c, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatalf("%s: conn %d: %v", label, i, err)
+			}
+			conns = append(conns, c)
+			var syncMode int
+			if err := c.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&syncMode); err != nil {
+				t.Fatalf("%s: conn %d synchronous: %v", label, i, err)
+			}
+			// SQLite PRAGMA synchronous: 0=OFF, 1=NORMAL, 2=FULL, 3=EXTRA.
+			if syncMode != 2 {
+				t.Fatalf("%s: conn %d synchronous = %d, want 2 (FULL)", label, i, syncMode)
+			}
+		}
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	}
+
+	check(s, "migrated")
+
+	s2, err := store.Open(ctx, p, store.Options{})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer s2.Close()
+	check(s2, "reopened")
+}

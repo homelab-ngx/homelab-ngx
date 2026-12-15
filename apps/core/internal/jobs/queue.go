@@ -34,6 +34,7 @@ type AuthRequest struct {
 
 // EnqueueRequest asks the queue to accept and schedule one job attempt.
 type EnqueueRequest struct {
+	JobID      int64 // populated by the queue during pre-start validation; zero on initial Enqueue
 	Feature    string
 	Action     string
 	Target     JobTarget
@@ -124,6 +125,21 @@ func (rc *RunContext) SetLinks(ctx context.Context, links JobLinks) error {
 		rc.Job = j
 	}
 	return err
+}
+
+// BindFeatureRecord durably persists the owning feature's attempt identifier
+// before external writes begin, so crash recovery can correlate the job row
+// with external state and never replay a write.
+func (rc *RunContext) BindFeatureRecord(ctx context.Context, kind, id string) error {
+	kind = strings.TrimSpace(kind)
+	id = strings.TrimSpace(id)
+	if kind == "" || id == "" {
+		return fmt.Errorf("%w: feature record kind and id are required", ErrInvalid)
+	}
+	return rc.SetLinks(ctx, JobLinks{
+		FeatureRecordKind: kind,
+		FeatureRecordID:   id,
+	})
 }
 
 // UpsertItems updates grouped item states for this job.
@@ -699,6 +715,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 
 	payload := decodePayload(row.PayloadJson)
 	req := EnqueueRequest{
+		JobID:      row.ID,
 		Feature:    row.Feature,
 		Action:     row.Action,
 		Target:     JobTarget{Kind: row.TargetKind, ID: row.TargetID, Label: row.TargetLabel},
