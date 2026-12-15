@@ -474,3 +474,50 @@ func TestNixOSManagedReadOnlyAndHTTP(t *testing.T) {
 		t.Fatalf("POST on NixOS = %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSeedingTakesAFreeNameOnClash(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, _, stacks, _, _ := newHarness(t, false)
+	stacks.snaps["photos2"] = StackSnapshot{
+		Name: "photos2", Approved: true, Running: true, Addr: "10.99.0.4",
+		RouteGrants: []StackRouteGrant{
+			{Key: "route:photos.home.example.com", Host: "photos.home.example.com", Port: 3000},
+			{Key: "route:homelab.home.example.com", Host: "homelab.home.example.com", Port: 3001},
+		},
+	}
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Seeding again keeps the names: a seeded grant is matched by its key.
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.RoutesForStack(ctx, "photos2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := []string{}
+	for _, r := range got {
+		hosts = append(hosts, r.Host)
+	}
+	slices.Sort(hosts)
+	want := []string{"homelab2.home.example.com", "photos2.home.example.com"}
+	if !slices.Equal(hosts, want) {
+		t.Fatalf("hosts = %v, want %v", hosts, want)
+	}
+}
+
+func TestFreeLabel(t *testing.T) {
+	t.Parallel()
+	used := map[string]bool{"a": true, "a2": true}
+	if l, ok := freeLabel("a", func(s string) bool { return used[s] }); !ok || l != "a3" {
+		t.Fatalf("freeLabel = %q %v, want a3", l, ok)
+	}
+	long := strings.Repeat("x", 62) + "-"
+	long = long[:62] + "y"
+	l, ok := freeLabel(long, func(s string) bool { return s == long })
+	if !ok || len(l) > 63 || !labelRE.MatchString(l) || !strings.HasSuffix(l, "2") {
+		t.Fatalf("freeLabel(63 chars) = %q %v", l, ok)
+	}
+}

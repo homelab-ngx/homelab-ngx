@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -493,6 +494,27 @@ func (s *Service) Remove(ctx context.Context, id int64) error {
 	return nil
 }
 
+// freeLabel is label when it is free, otherwise the first of label2,
+// label3, ... that is: a stack's suggestion is never lost to a name already
+// served. The suffix replaces the label's tail when the label is at the
+// 63-character limit.
+func freeLabel(label string, taken func(string) bool) (string, bool) {
+	if !taken(label) {
+		return label, true
+	}
+	for n := 2; n < 1000; n++ {
+		suffix := strconv.Itoa(n)
+		base := label
+		if len(base)+len(suffix) > 63 {
+			base = strings.TrimRight(base[:63-len(suffix)], "-")
+		}
+		if l := base + suffix; labelRE.MatchString(l) && !taken(l) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
 // Migrate seeds host routes from every installed stack's approved, non-declined
 // route grants without asking, so an upgraded host keeps serving the exact
 // routes it served before. Safe to run on every daemon start.
@@ -583,15 +605,20 @@ func (s *Service) seedStackLocked(ctx context.Context, snap StackSnapshot, di Do
 			s.log.Warn("route grant skipped: invalid label", "stack", snap.Name, "grant", g.Key, "host", g.Host)
 			continue
 		}
+		taken := func(l string) bool {
+			h := l + "." + di.Primary
+			return usedHosts[h] || (di.DashboardHost != "" && strings.EqualFold(h, di.DashboardHost))
+		}
+		free, ok := freeLabel(label, taken)
+		if !ok {
+			s.log.Warn("route grant skipped: no free name", "stack", snap.Name, "grant", g.Key, "label", label)
+			continue
+		}
+		if free != label {
+			s.log.Info("route grant seeded under another name", "stack", snap.Name, "grant", g.Key, "label", free)
+		}
+		label = free
 		host := label + "." + di.Primary
-		if di.DashboardHost != "" && strings.EqualFold(host, di.DashboardHost) {
-			s.log.Warn("route grant skipped: collides with dashboard", "stack", snap.Name, "grant", g.Key, "host", host)
-			continue
-		}
-		if usedHosts[host] {
-			s.log.Warn("route grant skipped: host already used", "stack", snap.Name, "grant", g.Key, "host", host)
-			continue
-		}
 		maxBody := strings.TrimSpace(g.MaxBody)
 		if maxBody != "" && !maxBodyRE.MatchString(maxBody) {
 			maxBody = ""
