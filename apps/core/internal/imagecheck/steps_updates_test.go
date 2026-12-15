@@ -115,16 +115,21 @@ func updateSteps(s *S) {
 				signed += "; nix-daemon moved to nix.slice, capped and weighing less than the stacks"
 			}
 			if s.has("multiple domains", s.apiHas("host-settings", func(v any) bool { return hasKey(at(v, "domain"), "domains") })) {
-				doms := list(s.getJ("host-settings"), "domain.domains")
-				if len(doms) != 1 || sAt(doms[0], "name") != r.Domain {
+				hs := s.getJ("host-settings")
+				routeTunnel := !hasKey(at(hs, "tunnel"), "routes")
+				doms := list(hs, "domain.domains")
+				baseDomains := []any{map[string]any{"name": r.Domain}}
+				if routeTunnel {
+					if len(doms) != 2 || sAt(doms[0], "name") != r.Domain || sAt(doms[1], "name") != "example.net" {
+						s.die("migrated domains = %s, want [%s, example.net]", compact(doms), r.Domain)
+					}
+					baseDomains = append(baseDomains, map[string]any{"name": "example.net"})
+				} else if len(doms) != 1 || sAt(doms[0], "name") != r.Domain {
 					s.die("migrated domains = %s, want [%s]", compact(doms), r.Domain)
 				}
 				extra := "extra.example.test"
 				s.put("host-settings/domain", map[string]any{
-					"domains": []any{
-						map[string]any{"name": r.Domain},
-						map[string]any{"name": extra},
-					},
+					"domains": append(append([]any{}, baseDomains...), map[string]any{"name": extra}),
 				}, "adding a second domain refused")
 				if errs := list(s.getJ("host-settings"), "applied.errors"); len(errs) > 0 {
 					s.die("applying two domains failed: %s", compact(errs))
@@ -139,9 +144,22 @@ func updateSteps(s *S) {
 					s.die("primary dashboard stopped answering with a second domain")
 				}
 				if s.has("host routes", s.apiHas("routes", func(v any) bool { _, ok := v.([]any); return ok })) {
-					siteRoute := find(s.getJ("routes"), "", "stack", "site")
+					allRoutes := s.getJ("routes")
+					siteRoute := find(allRoutes, "", "host", "site."+r.Domain)
 					if siteRoute == nil || sAt(siteRoute, "label") != "site" || sAt(siteRoute, "domain") != r.Domain || !bAt(siteRoute, "serving") {
-						s.die("migrated site route = %s", compact(siteRoute))
+						s.die("migrated site route = %s (all: %s)", compact(siteRoute), compact(allRoutes))
+					}
+					if routeTunnel {
+						pubRoute := find(allRoutes, "", "host", "site.example.net")
+						if pubRoute == nil || sAt(pubRoute, "stack") != "site" || !bAt(pubRoute, "publish") || !bAt(pubRoute, "serving") {
+							s.die("migrated published route site.example.net = %s (all: %s)", compact(pubRoute), compact(allRoutes))
+						}
+						if !s.until(30*time.Second, func() bool {
+							res, err := s.g.Web().Get(bg(), "site.example.net", "/")
+							return err == nil && res.Status == 200
+						}) {
+							s.die("migrated published route site.example.net did not answer 200")
+						}
 					}
 					routeID := int64(nAt(siteRoute, "id"))
 					routePort := int(nAt(siteRoute, "port"))
@@ -169,7 +187,7 @@ func updateSteps(s *S) {
 						s.die("old host site.%s did not stop answering after rename", r.Domain)
 					}
 					if c := s.code("PUT", "host-settings/domain", map[string]any{
-						"domains": []any{map[string]any{"name": r.Domain}},
+						"domains": baseDomains,
 					}); c != 400 {
 						s.die("removing a domain still used by a route answered %d, want 400", c)
 					}
@@ -193,7 +211,7 @@ func updateSteps(s *S) {
 					signed += "; host routes migrated, renamed, and served on second domain"
 				}
 				s.put("host-settings/domain", map[string]any{
-					"domains": []any{map[string]any{"name": r.Domain}},
+					"domains": baseDomains,
 				}, "removing the second domain refused")
 				if errs := list(s.getJ("host-settings"), "applied.errors"); len(errs) > 0 {
 					s.die("removing second domain failed: %s", compact(errs))

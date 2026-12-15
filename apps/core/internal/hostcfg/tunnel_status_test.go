@@ -18,7 +18,27 @@ import (
 	"homelab-ngx.com/core/internal/cloudflare"
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/store"
 )
+
+func insertTestRoute(t *testing.T, st *store.Store, label, domain string, publish, public bool, path string) store.Route {
+	t.Helper()
+	var pub, isPub int64
+	if publish {
+		pub = 1
+	}
+	if public {
+		isPub = 1
+	}
+	r, err := st.Queries().InsertRoute(context.Background(), store.InsertRouteParams{
+		Label: label, Domain: domain, Stack: "app", Port: 8080,
+		Publish: pub, Public: isPub, TunnelPath: path, CreatedAt: 1, UpdatedAt: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
 
 func testCertPEM(zoneID, token string) string {
 	raw, _ := json.Marshal(map[string]string{
@@ -79,34 +99,17 @@ func TestTunnelLoginZoneCaptureAndEnforcement(t *testing.T) {
 		t.Fatalf("tunnel = %+v, want zone=example.net name=homelab", got.Tunnel)
 	}
 
-	// Route outside the approved zone is refused.
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes:  []Route{{Hostname: "photos.other.org", Target: "photos"}},
-	}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "example.net") {
-		t.Fatalf("out-of-zone err = %v", err)
-	}
-
-	// Route inside the approved zone with Public=true succeeds and flows to Values().
-	got, err = s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes:  []Route{{Hostname: "photos.example.net", Target: "photos", Public: true}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Tunnel.Routes[0].Public || got.Tunnel.Zone != "example.net" || got.Tunnel.Name != "homelab" {
-		t.Fatalf("saved tunnel = %+v", got.Tunnel)
-	}
+	// Published host route with Public=true flows to Values() and TunnelFromStore().
+	insertTestRoute(t, s.st, "photos", "example.net", true, true, "")
 	vals, err := s.Values(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vals.Tunnel.PublicHostnames["photos.example.net"] == "" {
-		t.Fatalf("PublicHostnames = %+v", vals.Tunnel.PublicHostnames)
+	if vals.Tunnel.PublicHostnames["photos.example.net"] == "" || !slices.Equal(vals.Tunnel.Hostnames, []string{"photos.example.net"}) {
+		t.Fatalf("Values().Tunnel = %+v", vals.Tunnel)
 	}
 
-	// TunnelFromStore reads the same tunnel + PublicHostnames straight from SQLite.
+	// TunnelFromStore reads the same tunnel + published routes straight from SQLite.
 	fromDB, ok := TunnelFromStore(ctx, s.st)
 	if !ok || !fromDB.Enabled || fromDB.PublicHostnames["photos.example.net"] == "" || !slices.Equal(fromDB.Hostnames, []string{"photos.example.net"}) {
 		t.Fatalf("TunnelFromStore = %+v, ok=%v", fromDB, ok)
@@ -172,27 +175,27 @@ func TestTunnelStatusAndRecheckAndRestart(t *testing.T) {
 	s.tunnelProbe.settle = 0
 
 	ctx := context.Background()
-	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
+	caSrc := filepath.Join(root, CaddyLocalRootCA)
+	if err := os.MkdirAll(filepath.Dir(caSrc), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s.SetStackRoutes(func(context.Context) []string { return []string{"photos.home.example.com"} })
+	if err := os.WriteFile(caSrc, []byte("TEST-CA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}, {Name: "example.net"}}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Off before credentials.
 	if st := s.TunnelStatus(ctx); st.State != TunnelOff {
 		t.Fatalf("initial state = %+v", st)
 	}
 
-	// Store tunnel with cert + 2 routes (one matching a stack, one missing target & failing DNS).
+	// Seed 2 published routes (photos and bad, where bad fails DNS).
+	photosRow := insertTestRoute(t, s.st, "photos", "example.net", true, false, "")
+	insertTestRoute(t, s.st, "bad", "example.net", true, false, "")
+	// Store tunnel with cert.
 	if err := s.storeTunnel(ctx, creds, "cert-body", "homelab", "example.net"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes: []Route{
-			{Hostname: "photos.example.net", Target: "photos"},
-			{Hostname: "bad.example.net", Target: "ghost"},
-		},
-	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,7 +230,8 @@ func TestTunnelStatusAndRecheckAndRestart(t *testing.T) {
 		return out
 	}
 
-	// 1. Connected 4/4, probe populates open + unreachable, DNS shows added vs failed, NoTarget flagged on ghost.
+	// 1. Connected 4/4, probe populates open + unreachable, DNS shows added vs failed.
+	// ListPublishedRoutes orders by domain, label: bad.example.net (0), photos.example.net (1).
 	stats = cloudflare.TunnelStats{Ready: true, ReadyConnections: 4, EdgeLocations: []string{"ams", "fra"}, ConnectorID: "conn-1", Version: "2026.10.0"}
 	s.probeAllTunnelRoutes(ctx)
 	st := s.TunnelStatus(ctx)
@@ -237,26 +241,23 @@ func TestTunnelStatusAndRecheckAndRestart(t *testing.T) {
 	if len(st.Routes) != 2 {
 		t.Fatalf("routes = %+v", st.Routes)
 	}
-	r0, r1 := st.Routes[0], st.Routes[1]
-	if r0.DNS != RouteDNSAdded || r0.Protection != RouteProtectionOpen || r0.NoTarget {
-		t.Errorf("route 0 = %+v", r0)
+	rBad, rPhotos := st.Routes[0], st.Routes[1]
+	if rPhotos.Hostname != "photos.example.net" || rPhotos.RouteID != photosRow.ID || rPhotos.DNS != RouteDNSAdded || rPhotos.Protection != RouteProtectionOpen {
+		t.Errorf("photos route = %+v", rPhotos)
 	}
-	if r1.DNS != RouteDNSFailed || !strings.Contains(r1.DNSError, "already exists") || r1.Protection != RouteProtectionUnreachable || !r1.NoTarget {
-		t.Errorf("route 1 = %+v", r1)
+	if rBad.Hostname != "bad.example.net" || rBad.DNS != RouteDNSFailed || !strings.Contains(rBad.DNSError, "already exists") || rBad.Protection != RouteProtectionUnreachable {
+		t.Errorf("bad route = %+v", rBad)
 	}
 
 	// 2. Marking photos Public flips protection to public immediately without re-probing.
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes: []Route{
-			{Hostname: "photos.example.net", Target: "photos", Public: true},
-			{Hostname: "bad.example.net", Target: "ghost"},
-		},
+	if _, err := s.st.Queries().UpdateRoute(ctx, store.UpdateRouteParams{
+		ID: photosRow.ID, Label: photosRow.Label, Domain: photosRow.Domain, Port: photosRow.Port,
+		Publish: 1, Public: 1, UpdatedAt: 2,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.TunnelStatus(ctx); st.Routes[0].Protection != RouteProtectionPublic {
-		t.Fatalf("after marking public: route 0 = %+v", st.Routes[0])
+	if st := s.TunnelStatus(ctx); st.Routes[1].Protection != RouteProtectionPublic {
+		t.Fatalf("after marking public: route 1 = %+v", st.Routes[1])
 	}
 
 	// 3. Degraded (2/4) includes recent journal errors.
@@ -295,7 +296,7 @@ func TestTunnelStatusAndRecheckAndRestart(t *testing.T) {
 	if _, err := s.RecheckTunnelRoute(ctx, "unknown.example.net"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("recheck unknown err = %v", err)
 	}
-	if st, err := s.RecheckTunnelRoute(ctx, "photos.example.net"); err != nil || st.Routes[0].Protection != RouteProtectionPublic {
+	if st, err := s.RecheckTunnelRoute(ctx, "photos.example.net"); err != nil || st.Routes[1].Protection != RouteProtectionPublic {
 		t.Fatalf("recheck photos = %+v, err=%v", st, err)
 	}
 }
@@ -312,13 +313,8 @@ func TestRunTunnelProbeWaitsForCloudflaredReady(t *testing.T) {
 	s.tunnelProbe.readyPoll = 2 * time.Millisecond
 
 	ctx := context.Background()
+	insertTestRoute(t, s.st, "photos", "example.net", true, true, "")
 	if err := s.storeTunnel(ctx, creds, "cert-body", "homelab", "example.net"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes:  []Route{{Hostname: "photos.example.net", Target: "photos", Public: true}},
-	}); err != nil {
 		t.Fatal(err)
 	}
 	// Drain the kick queued by SetTunnel so only the explicit kick below runs a second cycle.
@@ -418,13 +414,8 @@ func TestRunTunnelProbeProceedsWhenReadyTimesOut(t *testing.T) {
 	s.tunnelProbe.readyPoll = 5 * time.Millisecond
 
 	ctx := context.Background()
+	insertTestRoute(t, s.st, "photos", "example.net", true, false, "")
 	if err := s.storeTunnel(ctx, creds, "cert-body", "homelab", "example.net"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Enabled: true,
-		Routes:  []Route{{Hostname: "photos.example.net", Target: "photos"}},
-	}); err != nil {
 		t.Fatal(err)
 	}
 	select {

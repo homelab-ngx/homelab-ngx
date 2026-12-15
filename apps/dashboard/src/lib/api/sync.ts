@@ -182,7 +182,7 @@ type Stale = QueryKey | { key: QueryKey; exact: true };
  */
 const stale = {
   stacks: [keys.stacks, keys.routes, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus, keys.marketplaceSearchAll],
-  routes: [keys.routes, keys.host.tunnelStatus, keys.stacks],
+  routes: [keys.routes, keys.host.tunnelStatus, keys.stacks, keys.settingsStatus],
   services: [keys.services, keys.stacks],
   drafts: [keys.drafts],
   marketplaces: [keys.marketplaces, keys.marketplaceSearchAll],

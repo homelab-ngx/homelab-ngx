@@ -54,11 +54,38 @@ type Service struct {
 	readOnly  bool
 	domains   DomainsProvider
 	stacks    StacksProvider
+	tunnel    TunnelSyncer
 	log       *slog.Logger
 	now       func() time.Time
 
 	mu          sync.Mutex
 	lastPrimary string
+}
+
+// SetTunnelSync wires the Cloudflare tunnel applier so publishing changes take
+// effect immediately.
+func (s *Service) SetTunnelSync(ts TunnelSyncer) { s.tunnel = ts }
+
+func (s *Service) syncTunnel(ctx context.Context) {
+	if s.tunnel == nil {
+		return
+	}
+	if err := s.tunnel.SyncTunnel(ctx); err != nil {
+		s.log.Warn("tunnel not synced after route change", "error", err)
+	}
+}
+
+func boolToInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func inZone(host, zone string) bool {
+	h := normalizeDomain(host)
+	z := normalizeDomain(zone)
+	return z != "" && (h == z || strings.HasSuffix(h, "."+z))
 }
 
 // New constructs a routes Service. When readOnly is true (a NixOS-managed host),
@@ -93,6 +120,7 @@ func (s *Service) domainInfo(ctx context.Context) (DomainInfo, error) {
 	}
 	di.Primary = normalizeDomain(di.Primary)
 	di.DashboardHost = normalizeDomain(di.DashboardHost)
+	di.TunnelZone = normalizeDomain(di.TunnelZone)
 	out := make([]string, 0, len(di.Domains))
 	for _, d := range di.Domains {
 		if n := normalizeDomain(d); n != "" {
@@ -146,6 +174,9 @@ func toHostRoute(r store.Route, snap StackSnapshot, hasSnap bool, configuredDoma
 		GrantKey:   r.GrantKey,
 		Suggestion: sugg,
 		Serving:    serving,
+		Publish:    r.Publish != 0,
+		Public:     r.Public != 0,
+		TunnelPath: r.TunnelPath,
 		CreatedAt:  r.CreatedAt,
 		UpdatedAt:  r.UpdatedAt,
 	}
@@ -325,12 +356,31 @@ func stackOpensRoutePort(snap StackSnapshot, port int) bool {
 	return false
 }
 
+func validateTunnelFields(domain string, publish, public bool, tunnelPath string, di DomainInfo) (bool, string, error) {
+	path := strings.TrimSpace(tunnelPath)
+	if path != "" {
+		if _, err := regexp.Compile(path); err != nil || strings.ContainsAny(path, "\"\n") {
+			return false, "", httpx.BadRequest("invalid_route", "tunnel_path: a regular expression")
+		}
+	}
+	if !publish {
+		return false, "", nil
+	}
+	if !di.TunnelConnected {
+		return false, "", httpx.Unprocessable("tunnel_not_connected", "connect the Cloudflare tunnel before publishing a route")
+	}
+	if di.TunnelZone != "" && !inZone(domain, di.TunnelZone) {
+		return false, "", httpx.Unprocessable("outside_tunnel_zone", "domain %q is not in tunnel zone %q", domain, di.TunnelZone)
+	}
+	return public, path, nil
+}
+
 // Add creates an operator-owned route and reloads Caddy if its stack is running.
 func (s *Service) Add(ctx context.Context, in HostRouteAdd) (HostRoute, error) {
 	if s.readOnly {
 		return HostRoute{}, managedError()
 	}
-	res, stack, err := func() (HostRoute, string, error) {
+	res, stack, tunnelChanged, err := func() (HostRoute, string, bool, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
@@ -339,142 +389,167 @@ func (s *Service) Add(ctx context.Context, in HostRouteAdd) (HostRoute, error) {
 		stack := strings.TrimSpace(in.Stack)
 		maxBody := strings.TrimSpace(in.MaxBody)
 		if stack == "" {
-			return HostRoute{}, "", httpx.BadRequest("invalid_route", "stack: required")
+			return HostRoute{}, "", false, httpx.BadRequest("invalid_route", "stack: required")
 		}
 		di, err := s.domainInfo(ctx)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if s.stacks == nil {
-			return HostRoute{}, "", httpx.NotFound("unknown_stack", "no stack named %q is installed", stack)
+			return HostRoute{}, "", false, httpx.NotFound("unknown_stack", "no stack named %q is installed", stack)
 		}
 		snap, ok, err := s.stacks.StackSnapshot(ctx, stack)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if !ok {
-			return HostRoute{}, "", httpx.NotFound("unknown_stack", "no stack named %q is installed", stack)
+			return HostRoute{}, "", false, httpx.NotFound("unknown_stack", "no stack named %q is installed", stack)
 		}
 		if err := validateRouteFields(label, domain, in.Port, maxBody, di, snap); err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
+		}
+		pubFlag, tunnelPath, err := validateTunnelFields(domain, in.Publish, in.Public, in.TunnelPath, di)
+		if err != nil {
+			return HostRoute{}, "", false, err
 		}
 		existing, err := s.st.Queries().ListRoutes(ctx)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		for _, r := range existing {
 			if r.Label == label && r.Domain == domain {
-				return HostRoute{}, "", httpx.Conflict("duplicate_route", "a route for %s.%s already exists", label, domain)
+				return HostRoute{}, "", false, httpx.Conflict("duplicate_route", "a route for %s.%s already exists", label, domain)
 			}
 		}
 		now := s.now().UnixMilli()
 		row, err := s.st.Queries().InsertRoute(ctx, store.InsertRouteParams{
-			Label:     label,
-			Domain:    domain,
-			Stack:     stack,
-			Port:      int64(in.Port),
-			MaxBody:   maxBody,
-			GrantKey:  "",
-			CreatedAt: now,
-			UpdatedAt: now,
+			Label:      label,
+			Domain:     domain,
+			Stack:      stack,
+			Port:       int64(in.Port),
+			MaxBody:    maxBody,
+			GrantKey:   "",
+			Publish:    boolToInt(in.Publish),
+			Public:     boolToInt(pubFlag),
+			TunnelPath: tunnelPath,
+			CreatedAt:  now,
+			UpdatedAt:  now,
 		})
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if err := s.syncCaddyLocked(ctx, nil, "", true, false); err != nil {
 			_, _ = s.st.Queries().DeleteRoute(ctx, row.ID)
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		configured := map[string]bool{}
 		for _, d := range di.Domains {
 			configured[d] = true
 		}
-		return toHostRoute(row, snap, true, configured), stack, nil
+		return toHostRoute(row, snap, true, configured), stack, in.Publish, nil
 	}()
 	if err != nil {
 		return HostRoute{}, err
 	}
 	s.refreshStackVars(ctx, stack)
+	if tunnelChanged {
+		s.syncTunnel(ctx)
+	}
 	return res, nil
 }
 
-// Update changes a route's label, domain, port or max_body and reloads Caddy.
+// Update changes a route's label, domain, port, max_body or tunnel publishing
+// and reloads Caddy and the tunnel as needed.
 func (s *Service) Update(ctx context.Context, id int64, in HostRouteUpdate) (HostRoute, error) {
 	if s.readOnly {
 		return HostRoute{}, managedError()
 	}
-	res, stack, err := func() (HostRoute, string, error) {
+	res, stack, tunnelChanged, err := func() (HostRoute, string, bool, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
 		prev, err := s.st.Queries().GetRoute(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return HostRoute{}, "", httpx.NotFound("route_not_found", "no route with id %d exists", id)
+			return HostRoute{}, "", false, httpx.NotFound("route_not_found", "no route with id %d exists", id)
 		}
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		label := normalizeLabel(in.Label)
 		domain := normalizeDomain(in.Domain)
 		maxBody := strings.TrimSpace(in.MaxBody)
 		di, err := s.domainInfo(ctx)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if s.stacks == nil {
-			return HostRoute{}, "", httpx.NotFound("unknown_stack", "no stack named %q is installed", prev.Stack)
+			return HostRoute{}, "", false, httpx.NotFound("unknown_stack", "no stack named %q is installed", prev.Stack)
 		}
 		snap, ok, err := s.stacks.StackSnapshot(ctx, prev.Stack)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if !ok {
-			return HostRoute{}, "", httpx.NotFound("unknown_stack", "no stack named %q is installed", prev.Stack)
+			return HostRoute{}, "", false, httpx.NotFound("unknown_stack", "no stack named %q is installed", prev.Stack)
 		}
 		if err := validateRouteFields(label, domain, in.Port, maxBody, di, snap); err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
+		}
+		pubFlag, tunnelPath, err := validateTunnelFields(domain, in.Publish, in.Public, in.TunnelPath, di)
+		if err != nil {
+			return HostRoute{}, "", false, err
 		}
 		existing, err := s.st.Queries().ListRoutes(ctx)
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		for _, r := range existing {
 			if r.ID != id && r.Label == label && r.Domain == domain {
-				return HostRoute{}, "", httpx.Conflict("duplicate_route", "a route for %s.%s already exists", label, domain)
+				return HostRoute{}, "", false, httpx.Conflict("duplicate_route", "a route for %s.%s already exists", label, domain)
 			}
 		}
 		updated, err := s.st.Queries().UpdateRoute(ctx, store.UpdateRouteParams{
-			ID:        id,
-			Label:     label,
-			Domain:    domain,
-			Port:      int64(in.Port),
-			MaxBody:   maxBody,
-			UpdatedAt: s.now().UnixMilli(),
+			ID:         id,
+			Label:      label,
+			Domain:     domain,
+			Port:       int64(in.Port),
+			MaxBody:    maxBody,
+			Publish:    boolToInt(in.Publish),
+			Public:     boolToInt(pubFlag),
+			TunnelPath: tunnelPath,
+			UpdatedAt:  s.now().UnixMilli(),
 		})
 		if err != nil {
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		if err := s.syncCaddyLocked(ctx, nil, "", true, false); err != nil {
 			_, _ = s.st.Queries().UpdateRoute(ctx, store.UpdateRouteParams{
-				ID:        prev.ID,
-				Label:     prev.Label,
-				Domain:    prev.Domain,
-				Port:      prev.Port,
-				MaxBody:   prev.MaxBody,
-				UpdatedAt: prev.UpdatedAt,
+				ID:         prev.ID,
+				Label:      prev.Label,
+				Domain:     prev.Domain,
+				Port:       prev.Port,
+				MaxBody:    prev.MaxBody,
+				Publish:    prev.Publish,
+				Public:     prev.Public,
+				TunnelPath: prev.TunnelPath,
+				UpdatedAt:  prev.UpdatedAt,
 			})
-			return HostRoute{}, "", err
+			return HostRoute{}, "", false, err
 		}
 		configured := map[string]bool{}
 		for _, d := range di.Domains {
 			configured[d] = true
 		}
-		return toHostRoute(updated, snap, true, configured), prev.Stack, nil
+		changedTunnel := prev.Publish != 0 || in.Publish
+		return toHostRoute(updated, snap, true, configured), prev.Stack, changedTunnel, nil
 	}()
 	if err != nil {
 		return HostRoute{}, err
 	}
 	s.refreshStackVars(ctx, stack)
+	if tunnelChanged {
+		s.syncTunnel(ctx)
+	}
 	return res, nil
 }
 
@@ -485,44 +560,50 @@ func (s *Service) Remove(ctx context.Context, id int64) error {
 	if s.readOnly {
 		return managedError()
 	}
-	stack, err := func() (string, error) {
+	stack, tunnelChanged, err := func() (string, bool, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
 		prev, err := s.st.Queries().GetRoute(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", httpx.NotFound("route_not_found", "no route with id %d exists", id)
+			return "", false, httpx.NotFound("route_not_found", "no route with id %d exists", id)
 		}
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if _, err := s.st.Queries().DeleteRoute(ctx, id); err != nil {
-			return "", err
+			return "", false, err
 		}
 		if err := s.syncCaddyLocked(ctx, nil, "", true, false); err != nil {
 			_, _ = s.st.Queries().InsertRoute(ctx, store.InsertRouteParams{
-				Label:     prev.Label,
-				Domain:    prev.Domain,
-				Stack:     prev.Stack,
-				Port:      prev.Port,
-				MaxBody:   prev.MaxBody,
-				GrantKey:  prev.GrantKey,
-				CreatedAt: prev.CreatedAt,
-				UpdatedAt: prev.UpdatedAt,
+				Label:      prev.Label,
+				Domain:     prev.Domain,
+				Stack:      prev.Stack,
+				Port:       prev.Port,
+				MaxBody:    prev.MaxBody,
+				GrantKey:   prev.GrantKey,
+				Publish:    prev.Publish,
+				Public:     prev.Public,
+				TunnelPath: prev.TunnelPath,
+				CreatedAt:  prev.CreatedAt,
+				UpdatedAt:  prev.UpdatedAt,
 			})
-			return "", err
+			return "", false, err
 		}
 		if prev.GrantKey != "" && s.stacks != nil {
 			if err := s.stacks.DeclineRouteGrant(ctx, prev.Stack, prev.GrantKey); err != nil {
 				s.log.Warn("route grant not declined after route removal", "stack", prev.Stack, "grant", prev.GrantKey, "error", err)
 			}
 		}
-		return prev.Stack, nil
+		return prev.Stack, prev.Publish != 0, nil
 	}()
 	if err != nil {
 		return err
 	}
 	s.refreshStackVars(ctx, stack)
+	if tunnelChanged {
+		s.syncTunnel(ctx)
+	}
 	return nil
 }
 
@@ -566,7 +647,7 @@ func (s *Service) Migrate(ctx context.Context) error {
 		return err
 	}
 	for _, snap := range snaps {
-		if _, err := s.seedStackLocked(ctx, snap, di); err != nil {
+		if _, _, err := s.seedStackLocked(ctx, snap, di); err != nil {
 			return err
 		}
 	}
@@ -575,33 +656,33 @@ func (s *Service) Migrate(ctx context.Context) error {
 
 // SyncStack reconciles host routes for one stack after its approval or
 // declined grants changed: seeds newly approved route grants, removes routes
-// whose grant was declined, and syncs Caddy.
+// whose grant was declined, and syncs Caddy and the tunnel.
 func (s *Service) SyncStack(ctx context.Context, stack string) error {
-	changed, err := func() (bool, error) {
+	changed, tunnelChanged, err := func() (bool, bool, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.stacks == nil {
-			return false, nil
+			return false, false, nil
 		}
 		snap, ok, err := s.stacks.StackSnapshot(ctx, stack)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		if !ok {
-			return false, nil
+			return false, false, nil
 		}
 		di, err := s.domainInfo(ctx)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
-		changed, err := s.seedStackLocked(ctx, snap, di)
+		changed, pubRemoved, err := s.seedStackLocked(ctx, snap, di)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		if err := s.syncCaddyLocked(ctx, nil, "", true, false); err != nil {
-			return false, err
+			return false, false, err
 		}
-		return changed, nil
+		return changed, pubRemoved, nil
 	}()
 	if err != nil {
 		return err
@@ -609,16 +690,19 @@ func (s *Service) SyncStack(ctx context.Context, stack string) error {
 	if changed {
 		s.refreshStackVars(ctx, stack)
 	}
+	if tunnelChanged {
+		s.syncTunnel(ctx)
+	}
 	return nil
 }
 
-func (s *Service) seedStackLocked(ctx context.Context, snap StackSnapshot, di DomainInfo) (bool, error) {
+func (s *Service) seedStackLocked(ctx context.Context, snap StackSnapshot, di DomainInfo) (bool, bool, error) {
 	if !snap.Approved {
-		return false, nil
+		return false, false, nil
 	}
 	existingAll, err := s.st.Queries().ListRoutes(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	byGrant := map[string]store.Route{}
 	usedHosts := map[string]bool{}
@@ -629,11 +713,15 @@ func (s *Service) seedStackLocked(ctx context.Context, snap StackSnapshot, di Do
 		}
 	}
 	changed := false
+	pubRemoved := false
 	for _, g := range snap.RouteGrants {
 		if g.Declined {
 			if r, ok := byGrant[g.Key]; ok {
 				if _, err := s.st.Queries().DeleteRoute(ctx, r.ID); err != nil {
-					return changed, err
+					return changed, pubRemoved, err
+				}
+				if r.Publish != 0 {
+					pubRemoved = true
 				}
 				delete(usedHosts, r.Label+"."+r.Domain)
 				delete(byGrant, g.Key)
@@ -682,13 +770,13 @@ func (s *Service) seedStackLocked(ctx context.Context, snap StackSnapshot, di Do
 			UpdatedAt: now,
 		})
 		if err != nil {
-			return changed, err
+			return changed, pubRemoved, err
 		}
 		usedHosts[host] = true
 		byGrant[g.Key] = inserted
 		changed = true
 	}
-	return changed, nil
+	return changed, pubRemoved, nil
 }
 
 // OnDomainsChanged keeps grant keys linked when the primary domain changes,
@@ -720,7 +808,7 @@ func (s *Service) OnDomainsChanged(ctx context.Context) error {
 		if di.Primary != "" && s.stacks != nil {
 			if snaps, err := s.stacks.StackSnapshots(ctx); err == nil {
 				for _, snap := range snaps {
-					changed, err := s.seedStackLocked(ctx, snap, di)
+					changed, _, err := s.seedStackLocked(ctx, snap, di)
 					if err != nil {
 						s.log.Warn("seeding routes after domain change failed", "stack", snap.Name, "error", err)
 						continue
@@ -822,14 +910,37 @@ func (s *Service) StopStack(ctx context.Context, stack string) error {
 	return s.syncCaddyLocked(ctx, nil, stack, true, false)
 }
 
-// RemoveStack deletes all host routes belonging to stack and syncs Caddy.
+// RemoveStack deletes all host routes belonging to stack and syncs Caddy and the tunnel.
 func (s *Service) RemoveStack(ctx context.Context, stack string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.st.Queries().DeleteRoutesByStack(ctx, stack); err != nil {
+	tunnelChanged, err := func() (bool, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		rows, err := s.st.Queries().ListRoutesByStack(ctx, stack)
+		if err != nil {
+			return false, err
+		}
+		hadPublished := false
+		for _, r := range rows {
+			if r.Publish != 0 {
+				hadPublished = true
+				break
+			}
+		}
+		if err := s.st.Queries().DeleteRoutesByStack(ctx, stack); err != nil {
+			return false, err
+		}
+		if err := s.syncCaddyLocked(ctx, nil, stack, true, false); err != nil {
+			return false, err
+		}
+		return hadPublished, nil
+	}()
+	if err != nil {
 		return err
 	}
-	return s.syncCaddyLocked(ctx, nil, stack, true, false)
+	if tunnelChanged {
+		s.syncTunnel(ctx)
+	}
+	return nil
 }
 
 func (s *Service) syncCaddyLocked(ctx context.Context, overrideAddrs map[string]string, excludeStack string, reload, keepLegacy bool) error {

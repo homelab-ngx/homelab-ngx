@@ -84,6 +84,8 @@ type Snapshot struct {
 	SMTPPassword string
 	// Keymap is the console keyboard's kbd keymap, for getty's console.
 	Keymap string
+	// PublishedRoutes are the host routes with Publish turned on.
+	PublishedRoutes []PublishedRoute
 }
 
 // Service keeps the settings and applies them.
@@ -111,7 +113,6 @@ type Service struct {
 	tunnelLogin    loginJob
 	ddns           *ddnsLoop
 	tunnelProbe    *tunnelProbeLoop
-	stackRoutes    func(ctx context.Context) []string
 	routeCheck     RouteChecker
 	zoneMu         sync.Mutex
 	zoneCheckedFor string
@@ -135,10 +136,6 @@ type RouteChecker interface {
 
 // SetRouteChecker wires the host routes checker into domain updates.
 func (s *Service) SetRouteChecker(rc RouteChecker) { s.routeCheck = rc }
-
-// SetStackRoutes provides the host's route hostnames for checking whether a
-// tunnel route points at a live target.
-func (s *Service) SetStackRoutes(fn func(ctx context.Context) []string) { s.stackRoutes = fn }
 
 // New keeps the settings in st, sealing secrets with keyFile. A host whose
 // managed is ManagedNixOS shows nix and refuses changes; apply may be nil
@@ -382,13 +379,38 @@ func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 	snap.Network.LAN = nonNil(snap.Network.LAN)
 	snap.Firewall.Openings = nonNil(snap.Firewall.Openings)
 	snap.WireGuard.Peers = nonNil(snap.WireGuard.Peers)
-	snap.Tunnel.Routes = nonNil(snap.Tunnel.Routes)
 	snap.Tailscale.AdvertiseRoutes = nonNil(snap.Tailscale.AdvertiseRoutes)
 	if snap.Tailscale.AcceptDNS == nil {
 		snap.Tailscale.AcceptDNS = boolPtr(true)
 	}
 	snap.Time.NTP = nonNil(snap.Time.NTP)
+	pub, err := s.publishedRoutes(ctx)
+	if err != nil {
+		return snap, err
+	}
+	snap.PublishedRoutes = pub
 	return snap, nil
+}
+
+func (s *Service) publishedRoutes(ctx context.Context) ([]PublishedRoute, error) {
+	if s.st == nil {
+		return nil, nil
+	}
+	rows, err := s.st.Queries().ListPublishedRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PublishedRoute, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PublishedRoute{
+			ID:         r.ID,
+			Host:       normalizeDomain(r.Label + "." + r.Domain),
+			Domain:     normalizeDomain(r.Domain),
+			Public:     r.Public != 0,
+			TunnelPath: r.TunnelPath,
+		})
+	}
+	return out, nil
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -457,7 +479,7 @@ func (s *Service) Values(ctx context.Context) (Values, error) {
 	if err != nil {
 		return Values{}, err
 	}
-	return valuesOf(snap.HostSettings), nil
+	return valuesOf(snap), nil
 }
 
 // DashboardHost is the dashboard's host name under the primary domain, or ""
@@ -500,7 +522,8 @@ func RouteTarget(target, domain string) string {
 	return target + "." + domain
 }
 
-func valuesOf(st HostSettings) Values {
+func valuesOf(snap Snapshot) Values {
+	st := snap.HostSettings
 	v := Values{Domain: st.Domain.PrimaryName(), Domains: st.Domain.Names(), LAN: slices.Clone(st.Network.LAN), Tailnet: st.Tailscale.Enabled}
 	if st.WireGuard.Enabled {
 		if p, err := netip.ParsePrefix(st.WireGuard.Address); err == nil {
@@ -514,10 +537,13 @@ func valuesOf(st HostSettings) Values {
 		Enabled: st.Tunnel.Enabled, MetricsURL: "http://" + tunnelMetrics, Unit: tunnelUnit, Connectors: 4,
 		PublicHostnames: map[string]string{},
 	}
-	for _, r := range st.Tunnel.Routes {
-		v.Tunnel.Hostnames = append(v.Tunnel.Hostnames, r.Hostname)
+	for _, r := range snap.PublishedRoutes {
+		if r.Host == "" || isDashboardTarget(r.Host, st.Domain) {
+			continue
+		}
+		v.Tunnel.Hostnames = append(v.Tunnel.Hostnames, r.Host)
 		if r.Public {
-			v.Tunnel.PublicHostnames[r.Hostname] = "marked open to anyone in host settings"
+			v.Tunnel.PublicHostnames[r.Host] = "marked open to anyone in host settings"
 		}
 	}
 	fw := config.Firewall{Enabled: true, TCPPorts: []int{22, 80, 443}}
@@ -579,11 +605,6 @@ func (s *Service) fromNix() HostSettings {
 		}
 	}
 	st.Tunnel.Enabled = n.CloudflareTunnel.Enabled
-	st.Tunnel.Routes = []Route{}
-	for _, h := range n.CloudflareTunnel.Hostnames {
-		_, pub := n.CloudflareTunnel.PublicHostnames[h]
-		st.Tunnel.Routes = append(st.Tunnel.Routes, Route{Hostname: h, Public: pub})
-	}
 	st.Tailscale = tailscaleFromFlags(n.Security.Tailscale.UpFlags, n.Security.Tailscale.SetFlags)
 	st.Tailscale.Enabled = n.Security.Tailscale.Enabled
 	st.Time = Time{Clock: Clock24h, NTP: []string{}}
@@ -821,19 +842,6 @@ func (s *Service) SetDomain(ctx context.Context, in DomainsSet) (HostSettings, e
 		for _, d := range oldDoms.Domains {
 			oldByName[d.Name] = d
 		}
-		var t Tunnel
-		if r, ok := rs["tunnel"]; ok {
-			_ = json.Unmarshal(r.value, &t)
-		}
-		for _, rt := range t.Routes {
-			if isDashboardTarget(rt.Target, next) {
-				name := DashboardHost(next)
-				if name == "" {
-					name = dashboardLabel(next)
-				}
-				return invalid("dashboard_label: a tunnel route already serves %s; remove that route before naming the dashboard %s", rt.Target, name)
-			}
-		}
 		if s.routeCheck != nil {
 			if dash := DashboardHost(next); dash != "" {
 				has, err := s.routeCheck.HasHost(ctx, dash)
@@ -1064,38 +1072,9 @@ func tunnelID(creds string) string {
 	return c.TunnelID
 }
 
-// SetTunnel changes the tunnel.
+// SetTunnel changes the tunnel connector.
 func (s *Service) SetTunnel(ctx context.Context, in TunnelSet) (HostSettings, error) {
-	seen := map[string]bool{}
-	for i, r := range in.Routes {
-		r.Hostname = strings.ToLower(strings.TrimSpace(r.Hostname))
-		r.Target = strings.ToLower(strings.TrimSpace(r.Target))
-		r.Path = strings.TrimSpace(r.Path)
-		if !domainRE.MatchString(r.Hostname) {
-			return HostSettings{}, invalid("routes[%d].hostname: a public host name such as photos.example.net", i)
-		}
-		if !labelRE.MatchString(r.Target) && !domainRE.MatchString(r.Target) {
-			return HostSettings{}, invalid("routes[%d].target: a name under the private domain or a full host name", i)
-		}
-		if r.Path != "" {
-			if _, err := regexp.Compile(r.Path); err != nil || strings.ContainsAny(r.Path, "\"\n") {
-				return HostSettings{}, invalid("routes[%d].path: a regular expression", i)
-			}
-		}
-		k := r.Hostname + " " + r.Path
-		if seen[k] {
-			return HostSettings{}, invalid("routes[%d]: listed twice", i)
-		}
-		seen[k] = true
-		in.Routes[i] = r
-	}
 	st, err := s.change(ctx, func(rs map[string]row) error {
-		d, _, _, _ := s.decodeDomain(rs["domain"])
-		for i, rt := range in.Routes {
-			if isDashboardTarget(rt.Target, d) {
-				return invalid("routes[%d].target: the dashboard cannot be published through the tunnel; use the VPN or Tailscale instead", i)
-			}
-		}
 		var prev Tunnel
 		if r, ok := rs["tunnel"]; ok {
 			_ = json.Unmarshal(r.value, &prev)
@@ -1123,20 +1102,181 @@ func (s *Service) SetTunnel(ctx context.Context, in TunnelSet) (HostSettings, er
 		if in.Enabled && sec.Credentials == "" {
 			return invalid("credentials: the tunnel needs its credentials file to run")
 		}
-		if sec.Cert != "" && prev.Zone != "" {
-			for i, rt := range in.Routes {
-				if !inZone(rt.Hostname, prev.Zone) {
-					return invalid("routes[%d].hostname: %s is not in %s", i, rt.Hostname, prev.Zone)
-				}
-			}
-		}
-		t := Tunnel{Enabled: in.Enabled, Name: prev.Name, Zone: prev.Zone, Routes: nonNil(in.Routes)}
+		t := Tunnel{Enabled: in.Enabled, Name: prev.Name, Zone: prev.Zone}
 		return s.save(ctx, "tunnel", t, sec)
 	})
 	if err == nil {
 		s.kickTunnelProbe(true)
 	}
 	return st, err
+}
+
+// SyncTunnel re-applies only the Cloudflare tunnel after published host routes
+// change, without reloading Caddy, the firewall or other hostcfg sections.
+func (s *Service) SyncTunnel(ctx context.Context) error {
+	if s.managed != ManagedImage || s.apply == nil {
+		return nil
+	}
+	type tunnelApplier interface {
+		ApplyTunnel(ctx context.Context, s Snapshot) error
+	}
+	var retErr error
+	s.mu.Lock()
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		retErr = err
+	} else if ta, ok := s.apply.(tunnelApplier); ok {
+		terr := ta.ApplyTunnel(ctx, snap)
+		now := s.now()
+		filtered := make([]string, 0, len(s.applied.Errors))
+		for _, e := range s.applied.Errors {
+			if !strings.HasPrefix(e, "tunnel:") {
+				filtered = append(filtered, e)
+			}
+		}
+		if terr != nil {
+			retErr = fmt.Errorf("tunnel: %w", terr)
+			filtered = append(filtered, retErr.Error())
+			s.log.Error("host setting not applied", "error", retErr)
+		}
+		s.applied = Applied{At: &now, Errors: filtered}
+	} else {
+		errs := s.apply.Apply(ctx, snap)
+		now := s.now()
+		s.applied = Applied{At: &now, Errors: []string{}}
+		for _, e := range errs {
+			s.applied.Errors = append(s.applied.Errors, e.Error())
+			s.log.Error("host setting not applied", "error", e)
+		}
+		retErr = errors.Join(errs...)
+	}
+	s.mu.Unlock()
+	s.kickTunnelProbe(true)
+	return retErr
+}
+
+// LegacyTunnelRoutes reads any legacy routes array still stored inside the
+// host_settings tunnel row (from before tunnel publishing moved onto routes).
+// present is true when the stored JSON contains a "routes" key.
+func (s *Service) LegacyTunnelRoutes(ctx context.Context) ([]LegacyTunnelRoute, bool, error) {
+	if s.managed != ManagedImage || s.st == nil {
+		return nil, false, nil
+	}
+	rs, err := s.rows(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	r, ok := rs["tunnel"]
+	if !ok || len(r.value) == 0 {
+		return nil, false, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(r.value, &raw); err != nil {
+		return nil, false, nil
+	}
+	rawRoutes, present := raw["routes"]
+	if !present {
+		return nil, false, nil
+	}
+	var routes []LegacyTunnelRoute
+	if err := json.Unmarshal(rawRoutes, &routes); err != nil {
+		return nil, true, err
+	}
+	return routes, true, nil
+}
+
+// ClearLegacyTunnelRoutes rewrites the stored tunnel row without its legacy
+// routes array, keeping connector fields and the sealed credentials untouched.
+func (s *Service) ClearLegacyTunnelRoutes(ctx context.Context) error {
+	if s.managed != ManagedImage || s.st == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rs, err := s.rows(ctx)
+	if err != nil {
+		return err
+	}
+	r, ok := rs["tunnel"]
+	if !ok {
+		return nil
+	}
+	var t Tunnel
+	if len(r.value) > 0 {
+		_ = json.Unmarshal(r.value, &t)
+	}
+	clean := Tunnel{Enabled: t.Enabled, Name: t.Name, Zone: t.Zone}
+	v, err := json.Marshal(clean)
+	if err != nil {
+		return err
+	}
+	return s.st.Queries().UpsertHostSetting(ctx, store.UpsertHostSettingParams{
+		Section:   "tunnel",
+		Value:     string(v),
+		Secret:    r.secret,
+		UpdatedAt: s.now().UnixMilli(),
+	})
+}
+
+// EnsureDomainInternal adds domain to the host's domain list with no DNS
+// provider (tls internal) if it is not already configured. Preserves existing
+// domains and their sealed credentials.
+func (s *Service) EnsureDomainInternal(ctx context.Context, domain string) error {
+	if s.managed != ManagedImage || s.st == nil {
+		return nil
+	}
+	d := normalizeDomain(domain)
+	if !domainRE.MatchString(d) {
+		return invalid("domain: %q is not a valid domain name", domain)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.migrateDomainLocked(ctx)
+	rs, err := s.rows(ctx)
+	if err != nil {
+		return err
+	}
+	r := rs["domain"]
+	doms := Domains{Domains: []Domain{}}
+	if len(r.value) > 0 {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(r.value, &raw); err == nil {
+			if _, hasList := raw["domains"]; hasList {
+				_ = json.Unmarshal(r.value, &doms)
+				doms.Domains = nonNil(doms.Domains)
+			} else {
+				var leg legacyDomain
+				_ = json.Unmarshal(r.value, &leg)
+				doms.DashboardLabel = strings.ToLower(strings.TrimSpace(leg.DashboardLabel))
+				if name := normalizeDomain(leg.Domain); name != "" {
+					doms.Domains = []Domain{{
+						Name:        name,
+						ACMEEmail:   strings.TrimSpace(leg.ACMEEmail),
+						DNSProvider: leg.DNSProvider,
+						Region:      strings.TrimSpace(leg.Region),
+					}}
+				}
+			}
+		}
+	}
+	for i := range doms.Domains {
+		doms.Domains[i].Name = normalizeDomain(doms.Domains[i].Name)
+		doms.Domains[i].DNSCredentialsSet = false
+		if doms.Domains[i].Name == d {
+			return nil
+		}
+	}
+	doms.Domains = append(doms.Domains, Domain{Name: d, DNSProvider: DNSNone})
+	v, err := json.Marshal(doms)
+	if err != nil {
+		return err
+	}
+	return s.st.Queries().UpsertHostSetting(ctx, store.UpsertHostSettingParams{
+		Section:   "domain",
+		Value:     string(v),
+		Secret:    r.secret,
+		UpdatedAt: s.now().UnixMilli(),
+	})
 }
 
 // checkTunnelCredentials refuses what is not a tunnel's credentials file.

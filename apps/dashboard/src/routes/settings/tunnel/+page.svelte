@@ -1,26 +1,26 @@
 <script lang="ts">
-  import { fetchRoutes, keys, markStale, poll } from "#lib/api/queries.ts";
+  import { markStale, poll } from "#lib/api/queries.ts";
   import { goto } from "$app/navigation";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { api, call, describe, type Stack } from "#lib/api/client.ts";
+  import { ExternalLink } from "@lucide/svelte";
+  import { api, call, describe } from "#lib/api/client.ts";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import TunnelConnection from "#lib/components/host/TunnelConnection.svelte";
-  import TunnelRoutes from "#lib/components/host/TunnelRoutes.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import {
     fetchHostSettings,
     fetchTunnelLogin,
     fetchTunnelStatus,
     hostKeys,
+    routePill,
     tunnelPill,
     type HostSettings,
     type Login,
     type TunnelStatus,
   } from "#lib/host.ts";
-  import { settingsStatusKey } from "#lib/settings.ts";
 
   const client = useQueryClient();
 
@@ -52,20 +52,6 @@
     enabled: Boolean(s) && !readOnly,
   }));
 
-  const stacksQuery = createQuery(() => ({
-    queryKey: keys.stacks,
-    queryFn: () => call<Stack[]>(api.GET("/stacks")),
-    enabled: Boolean(s) && !readOnly,
-    staleTime: 30_000,
-  }));
-
-  const routesQuery = createQuery(() => ({
-    queryKey: keys.routes,
-    queryFn: fetchRoutes,
-    enabled: Boolean(s) && !readOnly,
-    staleTime: 30_000,
-  }));
-
   let pending = $state(false);
   let error = $state("");
   let confirmForget = $state(false);
@@ -73,6 +59,8 @@
   const st = $derived(statusQuery.data);
   const l = $derived(loginQuery.data);
   const headerPill = $derived(s ? tunnelPill(st, l, s.tunnel.enabled, s.tunnel.credentials_set, s.managed) : null);
+  const publishedRoutes = $derived(st?.routes ?? []);
+  const tunnelOn = $derived(Boolean(s?.tunnel.enabled && (readOnly || s?.tunnel.credentials_set)));
 
   function onSaved(next: HostSettings) {
     client.setQueryData(hostKeys.settings, next);
@@ -84,13 +72,7 @@
     pending = true;
     error = "";
     try {
-      const routes = s.tunnel.routes.map((r) => ({
-        hostname: r.hostname,
-        target: r.target,
-        ...(r.path ? { path: r.path } : {}),
-        ...(r.public ? { public: true } : {}),
-      }));
-      onSaved(await call<HostSettings>(api.PUT("/host-settings/tunnel", { body: { enabled: on, routes } })));
+      onSaved(await call<HostSettings>(api.PUT("/host-settings/tunnel", { body: { enabled: on } })));
     } catch (e) {
       error = describe(e);
     } finally {
@@ -134,12 +116,6 @@
     } finally {
       pending = false;
     }
-  }
-
-  async function recheckRoute(hostname: string) {
-    const next = await call<TunnelStatus>(api.POST("/host-settings/tunnel/routes/{hostname}/check", { params: { path: { hostname } } }));
-    client.setQueryData(hostKeys.tunnelStatus, next);
-    void markStale(client, "settings");
   }
 
   async function forget() {
@@ -204,16 +180,53 @@
       onConnect={connect}
       onCancel={cancelLogin}
     />
-    <TunnelRoutes
-      tunnel={s.tunnel}
-      domain={s.domain}
-      status={st}
-      stacks={stacksQuery.data}
-      hostRoutes={routesQuery.data}
-      {readOnly}
-      {onSaved}
-      onRecheck={recheckRoute}
-    />
+
+    {#if readOnly}
+      <section>
+        <h2 class="label">Published Routes</h2>
+        {#if publishedRoutes.length === 0}
+          <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No routes are published.</p>
+        {:else}
+          <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
+            <table class="w-full border-collapse text-left">
+              <thead>
+                <tr class="border-b border-line bg-sunken">
+                  <th class="label px-3 py-2">Host</th>
+                  <th class="label px-3 py-2">State</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                {#each publishedRoutes as rs (rs.hostname)}
+                  {@const pill = routePill(rs, tunnelOn)}
+                  <tr>
+                    <td class="px-3 py-2.5">
+                      <a class="link inline-flex items-center gap-1" href="https://{rs.hostname}" target="_blank" rel="noopener noreferrer">
+                        {rs.hostname}<ExternalLink class="size-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <Pill tone={pill.tone}>{pill.word}</Pill>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </section>
+    {:else}
+      <section class="rounded-lg border border-line bg-surface p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold">Published Routes</h2>
+            <p class="mt-0.5 text-muted tabular-nums">
+              {publishedRoutes.length === 0 ? "No routes are published." : `${publishedRoutes.length} ${publishedRoutes.length === 1 ? "route" : "routes"}`}
+            </p>
+          </div>
+          <a class="btn" href="/routes">Go to Routes</a>
+        </div>
+      </section>
+    {/if}
   </div>
 {:else}
   <p class="mt-4 text-muted">Loading…</p>
@@ -221,7 +234,7 @@
 
 <Modal open={confirmForget} onOpenChange={(o) => (confirmForget = o)} title={s?.tunnel.name ? `Forget Tunnel "${s.tunnel.name}"` : "Forget Tunnel"}>
   <p>You are about to forget the tunnel. Its credentials are removed and it stops.</p>
-  <p class="mt-2 text-muted">The routes are kept here.</p>
+  <p class="mt-2 text-muted">Published routes stay on Routes.</p>
   <p class="mt-2 text-muted">The tunnel and its DNS records stay at Cloudflare until deleted there.</p>
   {#snippet actions()}
     <button type="button" class="btn btn-danger" disabled={pending} onclick={forget}>Forget</button>

@@ -17,7 +17,7 @@ function makeSettings(domain: HostSettings["domain"], managed: HostSettings["man
     network: { lan: ["192.168.1.0/24"], ipv4: { mode: "dhcp", dns: [] } },
     firewall: { openings: [] },
     wireguard: { enabled: false, listen_port: 51820, address: "", endpoint: "", peers: [] },
-    tunnel: { enabled: false, credentials_set: false, dns_managed: false, routes: [] },
+    tunnel: { enabled: false, credentials_set: false, dns_managed: false },
     tailscale: { enabled: false, advertise_routes: [], exit_node: false, accept_dns: true, ssh: false },
     ddns: { enabled: false, name: "" },
     smtp: { enabled: false, host: "", port: 587, tls: "starttls", username: "", password_set: false },

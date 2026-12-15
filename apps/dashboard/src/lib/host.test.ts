@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  approvedStackTargets,
   changed,
   dashboardHost,
   ddnsName,
@@ -148,7 +147,7 @@ describe("host settings", () => {
     expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "protected" }, true)).toEqual({ tone: "ok", word: "protected" });
     expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "not-served" }, true)).toEqual({ tone: "idle", word: "not served" });
   });
-  it("checks tunnel zones, dashboard targets, and approved stack routes", () => {
+  it("checks tunnel zones and dashboard targets", () => {
     expect(shortTunnelId("6f1c1234-5678-90ab-cdef-12345678e2a0")).toBe("6f1c…e2a0");
     expect(inZone("photos.example.net", "example.net")).toBe(true);
     expect(inZone("example.net", "example.net")).toBe(true);
@@ -157,17 +156,5 @@ describe("host settings", () => {
     expect(isDashboardTarget("homelab.home.example", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(true);
     expect(isDashboardTarget("photos", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(false);
     expect(loginMinutesLeft("2026-11-27T08:10:00Z", Date.parse("2026-11-27T08:01:30Z"))).toBe(9);
-    const opts = approvedStackTargets(
-      [
-        { id: 1, label: "photos", domain: "home.example", host: "photos.home.example", stack: "immich", port: 2283, suggestion: "suggested", serving: true, created_at: 1, updated_at: 1 },
-        { id: 2, label: "pics", domain: "extra.example.net", host: "pics.extra.example.net", stack: "immich", port: 2283, suggestion: "none", serving: true, created_at: 1, updated_at: 1 },
-      ],
-      [{ name: "immich", label: "Photos" }] as never,
-      { domains: [{ name: "home.example" }, { name: "extra.example.net" }], dashboard_label: "homelab" },
-    );
-    expect(opts).toEqual([
-      { stack: "immich", stackTitle: "Photos", host: "photos.home.example", target: "photos" },
-      { stack: "immich", stackTitle: "Photos", host: "pics.extra.example.net", target: "pics.extra.example.net" },
-    ]);
   });
 });

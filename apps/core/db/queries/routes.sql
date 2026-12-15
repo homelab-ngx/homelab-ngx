@@ -1,23 +1,29 @@
 -- name: ListRoutes :many
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
 FROM routes
 ORDER BY domain, label, id;
 
+-- name: ListPublishedRoutes :many
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
+FROM routes
+WHERE publish = 1
+ORDER BY domain, label, id;
+
 -- name: GetRoute :one
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
 FROM routes
 WHERE id = ?;
 
 -- name: ListRoutesByStack :many
-SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at
+SELECT id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path
 FROM routes
 WHERE stack = ?
 ORDER BY domain, label, id;
 
 -- name: InsertRoute :one
-INSERT INTO routes (label, domain, stack, port, max_body, grant_key, created_at, updated_at)
-VALUES (sqlc.arg(label), sqlc.arg(domain), sqlc.arg(stack), sqlc.arg(port), sqlc.arg(max_body), sqlc.arg(grant_key), sqlc.arg(created_at), sqlc.arg(updated_at))
-RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at;
+INSERT INTO routes (label, domain, stack, port, max_body, grant_key, publish, public, tunnel_path, created_at, updated_at)
+VALUES (sqlc.arg(label), sqlc.arg(domain), sqlc.arg(stack), sqlc.arg(port), sqlc.arg(max_body), sqlc.arg(grant_key), sqlc.arg(publish), sqlc.arg(public), sqlc.arg(tunnel_path), sqlc.arg(created_at), sqlc.arg(updated_at))
+RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path;
 
 -- name: UpdateRoute :one
 UPDATE routes
@@ -25,9 +31,12 @@ SET label = sqlc.arg(label),
     domain = sqlc.arg(domain),
     port = sqlc.arg(port),
     max_body = sqlc.arg(max_body),
+    publish = sqlc.arg(publish),
+    public = sqlc.arg(public),
+    tunnel_path = sqlc.arg(tunnel_path),
     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
-RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at;
+RETURNING id, label, domain, stack, port, max_body, grant_key, created_at, updated_at, publish, public, tunnel_path;
 
 -- name: UpdateRouteGrantKey :exec
 UPDATE routes

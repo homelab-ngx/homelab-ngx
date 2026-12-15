@@ -156,6 +156,11 @@
         return plain(`${f.unit ?? ""} keeps restarting`, `Starts in the last hour: ${f.starts ?? 0}`);
       case "check_failed":
         return plain(`${CHECK_LABEL[f.check ?? ""] ?? f.check ?? ""} check failed`, f.detail ?? "");
+      case "tunnel_route_not_migrated":
+        return plain(
+          `Tunnel route ${f.hostname ?? ""} was not migrated`,
+          f.target ? `No route matched ${f.target}. Add it on Routes and turn Publish on.` : "",
+        );
       case "problems": {
         const all = count(f.count, "problem", "problems");
         // The body lists each problem as the daemon worded it for channels.

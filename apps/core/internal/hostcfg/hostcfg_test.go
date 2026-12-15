@@ -111,7 +111,6 @@ func TestValidation(t *testing.T) {
 		"wg peer host":  second(s.SetWireGuard(ctx, WireGuard{Enabled: true, Address: "10.10.0.1/24", Peers: []Peer{{Name: "phone", PublicKey: peerKey, Address: "10.10.0.1"}}})),
 		"tunnel creds":  second(s.SetTunnel(ctx, TunnelSet{Enabled: true})),
 		"tunnel bad":    second(s.SetTunnel(ctx, TunnelSet{Credentials: ptr(`{"TunnelID":"x"}`)})),
-		"route target":  second(s.SetTunnel(ctx, TunnelSet{Credentials: &creds, Routes: []Route{{Hostname: "photos.example.net", Target: "a b"}}})),
 	} {
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want invalid", name, err)
@@ -180,10 +179,17 @@ func snapshotOf(t *testing.T) Snapshot {
 	t.Helper()
 	s := Snapshot{DomainCredentials: map[string]map[string]string{"home.example.com": {"api_token": "tok"}}, TunnelCredentials: creds, WireGuardKey: "aGVsbG8="}
 	s.Host = Host{Hostname: "box", Timezone: "Europe/Stockholm"}
-	s.Domain = Domains{Domains: []Domain{{Name: "home.example.com", DNSProvider: DNSCloudflare, ACMEEmail: "ops@example.com"}}}
+	s.Domain = Domains{Domains: []Domain{
+		{Name: "home.example.com", DNSProvider: DNSCloudflare, ACMEEmail: "ops@example.com"},
+		{Name: "example.net", DNSProvider: DNSNone},
+	}}
 	s.Firewall.Openings = []Opening{{Port: 8443, Proto: "tcp", From: []string{"192.168.1.0/24"}}}
 	s.WireGuard = WireGuard{Enabled: true, Address: "10.10.0.1/24", Peers: []Peer{{Name: "phone", PublicKey: peerKey, Address: "10.10.0.2/32"}}}
-	s.Tunnel = Tunnel{Enabled: true, TunnelID: tunnelID(creds), Routes: []Route{{Hostname: "photos.example.net", Target: "photos"}, {Hostname: "books.example.net", Target: "calibre.home.example.com", Path: "^/opds"}}}
+	s.Tunnel = Tunnel{Enabled: true, TunnelID: tunnelID(creds)}
+	s.PublishedRoutes = []PublishedRoute{
+		{ID: 1, Host: "photos.home.example.com", Domain: "home.example.com"},
+		{ID: 2, Host: "books.example.net", Domain: "example.net", TunnelPath: "^/opds"},
+	}
 	s.Tailscale = Tailscale{Enabled: true, AdvertiseRoutes: []string{"192.168.1.0/24"}}
 	return s
 }
@@ -213,10 +219,28 @@ func TestRendered(t *testing.T) {
 		}
 	}
 	cfg := TunnelConfig(s, "/c.json")
-	for _, want := range []string{"tunnel: 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "hostname: photos.example.net", "originServerName: photos.home.example.com", `path: "^/opds"`, "httpHostHeader: calibre.home.example.com", "service: http_status:404"} {
+	for _, want := range []string{
+		"tunnel: 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+		"hostname: photos.home.example.com",
+		"originServerName: photos.home.example.com",
+		"httpHostHeader: photos.home.example.com",
+		"hostname: books.example.net",
+		`path: "^/opds"`,
+		"originServerName: books.example.net",
+		"httpHostHeader: books.example.net",
+		"caPool: " + TunnelCAPoolPath,
+		"service: http_status:404",
+	} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("tunnel config lacks %q:\n%s", want, cfg)
 		}
+	}
+	if strings.Contains(cfg, "noTLSVerify") {
+		t.Errorf("tunnel config must never use noTLSVerify:\n%s", cfg)
+	}
+	// DNS-01 domain block (photos.home.example.com) must not get caPool; only the tls internal domain block (books.example.net) does.
+	if idx := strings.Index(cfg, "hostname: books.example.net"); idx > 0 && strings.Contains(cfg[:idx], "caPool:") {
+		t.Errorf("DNS-01 route got caPool unexpectedly:\n%s", cfg)
 	}
 	files, links := EtcFiles(s)
 	if files["etc/hostname"] != "box\n" || links["etc/localtime"] != "../usr/share/zoneinfo/Europe/Stockholm" ||
@@ -243,14 +267,25 @@ func TestImageApplier(t *testing.T) {
 	a := &ImageApplier{Runner: f, Root: root}
 	ctx := context.Background()
 	s := snapshotOf(t)
+	// Caddy's local root CA must exist for tls internal published routes.
+	caSrc := filepath.Join(root, CaddyLocalRootCA)
+	if err := os.MkdirAll(filepath.Dir(caSrc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caSrc, []byte("-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if errs := a.Apply(ctx, s); len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	for _, p := range []string{"/var/lib/homelab/caddy/site.caddy", "/var/lib/confexts/homelab-host/etc/hostname", "/var/lib/homelab/nftables/host.nft",
-		"/var/lib/homelab/cloudflared/config.yml", "/var/lib/homelab/cloudflared/credentials.json", "/var/lib/homelab/wireguard/private.key"} {
+		"/var/lib/homelab/cloudflared/config.yml", "/var/lib/homelab/cloudflared/credentials.json", TunnelCAPoolPath, "/var/lib/homelab/wireguard/private.key"} {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
+	}
+	if st, err := os.Stat(filepath.Join(root, TunnelCAPoolPath)); err != nil || st.Mode().Perm() != 0o644 {
+		t.Errorf("caPool mode = %v, err = %v; want 0644", st, err)
 	}
 	for _, d := range []string{"/var/lib/confexts", "/var/lib/confexts/homelab-host/etc/systemd/network", "/var/lib/homelab/wireguard"} {
 		if st, _ := os.Stat(filepath.Join(root, d)); st == nil || st.Mode().Perm() != 0o755 {
@@ -291,10 +326,10 @@ func TestImageApplier(t *testing.T) {
 		t.Errorf("kernel host name after a boot = %q, want %q", b, s.Host.Hostname)
 	}
 	// Domain, VPN and tunnel off: their files go.
-	s.Domain, s.WireGuard, s.Tunnel = Domains{}, WireGuard{}, Tunnel{}
+	s.Domain, s.WireGuard, s.Tunnel, s.PublishedRoutes = Domains{}, WireGuard{}, Tunnel{}, nil
 	a.Apply(ctx, s)
 	for _, p := range []string{"/var/lib/homelab/caddy/site.caddy", "/var/lib/confexts/homelab-host/etc/systemd/network/50-wg-homelab.netdev",
-		"/var/lib/homelab/cloudflared/credentials.json", "/var/lib/homelab/wireguard/private.key"} {
+		"/var/lib/homelab/cloudflared/credentials.json", TunnelCAPoolPath, "/var/lib/homelab/wireguard/private.key"} {
 		if _, err := os.Stat(filepath.Join(root, p)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s still there", p)
 		}
@@ -684,97 +719,96 @@ func TestAStaticInstallTakesItsLANFromItsAddress(t *testing.T) {
 
 func TestTunnelRefusesDashboard(t *testing.T) {
 	t.Parallel()
-	s, _, _ := newService(t)
-	ctx := context.Background()
-
-	// Without a domain set, the default dashboard label ("homelab") is still refused.
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Credentials: &creds,
-		Routes:      []Route{{Hostname: "dash.example.net", Target: "homelab"}},
-	}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("tunnel targeting default dashboard without domain: %v, want invalid", err)
-	}
-
-	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{"homelab", "homelab.home.example.com", "HOMELAB.HOME.EXAMPLE.COM"} {
-		if _, err := s.SetTunnel(ctx, TunnelSet{
-			Credentials: &creds,
-			Routes:      []Route{{Hostname: "dash.example.net", Target: target}},
-		}); !errors.Is(err, ErrInvalid) {
-			t.Errorf("SetTunnel(%q) = %v, want invalid", target, err)
-		}
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Credentials: &creds,
-		Routes: []Route{
-			{Hostname: "photos.example.net", Target: "photos"},
-			{Hostname: "immich.example.net", Target: "photos.home.example.com"},
-		},
-	}); err != nil {
-		t.Fatalf("SetTunnel valid routes: %v", err)
-	}
-
-	// Custom dashboard_label blocks that label and its full host name, while allowing "homelab".
-	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "lab", Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{"lab", "lab.home.example.com"} {
-		if _, err := s.SetTunnel(ctx, TunnelSet{
-			Credentials: &creds,
-			Routes:      []Route{{Hostname: "dash.example.net", Target: target}},
-		}); !errors.Is(err, ErrInvalid) {
-			t.Errorf("SetTunnel(%q) with label lab = %v, want invalid", target, err)
-		}
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Credentials: &creds,
-		Routes:      []Route{{Hostname: "other.example.net", Target: "homelab"}},
-	}); err != nil {
-		t.Fatalf("SetTunnel(homelab) with label lab: %v", err)
-	}
-
-	// Changing dashboard_label to collide with an existing tunnel route is refused.
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Credentials: &creds,
-		Routes:      []Route{{Hostname: "svc.example.net", Target: "panel"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "panel", Domains: []DomainSet{{Name: "home.example.com"}}}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("SetDomain colliding with label route = %v, want invalid", err)
-	}
-	if _, err := s.SetTunnel(ctx, TunnelSet{
-		Credentials: &creds,
-		Routes:      []Route{{Hostname: "svc.example.net", Target: "panel.home.example.com"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "panel", Domains: []DomainSet{{Name: "home.example.com"}}}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("SetDomain colliding with FQDN route = %v, want invalid", err)
-	}
-
-	// Defense in depth: TunnelConfig drops any dashboard route already in a snapshot.
+	// Defense in depth: TunnelConfig drops any dashboard host already in a snapshot.
 	var snap Snapshot
-	snap.Domain = Domains{Domains: []Domain{{Name: "home.example.com"}}}
+	snap.Domain = Domains{DashboardLabel: "lab", Domains: []Domain{
+		{Name: "home.example.com", DNSProvider: DNSCloudflare},
+		{Name: "example.net", DNSProvider: DNSNone},
+	}}
 	snap.Tunnel = Tunnel{
 		Enabled:  true,
 		TunnelID: tunnelID(creds),
-		Routes: []Route{
-			{Hostname: "dash1.example.net", Target: "homelab"},
-			{Hostname: "dash2.example.net", Target: "homelab.home.example.com"},
-			{Hostname: "photos.example.net", Target: "photos"},
-		},
+	}
+	snap.PublishedRoutes = []PublishedRoute{
+		{ID: 1, Host: "lab.home.example.com", Domain: "home.example.com"},
+		{ID: 2, Host: "photos.example.net", Domain: "example.net"},
 	}
 	cfg := TunnelConfig(snap, "/c.json")
-	for _, forbidden := range []string{"dash1.example.net", "dash2.example.net", "homelab.home.example.com"} {
-		if strings.Contains(cfg, forbidden) {
-			t.Errorf("TunnelConfig kept dashboard route %q:\n%s", forbidden, cfg)
-		}
+	if strings.Contains(cfg, "lab.home.example.com") {
+		t.Errorf("TunnelConfig kept dashboard host:\n%s", cfg)
 	}
-	if !strings.Contains(cfg, "photos.example.net") {
-		t.Errorf("TunnelConfig dropped non-dashboard route:\n%s", cfg)
+	if !strings.Contains(cfg, "photos.example.net") || !strings.Contains(cfg, "caPool: "+TunnelCAPoolPath) {
+		t.Errorf("TunnelConfig dropped non-dashboard route or caPool:\n%s", cfg)
+	}
+}
+
+func TestTunnelCAPoolMissingReturnsError(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl").Reply("")
+	a := &ImageApplier{Runner: f, Root: root}
+	s := snapshotOf(t)
+	err := a.ApplyTunnel(context.Background(), s)
+	if err == nil || !strings.Contains(err.Error(), "Caddy local root CA") {
+		t.Fatalf("ApplyTunnel without Caddy root CA = %v, want missing CA error", err)
+	}
+}
+
+func TestLegacyTunnelHelpersAndEnsureDomainInternal(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newService(t)
+	ctx := context.Background()
+
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{
+		Name: "home.example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "secret-tok"},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a legacy tunnel row directly in SQLite with routes and sealed credentials.
+	if err := s.storeTunnel(ctx, creds, "cert-pem", "homelab", "example.net"); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := s.rows(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyJSON := `{"enabled":true,"name":"homelab","zone":"example.net","routes":[{"hostname":"photos.example.net","target":"photos","path":"^/share","public":true}]}`
+	if err := s.st.Queries().UpsertHostSetting(ctx, store.UpsertHostSettingParams{
+		Section: "tunnel", Value: legacyJSON, Secret: rs["tunnel"].secret, UpdatedAt: s.now().UnixMilli(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, present, err := s.LegacyTunnelRoutes(ctx)
+	if err != nil || !present || len(got) != 1 || got[0].Hostname != "photos.example.net" || !got[0].Public {
+		t.Fatalf("LegacyTunnelRoutes = %+v present=%v err=%v", got, present, err)
+	}
+	if err := s.EnsureDomainInternal(ctx, "example.net"); err != nil {
+		t.Fatal(err)
+	}
+	// Idempotent second call.
+	if err := s.EnsureDomainInternal(ctx, "example.net"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearLegacyTunnelRoutes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got2, present2, err := s.LegacyTunnelRoutes(ctx)
+	if err != nil || present2 || len(got2) != 0 {
+		t.Fatalf("after clear: routes=%+v present=%v err=%v", got2, present2, err)
+	}
+	// Existing domain credentials and tunnel credentials survived untouched.
+	hs, err := s.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hs.Domain.Domains) != 2 || hs.Domain.Domains[0].Name != "home.example.com" || !hs.Domain.Domains[0].DNSCredentialsSet ||
+		hs.Domain.Domains[1].Name != "example.net" || hs.Domain.Domains[1].DNSProvider != DNSNone {
+		t.Fatalf("domains after EnsureDomainInternal = %+v", hs.Domain.Domains)
+	}
+	if !hs.Tunnel.Enabled || !hs.Tunnel.CredentialsSet || !hs.Tunnel.DNSManaged || hs.Tunnel.Zone != "example.net" || hs.Tunnel.Name != "homelab" {
+		t.Fatalf("tunnel after ClearLegacyTunnelRoutes = %+v", hs.Tunnel)
 	}
 }
 

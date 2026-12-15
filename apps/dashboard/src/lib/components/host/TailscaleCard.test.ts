@@ -13,7 +13,7 @@ function makeSettings(more: Partial<HostSettings["tailscale"]> = {}): HostSettin
     network: { lan: ["192.168.1.0/24"], ipv4: { mode: "dhcp", dns: [] } },
     firewall: { openings: [] },
     wireguard: { enabled: false, listen_port: 51820, address: "", endpoint: "", peers: [] },
-    tunnel: { enabled: false, credentials_set: false, dns_managed: false, routes: [] },
+    tunnel: { enabled: false, credentials_set: false, dns_managed: false },
     tailscale: {
       enabled: true,
       advertise_routes: ["192.168.1.0/24"],

@@ -3534,7 +3534,20 @@ func (s *S) hostCheck() time.Duration {
 	if !strings.Contains(s.out("ip -4 -o addr show wg-homelab"), "10.10.0.1/24") {
 		s.die("the VPN interface has no address")
 	}
-	if !s.test(`grep -q "originServerName: site.` + s.r.Domain + `" /var/lib/homelab/cloudflared/config.yml`) {
+	if !hasKey(at(s.getJ("host-settings"), "tunnel"), "routes") {
+		if !s.test(`grep -q "originServerName: site.example.net" /var/lib/homelab/cloudflared/config.yml && grep -q "httpHostHeader: site.example.net" /var/lib/homelab/cloudflared/config.yml`) {
+			s.die("the published tunnel route is not in cloudflared's config: %s", s.out("cat /var/lib/homelab/cloudflared/config.yml"))
+		}
+		if !s.test(`grep -q "caPool: /var/lib/homelab/cloudflared/caddy-root.crt" /var/lib/homelab/cloudflared/config.yml`) {
+			s.die("caPool is missing from cloudflared's config: %s", s.out("cat /var/lib/homelab/cloudflared/config.yml"))
+		}
+		if !s.test(`test -s /var/lib/homelab/cloudflared/caddy-root.crt && grep -q "BEGIN CERTIFICATE" /var/lib/homelab/cloudflared/caddy-root.crt && runuser -u nobody -- test -r /var/lib/homelab/cloudflared/caddy-root.crt`) {
+			s.die("caPool file is missing, empty, or unreadable by an unprivileged user")
+		}
+		if !s.test(`cloudflared tunnel ingress validate --config /var/lib/homelab/cloudflared/config.yml`) {
+			s.die("cloudflared rejected its rendered config: %s", s.out("cloudflared tunnel ingress validate --config /var/lib/homelab/cloudflared/config.yml 2>&1 || true"))
+		}
+	} else if !s.test(`grep -q "originServerName: site.` + s.r.Domain + `" /var/lib/homelab/cloudflared/config.yml`) {
 		s.die("the tunnel route is not in cloudflared's config")
 	}
 	if !strings.Contains(s.out("systemctl is-enabled homelab-cloudflared"), "runtime") {

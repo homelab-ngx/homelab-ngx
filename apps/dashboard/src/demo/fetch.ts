@@ -744,6 +744,11 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
           dns_credentials_set: true,
           acme_email: "admin@home.example",
         },
+        {
+          name: "example.net",
+          dns_provider: "",
+          dns_credentials_set: false,
+        },
       ],
     },
     network: {
@@ -799,7 +804,6 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       credentials_set: true,
       dns_managed: true,
       tunnel_id: "00000000-demo-4000-8000-000000000000",
-      routes: [{ hostname: "photos.example.net", target: "photos" }],
     },
     tailscale: {
       enabled: false,
@@ -861,17 +865,18 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
     started_at: iso(h.now() - 6 * DAY),
     zone: "example.net",
     recent_errors: [],
-    routes: [
-      {
-        hostname: "photos.example.net",
-        target: "photos",
-        public: false,
-        dns: "added",
-        protection: "protected",
-        status_code: 302,
+    routes: h.routes
+      .filter((r) => r.publish)
+      .map((r) => ({
+        route_id: r.id,
+        hostname: r.host,
+        ...(r.tunnel_path ? { path: r.tunnel_path } : {}),
+        public: r.public,
+        dns: "added" as const,
+        protection: (r.public ? "public" : "protected") as "public" | "protected",
+        status_code: r.public ? 200 : 302,
         checked_at: iso(h.now() - 2 * MIN),
-      },
-    ],
+      })),
   }),
   "/host-settings/wireguard/public-address": () => ({ ip: "203.0.113.7" }),
   "/installer": () => installer(),
@@ -926,7 +931,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
         : { state: "off" },
       tunnel:
         s.tunnel.enabled && s.tunnel.credentials_set
-          ? counted("ok", s.tunnel.routes.length)
+          ? counted("ok", h.routes.filter((r) => r.publish).length)
           : { state: "off" },
       firewall: { count: s.firewall.openings.length },
       ssh: { count: s.host.ssh_keys?.length ?? 0 },
@@ -1073,6 +1078,9 @@ const posts: Acts<"post"> = {
     const stack = String(c.body.stack ?? "").trim();
     const port = Number(c.body.port ?? 0);
     const maxBody = String(c.body.max_body ?? "").trim();
+    const publish = Boolean(c.body.publish);
+    const isPublic = publish && Boolean(c.body.public);
+    const tunnelPath = publish ? String(c.body.tunnel_path ?? "").trim() : "";
     if (!label || !domain || !stack || !port) {
       throw new DemoProblem(400, "invalid_route", "label, domain, stack and port are required");
     }
@@ -1091,6 +1099,9 @@ const posts: Acts<"post"> = {
       ...(maxBody ? { max_body: maxBody } : {}),
       suggestion: "none",
       serving: Boolean(s?.running),
+      publish,
+      public: isPublic,
+      ...(tunnelPath ? { tunnel_path: tunnelPath } : {}),
       created_at: now,
       updated_at: now,
     };
@@ -1473,6 +1484,9 @@ const puts: Acts<"put"> = {
     const domain = String(c.body.domain ?? prev.domain).trim().toLowerCase();
     const port = Number(c.body.port ?? prev.port);
     const maxBody = String(c.body.max_body ?? "").trim();
+    const publish = Boolean(c.body.publish);
+    const isPublic = publish && Boolean(c.body.public);
+    const tunnelPath = publish ? String(c.body.tunnel_path ?? "").trim() : "";
     if (h.routes.some((r) => r.id !== id && r.label === label && r.domain === domain)) {
       throw new DemoProblem(409, "duplicate_route", `a route for ${label}.${domain} already exists`);
     }
@@ -1483,6 +1497,9 @@ const puts: Acts<"put"> = {
       host: `${label}.${domain}`,
       port,
       ...(maxBody ? { max_body: maxBody } : { max_body: undefined }),
+      publish,
+      public: isPublic,
+      ...(tunnelPath ? { tunnel_path: tunnelPath } : { tunnel_path: undefined }),
       updated_at: h.now(),
     };
     h.routes[idx] = updated;

@@ -115,13 +115,15 @@ func tailscaleTile(enabled bool, ts TailscaleStatus, now time.Time) tilestatus.T
 	return tilestatus.Of(tilestatus.Off)
 }
 
-// tunnelTile maps live tunnel health and route states to the Settings tile.
+// tunnelTile maps live tunnel health and published route states to the Settings tile.
 func tunnelTile(h HostSettings, st *TunnelStatus) tilestatus.TileStatus {
 	if !h.Tunnel.Enabled || (h.Managed == ManagedImage && !h.Tunnel.CredentialsSet) {
 		return tilestatus.Of(tilestatus.Off)
 	}
 	state := tilestatus.OK
+	count := 0
 	if st != nil {
+		count = len(st.Routes)
 		switch st.State {
 		case TunnelDown:
 			state = tilestatus.Bad
@@ -140,7 +142,7 @@ func tunnelTile(h HostSettings, st *TunnelStatus) tilestatus.TileStatus {
 			}
 		}
 	}
-	return counted(state, len(h.Tunnel.Routes))
+	return counted(state, count)
 }
 
 // counted carries n only when there is something to count.

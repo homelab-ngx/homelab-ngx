@@ -221,15 +221,18 @@ type Pool struct {
 }
 
 type Route struct {
-	ID        int64
-	Label     string
-	Domain    string
-	Stack     string
-	Port      int64
-	MaxBody   string
-	GrantKey  string
-	CreatedAt int64
-	UpdatedAt int64
+	ID         int64
+	Label      string
+	Domain     string
+	Stack      string
+	Port       int64
+	MaxBody    string
+	GrantKey   string
+	CreatedAt  int64
+	UpdatedAt  int64
+	Publish    int64
+	Public     int64
+	TunnelPath string
 }
 
 type SecurityAudit struct {

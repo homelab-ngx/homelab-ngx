@@ -395,8 +395,27 @@ func hostSteps(s *S) {
 			s.deviceKeys()
 		}
 		creds := `{"AccountTag":"acc","TunnelID":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","TunnelSecret":"c2VjcmV0"}`
-		s.put("host-settings/tunnel", map[string]any{"enabled": true, "credentials": creds,
-			"routes": []any{map[string]any{"hostname": "site.example.net", "target": "site"}}}, "tunnel refused")
+		if hasKey(at(s.getJ("host-settings"), "tunnel"), "routes") {
+			s.put("host-settings/tunnel", map[string]any{"enabled": true, "credentials": creds,
+				"routes": []any{map[string]any{"hostname": "site.example.net", "target": "site"}}}, "tunnel refused")
+		} else {
+			s.put("host-settings/domain", map[string]any{"domains": []any{
+				map[string]any{"name": r.Domain},
+				map[string]any{"name": "example.net"},
+			}}, "tunnel domain refused")
+			s.put("host-settings/tunnel", map[string]any{"enabled": true, "credentials": creds}, "tunnel refused")
+			siteRoute := find(s.getJ("routes"), "", "host", "site."+r.Domain)
+			if siteRoute == nil {
+				s.die("site route missing before publishing")
+			}
+			s.post("routes", map[string]any{
+				"label":   "site",
+				"domain":  "example.net",
+				"stack":   "site",
+				"port":    int(nAt(siteRoute, "port")),
+				"publish": true,
+			}, "publishing site.example.net refused")
+		}
 		if s.has("live tunnel status and restart", s.hasTunnelStatus()) {
 			s.testTunnelStatus()
 		}

@@ -1171,7 +1171,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set the Cloudflare tunnel and its routes.
+         * Set the Cloudflare tunnel connector.
          * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostTunnel"];
@@ -1846,8 +1846,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Rename a host route, move it to another domain, or change its port or body limit.
-         * @description Applied to Caddy at once when the stack is running. `409 managed_by_nixos` on a NixOS host.
+         * Rename a host route, move it to another domain, or change its port, body limit or tunnel publishing.
+         * @description Applied to Caddy and the Cloudflare tunnel at once. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["updateHostRoute"];
         post?: never;
@@ -4892,6 +4892,10 @@ export interface components {
             max_body?: string;
             /** Format: int64 */
             port: number;
+            /** @description Reachable without Cloudflare Access on purpose, when published. */
+            public: boolean;
+            /** @description Published through the Cloudflare tunnel. */
+            publish: boolean;
             /** @description Whether Caddy serves this route right now (the stack is running and the domain is configured). */
             serving: boolean;
             stack: string;
@@ -4900,6 +4904,8 @@ export interface components {
              * @enum {string}
              */
             suggestion: "none" | "suggested" | "removed";
+            /** @description Only paths matching this regular expression are published through the tunnel; empty is every path. */
+            tunnel_path?: string;
             /** Format: int64 */
             updated_at: number;
         };
@@ -4915,8 +4921,14 @@ export interface components {
              * @description TCP port opened by one of the stack's approved route grants.
              */
             port: number;
+            /** @description Reachable without Cloudflare Access on purpose, when published. */
+            public?: boolean;
+            /** @description Publish this route through the Cloudflare tunnel. */
+            publish?: boolean;
             /** @description Installed stack name. */
             stack: string;
+            /** @description Only paths matching this regular expression are published through the tunnel; empty is every path. */
+            tunnel_path?: string;
         };
         HostRouteUpdate: {
             /** @description One of the host's configured domains. */
@@ -4930,6 +4942,12 @@ export interface components {
              * @description TCP port opened by one of the stack's approved route grants.
              */
             port: number;
+            /** @description Reachable without Cloudflare Access on purpose, when published. */
+            public?: boolean;
+            /** @description Publish this route through the Cloudflare tunnel. */
+            publish?: boolean;
+            /** @description Only paths matching this regular expression are published through the tunnel; empty is every path. */
+            tunnel_path?: string;
         };
         HostSettings: {
             applied: components["schemas"]["Applied"];
@@ -5680,7 +5698,7 @@ export interface components {
              * @description What the entry is about, for the dashboard to word; absent on an older entry or one sent by homelab notify. Title and body are the text channels were sent.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
             deliveries: components["schemas"]["NotificationDelivery"][];
             event?: string;
             /** @description The values the code's words need. */
@@ -5728,7 +5746,7 @@ export interface components {
              * @description What the notification is about, for the dashboard to word.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
             /** @description Stable dotted event identifier, e.g. core.update. */
             event?: string;
             /** @description The values the code's words need. */
@@ -5756,7 +5774,7 @@ export interface components {
              * @description What the problem is, for the dashboard to word; absent on a problem opened before codes or by homelab notify.
              * @enum {string}
              */
-            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "problems" | "resolved";
+            code?: "daemon_recovered" | "stack_not_started" | "stack_unhealthy" | "stack_installed" | "stack_install_failed" | "stack_updated" | "stack_update_failed" | "stack_build_failed" | "stack_update_rolled_back" | "stack_rollback_failed" | "stack_rolled_back" | "stack_update_available" | "stack_updates_available" | "disk_removed" | "disk_removal_failed" | "host_rebooting" | "host_shutting_down" | "host_reboot_failed" | "host_poweroff_failed" | "security_audit_ready" | "security_audit_failed" | "backup_failed" | "backup_stale" | "backup_stopped" | "backup_uncovered" | "backup_check_failed" | "snapshot_left" | "stack_path_on_partition" | "stack_state_missing" | "appdata_on_system" | "storage_missing" | "storage_readonly" | "storage_degraded" | "storage_errors" | "storage_io" | "storage_full" | "image_building" | "image_built" | "image_build_failed" | "core_updated" | "core_update_rolled_back" | "core_update_failed" | "host_update_installed" | "host_update_rolled_back" | "host_update_failed" | "host_update_not_started" | "release_download_failed" | "release_ready" | "boot_check_failed" | "core_fell_back" | "unit_restarting" | "check_failed" | "tunnel_route_not_migrated" | "problems" | "resolved";
             /** Format: int64 */
             count: number;
             /** @description The values the code's words need. */
@@ -6349,16 +6367,6 @@ export interface components {
             /** @description The destination's name. */
             confirm: string;
         };
-        Route: {
-            /** @description The public hostname on Cloudflare, such as photos.example.net. */
-            hostname: string;
-            /** @description Only paths matching this regular expression, such as ^/opds; empty is every path. */
-            path?: string;
-            /** @description Anonymously reachable on purpose, without Cloudflare Access. */
-            public?: boolean;
-            /** @description What it serves: a name under the private domain (photos) or a full host name. */
-            target: string;
-        };
         RouteStatus: {
             /**
              * Format: date-time
@@ -6373,7 +6381,7 @@ export interface components {
             /** @description Why route dns failed, when dns is failed. */
             dns_error?: string;
             hostname: string;
-            /** @description The route's target matches no installed stack's approved route. */
+            /** @description Reserved for legacy compatibility; host routes always target an installed stack. */
             no_target?: boolean;
             path?: string;
             /**
@@ -6384,10 +6392,15 @@ export interface components {
             public: boolean;
             /**
              * Format: int64
+             * @description Host route id, on an image host.
+             */
+            route_id?: number;
+            /**
+             * Format: int64
              * @description HTTP status code from the last probe.
              */
             status_code?: number;
-            target: string;
+            target?: string;
         };
         S3Input: {
             access_key_id: string;
@@ -8007,12 +8020,11 @@ export interface components {
         Tunnel: {
             /** @description The tunnel's credentials file is stored; it is never shown. */
             credentials_set: boolean;
-            /** @description The tunnel was connected through Cloudflare's login, so the host adds each route's DNS record itself. Otherwise each record is added at Cloudflare by hand. */
+            /** @description The tunnel was connected through Cloudflare's login, so the host adds each published route's DNS record itself. Otherwise each record is added at Cloudflare by hand. */
             dns_managed: boolean;
             enabled: boolean;
             /** @description The tunnel's name at Cloudflare, set at login. */
             name?: string;
-            routes: components["schemas"]["Route"][];
             /** @description From the stored credentials. */
             tunnel_id?: string;
             /** @description The zone approved at Cloudflare's login, such as example.net. */
@@ -8022,7 +8034,6 @@ export interface components {
             /** @description The tunnel's credentials file (JSON with AccountTag, TunnelID and TunnelSecret), from cloudflared tunnel create. Absent keeps the stored one. */
             credentials?: string;
             enabled: boolean;
-            routes?: components["schemas"]["Route"][];
         };
         TunnelStatus: {
             /** @description Cloudflare edge locations the tunnel is connected to. */

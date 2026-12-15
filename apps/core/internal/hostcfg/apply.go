@@ -26,6 +26,14 @@ const (
 	tunnelMetrics = "127.0.0.1:20241"
 	// stackRoutesDir holds the stacks' route snippets (internal/stacks).
 	stackRoutesDir = "/var/lib/homelab-stack-routes"
+	// CaddyLocalRootCA is where Caddy writes its local PKI root certificate
+	// when XDG_DATA_HOME=/var/lib/caddy (image/core caddy.service).
+	CaddyLocalRootCA = "/var/lib/caddy/caddy/pki/authorities/local/root.crt"
+	// TunnelCAPoolPath is the world-readable copy of Caddy's local root CA that
+	// homelab-cloudflared (DynamicUser=yes) trusts for tls internal domains.
+	TunnelCAPoolPath = "/var/lib/homelab/cloudflared/caddy-root.crt"
+	caddyCAWait      = 5 * time.Second
+	caddyCAPoll      = 100 * time.Millisecond
 )
 
 func wgPort(w WireGuard) int {
@@ -481,24 +489,73 @@ func (a *ImageApplier) firewall(ctx context.Context, s Snapshot) error {
 
 // ── Cloudflare tunnel ────────────────────────────────────────────────────
 
-// TunnelConfig is cloudflared's config: each route to Caddy on 443 under
-// its private name, everything else 404.
+func domainUsesInternalTLS(d Domains, domain string) bool {
+	want := normalizeDomain(domain)
+	if want == "" {
+		return false
+	}
+	for _, dom := range d.Domains {
+		if normalizeDomain(dom.Name) == want {
+			return dom.DNSProvider == DNSNone
+		}
+	}
+	return false
+}
+
+// TunnelConfig is cloudflared's config: each published route goes to Caddy on
+// 443 under its own full host name (with Caddy's local root CA as caPool when
+// the domain uses tls internal), and everything else answers 404.
 func TunnelConfig(s Snapshot, credentialsPath string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Written by homelab-daemon from the host settings.\ntunnel: %s\ncredentials-file: %s\nmetrics: %s\nno-autoupdate: true\ningress:\n", s.Tunnel.TunnelID, credentialsPath, tunnelMetrics)
-	for _, r := range s.Tunnel.Routes {
-		if isDashboardTarget(r.Target, s.Domain) {
+	for _, r := range s.PublishedRoutes {
+		host := normalizeDomain(r.Host)
+		if host == "" || isDashboardTarget(host, s.Domain) {
 			continue
 		}
-		target := RouteTarget(r.Target, s.Domain.PrimaryName())
-		fmt.Fprintf(&b, "  - hostname: %s\n", r.Hostname)
-		if r.Path != "" {
-			fmt.Fprintf(&b, "    path: %q\n", r.Path)
+		fmt.Fprintf(&b, "  - hostname: %s\n", host)
+		if r.TunnelPath != "" {
+			fmt.Fprintf(&b, "    path: %q\n", r.TunnelPath)
 		}
-		fmt.Fprintf(&b, "    service: https://127.0.0.1:443\n    originRequest:\n      originServerName: %s\n      httpHostHeader: %s\n", target, target)
+		fmt.Fprintf(&b, "    service: https://127.0.0.1:443\n    originRequest:\n      originServerName: %s\n      httpHostHeader: %s\n", host, host)
+		if domainUsesInternalTLS(s.Domain, r.Domain) {
+			fmt.Fprintf(&b, "      caPool: %s\n", TunnelCAPoolPath)
+		}
 	}
 	b.WriteString("  - service: http_status:404\n")
 	return b.String()
+}
+
+// ApplyTunnel re-applies only the Cloudflare tunnel config, CA pool, unit and
+// DNS records.
+func (a *ImageApplier) ApplyTunnel(ctx context.Context, s Snapshot) error {
+	return a.tunnel(ctx, s)
+}
+
+func (a *ImageApplier) readCaddyRootCA(ctx context.Context) ([]byte, error) {
+	src := a.path(CaddyLocalRootCA)
+	data, err := os.ReadFile(src)
+	if err == nil || !errors.Is(err, os.ErrNotExist) || a.Root != "" {
+		return data, err
+	}
+	// Caddy provisions its local PKI asynchronously right after reload; wait
+	// briefly on a real host before reporting it missing.
+	deadline := time.NewTimer(caddyCAWait)
+	defer deadline.Stop()
+	ticker := time.NewTicker(caddyCAPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			return os.ReadFile(src)
+		case <-ticker.C:
+			if data, err := os.ReadFile(src); err == nil {
+				return data, nil
+			}
+		}
+	}
 }
 
 func (a *ImageApplier) tunnel(ctx context.Context, s Snapshot) error {
@@ -506,17 +563,47 @@ func (a *ImageApplier) tunnel(ctx context.Context, s Snapshot) error {
 	creds := filepath.Join(dir, "credentials.json")
 	cfg := filepath.Join(dir, "config.yml")
 	cert := filepath.Join(dir, "cert.pem")
+	caPool := a.path(TunnelCAPoolPath)
 	if !s.Tunnel.Enabled || s.TunnelCredentials == "" {
 		_, err1 := remove(cfg)
 		_, err2 := remove(creds)
 		_, err3 := remove(cert)
+		_, err4 := remove(caPool)
 		if s.TunnelCredentials == "" {
 			a.dnsMu.Lock()
 			a.dnsRes = nil
 			a.dnsMu.Unlock()
 		}
 		_ = a.run(ctx, "systemctl", "disable", "--runtime", "--now", tunnelUnit)
-		return errors.Join(err1, err2, err3)
+		return errors.Join(err1, err2, err3, err4)
+	}
+	needsCAPool := false
+	for _, r := range s.PublishedRoutes {
+		host := normalizeDomain(r.Host)
+		if host == "" || isDashboardTarget(host, s.Domain) {
+			continue
+		}
+		if domainUsesInternalTLS(s.Domain, r.Domain) {
+			needsCAPool = true
+			break
+		}
+	}
+	var c3 bool
+	if needsCAPool {
+		caBytes, err := a.readCaddyRootCA(ctx)
+		if err != nil {
+			return fmt.Errorf("reading Caddy local root CA (%s): %w", CaddyLocalRootCA, err)
+		}
+		c3, err = a.write(caPool, string(caBytes), 0o644, "")
+		if err != nil {
+			return err
+		}
+	} else {
+		var err error
+		c3, err = remove(caPool)
+		if err != nil {
+			return err
+		}
 	}
 	c1, err := a.write(creds, s.TunnelCredentials+"\n", 0o600, "")
 	if err != nil {
@@ -532,7 +619,7 @@ func (a *ImageApplier) tunnel(ctx context.Context, s Snapshot) error {
 		return err
 	}
 	start := "start"
-	if c1 || c2 {
+	if c1 || c2 || c3 {
 		start = "restart"
 	}
 	if err := a.run(ctx, "systemctl", start, tunnelUnit); err != nil {
@@ -541,7 +628,7 @@ func (a *ImageApplier) tunnel(ctx context.Context, s Snapshot) error {
 	return a.routeDNS(ctx, s, cert)
 }
 
-// routeDNS points each route's name at the tunnel (a CNAME to
+// routeDNS points each published route's name at the tunnel (a CNAME to
 // <id>.cfargotunnel.com), with the certificate from the tunnel's login. A
 // record of the same name is replaced. Each route is added once per daemon
 // start; a tunnel whose credentials were pasted has no certificate, and its
@@ -555,18 +642,19 @@ func (a *ImageApplier) routeDNS(ctx context.Context, s Snapshot, cert string) er
 		return err
 	}
 	var errs []error
-	for _, r := range s.Tunnel.Routes {
-		if isDashboardTarget(r.Target, s.Domain) {
+	for _, r := range s.PublishedRoutes {
+		host := normalizeDomain(r.Host)
+		if host == "" || isDashboardTarget(host, s.Domain) {
 			continue
 		}
-		k := s.Tunnel.TunnelID + " " + r.Hostname
+		k := s.Tunnel.TunnelID + " " + host
 		a.dnsMu.Lock()
 		done := a.dnsRes != nil && a.dnsRes[k].status == RouteDNSAdded
 		a.dnsMu.Unlock()
 		if done {
 			continue
 		}
-		if err := a.run(ctx, "cloudflared", "tunnel", "--origincert", cert, "route", "dns", "--overwrite-dns", s.Tunnel.TunnelID, r.Hostname); err != nil {
+		if err := a.run(ctx, "cloudflared", "tunnel", "--origincert", cert, "route", "dns", "--overwrite-dns", s.Tunnel.TunnelID, host); err != nil {
 			msg := commandError(err)
 			a.dnsMu.Lock()
 			if a.dnsRes == nil {
@@ -574,7 +662,7 @@ func (a *ImageApplier) routeDNS(ctx context.Context, s Snapshot, cert string) er
 			}
 			a.dnsRes[k] = routeDNSResult{status: RouteDNSFailed, err: msg, at: time.Now()}
 			a.dnsMu.Unlock()
-			errs = append(errs, fmt.Errorf("DNS record for %s (is it in the zone approved at the tunnel's login?): %s", r.Hostname, msg))
+			errs = append(errs, fmt.Errorf("DNS record for %s (is it in the zone approved at the tunnel's login?): %s", host, msg))
 			continue
 		}
 		a.dnsMu.Lock()

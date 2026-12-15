@@ -27,10 +27,10 @@ func TestTiles(t *testing.T) {
 	h.Network.LAN = []string{"192.168.1.0/24"}
 	h.Tailscale.Enabled = true
 	h.WireGuard = WireGuard{Enabled: true, Peers: []Peer{{Name: "a"}, {Name: "b"}}}
-	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true, Routes: []Route{{}}}
+	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true}
 	h.Firewall.Openings = []Opening{{Port: 8080}, {Port: 8443}, {Port: 9000}}
 	h.Host.SSHKeys = []string{"ssh-ed25519 AAAA"}
-	got = tiles(h, TailscaleStatus{State: TailscaleNeedsLogin}, &TunnelStatus{State: TunnelConnected}, now)
+	got = tiles(h, TailscaleStatus{State: TailscaleNeedsLogin}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}}}, now)
 	for _, k := range []string{"clock", "domain", "lan", "system"} {
 		if s, ok := got[k]; ok {
 			t.Errorf("%s = %+v, want no badge", k, s)
@@ -66,21 +66,23 @@ func TestTilesTunnel(t *testing.T) {
 	base := HostSettings{
 		Managed:  ManagedImage,
 		TimeSync: TimeSync{Synced: true},
-		Tunnel:   Tunnel{Enabled: true, CredentialsSet: true, Routes: []Route{{Hostname: "a.example.net"}, {Hostname: "b.example.net"}}},
+		Tunnel:   Tunnel{Enabled: true, CredentialsSet: true},
+	}
+	two := func(first RouteStatus) []RouteStatus {
+		return []RouteStatus{first, {Hostname: "b.example.net", DNS: RouteDNSAdded, Protection: RouteProtectionProtected}}
 	}
 	cases := []struct {
 		name string
 		st   *TunnelStatus
 		want tilestatus.TileState
 	}{
-		{"connected", &TunnelStatus{State: TunnelConnected, Connections: 4, Want: 4, Routes: []RouteStatus{{DNS: RouteDNSAdded, Protection: RouteProtectionProtected}}}, tilestatus.OK},
-		{"starting", &TunnelStatus{State: TunnelStarting}, tilestatus.Info},
-		{"degraded", &TunnelStatus{State: TunnelDegraded, Connections: 2, Want: 4}, tilestatus.Warn},
-		{"down", &TunnelStatus{State: TunnelDown}, tilestatus.Bad},
-		{"open route warns", &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{DNS: RouteDNSAdded, Protection: RouteProtectionOpen}}}, tilestatus.Warn},
-		{"public route clears warning", &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{DNS: RouteDNSAdded, Protection: RouteProtectionPublic}}}, tilestatus.OK},
-		{"no target warns", &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{DNS: RouteDNSAdded, Protection: RouteProtectionProtected, NoTarget: true}}}, tilestatus.Warn},
-		{"dns failed is bad", &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{DNS: RouteDNSFailed, Protection: RouteProtectionUnreachable}}}, tilestatus.Bad},
+		{"connected", &TunnelStatus{State: TunnelConnected, Connections: 4, Want: 4, Routes: two(RouteStatus{Hostname: "a.example.net", DNS: RouteDNSAdded, Protection: RouteProtectionProtected})}, tilestatus.OK},
+		{"starting", &TunnelStatus{State: TunnelStarting, Routes: two(RouteStatus{Hostname: "a.example.net"})}, tilestatus.Info},
+		{"degraded", &TunnelStatus{State: TunnelDegraded, Connections: 2, Want: 4, Routes: two(RouteStatus{Hostname: "a.example.net"})}, tilestatus.Warn},
+		{"down", &TunnelStatus{State: TunnelDown, Routes: two(RouteStatus{Hostname: "a.example.net"})}, tilestatus.Bad},
+		{"open route warns", &TunnelStatus{State: TunnelConnected, Routes: two(RouteStatus{Hostname: "a.example.net", DNS: RouteDNSAdded, Protection: RouteProtectionOpen})}, tilestatus.Warn},
+		{"public route clears warning", &TunnelStatus{State: TunnelConnected, Routes: two(RouteStatus{Hostname: "a.example.net", DNS: RouteDNSAdded, Protection: RouteProtectionPublic})}, tilestatus.OK},
+		{"dns failed is bad", &TunnelStatus{State: TunnelConnected, Routes: two(RouteStatus{Hostname: "a.example.net", DNS: RouteDNSFailed, Protection: RouteProtectionUnreachable})}, tilestatus.Bad},
 	}
 	for _, tc := range cases {
 		got := tiles(base, TailscaleStatus{}, tc.st, now)["tunnel"]
@@ -129,9 +131,9 @@ func intPtr(n int) *int { return &n }
 func TestTilesApplyErrors(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	h := HostSettings{Managed: ManagedImage, TimeSync: TimeSync{Synced: true}}
-	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true, Routes: []Route{{}, {}}}
+	h.Tunnel = Tunnel{Enabled: true, CredentialsSet: true}
 	h.Applied.Errors = []string{"caddy: reload failed", "tunnel: no route", "etc: write failed", "something else", "ssh: x", "smtp: failed"}
-	got := tiles(h, TailscaleStatus{}, nil, now)
+	got := tiles(h, TailscaleStatus{}, &TunnelStatus{State: TunnelConnected, Routes: []RouteStatus{{Hostname: "a.example.net"}, {Hostname: "b.example.net"}}}, now)
 	for _, k := range []string{"domain", "tunnel", "system", "ssh", "mail"} {
 		if got[k].State != tilestatus.Bad {
 			t.Errorf("%s = %+v, want bad", k, got[k])

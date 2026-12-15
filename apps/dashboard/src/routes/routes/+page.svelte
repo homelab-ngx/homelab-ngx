@@ -3,14 +3,22 @@
   import { ExternalLink, Plus } from "@lucide/svelte";
   import { page } from "$app/state";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
-  import { busy, markStale, routesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import { busy, markStale, poll, routesQuery, stacksQuery } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
+  import Switch from "#lib/components/Switch.svelte";
   import RouteForm from "#lib/components/routes/RouteForm.svelte";
-  import { fetchHostSettings, hostKeys } from "#lib/host.ts";
-  import { routeChangeNeedsRestart, routeStackChoices, type HostRoute } from "#lib/routes.ts";
+  import {
+    fetchHostSettings,
+    fetchTunnelStatus,
+    hostKeys,
+    routePill,
+    type RouteStatus,
+    type TunnelStatus,
+  } from "#lib/host.ts";
+  import { canPublishOnDomain, routeChangeNeedsRestart, routeStackChoices, type HostRoute } from "#lib/routes.ts";
   import { stackTitle } from "#lib/stacks.ts";
 
   const client = useQueryClient();
@@ -20,16 +28,34 @@
     queryKey: hostKeys.settings,
     queryFn: fetchHostSettings,
   }));
+  const tunnelStatus = createQuery(() => ({
+    queryKey: hostKeys.tunnelStatus,
+    queryFn: fetchTunnelStatus,
+    enabled: Boolean(settings.data?.tunnel.credentials_set || settings.data?.tunnel.enabled),
+    refetchInterval: (q: { state: { data?: TunnelStatus } }) => (q.state.data?.state === "starting" ? poll.live : poll.normal),
+  }));
 
   const readOnly = $derived(settings.data?.managed === "nixos");
   const domains = $derived(settings.data?.domain ?? { dashboard_label: "", domains: [] });
+  const tunnel = $derived(settings.data?.tunnel);
+  const tunnelOn = $derived(Boolean(tunnel?.enabled && (readOnly || tunnel?.credentials_set)));
   const stackFilter = $derived(page.url.searchParams.get("stack")?.trim() ?? "");
 
   const allRoutes = $derived(routes.data ?? []);
   const shown = $derived(stackFilter ? allRoutes.filter((r) => r.stack === stackFilter) : allRoutes);
+  const showPublishColumn = $derived(Boolean(tunnel?.credentials_set) || shown.some((r) => r.publish));
   const stackByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, s])));
   const stackTitleByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, stackTitle(s)])));
   const choices = $derived(routeStackChoices(stacks.data));
+
+  const tunnelByHost = $derived(
+    new Map<string, RouteStatus>((tunnelStatus.data?.routes ?? []).map((rs) => [rs.hostname.toLowerCase(), rs])),
+  );
+  const openCount = $derived(
+    tunnelOn
+      ? shown.filter((r) => r.publish && routePill(tunnelByHost.get(r.host.toLowerCase()), tunnelOn).word === "open").length
+      : 0,
+  );
 
   const addBlockedReason = $derived.by(() => {
     if (readOnly) return "Managed by NixOS.";
@@ -42,6 +68,8 @@
   let editing = $state<HostRoute | null>(null);
   let removeTarget = $state<HostRoute | null>(null);
   let removing = $state(false);
+  let busyId = $state<number | null>(null);
+  let checkingHost = $state("");
   let error = $state("");
   let changedStacks = $state<string[]>([]);
   let restartedStacks = $state<Record<string, boolean>>({});
@@ -79,6 +107,50 @@
     void markStale(client, "routes");
   }
 
+  async function updatePublish(r: HostRoute, nextPublish: boolean, nextPublic: boolean) {
+    if (busyId !== null) return;
+    busyId = r.id;
+    error = "";
+    try {
+      await call<HostRoute>(
+        api.PUT("/routes/{id}", {
+          params: { path: { id: r.id } },
+          body: {
+            label: r.label,
+            domain: r.domain,
+            port: r.port,
+            ...(r.max_body ? { max_body: r.max_body } : {}),
+            publish: nextPublish,
+            ...(nextPublish && nextPublic ? { public: true } : {}),
+            ...(nextPublish && r.tunnel_path ? { tunnel_path: r.tunnel_path } : {}),
+          },
+        }),
+      );
+      void markStale(client, "routes");
+    } catch (err) {
+      error = describe(err);
+    } finally {
+      busyId = null;
+    }
+  }
+
+  async function recheckRoute(hostname: string) {
+    if (checkingHost) return;
+    checkingHost = hostname;
+    error = "";
+    try {
+      const next = await call<TunnelStatus>(
+        api.POST("/host-settings/tunnel/routes/{hostname}/check", { params: { path: { hostname } } }),
+      );
+      client.setQueryData(hostKeys.tunnelStatus, next);
+      void markStale(client, "settings");
+    } catch (err) {
+      error = describe(err);
+    } finally {
+      checkingHost = "";
+    }
+  }
+
   async function confirmRemove() {
     if (!removeTarget || removing) return;
     const target = removeTarget;
@@ -113,10 +185,24 @@
 
   function rowItems(r: HostRoute): MenuItem[] {
     if (readOnly) return [];
-    return [
-      { label: "Edit Route", onSelect: () => openEdit(r) },
-      { label: "Remove Route…", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) },
-    ];
+    const items: MenuItem[] = [{ label: "Edit Route", onSelect: () => openEdit(r) }];
+    if (r.publish) {
+      if (r.public) {
+        items.push({
+          label: "Unmark Public",
+          disabled: busyId !== null,
+          onSelect: () => void updatePublish(r, true, false),
+        });
+      }
+      items.push({
+        label: checkingHost === r.host ? "Checking…" : "Check Again",
+        disabled: !tunnelOn || checkingHost === r.host,
+        title: tunnelOn ? undefined : "Turn the tunnel on first.",
+        onSelect: () => void recheckRoute(r.host),
+      });
+    }
+    items.push({ label: "Remove Route…", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) });
+    return items;
   }
 </script>
 
@@ -159,6 +245,12 @@
 
 {#if error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+{/if}
+
+{#if openCount > 0}
+  <p role="status" class="mt-4 rounded-md bg-warn-soft px-3 py-2 text-warn">
+    {openCount} {openCount === 1 ? "route answers" : "routes answer"} without Cloudflare Access. Add Access at Cloudflare, or mark {openCount === 1 ? "it" : "them"} public.
+  </p>
 {/if}
 
 {#each restartNotices as { name, stack: s } (name)}
@@ -204,6 +296,13 @@
             <th class="label px-3 py-2 max-sm:hidden">Port</th>
             <th class="label px-3 py-2 max-md:hidden">Body Limit</th>
             <th class="label px-3 py-2 max-md:hidden">Source</th>
+            {#if showPublishColumn}
+              <th class="label px-3 py-2">
+                <Help label="Publish">
+                  Published through the Cloudflare tunnel. Protected: behind Cloudflare Access. Public: open on purpose. Open: reachable without Access.
+                </Help>
+              </th>
+            {/if}
             <th class="label px-3 py-2">State</th>
             {#if !readOnly}<th class="label w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
           </tr>
@@ -211,6 +310,9 @@
         <tbody class="divide-y divide-line">
           {#each shown as r (r.id)}
             {@const title = stackTitleByName.get(r.stack) ?? r.stack}
+            {@const rs = tunnelByHost.get(r.host.toLowerCase())}
+            {@const tPill = r.publish ? routePill(rs, tunnelOn) : null}
+            {@const eligible = canPublishOnDomain(r.domain, tunnel)}
             <tr>
               <td class="px-3 py-2.5">
                 <a
@@ -252,6 +354,40 @@
                   <span class="text-muted">Added</span>
                 {/if}
               </td>
+              {#if showPublishColumn}
+                <td class="px-3 py-2.5">
+                  {#if (!readOnly && (eligible || r.publish)) || r.publish}
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {#if !readOnly && (eligible || r.publish)}
+                        <Switch
+                          checked={r.publish}
+                          label="Publish {r.host}"
+                          disabled={busyId !== null}
+                          onChange={(on) => void updatePublish(r, on, on ? r.public : false)}
+                        />
+                      {/if}
+                      {#if tPill}
+                        <Pill tone={tPill.tone}>{tPill.word}</Pill>
+                        {#if tPill.word === "open" && !readOnly}
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            disabled={busyId !== null}
+                            onclick={() => void updatePublish(r, true, true)}
+                          >
+                            {busyId === r.id ? "Saving…" : "Mark Public"}
+                          </button>
+                        {/if}
+                      {/if}
+                    </div>
+                    {#if r.publish && rs?.dns === "failed" && rs.dns_error}
+                      <div class="mt-0.5 text-xs text-bad">{rs.dns_error}</div>
+                    {/if}
+                  {:else}
+                    <span class="text-muted" title={tunnel?.zone ? `Not in ${tunnel.zone}` : undefined}>–</span>
+                  {/if}
+                </td>
+              {/if}
               <td class="px-3 py-2.5">
                 <Pill tone={r.serving ? "ok" : "idle"}>{r.serving ? "serving" : "stopped"}</Pill>
               </td>
@@ -277,6 +413,7 @@
     route={editing}
     routes={allRoutes}
     domain={domains}
+    {tunnel}
     stacks={stacks.data}
     defaultStack={stackFilter}
     {onSaved}

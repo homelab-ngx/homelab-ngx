@@ -210,14 +210,17 @@ func run(configPath string) error {
 		logging.Logger("routes"),
 	)
 	stacksSvc.UseRoutes(stackRouteSyncer{routesSvc})
+	routesSvc.SetTunnelSync(hostSvc)
 	if err := routesSvc.Migrate(ctx); err != nil {
 		log.Warn("host routes migration failed", "error", err)
+	}
+	if err := routesSvc.MigrateTunnelRoutes(ctx, hostTunnelMigration{hostSvc}, notify); err != nil {
+		log.Warn("legacy tunnel routes migration failed", "error", err)
 	}
 	marketplaceSvc := marketplace.New(st, marketplace.NewGitFiles("git", ""), logging.Logger("marketplace"))
 	marketplaceSvc.SetIcons(stacksSvc)
 	marketplaceSvc.SetInstalled(stacksSvc)
 	stacksSvc.LogEventsTo(journal.Send)
-	hostSvc.SetStackRoutes(routesSvc.Hostnames)
 	hostSvc.SetRouteChecker(routesSvc)
 	hostSvc.OnChange(func(v hostcfg.Values) {
 		stacksSvc.SetHostValues(v.Domain, v.DashboardURL, stacks.Nets{LAN: v.LAN, VPN: v.VPN, Tailnet: v.Tailnet})
@@ -716,10 +719,32 @@ func (a hostDomains) DomainInfo(ctx context.Context) (routes.DomainInfo, error) 
 		return routes.DomainInfo{}, err
 	}
 	return routes.DomainInfo{
-		Primary:       hs.Domain.PrimaryName(),
-		Domains:       hs.Domain.Names(),
-		DashboardHost: hostcfg.DashboardHost(hs.Domain),
+		Primary:         hs.Domain.PrimaryName(),
+		Domains:         hs.Domain.Names(),
+		DashboardHost:   hostcfg.DashboardHost(hs.Domain),
+		TunnelConnected: hs.Tunnel.CredentialsSet,
+		TunnelZone:      hs.Tunnel.Zone,
 	}, nil
+}
+
+// hostTunnelMigration adapts hostcfg.Service to routes.TunnelMigrationSource.
+type hostTunnelMigration struct{ *hostcfg.Service }
+
+func (a hostTunnelMigration) LegacyTunnelRoutes(ctx context.Context) ([]routes.LegacyTunnelRoute, bool, error) {
+	in, present, err := a.Service.LegacyTunnelRoutes(ctx)
+	if err != nil || !present {
+		return nil, present, err
+	}
+	out := make([]routes.LegacyTunnelRoute, len(in))
+	for i, r := range in {
+		out[i] = routes.LegacyTunnelRoute{
+			Hostname: r.Hostname,
+			Target:   r.Target,
+			Path:     r.Path,
+			Public:   r.Public,
+		}
+	}
+	return out, true, nil
 }
 
 // stackRouteProvider adapts stacks.Service to routes.StacksProvider.

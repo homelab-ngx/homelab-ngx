@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"homelab-ngx.com/core/internal/notifications"
 )
 
 // DefaultRoutesDir is where Caddy route snippets live on the host.
@@ -44,28 +46,37 @@ type HostRoute struct {
 	GrantKey   string              `json:"grant_key,omitempty" doc:"Manifest route grant key that suggested this route; empty when added by the operator."`
 	Suggestion HostRouteSuggestion `json:"suggestion" doc:"Whether a stack manifest currently suggests this route, used to suggest it, or never did."`
 	Serving    bool                `json:"serving" doc:"Whether Caddy serves this route right now (the stack is running and the domain is configured)."`
+	Publish    bool                `json:"publish" doc:"Published through the Cloudflare tunnel."`
+	Public     bool                `json:"public" doc:"Reachable without Cloudflare Access on purpose, when published."`
+	TunnelPath string              `json:"tunnel_path,omitempty" doc:"Only paths matching this regular expression are published through the tunnel; empty is every path."`
 	CreatedAt  int64               `json:"created_at"`
 	UpdatedAt  int64               `json:"updated_at"`
 }
 
 // HostRouteAdd creates a new host route targeting a stack port.
 type HostRouteAdd struct {
-	Label   string `json:"label" doc:"Lower-case DNS label under the chosen domain, such as photos."`
-	Domain  string `json:"domain" doc:"One of the host's configured domains."`
-	Stack   string `json:"stack" doc:"Installed stack name."`
-	Port    int    `json:"port" doc:"TCP port opened by one of the stack's approved route grants."`
-	MaxBody string `json:"max_body,omitempty" doc:"Optional Caddy request body limit such as 500MB or 50GB."`
+	Label      string `json:"label" doc:"Lower-case DNS label under the chosen domain, such as photos."`
+	Domain     string `json:"domain" doc:"One of the host's configured domains."`
+	Stack      string `json:"stack" doc:"Installed stack name."`
+	Port       int    `json:"port" doc:"TCP port opened by one of the stack's approved route grants."`
+	MaxBody    string `json:"max_body,omitempty" doc:"Optional Caddy request body limit such as 500MB or 50GB."`
+	Publish    bool   `json:"publish,omitempty" required:"false" doc:"Publish this route through the Cloudflare tunnel."`
+	Public     bool   `json:"public,omitempty" required:"false" doc:"Reachable without Cloudflare Access on purpose, when published."`
+	TunnelPath string `json:"tunnel_path,omitempty" required:"false" doc:"Only paths matching this regular expression are published through the tunnel; empty is every path."`
 }
 
-// HostRouteUpdate changes an existing host route's name, domain, port or body limit.
+// HostRouteUpdate changes an existing host route's name, domain, port, body limit or tunnel publishing.
 type HostRouteUpdate struct {
-	Label   string `json:"label" doc:"Lower-case DNS label under the chosen domain, such as photos."`
-	Domain  string `json:"domain" doc:"One of the host's configured domains."`
-	Port    int    `json:"port" doc:"TCP port opened by one of the stack's approved route grants."`
-	MaxBody string `json:"max_body,omitempty" doc:"Optional Caddy request body limit such as 500MB or 50GB."`
+	Label      string `json:"label" doc:"Lower-case DNS label under the chosen domain, such as photos."`
+	Domain     string `json:"domain" doc:"One of the host's configured domains."`
+	Port       int    `json:"port" doc:"TCP port opened by one of the stack's approved route grants."`
+	MaxBody    string `json:"max_body,omitempty" doc:"Optional Caddy request body limit such as 500MB or 50GB."`
+	Publish    bool   `json:"publish,omitempty" required:"false" doc:"Publish this route through the Cloudflare tunnel."`
+	Public     bool   `json:"public,omitempty" required:"false" doc:"Reachable without Cloudflare Access on purpose, when published."`
+	TunnelPath string `json:"tunnel_path,omitempty" required:"false" doc:"Only paths matching this regular expression are published through the tunnel; empty is every path."`
 }
 
-// DomainInfo is the host's configured domain list as routes reads it.
+// DomainInfo is the host's configured domain list and tunnel zone as routes reads it.
 type DomainInfo struct {
 	// Primary is the primary domain name (first in the host's domain list), or "".
 	Primary string
@@ -73,6 +84,38 @@ type DomainInfo struct {
 	Domains []string
 	// DashboardHost is the dashboard's full host name on the primary domain, or "".
 	DashboardHost string
+	// TunnelConnected reports whether the Cloudflare tunnel has credentials configured.
+	TunnelConnected bool
+	// TunnelZone is the Cloudflare zone approved at login (e.g. example.net), or "".
+	TunnelZone string
+}
+
+// TunnelSyncer re-applies the Cloudflare tunnel after published routes change.
+type TunnelSyncer interface {
+	SyncTunnel(ctx context.Context) error
+}
+
+// LegacyTunnelRoute is a tunnel route stored in host_settings before tunnel
+// publishing moved onto host routes.
+type LegacyTunnelRoute struct {
+	Hostname string
+	Target   string
+	Path     string
+	Public   bool
+}
+
+// TunnelMigrationSource reads and clears legacy tunnel routes from host_settings
+// and ensures newly discovered domains are added with tls internal.
+type TunnelMigrationSource interface {
+	LegacyTunnelRoutes(ctx context.Context) (routes []LegacyTunnelRoute, present bool, err error)
+	EnsureDomainInternal(ctx context.Context, domain string) error
+	ClearLegacyTunnelRoutes(ctx context.Context) error
+}
+
+// MigrationNotifier emits host notifications when a legacy tunnel route cannot
+// be migrated.
+type MigrationNotifier interface {
+	Emit(ctx context.Context, m notifications.Message)
 }
 
 // StackRouteGrant is one route grant from a stack's approved manifest.

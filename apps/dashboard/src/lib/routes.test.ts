@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Stack } from "./api/client.ts";
-import { hostRouteLinks, routeChangeNeedsRestart, routeFormProblem, routeStackChoices, stackRoutePorts, type HostRoute } from "./routes.ts";
+import { canPublishOnDomain, hostRouteLinks, routeChangeNeedsRestart, routeFormProblem, routeStackChoices, stackRoutePorts, type HostRoute } from "./routes.ts";
 
 const mkStack = (name: string, label: string, ports: number[]): Stack =>
   ({
@@ -25,6 +25,8 @@ const mkRoute = (over: Partial<HostRoute> = {}): HostRoute => ({
   port: 2283,
   suggestion: "suggested",
   serving: true,
+  publish: false,
+  public: false,
   created_at: 1,
   updated_at: 1,
   ...over,
@@ -64,6 +66,34 @@ describe("routes helpers", () => {
     expect(routeFormProblem({ label: "photos", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("");
     // Invalid max body is refused.
     expect(routeFormProblem({ label: "gallery", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "50TB", editId: null, existing, domains })).toBe("Use a size such as 500MB or 50GB.");
+  });
+
+  it("checks publish eligibility by tunnel connection and zone and validates tunnel path regex", () => {
+    const domains = { domains: [{ name: "home.example.com" }, { name: "extra.example.net" }], dashboard_label: "homelab" };
+    const connected = { credentials_set: true, zone: "example.net" };
+    expect(canPublishOnDomain("extra.example.net", connected)).toBe(true);
+    expect(canPublishOnDomain("home.example.com", connected)).toBe(false);
+    expect(canPublishOnDomain("extra.example.net", { credentials_set: false, zone: "example.net" })).toBe(false);
+    expect(canPublishOnDomain("home.example.com", { credentials_set: true, zone: "" })).toBe(true);
+
+    expect(
+      routeFormProblem({
+        label: "pub", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "",
+        publish: true, tunnel: connected, editId: null, existing: [], domains,
+      }),
+    ).toBe("Domain is not in example.net.");
+    expect(
+      routeFormProblem({
+        label: "pub", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "",
+        publish: true, tunnelPath: "[bad", tunnel: connected, editId: null, existing: [], domains,
+      }),
+    ).toBe("Enter a valid regular expression.");
+    expect(
+      routeFormProblem({
+        label: "pub", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "",
+        publish: true, tunnelPath: "^/share", tunnel: connected, editId: null, existing: [], domains,
+      }),
+    ).toBe("");
   });
 
   it("flags restart needed only when a suggested route of a running stack changes address or is removed", () => {

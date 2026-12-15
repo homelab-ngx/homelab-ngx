@@ -341,9 +341,6 @@ func TestTunnelLogin(t *testing.T) {
 		if _, err := s.SetHost(ctx, Host{Hostname: "box"}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.SetTunnel(ctx, TunnelSet{Routes: []Route{{Hostname: "photos.example.net", Target: "photos"}}}); err != nil {
-			t.Fatal(err)
-		}
 		l, err := s.TunnelLogin(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -355,7 +352,7 @@ func TestTunnelLogin(t *testing.T) {
 			t.Fatalf("exists=%v: login = %+v", exists, l)
 		}
 		got, _ := s.Get(ctx)
-		if !got.Tunnel.Enabled || !got.Tunnel.DNSManaged || got.Tunnel.TunnelID != tunnelID(creds) || len(got.Tunnel.Routes) != 1 {
+		if !got.Tunnel.Enabled || !got.Tunnel.DNSManaged || got.Tunnel.TunnelID != tunnelID(creds) {
 			t.Errorf("exists=%v: tunnel = %+v", exists, got.Tunnel)
 		}
 		if c := f.CallsMatching("cloudflared", "tunnel", "--origincert"); !slices.Contains(c[0].Args, "box") {
@@ -363,10 +360,10 @@ func TestTunnelLogin(t *testing.T) {
 		}
 		// Pasted credentials keep the zone's certificate; forgetting drops both.
 		other := strings.Replace(creds, "0f1e2d3c", "aaaaaaaa", 1)
-		if got, _ := s.SetTunnel(ctx, TunnelSet{Enabled: true, Routes: got.Tunnel.Routes, Credentials: &other}); !got.Tunnel.DNSManaged {
+		if got, _ := s.SetTunnel(ctx, TunnelSet{Enabled: true, Credentials: &other}); !got.Tunnel.DNSManaged {
 			t.Error("new credentials dropped the certificate")
 		}
-		if got, _ := s.TunnelForget(ctx); got.Tunnel.Enabled || got.Tunnel.CredentialsSet || got.Tunnel.DNSManaged || len(got.Tunnel.Routes) != 1 {
+		if got, _ := s.TunnelForget(ctx); got.Tunnel.Enabled || got.Tunnel.CredentialsSet || got.Tunnel.DNSManaged {
 			t.Errorf("after forget: %+v", got.Tunnel)
 		}
 	}
@@ -383,6 +380,13 @@ func TestTunnelRouteDNS(t *testing.T) {
 		FailCode(1, "Failed to add route: code: 1003, reason: An A, AAAA, or CNAME record with that host already exists.").Reply("")
 	a := &ImageApplier{Runner: f, Root: root}
 	s := snapshotOf(t)
+	caSrc := filepath.Join(root, CaddyLocalRootCA)
+	if err := os.MkdirAll(filepath.Dir(caSrc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caSrc, []byte("TEST-CA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	// No certificate: no records.
 	if err := a.tunnel(ctx, s); err != nil {

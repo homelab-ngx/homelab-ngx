@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "#lib/api/client.ts";
 import { keys } from "#lib/api/sync.ts";
-import type { HostSettings } from "#lib/host.ts";
+import type { HostSettings, TunnelStatus } from "#lib/host.ts";
 import type { HostRoute } from "#lib/routes.ts";
 import RoutesPageHarness from "./RoutesPageHarness.test.svelte";
 
@@ -16,7 +16,10 @@ afterEach(() => {
   pageState.url = new URL("http://localhost/routes");
 });
 
-const settings = (managed: "image" | "nixos" = "image"): HostSettings =>
+const settings = (
+  managed: "image" | "nixos" = "image",
+  tunnel: HostSettings["tunnel"] = { enabled: false, credentials_set: false, dns_managed: false },
+): HostSettings =>
   ({
     managed,
     domain: {
@@ -26,6 +29,7 @@ const settings = (managed: "image" | "nixos" = "image"): HostSettings =>
         { name: "extra.example.net", dns_provider: "", dns_credentials_set: false },
       ],
     },
+    tunnel,
   }) as unknown as HostSettings;
 
 const stacks: Stack[] = [
@@ -63,6 +67,8 @@ const routesData: HostRoute[] = [
     grant_key: "route:photos.home.example.com",
     suggestion: "suggested",
     serving: true,
+    publish: false,
+    public: false,
     created_at: 1,
     updated_at: 1,
   },
@@ -76,16 +82,24 @@ const routesData: HostRoute[] = [
     grant_key: "route:legacy.home.example.com",
     suggestion: "removed",
     serving: false,
+    publish: false,
+    public: false,
     created_at: 1,
     updated_at: 1,
   },
 ];
 
-function setupClient(managed: "image" | "nixos" = "image", initialRoutes = routesData) {
+function setupClient(
+  managed: "image" | "nixos" = "image",
+  initialRoutes = routesData,
+  tunnel?: HostSettings["tunnel"],
+  tunnelStatus?: TunnelStatus,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.routes, initialRoutes);
   client.setQueryData(keys.stacks, stacks);
-  client.setQueryData(keys.host.settings, settings(managed));
+  client.setQueryData(keys.host.settings, settings(managed, tunnel));
+  if (tunnelStatus) client.setQueryData(keys.host.tunnelStatus, tunnelStatus);
   return client;
 }
 
@@ -101,6 +115,8 @@ describe("Routes page", () => {
         port: 2283,
         suggestion: "none",
         serving: true,
+        publish: false,
+        public: false,
         created_at: 2,
         updated_at: 2,
       },
@@ -134,6 +150,7 @@ describe("Routes page", () => {
       domain: "extra.example.net",
       stack: "immich",
       port: 2283,
+      publish: false,
     });
   });
 
@@ -165,7 +182,7 @@ describe("Routes page", () => {
     expect(put.mock.calls[0]![0]).toBe("/routes/{id}");
     expect(put.mock.calls[0]![1]).toEqual({
       params: { path: { id: 1 } },
-      body: { label: "gallery", domain: "extra.example.net", port: 2283, max_body: "50GB" },
+      body: { label: "gallery", domain: "extra.example.net", port: 2283, max_body: "50GB", publish: false },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
@@ -290,5 +307,79 @@ describe("Routes page", () => {
     expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 1 } } });
     const notice = await screen.findByRole("status");
     expect(notice.textContent).toContain("Restart Photos so its apps use the new address.");
+  });
+
+  it("offers Publish switch only on domains in the tunnel zone, shows tunnel state, and supports Mark Public and Check Again", async () => {
+    const tunnel: HostSettings["tunnel"] = {
+      enabled: true,
+      name: "homelab",
+      zone: "example.net",
+      credentials_set: true,
+      dns_managed: true,
+    };
+    const publishedRoutes: HostRoute[] = [
+      routesData[0]!, // home.example.com (outside zone example.net)
+      { ...routesData[1]!, publish: true, public: false, tunnel_path: "^/api" }, // extra.example.net (inside zone example.net)
+    ];
+    const tunnelStatus: TunnelStatus = {
+      state: "connected",
+      connections: 4,
+      want: 4,
+      colos: ["ams"],
+      recent_errors: [],
+      routes: [
+        {
+          route_id: 2,
+          hostname: "legacy.extra.example.net",
+          path: "^/api",
+          public: false,
+          dns: "added",
+          protection: "open",
+        },
+      ],
+    };
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: { ...publishedRoutes[1], public: true },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: tunnelStatus,
+      response: new Response(null, { status: 200 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: publishedRoutes, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/host-settings/tunnel/status") return Promise.resolve({ data: tunnelStatus, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image", tunnel), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient("image", publishedRoutes, tunnel, tunnelStatus) } });
+
+    // Route on home.example.com is outside zone -> no Publish switch.
+    expect(screen.queryByRole("switch", { name: "Publish photos.home.example.com" })).toBeNull();
+    // Route on extra.example.net is in zone -> has Publish switch, open warning, and Mark Public button.
+    const sw = screen.getByRole("switch", { name: "Publish legacy.extra.example.net" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/answers without Cloudflare Access/i)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Mark Public" }));
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0]![1]).toEqual({
+      params: { path: { id: 2 } },
+      body: {
+        label: "legacy",
+        domain: "extra.example.net",
+        port: 8989,
+        publish: true,
+        public: true,
+        tunnel_path: "^/api",
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Check Again" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/host-settings/tunnel/routes/{hostname}/check", {
+      params: { path: { hostname: "legacy.extra.example.net" } },
+    }));
   });
 });

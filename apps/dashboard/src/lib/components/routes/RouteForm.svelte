@@ -4,8 +4,9 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
+  import Switch from "#lib/components/Switch.svelte";
   import type { HostSettings } from "#lib/host.ts";
-  import { routeFormProblem, routeStackChoices, type HostRoute } from "#lib/routes.ts";
+  import { canPublishOnDomain, routeFormProblem, routeStackChoices, type HostRoute } from "#lib/routes.ts";
 
   interface Props {
     open: boolean;
@@ -13,11 +14,12 @@
     route: HostRoute | null;
     routes: readonly HostRoute[];
     domain: HostSettings["domain"];
+    tunnel?: HostSettings["tunnel"];
     stacks: readonly Stack[] | undefined;
     defaultStack?: string;
     onSaved: (saved: HostRoute) => void;
   }
-  let { open, onOpenChange, route, routes, domain, stacks, defaultStack = "", onSaved }: Props = $props();
+  let { open, onOpenChange, route, routes, domain, tunnel, stacks, defaultStack = "", onSaved }: Props = $props();
 
   const choices = $derived(routeStackChoices(stacks));
   const domainNames = $derived(domain.domains.map((d) => d.name));
@@ -38,6 +40,9 @@
   let selectedStack = $state(initialStack);
   let selectedPort = $state(initialPort);
   let maxBody = $state(untrack(() => route?.max_body ?? ""));
+  let publish = $state(untrack(() => Boolean(route?.publish)));
+  let isPublic = $state(untrack(() => Boolean(route?.public)));
+  let tunnelPath = $state(untrack(() => route?.tunnel_path ?? ""));
   let saving = $state(false);
   let error = $state("");
 
@@ -49,6 +54,9 @@
     }
     return ports;
   });
+
+  const domainPublishable = $derived(canPublishOnDomain(selectedDomain, tunnel));
+  const showPublish = $derived(domainPublishable || publish);
 
   function handleStackChange(next: string) {
     selectedStack = next;
@@ -63,6 +71,9 @@
       stack: selectedStack,
       port: selectedPort,
       maxBody,
+      publish,
+      tunnelPath,
+      tunnel,
       editId: route?.id ?? null,
       existing: routes,
       domains: domain,
@@ -76,6 +87,14 @@
     error = "";
     const trimmedLabel = label.trim().toLowerCase();
     const trimmedMaxBody = maxBody.trim();
+    const trimmedPath = tunnelPath.trim();
+    const tunnelBody = publish
+      ? {
+          publish: true,
+          ...(isPublic ? { public: true } : {}),
+          ...(trimmedPath ? { tunnel_path: trimmedPath } : {}),
+        }
+      : { publish: false };
     try {
       let saved: HostRoute;
       if (route) {
@@ -87,6 +106,7 @@
               domain: selectedDomain,
               port: selectedPort,
               ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
+              ...tunnelBody,
             },
           }),
         );
@@ -99,6 +119,7 @@
               stack: selectedStack,
               port: selectedPort,
               ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
+              ...tunnelBody,
             },
           }),
         );
@@ -171,18 +192,55 @@
       </div>
     </div>
 
-    <Disclosure label="Advanced" open={Boolean(maxBody)}>
-      <div class="mb-1 flex items-baseline justify-between gap-2">
-        <label class="text-muted" for="host-route-max-body">Body Limit</label>
-        <span class="text-xs text-muted">optional</span>
+    {#if showPublish}
+      <div class="flex items-center justify-between gap-2">
+        <Help label="Publish">Exposes this route on the internet through the Cloudflare tunnel.</Help>
+        <Switch
+          checked={publish}
+          label="Publish"
+          disabled={!domainPublishable && !publish}
+          onChange={(on) => (publish = on)}
+        />
       </div>
-      <input
-        id="host-route-max-body"
-        class="input w-full"
-        placeholder="50GB"
-        autocomplete="off"
-        bind:value={maxBody}
-      />
+    {/if}
+
+    <Disclosure label="Advanced" open={Boolean(maxBody || (publish && (isPublic || tunnelPath)))}>
+      <div class="space-y-3">
+        <div>
+          <div class="mb-1 flex items-baseline justify-between gap-2">
+            <label class="text-muted" for="host-route-max-body">Body Limit</label>
+            <span class="text-xs text-muted">optional</span>
+          </div>
+          <input
+            id="host-route-max-body"
+            class="input w-full"
+            placeholder="50GB"
+            autocomplete="off"
+            bind:value={maxBody}
+          />
+        </div>
+        {#if publish}
+          <div class="flex flex-wrap items-center gap-x-2">
+            <input id="host-route-public" type="checkbox" class="accent-accent" aria-label="Open to Anyone" bind:checked={isPublic} />
+            <Help label="Open to Anyone">Allows visitors without Cloudflare Access and clears the open warning.</Help>
+          </div>
+          <div>
+            <div class="mb-1 flex items-baseline justify-between gap-2">
+              <label class="text-muted" for="host-route-tunnel-path">
+                <Help label="Tunnel Path">Regular expression matching published paths. Empty publishes every path.</Help>
+              </label>
+              <span class="text-xs text-muted">optional</span>
+            </div>
+            <input
+              id="host-route-tunnel-path"
+              class="input w-full"
+              placeholder="every path"
+              autocomplete="off"
+              bind:value={tunnelPath}
+            />
+          </div>
+        {/if}
+      </div>
     </Disclosure>
 
     {#if error}

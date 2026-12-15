@@ -1593,11 +1593,29 @@ export function newHost(now: () => number = Date.now): Host {
         grant_key: g.key,
         suggestion: "suggested",
         serving: Boolean(s.running),
+        publish: false,
+        public: false,
         created_at: t,
         updated_at: t,
       });
     }
   }
+  const photosStack = h.stacks.find((s) => s.name === "immich");
+  h.routes.push({
+    id: h.nextRouteId++,
+    label: "photos",
+    domain: "example.net",
+    host: "photos.example.net",
+    stack: "immich",
+    port: 2283,
+    max_body: "50GB",
+    suggestion: "none",
+    serving: Boolean(photosStack?.running),
+    publish: true,
+    public: false,
+    created_at: t,
+    updated_at: t,
+  });
   // Seed initial stack links and outbound access so the demo shows one-way, two-way and outbound rules.
   addStackLink(h, "home", "media", true);
   addStackLink(h, "downloads", "home", false);

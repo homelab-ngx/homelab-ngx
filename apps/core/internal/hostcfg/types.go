@@ -250,29 +250,39 @@ type WireGuard struct {
 	Peers     []Peer `json:"peers"`
 }
 
-// Route is one public hostname the tunnel serves from a private one.
-type Route struct {
-	Hostname string `json:"hostname" doc:"The public hostname on Cloudflare, such as photos.example.net."`
-	Target   string `json:"target" doc:"What it serves: a name under the private domain (photos) or a full host name."`
-	Path     string `json:"path,omitempty" doc:"Only paths matching this regular expression, such as ^/opds; empty is every path."`
-	Public   bool   `json:"public,omitempty" doc:"Anonymously reachable on purpose, without Cloudflare Access."`
+// PublishedRoute is one host route with Publish turned on, as hostcfg reads it
+// to render cloudflared's config, DNS records, live status and tiles.
+type PublishedRoute struct {
+	ID         int64
+	Host       string
+	Domain     string
+	Public     bool
+	TunnelPath string
 }
 
-// Tunnel is the Cloudflare tunnel publishing some private routes.
+// LegacyTunnelRoute is a tunnel route stored in host_settings before tunnel
+// publishing moved onto host routes.
+type LegacyTunnelRoute struct {
+	Hostname string `json:"hostname"`
+	Target   string `json:"target"`
+	Path     string `json:"path,omitempty"`
+	Public   bool   `json:"public,omitempty"`
+}
+
+// Tunnel is the Cloudflare tunnel connector; published routes live on the host
+// routes table (internal/routes).
 type Tunnel struct {
-	Enabled        bool    `json:"enabled"`
-	Name           string  `json:"name,omitempty" doc:"The tunnel's name at Cloudflare, set at login."`
-	TunnelID       string  `json:"tunnel_id,omitempty" doc:"From the stored credentials."`
-	Zone           string  `json:"zone,omitempty" doc:"The zone approved at Cloudflare's login, such as example.net."`
-	CredentialsSet bool    `json:"credentials_set" doc:"The tunnel's credentials file is stored; it is never shown."`
-	DNSManaged     bool    `json:"dns_managed" doc:"The tunnel was connected through Cloudflare's login, so the host adds each route's DNS record itself. Otherwise each record is added at Cloudflare by hand."`
-	Routes         []Route `json:"routes"`
+	Enabled        bool   `json:"enabled"`
+	Name           string `json:"name,omitempty" doc:"The tunnel's name at Cloudflare, set at login."`
+	TunnelID       string `json:"tunnel_id,omitempty" doc:"From the stored credentials."`
+	Zone           string `json:"zone,omitempty" doc:"The zone approved at Cloudflare's login, such as example.net."`
+	CredentialsSet bool   `json:"credentials_set" doc:"The tunnel's credentials file is stored; it is never shown."`
+	DNSManaged     bool   `json:"dns_managed" doc:"The tunnel was connected through Cloudflare's login, so the host adds each published route's DNS record itself. Otherwise each record is added at Cloudflare by hand."`
 }
 
-// TunnelSet changes the tunnel section.
+// TunnelSet changes the tunnel connector.
 type TunnelSet struct {
-	Enabled bool    `json:"enabled"`
-	Routes  []Route `json:"routes" required:"false"`
+	Enabled bool `json:"enabled"`
 	// Credentials: absent keeps the stored ones.
 	Credentials *string `json:"credentials,omitempty" maxLength:"4096" doc:"The tunnel's credentials file (JSON with AccountTag, TunnelID and TunnelSecret), from cloudflared tunnel create. Absent keeps the stored one."`
 }

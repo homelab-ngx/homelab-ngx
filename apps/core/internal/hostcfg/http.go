@@ -61,7 +61,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, put("setHostNetwork", "network", "Set the LAN's subnets."), h.setNetwork)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostFirewall", "firewall", "Set the firewall's openings."), h.setFirewall)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostWireGuard", "wireguard", "Set the WireGuard VPN and its peers."), h.setWireGuard)
-	httpx.Register(a, httpx.ScopeOperator, put("setHostTunnel", "tunnel", "Set the Cloudflare tunnel and its routes."), h.setTunnel)
+	httpx.Register(a, httpx.ScopeOperator, put("setHostTunnel", "tunnel", "Set the Cloudflare tunnel connector."), h.setTunnel)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostTailscale", "tailscale", "Set Tailscale."), h.setTailscale)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostDDNS", "ddns", "Set dynamic DNS: a name under the domain kept pointed at the home's public address, through the domain's DNS provider."), h.setDDNS)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostSMTP", "smtp", "Set the host SMTP relay for stacks."), h.setSMTP)

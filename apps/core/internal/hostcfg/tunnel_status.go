@@ -82,18 +82,19 @@ func (RouteProtection) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: huma.TypeString, Enum: []any{"checking", "protected", "public", "open", "not-served", "unreachable"}}
 }
 
-// RouteStatus is the live DNS and exposure state of one tunnel route.
+// RouteStatus is the live DNS and exposure state of one published route.
 type RouteStatus struct {
+	RouteID    int64           `json:"route_id,omitempty" doc:"Host route id, on an image host."`
 	Hostname   string          `json:"hostname"`
 	Path       string          `json:"path,omitempty"`
-	Target     string          `json:"target"`
+	Target     string          `json:"target,omitempty"`
 	Public     bool            `json:"public"`
 	DNS        RouteDNSState   `json:"dns" doc:"added: CNAME written by the host. failed: route dns failed. manual: credentials pasted without a zone cert. pending: not written yet."`
 	DNSError   string          `json:"dns_error,omitempty" doc:"Why route dns failed, when dns is failed."`
 	Protection RouteProtection `json:"protection" doc:"What an anonymous HTTP request receives at this hostname."`
 	StatusCode int             `json:"status_code,omitempty" doc:"HTTP status code from the last probe."`
 	CheckedAt  *time.Time      `json:"checked_at,omitempty" doc:"When the hostname was last probed."`
-	NoTarget   bool            `json:"no_target,omitempty" doc:"The route's target matches no installed stack's approved route."`
+	NoTarget   bool            `json:"no_target,omitempty" doc:"Reserved for legacy compatibility; host routes always target an installed stack."`
 }
 
 // TunnelStatus is cloudflared's live health and each route's DNS and exposure state.
@@ -374,8 +375,7 @@ func (s *Service) saveTunnelZone(ctx context.Context, key, zone string) bool {
 	}
 	if t.Zone == "" {
 		t.Zone = zone
-		t.Routes = nonNil(t.Routes)
-		if err := s.save(ctx, "tunnel", t, sec); err != nil {
+		if err := s.save(ctx, "tunnel", Tunnel{Enabled: t.Enabled, Name: t.Name, Zone: t.Zone}, sec); err != nil {
 			return false
 		}
 	}
@@ -555,13 +555,16 @@ func (s *Service) TunnelStatus(ctx context.Context) TunnelStatus {
 		}
 	}
 
-	var knownTargets map[string]bool
-	if s.stackRoutes != nil && hs.Domain.PrimaryName() != "" {
-		knownTargets = map[string]bool{}
-		for _, host := range s.stackRoutes(ctx) {
-			knownTargets[strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))] = true
+	var published []PublishedRoute
+	if s.managed == ManagedNixOS && s.nix != nil {
+		for _, h := range s.nix.CloudflareTunnel.Hostnames {
+			_, pub := s.nix.CloudflareTunnel.PublicHostnames[h]
+			published = append(published, PublishedRoute{Host: h, Public: pub})
 		}
+	} else if list, err := s.publishedRoutes(ctx); err == nil {
+		published = list
 	}
+
 	var dnsReader tunnelDNSReader
 	if r, ok := s.apply.(tunnelDNSReader); ok {
 		dnsReader = r
@@ -569,11 +572,14 @@ func (s *Service) TunnelStatus(ctx context.Context) TunnelStatus {
 
 	s.tunnelProbe.mu.Lock()
 	defer s.tunnelProbe.mu.Unlock()
-	for _, r := range t.Routes {
+	for _, r := range published {
+		if r.Host == "" || isDashboardTarget(r.Host, hs.Domain) {
+			continue
+		}
 		rs := RouteStatus{
-			Hostname:   r.Hostname,
-			Path:       r.Path,
-			Target:     r.Target,
+			RouteID:    r.ID,
+			Hostname:   r.Host,
+			Path:       r.TunnelPath,
 			Public:     r.Public,
 			DNS:        RouteDNSPending,
 			Protection: RouteProtectionChecking,
@@ -581,23 +587,17 @@ func (s *Service) TunnelStatus(ctx context.Context) TunnelStatus {
 		if !t.DNSManaged {
 			rs.DNS = RouteDNSManual
 		} else if dnsReader != nil && t.TunnelID != "" {
-			if ds, derr, ok := dnsReader.TunnelRouteDNS(t.TunnelID, r.Hostname); ok {
+			if ds, derr, ok := dnsReader.TunnelRouteDNS(t.TunnelID, r.Host); ok {
 				rs.DNS = ds
 				rs.DNSError = derr
 			}
 		}
 		if active {
-			if p, ok := s.tunnelProbe.probes[strings.ToLower(r.Hostname)]; ok {
+			if p, ok := s.tunnelProbe.probes[strings.ToLower(r.Host)]; ok {
 				at := p.at
 				rs.CheckedAt = &at
 				rs.StatusCode = p.statusCode
 				rs.Protection = mapProtection(p.protection, r.Public)
-			}
-		}
-		if knownTargets != nil {
-			target := strings.ToLower(RouteTarget(r.Target, hs.Domain.PrimaryName()))
-			if target != "" && !knownTargets[target] {
-				rs.NoTarget = true
 			}
 		}
 		st.Routes = append(st.Routes, rs)
@@ -754,11 +754,14 @@ func TunnelFromStore(ctx context.Context, st *store.Store) (config.CloudflareTun
 		if r.Section != "tunnel" {
 			continue
 		}
-		var t Tunnel
-		if json.Unmarshal([]byte(r.Value), &t) != nil {
+		var stored struct {
+			Enabled bool                `json:"enabled"`
+			Routes  []LegacyTunnelRoute `json:"routes"`
+		}
+		if json.Unmarshal([]byte(r.Value), &stored) != nil {
 			return config.CloudflareTunnel{}, false
 		}
-		if !t.Enabled || len(r.Secret) == 0 {
+		if !stored.Enabled || len(r.Secret) == 0 {
 			return config.CloudflareTunnel{}, false
 		}
 		cf := config.CloudflareTunnel{
@@ -768,7 +771,17 @@ func TunnelFromStore(ctx context.Context, st *store.Store) (config.CloudflareTun
 			Connectors:      defaultWantConns,
 			PublicHostnames: map[string]string{},
 		}
-		for _, rt := range t.Routes {
+		if pubRoutes, err := st.Queries().ListPublishedRoutes(ctx); err == nil && len(pubRoutes) > 0 {
+			for _, rt := range pubRoutes {
+				host := normalizeDomain(rt.Label + "." + rt.Domain)
+				cf.Hostnames = append(cf.Hostnames, host)
+				if rt.Public != 0 {
+					cf.PublicHostnames[host] = "marked open to anyone in host settings"
+				}
+			}
+			return cf, true
+		}
+		for _, rt := range stored.Routes {
 			cf.Hostnames = append(cf.Hostnames, rt.Hostname)
 			if rt.Public {
 				cf.PublicHostnames[rt.Hostname] = "marked open to anyone in host settings"

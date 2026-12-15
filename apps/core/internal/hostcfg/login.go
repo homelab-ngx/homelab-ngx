@@ -809,11 +809,7 @@ func (s *Service) storeTunnel(ctx context.Context, creds, cert, name, zone strin
 		return err
 	}
 	_, err := s.change(ctx, func(rs map[string]row) error {
-		var t Tunnel
-		if r, ok := rs["tunnel"]; ok {
-			_ = json.Unmarshal(r.value, &t)
-		}
-		return s.save(ctx, "tunnel", Tunnel{Enabled: true, Name: name, Zone: zone, Routes: nonNil(t.Routes)}, tunnelSecret{Credentials: strings.TrimSpace(creds), Cert: cert})
+		return s.save(ctx, "tunnel", Tunnel{Enabled: true, Name: name, Zone: zone}, tunnelSecret{Credentials: strings.TrimSpace(creds), Cert: cert})
 	})
 	if err == nil {
 		s.zoneMu.Lock()
@@ -827,11 +823,7 @@ func (s *Service) storeTunnel(ctx context.Context, creds, cert, name, zone strin
 // off. The tunnel and its DNS records stay at Cloudflare.
 func (s *Service) TunnelForget(ctx context.Context) (HostSettings, error) {
 	st, err := s.change(ctx, func(rs map[string]row) error {
-		var t Tunnel
-		if r, ok := rs["tunnel"]; ok {
-			_ = json.Unmarshal(r.value, &t)
-		}
-		return s.save(ctx, "tunnel", Tunnel{Routes: nonNil(t.Routes)}, nil)
+		return s.save(ctx, "tunnel", Tunnel{}, nil)
 	})
 	if err == nil {
 		s.clearTunnelProbe()

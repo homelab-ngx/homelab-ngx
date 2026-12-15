@@ -729,7 +729,7 @@ func (d Deps) cloudflareTunnel(ctx context.Context) Result {
 		}
 	}
 	if len(open) > 0 {
-		return fail("add an Access policy, or mark the route Open to anyone in Settings > Cloudflare Tunnel (or list under publicHostnames on NixOS) if it is anonymous on purpose",
+		return fail("add an Access policy, or mark the route Open to anyone on Routes (or list under publicHostnames on NixOS) if it is anonymous on purpose",
 			"published with no Access policy: %s", strings.Join(open, ", "))
 	}
 	if !cf.Stats.Ready || cf.Stats.ReadyConnections < want {

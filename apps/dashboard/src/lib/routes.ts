@@ -1,6 +1,6 @@
 /** Pure logic for host-owned reverse proxy routes. */
 import type { Schema, Stack } from "./api/client.ts";
-import { isDashboardTarget } from "./host.ts";
+import { inZone, isDashboardTarget, type HostSettings } from "./host.ts";
 import { stackTitle } from "./stacks.ts";
 
 export type HostRoute = Schema<"HostRoute">;
@@ -47,6 +47,16 @@ export function hostRouteLinks(routes: readonly HostRoute[] | undefined, stackNa
     .map((r) => `https://${r.host}`);
 }
 
+/** Whether a route on domain can be published through the Cloudflare tunnel. */
+export function canPublishOnDomain(
+  domain: string,
+  tunnel: Pick<HostSettings["tunnel"], "credentials_set" | "zone"> | undefined,
+): boolean {
+  if (!tunnel?.credentials_set) return false;
+  if (!tunnel.zone) return true;
+  return inZone(domain, tunnel.zone);
+}
+
 /** Whether changing or removing a host route requires restarting its stack so apps read the new HOMELAB_URL_* value. */
 export function routeChangeNeedsRestart(
   prev: Pick<HostRoute, "label" | "domain" | "stack" | "suggestion">,
@@ -65,6 +75,9 @@ export interface RouteFormDraft {
   stack: string;
   port: number;
   maxBody: string;
+  publish?: boolean;
+  tunnelPath?: string;
+  tunnel?: Pick<HostSettings["tunnel"], "credentials_set" | "zone"> | undefined;
   editId: number | null;
   existing: readonly HostRoute[];
   domains: { domains?: readonly { name: string }[]; dashboard_label: string };
@@ -75,6 +88,7 @@ export function routeFormProblem(d: RouteFormDraft): string {
   const label = (d.label ?? "").trim().toLowerCase();
   const domain = (d.domain ?? "").trim().toLowerCase().replace(/\.$/, "");
   const maxBody = (d.maxBody ?? "").trim();
+  const tunnelPath = (d.tunnelPath ?? "").trim();
   if (!label) return "Enter a label.";
   if (!LABEL_RE.test(label)) return "Use lower-case letters, digits and hyphens.";
   if (!domain) return "Choose a domain.";
@@ -83,6 +97,18 @@ export function routeFormProblem(d: RouteFormDraft): string {
   if (!d.stack) return "Choose a stack.";
   if (!Number.isInteger(d.port) || d.port < 1 || d.port > 65535) return "Choose a port.";
   if (maxBody && !MAX_BODY_RE.test(maxBody)) return "Use a size such as 500MB or 50GB.";
+  if (d.publish) {
+    if (!d.tunnel?.credentials_set) return "Connect the Cloudflare tunnel first.";
+    if (d.tunnel.zone && !inZone(domain, d.tunnel.zone)) return `Domain is not in ${d.tunnel.zone}.`;
+    if (tunnelPath) {
+      if (/["\n]/.test(tunnelPath)) return "Enter a valid regular expression.";
+      try {
+        new RegExp(tunnelPath);
+      } catch {
+        return "Enter a valid regular expression.";
+      }
+    }
+  }
   const dup = d.existing.some((r) => r.id !== d.editId && r.label.toLowerCase() === label && r.domain.toLowerCase() === domain);
   if (dup) return "A route with this name already exists.";
   return "";
