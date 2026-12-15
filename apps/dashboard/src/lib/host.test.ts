@@ -43,9 +43,9 @@ describe("host settings", () => {
     expect(splitList("  ")).toEqual([]);
   });
   it("names the dashboard's address", () => {
-    expect(dashboardHost({ domain: "home.example.com", dashboard_label: "" })).toBe("homelab.home.example.com");
-    expect(dashboardHost({ domain: "home.example.com", dashboard_label: "lab" })).toBe("lab.home.example.com");
-    expect(dashboardHost({ domain: "", dashboard_label: "lab" })).toBe("");
+    expect(dashboardHost({ domains: [{ name: "home.example.com" }], dashboard_label: "" })).toBe("homelab.home.example.com");
+    expect(dashboardHost({ domains: [{ name: "home.example.com" }, { name: "other.example.net" }], dashboard_label: "lab" })).toBe("lab.home.example.com");
+    expect(dashboardHost({ domains: [], dashboard_label: "lab" })).toBe("");
   });
   it("writes a peer's config without a private key", () => {
     const c = peerConfig({ public_key: "SERVER=", endpoint: "vpn.example.com:51820", address: "10.10.0.1/24" }, { name: "phone", public_key: "P=", address: "10.10.0.2/32" });
@@ -60,7 +60,12 @@ describe("host settings", () => {
     expect(lanAddress({ network: { lan: [] }, wired: [] })).toBe("");
   });
   it("names the dynamic DNS record", () => {
-    const domain = (d: string, p: "" | "cloudflare" | "duckdns") => ({ domain: { domain: d, dns_provider: p, dashboard_label: "", acme_email: "", dns_credentials_set: true } });
+    const domain = (d: string, p: "" | "cloudflare" | "duckdns") => ({
+      domain: {
+        dashboard_label: "",
+        domains: d ? [{ name: d, dns_provider: p, dns_credentials_set: true }] : [],
+      },
+    });
     expect(ddnsName(domain("home.example.com", "cloudflare"), "")).toBe("vpn.home.example.com");
     expect(ddnsName(domain("home.example.com", "cloudflare"), "home")).toBe("home.home.example.com");
     expect(ddnsName(domain("myhome.duckdns.org", "duckdns"), "vpn")).toBe("myhome.duckdns.org");
@@ -148,13 +153,13 @@ describe("host settings", () => {
     expect(inZone("photos.example.net", "example.net")).toBe(true);
     expect(inZone("example.net", "example.net")).toBe(true);
     expect(inZone("photos.other.org", "example.net")).toBe(false);
-    expect(isDashboardTarget("homelab", { domain: "home.example", dashboard_label: "" })).toBe(true);
-    expect(isDashboardTarget("homelab.home.example", { domain: "home.example", dashboard_label: "" })).toBe(true);
-    expect(isDashboardTarget("photos", { domain: "home.example", dashboard_label: "" })).toBe(false);
+    expect(isDashboardTarget("homelab", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(true);
+    expect(isDashboardTarget("homelab.home.example", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(true);
+    expect(isDashboardTarget("photos", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(false);
     expect(loginMinutesLeft("2026-11-27T08:10:00Z", Date.parse("2026-11-27T08:01:30Z"))).toBe(9);
     const opts = approvedStackTargets(
       [{ name: "immich", label: "Photos", approved: { grants: [{ key: "route:photos.home.example", kind: "route", subject: "photos.home.example", fields: [{ name: "port", value: "2283" }] }] } }] as never,
-      { domain: "home.example", dashboard_label: "homelab" },
+      { domains: [{ name: "home.example" }], dashboard_label: "homelab" },
     );
     expect(opts).toEqual([{ stack: "immich", stackTitle: "Photos", host: "photos.home.example", target: "photos" }]);
   });

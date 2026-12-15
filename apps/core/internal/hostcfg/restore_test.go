@@ -30,7 +30,7 @@ func TestRestoreSections(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"domain"}) {
 		t.Fatalf("restored = %v %v", got, err)
 	}
-	if len(rec.got) != applied+1 || rec.got[len(rec.got)-1].DNSCredentials["api_token"] != "cf-secret" {
+	if len(rec.got) != applied+1 || rec.got[len(rec.got)-1].DomainCredentials["home.example.com"]["api_token"] != "cf-secret" {
 		t.Fatalf("the restored settings were not applied: %+v", rec.got[len(rec.got)-1])
 	}
 	v, _ := s.Values(ctx)

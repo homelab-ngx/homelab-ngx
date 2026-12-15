@@ -997,7 +997,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set the private domain and its certificate.
+         * Set the host's domains and their certificates.
          * @description Applied at once on an image host. `409 managed_by_nixos` on a NixOS host.
          */
         put: operations["setHostDomain"];
@@ -4557,9 +4557,7 @@ export interface components {
         };
         Domain: {
             /** @description Contact for the certificate authority; optional. */
-            acme_email: string;
-            /** @description The dashboard's name under the domain; empty is homelab. */
-            dashboard_label: string;
+            acme_email?: string;
             /** @description The provider's credentials are stored; they are never shown. */
             dns_credentials_set: boolean;
             /**
@@ -4567,22 +4565,34 @@ export interface components {
              * @enum {string}
              */
             dns_provider: "" | "cloudflare" | "porkbun" | "duckdns" | "route53";
-            /** @description The private domain, such as home.example.com: the dashboard and every stack route are served under it. Empty: the dashboard on plain HTTP at the host's address. */
-            domain: string;
+            /** @description The domain name, such as home.example.com. */
+            name: string;
             /** @description route53 only: the AWS region. */
             region?: string;
         };
         DomainSet: {
             acme_email?: string;
-            dashboard_label?: string;
-            /** @description The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones. */
+            /** @description The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones for this domain. */
             dns_credentials?: {
                 [key: string]: string;
             };
             /** @enum {string} */
             dns_provider?: "" | "cloudflare" | "porkbun" | "duckdns" | "route53";
-            domain: string;
+            /** @description The domain name, such as home.example.com. */
+            name: string;
             region?: string;
+        };
+        Domains: {
+            /** @description The dashboard's name under the primary domain; empty is homelab. */
+            dashboard_label: string;
+            /** @description The domains this host serves. The first is the primary: the dashboard, the :80 redirect and HOMELAB_DOMAIN use it. */
+            domains: components["schemas"]["Domain"][];
+        };
+        DomainsSet: {
+            /** @description The dashboard's name under the primary domain; empty is homelab. */
+            dashboard_label?: string;
+            /** @description The domains this host serves. The first is the primary. */
+            domains?: components["schemas"]["DomainSet"][];
         };
         Draft: {
             /** @description The running or last build, absent before the first. */
@@ -4896,7 +4906,7 @@ export interface components {
             applied: components["schemas"]["Applied"];
             console: components["schemas"]["Console"];
             ddns: components["schemas"]["DDNS"];
-            domain: components["schemas"]["Domain"];
+            domain: components["schemas"]["Domains"];
             firewall: components["schemas"]["Firewall"];
             host: components["schemas"]["Host"];
             /**
@@ -13475,7 +13485,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DomainSet"];
+                "application/json": components["schemas"]["DomainsSet"];
             };
         };
         responses: {

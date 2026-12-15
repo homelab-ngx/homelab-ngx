@@ -5,7 +5,7 @@
 
 <HostSettingsPage
   title="Domain"
-  help="The private domain the dashboard and every stack route are served under, with one wildcard certificate. Point it at this host in the LAN's DNS."
+  help="Domains served by this host, each with its own wildcard certificate. The primary domain serves the dashboard and stack routes."
   section={(s) => s.domain}
 >
   {#snippet card(p)}<DomainCard {...p} />{/snippet}

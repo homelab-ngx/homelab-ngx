@@ -114,6 +114,38 @@ func updateSteps(s *S) {
 				s.nixBuildQuota("after the core update", true)
 				signed += "; nix-daemon moved to nix.slice, capped and weighing less than the stacks"
 			}
+			if s.has("multiple domains", s.apiHas("host-settings", func(v any) bool { return hasKey(at(v, "domain"), "domains") })) {
+				doms := list(s.getJ("host-settings"), "domain.domains")
+				if len(doms) != 1 || sAt(doms[0], "name") != r.Domain {
+					s.die("migrated domains = %s, want [%s]", compact(doms), r.Domain)
+				}
+				extra := "extra.example.test"
+				s.put("host-settings/domain", map[string]any{
+					"domains": []any{
+						map[string]any{"name": r.Domain},
+						map[string]any{"name": extra},
+					},
+				}, "adding a second domain refused")
+				if errs := list(s.getJ("host-settings"), "applied.errors"); len(errs) > 0 {
+					s.die("applying two domains failed: %s", compact(errs))
+				}
+				if !s.until(30*time.Second, func() bool {
+					res, err := s.g.Web().Get(bg(), "homelab."+extra, "/")
+					return err == nil && res.Status == 404
+				}) {
+					s.die("secondary domain did not answer 404 for homelab.%s", extra)
+				}
+				if !s.served() {
+					s.die("primary dashboard stopped answering with a second domain")
+				}
+				s.put("host-settings/domain", map[string]any{
+					"domains": []any{map[string]any{"name": r.Domain}},
+				}, "removing the second domain refused")
+				if errs := list(s.getJ("host-settings"), "applied.errors"); len(errs) > 0 {
+					s.die("removing second domain failed: %s", compact(errs))
+				}
+				signed += "; domain migrated and second domain served"
+			}
 			if !r.coreOnly() {
 				s.running = v
 			}

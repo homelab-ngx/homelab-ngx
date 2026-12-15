@@ -49,6 +49,7 @@ func invalid(format string, a ...any) error {
 // firewall, VPN).
 type Values struct {
 	Domain       string
+	Domains      []string
 	DashboardURL string
 	LAN          []string
 	// VPN is the WireGuard VPN's subnet, such as 10.10.0.0/24; "" while the
@@ -69,7 +70,9 @@ type Applier interface {
 // Snapshot is the settings with their secrets, for the applier.
 type Snapshot struct {
 	HostSettings
-	DNSCredentials map[string]string
+	// DomainCredentials holds each domain's DNS-01 credentials, keyed by its
+	// normalized domain name.
+	DomainCredentials map[string]map[string]string
 	// TunnelCredentials is the credentials file's JSON.
 	TunnelCredentials string
 	// TunnelCert is Cloudflare's certificate for the zone approved at the
@@ -198,8 +201,107 @@ func (s *Service) open(r row, into any) error {
 }
 
 type domainSecret struct {
+	PerDomain map[string]map[string]string `json:"per_domain,omitempty"`
+	// Credentials is the legacy single-domain credentials field, read on
+	// migration or restore from an older server snapshot.
 	Credentials map[string]string `json:"credentials,omitempty"`
 }
+
+type legacyDomain struct {
+	Domain         string      `json:"domain"`
+	DashboardLabel string      `json:"dashboard_label"`
+	ACMEEmail      string      `json:"acme_email"`
+	DNSProvider    DNSProvider `json:"dns_provider"`
+	Region         string      `json:"region"`
+}
+
+func normalizeDomain(name string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+}
+
+// decodeDomain reads the stored domain section and its sealed credentials,
+// accepting both the current multi-domain shape and the legacy single-domain
+// shape (from before migration or from an older server backup snapshot).
+// migrated is true when the stored row still uses the legacy shape.
+func (s *Service) decodeDomain(r row) (Domains, map[string]map[string]string, bool, error) {
+	doms := Domains{Domains: []Domain{}}
+	needsMigrate := false
+	if len(r.value) > 0 {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(r.value, &raw); err == nil {
+			if _, hasList := raw["domains"]; hasList {
+				_ = json.Unmarshal(r.value, &doms)
+				doms.Domains = nonNil(doms.Domains)
+			} else {
+				var leg legacyDomain
+				_ = json.Unmarshal(r.value, &leg)
+				needsMigrate = true
+				doms.DashboardLabel = strings.ToLower(strings.TrimSpace(leg.DashboardLabel))
+				if name := normalizeDomain(leg.Domain); name != "" {
+					doms.Domains = []Domain{{
+						Name:        name,
+						ACMEEmail:   strings.TrimSpace(leg.ACMEEmail),
+						DNSProvider: leg.DNSProvider,
+						Region:      strings.TrimSpace(leg.Region),
+					}}
+				}
+			}
+		}
+	}
+	var ds domainSecret
+	if err := s.open(r, &ds); err != nil {
+		return Domains{}, nil, false, fmt.Errorf("domain: %w", err)
+	}
+	creds := map[string]map[string]string{}
+	for name, c := range ds.PerDomain {
+		if len(c) > 0 {
+			creds[normalizeDomain(name)] = c
+		}
+	}
+	if len(ds.Credentials) > 0 {
+		needsMigrate = true
+		if len(creds) == 0 && len(doms.Domains) > 0 {
+			creds[normalizeDomain(doms.Domains[0].Name)] = ds.Credentials
+		}
+	}
+	for i := range doms.Domains {
+		doms.Domains[i].Name = normalizeDomain(doms.Domains[i].Name)
+		doms.Domains[i].DNSCredentialsSet = len(creds[doms.Domains[i].Name]) > 0
+	}
+	return doms, creds, needsMigrate, nil
+}
+
+// migrateDomainLocked rewrites a legacy domain row (value and/or secret) into
+// the multi-domain format in SQLite. Caller holds s.mu.
+func (s *Service) migrateDomainLocked(ctx context.Context) {
+	rs, err := s.rows(ctx)
+	if err != nil {
+		return
+	}
+	r, ok := rs["domain"]
+	if !ok {
+		return
+	}
+	doms, creds, needsMigrate, err := s.decodeDomain(r)
+	if err != nil || !needsMigrate {
+		return
+	}
+	stored := Domains{DashboardLabel: doms.DashboardLabel, Domains: make([]Domain, len(doms.Domains))}
+	for i, d := range doms.Domains {
+		d.DNSCredentialsSet = false
+		stored.Domains[i] = d
+	}
+	var sec any
+	if len(creds) > 0 {
+		sec = domainSecret{PerDomain: creds}
+	}
+	if err := s.save(ctx, "domain", stored, sec); err != nil {
+		s.log.Warn("migrating stored domain section failed", "error", err)
+		return
+	}
+	s.log.Info("migrated stored domain section to domain list", "domains", len(stored.Domains))
+}
+
 type tunnelSecret struct {
 	Credentials string `json:"credentials,omitempty"`
 	Cert        string `json:"cert,omitempty"`
@@ -222,7 +324,12 @@ func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	dec("host", &snap.Host)
-	dec("domain", &snap.Domain)
+	doms, domCreds, _, err := s.decodeDomain(rs["domain"])
+	if err != nil {
+		return snap, err
+	}
+	snap.Domain = doms
+	snap.DomainCredentials = domCreds
 	dec("network", &snap.Network)
 	if snap.Network.IPv4.Mode == "" {
 		snap.Network.IPv4.Mode = "dhcp"
@@ -241,12 +348,6 @@ func (s *Service) snapshot(ctx context.Context) (Snapshot, error) {
 	dec("console", &con)
 	snap.Console, snap.Keymap = con.Console, con.Keymap
 
-	var ds domainSecret
-	if err := s.open(rs["domain"], &ds); err != nil {
-		return snap, fmt.Errorf("domain: %w", err)
-	}
-	snap.DNSCredentials = ds.Credentials
-	snap.Domain.DNSCredentialsSet = len(ds.Credentials) > 0
 	var ts tunnelSecret
 	if err := s.open(rs["tunnel"], &ts); err != nil {
 		return snap, fmt.Errorf("tunnel: %w", err)
@@ -333,8 +434,12 @@ func (s *Service) ServerName(ctx context.Context) string {
 func (s *Service) Values(ctx context.Context) (Values, error) {
 	if s.managed == ManagedNixOS {
 		n := s.nix
+		domains := []string{}
+		if n.Stacks.Domain != "" {
+			domains = []string{n.Stacks.Domain}
+		}
 		return Values{
-			Domain: n.Stacks.Domain, DashboardURL: n.Stacks.DashboardURL, LAN: n.Stacks.LAN,
+			Domain: n.Stacks.Domain, Domains: domains, DashboardURL: n.Stacks.DashboardURL, LAN: n.Stacks.LAN,
 			Tailnet: n.Security.Tailscale.Enabled, Tunnel: n.CloudflareTunnel, Security: n.Security,
 		}, nil
 	}
@@ -345,15 +450,17 @@ func (s *Service) Values(ctx context.Context) (Values, error) {
 	return valuesOf(snap.HostSettings), nil
 }
 
-// DashboardHost is the dashboard's host name under the domain.
-func DashboardHost(d Domain) string {
-	if d.Domain == "" {
+// DashboardHost is the dashboard's host name under the primary domain, or ""
+// when the host has no domains.
+func DashboardHost(d Domains) string {
+	p, ok := d.Primary()
+	if !ok {
 		return ""
 	}
-	return dashboardLabel(d) + "." + d.Domain
+	return dashboardLabel(d) + "." + p.Name
 }
 
-func dashboardLabel(d Domain) string {
+func dashboardLabel(d Domains) string {
 	if d.DashboardLabel == "" {
 		return "homelab"
 	}
@@ -361,8 +468,8 @@ func dashboardLabel(d Domain) string {
 }
 
 // isDashboardTarget reports whether a tunnel route target names the dashboard
-// itself, either as its label under the domain or as its full host name.
-func isDashboardTarget(target string, d Domain) bool {
+// itself, either as its label under the primary domain or as its full host name.
+func isDashboardTarget(target string, d Domains) bool {
 	t := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(target)), ".")
 	if t == "" {
 		return false
@@ -384,7 +491,7 @@ func RouteTarget(target, domain string) string {
 }
 
 func valuesOf(st HostSettings) Values {
-	v := Values{Domain: st.Domain.Domain, LAN: slices.Clone(st.Network.LAN), Tailnet: st.Tailscale.Enabled}
+	v := Values{Domain: st.Domain.PrimaryName(), Domains: st.Domain.Names(), LAN: slices.Clone(st.Network.LAN), Tailnet: st.Tailscale.Enabled}
 	if st.WireGuard.Enabled {
 		if p, err := netip.ParsePrefix(st.WireGuard.Address); err == nil {
 			v.VPN = p.Masked().String()
@@ -434,8 +541,11 @@ func valuesOf(st HostSettings) Values {
 func (s *Service) fromNix() HostSettings {
 	n := s.nix
 	st := HostSettings{Managed: ManagedNixOS, Applied: Applied{Errors: []string{}}}
-	st.Domain.Domain = n.Stacks.Domain
-	if u, err := url.Parse(n.Stacks.DashboardURL); err == nil && u.Host != "" {
+	st.Domain.Domains = []Domain{}
+	if n.Stacks.Domain != "" {
+		st.Domain.Domains = []Domain{{Name: n.Stacks.Domain}}
+	}
+	if u, err := url.Parse(n.Stacks.DashboardURL); err == nil && u.Host != "" && n.Stacks.Domain != "" {
 		st.Domain.DashboardLabel = strings.TrimSuffix(u.Host, "."+n.Stacks.Domain)
 	}
 	st.Network.LAN = nonNil(slices.Clone(n.Stacks.LAN))
@@ -656,70 +766,98 @@ func sshKeyType(t, blob string) bool {
 	return n == len(t) && len(b) >= 4+n && string(b[4:4+n]) == t
 }
 
-// SetDomain changes the domain and its certificate.
-func (s *Service) SetDomain(ctx context.Context, in DomainSet) (HostSettings, error) {
-	d := Domain{
-		Domain: strings.TrimSuffix(strings.ToLower(strings.TrimSpace(in.Domain)), "."), DashboardLabel: strings.ToLower(strings.TrimSpace(in.DashboardLabel)),
-		ACMEEmail: strings.TrimSpace(in.ACMEEmail), DNSProvider: in.DNSProvider, Region: strings.TrimSpace(in.Region),
+// SetDomain changes the host's domains and their certificates.
+func (s *Service) SetDomain(ctx context.Context, in DomainsSet) (HostSettings, error) {
+	next := Domains{
+		DashboardLabel: strings.ToLower(strings.TrimSpace(in.DashboardLabel)),
+		Domains:        make([]Domain, 0, len(in.Domains)),
 	}
-	switch {
-	case d.Domain != "" && !domainRE.MatchString(d.Domain):
-		return HostSettings{}, invalid("domain: a domain name such as home.example.com")
-	case d.DashboardLabel != "" && !labelRE.MatchString(d.DashboardLabel):
+	if next.DashboardLabel != "" && !labelRE.MatchString(next.DashboardLabel) {
 		return HostSettings{}, invalid("dashboard_label: one label of letters, digits and -")
-	case d.ACMEEmail != "" && !emailRE.MatchString(d.ACMEEmail):
-		return HostSettings{}, invalid("acme_email: an email address")
 	}
-	fields, known := dnsFields[d.DNSProvider]
-	if d.DNSProvider != DNSNone && !known {
-		return HostSettings{}, invalid("dns_provider: cloudflare, porkbun, duckdns, route53 or empty")
-	}
-	if d.DNSProvider != DNSRoute53 {
-		d.Region = ""
+	seen := map[string]bool{}
+	for i, item := range in.Domains {
+		d := Domain{
+			Name:        normalizeDomain(item.Name),
+			ACMEEmail:   strings.TrimSpace(item.ACMEEmail),
+			DNSProvider: item.DNSProvider,
+			Region:      strings.TrimSpace(item.Region),
+		}
+		switch {
+		case d.Name == "" || !domainRE.MatchString(d.Name):
+			return HostSettings{}, invalid("domains[%d].name: a domain name such as home.example.com", i)
+		case seen[d.Name]:
+			return HostSettings{}, invalid("domains[%d].name: %s is listed twice", i, d.Name)
+		case d.ACMEEmail != "" && !emailRE.MatchString(d.ACMEEmail):
+			return HostSettings{}, invalid("domains[%d].acme_email: an email address", i)
+		}
+		if d.DNSProvider != DNSNone {
+			if _, known := dnsFields[d.DNSProvider]; !known {
+				return HostSettings{}, invalid("domains[%d].dns_provider: cloudflare, porkbun, duckdns, route53 or empty", i)
+			}
+		}
+		if d.DNSProvider != DNSRoute53 {
+			d.Region = ""
+		}
+		seen[d.Name] = true
+		next.Domains = append(next.Domains, d)
 	}
 	return s.change(ctx, func(rs map[string]row) error {
-		var old Domain
-		_ = json.Unmarshal(rs["domain"].value, &old)
+		oldDoms, oldCreds, _, err := s.decodeDomain(rs["domain"])
+		if err != nil {
+			return err
+		}
+		oldByName := map[string]Domain{}
+		for _, d := range oldDoms.Domains {
+			oldByName[d.Name] = d
+		}
 		var t Tunnel
 		if r, ok := rs["tunnel"]; ok {
 			_ = json.Unmarshal(r.value, &t)
 		}
 		for _, rt := range t.Routes {
-			if isDashboardTarget(rt.Target, d) {
-				name := DashboardHost(d)
+			if isDashboardTarget(rt.Target, next) {
+				name := DashboardHost(next)
 				if name == "" {
-					name = dashboardLabel(d)
+					name = dashboardLabel(next)
 				}
 				return invalid("dashboard_label: a tunnel route already serves %s; remove that route before naming the dashboard %s", rt.Target, name)
 			}
 		}
-		var sec domainSecret
-		if in.DNSCredentials != nil {
-			sec.Credentials = map[string]string{}
-			for _, f := range fields {
-				v := strings.TrimSpace(in.DNSCredentials[f])
-				if v == "" || strings.ContainsAny(v, " \t\r\n{}\"") {
-					return invalid("dns_credentials: %s %s is missing or has spaces, braces or quotes", d.DNSProvider, f)
+		nextCreds := map[string]map[string]string{}
+		for i, d := range next.Domains {
+			fields := dnsFields[d.DNSProvider]
+			rawCreds := in.Domains[i].DNSCredentials
+			var creds map[string]string
+			if rawCreds != nil {
+				creds = map[string]string{}
+				for _, f := range fields {
+					v := strings.TrimSpace(rawCreds[f])
+					if v == "" || strings.ContainsAny(v, " \t\r\n{}\"") {
+						return invalid("domains[%d].dns_credentials: %s %s is missing or has spaces, braces or quotes", i, d.DNSProvider, f)
+					}
+					creds[f] = v
 				}
-				sec.Credentials[f] = v
-			}
-			for k := range in.DNSCredentials {
-				if !slices.Contains(fields, k) {
-					return invalid("dns_credentials: %s takes no %s", d.DNSProvider, k)
+				for k := range rawCreds {
+					if !slices.Contains(fields, k) {
+						return invalid("domains[%d].dns_credentials: %s takes no %s", i, d.DNSProvider, k)
+					}
 				}
+			} else if old, ok := oldByName[d.Name]; ok && old.DNSProvider == d.DNSProvider && len(oldCreds[d.Name]) > 0 {
+				creds = oldCreds[d.Name]
 			}
-		} else if old.DNSProvider == d.DNSProvider {
-			if err := s.open(rs["domain"], &sec); err != nil {
-				return err
+			if d.DNSProvider != DNSNone && len(creds) == 0 {
+				return invalid("domains[%d].dns_credentials: %s needs %s", i, d.DNSProvider, strings.Join(fields, " and "))
+			}
+			if d.DNSProvider != DNSNone {
+				nextCreds[d.Name] = creds
 			}
 		}
-		if d.DNSProvider != DNSNone && len(sec.Credentials) == 0 {
-			return invalid("dns_credentials: %s needs %s", d.DNSProvider, strings.Join(fields, " and "))
+		var sec any
+		if len(nextCreds) > 0 {
+			sec = domainSecret{PerDomain: nextCreds}
 		}
-		if d.DNSProvider == DNSNone {
-			sec = domainSecret{}
-		}
-		return s.save(ctx, "domain", d, sec)
+		return s.save(ctx, "domain", next, sec)
 	})
 }
 
@@ -919,10 +1057,7 @@ func (s *Service) SetTunnel(ctx context.Context, in TunnelSet) (HostSettings, er
 		in.Routes[i] = r
 	}
 	st, err := s.change(ctx, func(rs map[string]row) error {
-		var d Domain
-		if r, ok := rs["domain"]; ok {
-			_ = json.Unmarshal(r.value, &d)
-		}
+		d, _, _, _ := s.decodeDomain(rs["domain"])
 		for i, rt := range in.Routes {
 			if isDashboardTarget(rt.Target, d) {
 				return invalid("routes[%d].target: the dashboard cannot be published through the tunnel; use the VPN or Tailscale instead", i)
@@ -1042,6 +1177,7 @@ func (s *Service) Apply(ctx context.Context) {
 	}
 	if s.managed == ManagedImage && s.apply != nil {
 		s.mu.Lock()
+		s.migrateDomainLocked(ctx)
 		snap, err := s.snapshot(ctx)
 		var errs []error
 		if err != nil {

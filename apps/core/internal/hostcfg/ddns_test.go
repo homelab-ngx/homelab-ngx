@@ -56,7 +56,7 @@ func TestDDNS(t *testing.T) {
 	if _, err := s.SetDDNS(ctx, DDNSSet{Enabled: true}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("dynamic DNS on without a DNS provider: %v", err)
 	}
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "tok"}}); err != nil {
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "tok"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetDDNS(ctx, DDNSSet{Enabled: true}); err != nil {
@@ -101,8 +101,10 @@ func TestNewDNSZone(t *testing.T) {
 	t.Parallel()
 	for _, p := range []DNSProvider{DNSCloudflare, DNSPorkbun, DNSDuckDNS, DNSRoute53} {
 		var s Snapshot
-		s.Domain.DNSProvider = p
-		s.DNSCredentials = map[string]string{"api_token": "t", "api_key": "k", "api_secret_key": "s", "access_key_id": "a", "secret_access_key": "s"}
+		s.Domain = Domains{Domains: []Domain{{Name: "home.example.com", DNSProvider: p}}}
+		s.DomainCredentials = map[string]map[string]string{
+			"home.example.com": {"api_token": "t", "api_key": "k", "api_secret_key": "s", "access_key_id": "a", "secret_access_key": "s"},
+		}
 		if z, err := newDNSZone(s); err != nil || z == nil {
 			t.Errorf("%s: %v", p, err)
 		}
@@ -111,7 +113,7 @@ func TestNewDNSZone(t *testing.T) {
 		t.Error("a zone without a provider")
 	}
 	var s Snapshot
-	s.Domain = Domain{Domain: "myhome.duckdns.org", DNSProvider: DNSDuckDNS}
+	s.Domain = Domains{Domains: []Domain{{Name: "myhome.duckdns.org", DNSProvider: DNSDuckDNS}}}
 	s.DDNS.Name = "vpn"
 	if n := DDNSName(s.HostSettings); n != "myhome.duckdns.org" {
 		t.Errorf("DuckDNS record = %q", n)

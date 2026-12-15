@@ -3227,10 +3227,6 @@
             "description": "Contact for the certificate authority; optional.",
             "type": "string"
           },
-          "dashboard_label": {
-            "description": "The dashboard's name under the domain; empty is homelab.",
-            "type": "string"
-          },
           "dns_credentials_set": {
             "description": "The provider's credentials are stored; they are never shown.",
             "type": "boolean"
@@ -3246,8 +3242,8 @@
             ],
             "type": "string"
           },
-          "domain": {
-            "description": "The private domain, such as home.example.com: the dashboard and every stack route are served under it. Empty: the dashboard on plain HTTP at the host's address.",
+          "name": {
+            "description": "The domain name, such as home.example.com.",
             "type": "string"
           },
           "region": {
@@ -3256,9 +3252,7 @@
           }
         },
         "required": [
-          "domain",
-          "dashboard_label",
-          "acme_email",
+          "name",
           "dns_provider",
           "dns_credentials_set"
         ],
@@ -3271,15 +3265,11 @@
             "maxLength": 254,
             "type": "string"
           },
-          "dashboard_label": {
-            "maxLength": 63,
-            "type": "string"
-          },
           "dns_credentials": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones.",
+            "description": "The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones for this domain.",
             "type": "object"
           },
           "dns_provider": {
@@ -3292,7 +3282,8 @@
             ],
             "type": "string"
           },
-          "domain": {
+          "name": {
+            "description": "The domain name, such as home.example.com.",
             "maxLength": 253,
             "type": "string"
           },
@@ -3302,8 +3293,47 @@
           }
         },
         "required": [
-          "domain"
+          "name"
         ],
+        "type": "object"
+      },
+      "Domains": {
+        "additionalProperties": false,
+        "properties": {
+          "dashboard_label": {
+            "description": "The dashboard's name under the primary domain; empty is homelab.",
+            "type": "string"
+          },
+          "domains": {
+            "description": "The domains this host serves. The first is the primary: the dashboard, the :80 redirect and HOMELAB_DOMAIN use it.",
+            "items": {
+              "$ref": "#/components/schemas/Domain"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_label",
+          "domains"
+        ],
+        "type": "object"
+      },
+      "DomainsSet": {
+        "additionalProperties": false,
+        "properties": {
+          "dashboard_label": {
+            "description": "The dashboard's name under the primary domain; empty is homelab.",
+            "maxLength": 63,
+            "type": "string"
+          },
+          "domains": {
+            "description": "The domains this host serves. The first is the primary.",
+            "items": {
+              "$ref": "#/components/schemas/DomainSet"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Draft": {
@@ -4182,7 +4212,7 @@
             "$ref": "#/components/schemas/DDNS"
           },
           "domain": {
-            "$ref": "#/components/schemas/Domain"
+            "$ref": "#/components/schemas/Domains"
           },
           "firewall": {
             "$ref": "#/components/schemas/Firewall"
@@ -23233,7 +23263,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DomainSet"
+                "$ref": "#/components/schemas/DomainsSet"
               }
             }
           },
@@ -23403,7 +23433,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Set the private domain and its certificate.",
+        "summary": "Set the host's domains and their certificates.",
         "tags": [
           "host"
         ]

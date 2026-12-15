@@ -172,7 +172,7 @@ func TestTunnelStatusAndRecheckAndRestart(t *testing.T) {
 	s.tunnelProbe.settle = 0
 
 	ctx := context.Background()
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com"}); err != nil {
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
 		t.Fatal(err)
 	}
 	s.SetStackRoutes(func(context.Context) []string { return []string{"photos.home.example.com"} })

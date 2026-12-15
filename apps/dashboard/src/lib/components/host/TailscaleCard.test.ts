@@ -9,7 +9,7 @@ function makeSettings(more: Partial<HostSettings["tailscale"]> = {}): HostSettin
   return {
     managed: "image",
     host: { hostname: "homelab", timezone: "UTC", ssh_keys: [] },
-    domain: { domain: "", dashboard_label: "", acme_email: "", dns_provider: "", dns_credentials_set: false },
+    domain: { dashboard_label: "", domains: [] },
     network: { lan: ["192.168.1.0/24"], ipv4: { mode: "dhcp", dns: [] } },
     firewall: { openings: [] },
     wireguard: { enabled: false, listen_port: 51820, address: "", endpoint: "", peers: [] },

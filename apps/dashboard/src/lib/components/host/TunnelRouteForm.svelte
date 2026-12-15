@@ -139,7 +139,7 @@
         <input
           aria-label="Private Host Name"
           class="input w-full {options.length > 0 ? 'mt-2' : ''}"
-          placeholder={domain.domain ? `photos` : "photos.home.example"}
+          placeholder={domain.domains[0]?.name ? `photos` : "photos.home.example"}
           autocomplete="off"
           bind:value={customTarget}
         />

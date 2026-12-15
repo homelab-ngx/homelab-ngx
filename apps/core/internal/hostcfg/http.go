@@ -22,7 +22,7 @@ func NewHTTP(s *Service) *HTTP { return &HTTP{s: s} }
 
 type hostIn struct{ Body Host }
 type sshIn struct{ Body SSHKeys }
-type domainIn struct{ Body DomainSet }
+type domainIn struct{ Body DomainsSet }
 type networkIn struct{ Body Network }
 type firewallIn struct{ Body Firewall }
 type wireguardIn struct{ Body WireGuard }
@@ -57,7 +57,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Summary: "The keyboard layouts the console can use.",
 	}, h.keyboardLayouts)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostSSH", "ssh", "Set root's authorized SSH keys."), h.setSSH)
-	httpx.Register(a, httpx.ScopeOperator, put("setHostDomain", "domain", "Set the private domain and its certificate."), h.setDomain)
+	httpx.Register(a, httpx.ScopeOperator, put("setHostDomain", "domain", "Set the host's domains and their certificates."), h.setDomain)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostNetwork", "network", "Set the LAN's subnets."), h.setNetwork)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostFirewall", "firewall", "Set the firewall's openings."), h.setFirewall)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostWireGuard", "wireguard", "Set the WireGuard VPN and its peers."), h.setWireGuard)

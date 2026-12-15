@@ -44,7 +44,7 @@ func tiles(h HostSettings, ts TailscaleStatus, tun *TunnelStatus, now time.Time)
 	} else {
 		t["mail"] = tilestatus.Of(tilestatus.Off)
 	}
-	if h.Domain.Domain == "" {
+	if len(h.Domain.Domains) == 0 {
 		t["domain"] = tilestatus.Of(tilestatus.Off)
 	}
 	if len(h.Network.LAN) == 0 {

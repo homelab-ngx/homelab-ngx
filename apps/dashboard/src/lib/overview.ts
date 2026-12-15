@@ -162,7 +162,7 @@ export function setupChecklist(input: SetupInput): SetupStep[] {
     {
       id: "remote",
       href: "/settings/domain",
-      done: Boolean(input.host.domain?.domain || input.host.wireguard?.enabled || input.host.tunnel?.enabled || input.host.tailscale?.enabled),
+      done: Boolean(input.host.domain?.domains?.length || input.host.wireguard?.enabled || input.host.tunnel?.enabled || input.host.tailscale?.enabled),
     },
     { id: "stack", href: "/stacks/add", done: input.stacks.length > 0 },
     { id: "backup", href: "/backups", done: input.backups.length > 0 },

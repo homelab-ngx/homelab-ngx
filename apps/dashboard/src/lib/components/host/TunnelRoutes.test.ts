@@ -10,11 +10,14 @@ afterEach(() => {
 });
 
 const domain: HostSettings["domain"] = {
-  domain: "home.example",
   dashboard_label: "homelab",
-  acme_email: "",
-  dns_provider: "cloudflare",
-  dns_credentials_set: true,
+  domains: [
+    {
+      name: "home.example",
+      dns_provider: "cloudflare",
+      dns_credentials_set: true,
+    },
+  ],
 };
 
 const tunnel: HostSettings["tunnel"] = {

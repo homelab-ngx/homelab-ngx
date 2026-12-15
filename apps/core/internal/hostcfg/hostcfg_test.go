@@ -57,8 +57,10 @@ func TestDomainCredentialsStaySealed(t *testing.T) {
 	t.Parallel()
 	s, st, rec := newService(t)
 	ctx := context.Background()
-	got, err := s.SetDomain(ctx, DomainSet{Domain: "Home.Example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "cf-secret"}})
-	if err != nil || got.Domain.Domain != "home.example.com" || !got.Domain.DNSCredentialsSet {
+	got, err := s.SetDomain(ctx, DomainsSet{
+		Domains: []DomainSet{{Name: "Home.Example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "cf-secret"}}},
+	})
+	if err != nil || len(got.Domain.Domains) != 1 || got.Domain.Domains[0].Name != "home.example.com" || !got.Domain.Domains[0].DNSCredentialsSet {
 		t.Fatalf("set: %+v %v", got.Domain, err)
 	}
 	rows, _ := st.Queries().ListHostSettings(ctx)
@@ -70,18 +72,23 @@ func TestDomainCredentialsStaySealed(t *testing.T) {
 	if b, _ := json.Marshal(got); strings.Contains(string(b), "cf-secret") {
 		t.Fatal("the token is in the API answer")
 	}
-	if last := rec.got[len(rec.got)-1]; last.DNSCredentials["api_token"] != "cf-secret" {
-		t.Fatalf("the applier did not get the token: %+v", last.DNSCredentials)
+	if last := rec.got[len(rec.got)-1]; last.DomainCredentials["home.example.com"]["api_token"] != "cf-secret" {
+		t.Fatalf("the applier did not get the token: %+v", last.DomainCredentials)
 	}
 	// Absent credentials keep them; another provider needs its own.
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DashboardLabel: "lab", DNSProvider: DNSCloudflare}); err != nil {
+	if _, err := s.SetDomain(ctx, DomainsSet{
+		DashboardLabel: "lab",
+		Domains:        []DomainSet{{Name: "home.example.com", DNSProvider: DNSCloudflare}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DNSProvider: DNSPorkbun}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.SetDomain(ctx, DomainsSet{
+		Domains: []DomainSet{{Name: "home.example.com", DNSProvider: DNSPorkbun}},
+	}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("porkbun without credentials: %v", err)
 	}
 	v, _ := s.Values(ctx)
-	if v.Domain != "home.example.com" || v.DashboardURL != "https://lab.home.example.com" {
+	if v.Domain != "home.example.com" || !slices.Equal(v.Domains, []string{"home.example.com"}) || v.DashboardURL != "https://lab.home.example.com" {
 		t.Fatalf("values = %+v", v)
 	}
 }
@@ -93,7 +100,8 @@ func TestValidation(t *testing.T) {
 	for name, err := range map[string]error{
 		"hostname":      second(s.SetHost(ctx, Host{Hostname: "two words"})),
 		"timezone":      second(s.SetHost(ctx, Host{Timezone: "Mars/Olympus"})),
-		"domain":        second(s.SetDomain(ctx, DomainSet{Domain: "nodot"})),
+		"domain":        second(s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "nodot"}}})),
+		"domain dup":    second(s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}, {Name: "HOME.EXAMPLE.COM."}}})),
 		"lan":           second(s.SetNetwork(ctx, Network{LAN: []string{"fd00::/64"}})),
 		"opening port":  second(s.SetFirewall(ctx, Firewall{Openings: []Opening{{Port: 0, Proto: "tcp"}}})),
 		"opening twice": second(s.SetFirewall(ctx, Firewall{Openings: []Opening{{Port: 8080, Proto: "tcp"}, {Port: 8080, Proto: "tcp"}}})),
@@ -153,8 +161,11 @@ func TestNixOSIsReadOnly(t *testing.T) {
 	s := New(st, "", ManagedNixOS, nix, nil, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 	got, err := s.Get(ctx)
-	if err != nil || got.Managed != ManagedNixOS || got.Domain.Domain != "home.example.com" || got.Domain.DashboardLabel != "homelab" || got.Firewall.Openings[0].Port != 8080 {
+	if err != nil || got.Managed != ManagedNixOS || len(got.Domain.Domains) != 1 || got.Domain.Domains[0].Name != "home.example.com" || got.Domain.DashboardLabel != "homelab" || got.Firewall.Openings[0].Port != 8080 {
 		t.Fatalf("get: %+v %v", got, err)
+	}
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "other.example.com"}}}); !errors.Is(err, ErrManaged) {
+		t.Fatalf("set domain on nixos: %v", err)
 	}
 	if !got.Tailscale.Enabled || !slices.Equal(got.Tailscale.AdvertiseRoutes, []string{"192.168.1.0/24", "10.0.0.0/24"}) ||
 		!got.Tailscale.ExitNode || got.Tailscale.UseDNS() || !got.Tailscale.SSH || got.Tailscale.LoginServer != "https://hs.example.net" {
@@ -167,9 +178,9 @@ func TestNixOSIsReadOnly(t *testing.T) {
 
 func snapshotOf(t *testing.T) Snapshot {
 	t.Helper()
-	s := Snapshot{DNSCredentials: map[string]string{"api_token": "tok"}, TunnelCredentials: creds, WireGuardKey: "aGVsbG8="}
+	s := Snapshot{DomainCredentials: map[string]map[string]string{"home.example.com": {"api_token": "tok"}}, TunnelCredentials: creds, WireGuardKey: "aGVsbG8="}
 	s.Host = Host{Hostname: "box", Timezone: "Europe/Stockholm"}
-	s.Domain = Domain{Domain: "home.example.com", DNSProvider: DNSCloudflare, ACMEEmail: "ops@example.com"}
+	s.Domain = Domains{Domains: []Domain{{Name: "home.example.com", DNSProvider: DNSCloudflare, ACMEEmail: "ops@example.com"}}}
 	s.Firewall.Openings = []Opening{{Port: 8443, Proto: "tcp", From: []string{"192.168.1.0/24"}}}
 	s.WireGuard = WireGuard{Enabled: true, Address: "10.10.0.1/24", Peers: []Peer{{Name: "phone", PublicKey: peerKey, Address: "10.10.0.2/32"}}}
 	s.Tunnel = Tunnel{Enabled: true, TunnelID: tunnelID(creds), Routes: []Route{{Hostname: "photos.example.net", Target: "photos"}, {Hostname: "books.example.net", Target: "calibre.home.example.com", Path: "^/opds"}}}
@@ -213,7 +224,7 @@ func TestRendered(t *testing.T) {
 		!strings.Contains(files["etc/systemd/network/50-wg-homelab.network"], "Address=10.10.0.1/24") {
 		t.Errorf("etc files = %v %v", files, links)
 	}
-	if want := "https://" + DashboardHost(s.Domain) + "\n"; s.Domain.Domain == "" || files[DashboardFile] != want {
+	if want := "https://" + DashboardHost(s.Domain) + "\n"; s.Domain.PrimaryName() == "" || files[DashboardFile] != want {
 		t.Errorf("%s = %q, want %q", DashboardFile, files[DashboardFile], want)
 	}
 }
@@ -280,7 +291,7 @@ func TestImageApplier(t *testing.T) {
 		t.Errorf("kernel host name after a boot = %q, want %q", b, s.Host.Hostname)
 	}
 	// Domain, VPN and tunnel off: their files go.
-	s.Domain, s.WireGuard, s.Tunnel = Domain{}, WireGuard{}, Tunnel{}
+	s.Domain, s.WireGuard, s.Tunnel = Domains{}, WireGuard{}, Tunnel{}
 	a.Apply(ctx, s)
 	for _, p := range []string{"/var/lib/homelab/caddy/site.caddy", "/var/lib/confexts/homelab-host/etc/systemd/network/50-wg-homelab.netdev",
 		"/var/lib/homelab/cloudflared/credentials.json", "/var/lib/homelab/wireguard/private.key"} {
@@ -684,7 +695,7 @@ func TestTunnelRefusesDashboard(t *testing.T) {
 		t.Fatalf("tunnel targeting default dashboard without domain: %v, want invalid", err)
 	}
 
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com"}); err != nil {
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"homelab", "homelab.home.example.com", "HOMELAB.HOME.EXAMPLE.COM"} {
@@ -706,7 +717,7 @@ func TestTunnelRefusesDashboard(t *testing.T) {
 	}
 
 	// Custom dashboard_label blocks that label and its full host name, while allowing "homelab".
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DashboardLabel: "lab"}); err != nil {
+	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "lab", Domains: []DomainSet{{Name: "home.example.com"}}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"lab", "lab.home.example.com"} {
@@ -731,7 +742,7 @@ func TestTunnelRefusesDashboard(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DashboardLabel: "panel"}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "panel", Domains: []DomainSet{{Name: "home.example.com"}}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("SetDomain colliding with label route = %v, want invalid", err)
 	}
 	if _, err := s.SetTunnel(ctx, TunnelSet{
@@ -740,13 +751,13 @@ func TestTunnelRefusesDashboard(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetDomain(ctx, DomainSet{Domain: "home.example.com", DashboardLabel: "panel"}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.SetDomain(ctx, DomainsSet{DashboardLabel: "panel", Domains: []DomainSet{{Name: "home.example.com"}}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("SetDomain colliding with FQDN route = %v, want invalid", err)
 	}
 
 	// Defense in depth: TunnelConfig drops any dashboard route already in a snapshot.
 	var snap Snapshot
-	snap.Domain = Domain{Domain: "home.example.com"}
+	snap.Domain = Domains{Domains: []Domain{{Name: "home.example.com"}}}
 	snap.Tunnel = Tunnel{
 		Enabled:  true,
 		TunnelID: tunnelID(creds),

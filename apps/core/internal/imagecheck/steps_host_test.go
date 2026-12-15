@@ -121,7 +121,11 @@ func hostSteps(s *S) {
 			}
 			wol = "; " + nic + " takes 80-wired.link (Wake-on-LAN) under its own name, its MAC address in the settings"
 		}
-		s.put("host-settings/domain", map[string]string{"domain": r.Domain}, "domain refused")
+		if hasKey(at(s.getJ("host-settings"), "domain"), "domains") {
+			s.put("host-settings/domain", map[string]any{"domains": []any{map[string]any{"name": r.Domain}}}, "domain refused")
+		} else {
+			s.put("host-settings/domain", map[string]string{"domain": r.Domain}, "domain refused")
+		}
 		if !s.until(60*time.Second, s.served) {
 			s.die("the dashboard is not served at homelab.%s", r.Domain)
 		}

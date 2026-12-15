@@ -777,11 +777,15 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       ],
     },
     domain: {
-      domain: "home.example",
       dashboard_label: "homelab",
-      dns_provider: "cloudflare",
-      dns_credentials_set: true,
-      acme_email: "admin@home.example",
+      domains: [
+        {
+          name: "home.example",
+          dns_provider: "cloudflare",
+          dns_credentials_set: true,
+          acme_email: "admin@home.example",
+        },
+      ],
     },
     network: {
       lan: ["192.0.2.0/24"],

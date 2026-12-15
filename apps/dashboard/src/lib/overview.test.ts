@@ -99,7 +99,7 @@ describe("attentionItems", () => {
 
 const emptyHost = (overrides: Partial<HostSettings> = {}): HostSettings =>
   ({
-    domain: { domain: "", dashboard_label: "homelab", dns_provider: "", dns_credentials_set: false, acme_email: "" },
+    domain: { dashboard_label: "homelab", domains: [] },
     wireguard: { enabled: false, peers: [] },
     tunnel: { enabled: false, credentials_set: false, dns_managed: false, routes: [] },
     tailscale: { enabled: false },
@@ -143,7 +143,12 @@ describe("setupChecklist", () => {
     expect(
       setupChecklist({
         storage: emptyStorage(1),
-        host: emptyHost({ domain: { domain: "home.example", dashboard_label: "homelab", dns_provider: "cloudflare", dns_credentials_set: true, acme_email: "" } }),
+        host: emptyHost({
+          domain: {
+            dashboard_label: "homelab",
+            domains: [{ name: "home.example", dns_provider: "cloudflare", dns_credentials_set: true }],
+          },
+        }),
         stacks: [stack("media", "up_to_date")],
         backups: [{ id: 1, name: "daily" } as unknown as Backup],
       }),

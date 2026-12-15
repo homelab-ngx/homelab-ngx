@@ -4,10 +4,14 @@ import type { Tone } from "./components/Pill.svelte";
 import { keys, poll } from "#lib/api/sync.ts";
 
 export type HostSettings = Schema<"HostSettings">;
+export type Domain = Schema<"Domain">;
+export type Domains = Schema<"Domains">;
+export type DomainSet = Schema<"DomainSet">;
+export type DomainsSet = Schema<"DomainsSet">;
 export type Opening = Schema<"Opening">;
 export type Peer = Schema<"Peer">;
 export type Route = Schema<"Route">;
-export type DNSProvider = Schema<"Domain">["dns_provider"];
+export type DNSProvider = Domain["dns_provider"];
 
 export type TailscaleStatus = Schema<"TailscaleStatus">;
 export type TailscalePeer = Schema<"TailscalePeer">;
@@ -151,12 +155,27 @@ export function lanAddress(s: Pick<HostSettings, "network" | "wired">): string {
   return s.wired.flatMap((w) => w.addresses ?? [])[0] ?? "";
 }
 
-/** The name dynamic DNS keeps, as the daemon writes it, or "" without a domain. */
+/** The primary domain (first in the list), if any. */
+export function primaryDomain(d: { domains?: readonly Domain[] } | undefined): Domain | undefined {
+  return d?.domains?.[0];
+}
+
+/** Converts stored domains into a DomainsSet payload without resending credentials. */
+export function domainPayload(domains: readonly Domain[]): DomainSet[] {
+  return domains.map((d) => ({
+    name: d.name,
+    ...(d.acme_email ? { acme_email: d.acme_email } : {}),
+    ...(d.dns_provider ? { dns_provider: d.dns_provider } : {}),
+    ...(d.region ? { region: d.region } : {}),
+  }));
+}
+
+/** The name dynamic DNS keeps, as the daemon writes it, or "" without a primary domain. */
 export function ddnsName(s: Pick<HostSettings, "domain">, label: string): string {
-  const d = s.domain.domain;
-  if (!d) return "";
-  if (s.domain.dns_provider === "duckdns") return d;
-  return `${label || "vpn"}.${d}`;
+  const p = primaryDomain(s.domain);
+  if (!p?.name) return "";
+  if (p.dns_provider === "duckdns") return p.name;
+  return `${label || "vpn"}.${p.name}`;
 }
 
 /** The credential fields each DNS provider takes. */
@@ -191,9 +210,10 @@ export function splitList(s: string): string[] {
 
 export const joinList = (a: readonly string[] | null | undefined) => (a ?? []).join(", ");
 
-/** The dashboard's address under the domain, or "" without one. */
-export function dashboardHost(d: { domain: string; dashboard_label: string }): string {
-  return d.domain ? `${d.dashboard_label || "homelab"}.${d.domain}` : "";
+/** The dashboard's address under the primary domain, or "" without one. */
+export function dashboardHost(d: { domains?: readonly { name: string }[]; dashboard_label: string }): string {
+  const primary = d.domains?.[0]?.name;
+  return primary ? `${d.dashboard_label || "homelab"}.${primary}` : "";
 }
 
 /** The WireGuard client config for a peer, without its private key. */
@@ -274,7 +294,7 @@ export function inZone(hostname: string, zone: string): boolean {
 }
 
 /** Whether a tunnel target names the dashboard itself. */
-export function isDashboardTarget(target: string, d: { domain: string; dashboard_label: string }): boolean {
+export function isDashboardTarget(target: string, d: { domains?: readonly { name: string }[]; dashboard_label: string }): boolean {
   const t = target.trim().toLowerCase().replace(/\.$/, "");
   if (!t) return false;
   const label = (d.dashboard_label || "homelab").trim().toLowerCase();
@@ -291,8 +311,12 @@ export interface StackRouteOption {
 }
 
 /** Approved stack routes offered in the Tunnel route editor's Serves picker. */
-export function approvedStackTargets(stacks: Stack[] | undefined, domain: { domain: string; dashboard_label: string }): StackRouteOption[] {
-  const suffix = domain.domain ? `.${domain.domain.toLowerCase()}` : "";
+export function approvedStackTargets(
+  stacks: Stack[] | undefined,
+  domain: { domains?: readonly { name: string }[]; dashboard_label: string },
+): StackRouteOption[] {
+  const primary = domain.domains?.[0]?.name ?? "";
+  const suffix = primary ? `.${primary.toLowerCase()}` : "";
   const out: StackRouteOption[] = [];
   const seen = new Set<string>();
   for (const s of stacks ?? []) {

@@ -2,7 +2,6 @@ package hostcfg
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -58,18 +57,18 @@ type DDNSStatus struct {
 
 // DDNSName is the record dynamic DNS keeps, or "" without a domain.
 func DDNSName(st HostSettings) string {
-	d := st.Domain.Domain
-	if d == "" {
+	p, ok := st.Domain.Primary()
+	if !ok {
 		return ""
 	}
-	if st.Domain.DNSProvider == DNSDuckDNS {
-		return d
+	if p.DNSProvider == DNSDuckDNS {
+		return p.Name
 	}
 	n := st.DDNS.Name
 	if n == "" {
 		n = defaultDDNSName
 	}
-	return n + "." + d
+	return n + "." + p.Name
 }
 
 // dnsZone reads and writes a zone's records (a libdns provider).
@@ -78,10 +77,14 @@ type dnsZone interface {
 	libdns.RecordSetter
 }
 
-// newDNSZone is the provider for the domain's DNS, from its credentials.
+// newDNSZone is the provider for the primary domain's DNS, from its credentials.
 func newDNSZone(s Snapshot) (dnsZone, error) {
-	c := s.DNSCredentials
-	switch s.Domain.DNSProvider {
+	p, ok := s.Domain.Primary()
+	if !ok {
+		return nil, fmt.Errorf("the domain has no DNS provider")
+	}
+	c := s.DomainCredentials[p.Name]
+	switch p.DNSProvider {
 	case DNSCloudflare:
 		return &cloudflare.Provider{APIToken: c["api_token"]}, nil
 	case DNSPorkbun:
@@ -89,7 +92,7 @@ func newDNSZone(s Snapshot) (dnsZone, error) {
 	case DNSDuckDNS:
 		return &duckdns.Provider{APIToken: c["api_token"]}, nil
 	case DNSRoute53:
-		return &route53.Provider{AccessKeyId: c["access_key_id"], SecretAccessKey: c["secret_access_key"], Region: s.Domain.Region}, nil
+		return &route53.Provider{AccessKeyId: c["access_key_id"], SecretAccessKey: c["secret_access_key"], Region: p.Region}, nil
 	}
 	return nil, fmt.Errorf("the domain has no DNS provider")
 }
@@ -230,16 +233,18 @@ func (s *Service) writeDDNS(ctx context.Context, snap Snapshot, record string, i
 		recs = append(recs, libdns.Address{Name: name, TTL: ddnsTTL, IP: ip})
 	}
 	if _, err := z.SetRecords(ctx, zone, recs); err != nil {
-		return "", fmt.Errorf("writing %s at %s: %w", record, snap.Domain.DNSProvider, err)
+		p, _ := snap.Domain.Primary()
+		return "", fmt.Errorf("writing %s at %s: %w", record, p.DNSProvider, err)
 	}
 	return zone, nil
 }
 
-// findZone is the zone at the provider that holds the domain: the domain
-// itself or one of its parents, the first the provider answers for.
+// findZone is the zone at the provider that holds the primary domain: the
+// domain itself or one of its parents, the first the provider answers for.
 func (s *Service) findZone(ctx context.Context, z dnsZone, snap Snapshot) (string, error) {
-	d := snap.Domain.Domain
-	if snap.Domain.DNSProvider == DNSDuckDNS {
+	p, _ := snap.Domain.Primary()
+	d := p.Name
+	if p.DNSProvider == DNSDuckDNS {
 		return d + ".", nil
 	}
 	s.ddns.mu.Lock()
@@ -258,10 +263,10 @@ func (s *Service) findZone(ctx context.Context, z dnsZone, snap Snapshot) (strin
 		}
 		errs = append(errs, err)
 	}
-	return "", fmt.Errorf("no zone for %s at %s (do the credentials reach it?): %w", d, snap.Domain.DNSProvider, errors.Join(errs...))
+	return "", fmt.Errorf("no zone for %s at %s (do the credentials reach it?): %w", d, p.DNSProvider, errors.Join(errs...))
 }
 
-// SetDDNS changes dynamic DNS. It uses the domain's DNS provider and
+// SetDDNS changes dynamic DNS. It uses the primary domain's DNS provider and
 // credentials, so those are set first.
 func (s *Service) SetDDNS(ctx context.Context, in DDNSSet) (HostSettings, error) {
 	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
@@ -270,16 +275,13 @@ func (s *Service) SetDDNS(ctx context.Context, in DDNSSet) (HostSettings, error)
 	}
 	st, err := s.change(ctx, func(rs map[string]row) error {
 		if in.Enabled {
-			var d Domain
-			if r, ok := rs["domain"]; ok {
-				_ = json.Unmarshal(r.value, &d)
-			}
-			var ds domainSecret
-			if err := s.open(rs["domain"], &ds); err != nil {
+			doms, creds, _, err := s.decodeDomain(rs["domain"])
+			if err != nil {
 				return err
 			}
-			if d.Domain == "" || d.DNSProvider == DNSNone || len(ds.Credentials) == 0 {
-				return invalid("dynamic DNS writes through the domain's DNS provider: set the domain, its provider and its credentials first")
+			p, ok := doms.Primary()
+			if !ok || p.DNSProvider == DNSNone || len(creds[p.Name]) == 0 {
+				return invalid("dynamic DNS writes through the primary domain's DNS provider: set the domain, its provider and its credentials first")
 			}
 		}
 		return s.save(ctx, "ddns", DDNS{Enabled: in.Enabled, Name: in.Name}, nil)

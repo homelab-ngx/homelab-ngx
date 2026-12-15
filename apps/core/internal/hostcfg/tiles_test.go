@@ -23,7 +23,7 @@ func TestTiles(t *testing.T) {
 
 	h.TimeSync.Synced = true
 	h.SMTP = SMTP{Enabled: true, Host: "smtp.example.com"}
-	h.Domain.Domain = "home.example.com"
+	h.Domain.Domains = []Domain{{Name: "home.example.com"}}
 	h.Network.LAN = []string{"192.168.1.0/24"}
 	h.Tailscale.Enabled = true
 	h.WireGuard = WireGuard{Enabled: true, Peers: []Peer{{Name: "a"}, {Name: "b"}}}

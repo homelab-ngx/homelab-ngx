@@ -173,40 +173,52 @@ func (a *ImageApplier) ssh(_ context.Context, s Snapshot) error {
 
 // ── Caddy ────────────────────────────────────────────────────────────────
 
-// CaddySite is the site file for the domain: a wildcard certificate by
-// DNS-01 (or Caddy's local authority), the dashboard at its name and the
-// stacks' routes. Empty without a domain.
+// CaddySite is the site file for the host's domains: one wildcard site per
+// domain, each with its own DNS-01 provider (or Caddy's local authority). The
+// first domain is the primary and carries the dashboard and the stacks'
+// routes; every other domain answers 404 until routes are added to it. Empty
+// without any domain.
 func CaddySite(s Snapshot) string {
-	d := s.Domain
-	if d.Domain == "" {
+	if len(s.Domain.Domains) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Written by homelab-daemon from the host settings; changes here are lost.\n")
-	fmt.Fprintf(&b, "*.%s, %s {\n", d.Domain, d.Domain)
+	b.WriteString("# Written by homelab-daemon from the host settings; changes here are lost.\n")
+	dash := DashboardHost(s.Domain)
+	for i, d := range s.Domain.Domains {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		writeDomainSite(&b, d, s.DomainCredentials[d.Name], i == 0, dash)
+	}
+	return b.String()
+}
+
+func writeDomainSite(b *strings.Builder, d Domain, c map[string]string, primary bool, dashHost string) {
+	fmt.Fprintf(b, "*.%s, %s {\n", d.Name, d.Name)
 	tls := "\ttls"
 	if d.ACMEEmail != "" {
 		tls += " " + d.ACMEEmail
 	}
-	c := s.DNSCredentials
 	switch d.DNSProvider {
 	case DNSNone:
 		b.WriteString("\ttls internal\n")
 	case DNSCloudflare, DNSDuckDNS:
-		fmt.Fprintf(&b, "%s {\n\t\tdns %s %s\n\t\tresolvers 1.1.1.1 9.9.9.9\n\t}\n", tls, d.DNSProvider, c["api_token"])
+		fmt.Fprintf(b, "%s {\n\t\tdns %s %s\n\t\tresolvers 1.1.1.1 9.9.9.9\n\t}\n", tls, d.DNSProvider, c["api_token"])
 	case DNSPorkbun:
-		fmt.Fprintf(&b, "%s {\n\t\tdns porkbun {\n\t\t\tapi_key %s\n\t\t\tapi_secret_key %s\n\t\t}\n\t\tresolvers 1.1.1.1 9.9.9.9\n\t}\n", tls, c["api_key"], c["api_secret_key"])
+		fmt.Fprintf(b, "%s {\n\t\tdns porkbun {\n\t\t\tapi_key %s\n\t\t\tapi_secret_key %s\n\t\t}\n\t\tresolvers 1.1.1.1 9.9.9.9\n\t}\n", tls, c["api_key"], c["api_secret_key"])
 	case DNSRoute53:
-		fmt.Fprintf(&b, "%s {\n\t\tdns route53 {\n\t\t\taccess_key_id %s\n\t\t\tsecret_access_key %s\n", tls, c["access_key_id"], c["secret_access_key"])
+		fmt.Fprintf(b, "%s {\n\t\tdns route53 {\n\t\t\taccess_key_id %s\n\t\t\tsecret_access_key %s\n", tls, c["access_key_id"], c["secret_access_key"])
 		if d.Region != "" {
-			fmt.Fprintf(&b, "\t\t\tregion %s\n", d.Region)
+			fmt.Fprintf(b, "\t\t\tregion %s\n", d.Region)
 		}
 		b.WriteString("\t\t}\n\t\tresolvers 1.1.1.1 9.9.9.9\n\t}\n")
 	}
-	fmt.Fprintf(&b, "\t@dashboard host %s\n\thandle @dashboard {\n\t\timport homelab_dashboard\n\t}\n", DashboardHost(d))
-	fmt.Fprintf(&b, "\timport %s/*.caddy\n", stackRoutesDir)
+	if primary {
+		fmt.Fprintf(b, "\t@dashboard host %s\n\thandle @dashboard {\n\t\timport homelab_dashboard\n\t}\n", dashHost)
+		fmt.Fprintf(b, "\timport %s/*.caddy\n", stackRoutesDir)
+	}
 	b.WriteString("\thandle {\n\t\trespond 404\n\t}\n}\n")
-	return b.String()
 }
 
 // CaddyHTTPRedirect is what the dashboard's plain-HTTP site (:80) does
@@ -476,7 +488,7 @@ func TunnelConfig(s Snapshot, credentialsPath string) string {
 		if isDashboardTarget(r.Target, s.Domain) {
 			continue
 		}
-		target := RouteTarget(r.Target, s.Domain.Domain)
+		target := RouteTarget(r.Target, s.Domain.PrimaryName())
 		fmt.Fprintf(&b, "  - hostname: %s\n", r.Hostname)
 		if r.Path != "" {
 			fmt.Fprintf(&b, "    path: %q\n", r.Path)

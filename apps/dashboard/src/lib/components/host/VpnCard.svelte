@@ -5,7 +5,7 @@
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { ago } from "#lib/format.ts";
-  import { changed, ddnsName, lanAddress, peerConfig, vpnPort, type AddedDevice, type HostSettings, type Peer } from "#lib/host.ts";
+  import { changed, ddnsName, lanAddress, peerConfig, primaryDomain, vpnPort, type AddedDevice, type HostSettings, type Peer } from "#lib/host.ts";
   import DeviceConfig from "./DeviceConfig.svelte";
   import HostCard from "./HostCard.svelte";
 
@@ -36,7 +36,8 @@
   const lan = $derived(lanAddress(settings));
   const record = $derived(ddnsName(settings, draft.ddns.name));
   const ddnsStatus = $derived(settings.ddns.status);
-  const canDDNS = $derived(!!settings.domain.domain && !!settings.domain.dns_provider && settings.domain.dns_credentials_set);
+  const primary = $derived(primaryDomain(settings.domain));
+  const canDDNS = $derived(!!primary?.name && !!primary.dns_provider && primary.dns_credentials_set);
   /** Why a device cannot be added yet, or "". */
   const addBlocked = $derived(
     !w.enabled || !w.public_key ? "Turn the VPN on and apply first." : dirty ? "Apply the changes first." : !w.endpoint && !settings.ddns.enabled ? "Set the endpoint first." : "",
@@ -143,10 +144,10 @@
           Keeps a name pointed at the home's public address, which can change, by writing it at the domain's DNS provider every time it does. It checks every 5 minutes with Cloudflare. Needs the domain's provider and credentials (Domain).
         </Help>
       </label>
-      {#if settings.domain.dns_provider !== "duckdns"}
+      {#if primary?.dns_provider !== "duckdns"}
         <span class="flex items-center gap-1">
           <input class="input w-28" aria-label="Dynamic DNS Name" autocomplete="off" placeholder="vpn" bind:value={draft.ddns.name} />
-          {#if settings.domain.domain}<span class="text-muted">.{settings.domain.domain}</span>{/if}
+          {#if primary?.name}<span class="text-muted">.{primary.name}</span>{/if}
         </span>
       {/if}
     </div>

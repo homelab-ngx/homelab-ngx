@@ -556,7 +556,7 @@ func (s *Service) TunnelStatus(ctx context.Context) TunnelStatus {
 	}
 
 	var knownTargets map[string]bool
-	if s.stackRoutes != nil && hs.Domain.Domain != "" {
+	if s.stackRoutes != nil && hs.Domain.PrimaryName() != "" {
 		knownTargets = map[string]bool{}
 		for _, host := range s.stackRoutes(ctx) {
 			knownTargets[strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))] = true
@@ -595,7 +595,7 @@ func (s *Service) TunnelStatus(ctx context.Context) TunnelStatus {
 			}
 		}
 		if knownTargets != nil {
-			target := strings.ToLower(RouteTarget(r.Target, hs.Domain.Domain))
+			target := strings.ToLower(RouteTarget(r.Target, hs.Domain.PrimaryName()))
 			if target != "" && !knownTargets[target] {
 				rs.NoTarget = true
 			}

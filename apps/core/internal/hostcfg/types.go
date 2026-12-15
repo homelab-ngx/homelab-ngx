@@ -31,7 +31,7 @@ func (Managed) Schema(huma.Registry) *huma.Schema {
 type HostSettings struct {
 	Managed   Managed   `json:"managed" doc:"image: set here and applied by the daemon. nixos: from the host's NixOS configuration, read-only."`
 	Host      Host      `json:"host"`
-	Domain    Domain    `json:"domain"`
+	Domain    Domains   `json:"domain"`
 	Network   Network   `json:"network"`
 	Firewall  Firewall  `json:"firewall"`
 	WireGuard WireGuard `json:"wireguard"`
@@ -143,29 +143,64 @@ var dnsFields = map[DNSProvider][]string{
 	DNSRoute53:    {"access_key_id", "secret_access_key"},
 }
 
-// Domain is the private domain the dashboard and the stacks are served
-// under, with a wildcard certificate.
+// Domain is one domain served by this host, with its own wildcard certificate.
 type Domain struct {
-	Domain string `json:"domain" doc:"The private domain, such as home.example.com: the dashboard and every stack route are served under it. Empty: the dashboard on plain HTTP at the host's address."`
-	// DashboardLabel is the dashboard's name under the domain.
-	DashboardLabel string      `json:"dashboard_label" doc:"The dashboard's name under the domain; empty is homelab."`
-	ACMEEmail      string      `json:"acme_email" doc:"Contact for the certificate authority; optional."`
-	DNSProvider    DNSProvider `json:"dns_provider" doc:"Where the domain's DNS is hosted, for a wildcard certificate by DNS-01. Empty: a certificate from Caddy's own local authority."`
-	// DNSCredentialsSet lists the credential fields stored for the provider.
-	DNSCredentialsSet bool   `json:"dns_credentials_set" doc:"The provider's credentials are stored; they are never shown."`
-	Region            string `json:"region,omitempty" doc:"route53 only: the AWS region."`
+	Name              string      `json:"name" doc:"The domain name, such as home.example.com."`
+	ACMEEmail         string      `json:"acme_email,omitempty" doc:"Contact for the certificate authority; optional."`
+	DNSProvider       DNSProvider `json:"dns_provider" doc:"Where the domain's DNS is hosted, for a wildcard certificate by DNS-01. Empty: a certificate from Caddy's own local authority."`
+	DNSCredentialsSet bool        `json:"dns_credentials_set" doc:"The provider's credentials are stored; they are never shown."`
+	Region            string      `json:"region,omitempty" doc:"route53 only: the AWS region."`
 }
 
-// DomainSet changes the domain section.
+// Domains is the host's domains and the dashboard's label under the primary
+// domain (the first in the list).
+type Domains struct {
+	// DashboardLabel is the dashboard's name under the primary domain.
+	DashboardLabel string   `json:"dashboard_label" doc:"The dashboard's name under the primary domain; empty is homelab."`
+	Domains        []Domain `json:"domains" doc:"The domains this host serves. The first is the primary: the dashboard, the :80 redirect and HOMELAB_DOMAIN use it."`
+}
+
+// Primary returns the primary domain (the first in the list), or the zero
+// Domain and false when the host has no domains.
+func (d Domains) Primary() (Domain, bool) {
+	if len(d.Domains) == 0 {
+		return Domain{}, false
+	}
+	return d.Domains[0], true
+}
+
+// PrimaryName returns the primary domain's name, or "" when the host has none.
+func (d Domains) PrimaryName() string {
+	if len(d.Domains) == 0 {
+		return ""
+	}
+	return d.Domains[0].Name
+}
+
+// Names returns all configured domain names in order (primary first).
+func (d Domains) Names() []string {
+	out := make([]string, len(d.Domains))
+	for i, dom := range d.Domains {
+		out[i] = dom.Name
+	}
+	return out
+}
+
+// DomainSet is one domain in a DomainsSet update.
 type DomainSet struct {
-	Domain         string      `json:"domain" maxLength:"253"`
-	DashboardLabel string      `json:"dashboard_label,omitempty" maxLength:"63"`
-	ACMEEmail      string      `json:"acme_email,omitempty" maxLength:"254"`
-	DNSProvider    DNSProvider `json:"dns_provider,omitempty"`
-	Region         string      `json:"region,omitempty" maxLength:"64"`
-	// DNSCredentials: absent keeps the stored ones (dropped when the
-	// provider changes).
-	DNSCredentials map[string]string `json:"dns_credentials,omitempty" doc:"The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones."`
+	Name        string      `json:"name" maxLength:"253" doc:"The domain name, such as home.example.com."`
+	ACMEEmail   string      `json:"acme_email,omitempty" maxLength:"254"`
+	DNSProvider DNSProvider `json:"dns_provider,omitempty"`
+	Region      string      `json:"region,omitempty" maxLength:"64"`
+	// DNSCredentials: absent keeps the stored ones for this domain (dropped
+	// when the provider changes).
+	DNSCredentials map[string]string `json:"dns_credentials,omitempty" doc:"The provider's fields: cloudflare and duckdns api_token; porkbun api_key and api_secret_key; route53 access_key_id and secret_access_key. Absent keeps the stored ones for this domain."`
+}
+
+// DomainsSet changes the domain section.
+type DomainsSet struct {
+	DashboardLabel string      `json:"dashboard_label,omitempty" maxLength:"63" doc:"The dashboard's name under the primary domain; empty is homelab."`
+	Domains        []DomainSet `json:"domains" required:"false" doc:"The domains this host serves. The first is the primary."`
 }
 
 // Network is what the host calls its LAN.
