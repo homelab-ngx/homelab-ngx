@@ -1,7 +1,9 @@
 package stacks
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // ManifestHost is what manifest validation knows of the host a manifest is
@@ -104,6 +106,29 @@ func hostChecks(m Manifest, h ManifestHost) error {
 		}
 	}
 	return nil
+}
+
+// RouteHostWarnings reports route grants whose host is a full hostname instead
+// of a single label. Full hostnames stay accepted (and keep their grant key),
+// and the host uses their first label when seeding a route.
+func RouteHostWarnings(data []byte) []string {
+	var raw struct {
+		Grants struct {
+			Routes []Route `json:"routes"`
+		} `json:"grants"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil
+	}
+	var out []string
+	for i, r := range raw.Grants.Routes {
+		if r.Host == "" || IsLabel(r.Host) {
+			continue
+		}
+		label, _, _ := strings.Cut(r.Host, ".")
+		out = append(out, fmt.Sprintf("grants.routes[%d].host %q is a full hostname; use the label %q instead (the host assigns the domain)", i, r.Host, label))
+	}
+	return out
 }
 
 // peekV1Version reads data's version and refuses one that is not 1.x.

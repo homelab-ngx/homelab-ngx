@@ -806,7 +806,7 @@ func (s *Service) connect(ctx context.Context, r store.Stack, subnet string, ev 
 	if err := s.linkUp(ctx, r.Name, subnet); err != nil {
 		return err
 	}
-	if err := s.writeRoutes(ctx, r.Name, stackAddr(subnet), ev.effective.GrantEntries()); err != nil {
+	if err := s.startStackRoutes(ctx, r.Name, stackAddr(subnet)); err != nil {
 		return err
 	}
 	s.refreshLinkedPeers(ctx, r.Name)
@@ -922,7 +922,7 @@ func (s *Service) stop(ctx context.Context, o *operation, name string) error {
 	// The routes go even when the container does not stop. The firewall
 	// stays until it has: the host trusts the stack's interface, so a
 	// container that outlives its rules could reach everything.
-	err := errors.Join(s.removeRoutes(ctx, name), s.halt(ctx, name))
+	err := errors.Join(s.stopStackRoutes(ctx, name), s.halt(ctx, name))
 	if !s.isStopped(ctx, name) {
 		return errors.Join(err, errors.New("the container is still running; its firewall rules are left in place"))
 	}
@@ -1306,7 +1306,7 @@ func (s *Service) rollback(ctx context.Context, o *operation, name string, to in
 // which leaves its generations to the next collection of the store
 // (nixstore.go). The state directory stays: it holds the stack's data.
 func (s *Service) forget(ctx context.Context, name string) error {
-	return errors.Join(s.removeRoutes(ctx, name), s.removeRules(ctx, name), s.removeMasks(name), os.RemoveAll(s.profileDir(name)))
+	return errors.Join(s.stopStackRoutes(ctx, name), s.removeRules(ctx, name), s.removeMasks(name), os.RemoveAll(s.profileDir(name)))
 }
 
 func short(rev string) string {

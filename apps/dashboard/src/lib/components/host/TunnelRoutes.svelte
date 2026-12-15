@@ -6,6 +6,7 @@
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import { routePill, type HostSettings, type Route, type RouteStatus, type TunnelStatus } from "#lib/host.ts";
+  import type { HostRoute } from "#lib/routes.ts";
   import TunnelRouteForm from "./TunnelRouteForm.svelte";
 
   interface Props {
@@ -13,11 +14,12 @@
     domain: HostSettings["domain"];
     status: TunnelStatus | undefined;
     stacks: Stack[] | undefined;
+    hostRoutes?: readonly HostRoute[] | undefined;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
     onRecheck: (hostname: string) => Promise<void>;
   }
-  let { tunnel, domain, status, stacks, readOnly, onSaved, onRecheck }: Props = $props();
+  let { tunnel, domain, status, stacks, hostRoutes, readOnly, onSaved, onRecheck }: Props = $props();
 
   let formOpen = $state(false);
   let editIndex = $state<number | null>(null);
@@ -215,6 +217,7 @@
     {tunnel}
     {domain}
     {stacks}
+    {hostRoutes}
     {editIndex}
     {onSaved}
   />

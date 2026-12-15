@@ -5,6 +5,7 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import { approvedStackTargets, inZone, isDashboardTarget, type HostSettings, type Route } from "#lib/host.ts";
+  import type { HostRoute } from "#lib/routes.ts";
 
   interface Props {
     open: boolean;
@@ -12,14 +13,15 @@
     tunnel: HostSettings["tunnel"];
     domain: HostSettings["domain"];
     stacks: Stack[] | undefined;
+    hostRoutes?: readonly HostRoute[] | undefined;
     editIndex: number | null;
     onSaved: (s: HostSettings) => void;
   }
-  let { open, onOpenChange, tunnel, domain, stacks, editIndex, onSaved }: Props = $props();
+  let { open, onOpenChange, tunnel, domain, stacks, hostRoutes, editIndex, onSaved }: Props = $props();
 
   const OTHER = "__other__";
   const zone = $derived(tunnel.dns_managed && tunnel.zone ? tunnel.zone : "");
-  const options = $derived(approvedStackTargets(stacks, domain));
+  const options = $derived(approvedStackTargets(hostRoutes, stacks, domain));
   const existing = $derived(editIndex !== null ? tunnel.routes[editIndex] : undefined);
 
   function initialHost(r: Route | undefined, z: string): string {

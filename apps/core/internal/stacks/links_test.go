@@ -471,7 +471,7 @@ func TestNetworkView(t *testing.T) {
 	if n := findNode("internet"); n == nil || len(n.Outbound) != 1 || n.Outbound[0].Source != NetworkSourceBuiltin {
 		t.Errorf("internet node = %+v", n)
 	}
-	if n := findNode("reverse_proxy"); n == nil || len(n.Inbound) != 1 || n.Inbound[0].Hostname != "photos.example.com" || len(n.Outbound) != 1 {
+	if n := findNode("reverse_proxy"); n == nil || len(n.Inbound) != 2 || n.Inbound[0].Hostname != "immich.example.com" || n.Inbound[1].Hostname != "photos.example.com" || len(n.Outbound) != 1 {
 		t.Errorf("reverse_proxy node = %+v", n)
 	}
 	if n := findNode("host"); n == nil || len(n.Outbound) != 2 {

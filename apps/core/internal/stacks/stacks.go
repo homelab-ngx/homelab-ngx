@@ -128,6 +128,8 @@ type Service struct {
 	chown func(ctx context.Context, path string, uid, gid int, recursive bool) error
 	// places is where a folder can be made for a path variable; nil: nowhere.
 	places Places
+	// routes is the host routes service that owns Caddy route rendering.
+	routes RouteSyncer
 	// appData connects stacks to the host's configured app-data folder; nil
 	// means all stack state lives on host.StateDir (/var).
 	appData AppDataStorage
@@ -483,6 +485,7 @@ func (s *Service) applyFetched(ctx context.Context, r store.Stack, source, sshKe
 	}
 	if autoApproved {
 		s.materializePathsLogged(name, viewEnabledRow(r, m).effective)
+		s.syncStackRoutesLogged(ctx, name)
 	}
 	// A channel moves without a commit to the repo: look it up on every
 	// fetch, which the update check runs.
@@ -563,6 +566,9 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	}
 	s.forgetDisk(name)
 	s.dropLinksTo(ctx, name)
+	if err := s.removeStackRoutes(ctx, name); err != nil {
+		s.log.Warn("host routes not removed for deleted stack", "stack", name, "error", err)
+	}
 	// No check runs on a removed stack, so its open problem is closed here,
 	// with the resolved note a channel would get for any other.
 	if s.notifier != nil {

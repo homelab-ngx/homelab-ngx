@@ -220,6 +220,18 @@ type Pool struct {
 	LegacyMountpoint string
 }
 
+type Route struct {
+	ID        int64
+	Label     string
+	Domain    string
+	Stack     string
+	Port      int64
+	MaxBody   string
+	GrantKey  string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type SecurityAudit struct {
 	ID         int64
 	StartedAt  int64

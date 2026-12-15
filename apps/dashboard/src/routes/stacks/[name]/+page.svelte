@@ -5,7 +5,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
-  import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
+  import { busy, fetchUpdates, keys, markStale, poll, routesQuery, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import { GRANT_KIND_LABEL } from "#lib/components/GrantsTable.svelte";
   import Help from "#lib/components/Help.svelte";
@@ -23,6 +23,7 @@
   import Switch from "#lib/components/Switch.svelte";
   import UpdateChip from "#lib/components/UpdateChip.svelte";
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
+  import { hostRouteLinks } from "#lib/routes.ts";
   import { serviceDisplayName } from "#lib/stack-wizard.ts";
   import {
     isActionableIdleReason,
@@ -46,6 +47,7 @@
 
   const stack = createQuery(() => stackQuery(name));
   const services = createQuery(() => servicesQuery(client));
+  const routes = createQuery(() => routesQuery());
   /** The latest attempt, for the operation card's package changes; the History tab reads the same list. */
   const attempts = createQuery(() => ({
     queryKey: keys.updates(name),
@@ -252,7 +254,7 @@
   {@const slug = stackSlug(s)}
   {@const mark = stackMark(s)}
   {@const gen = s.generations.find((g) => g.id === s.generation)}
-  {@const links = routeLinks(s.approved, s.declined_grants)}
+  {@const links = routes.data !== undefined ? hostRouteLinks(routes.data, s.name) : routeLinks(s.approved, s.declined_grants)}
   {@const routesDim = !s.running || s.frozen}
   {@const showVersions = Boolean(gen || (attempts.data?.length ?? 0) > 0)}
   <div class="flex flex-wrap items-start gap-4">

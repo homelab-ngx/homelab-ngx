@@ -195,3 +195,52 @@ func TestStacksFmtWarnsOnUnknownFields(t *testing.T) {
 		t.Fatalf("got %+v, want warning naming bogus", res)
 	}
 }
+
+func TestStacksFmtWarnsOnFullRouteHostname(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, stacks.ManifestFile)
+	raw := `{
+  "version": "1.0",
+  "name": "app",
+  "nixpkgs": "nixos-unstable",
+  "grants": {
+    "routes": [{"host": "photos.example.net", "port": 2283}]
+  }
+}
+`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, stderr, err := captureOutput(t, func() error { return runApp(t, "stacks", "fmt", dir) })
+	if err != nil {
+		t.Fatalf("fmt with full route hostname: %v", err)
+	}
+	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, "photos.example.net") || !strings.Contains(stderr, `"photos"`) {
+		t.Fatalf("stderr = %q, want warning suggesting label photos", stderr)
+	}
+
+	// File is still formatted and keeps the full hostname so grant keys stay stable.
+	formatted, _ := os.ReadFile(path)
+	if !strings.Contains(string(formatted), "photos.example.net") {
+		t.Fatalf("formatted manifest dropped full hostname:\n%s", formatted)
+	}
+
+	// --json reports the warning in warnings.
+	stdout, stderr, err := captureOutput(t, func() error { return runApp(t, "--json", "stacks", "fmt", "--check", dir) })
+	if err != nil {
+		t.Fatalf("--json fmt --check: %v", err)
+	}
+	if stderr != "" {
+		t.Fatalf("expected empty stderr in --json mode, got %q", stderr)
+	}
+	var res struct {
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &res); err != nil {
+		t.Fatalf("decode %q: %v", stdout, err)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "photos.example.net") {
+		t.Fatalf("warnings = %+v", res.Warnings)
+	}
+}

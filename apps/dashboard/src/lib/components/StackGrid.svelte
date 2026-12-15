@@ -4,6 +4,7 @@
   import type { ServiceInfo, Stack } from "#lib/api/client.ts";
   import { poll } from "#lib/api/sync.ts";
   import { bytes, cpu } from "#lib/format.ts";
+  import { hostRouteLinks, type HostRoute } from "#lib/routes.ts";
   import {
     routeLinks,
     serviceVersion,
@@ -28,9 +29,10 @@
   interface Props {
     stacks: Stack[];
     services: ServiceInfo[];
+    routes?: readonly HostRoute[] | undefined;
     view: Exclude<StacksView, "grid">;
   }
-  let { stacks, services, view }: Props = $props();
+  let { stacks, services, routes, view }: Props = $props();
 
   // Uptime is counted here between reads of the stacks; a minute is its finest step.
   let now = $state(Date.now());
@@ -42,7 +44,8 @@
   const cards = $derived(
     stacks.map((s) => {
       const units = servicesOf(services, s.name);
-      return { stack: s, units, health: s.health, links: routeLinks(s.approved, s.declined_grants) };
+      const links = routes !== undefined ? hostRouteLinks(routes, s.name) : routeLinks(s.approved, s.declined_grants);
+      return { stack: s, units, health: s.health, links };
     }),
   );
 </script>

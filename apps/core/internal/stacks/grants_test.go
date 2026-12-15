@@ -154,13 +154,13 @@ func TestDeclineEveryGrantKindAtApprove(t *testing.T) {
 		t.Fatalf("start failed with declined grants: %+v", s.Operation)
 	}
 
-	// Caddy route file has b.home.example and NOT a.home.example.
-	routeBytes, err := os.ReadFile(svc.routeFile("immich"))
+	// Caddy route file has b.example.com and NOT a.example.com.
+	routeBytes, err := os.ReadFile(domainRouteFile(svc))
 	if err != nil {
 		t.Fatal(err)
 	}
 	routeText := string(routeBytes)
-	if strings.Contains(routeText, "a.home.example") || !strings.Contains(routeText, "b.home.example") {
+	if strings.Contains(routeText, "a.example.com") || !strings.Contains(routeText, "b.example.com") {
 		t.Errorf("routes file = %q", routeText)
 	}
 
@@ -277,8 +277,8 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	if got := len(h.CallsMatching("nft", "-f", "-")); got != nftBefore+1 {
 		t.Errorf("nft reloads = %d, want %d", got, nftBefore+1)
 	}
-	routeBytes, _ := os.ReadFile(svc.routeFile("immich"))
-	if strings.Contains(string(routeBytes), "a.home.example") || !strings.Contains(string(routeBytes), "b.home.example") {
+	routeBytes, _ := os.ReadFile(domainRouteFile(svc))
+	if strings.Contains(string(routeBytes), "a.example.com") || !strings.Contains(string(routeBytes), "b.example.com") {
 		t.Errorf("routes after live decline = %q", string(routeBytes))
 	}
 	rules := lastNftStdin(t, h)
@@ -297,9 +297,9 @@ func TestSetGrantsAfterInstallLiveVsRestart(t *testing.T) {
 	if s.RestartNeeded {
 		t.Error("RestartNeeded = true after re-approving live grants")
 	}
-	routeBytes, _ = os.ReadFile(svc.routeFile("immich"))
-	if !strings.Contains(string(routeBytes), "a.home.example") {
-		t.Errorf("routes after live re-approve missing a.home.example: %q", string(routeBytes))
+	routeBytes, _ = os.ReadFile(domainRouteFile(svc))
+	if !strings.Contains(string(routeBytes), "a.example.com") {
+		t.Errorf("routes after live re-approve missing a.example.com: %q", string(routeBytes))
 	}
 	rules = lastNftStdin(t, h)
 	for _, want := range []string{"tcp dport 445", "udp dport 53 accept", "21027", "discovery_in", "announce_v6"} {
@@ -516,9 +516,9 @@ func TestSetGrantsBeforeFirstBuildAndHTTP(t *testing.T) {
 	if s.Operation.Error != "" || !s.Running {
 		t.Fatalf("start failed: %+v", s.Operation)
 	}
-	routeBytes, err := os.ReadFile(svc.routeFile("immich"))
-	if err != nil || !strings.Contains(string(routeBytes), "a.home.example") {
-		t.Errorf("route a.home.example missing after pre-build re-approve: %q, %v", string(routeBytes), err)
+	routeBytes, err := os.ReadFile(domainRouteFile(svc))
+	if err != nil || !strings.Contains(string(routeBytes), "a.example.com") {
+		t.Errorf("route a.example.com missing after pre-build re-approve: %q, %v", string(routeBytes), err)
 	}
 }
 

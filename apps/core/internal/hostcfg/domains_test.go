@@ -44,7 +44,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 	handle @dashboard {
 		import homelab_dashboard
 	}
-	import /var/lib/homelab-stack-routes/*.caddy
+	import /var/lib/homelab-stack-routes/domain_home.example.com_*.caddy
 	handle {
 		respond 404
 	}
@@ -52,6 +52,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 
 *.local.example.net, local.example.net {
 	tls internal
+	import /var/lib/homelab-stack-routes/domain_local.example.net_*.caddy
 	handle {
 		respond 404
 	}
@@ -65,6 +66,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 		}
 		resolvers 1.1.1.1 9.9.9.9
 	}
+	import /var/lib/homelab-stack-routes/domain_pork.example.org_*.caddy
 	handle {
 		respond 404
 	}
@@ -75,6 +77,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 		dns duckdns dk-tok
 		resolvers 1.1.1.1 9.9.9.9
 	}
+	import /var/lib/homelab-stack-routes/domain_duck.example.org_*.caddy
 	handle {
 		respond 404
 	}
@@ -89,6 +92,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 		}
 		resolvers 1.1.1.1 9.9.9.9
 	}
+	import /var/lib/homelab-stack-routes/domain_aws.example.org_*.caddy
 	handle {
 		respond 404
 	}
@@ -102,6 +106,7 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 		}
 		resolvers 1.1.1.1 9.9.9.9
 	}
+	import /var/lib/homelab-stack-routes/domain_aws-noregion.example.org_*.caddy
 	handle {
 		respond 404
 	}
@@ -113,8 +118,8 @@ func TestCaddySiteMultiDomain(t *testing.T) {
 	if strings.Count(got, "import homelab_dashboard") != 1 {
 		t.Errorf("dashboard imported %d times, want 1", strings.Count(got, "import homelab_dashboard"))
 	}
-	if strings.Count(got, stackRoutesDir) != 1 {
-		t.Errorf("stack routes imported %d times, want 1", strings.Count(got, stackRoutesDir))
+	if strings.Count(got, stackRoutesDir) != len(s.Domain.Domains) {
+		t.Errorf("stack routes imported %d times, want %d", strings.Count(got, stackRoutesDir), len(s.Domain.Domains))
 	}
 	if r := CaddyHTTPRedirect(s); !strings.Contains(r, "redir https://dash.home.example.com{uri}\n") {
 		t.Errorf("CaddyHTTPRedirect = %q", r)
@@ -286,5 +291,44 @@ func TestLegacyDomainMigration(t *testing.T) {
 	last = rec.got[len(rec.got)-1]
 	if last.DomainCredentials["home.example.com"]["api_token"] != "cf-legacy" {
 		t.Fatalf("sql-migrated applied creds = %+v", last.DomainCredentials)
+	}
+}
+
+type fakeRouteCheck struct {
+	hosts  map[string]bool
+	counts map[string]int
+}
+
+func (f fakeRouteCheck) CountOnDomain(_ context.Context, domain string) (int, error) {
+	return f.counts[domain], nil
+}
+
+func (f fakeRouteCheck) HasHost(_ context.Context, host string) (bool, error) {
+	return f.hosts[host], nil
+}
+
+func TestSetDomainRouteConflicts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, _ := newService(t)
+	if _, err := s.SetDomain(ctx, DomainsSet{
+		Domains: []DomainSet{{Name: "home.example.com"}, {Name: "extra.example.net"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetRouteChecker(fakeRouteCheck{
+		hosts:  map[string]bool{"photos.home.example.com": true},
+		counts: map[string]int{"extra.example.net": 1},
+	})
+	if _, err := s.SetDomain(ctx, DomainsSet{
+		DashboardLabel: "photos",
+		Domains:        []DomainSet{{Name: "home.example.com"}, {Name: "extra.example.net"}},
+	}); err == nil || !strings.Contains(err.Error(), "photos.home.example.com") {
+		t.Fatalf("expected dashboard collision refusal, got %v", err)
+	}
+	if _, err := s.SetDomain(ctx, DomainsSet{
+		Domains: []DomainSet{{Name: "home.example.com"}},
+	}); err == nil || !strings.Contains(err.Error(), "extra.example.net") {
+		t.Fatalf("expected domain-in-use refusal, got %v", err)
 	}
 }

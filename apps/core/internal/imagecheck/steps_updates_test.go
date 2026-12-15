@@ -138,6 +138,60 @@ func updateSteps(s *S) {
 				if !s.served() {
 					s.die("primary dashboard stopped answering with a second domain")
 				}
+				if s.has("host routes", s.apiHas("routes", func(v any) bool { _, ok := v.([]any); return ok })) {
+					siteRoute := find(s.getJ("routes"), "", "stack", "site")
+					if siteRoute == nil || sAt(siteRoute, "label") != "site" || sAt(siteRoute, "domain") != r.Domain || !bAt(siteRoute, "serving") {
+						s.die("migrated site route = %s", compact(siteRoute))
+					}
+					routeID := int64(nAt(siteRoute, "id"))
+					routePort := int(nAt(siteRoute, "port"))
+					if !s.until(30*time.Second, func() bool {
+						res, err := s.g.Web().Get(bg(), "site."+r.Domain, "/")
+						return err == nil && res.Status == 200
+					}) {
+						s.die("migrated route site.%s did not answer 200", r.Domain)
+					}
+					s.put(fmt.Sprintf("routes/%d", routeID), map[string]any{
+						"label":  "moved",
+						"domain": extra,
+						"port":   routePort,
+					}, "renaming and moving site route to second domain refused")
+					if !s.until(30*time.Second, func() bool {
+						res, err := s.g.Web().Get(bg(), "moved."+extra, "/")
+						return err == nil && res.Status == 200
+					}) {
+						s.die("moved route moved.%s did not answer 200", extra)
+					}
+					if !s.until(30*time.Second, func() bool {
+						res, err := s.g.Web().Get(bg(), "site."+r.Domain, "/")
+						return err == nil && res.Status == 404
+					}) {
+						s.die("old host site.%s did not stop answering after rename", r.Domain)
+					}
+					if c := s.code("PUT", "host-settings/domain", map[string]any{
+						"domains": []any{map[string]any{"name": r.Domain}},
+					}); c != 400 {
+						s.die("removing a domain still used by a route answered %d, want 400", c)
+					}
+					s.put(fmt.Sprintf("routes/%d", routeID), map[string]any{
+						"label":  "site",
+						"domain": r.Domain,
+						"port":   routePort,
+					}, "moving site route back to primary domain refused")
+					if !s.until(30*time.Second, func() bool {
+						res, err := s.g.Web().Get(bg(), "site."+r.Domain, "/")
+						return err == nil && res.Status == 200
+					}) {
+						s.die("restored route site.%s did not answer 200", r.Domain)
+					}
+					if !s.until(30*time.Second, func() bool {
+						res, err := s.g.Web().Get(bg(), "moved."+extra, "/")
+						return err == nil && res.Status == 404
+					}) {
+						s.die("second-domain host moved.%s still answered after move back", extra)
+					}
+					signed += "; host routes migrated, renamed, and served on second domain"
+				}
 				s.put("host-settings/domain", map[string]any{
 					"domains": []any{map[string]any{"name": r.Domain}},
 				}, "removing the second domain refused")

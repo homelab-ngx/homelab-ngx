@@ -623,6 +623,11 @@ function installer(): Schema<"InstallerState"> {
 
 const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/auth": () => ({ password_set: true, signed_in: true }),
+  "/routes": (h) =>
+    h.routes.map((r) => {
+      const s = h.stacks.find((x) => x.name === r.stack);
+      return { ...r, serving: Boolean(s?.running) };
+    }),
   "/backup-coverage": (h) => coverage(h),
   "/backup-settings": (h) => h.backupSettings,
   "/storage-settings": (h) => h.storageSettings,
@@ -1062,6 +1067,36 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
 const posts: Acts<"post"> = {
+  "/routes": (h, c) => {
+    const label = String(c.body.label ?? "").trim().toLowerCase();
+    const domain = String(c.body.domain ?? "").trim().toLowerCase();
+    const stack = String(c.body.stack ?? "").trim();
+    const port = Number(c.body.port ?? 0);
+    const maxBody = String(c.body.max_body ?? "").trim();
+    if (!label || !domain || !stack || !port) {
+      throw new DemoProblem(400, "invalid_route", "label, domain, stack and port are required");
+    }
+    if (h.routes.some((r) => r.label === label && r.domain === domain)) {
+      throw new DemoProblem(409, "duplicate_route", `a route for ${label}.${domain} already exists`);
+    }
+    const s = h.stacks.find((x) => x.name === stack);
+    const now = h.now();
+    const created: Schema<"HostRoute"> = {
+      id: h.nextRouteId++,
+      label,
+      domain,
+      host: `${label}.${domain}`,
+      stack,
+      port,
+      ...(maxBody ? { max_body: maxBody } : {}),
+      suggestion: "none",
+      serving: Boolean(s?.running),
+      created_at: now,
+      updated_at: now,
+    };
+    h.routes.push(created);
+    return { status: 201, body: created };
+  },
   "/stacks/{name}/enabled/check": (h, c) => ({
     status: 200,
     body: checkStackEnabled(h, c.path.name!, c.body),
@@ -1429,6 +1464,30 @@ const posts: Acts<"post"> = {
 
 /** The puts it acts out. */
 const puts: Acts<"put"> = {
+  "/routes/{id}": (h, c) => {
+    const id = Number(c.path.id);
+    const idx = h.routes.findIndex((r) => r.id === id);
+    if (idx < 0) throw missing("route");
+    const prev = h.routes[idx]!;
+    const label = String(c.body.label ?? prev.label).trim().toLowerCase();
+    const domain = String(c.body.domain ?? prev.domain).trim().toLowerCase();
+    const port = Number(c.body.port ?? prev.port);
+    const maxBody = String(c.body.max_body ?? "").trim();
+    if (h.routes.some((r) => r.id !== id && r.label === label && r.domain === domain)) {
+      throw new DemoProblem(409, "duplicate_route", `a route for ${label}.${domain} already exists`);
+    }
+    const updated: Schema<"HostRoute"> = {
+      ...prev,
+      label,
+      domain,
+      host: `${label}.${domain}`,
+      port,
+      ...(maxBody ? { max_body: maxBody } : { max_body: undefined }),
+      updated_at: h.now(),
+    };
+    h.routes[idx] = updated;
+    return { status: 200, body: updated };
+  },
   "/storage/appdata": (h, c) => {
     const uuid = String(c.body.pool_uuid ?? "").trim();
     const folder = String(c.body.folder ?? "").trim() || "appdata";
@@ -1555,6 +1614,19 @@ const patches: Acts<"patch"> = {
 
 /** The deletes it acts out: a pool, a pool's disk, a removal that is stopped, and links/channels. */
 const deletes: Acts<"delete"> = {
+  "/routes/{id}": (h, c) => {
+    const id = Number(c.path.id);
+    const idx = h.routes.findIndex((r) => r.id === id);
+    if (idx < 0) throw missing("route");
+    const [removed] = h.routes.splice(idx, 1);
+    if (removed?.grant_key) {
+      const s = h.stacks.find((x) => x.name === removed.stack);
+      if (s && !s.declined_grants.includes(removed.grant_key)) {
+        s.declined_grants = [...s.declined_grants, removed.grant_key];
+      }
+    }
+    return { status: 204 };
+  },
   "/marketplaces/{id}": (h, c) => (
     removeMarketplace(h, Number(c.path.id)),
     { status: 204 }

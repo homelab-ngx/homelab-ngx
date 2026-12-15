@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "#lib/api/client.ts";
 import type { HostSettings, TunnelStatus } from "#lib/host.ts";
+import type { HostRoute } from "#lib/routes.ts";
 import TunnelRoutes from "./TunnelRoutes.svelte";
 
 afterEach(() => {
@@ -48,9 +49,14 @@ const status: TunnelStatus = {
 };
 
 const stacks = [
-  { name: "immich", label: "Photos", approved: { grants: [{ key: "route:photos.home.example", kind: "route", subject: "photos.home.example", fields: [{ name: "port", value: "2283" }] }] } },
-  { name: "calibre", label: "Calibre", approved: { grants: [{ key: "route:calibre.home.example", kind: "route", subject: "calibre.home.example", fields: [{ name: "port", value: "8083" }] }] } },
+  { name: "immich", label: "Photos" },
+  { name: "calibre", label: "Calibre" },
 ] as unknown as Stack[];
+
+const hostRoutes: HostRoute[] = [
+  { id: 1, label: "photos", domain: "home.example", host: "photos.home.example", stack: "immich", port: 2283, suggestion: "suggested", serving: true, created_at: 1, updated_at: 1 },
+  { id: 2, label: "calibre", domain: "home.example", host: "calibre.home.example", stack: "calibre", port: 8083, suggestion: "suggested", serving: true, created_at: 1, updated_at: 1 },
+];
 
 describe("TunnelRoutes", () => {
   it("renders clickable route links, states, and validates add-route modal against zone and dashboard", async () => {
@@ -61,7 +67,7 @@ describe("TunnelRoutes", () => {
     const onSaved = vi.fn();
     const onRecheck = vi.fn().mockResolvedValue(undefined);
 
-    render(TunnelRoutes, { props: { tunnel, domain, status, stacks, readOnly: false, onSaved, onRecheck } });
+    render(TunnelRoutes, { props: { tunnel, domain, status, stacks, hostRoutes, readOnly: false, onSaved, onRecheck } });
 
     expect(screen.getByRole("link", { name: "photos.example.net" }).getAttribute("href")).toBe("https://photos.example.net");
     expect(screen.getByText("protected")).toBeTruthy();

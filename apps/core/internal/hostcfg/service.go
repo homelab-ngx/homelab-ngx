@@ -112,6 +112,7 @@ type Service struct {
 	ddns           *ddnsLoop
 	tunnelProbe    *tunnelProbeLoop
 	stackRoutes    func(ctx context.Context) []string
+	routeCheck     RouteChecker
 	zoneMu         sync.Mutex
 	zoneCheckedFor string
 	cfAPIBase      string
@@ -126,8 +127,17 @@ type Service struct {
 // SetRunner gives the service the runner its logins use.
 func (s *Service) SetRunner(r cmdrunner.Runner) { s.run = r }
 
-// SetStackRoutes provides the installed stacks' approved route hostnames for
-// checking whether a tunnel route points at a live target.
+// RouteChecker lets hostcfg refuse domain changes that conflict with host routes.
+type RouteChecker interface {
+	CountOnDomain(ctx context.Context, domain string) (int, error)
+	HasHost(ctx context.Context, host string) (bool, error)
+}
+
+// SetRouteChecker wires the host routes checker into domain updates.
+func (s *Service) SetRouteChecker(rc RouteChecker) { s.routeCheck = rc }
+
+// SetStackRoutes provides the host's route hostnames for checking whether a
+// tunnel route points at a live target.
 func (s *Service) SetStackRoutes(fn func(ctx context.Context) []string) { s.stackRoutes = fn }
 
 // New keeps the settings in st, sealing secrets with keyFile. A host whose
@@ -822,6 +832,29 @@ func (s *Service) SetDomain(ctx context.Context, in DomainsSet) (HostSettings, e
 					name = dashboardLabel(next)
 				}
 				return invalid("dashboard_label: a tunnel route already serves %s; remove that route before naming the dashboard %s", rt.Target, name)
+			}
+		}
+		if s.routeCheck != nil {
+			if dash := DashboardHost(next); dash != "" {
+				has, err := s.routeCheck.HasHost(ctx, dash)
+				if err != nil {
+					return err
+				}
+				if has {
+					return invalid("dashboard_label: a route already serves %s; rename or remove it before naming the dashboard %s", dash, dash)
+				}
+			}
+			for _, old := range oldDoms.Domains {
+				if seen[old.Name] {
+					continue
+				}
+				n, err := s.routeCheck.CountOnDomain(ctx, old.Name)
+				if err != nil {
+					return err
+				}
+				if n > 0 {
+					return invalid("domains: %s is still used by %d route(s); move or remove them first", old.Name, n)
+				}
 			}
 		}
 		nextCreds := map[string]map[string]string{}

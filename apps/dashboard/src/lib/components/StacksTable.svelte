@@ -8,6 +8,7 @@
   import { busy, markStale } from "#lib/api/queries.ts";
   import { poll } from "#lib/api/sync.ts";
   import { bytes, cpu } from "#lib/format.ts";
+  import { hostRouteLinks, type HostRoute } from "#lib/routes.ts";
   import {
     logId,
     routeLinks,
@@ -36,8 +37,9 @@
   interface Props {
     stacks: Stack[];
     services: ServiceInfo[];
+    routes?: readonly HostRoute[] | undefined;
   }
-  let { stacks, services }: Props = $props();
+  let { stacks, services, routes }: Props = $props();
 
   const client = useQueryClient();
   /** Stacks are expanded by default; this set holds collapsed stack names. */
@@ -58,7 +60,7 @@
         stack: s,
         units,
         health: s.health,
-        links: routeLinks(s.approved, s.declined_grants),
+        links: routes !== undefined ? hostRouteLinks(routes, s.name) : routeLinks(s.approved, s.declined_grants),
         disk: stackDiskBytes(units),
       };
     }),

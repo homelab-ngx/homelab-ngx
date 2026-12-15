@@ -1132,6 +1132,11 @@ func (s *Service) SetEnabled(ctx context.Context, name string, in StackEnabledSe
 		if err := s.applyLiveGrants(ctx, r, prevDeclined, nextDeclinedToStore); err != nil {
 			return Stack{}, err
 		}
+		if hasApproved {
+			if err := s.syncStackRoutes(ctx, name); err != nil {
+				return Stack{}, err
+			}
+		}
 	}
 	s.writeLock(ctx)
 	s.log.Info("stack enabled state updated", "stack", name,
@@ -1303,6 +1308,7 @@ func (s *Service) approveWithEnabled(ctx context.Context, name string, req Stack
 	// stack's when a later commit changes the default.
 	s.materializePathsLogged(name, filterManifest(fetched, nextDeclined))
 	s.syncAPITokenLogged(ctx, name)
+	s.syncStackRoutesLogged(ctx, name)
 	s.refreshNixpkgs(ctx, name)
 	s.refreshHostIDs(ctx, name)
 	if updateDeclined {
@@ -1540,11 +1546,6 @@ func (s *Service) applyLiveGrants(ctx context.Context, r store.Stack, prev, next
 	}
 	prevEntries := filterManifest(m, prev).GrantEntries()
 	nextEntries := filterManifest(m, next).GrantEntries()
-	if !equalGrantEntries(routesEnforcer.selectFrom(prevEntries), routesEnforcer.selectFrom(nextEntries)) {
-		if err := s.writeRoutes(ctx, r.Name, stackAddr(r.Subnet), nextEntries); err != nil {
-			return err
-		}
-	}
 	netChanged := false
 	for _, enf := range []*grantEnforcer{&firewallEnforcer, &discoveryEnforcer, &announceEnforcer} {
 		if !equalGrantEntries(enf.selectFrom(prevEntries), enf.selectFrom(nextEntries)) {

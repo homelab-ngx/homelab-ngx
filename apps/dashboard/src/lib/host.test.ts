@@ -158,9 +158,16 @@ describe("host settings", () => {
     expect(isDashboardTarget("photos", { domains: [{ name: "home.example" }], dashboard_label: "" })).toBe(false);
     expect(loginMinutesLeft("2026-11-27T08:10:00Z", Date.parse("2026-11-27T08:01:30Z"))).toBe(9);
     const opts = approvedStackTargets(
-      [{ name: "immich", label: "Photos", approved: { grants: [{ key: "route:photos.home.example", kind: "route", subject: "photos.home.example", fields: [{ name: "port", value: "2283" }] }] } }] as never,
-      { domains: [{ name: "home.example" }], dashboard_label: "homelab" },
+      [
+        { id: 1, label: "photos", domain: "home.example", host: "photos.home.example", stack: "immich", port: 2283, suggestion: "suggested", serving: true, created_at: 1, updated_at: 1 },
+        { id: 2, label: "pics", domain: "extra.example.net", host: "pics.extra.example.net", stack: "immich", port: 2283, suggestion: "none", serving: true, created_at: 1, updated_at: 1 },
+      ],
+      [{ name: "immich", label: "Photos" }] as never,
+      { domains: [{ name: "home.example" }, { name: "extra.example.net" }], dashboard_label: "homelab" },
     );
-    expect(opts).toEqual([{ stack: "immich", stackTitle: "Photos", host: "photos.home.example", target: "photos" }]);
+    expect(opts).toEqual([
+      { stack: "immich", stackTitle: "Photos", host: "photos.home.example", target: "photos" },
+      { stack: "immich", stackTitle: "Photos", host: "pics.extra.example.net", target: "pics.extra.example.net" },
+    ]);
   });
 });

@@ -117,6 +117,11 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	if len(vm.Unknown) > 0 && b.OnLine != nil {
 		b.OnLine(fmt.Sprintf("Warning: %s: %s (ignored)", ManifestFile, (&UnknownFieldsError{Fields: vm.Unknown}).Error()))
 	}
+	if b.OnLine != nil {
+		for _, w := range RouteHostWarnings(raw) {
+			b.OnLine(fmt.Sprintf("Warning: %s: %s", ManifestFile, w))
+		}
+	}
 	if name == "" {
 		name = m.Name
 	}

@@ -5,7 +5,7 @@
  * changed; when to read again is decided here, so two pages cannot disagree.
  */
 import type { QueryClient, QueryKey } from "@tanstack/svelte-query";
-import { api, call, type ServiceInfo, type Stack } from "./client";
+import { api, call, type Schema, type ServiceInfo, type Stack } from "./client";
 
 // ---- names ----
 
@@ -14,6 +14,7 @@ export const keys = {
   all: ["daemon"] as const,
 
   stacks: ["daemon", "stacks"] as const,
+  routes: ["daemon", "routes"] as const,
   stackSettings: ["daemon", "stacks-settings"] as const,
   stack: (name: string) => ["daemon", "stacks", name] as const,
   sshKeys: ["daemon", "stacks", "ssh-keys"] as const,
@@ -137,6 +138,14 @@ function cachedStacks(client: QueryClient): Stack[] {
 export const fetchStacks = () => call<Stack[]>(api.GET("/stacks"));
 export const fetchStack = (name: string) => call<Stack>(api.GET("/stacks/{name}", { params: { path: { name } } }));
 export const fetchServices = () => call<ServiceInfo[]>(api.GET("/services"));
+export const fetchRoutes = () => call<Schema<"HostRoute">[]>(api.GET("/routes"));
+
+/** Every host route. */
+export const routesQuery = () => ({
+  queryKey: keys.routes,
+  queryFn: fetchRoutes,
+  refetchInterval: poll.normal,
+});
 
 /** Every stack. */
 export const stacksQuery = () => ({
@@ -172,7 +181,8 @@ type Stale = QueryKey | { key: QueryKey; exact: true };
  * answers to read again are listed here once.
  */
 const stale = {
-  stacks: [keys.stacks, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus, keys.marketplaceSearchAll],
+  stacks: [keys.stacks, keys.routes, keys.services, keys.allUpdates, keys.backups.coverage, keys.settingsStatus, keys.marketplaceSearchAll],
+  routes: [keys.routes, keys.host.tunnelStatus, keys.stacks],
   services: [keys.services, keys.stacks],
   drafts: [keys.drafts],
   marketplaces: [keys.marketplaces, keys.marketplaceSearchAll],
@@ -188,7 +198,7 @@ const stale = {
   powerProfile: [keys.powerProfiles],
   systemUpdates: [keys.systemUpdates, keys.version],
   installer: [keys.installer],
-  hostSettings: [{ key: keys.host.settings, exact: true }, keys.settingsStatus],
+  hostSettings: [{ key: keys.host.settings, exact: true }, keys.routes, keys.settingsStatus],
   tailscale: [keys.host.tailscale, { key: keys.host.settings, exact: true }, keys.settingsStatus],
   tunnel: [{ key: keys.host.settings, exact: true }, keys.host.tunnelStatus, keys.settingsStatus],
   tunnelStatus: [keys.host.tunnelStatus, keys.settingsStatus],

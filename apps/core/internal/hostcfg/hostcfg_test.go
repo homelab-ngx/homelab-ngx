@@ -192,7 +192,7 @@ func TestRendered(t *testing.T) {
 	t.Parallel()
 	s := snapshotOf(t)
 	site := CaddySite(s)
-	for _, want := range []string{"*.home.example.com, home.example.com {", "tls ops@example.com {", "dns cloudflare tok", "@dashboard host homelab.home.example.com", "import homelab_dashboard", "import /var/lib/homelab-stack-routes/*.caddy"} {
+	for _, want := range []string{"*.home.example.com, home.example.com {", "tls ops@example.com {", "dns cloudflare tok", "@dashboard host homelab.home.example.com", "import homelab_dashboard", "import /var/lib/homelab-stack-routes/domain_home.example.com_*.caddy"} {
 		if !strings.Contains(site, want) {
 			t.Errorf("site lacks %q:\n%s", want, site)
 		}

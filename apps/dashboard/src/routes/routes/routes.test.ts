@@ -1,0 +1,187 @@
+import { QueryClient } from "@tanstack/svelte-query";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, type Stack } from "#lib/api/client.ts";
+import { keys } from "#lib/api/sync.ts";
+import type { HostSettings } from "#lib/host.ts";
+import type { HostRoute } from "#lib/routes.ts";
+import RoutesPageHarness from "./RoutesPageHarness.test.svelte";
+
+const pageState = vi.hoisted(() => ({ url: new URL("http://localhost/routes") }));
+vi.mock("$app/state", () => ({ page: pageState }));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  pageState.url = new URL("http://localhost/routes");
+});
+
+const settings = (managed: "image" | "nixos" = "image"): HostSettings =>
+  ({
+    managed,
+    domain: {
+      dashboard_label: "homelab",
+      domains: [
+        { name: "home.example.com", dns_provider: "cloudflare", dns_credentials_set: true },
+        { name: "extra.example.net", dns_provider: "", dns_credentials_set: false },
+      ],
+    },
+  }) as unknown as HostSettings;
+
+const stacks: Stack[] = [
+  {
+    name: "immich",
+    label: "Photos",
+    running: true,
+    approved: {
+      grants: [
+        { key: "route:photos.home.example.com", kind: "route", subject: "photos.home.example.com", fields: [{ name: "port", value: "2283" }] },
+      ],
+    },
+  },
+  {
+    name: "arr",
+    label: "Media",
+    running: false,
+    approved: {
+      grants: [
+        { key: "route:sonarr.home.example.com", kind: "route", subject: "sonarr.home.example.com", fields: [{ name: "port", value: "8989" }] },
+      ],
+    },
+  },
+] as unknown as Stack[];
+
+const routesData: HostRoute[] = [
+  {
+    id: 1,
+    label: "photos",
+    domain: "home.example.com",
+    host: "photos.home.example.com",
+    stack: "immich",
+    port: 2283,
+    max_body: "50GB",
+    grant_key: "route:photos.home.example.com",
+    suggestion: "suggested",
+    serving: true,
+    created_at: 1,
+    updated_at: 1,
+  },
+  {
+    id: 2,
+    label: "legacy",
+    domain: "extra.example.net",
+    host: "legacy.extra.example.net",
+    stack: "arr",
+    port: 8989,
+    grant_key: "route:legacy.home.example.com",
+    suggestion: "removed",
+    serving: false,
+    created_at: 1,
+    updated_at: 1,
+  },
+];
+
+function setupClient(managed: "image" | "nixos" = "image", initialRoutes = routesData) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(keys.routes, initialRoutes);
+  client.setQueryData(keys.stacks, stacks);
+  client.setQueryData(keys.host.settings, settings(managed));
+  return client;
+}
+
+describe("Routes page", () => {
+  it("lists host routes, flags removed suggestions, and adds a new route", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: 3,
+        label: "pics",
+        domain: "extra.example.net",
+        host: "pics.extra.example.net",
+        stack: "immich",
+        port: 2283,
+        suggestion: "none",
+        serving: true,
+        created_at: 2,
+        updated_at: 2,
+      },
+      response: new Response(null, { status: 201 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+
+    expect(screen.getByRole("link", { name: "photos.home.example.com" }).getAttribute("href")).toBe("https://photos.home.example.com");
+    expect(screen.getByRole("link", { name: "legacy.extra.example.net" })).toBeTruthy();
+    expect(screen.getAllByText("no longer suggested").length).toBeGreaterThan(0);
+    expect(screen.getByText("serving")).toBeTruthy();
+    expect(screen.getByText("stopped")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
+    const dialog = screen.getByRole("dialog");
+    await fireEvent.input(within(dialog).getByLabelText("Label"), { target: { value: "pics" } });
+    await fireEvent.change(within(dialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
+    await fireEvent.change(within(dialog).getByLabelText("Stack"), { target: { value: "immich" } });
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Add Route" }));
+
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0]![0]).toBe("/routes");
+    expect((post.mock.calls[0]![1] as { body: unknown }).body).toEqual({
+      label: "pics",
+      domain: "extra.example.net",
+      stack: "immich",
+      port: 2283,
+    });
+  });
+
+  it("edits a route to rename and move domain, and confirms removal with decline notice", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: { ...routesData[0], label: "gallery", domain: "extra.example.net", host: "gallery.extra.example.net" },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      response: new Response(null, { status: 204 }),
+    } as never);
+    vi.spyOn(api, "GET").mockImplementation((path: string) => {
+      if (path === "/routes") return Promise.resolve({ data: routesData, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/stacks") return Promise.resolve({ data: stacks, response: new Response(null, { status: 200 }) }) as never;
+      return Promise.resolve({ data: settings("image"), response: new Response(null, { status: 200 }) }) as never;
+    });
+
+    render(RoutesPageHarness, { props: { client: setupClient() } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Route" }));
+    const editDialog = screen.getByRole("dialog");
+    await fireEvent.input(within(editDialog).getByLabelText("Label"), { target: { value: "gallery" } });
+    await fireEvent.change(within(editDialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
+    await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Route" }));
+
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0]![0]).toBe("/routes/{id}");
+    expect(put.mock.calls[0]![1]).toEqual({
+      params: { path: { id: 1 } },
+      body: { label: "gallery", domain: "extra.example.net", port: 2283, max_body: "50GB" },
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    const rmDialog = screen.getByRole("dialog");
+    expect(within(rmDialog).getByText(/declines the stack's suggested route grant/i)).toBeTruthy();
+    await fireEvent.click(within(rmDialog).getByRole("button", { name: "Remove Route" }));
+
+    await vi.waitFor(() => expect(del).toHaveBeenCalled());
+    expect(del.mock.calls[0]![0]).toBe("/routes/{id}");
+    expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 1 } } });
+  });
+
+  it("shows read-only state on NixOS-managed hosts", () => {
+    render(RoutesPageHarness, { props: { client: setupClient("nixos") } });
+    expect(screen.getByText(/managed by NixOS/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Route" })).toBeNull();
+  });
+});

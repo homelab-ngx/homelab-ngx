@@ -30,6 +30,11 @@
   </div>
 
   <StackGrants stack={s} />
+
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3">
+    <span class="text-muted">Host routes are managed on the Routes page.</span>
+    <a class="link" href="/routes?stack={encodeURIComponent(s.name)}">Manage Routes</a>
+  </div>
 {:else}
   <p class="text-muted">Loading…</p>
 {/if}

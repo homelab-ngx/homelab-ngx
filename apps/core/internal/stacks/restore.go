@@ -340,6 +340,7 @@ func (s *Service) registerRestoredStack(ctx context.Context, in restoredStackSpe
 	}
 	s.syncAPITokenLogged(ctx, in.name)
 	s.materializePathsLogged(in.name, eff)
+	s.syncStackRoutesLogged(ctx, in.name)
 	s.CheckStateProblems(ctx)
 	return resealed, nil
 }

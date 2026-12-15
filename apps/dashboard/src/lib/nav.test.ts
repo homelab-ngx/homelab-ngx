@@ -7,6 +7,7 @@ describe("current", () => {
     expect(current("/stacks")).toBe("/stacks");
     expect(current("/stacks/immich")).toBe("/stacks");
     expect(current("/stacks/immich/logs")).toBe("/stacks");
+    expect(current("/routes")).toBe("/routes");
     expect(current("/settings/logs")).toBe("/settings");
   });
   it("has no Notifications page: the bell's tray and Settings hold it", () => {

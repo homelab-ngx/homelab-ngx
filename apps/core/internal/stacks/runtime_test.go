@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -380,11 +381,11 @@ func TestStartBuildsTheApprovedCommitAndBootsItWithItsGrants(t *testing.T) {
 		t.Errorf("host address: %s", got)
 	}
 
-	route, err := os.ReadFile(svc.routeFile("immich"))
+	route, err := os.ReadFile(domainRouteFile(svc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "@stack_immich_0 host immich.example.com\nhandle @stack_immich_0 {\n\trequest_body {\n\t\tmax_size 50GB\n\t}\n\treverse_proxy 10.99.0.2:2283\n}\n"; string(route) != want {
+	if want := "@route_1 host immich.example.com\nhandle @route_1 {\n\trequest_body {\n\t\tmax_size 50GB\n\t}\n\treverse_proxy 10.99.0.2:2283\n}\n"; string(route) != want {
 		t.Errorf("route file:\n%s", route)
 	}
 	net, _ := os.ReadFile(svc.netFile("immich"))
@@ -481,8 +482,8 @@ func TestUpdateSwitchesARunningStackInPlace(t *testing.T) {
 	if n := len(h.CallsMatching("systemd-run", "--unit=homelab-stack-immich")); n != 1 {
 		t.Errorf("the container was booted %d times; an update with the same binds must not restart it", n)
 	}
-	// The new manifest's route replaced the old one.
-	if route, _ := os.ReadFile(svc.routeFile("immich")); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:3001") || strings.Contains(string(route), "max_size") {
+	// Host routes are operator-owned: updating the manifest keeps the existing host route.
+	if route, _ := os.ReadFile(domainRouteFile(svc)); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
 		t.Errorf("route file:\n%s", route)
 	}
 }
@@ -516,8 +517,8 @@ func TestUpdateRollsBackAnUnhealthyGeneration(t *testing.T) {
 	if len(h.sent) != 1 || h.sent[0].Title != "Stack immich: update rolled back" || h.sent[0].Severity != notifications.Alert {
 		t.Errorf("notifications = %+v", h.sent)
 	}
-	// The old generation's route is back.
-	if route, _ := os.ReadFile(svc.routeFile("immich")); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
+	// The host route stays in place after rollback.
+	if route, _ := os.ReadFile(domainRouteFile(svc)); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
 		t.Errorf("route file after the rollback:\n%s", route)
 	}
 
@@ -604,7 +605,7 @@ func TestStopTakesRoutesAndRulesAway(t *testing.T) {
 	if s.Running || s.WantRunning || s.Operation.Error != "" {
 		t.Errorf("running=%v want=%v operation=%+v", s.Running, s.WantRunning, s.Operation)
 	}
-	if exists(svc.routeFile("immich")) {
+	if exists(domainRouteFile(svc)) {
 		t.Error("the route file is still there")
 	}
 	if n := len(h.CallsMatching("nft", "destroy", "table", "inet", "homelab_stack_immich")); n != 1 {
@@ -623,7 +624,7 @@ func TestRoutesCaddyRefusesAreTakenBack(t *testing.T) {
 	if !strings.Contains(s.Operation.Error, "caddy refused the routes") {
 		t.Errorf("operation = %+v", s.Operation)
 	}
-	if exists(svc.routeFile("immich")) {
+	if exists(domainRouteFile(svc)) {
 		t.Error("a route file Caddy refused was left in place")
 	}
 }
@@ -898,9 +899,20 @@ func TestUpdateThatFailsOnTheSameSystemKeepsTheOldCommit(t *testing.T) {
 	h.sameBuild = true
 	finished(t, svc, svc.Start)
 
-	// Only the manifest changes, and Caddy refuses its route.
-	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `"port": 2283, "max_body": "50GB"`, `"port": 3001`, 1))
-	h.caddyDown = true
+	// Only the manifest changes (a new egress rule), and nft refuses it while allowing generation 1's rules back.
+	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `{"to": "host", "port": 25}`, `{"to": "host", "port": 25}, {"to": "192.0.2.99/32", "port": 3001}`, 1))
+	nftFail := true
+	h.On("nft", "-f", "-").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		var body string
+		if c.Stdin != nil {
+			b, _ := io.ReadAll(c.Stdin)
+			body = string(b)
+		}
+		if nftFail && strings.Contains(body, "192.0.2.99") {
+			return fail(1, "nft refused rules")
+		}
+		return ok("")
+	})
 	s := finished(t, svc, svc.Update)
 
 	if s.Generation != 1 || len(s.Generations) != 1 || s.Generations[0].Rev != "aaaaaaa1" || s.Generations[0].Failed {
@@ -909,11 +921,11 @@ func TestUpdateThatFailsOnTheSameSystemKeepsTheOldCommit(t *testing.T) {
 	if !strings.Contains(s.Operation.Error, "generation 1 is back on commit aaaaaaa1") {
 		t.Errorf("operation error = %q", s.Operation.Error)
 	}
-	if route, _ := os.ReadFile(svc.routeFile("immich")); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
+	if route, _ := os.ReadFile(domainRouteFile(svc)); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
 		t.Errorf("route file after the failed update:\n%s", route)
 	}
 	// The commit can be tried again.
-	h.caddyDown = false
+	nftFail = false
 	if s = finished(t, svc, svc.Update); s.Operation.Error != "" || s.Generations[0].Rev != "bbbbbbb2" {
 		t.Errorf("retry: operation=%+v generations=%+v", s.Operation, s.Generations)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/routes"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -60,7 +61,83 @@ func newServiceOn(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 	svc.healthEvery = time.Millisecond
 	svc.bootID = func() string { return "" } // autostart is applied only where a test asks
 	svc.imageVersion = func(context.Context, string) (string, error) { return "", errors.New("no registry in tests") }
+	rsvc := routes.New(st, h, svc.host.RoutesDir, false, testRouteDomains{svc}, testRouteStacks{svc}, nil)
+	svc.UseRoutes(testRouteSyncer{rsvc})
 	return svc, src, h
+}
+
+type testRouteDomains struct{ svc *Service }
+
+func (d testRouteDomains) DomainInfo(context.Context) (routes.DomainInfo, error) {
+	dom := d.svc.Domain()
+	if dom == "" {
+		return routes.DomainInfo{}, nil
+	}
+	return routes.DomainInfo{Primary: dom, Domains: []string{dom}, DashboardHost: "homelab." + dom}, nil
+}
+
+type testRouteStacks struct{ svc *Service }
+
+func (p testRouteStacks) StackSnapshots(ctx context.Context) ([]routes.StackSnapshot, error) {
+	in, err := p.svc.RouteSnapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]routes.StackSnapshot, len(in))
+	for i, s := range in {
+		out[i] = convertTestSnap(s)
+	}
+	return out, nil
+}
+
+func (p testRouteStacks) StackSnapshot(ctx context.Context, name string) (routes.StackSnapshot, bool, error) {
+	s, ok, err := p.svc.RouteSnapshot(ctx, name)
+	if err != nil || !ok {
+		return routes.StackSnapshot{}, ok, err
+	}
+	return convertTestSnap(s), true, nil
+}
+
+func (p testRouteStacks) DeclineRouteGrant(ctx context.Context, stack, grantKey string) error {
+	return p.svc.DeclineRouteGrant(ctx, stack, grantKey)
+}
+
+func convertTestSnap(s StackRouteSnapshot) routes.StackSnapshot {
+	grants := make([]routes.StackRouteGrant, len(s.RouteGrants))
+	for i, g := range s.RouteGrants {
+		grants[i] = routes.StackRouteGrant{Key: g.Key, Host: g.Host, Port: g.Port, MaxBody: g.MaxBody, Declined: g.Declined}
+	}
+	return routes.StackSnapshot{Name: s.Name, Approved: s.Approved, Running: s.Running, Addr: s.Addr, RouteGrants: grants}
+}
+
+type testRouteSyncer struct{ svc *routes.Service }
+
+func (s testRouteSyncer) SyncStack(ctx context.Context, stack string) error {
+	return s.svc.SyncStack(ctx, stack)
+}
+func (s testRouteSyncer) StartStack(ctx context.Context, stack, addr string) error {
+	return s.svc.StartStack(ctx, stack, addr)
+}
+func (s testRouteSyncer) StopStack(ctx context.Context, stack string) error {
+	return s.svc.StopStack(ctx, stack)
+}
+func (s testRouteSyncer) RemoveStack(ctx context.Context, stack string) error {
+	return s.svc.RemoveStack(ctx, stack)
+}
+func (s testRouteSyncer) StackRoutes(ctx context.Context, stack string) []StackHostRoute {
+	in, err := s.svc.RawRoutesForStack(ctx, stack)
+	if err != nil {
+		return nil
+	}
+	out := make([]StackHostRoute, len(in))
+	for i, r := range in {
+		out[i] = StackHostRoute{Host: r.Host, Port: r.Port, Suggested: r.Suggested}
+	}
+	return out
+}
+
+func domainRouteFile(svc *Service) string {
+	return filepath.Join(svc.host.RoutesDir, "domain_"+svc.Domain()+"_routes.caddy")
 }
 
 func wantCode(t *testing.T, err error, status int, code string) {

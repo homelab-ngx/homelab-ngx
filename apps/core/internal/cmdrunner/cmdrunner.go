@@ -120,7 +120,7 @@ var canonicalModules = map[string]struct{}{
 	"storage": {}, "updates": {}, "cmdrunner": {},
 	"systemd": {}, "services": {}, "backups": {}, "notifications": {},
 	"sysupdates": {}, "system": {}, "doctor": {}, "stacks": {}, "drafts": {}, "audit": {},
-	"hostcfg": {}, "installer": {}, "memprofile": {}, "nixbuild": {},
+	"hostcfg": {}, "installer": {}, "memprofile": {}, "nixbuild": {}, "routes": {},
 }
 
 var cmdrunnerLog = logging.CmdLogger()

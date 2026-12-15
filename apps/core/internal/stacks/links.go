@@ -714,16 +714,35 @@ func (s *Service) linksAndNetworkView(
 	}
 
 	// 2. Reverse proxy.
-	routes := grantsOf[Route](routesEnforcer.selectFrom(m.GrantEntries()))
-	rpInbound := make([]StackNetworkPath, 0, len(routes))
-	for _, rt := range routes {
-		rpInbound = append(rpInbound, StackNetworkPath{
-			Protocol:   "https",
-			Port:       443,
-			TargetPort: rt.Port,
-			Hostname:   rt.Host,
-			Source:     NetworkSourceManifest,
-		})
+	var rpInbound []StackNetworkPath
+	if s.routes != nil {
+		hostRoutes := s.routes.StackRoutes(ctx, r.Name)
+		rpInbound = make([]StackNetworkPath, 0, len(hostRoutes))
+		for _, hr := range hostRoutes {
+			src := NetworkSourceAdded
+			if hr.Suggested {
+				src = NetworkSourceManifest
+			}
+			rpInbound = append(rpInbound, StackNetworkPath{
+				Protocol:   "https",
+				Port:       443,
+				TargetPort: hr.Port,
+				Hostname:   hr.Host,
+				Source:     src,
+			})
+		}
+	} else {
+		routes := grantsOf[Route](routesEnforcer.selectFrom(m.GrantEntries()))
+		rpInbound = make([]StackNetworkPath, 0, len(routes))
+		for _, rt := range routes {
+			rpInbound = append(rpInbound, StackNetworkPath{
+				Protocol:   "https",
+				Port:       443,
+				TargetPort: rt.Port,
+				Hostname:   rt.Host,
+				Source:     NetworkSourceManifest,
+			})
+		}
 	}
 	rpNode := StackNetworkNode{
 		Kind:   NetworkReverseProxy,

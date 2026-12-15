@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { keys, markStale, poll } from "#lib/api/queries.ts";
+  import { fetchRoutes, keys, markStale, poll } from "#lib/api/queries.ts";
   import { goto } from "$app/navigation";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
@@ -55,6 +55,13 @@
   const stacksQuery = createQuery(() => ({
     queryKey: keys.stacks,
     queryFn: () => call<Stack[]>(api.GET("/stacks")),
+    enabled: Boolean(s) && !readOnly,
+    staleTime: 30_000,
+  }));
+
+  const routesQuery = createQuery(() => ({
+    queryKey: keys.routes,
+    queryFn: fetchRoutes,
     enabled: Boolean(s) && !readOnly,
     staleTime: 30_000,
   }));
@@ -202,6 +209,7 @@
       domain={s.domain}
       status={st}
       stacks={stacksQuery.data}
+      hostRoutes={routesQuery.data}
       {readOnly}
       {onSaved}
       onRecheck={recheckRoute}

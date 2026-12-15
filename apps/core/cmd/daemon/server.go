@@ -26,6 +26,7 @@ import (
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/powermeter"
 	"homelab-ngx.com/core/internal/powerprofile"
+	"homelab-ngx.com/core/internal/routes"
 	"homelab-ngx.com/core/internal/services"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/storage"
@@ -45,6 +46,7 @@ type deps struct {
 	backups       *backups.Service
 	storage       *storage.Service
 	stacks        *stacks.Service
+	routes        *routes.Service
 	marketplace   *marketplace.Service
 	sysupdates    *sysupdates.Module
 	notifications *notifications.Notifier
@@ -73,6 +75,7 @@ func features(d deps) []feature {
 		backups.NewHTTP(d.backups),
 		storage.NewHTTP(d.storage),
 		stacks.NewHTTP(d.stacks),
+		routes.NewHTTP(d.routes),
 		marketplace.NewHTTP(d.marketplace),
 		sysupdates.NewHTTP(d.sysupdates),
 		notifications.NewHTTP(d.notifications, d.channels),

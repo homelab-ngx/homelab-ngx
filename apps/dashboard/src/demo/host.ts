@@ -70,6 +70,8 @@ export interface DemoMarketplaceStack {
 export interface Host {
   now: () => number;
   stacks: Stack[];
+  routes: Schema<"HostRoute">[];
+  nextRouteId: number;
   marketplaces: Schema<"Marketplace">[];
   marketplaceStacks: DemoMarketplaceStack[];
   linkRecords: DemoLinkRecord[];
@@ -1568,8 +1570,34 @@ export function newHost(now: () => number = Date.now): Host {
     downUntil: 0,
     pending: [],
     linkRecords: [],
+    routes: [],
+    nextRouteId: 1,
   };
   withHealth(h);
+  for (const s of h.stacks) {
+    const declined = new Set(s.declined_grants ?? []);
+    for (const g of s.approved?.grants ?? []) {
+      if (g.kind !== "route" || declined.has(g.key)) continue;
+      const host = g.subject.toLowerCase();
+      const label = host.split(".")[0] ?? host;
+      const port = Number(g.fields.find((f) => f.name === "port")?.value ?? "80");
+      const maxBody = g.fields.find((f) => f.name === "max_body")?.value ?? "";
+      h.routes.push({
+        id: h.nextRouteId++,
+        label,
+        domain: "home.example",
+        host: `${label}.home.example`,
+        stack: s.name,
+        port,
+        ...(maxBody ? { max_body: maxBody } : {}),
+        grant_key: g.key,
+        suggestion: "suggested",
+        serving: Boolean(s.running),
+        created_at: t,
+        updated_at: t,
+      });
+    }
+  }
   // Seed initial stack links and outbound access so the demo shows one-way, two-way and outbound rules.
   addStackLink(h, "home", "media", true);
   addStackLink(h, "downloads", "home", false);

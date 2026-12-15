@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import type { Stack } from "./api/client.ts";
+import { hostRouteLinks, routeFormProblem, routeStackChoices, stackRoutePorts, type HostRoute } from "./routes.ts";
+
+const mkStack = (name: string, label: string, ports: number[]): Stack =>
+  ({
+    name,
+    label,
+    approved: {
+      grants: ports.map((p, i) => ({
+        key: `route:r${i}.home.example`,
+        kind: "route",
+        subject: `r${i}.home.example`,
+        fields: [{ name: "port", value: String(p) }],
+      })),
+    },
+  }) as unknown as Stack;
+
+const mkRoute = (over: Partial<HostRoute> = {}): HostRoute => ({
+  id: 1,
+  label: "photos",
+  domain: "home.example.com",
+  host: "photos.home.example.com",
+  stack: "immich",
+  port: 2283,
+  suggestion: "suggested",
+  serving: true,
+  created_at: 1,
+  updated_at: 1,
+  ...over,
+});
+
+describe("routes helpers", () => {
+  it("extracts sorted unique ports from approved route grants", () => {
+    const s = mkStack("arr", "Arr", [8989, 7878, 8989]);
+    expect(stackRoutePorts(s)).toEqual([7878, 8989]);
+    expect(routeStackChoices([s, mkStack("worker", "Worker", [])])).toEqual([
+      { name: "arr", title: "Arr", ports: [7878, 8989] },
+    ]);
+  });
+
+  it("maps stack routes to https links", () => {
+    const routes = [
+      mkRoute({ id: 1, stack: "immich", host: "pics.extra.example.net" }),
+      mkRoute({ id: 2, stack: "arr", host: "sonarr.home.example.com" }),
+      mkRoute({ id: 3, stack: "immich", host: "photos.home.example.com" }),
+    ];
+    expect(hostRouteLinks(routes, "immich")).toEqual([
+      "https://pics.extra.example.net",
+      "https://photos.home.example.com",
+    ]);
+  });
+
+  it("validates label, dashboard collision, duplicates and max body", () => {
+    const domains = { domains: [{ name: "home.example.com" }, { name: "extra.example.net" }], dashboard_label: "homelab" };
+    const existing = [mkRoute()];
+    expect(routeFormProblem({ label: "", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("Enter a label.");
+    expect(routeFormProblem({ label: "bad.name", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("Use lower-case letters, digits and hyphens.");
+    expect(routeFormProblem({ label: "homelab", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("This name is reserved for the dashboard.");
+    expect(routeFormProblem({ label: "photos", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("A route with this name already exists.");
+    // Editing the same route id is not a duplicate.
+    expect(routeFormProblem({ label: "photos", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "50GB", editId: 1, existing, domains })).toBe("");
+    // Same label on second domain is allowed.
+    expect(routeFormProblem({ label: "photos", domain: "extra.example.net", stack: "immich", port: 2283, maxBody: "", editId: null, existing, domains })).toBe("");
+    // Invalid max body is refused.
+    expect(routeFormProblem({ label: "gallery", domain: "home.example.com", stack: "immich", port: 2283, maxBody: "50TB", editId: null, existing, domains })).toBe("Use a size such as 500MB or 50GB.");
+  });
+});

@@ -2,7 +2,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { LayoutGrid, ListTree, Rows3, Search } from "@lucide/svelte";
   import { api, call, describe } from "#lib/api/client.ts";
-  import { busy, fetchDrafts, keys, markStale, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
+  import { busy, fetchDrafts, keys, markStale, routesQuery, servicesQuery, stacksQuery } from "#lib/api/queries.ts";
   import BackupStacksDialog from "#lib/components/BackupStacksDialog.svelte";
   import Help from "#lib/components/Help.svelte";
   import RestoreStacksDialog from "#lib/components/RestoreStacksDialog.svelte";
@@ -19,6 +19,7 @@
   const client = useQueryClient();
   const stacks = createQuery(() => stacksQuery());
   const services = createQuery(() => servicesQuery(client));
+  const routes = createQuery(() => routesQuery());
   const drafts = createQuery(() => ({ queryKey: keys.drafts, queryFn: fetchDrafts }));
   /** Stacks being written in the dashboard that are not installed yet. */
   const unfinished = $derived((drafts.data ?? []).filter((d) => d.installed_as.length === 0));
@@ -228,9 +229,9 @@
     {/if}
   {:else if stacks.data}
     {#if stacksView.view === "grid"}
-      <StacksTable stacks={shown} services={services.data ?? []} />
+      <StacksTable stacks={shown} services={services.data ?? []} routes={routes.data} />
     {:else}
-      <StackGrid stacks={shown} services={services.data ?? []} view={stacksView.view} />
+      <StackGrid stacks={shown} services={services.data ?? []} routes={routes.data} view={stacksView.view} />
     {/if}
   {:else}
     <p class="text-muted">Loading…</p>

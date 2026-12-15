@@ -310,25 +310,25 @@ export interface StackRouteOption {
   target: string;
 }
 
-/** Approved stack routes offered in the Tunnel route editor's Serves picker. */
+/** Host routes offered in the Tunnel route editor's Serves picker. */
 export function approvedStackTargets(
-  stacks: Stack[] | undefined,
+  routes: readonly Schema<"HostRoute">[] | undefined,
+  stacks: readonly Stack[] | undefined,
   domain: { domains?: readonly { name: string }[]; dashboard_label: string },
 ): StackRouteOption[] {
   const primary = domain.domains?.[0]?.name ?? "";
   const suffix = primary ? `.${primary.toLowerCase()}` : "";
+  const titleByStack = new Map<string, string>();
+  for (const s of stacks ?? []) titleByStack.set(s.name, s.label || s.name);
   const out: StackRouteOption[] = [];
   const seen = new Set<string>();
-  for (const s of stacks ?? []) {
-    const title = s.label || s.name;
-    for (const g of s.approved?.grants ?? []) {
-      if (g.kind !== "route") continue;
-      const host = g.subject.toLowerCase();
-      if (!host || seen.has(host) || isDashboardTarget(host, domain)) continue;
-      seen.add(host);
-      const target = suffix && host.endsWith(suffix) ? host.slice(0, -suffix.length) : host;
-      out.push({ stack: s.name, stackTitle: title, host, target });
-    }
+  for (const r of routes ?? []) {
+    const host = r.host.toLowerCase();
+    if (!host || seen.has(host) || isDashboardTarget(host, domain)) continue;
+    seen.add(host);
+    const target = suffix && host.endsWith(suffix) ? host.slice(0, -suffix.length) : host;
+    const stackTitle = titleByStack.get(r.stack) || r.stack;
+    out.push({ stack: r.stack, stackTitle, host, target });
   }
   return out.sort((a, b) => a.stackTitle.localeCompare(b.stackTitle) || a.host.localeCompare(b.host));
 }

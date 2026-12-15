@@ -175,9 +175,8 @@ func (a *ImageApplier) ssh(_ context.Context, s Snapshot) error {
 
 // CaddySite is the site file for the host's domains: one wildcard site per
 // domain, each with its own DNS-01 provider (or Caddy's local authority). The
-// first domain is the primary and carries the dashboard and the stacks'
-// routes; every other domain answers 404 until routes are added to it. Empty
-// without any domain.
+// first domain is the primary and carries the dashboard; every domain imports
+// its own host routes before the fallback 404. Empty without any domain.
 func CaddySite(s Snapshot) string {
 	if len(s.Domain.Domains) == 0 {
 		return ""
@@ -216,8 +215,8 @@ func writeDomainSite(b *strings.Builder, d Domain, c map[string]string, primary 
 	}
 	if primary {
 		fmt.Fprintf(b, "\t@dashboard host %s\n\thandle @dashboard {\n\t\timport homelab_dashboard\n\t}\n", dashHost)
-		fmt.Fprintf(b, "\timport %s/*.caddy\n", stackRoutesDir)
 	}
+	fmt.Fprintf(b, "\timport %s/domain_%s_*.caddy\n", stackRoutesDir, d.Name)
 	b.WriteString("\thandle {\n\t\trespond 404\n\t}\n}\n")
 }
 
@@ -239,6 +238,9 @@ func (a *ImageApplier) caddy(ctx context.Context, s Snapshot) error {
 	var changed bool
 	var err error
 	if site := CaddySite(s); site != "" {
+		if err := a.mkdir(a.path(stackRoutesDir)); err != nil {
+			return err
+		}
 		// Credentials are in it: readable by Caddy only.
 		changed, err = a.write(p, site, 0o640, "caddy")
 	} else {

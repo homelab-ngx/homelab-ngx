@@ -74,14 +74,19 @@ func formatManifestTarget(target string, check bool) (string, bool, []string, er
 	if err != nil {
 		return "", false, nil, err
 	}
+	routeWarnings := stacks.RouteHostWarnings(raw)
+	for i, w := range routeWarnings {
+		routeWarnings[i] = fmt.Sprintf("%s: %s", path, w)
+	}
 	formatted, err := stacks.FormatManifest(raw)
 	if err != nil {
 		var uf *stacks.UnknownFieldsError
 		if errors.As(err, &uf) {
-			warnings := make([]string, len(uf.Fields))
-			for i, f := range uf.Fields {
-				warnings[i] = fmt.Sprintf("%s: unknown field %q (ignored by this host; file not rewritten)", path, f)
+			warnings := make([]string, 0, len(uf.Fields)+len(routeWarnings))
+			for _, f := range uf.Fields {
+				warnings = append(warnings, fmt.Sprintf("%s: unknown field %q (ignored by this host; file not rewritten)", path, f))
 			}
+			warnings = append(warnings, routeWarnings...)
 			return path, false, warnings, nil
 		}
 		return "", false, nil, fmt.Errorf("%s: %w", path, err)
@@ -89,9 +94,9 @@ func formatManifestTarget(target string, check bool) (string, bool, []string, er
 	changed := !bytes.Equal(raw, formatted)
 	if check {
 		if changed {
-			return path, true, nil, fmt.Errorf("%s needs formatting", path)
+			return path, true, routeWarnings, fmt.Errorf("%s needs formatting", path)
 		}
-		return path, false, nil, nil
+		return path, false, routeWarnings, nil
 	}
 	if changed {
 		mode := info.Mode().Perm()
@@ -102,5 +107,5 @@ func formatManifestTarget(target string, check bool) (string, bool, []string, er
 			return "", false, nil, err
 		}
 	}
-	return path, changed, nil, nil
+	return path, changed, routeWarnings, nil
 }

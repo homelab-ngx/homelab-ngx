@@ -46,6 +46,7 @@ import (
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/powermeter"
 	"homelab-ngx.com/core/internal/powerprofile"
+	"homelab-ngx.com/core/internal/routes"
 	"homelab-ngx.com/core/internal/services"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/storage"
@@ -199,30 +200,30 @@ func run(configPath string) error {
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
 	nixSrc := stacks.NewNixSource(r, stackHost.GitHubTokenFiles...)
 	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
+	routesSvc := routes.New(
+		st,
+		r,
+		stackHost.RoutesDir,
+		hostcfg.Detect("/etc/os-release") == hostcfg.ManagedNixOS,
+		hostDomains{hostSvc},
+		stackRouteProvider{stacksSvc},
+		logging.Logger("routes"),
+	)
+	stacksSvc.UseRoutes(stackRouteSyncer{routesSvc})
+	if err := routesSvc.Migrate(ctx); err != nil {
+		log.Warn("host routes migration failed", "error", err)
+	}
 	marketplaceSvc := marketplace.New(st, marketplace.NewGitFiles("git", ""), logging.Logger("marketplace"))
 	marketplaceSvc.SetIcons(stacksSvc)
 	marketplaceSvc.SetInstalled(stacksSvc)
 	stacksSvc.LogEventsTo(journal.Send)
-	hostSvc.SetStackRoutes(func(ctx context.Context) []string {
-		list, err := stacksSvc.List(ctx)
-		if err != nil {
-			return nil
-		}
-		var out []string
-		for _, sk := range list {
-			if sk.Approved == nil {
-				continue
-			}
-			for _, g := range sk.Approved.Grants {
-				if g.Kind == stacks.StackGrantKindRoute {
-					out = append(out, g.Subject)
-				}
-			}
-		}
-		return out
-	})
+	hostSvc.SetStackRoutes(routesSvc.Hostnames)
+	hostSvc.SetRouteChecker(routesSvc)
 	hostSvc.OnChange(func(v hostcfg.Values) {
 		stacksSvc.SetHostValues(v.Domain, v.DashboardURL, stacks.Nets{LAN: v.LAN, VPN: v.VPN, Tailnet: v.Tailnet})
+		if err := routesSvc.OnDomainsChanged(ctx); err != nil {
+			log.Warn("host routes not synced after domain change", "error", err)
+		}
 	})
 	svcs := services.New(sd, cfg, notify, nil)
 	svcs.SetStacks(stackUnits{stacksSvc})
@@ -339,7 +340,7 @@ func run(configPath string) error {
 	}, notify, logging.Logger("llm"))
 
 	handler, webHandler, stackHandler := handlers(deps{
-		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, marketplace: marketplaceSvc,
+		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,
 		sysupdates: sysMod, notifications: notify, channels: channels, hostcfg: hostSvc, config: cfg, runner: r, metrics: met,
 		drafts: draftsSvc, assistant: assistant, ask: askSvc, audit: auditSvc,
 		auth: auth.New(st, logging.Logger("auth")), power: pw, powerProfile: pp, memoryProfile: mp, powerMeter: pm,
@@ -363,8 +364,16 @@ func run(configPath string) error {
 	// before any stack starts.
 	stor.NoteInstallSplit(ctx, installer.ReadStorage(installer.SetupFile).Split)
 	g.Go(func() error {
+		// Write per-domain route files before hostcfg.Apply reloads Caddy so
+		// upgrades from per-stack route files have zero 404 window.
+		if err := routesSvc.WriteFiles(gctx); err != nil {
+			log.Warn("initial host route files not written", "error", err)
+		}
 		if !hostSvc.AdoptInstall(gctx, installer.SetupFile) {
 			hostSvc.Apply(gctx)
+		}
+		if err := routesSvc.SyncCaddy(gctx); err != nil {
+			log.Warn("initial host route sync failed", "error", err)
 		}
 		// Background Cloudflare tunnel exposure probe cache for /settings/tunnel
 		// and tiles; starts after Apply so network-online and homelab-cloudflared
@@ -694,6 +703,75 @@ func (a stackUnits) LogUnits(ctx context.Context) []system.StackUnit {
 	list, _ := a.Service.List(ctx)
 	for _, s := range list {
 		out = append(out, system.StackUnit{Name: stacks.EventLogID(s.Name), Label: s.Name + " (stack)", Matches: stacks.EventLogMatches(s.Name)})
+	}
+	return out
+}
+
+// hostDomains adapts hostcfg.Service to routes.DomainsProvider.
+type hostDomains struct{ *hostcfg.Service }
+
+func (a hostDomains) DomainInfo(ctx context.Context) (routes.DomainInfo, error) {
+	hs, err := a.Service.Get(ctx)
+	if err != nil {
+		return routes.DomainInfo{}, err
+	}
+	return routes.DomainInfo{
+		Primary:       hs.Domain.PrimaryName(),
+		Domains:       hs.Domain.Names(),
+		DashboardHost: hostcfg.DashboardHost(hs.Domain),
+	}, nil
+}
+
+// stackRouteProvider adapts stacks.Service to routes.StacksProvider.
+type stackRouteProvider struct{ *stacks.Service }
+
+func (a stackRouteProvider) StackSnapshots(ctx context.Context) ([]routes.StackSnapshot, error) {
+	in, err := a.Service.RouteSnapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]routes.StackSnapshot, len(in))
+	for i, s := range in {
+		out[i] = toRouteStackSnapshot(s)
+	}
+	return out, nil
+}
+
+func (a stackRouteProvider) StackSnapshot(ctx context.Context, name string) (routes.StackSnapshot, bool, error) {
+	s, ok, err := a.Service.RouteSnapshot(ctx, name)
+	if err != nil || !ok {
+		return routes.StackSnapshot{}, ok, err
+	}
+	return toRouteStackSnapshot(s), true, nil
+}
+
+func toRouteStackSnapshot(s stacks.StackRouteSnapshot) routes.StackSnapshot {
+	grants := make([]routes.StackRouteGrant, len(s.RouteGrants))
+	for i, g := range s.RouteGrants {
+		grants[i] = routes.StackRouteGrant{
+			Key: g.Key, Host: g.Host, Port: g.Port, MaxBody: g.MaxBody, Declined: g.Declined,
+		}
+	}
+	return routes.StackSnapshot{
+		Name: s.Name, Approved: s.Approved, Running: s.Running, Addr: s.Addr, RouteGrants: grants,
+	}
+}
+
+// stackRouteSyncer adapts routes.Service to stacks.RouteSyncer.
+type stackRouteSyncer struct{ *routes.Service }
+
+func (a stackRouteSyncer) StackRoutes(ctx context.Context, stack string) []stacks.StackHostRoute {
+	in, err := a.Service.RawRoutesForStack(ctx, stack)
+	if err != nil {
+		return nil
+	}
+	out := make([]stacks.StackHostRoute, len(in))
+	for i, r := range in {
+		out[i] = stacks.StackHostRoute{
+			Host:      r.Host,
+			Port:      r.Port,
+			Suggested: r.Suggested,
+		}
 	}
 	return out
 }

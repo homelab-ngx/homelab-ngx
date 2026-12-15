@@ -1,0 +1,205 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { api, call, describe, type Stack } from "#lib/api/client.ts";
+  import Disclosure from "#lib/components/Disclosure.svelte";
+  import Help from "#lib/components/Help.svelte";
+  import Modal from "#lib/components/Modal.svelte";
+  import type { HostSettings } from "#lib/host.ts";
+  import { routeFormProblem, routeStackChoices, type HostRoute } from "#lib/routes.ts";
+
+  interface Props {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    route: HostRoute | null;
+    routes: readonly HostRoute[];
+    domain: HostSettings["domain"];
+    stacks: readonly Stack[] | undefined;
+    defaultStack?: string;
+    onSaved: () => void;
+  }
+  let { open, onOpenChange, route, routes, domain, stacks, defaultStack = "", onSaved }: Props = $props();
+
+  const choices = $derived(routeStackChoices(stacks));
+  const domainNames = $derived(domain.domains.map((d) => d.name));
+
+  const initialStack = untrack(() => {
+    if (route) return route.stack;
+    if (defaultStack && choices.some((c) => c.name === defaultStack)) return defaultStack;
+    return choices[0]?.name ?? "";
+  });
+  const initialPort = untrack(() => {
+    if (route) return route.port;
+    const found = choices.find((c) => c.name === initialStack);
+    return found?.ports[0] ?? 0;
+  });
+
+  let label = $state(untrack(() => route?.label ?? ""));
+  let selectedDomain = $state(untrack(() => route?.domain ?? domainNames[0] ?? ""));
+  let selectedStack = $state(initialStack);
+  let selectedPort = $state(initialPort);
+  let maxBody = $state(untrack(() => route?.max_body ?? ""));
+  let saving = $state(false);
+  let error = $state("");
+
+  const activeChoice = $derived(choices.find((c) => c.name === selectedStack));
+  const portOptions = $derived.by(() => {
+    const ports = activeChoice?.ports ?? [];
+    if (route && selectedPort > 0 && !ports.includes(selectedPort)) {
+      return [...ports, selectedPort].sort((a, b) => a - b);
+    }
+    return ports;
+  });
+
+  function handleStackChange(next: string) {
+    selectedStack = next;
+    const found = choices.find((c) => c.name === next);
+    selectedPort = found?.ports[0] ?? 0;
+  }
+
+  const problem = $derived(
+    routeFormProblem({
+      label,
+      domain: selectedDomain,
+      stack: selectedStack,
+      port: selectedPort,
+      maxBody,
+      editId: route?.id ?? null,
+      existing: routes,
+      domains: domain,
+    }),
+  );
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (problem || saving) return;
+    saving = true;
+    error = "";
+    const trimmedLabel = label.trim().toLowerCase();
+    const trimmedMaxBody = maxBody.trim();
+    try {
+      if (route) {
+        await call<HostRoute>(
+          api.PUT("/routes/{id}", {
+            params: { path: { id: route.id } },
+            body: {
+              label: trimmedLabel,
+              domain: selectedDomain,
+              port: selectedPort,
+              ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
+            },
+          }),
+        );
+      } else {
+        await call<HostRoute>(
+          api.POST("/routes", {
+            body: {
+              label: trimmedLabel,
+              domain: selectedDomain,
+              stack: selectedStack,
+              port: selectedPort,
+              ...(trimmedMaxBody ? { max_body: trimmedMaxBody } : {}),
+            },
+          }),
+        );
+      }
+      onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      error = describe(err);
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<Modal {open} {onOpenChange} title={route ? "Edit Route" : "Add Route"}>
+  <form id="host-route-form" onsubmit={submit} class="space-y-4">
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-muted" for="host-route-label">Label</label>
+        <input
+          id="host-route-label"
+          class="input w-full"
+          placeholder="photos"
+          autocomplete="off"
+          bind:value={label}
+        />
+      </div>
+      <div>
+        <label class="mb-1 block text-muted" for="host-route-domain">Domain</label>
+        <select id="host-route-domain" class="input w-full" bind:value={selectedDomain}>
+          {#each domainNames as name (name)}
+            <option value={name}>{name}</option>
+          {/each}
+        </select>
+      </div>
+    </div>
+
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-muted" for="host-route-stack">Stack</label>
+        {#if route}
+          <input id="host-route-stack" class="input w-full opacity-70" value={activeChoice?.title ?? route.stack} disabled />
+        {:else}
+          <select
+            id="host-route-stack"
+            class="input w-full"
+            value={selectedStack}
+            onchange={(e) => handleStackChange(e.currentTarget.value)}
+          >
+            {#each choices as c (c.name)}
+              <option value={c.name}>{c.title}</option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+      <div>
+        <div class="mb-1 text-muted">
+          <Help label="Port">TCP port opened by one of the stack's approved route grants.</Help>
+        </div>
+        <select
+          aria-label="Port"
+          class="input w-full tabular-nums"
+          value={String(selectedPort)}
+          onchange={(e) => (selectedPort = Number(e.currentTarget.value))}
+        >
+          {#each portOptions as p (p)}
+            <option value={String(p)}>{p}</option>
+          {/each}
+        </select>
+      </div>
+    </div>
+
+    <Disclosure label="Advanced" open={Boolean(maxBody)}>
+      <div class="mb-1 flex items-baseline justify-between gap-2">
+        <label class="text-muted" for="host-route-max-body">Body Limit</label>
+        <span class="text-xs text-muted">optional</span>
+      </div>
+      <input
+        id="host-route-max-body"
+        class="input w-full"
+        placeholder="50GB"
+        autocomplete="off"
+        bind:value={maxBody}
+      />
+    </Disclosure>
+
+    {#if error}
+      <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+    {:else if problem}
+      <p class="text-muted">{problem}</p>
+    {/if}
+  </form>
+
+  {#snippet actions()}
+    <button
+      type="submit"
+      form="host-route-form"
+      class="btn btn-primary"
+      disabled={saving || Boolean(problem)}
+      title={problem || undefined}
+    >
+      {saving ? "Saving…" : route ? "Save Route" : "Add Route"}
+    </button>
+  {/snippet}
+</Modal>
