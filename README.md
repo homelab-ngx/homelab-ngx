@@ -158,7 +158,7 @@ MegaRAID disks in a VM; the rest are untested.
 5. Reboot. Open `<hostname>.local` and set the dashboard's password.
 
 When at least 64 GiB of the disk is left after the system, step 4 offers to
-split it into the system and a Cache for app data ([storage](https://homelab-ngx.com/docs/storage/#the-app-data-folder)).
+split it into the system and a Cache for app data ([storage](https://homelab-ngx.com/docs/storage/#the-app-data-directory)).
 
 On Linux, step 2 with the stick at `/dev/sdX`:
 
