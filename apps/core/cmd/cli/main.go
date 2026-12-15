@@ -190,8 +190,8 @@ func updateCmd() *cli.Command {
 }
 
 type extensionVersions struct {
-	active, restart, reboot   string
-	fallback, unknown, staged []string
+	active, restart, reboot           string
+	fallback, failed, unknown, staged []string
 }
 
 // The daemon remembers its startup version. Core.Active is the symlink
@@ -200,17 +200,24 @@ func extensionStatus(ctx context.Context, st sysupdates.ImageStatus) extensionVe
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	core := st.Core
-	v := extensionVersions{staged: core.Available}
-	if d, err := call[system.Version](ctx, http.MethodGet, "/version", nil); err == nil && d.Version != "dev" {
+	v := extensionVersions{
+		staged: slices.Clone(core.Available),
+		failed: slices.Clone(core.Failed),
+	}
+	if core.Running != "" {
+		v.active = core.Running
+	} else if d, err := call[system.Version](ctx, http.MethodGet, "/version", nil); err == nil && d.Version != "dev" {
 		v.active = d.Version
 	}
 	selected := slices.Index(core.Installed, core.Active)
-	if selected >= 0 && v.active != "" && core.Active != v.active {
+	if core.PendingRestart != "" && core.PendingRestart != v.active {
+		v.restart = core.PendingRestart
+	} else if selected >= 0 && v.active != "" && core.Active != v.active {
 		v.restart = core.Active
 	}
 	for i, version := range core.Installed {
 		switch {
-		case version == v.active || version == v.restart || version == core.FellBackFrom:
+		case version == v.active || version == v.restart || version == core.FellBackFrom || slices.Contains(v.failed, version):
 			continue
 		case v.active != "" && selected >= 0 && i > selected:
 			v.fallback = append(v.fallback, version)
@@ -218,7 +225,10 @@ func extensionStatus(ctx context.Context, st sysupdates.ImageStatus) extensionVe
 			v.unknown = append(v.unknown, version)
 		}
 	}
-	if st.PendingReboot && len(v.staged) > 0 && v.staged[0] != core.FellBackFrom && deferredExtension(ctx, st) {
+	if core.PendingReboot != "" {
+		v.reboot = core.PendingReboot
+		v.staged = slices.DeleteFunc(v.staged, func(s string) bool { return s == core.PendingReboot })
+	} else if st.PendingReboot && len(v.staged) > 0 && v.staged[0] != core.FellBackFrom && deferredExtension(ctx, st) {
 		v.reboot, v.staged = v.staged[0], v.staged[1:]
 	}
 	return v
@@ -322,6 +332,9 @@ func printUpdateStatus(st sysupdates.ImageStatus, scheduled *power.PowerSchedule
 	}
 	if len(ext.fallback) > 0 {
 		fmt.Printf("  Fallback:        %s\n", strings.Join(ext.fallback, ", "))
+	}
+	if len(ext.failed) > 0 {
+		fmt.Printf("  Failed:          %s\n", strings.Join(ext.failed, ", "))
 	}
 	if len(ext.unknown) > 0 {
 		fmt.Printf("  Unknown:         %s\n", strings.Join(ext.unknown, ", "))

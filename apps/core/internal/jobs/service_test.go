@@ -674,3 +674,32 @@ func TestHTTPAPIStreamAndAccessControl(t *testing.T) {
 		t.Fatalf("unknown job = %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestJobsRunShutdownClosesActiveSubscribers(t *testing.T) {
+	t.Parallel()
+	st, _ := storetest.Open(t)
+	svc := jobs.New(st, nil)
+	runCtx, runCancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- svc.Run(runCtx) }()
+
+	_, ch, cancel, err := svc.Subscribe(context.Background())
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	defer cancel()
+
+	// Cancel Run's context (simulating daemon SIGTERM): subscriber channel must close promptly.
+	runCancel()
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatalf("expected subscriber channel to close on shutdown")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for subscriber channel to close on shutdown")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Run exit: %v", err)
+	}
+}

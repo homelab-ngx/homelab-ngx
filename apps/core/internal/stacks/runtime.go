@@ -253,6 +253,9 @@ func (s *Service) finish(name string, o *operation, err error) {
 	if err == nil && (o.kind == opUpdate || o.kind == opRollback || (o.kind == opStart && s.diskDue(name))) {
 		s.measureDiskSoon(name)
 	}
+	if err == nil && (o.kind == opStart || o.kind == opUpdate || o.kind == opRollback) {
+		s.resolveBootProblemIfRecovered(bg, name)
+	}
 	s.mu.Lock()
 	o.finished = s.now()
 	// What the units were before the operation says nothing of them now.

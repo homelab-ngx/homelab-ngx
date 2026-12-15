@@ -135,6 +135,11 @@ describe("host component and version status", () => {
     const backup = makeJob({ feature: "backups", action: "backup.run", outcome_code: "healthy" });
     expect(hostComponent(backup)).toBeNull();
     expect(versionStatusCode(backup)).toBeNull();
+
+    const combined = makeJob({ feature: "updates", action: "update.install", target: { kind: "host", id: "release" } });
+    expect(hostComponent(combined)).toBe("both");
+    const build = makeJob({ feature: "updates", action: "update.build", target: { kind: "host", id: "build" } });
+    expect(hostComponent(build)).toBe("both");
   });
 });
 

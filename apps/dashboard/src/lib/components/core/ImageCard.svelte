@@ -16,7 +16,7 @@
   import { fetchPower, powerHref, powerKey } from "#lib/power.ts";
   import { actionLabel as jobActionLabel } from "#lib/components/JobLabels.svelte";
   import { startInstall } from "#lib/power-start.svelte.ts";
-  import { availableRelease, type CoreDeploy, headline, installedSummary, liveExtensionAvailable, osImageAvailable, pendingVersion, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
+  import { availableRelease, type CoreDeploy, headline, installedSummary, liveExtensionAvailable, liveExtensionRunning, osImageAvailable, pendingVersion, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
 
   interface Props {
     image: Schema<"ImageStatus">;
@@ -83,6 +83,9 @@
   const releaseNeeds = $derived(releaseReboot(image));
   const pendingOs = $derived(pendingVersion(image));
   const osAvail = $derived(osImageAvailable(image));
+  const extRunning = $derived(liveExtensionRunning(image));
+  const extPendingRestart = $derived(image.core.pending_restart || "");
+  const extPendingReboot = $derived(image.core.pending_reboot || "");
   const extAvail = $derived(liveExtensionAvailable(image));
   async function install(waitForJobs?: boolean) {
     installing = false;
@@ -170,8 +173,14 @@
   <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <div>
       <dt class="label">Live Extension</dt>
-      <dd class="mt-0.5 tabular-nums">{image.core.active || "Unknown"}</dd>
-      {#if extAvail}<dd class="text-xs text-muted tabular-nums">Available {extAvail}</dd>{/if}
+      <dd class="mt-0.5 tabular-nums">{extRunning || "Unknown"}</dd>
+      {#if extPendingRestart}
+        <dd class="text-xs text-muted tabular-nums">Pending restart {extPendingRestart}</dd>
+      {:else if extPendingReboot}
+        <dd class="text-xs text-muted tabular-nums">Pending reboot {extPendingReboot}</dd>
+      {:else if extAvail}
+        <dd class="text-xs text-muted tabular-nums">Available {extAvail}</dd>
+      {/if}
     </div>
     <div>
       <dt class="label">OS Image</dt>

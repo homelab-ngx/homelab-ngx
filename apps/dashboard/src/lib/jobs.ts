@@ -168,7 +168,7 @@ export function hostComponent(job: Job): HostComponent | null {
   if (isImage && isExtension) return "both";
   if (isImage) return "os_image";
   if (isExtension) return "live_extension";
-  if (job.feature === "updates" && (action.includes("host") || action.includes("release") || action.includes("all"))) return "both";
+  if (job.feature === "updates" && (action.includes("host") || action.includes("release") || action.includes("install") || action.includes("build") || action.includes("all"))) return "both";
   return null;
 }
 

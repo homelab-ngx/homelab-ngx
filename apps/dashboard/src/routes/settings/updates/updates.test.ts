@@ -55,13 +55,18 @@ const deploy = (over: Partial<CoreDeploy>): CoreDeploy => ({
   ...over,
 });
 
-function mockApi(deploys: CoreDeploy[], onPostDownload?: () => CoreDeploy) {
-  const get = vi.spyOn(api, "GET").mockImplementation(((path: string) => {
+function mockApi(deploys: CoreDeploy[], onPostDownload?: () => CoreDeploy, jobsData?: unknown, onGetJobs?: (params: unknown) => void) {
+  const get = vi.spyOn(api, "GET").mockImplementation(((path: string, opts?: unknown) => {
     const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
     if (path === "/system-updates/deploys") return ok(deploys);
     if (path === "/system-updates/image") return ok(image);
     if (path === "/system-updates/changelog") return ok({ releases: [] });
     if (path === "/settings/assistant") return ok({ configured: false });
+    if (path === "/jobs") {
+      onGetJobs?.(opts);
+      return ok(jobsData ?? { jobs: [], counts: { running: 0, queued: 0, unread_failed: 0 }, has_more: false });
+    }
+    if (path === "/stacks-settings") return ok({ quiet_updates: "off" });
     if (path === "/system/power") {
       return ok({ phase: "idle", steps: [], busy: [], affected_jobs: [], frozen: [], boot_id: "b1", expected_seconds: 90 });
     }
@@ -130,6 +135,53 @@ describe("Updates page", () => {
 
       await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
       expect(document.body.textContent).not.toContain("Building from main");
+    } finally {
+      restore();
+    }
+  });
+
+  it("queries all jobs without a before cursor and shows queued update banner for job id >= 20", async () => {
+    const calls: unknown[] = [];
+    const restore = mockApi(
+      [],
+      undefined,
+      {
+        jobs: [
+          {
+            id: 25,
+            feature: "updates",
+            action: "update.extension",
+            target: { kind: "live_extension", id: "live-extension", label: "Live Extension" },
+            initiator: { kind: "operator" },
+            state: "queued",
+            steps: ["apply", "restart", "health"],
+            progress: null,
+            wait: { code: "jobs_running", detail: "Waiting for active jobs before Live Extension update." },
+            error: null,
+            links: {},
+            attempt: 1,
+            retried_by: [],
+            read_at: null,
+            can_cancel: true,
+            can_retry: false,
+            item_count: 0,
+            items: [],
+            created_at: nowIso(),
+            started_at: null,
+            updated_at: nowIso(),
+            finished_at: null,
+          },
+        ],
+        counts: { running: 1, queued: 1, unread_failed: 0 },
+        has_more: false,
+      },
+      (opts) => calls.push(opts),
+    );
+    try {
+      renderPage();
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Host Update Queued"));
+      expect(document.body.textContent).toContain("Waiting for active jobs before Live Extension update.");
+      expect(calls[0]).toEqual({ params: { query: { filter: "all", before: undefined, limit: 50 } } });
     } finally {
       restore();
     }

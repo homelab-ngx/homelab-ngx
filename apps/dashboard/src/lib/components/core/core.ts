@@ -120,9 +120,14 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** The verified running Live Extension version (distinct from a version selected on disk awaiting restart). */
+export function liveExtensionRunning(image: ImageStatus): string {
+  return image.core.running || image.core.active || "";
+}
+
 /** The newer of the image and the core: what a release and a changelog entry are compared with. */
 export function runningVersion(image: ImageStatus): string {
-  const core = image.core.active;
+  const core = liveExtensionRunning(image);
   if (!core || !image.booted) return core || image.booted;
   return compareVersions(core, image.booted) > 0 ? core : image.booted;
 }
@@ -176,15 +181,21 @@ export function osImageAvailable(image: ImageStatus): string {
 
 /** Available Live Extension version (staged or in the latest release), if newer than active. */
 export function liveExtensionAvailable(image: ImageStatus): string {
-  if (image.core.available[0]) return image.core.available[0];
-  if (image.release.latest && image.core.active && compareVersions(image.release.latest, image.core.active) > 0) return image.release.latest;
+  const pending = image.core.pending_reboot || image.core.pending_restart;
+  const staged = image.core.available.find((v) => v !== pending);
+  if (staged) return staged;
+  const cur = liveExtensionRunning(image);
+  if (image.release.latest && cur && compareVersions(image.release.latest, cur) > 0 && image.release.latest !== pending) {
+    return image.release.latest;
+  }
   return "";
 }
 
-/** What the page says first: waiting for a reboot, an update, or nothing to do. */
+/** What the page says first: waiting for a reboot, restart, update, or nothing to do. */
 export function headline(image: ImageStatus): Headline {
   const pending = pendingVersion(image);
   if (image.pending_reboot) return { tone: "info", state: "Pending reboot", version: pending };
+  if (image.core.pending_restart) return { tone: "info", state: "Pending restart", version: image.core.pending_restart };
   const update = updateOf(image);
   if (update) return { tone: "info", state: "Staged", version: update.version, reboot: update.reboot };
   const release = availableRelease(image);

@@ -556,6 +556,7 @@ func (s *Service) Run(ctx context.Context) error {
 	s.qMu.Unlock()
 
 	defer func() {
+		s.closeSubscribers()
 		s.qMu.Lock()
 		// Cancel in-flight handoffs so Validate does not linger during shutdown;
 		// running jobs observe bgCtx cancellation and stay Running in SQLite so

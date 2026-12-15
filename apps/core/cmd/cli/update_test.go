@@ -343,3 +343,54 @@ func TestUpdateExtensionNowAndQueuedJobFollow(t *testing.T) {
 		t.Fatalf("expected wait_for_jobs=false, got %+v", gotBody)
 	}
 }
+
+func TestUpdateStatusUsesVerifiedCoreExtensionFieldsFromAPI(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/system-updates/image", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{
+			"booted": "0.7.0",
+			"installed": [
+				{"version": "0.8.0", "state": "pending", "tries_left": 3},
+				{"version": "0.7.0", "state": "booted"}
+			],
+			"available": [],
+			"pending_reboot": true,
+			"core": {
+				"active": "0.7.1",
+				"running": "0.7.0",
+				"pending_restart": "0.7.1",
+				"pending_reboot": "0.8.0",
+				"installed": ["0.7.1", "0.7.0", "0.6.9"],
+				"available": ["0.8.0"],
+				"failed": ["0.7.2"]
+			},
+			"release": {"latest": "0.8.0", "image": "0.8.0"}
+		}`)
+	})
+	mux.HandleFunc("GET /api/system/power", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"phase":"idle","steps":[],"busy":[],"boot_id":"b1","expected_seconds":90}`)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "update", "status") })
+	if err != nil {
+		t.Fatalf("update status: %v", err)
+	}
+	for _, want := range []string{
+		"Live Extension\n",
+		"  Active:          0.7.0\n",
+		"  Pending restart: 0.7.1\n",
+		"  Pending reboot:  0.8.0\n",
+		"  Fallback:        0.6.9\n",
+		"  Failed:          0.7.2\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("update status missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Staged:          0.8.0") {
+		t.Errorf("deferred extension 0.8.0 should not also appear as Staged:\n%s", out)
+	}
+}

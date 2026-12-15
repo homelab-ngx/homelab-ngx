@@ -13,6 +13,7 @@
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime, shortRev } from "#lib/format.ts";
   import { cancelJob, fetchJobs, jobKeys } from "#lib/jobs.ts";
+  import { liveJobs } from "#lib/live-jobs.svelte.ts";
   import { fetchPower, powerKey } from "#lib/power.ts";
 
   const deploys = createQuery(() => ({
@@ -128,8 +129,8 @@
 
   const activeJobsQuery = createQuery(() => ({
     queryKey: jobKeys.snapshot,
-    queryFn: () => fetchJobs("active", 20),
-    refetchInterval: poll.normal,
+    queryFn: () => fetchJobs("all"),
+    refetchInterval: () => (liveJobs.connected ? false : poll.normal),
   }));
   const queuedUpdate = $derived(
     (activeJobsQuery.data?.jobs ?? []).find(

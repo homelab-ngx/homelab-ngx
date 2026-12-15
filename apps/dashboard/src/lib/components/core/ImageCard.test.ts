@@ -165,4 +165,32 @@ describe("ImageCard", () => {
       post.mockRestore();
     }
   });
+
+  it("distinguishes running Live Extension version from pending restart and deferred pending reboot versions", () => {
+    const field = (name: string) => [...document.querySelectorAll("dt")].find((d) => d.textContent === name)?.nextElementSibling?.textContent;
+    show(
+      img({
+        booted: "0.7.0",
+        core: { active: "0.7.1", running: "0.7.0", pending_restart: "0.7.1", installed: ["0.7.1", "0.7.0"], available: [] },
+      }),
+    );
+    expect(field("Live Extension")).toBe("0.7.0");
+    expect(text()).toContain("Pending restart 0.7.1");
+    expect(text()).toContain("Pending restart");
+    cleanup();
+
+    show(
+      img({
+        booted: "0.7.0",
+        pending_reboot: true,
+        installed: [
+          { version: "0.8.0", state: "pending" },
+          { version: "0.7.0", state: "booted" },
+        ],
+        core: { active: "0.7.0", running: "0.7.0", pending_reboot: "0.8.0", installed: ["0.7.0"], available: ["0.8.0"] },
+      }),
+    );
+    expect(field("Live Extension")).toBe("0.7.0");
+    expect(text()).toContain("Pending reboot 0.8.0");
+  });
 });

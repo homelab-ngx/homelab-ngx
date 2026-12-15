@@ -541,3 +541,32 @@ func TestNotificationsAndJobsRedactForStackCallers(t *testing.T) {
 		t.Fatalf("stack caller should not be allowed to POST /api/jobs/{id}/read")
 	}
 }
+
+func TestJobsNotifyHostInstallFailureUsesHostUpdateCodeAndTitle(t *testing.T) {
+	ctx := context.Background()
+	svc, notifier, _, _ := newJobsWithNotifier(t, "https://homelab.example", nil)
+
+	j, err := svc.Create(ctx, jobs.CreateRequest{
+		Feature:   "updates",
+		Action:    "update.install",
+		Target:    jobs.JobTarget{Kind: "host", ID: "release", Label: "Host Release"},
+		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		State:     jobs.StateRunning,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := svc.Finish(ctx, j.ID, jobs.FinishRequest{
+		State: jobs.StateFailed,
+		Error: &jobs.JobError{Code: "failed", Message: "checksum mismatch"},
+	}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	entries, err := notifier.Log(ctx, 0, 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected 1 notification entry, got %+v (err=%v)", entries, err)
+	}
+	if entries[0].Code != notifications.CodeHostUpdateFailed || entries[0].Title != "Host update failed" {
+		t.Fatalf("got code=%q title=%q, want host_update_failed / Host update failed", entries[0].Code, entries[0].Title)
+	}
+}

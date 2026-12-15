@@ -1,9 +1,10 @@
 import { QueryClient, type InfiniteData } from "@tanstack/svelte-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { jobKeys, type Job, type JobListResponse } from "./jobs.ts";
 import { LiveJobFollow, LiveJobs, type JobsStreamSource } from "./live-jobs.svelte.ts";
 
 class FakeSource implements JobsStreamSource {
+  readyState = 1;
   listeners = new Map<string, (e: Event) => void>();
   onerror: ((e: Event) => void) | null = null;
   closed = false;
@@ -13,11 +14,13 @@ class FakeSource implements JobsStreamSource {
   }
   close() {
     this.closed = true;
+    this.readyState = 2;
   }
   emit(type: string, payload: unknown) {
     this.listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify(payload) }));
   }
-  fail() {
+  fail(closed = false) {
+    if (closed) this.readyState = 2;
     this.onerror?.(new Event("error"));
   }
 }
@@ -88,6 +91,68 @@ describe("LiveJobs", () => {
     live.close();
     expect(fake.closed).toBe(true);
     expect(live.connected).toBe(false);
+  });
+
+  it("refreshes cached job list pages when a reconnect snapshot reports post-restart state changes", () => {
+    const client = new QueryClient();
+    const fake = new FakeSource();
+    const live = new LiveJobs();
+
+    const runningRestore = makeJob(7, "running", { feature: "restore", action: "restore.stacks" });
+    const seededAll: InfiniteData<JobListResponse, number | undefined> = {
+      pages: [{ jobs: [runningRestore], counts: { running: 1, queued: 0, unread_failed: 0 }, has_more: false }],
+      pageParams: [undefined],
+    };
+    const seededActive: InfiniteData<JobListResponse, number | undefined> = {
+      pages: [{ jobs: [runningRestore], counts: { running: 1, queued: 0, unread_failed: 0 }, has_more: false }],
+      pageParams: [undefined],
+    };
+    client.setQueryData(jobKeys.list("all"), seededAll);
+    client.setQueryData(jobKeys.list("active"), seededActive);
+
+    live.open(client, () => fake);
+    const interruptedRestore = makeJob(7, "interrupted", { feature: "restore", action: "restore.stacks" });
+    fake.emit("snapshot", {
+      jobs: [interruptedRestore],
+      counts: { running: 0, queued: 0, unread_failed: 1 },
+      has_more: false,
+    });
+
+    expect(client.getQueryData<InfiniteData<JobListResponse, number | undefined>>(jobKeys.list("all"))?.pages[0]?.jobs[0]?.state).toBe("interrupted");
+    expect(client.getQueryData<InfiniteData<JobListResponse, number | undefined>>(jobKeys.list("all"))?.pages[0]?.counts.unread_failed).toBe(1);
+    expect(client.getQueryData<InfiniteData<JobListResponse, number | undefined>>(jobKeys.list("active"))?.pages[0]?.jobs).toEqual([]);
+    live.close();
+  });
+
+  it("reopens EventSource with backoff after permanent close (502 during daemon restart)", () => {
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient();
+      const sources: FakeSource[] = [];
+      const live = new LiveJobs();
+      live.open(client, () => {
+        const s = new FakeSource();
+        sources.push(s);
+        return s;
+      });
+      expect(sources).toHaveLength(1);
+      sources[0]!.emit("snapshot", { jobs: [makeJob(7, "running")], counts: { running: 1, queued: 0, unread_failed: 0 }, has_more: false });
+      expect(live.connected).toBe(true);
+
+      // Simulate 502 Bad Gateway from Caddy while daemon restarts (readyState === 2).
+      sources[0]!.fail(true);
+      expect(live.connected).toBe(false);
+      expect(sources[0]!.closed).toBe(true);
+
+      vi.advanceTimersByTime(2_000);
+      expect(sources).toHaveLength(2);
+      sources[1]!.emit("snapshot", { jobs: [makeJob(7, "interrupted")], counts: { running: 0, queued: 0, unread_failed: 1 }, has_more: false });
+      expect(live.connected).toBe(true);
+      expect(client.getQueryData<JobListResponse>(jobKeys.snapshot)?.jobs[0]?.state).toBe("interrupted");
+      live.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

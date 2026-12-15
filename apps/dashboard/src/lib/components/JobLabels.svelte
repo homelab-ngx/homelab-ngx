@@ -76,6 +76,7 @@
     "restore.stack": "Restore Stack",
     "restore.stacks": "Restore Stacks",
     "restore.server": "Restore Server Settings",
+    "restore.settings": "Restore Server Settings",
     "update.download": "Download Host Update",
     "update.build": "Build Host Update",
     "update.extension": "Live Extension Update",

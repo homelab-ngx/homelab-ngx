@@ -66,8 +66,14 @@
     refetchInterval: () => (liveJobs.connected ? false : poll.normal),
   }));
 
+  const snapshotQuery = createQuery(() => ({
+    queryKey: jobKeys.snapshot,
+    queryFn: () => fetchJobs("all"),
+    refetchInterval: () => (liveJobs.connected ? false : poll.normal),
+  }));
+
   const jobs = $derived(list.data?.pages.flatMap((p) => p.jobs) ?? []);
-  const counts = $derived(list.data?.pages[0]?.counts ?? { running: 0, queued: 0, unread_failed: 0 });
+  const counts = $derived(snapshotQuery.data?.counts ?? list.data?.pages[0]?.counts ?? { running: 0, queued: 0, unread_failed: 0 });
 
   // Selected job detail (from ?job=<id>) with dedicated SSE follow stream when active.
   const follower = new LiveJobFollow();

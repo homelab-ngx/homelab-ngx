@@ -5,11 +5,13 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage"
 )
 
@@ -456,5 +458,159 @@ func TestBootJobInterruptedByRebootCreatesFreshBootJob(t *testing.T) {
 	}
 	if bjs[0].ID == oldBootID || bjs[0].State != jobs.StateCompleted {
 		t.Errorf("new boot job = %+v, want completed", bjs[0])
+	}
+}
+
+func TestBootJobEndToEndDelayedStorageNotificationReadSyncAndRecovery(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newRuntime(t)
+	ctx := context.Background()
+	svc.healthTimeout = 0
+	svc.healthEvery = time.Millisecond
+	svc.probe = func(context.Context, string) error { return nil }
+
+	if err := svc.Remove(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+
+	mountPath := filepath.Join(t.TempDir(), "cache")
+	appRoot := filepath.Join(mountPath, "homelab", "stacks")
+	ad := &fakeAppData{info: storage.AppDataInfo{
+		Path:      appRoot,
+		PoolUUID:  "cache-uuid",
+		PoolLabel: "Cache",
+		PoolRole:  storage.RoleCache,
+		MountPath: mountPath,
+		Mounted:   true,
+	}}
+	svc.UseAppData(ad)
+
+	// Track per-stack running state so starting alpha does not mark beta as already running.
+	runningStacks := map[string]bool{}
+	for _, stName := range []string{"alpha", "beta", "gamma"} {
+		name := stName
+		unit := unitName(name)
+		h.On("systemd-run", "--unit="+unit).Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+			h.mu.Lock()
+			h.running = true
+			runningStacks[name] = true
+			h.mu.Unlock()
+			return cmdrunner.Result{}, nil
+		})
+		h.On("systemctl", "stop", unit).Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+			h.mu.Lock()
+			runningStacks[name] = false
+			h.mu.Unlock()
+			return cmdrunner.Result{}, nil
+		})
+		h.On("systemctl", "is-active", unit).Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+			h.mu.Lock()
+			up := runningStacks[name]
+			h.mu.Unlock()
+			if up {
+				return cmdrunner.Result{Stdout: "active\n"}, nil
+			}
+			return cmdrunner.Result{ExitCode: 3, Stdout: "inactive\n"}, nil
+		})
+	}
+
+	addBuiltStack(t, svc, fs, h, "alpha", true)
+	addBuiltStack(t, svc, fs, h, "beta", true)
+	addBuiltStack(t, svc, fs, h, "gamma", false) // disabled (autostart=false)
+
+	// Wire real notifications.Notifier + jobs.Service before simulating boot.
+	notifier := notifications.New(notifications.Config{LinkBase: "https://homelab.example"}, notifications.NewDBStore(svc.st), nil)
+	svc.notifier = notifier
+
+	// Unmount Cache before boot so autostart stacks wait on delayed storage; beta will fail health check.
+	ad.set(storage.AppDataInfo{
+		Path:      appRoot,
+		PoolUUID:  "cache-uuid",
+		PoolLabel: "Cache",
+		PoolRole:  storage.RoleCache,
+		MountPath: mountPath,
+		Mounted:   false,
+	})
+	h.mu.Lock()
+	h.deadUnits["beta.service"] = true
+	h.mu.Unlock()
+
+	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j.SetBootID("boot-e2e-1")
+	j.UseNotifier(notifier)
+	svc.bootID = func() string { return "boot-e2e-1" }
+	svc.UseJobs(j)
+
+	svc.StartWanted(ctx)
+
+	// While storage is unmounted, boot job is running with 0/2 ready and gamma excluded.
+	bjs := bootJobsIn(t, j)
+	if len(bjs) != 1 || bjs[0].State != jobs.StateRunning || len(bjs[0].Items) != 2 {
+		t.Fatalf("boot job while storage unmounted = %+v, want 1 running with 2 items", bjs)
+	}
+	bootID := bjs[0].ID
+
+	// Mount delayed storage -> alpha succeeds, beta fails -> boot job finishes partially_completed.
+	ad.set(storage.AppDataInfo{
+		Path:      appRoot,
+		PoolUUID:  "cache-uuid",
+		PoolLabel: "Cache",
+		PoolRole:  storage.RoleCache,
+		MountPath: mountPath,
+		Mounted:   true,
+	})
+	svc.OnArrayMounted(ctx, mountPath, "Cache")
+
+	got, err := j.Get(ctx, bootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != jobs.StatePartiallyCompleted || got.Severity != jobs.SeverityError || !got.ProblemOpen {
+		t.Fatalf("boot job after mount = state:%s sev:%s open:%v (%+v)", got.State, got.Severity, got.ProblemOpen, got)
+	}
+
+	// Exactly ONE notification listing beta (not alpha or disabled gamma) with error severity.
+	snap, err := notifier.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Open) != 1 {
+		t.Fatalf("expected 1 open notification problem, got %+v", snap.Open)
+	}
+	prob, ok := snap.Open["boot-stacks:boot-e2e-1"]
+	if !ok || prob.Level != notifications.LevelError || prob.JobID == nil || *prob.JobID != bootID {
+		t.Fatalf("boot problem = %+v", prob)
+	}
+	entries, _ := notifier.Log(ctx, 0, 10)
+	if len(entries) != 1 || !strings.Contains(entries[0].Body, "beta") || strings.Contains(entries[0].Body, "alpha") || strings.Contains(entries[0].Body, "gamma") {
+		t.Fatalf("boot notification log = %+v", entries)
+	}
+
+	// Shared read status: reading in Jobs clears both unread marks while leaving problem Open.
+	if _, err := j.MarkReadJob(ctx, bootID); err != nil {
+		t.Fatal(err)
+	}
+	counts, _ := j.Counts(ctx)
+	snap, _ = notifier.Snapshot(ctx)
+	if counts.UnreadFailed != 0 || snap.Open["boot-stacks:boot-e2e-1"].ReadAt == nil || len(snap.Open) != 1 {
+		t.Fatalf("after read sync: unread_failed=%d snap.Open=%+v", counts.UnreadFailed, snap.Open)
+	}
+
+	// Fix beta and start it -> resolves boot-stacks:boot-e2e-1 while preserving the boot job in history.
+	h.mu.Lock()
+	delete(h.deadUnits, "beta.service")
+	h.mu.Unlock()
+	if _, err := svc.Start(ctx, "beta"); err != nil {
+		t.Fatalf("retry start beta: %v", err)
+	}
+	waitIdle(t, svc, "beta")
+
+	snap, _ = notifier.Snapshot(ctx)
+	if len(snap.Open) != 0 {
+		t.Fatalf("expected boot problem resolved after beta recovered, still open: %+v", snap.Open)
+	}
+	after, _ := j.Get(ctx, bootID)
+	if after.State != jobs.StatePartiallyCompleted || after.ProblemOpen {
+		t.Fatalf("earlier boot job should be preserved with problem_open=false, got %+v", after)
 	}
 }

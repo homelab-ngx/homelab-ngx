@@ -334,7 +334,7 @@ func buildJobProblem(job Job) notifications.Problem {
 		prob.Fields = fields
 		prob.Detail = errMsg
 		return prob
-	case "update.image", "update.host":
+	case "update.image", "update.host", "update.install":
 		if job.State == StateRolledBack {
 			prob.Code = notifications.CodeHostUpdateRolledBack
 			prob.Title = "Host update rolled back"
@@ -465,7 +465,7 @@ func jobActionDisplay(action string) string {
 		return "Live Extension Update"
 	case "update.image":
 		return "OS Image Update"
-	case "update.host":
+	case "update.host", "update.install":
 		return "Host Update"
 	case "storage.disk_remove":
 		return "Remove Disk"
@@ -473,6 +473,10 @@ func jobActionDisplay(action string) string {
 		return "Security Audit"
 	case "system.boot_stacks":
 		return "Starting Stacks"
+	case "power.reboot":
+		return "Reboot Host"
+	case "power.poweroff":
+		return "Shut Down Host"
 	default:
 		return action
 	}

@@ -2,9 +2,11 @@ package stacks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
@@ -117,6 +119,7 @@ func (s *Service) initBootJob(ctx context.Context, boot string, newBoot bool, ro
 		// example, no stacks had autostart enabled).
 		return
 	}
+	s.resolvePriorBootProblems(ctx, boot)
 
 	var eligible []store.Stack
 	for _, r := range rows {
@@ -535,5 +538,68 @@ func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, ms
 	}
 	if len(updated) > 0 {
 		_, _ = j.UpsertItems(ctx, job.ID, updated)
+	}
+}
+
+func (s *Service) resolvePriorBootProblems(ctx context.Context, currentBoot string) {
+	if s.notifier == nil {
+		return
+	}
+	open, err := s.notifier.OpenProblems(ctx)
+	if err != nil {
+		return
+	}
+	curKey := "boot-stacks:" + currentBoot
+	for _, p := range open {
+		if strings.HasPrefix(p.Key, "boot-stacks:") && p.Key != curKey {
+			_, _ = s.notifier.Resolve(ctx, p.Key)
+		}
+	}
+}
+
+// resolveBootProblemIfRecovered closes the current boot's boot-stacks problem
+// once every stack that failed during boot startup is either running cleanly or
+// no longer an autostart stack.
+func (s *Service) resolveBootProblemIfRecovered(ctx context.Context, justStarted string) {
+	j := s.jobsService()
+	if j == nil || s.notifier == nil {
+		return
+	}
+	boot := s.bootID()
+	if boot == "" {
+		return
+	}
+	jb, err := j.ByDedupeKey(ctx, bootJobDedupeKey(boot))
+	if err != nil || !jb.State.IsFailure() || jb.ProblemKey == "" {
+		return
+	}
+	if !jb.ProblemOpen {
+		return
+	}
+	for _, it := range jb.Items {
+		switch it.State {
+		case jobs.ItemFailed, jobs.ItemInterrupted, jobs.ItemUnknown:
+		default:
+			continue
+		}
+		if it.Key == justStarted {
+			continue
+		}
+		row, err := s.st.Queries().GetStack(ctx, it.Key)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return
+		}
+		if row.Autostart == 0 {
+			continue
+		}
+		if !s.isRunning(ctx, it.Key) {
+			return
+		}
+	}
+	if _, err := s.notifier.Resolve(ctx, jb.ProblemKey); err != nil {
+		s.log.Warn("boot stacks problem not resolved after recovery", "key", jb.ProblemKey, "error", err)
 	}
 }

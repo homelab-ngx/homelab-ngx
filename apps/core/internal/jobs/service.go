@@ -927,6 +927,15 @@ func (s *Service) addSubscriber(jobID int64) (<-chan Event, func()) {
 	return sub.ch, cancel
 }
 
+func (s *Service) closeSubscribers() {
+	s.subMu.Lock()
+	for sub := range s.subs {
+		delete(s.subs, sub)
+		close(sub.ch)
+	}
+	s.subMu.Unlock()
+}
+
 func (s *Service) publish(job Job) {
 	ev := Event{Job: job}
 	s.subMu.Lock()
