@@ -218,15 +218,17 @@ func (s *Service) runAuditJob(ctx context.Context, rc *jobs.RunContext) jobs.Run
 	}
 
 	idStr := strconv.FormatInt(id, 10)
-	_ = rc.BindFeatureRecord(context.Background(), "security_audit", idStr)
-	_ = rc.SetLinks(context.Background(), jobs.JobLinks{
-		FeatureRecordKind: "security_audit",
-		FeatureRecordID:   idStr,
-		FeaturePath:       auditPath,
-	})
+	initStep := string(AreaExposure)
 	tot := int64(len(areas) + 1)
-	_ = rc.SetStep(context.Background(), string(AreaExposure))
-	_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressItems, Current: 0, Total: &tot})
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{
+			FeatureRecordKind: "security_audit",
+			FeatureRecordID:   idStr,
+			FeaturePath:       auditPath,
+		},
+		Step:     &initStep,
+		Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: 0, Total: &tot},
+	})
 
 	s.mu.Lock()
 	s.activeID = id
@@ -241,15 +243,17 @@ func (s *Service) runAuditJob(ctx context.Context, rc *jobs.RunContext) jobs.Run
 
 func (s *Service) attachStepHookLocked(rc *jobs.RunContext) {
 	s.onStep = func(area Area, done, total int) {
-		_ = rc.SetStep(context.Background(), string(area))
+		step := string(area)
+		upd := jobs.ProgressUpdate{Step: &step}
 		if total > 0 {
 			tot := int64(total)
-			_ = rc.SetProgress(context.Background(), &jobs.JobProgress{
+			upd.Progress = &jobs.JobProgress{
 				Kind:    jobs.ProgressItems,
 				Current: int64(done),
 				Total:   &tot,
-			})
+			}
 		}
+		rc.ReportProgress(upd)
 	}
 }
 

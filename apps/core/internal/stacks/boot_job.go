@@ -211,7 +211,7 @@ func (s *Service) bootJobItemTerminal(name string) (jobs.JobItemState, bool) {
 	return it.State, isTerminalItemState(it.State)
 }
 
-func (s *Service) bootJobUpdateItem(name string, mutate func(*jobs.ItemSpec)) {
+func (s *Service) bootJobUpdateItem(name string, lazy bool, mutate func(*jobs.ItemSpec) bool) {
 	j := s.jobsService()
 	if j == nil {
 		return
@@ -227,7 +227,10 @@ func (s *Service) bootJobUpdateItem(name string, mutate func(*jobs.ItemSpec)) {
 		s.bootJobMu.Unlock()
 		return
 	}
-	mutate(&it)
+	if !mutate(&it) {
+		s.bootJobMu.Unlock()
+		return
+	}
 	bt.items[name] = it
 	id := bt.id
 	total := int64(len(bt.order))
@@ -244,28 +247,33 @@ func (s *Service) bootJobUpdateItem(name string, mutate func(*jobs.ItemSpec)) {
 	}
 	s.bootJobMu.Unlock()
 
-	_, _ = j.UpsertItems(context.Background(), id, []jobs.ItemSpec{it})
 	upd := jobs.ProgressUpdate{
 		Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: ready, Total: &total},
+		Items:    []jobs.ItemSpec{it},
 	}
 	if curStep != "" {
 		upd.Step = &curStep
+	}
+	if lazy {
+		j.ReportProgress(id, upd)
+		return
 	}
 	_, _ = j.UpdateProgress(context.Background(), id, upd)
 }
 
 func (s *Service) bootJobSetWaiting(name, code, detail string) {
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
+	s.bootJobUpdateItem(name, false, func(it *jobs.ItemSpec) bool {
 		it.State = jobs.ItemQueued
 		it.Step = "queued"
 		it.Wait = &jobs.JobWait{Code: code, Detail: detail}
 		it.Error = nil
+		return true
 	})
 }
 
 func (s *Service) bootJobSetStarting(name string) {
 	now := s.now()
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
+	s.bootJobUpdateItem(name, false, func(it *jobs.ItemSpec) bool {
 		it.State = jobs.ItemRunning
 		it.Step = string(StackStepStart)
 		it.Wait = nil
@@ -274,6 +282,7 @@ func (s *Service) bootJobSetStarting(name string) {
 			it.StartedAt = &now
 		}
 		it.FinishedAt = nil
+		return true
 	})
 }
 
@@ -281,17 +290,19 @@ func (s *Service) bootJobSetStep(name string, step StackStep) {
 	if step == "" {
 		return
 	}
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
-		if it.State != jobs.ItemRunning {
-			return
+	stepStr := string(step)
+	s.bootJobUpdateItem(name, true, func(it *jobs.ItemSpec) bool {
+		if it.State != jobs.ItemRunning || it.Step == stepStr {
+			return false
 		}
-		it.Step = string(step)
+		it.Step = stepStr
+		return true
 	})
 }
 
 func (s *Service) bootJobSetReady(name string, attemptID int64) {
 	now := s.now()
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
+	s.bootJobUpdateItem(name, false, func(it *jobs.ItemSpec) bool {
 		it.State = jobs.ItemCompleted
 		it.Step = "done"
 		it.Wait = nil
@@ -304,6 +315,7 @@ func (s *Service) bootJobSetReady(name string, attemptID int64) {
 			it.FeatureRecordKind = "stack_update"
 			it.FeatureRecordID = strconv.FormatInt(attemptID, 10)
 		}
+		return true
 	})
 }
 
@@ -312,7 +324,7 @@ func (s *Service) bootJobSetFailed(name, code, msg string, attemptID int64) {
 	if code == "" {
 		code = resultFailed
 	}
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
+	s.bootJobUpdateItem(name, false, func(it *jobs.ItemSpec) bool {
 		it.State = jobs.ItemFailed
 		it.Wait = nil
 		it.Error = &jobs.JobError{Code: code, Message: msg}
@@ -324,17 +336,19 @@ func (s *Service) bootJobSetFailed(name, code, msg string, attemptID int64) {
 			it.FeatureRecordKind = "stack_update"
 			it.FeatureRecordID = strconv.FormatInt(attemptID, 10)
 		}
+		return true
 	})
 }
 
 func (s *Service) bootJobSetSkipped(name string) {
 	now := s.now()
-	s.bootJobUpdateItem(name, func(it *jobs.ItemSpec) {
+	s.bootJobUpdateItem(name, false, func(it *jobs.ItemSpec) bool {
 		it.State = jobs.ItemSkipped
 		it.Step = "done"
 		it.Wait = nil
 		it.Error = nil
 		it.FinishedAt = &now
+		return true
 	})
 }
 

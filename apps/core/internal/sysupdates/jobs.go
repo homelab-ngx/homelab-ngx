@@ -311,7 +311,6 @@ func (m *Module) runDeployJob(ctx context.Context, rc *jobs.RunContext, kind str
 		}
 	}
 
-	_ = rc.BindFeatureRecord(context.Background(), "core_deploy", strconv.FormatInt(d.Id, 10))
 	_ = rc.SetLinks(context.Background(), jobs.JobLinks{
 		FeatureRecordKind: "core_deploy",
 		FeatureRecordID:   strconv.FormatInt(d.Id, 10),
@@ -344,17 +343,19 @@ func (m *Module) followDeploy(ctx context.Context, rc *jobs.RunContext, deployID
 					stagingLocked = true
 					_ = rc.SetCancellable(context.Background(), false)
 				}
-				_ = rc.SetStep(context.Background(), d.Step)
+				step := d.Step
+				upd := jobs.ProgressUpdate{Step: &step}
 				if len(d.Steps) > 0 {
 					if idx := slices.Index(d.Steps, d.Step); idx >= 0 {
 						tot := int64(len(d.Steps))
-						_ = rc.SetProgress(context.Background(), &jobs.JobProgress{
+						upd.Progress = &jobs.JobProgress{
 							Kind:    jobs.ProgressSteps,
 							Current: int64(idx + 1),
 							Total:   &tot,
-						})
+						}
 					}
 				}
+				rc.ReportProgress(upd)
 			}
 			if d.Result != DeployRunning {
 				return m.deployRunResult(d), true

@@ -182,10 +182,13 @@ func (s *Service) runBuildJob(ctx context.Context, rc *jobs.RunContext, name str
 	}()
 
 	recID := name + ":" + rev
-	_ = rc.BindFeatureRecord(context.Background(), "draft_build", recID)
+	prepareStep := "prepare"
 	totalSteps := int64(2)
-	_ = rc.SetStep(context.Background(), "prepare")
-	_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: 1, Total: &totalSteps})
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links:    &jobs.JobLinks{FeatureRecordKind: "draft_build", FeatureRecordID: recID},
+		Step:     &prepareStep,
+		Progress: &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: 1, Total: &totalSteps},
+	})
 
 	s.storeBuild(context.Background(), name, b.view)
 
@@ -203,8 +206,11 @@ func (s *Service) runBuildJob(ctx context.Context, rc *jobs.RunContext, name str
 		OnLine: line,
 		OnStart: func(_, spec, nixpkgs string) {
 			line(fmt.Sprintf("%s With nixpkgs %s (%s)", time.Now().Format("15:04:05"), spec, short(nixpkgs)))
-			_ = rc.SetStep(context.Background(), "build")
-			_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: 2, Total: &totalSteps})
+			buildStep := "build"
+			rc.ReportProgress(jobs.ProgressUpdate{
+				Step:     &buildStep,
+				Progress: &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: 2, Total: &totalSteps},
+			})
 		},
 	})
 

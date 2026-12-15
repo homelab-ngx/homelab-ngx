@@ -212,17 +212,20 @@ func (s *Service) runDiskRemoveJob(ctx context.Context, rc *jobs.RunContext, uui
 	}
 
 	recordID := uuid + ":" + rec.Disk
-	_ = rc.BindFeatureRecord(context.Background(), "storage_removal", recordID)
-	_ = rc.SetLinks(context.Background(), jobs.JobLinks{
-		FeatureRecordKind: "storage_removal",
-		FeatureRecordID:   recordID,
-		FeaturePath:       "/storage",
-	})
-	_ = rc.SetStep(context.Background(), "moving")
+	movingStep := "moving"
+	initUpd := jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{
+			FeatureRecordKind: "storage_removal",
+			FeatureRecordID:   recordID,
+			FeaturePath:       "/storage",
+		},
+		Step: &movingStep,
+	}
 	if rec.Total > 0 {
 		tot := int64(rec.Total)
-		_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressBytes, Current: 0, Total: &tot})
+		initUpd.Progress = &jobs.JobProgress{Kind: jobs.ProgressBytes, Current: 0, Total: &tot}
 	}
+	_ = rc.UpdateProgress(context.Background(), initUpd)
 
 	op := s.startWithHooks(context.Background(), rec, rc)
 	s.invalidate()
@@ -260,15 +263,18 @@ func (s *Service) attachOpHooks(op *poolOp, rc *jobs.RunContext) {
 	id := rc.Job.ID
 	op.view.JobId = &id
 	op.onPhase = func(phase string) {
-		_ = rc.SetStep(context.Background(), phase)
+		p := phase
+		rc.ReportProgress(jobs.ProgressUpdate{Step: &p})
 	}
 	op.onProgress = func(moved, total int64) {
 		if total > 0 {
 			tot := total
-			_ = rc.SetProgress(context.Background(), &jobs.JobProgress{
-				Kind:    jobs.ProgressBytes,
-				Current: moved,
-				Total:   &tot,
+			rc.ReportProgress(jobs.ProgressUpdate{
+				Progress: &jobs.JobProgress{
+					Kind:    jobs.ProgressBytes,
+					Current: moved,
+					Total:   &tot,
+				},
 			})
 		}
 	}

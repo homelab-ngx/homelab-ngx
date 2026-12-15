@@ -520,8 +520,9 @@ type ItemSpec struct {
 	FinishedAt        *time.Time
 }
 
-// ProgressUpdate updates an active job's step, measured progress, links, or cancellability.
-// Nil pointer fields leave the stored values unchanged.
+// ProgressUpdate updates an active job's step, measured progress, links,
+// cancellability, or grouped items in one transaction. Nil pointer fields leave
+// the stored values unchanged.
 type ProgressUpdate struct {
 	Step                    *string
 	Steps                   []string
@@ -530,6 +531,7 @@ type ProgressUpdate struct {
 	Links                   *JobLinks
 	ProblemKey              *string
 	CancellableWhileRunning *bool
+	Items                   []ItemSpec
 }
 
 // FinishRequest records the terminal state and outcome of an active job.

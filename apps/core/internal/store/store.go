@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -35,9 +36,10 @@ var ErrSchemaMismatch = errors.New("store: database schema version does not matc
 // Store is the SQLite runtime store. It is safe for concurrent use; several
 // processes (daemon, CLI) may each hold their own Store on the same file.
 type Store struct {
-	db  *sql.DB
-	q   *Queries
-	now func() time.Time
+	db        *sql.DB
+	q         *Queries
+	now       func() time.Time
+	txCommits atomic.Int64
 }
 
 // Open opens (and optionally migrates) the database at path.
@@ -126,8 +128,15 @@ func (s *Store) Tx(ctx context.Context, fn func(*Queries) error) error {
 		_ = tx.Rollback()
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.txCommits.Add(1)
+	return nil
 }
+
+// TxCommits returns the number of committed write transactions run through Tx.
+func (s *Store) TxCommits() int64 { return s.txCommits.Load() }
 
 // CheckpointTruncate copies the write-ahead log into the database and
 // truncates it to zero bytes. It fails when a reader keeps the checkpoint

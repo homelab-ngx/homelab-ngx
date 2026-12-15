@@ -98,9 +98,39 @@ type ReconcileDecision struct {
 type RunContext struct {
 	svc     *Service
 	ar      *activeRun
+	jobID   int64
 	secrets []string
 	Job     Job
 	Payload map[string]any
+}
+
+func (rc *RunContext) id() int64 {
+	if rc.jobID != 0 {
+		return rc.jobID
+	}
+	return rc.Job.ID
+}
+
+func (rc *RunContext) scrubItems(items []ItemSpec) []ItemSpec {
+	if len(rc.secrets) == 0 || len(items) == 0 {
+		return items
+	}
+	scrubbed := make([]ItemSpec, len(items))
+	for i, it := range items {
+		it.Label = RedactKnown(it.Label, rc.secrets...)
+		if it.Wait != nil {
+			w := *it.Wait
+			w.Detail = RedactKnown(w.Detail, rc.secrets...)
+			it.Wait = &w
+		}
+		if it.Error != nil {
+			e := *it.Error
+			e.Message = RedactKnown(e.Message, rc.secrets...)
+			it.Error = &e
+		}
+		scrubbed[i] = it
+	}
+	return scrubbed
 }
 
 // Redact scrubs known job secrets and standard credential patterns from s.
@@ -112,13 +142,35 @@ func (rc *RunContext) Redact(s string, extraSecrets ...string) string {
 	return RedactKnown(s, all...)
 }
 
-// SetStep updates the job's current step.
-func (rc *RunContext) SetStep(ctx context.Context, step string) error {
-	j, err := rc.svc.UpdateProgress(ctx, rc.Job.ID, ProgressUpdate{Step: &step})
+// UpdateProgress durably updates the job's step, progress, links, cancellability,
+// and/or grouped items in one transaction.
+func (rc *RunContext) UpdateProgress(ctx context.Context, upd ProgressUpdate) error {
+	if len(upd.Items) > 0 {
+		upd.Items = rc.scrubItems(upd.Items)
+	}
+	j, err := rc.svc.UpdateProgress(ctx, rc.id(), upd)
 	if err == nil {
 		rc.Job = j
 	}
 	return err
+}
+
+// ReportProgress queues a non-blocking, coalesced progress update for this job.
+// Safe to call from high-frequency callbacks such as child-process output readers
+// without blocking on SQLite.
+func (rc *RunContext) ReportProgress(upd ProgressUpdate) {
+	if rc == nil || rc.svc == nil {
+		return
+	}
+	if len(upd.Items) > 0 {
+		upd.Items = rc.scrubItems(upd.Items)
+	}
+	rc.svc.ReportProgress(rc.id(), upd)
+}
+
+// SetStep updates the job's current step.
+func (rc *RunContext) SetStep(ctx context.Context, step string) error {
+	return rc.UpdateProgress(ctx, ProgressUpdate{Step: &step})
 }
 
 // SetProgress updates the job's measured progress.
@@ -127,20 +179,12 @@ func (rc *RunContext) SetProgress(ctx context.Context, p *JobProgress) error {
 	if p == nil {
 		upd.ClearProgress = true
 	}
-	j, err := rc.svc.UpdateProgress(ctx, rc.Job.ID, upd)
-	if err == nil {
-		rc.Job = j
-	}
-	return err
+	return rc.UpdateProgress(ctx, upd)
 }
 
 // SetLinks attaches or updates feature record and safe log links.
 func (rc *RunContext) SetLinks(ctx context.Context, links JobLinks) error {
-	j, err := rc.svc.UpdateProgress(ctx, rc.Job.ID, ProgressUpdate{Links: &links})
-	if err == nil {
-		rc.Job = j
-	}
-	return err
+	return rc.UpdateProgress(ctx, ProgressUpdate{Links: &links})
 }
 
 // BindFeatureRecord durably persists the owning feature's attempt identifier
@@ -161,29 +205,7 @@ func (rc *RunContext) BindFeatureRecord(ctx context.Context, kind, id string) er
 // UpsertItems updates grouped item states for this job, scrubbing any known job
 // secrets from item labels, wait details, and error messages.
 func (rc *RunContext) UpsertItems(ctx context.Context, items []ItemSpec) error {
-	if len(rc.secrets) > 0 && len(items) > 0 {
-		scrubbed := make([]ItemSpec, len(items))
-		for i, it := range items {
-			it.Label = RedactKnown(it.Label, rc.secrets...)
-			if it.Wait != nil {
-				w := *it.Wait
-				w.Detail = RedactKnown(w.Detail, rc.secrets...)
-				it.Wait = &w
-			}
-			if it.Error != nil {
-				e := *it.Error
-				e.Message = RedactKnown(e.Message, rc.secrets...)
-				it.Error = &e
-			}
-			scrubbed[i] = it
-		}
-		items = scrubbed
-	}
-	j, err := rc.svc.UpsertItems(ctx, rc.Job.ID, items)
-	if err == nil {
-		rc.Job = j
-	}
-	return err
+	return rc.UpdateProgress(ctx, ProgressUpdate{Items: items})
 }
 
 // CancelRequested reports whether an explicit cancellation was requested for
@@ -214,7 +236,7 @@ func (rc *RunContext) SetCancellable(ctx context.Context, ok bool) error {
 		rc.ar.cancellable = ok
 	}
 	rc.svc.qMu.Unlock()
-	j, err := rc.svc.UpdateProgress(ctx, rc.Job.ID, ProgressUpdate{CancellableWhileRunning: &ok})
+	j, err := rc.svc.UpdateProgress(ctx, rc.id(), ProgressUpdate{CancellableWhileRunning: &ok})
 	if err == nil {
 		rc.Job = j
 	}
@@ -568,6 +590,7 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		s.qMu.Unlock()
 		s.runWG.Wait()
+		s.closeAllProgress()
 		s.qMu.Lock()
 		s.started = false
 		s.bgCtx = nil
@@ -1351,6 +1374,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	defer s.runWG.Done()
 	defer close(ar.done)
 	defer func() {
+		s.closeProgress(row.ID)
 		s.qMu.Lock()
 		delete(s.activeRuns, row.ID)
 		s.qMu.Unlock()
@@ -1539,6 +1563,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	rc := &RunContext{
 		svc:     s,
 		ar:      ar,
+		jobID:   row.ID,
 		secrets: secrets,
 		Job:     runningJob,
 		Payload: payload,
@@ -1552,6 +1577,7 @@ func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, pa
 	defer s.runWG.Done()
 	defer close(ar.done)
 	defer func() {
+		s.closeProgress(row.ID)
 		if ar.cancel != nil {
 			ar.cancel()
 		}
@@ -1568,6 +1594,7 @@ func (s *Service) runAdopted(execCtx context.Context, row store.Job, job Job, pa
 	rc := &RunContext{
 		svc:     s,
 		ar:      ar,
+		jobID:   row.ID,
 		secrets: secrets,
 		Job:     job,
 		Payload: payload,

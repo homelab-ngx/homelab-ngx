@@ -309,11 +309,13 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 				o.log.Line(line)
 				return
 			}
+			prevBuilt, prevToBuild := nix.buildCounts()
 			for _, l := range nix.apply(ev, s.now()) {
 				o.log.Line(l)
 			}
+			curBuilt, curToBuild := nix.buildCounts()
 			onProg := o.onProgress
-			if onProg != nil {
+			if onProg != nil && (curBuilt != prevBuilt || curToBuild != prevToBuild) {
 				steps := append([]StackStep(nil), o.steps...)
 				step := o.step
 				view := nix.view()

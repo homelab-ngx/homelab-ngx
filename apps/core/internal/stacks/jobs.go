@@ -293,16 +293,7 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 		return jobs.RunResult{State: jobs.StateFailed, OutcomeCode: code, ErrorCode: code, Error: msg}
 	}
 
-	jSvc := s.jobsService()
-	var lastStep string
-	var lastSteps []string
-	var lastProgAt time.Time
-	var lastBuilt, lastToBuild int
-
-	pushProgress := func(steps []StackStep, step StackStep, build *StackBuildProgress, force bool) {
-		if jSvc == nil {
-			return
-		}
+	pushProgress := func(steps []StackStep, step StackStep, build *StackBuildProgress, _ bool) {
 		strSteps := make([]string, len(steps))
 		for i, st := range steps {
 			strSteps[i] = string(st)
@@ -311,11 +302,6 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 
 		var prog *jobs.JobProgress
 		if build != nil && (build.ToBuild > 0 || build.Built > 0) {
-			now := time.Now()
-			if !force && build.Built == lastBuilt && build.ToBuild == lastToBuild && now.Sub(lastProgAt) < 500*time.Millisecond {
-				return
-			}
-			lastBuilt, lastToBuild, lastProgAt = build.Built, build.ToBuild, now
 			var total *int64
 			if build.ToBuild > 0 {
 				t := int64(build.ToBuild)
@@ -338,23 +324,14 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 			}
 		}
 
-		stepsChanged := !slices.Equal(strSteps, lastSteps)
-		if !force && stepStr == lastStep && !stepsChanged && prog == nil {
-			return
-		}
-		lastStep = stepStr
-		if stepsChanged {
-			lastSteps = strSteps
-		}
-
 		upd := jobs.ProgressUpdate{Progress: prog}
 		if stepStr != "" {
 			upd.Step = &stepStr
 		}
-		if stepsChanged && len(strSteps) > 0 {
+		if len(strSteps) > 0 {
 			upd.Steps = strSteps
 		}
-		_, _ = jSvc.UpdateProgress(context.Background(), rc.Job.ID, upd)
+		rc.ReportProgress(upd)
 	}
 
 	s.mu.Lock()

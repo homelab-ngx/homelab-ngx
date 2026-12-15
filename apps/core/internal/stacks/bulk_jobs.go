@@ -309,27 +309,26 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 		items[i].Error = nil
 		items[i].StartedAt = &startAt
 		items[i].FinishedAt = nil
-		_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
-		if j := s.jobsService(); j != nil {
-			_, _ = j.UpdateProgress(context.Background(), rc.Job.ID, jobs.ProgressUpdate{
-				Step:     &initialStep,
-				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
-			})
-		}
+		_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+			Step:     &initialStep,
+			Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
+			Items:    []jobs.ItemSpec{items[i]},
+		})
 
 		resKind, attemptID, err := s.runBulkStackItem(ctx, rc, action, name, func(step StackStep) {
 			if step == "" {
 				return
 			}
 			stepStr := string(step)
-			items[i].Step = stepStr
-			_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
-			if j := s.jobsService(); j != nil {
-				_, _ = j.UpdateProgress(context.Background(), rc.Job.ID, jobs.ProgressUpdate{
-					Step:     &stepStr,
-					Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
-				})
+			if items[i].Step == stepStr {
+				return
 			}
+			items[i].Step = stepStr
+			rc.ReportProgress(jobs.ProgressUpdate{
+				Step:     &stepStr,
+				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
+				Items:    []jobs.ItemSpec{items[i]},
+			})
 		})
 
 		if s.daemonStopping() {
@@ -352,8 +351,7 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 			items[i].State = jobs.ItemCanceled
 			items[i].Error = &jobs.JobError{Code: "canceled", Message: "Canceled by request."}
 			items[i].FinishedAt = &doneAt
-			_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
-			return markRemainingCanceled(i + 1)
+			return markRemainingCanceled(i)
 		} else {
 			failed++
 			code, msg := stackErrorCode(err)
@@ -368,12 +366,10 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 			items[i].Error = &jobs.JobError{Code: code, Message: msg}
 			items[i].FinishedAt = &doneAt
 		}
-		_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
-		if j := s.jobsService(); j != nil {
-			_, _ = j.UpdateProgress(context.Background(), rc.Job.ID, jobs.ProgressUpdate{
-				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
-			})
-		}
+		_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+			Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
+			Items:    []jobs.ItemSpec{items[i]},
+		})
 	}
 
 	doneStep := "done"

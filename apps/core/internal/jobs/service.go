@@ -51,6 +51,10 @@ type Service struct {
 	subMu sync.Mutex
 	subs  map[*subscriber]struct{}
 
+	progMu           sync.Mutex
+	progress         map[int64]*progressCoalescer
+	progressInterval time.Duration
+
 	qMu               sync.Mutex
 	handlers          map[string]ActionHandler
 	activeRuns        map[int64]*activeRun
@@ -85,6 +89,8 @@ func New(st *store.Store, log *slog.Logger) *Service {
 		now:              time.Now,
 		bootID:           readBootID(),
 		subs:             make(map[*subscriber]struct{}),
+		progress:         make(map[int64]*progressCoalescer),
+		progressInterval: defaultProgressInterval,
 		handlers:         make(map[string]ActionHandler),
 		activeRuns:       make(map[int64]*activeRun),
 		pendingFinishes:  make(map[int64]FinishRequest),
@@ -525,110 +531,43 @@ func (s *Service) Counts(ctx context.Context) (JobCounts, error) {
 	}, nil
 }
 
-// UpdateProgress updates step, progress, links, or runtime cancellability on a job.
+// UpdateProgress durably updates step, progress, links, cancellability, and/or
+// grouped items on a job in one transaction. When no persisted field changed,
+// it skips the write transaction and returns the current job.
 func (s *Service) UpdateProgress(ctx context.Context, id int64, upd ProgressUpdate) (Job, error) {
-	var row store.Job
-	err := s.st.Tx(ctx, func(q *store.Queries) error {
-		cur, err := q.GetJob(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		step := cur.Step
-		if upd.Step != nil {
-			step = strings.TrimSpace(*upd.Step)
-		}
-		stepsJSON := cur.StepsJson
-		if upd.Steps != nil {
-			encoded, err := encodeStrings(upd.Steps)
-			if err != nil {
-				return err
-			}
-			stepsJSON = encoded
-		}
-		progKind := cur.ProgressKind
-		progCur := cur.ProgressCurrent
-		progTotal := cur.ProgressTotal
-		if upd.ClearProgress {
-			progKind, progCur, progTotal = "", 0, nil
-		} else if upd.Progress != nil {
-			if !upd.Progress.Kind.Valid() {
-				return fmt.Errorf("%w: invalid progress kind %q", ErrInvalid, upd.Progress.Kind)
-			}
-			if upd.Progress.Current < 0 {
-				return fmt.Errorf("%w: progress current must be non-negative", ErrInvalid)
-			}
-			if upd.Progress.Total != nil && *upd.Progress.Total < 0 {
-				return fmt.Errorf("%w: progress total must be non-negative", ErrInvalid)
-			}
-			progKind = string(upd.Progress.Kind)
-			progCur = upd.Progress.Current
-			if upd.Progress.Total != nil {
-				t := *upd.Progress.Total
-				progTotal = &t
-			} else {
-				progTotal = nil
-			}
-		}
-		recKind, recID, featPath, logUnit, logPath := cur.FeatureRecordKind, cur.FeatureRecordID, cur.FeaturePath, cur.LogUnit, cur.LogPath
-		if upd.Links != nil {
-			if upd.Links.FeatureRecordKind != "" {
-				recKind = strings.TrimSpace(upd.Links.FeatureRecordKind)
-			}
-			if upd.Links.FeatureRecordID != "" {
-				recID = strings.TrimSpace(upd.Links.FeatureRecordID)
-			}
-			if upd.Links.FeaturePath != "" {
-				featPath = SanitizePath(upd.Links.FeaturePath)
-			}
-			if upd.Links.LogUnit != "" {
-				logUnit = strings.TrimSpace(upd.Links.LogUnit)
-			}
-			if upd.Links.LogPath != "" {
-				logPath = SanitizePath(upd.Links.LogPath)
-			}
-		}
-		problemKey := cur.ProblemKey
-		if upd.ProblemKey != nil {
-			problemKey = strings.TrimSpace(*upd.ProblemKey)
-		}
-		cancellable := cur.CancellableWhileRunning
-		if upd.CancellableWhileRunning != nil {
-			cancellable = *upd.CancellableWhileRunning
-		}
-		updated, err := q.UpdateJobProgress(ctx, store.UpdateJobProgressParams{
-			Step:                    step,
-			StepsJson:               stepsJSON,
-			ProgressKind:            progKind,
-			ProgressCurrent:         progCur,
-			ProgressTotal:           progTotal,
-			FeatureRecordKind:       recKind,
-			FeatureRecordID:         recID,
-			FeaturePath:             featPath,
-			LogUnit:                 logUnit,
-			LogPath:                 logPath,
-			ProblemKey:              problemKey,
-			CancellableWhileRunning: cancellable,
-			UpdatedAt:               s.now().UnixMilli(),
-			ID:                      id,
-		})
-		if err != nil {
-			return err
-		}
-		row = updated
-		return nil
-	})
-	if err != nil {
-		return Job{}, err
+	directItems := resolveItemSpecs(upd.Items)
+
+	s.progMu.Lock()
+	pc := s.progress[id]
+	s.progMu.Unlock()
+
+	if pc == nil {
+		job, _, _, err := s.updateProgressSync(ctx, id, upd, directItems, false)
+		return job, err
 	}
-	job, err := s.hydrateOne(ctx, row)
-	if err != nil {
-		return Job{}, err
+
+	pc.writeMu.Lock()
+	defer pc.writeMu.Unlock()
+
+	merged := upd
+	mergedItems := directItems
+	pc.mu.Lock()
+	if !pc.closed && pc.hasPending {
+		merged, mergedItems = mergePendingWithDirect(pc.pending, upd, directItems)
+		pc.pending = pendingProgress{}
+		pc.hasPending = false
+		pc.immediate = false
 	}
-	s.publish(job)
-	return job, nil
+	pc.mu.Unlock()
+
+	job, snap, _, err := s.updateProgressSync(ctx, id, merged, mergedItems, false)
+	if err == nil {
+		pc.mu.Lock()
+		pc.lastFlushed.mergeFrom(snap)
+		pc.lastFlushReal = time.Now()
+		pc.mu.Unlock()
+	}
+	return job, err
 }
 
 // UpdateWait sets or clears the wait reason of a queued job.
@@ -663,32 +602,7 @@ func (s *Service) UpdateWait(ctx context.Context, id int64, wait *JobWait) (Job,
 
 // UpsertItems inserts or updates per-item states for a grouped job.
 func (s *Service) UpsertItems(ctx context.Context, id int64, items []ItemSpec) (Job, error) {
-	var row store.Job
-	err := s.st.Tx(ctx, func(q *store.Queries) error {
-		cur, err := q.GetJob(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		for i, item := range items {
-			if err := upsertItemTx(ctx, q, id, i, item); err != nil {
-				return err
-			}
-		}
-		row = cur
-		return nil
-	})
-	if err != nil {
-		return Job{}, err
-	}
-	job, err := s.hydrateOne(ctx, row)
-	if err != nil {
-		return Job{}, err
-	}
-	s.publish(job)
-	return job, nil
+	return s.UpdateProgress(ctx, id, ProgressUpdate{Items: items})
 }
 
 // Finish transitions an active job into a terminal state.
@@ -699,6 +613,8 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 	if req.Severity != "" && !req.Severity.Valid() {
 		return Job{}, fmt.Errorf("%w: invalid severity %q", ErrInvalid, req.Severity)
 	}
+	pendingItems := s.stopProgressForFinish(id)
+	wantPendingItems, _ := validateAndPrepareItems(id, pendingItems)
 	var row store.Job
 	err := s.st.Tx(ctx, func(q *store.Queries) error {
 		cur, err := q.GetJob(ctx, id)
@@ -796,6 +712,17 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 		}
 		if err != nil {
 			return err
+		}
+		if len(wantPendingItems) > 0 {
+			existingItems, err := q.ListJobItems(ctx, []int64{id})
+			if err != nil {
+				return err
+			}
+			for _, ci := range filterChangedItems(existingItems, wantPendingItems) {
+				if err := q.UpsertJobItem(ctx, ci); err != nil {
+					return err
+				}
+			}
 		}
 		row = finished
 		return nil

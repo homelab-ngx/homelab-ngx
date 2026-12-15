@@ -195,6 +195,18 @@ func (n *nixLog) errorText() string {
 	return strings.Join(n.errs, "\n")
 }
 
+// buildCounts returns the current built and planned derivation counts without
+// allocating a full view.
+func (n *nixLog) buildCounts() (built, toBuild int) {
+	building := 0
+	for _, a := range n.acts {
+		if a.kind == nixActBuild {
+			building++
+		}
+	}
+	return n.built, max(n.toBuild, n.built+building)
+}
+
 // view is the build as the operator sees it now.
 func (n *nixLog) view() *StackBuildProgress {
 	v := &StackBuildProgress{

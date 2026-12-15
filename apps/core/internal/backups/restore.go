@@ -935,8 +935,11 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 		snap := cloneRestoreOp(op.view)
 		s.mu.Unlock()
 		if rc != nil {
-			_ = rc.SetStep(context.Background(), string(RestorePhasePreparing))
-			s.syncRestoreJobItems(rc, snap)
+			prepStep := string(RestorePhasePreparing)
+			_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+				Step:  &prepStep,
+				Items: restoreJobItems(snap),
+			})
 		}
 
 		var err error
@@ -975,9 +978,11 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 		snap = cloneRestoreOp(op.view)
 		s.mu.Unlock()
 		if rc != nil {
-			s.syncRestoreJobItems(rc, snap)
 			tot := int64(len(stacks))
-			_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(i + 1), Total: &tot})
+			_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(i + 1), Total: &tot},
+				Items:    restoreJobItems(snap),
+			})
 		}
 	}
 
@@ -1035,8 +1040,11 @@ func (s *Service) setRestorePhase(op *restoreOp, idx int, phase BackupRestorePha
 	snap := cloneRestoreOp(op.view)
 	s.mu.Unlock()
 	if rc != nil {
-		_ = rc.SetStep(context.Background(), string(phase))
-		s.syncRestoreJobItems(rc, snap)
+		phaseStep := string(phase)
+		rc.ReportProgress(jobs.ProgressUpdate{
+			Step:  &phaseStep,
+			Items: restoreJobItems(snap),
+		})
 	}
 }
 
@@ -1470,7 +1478,7 @@ func (s *Service) applyRestoreState(op *restoreOp, idx int, st *runfile.State, f
 	s.mu.Unlock()
 	if rc != nil && st.Progress != nil {
 		if p := backupProgressFromRunfile(st.Progress); p != nil {
-			_ = rc.SetProgress(context.Background(), p)
+			rc.ReportProgress(jobs.ProgressUpdate{Progress: p})
 		}
 	}
 }

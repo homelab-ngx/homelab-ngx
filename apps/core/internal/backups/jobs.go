@@ -587,14 +587,16 @@ func (s *Service) runBackupJob(ctx context.Context, rc *jobs.RunContext, id int6
 	s.running[id] = run.ID
 	s.mu.Unlock()
 
-	_ = rc.BindFeatureRecord(context.Background(), "backup_run", strconv.FormatInt(run.ID, 10))
-	_ = rc.SetLinks(context.Background(), jobs.JobLinks{
-		FeatureRecordKind: "backup_run",
-		FeatureRecordID:   strconv.FormatInt(run.ID, 10),
-		FeaturePath:       backupPath(id, run.ID),
-		LogUnit:           unitName(id),
+	prepStep := "prepare"
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{
+			FeatureRecordKind: "backup_run",
+			FeatureRecordID:   strconv.FormatInt(run.ID, 10),
+			FeaturePath:       backupPath(id, run.ID),
+			LogUnit:           unitName(id),
+		},
+		Step: &prepStep,
 	})
-	_ = rc.SetStep(context.Background(), "prepare")
 
 	if err := s.q.DeleteBackupPreview(context.Background(), id); err != nil {
 		s.log.Warn("remove the backup's preview", "backup", b.Name, "error", err)
@@ -629,11 +631,13 @@ func (s *Service) followBackupRun(ctx context.Context, rc *jobs.RunContext, back
 	var lastKind jobs.JobProgressKind
 
 	syncProgress := func() {
+		var upd jobs.ProgressUpdate
 		steps := s.loadSteps(context.Background(), runID)
 		step := activeBackupStep(steps)
 		if step != "" && step != lastStep {
 			lastStep = step
-			_ = rc.SetStep(context.Background(), step)
+			st := step
+			upd.Step = &st
 		}
 		if st, err := runfile.ReadState(s.statePath(runID)); err == nil && st.Progress != nil {
 			p := backupProgressFromRunfile(st.Progress)
@@ -644,9 +648,12 @@ func (s *Service) followBackupRun(ctx context.Context, rc *jobs.RunContext, back
 				}
 				if p.Kind != lastKind || p.Current != lastCur || tot != lastTotal {
 					lastKind, lastCur, lastTotal = p.Kind, p.Current, tot
-					_ = rc.SetProgress(context.Background(), p)
+					upd.Progress = p
 				}
 			}
+		}
+		if upd.Step != nil || upd.Progress != nil {
+			rc.ReportProgress(upd)
 		}
 	}
 
@@ -820,8 +827,11 @@ func (s *Service) runBackupPreviewJob(ctx context.Context, rc *jobs.RunContext, 
 		return jobs.RunResult{State: jobs.StateFailed, OutcomeCode: "failed", ErrorCode: "record_failed", Error: err.Error()}
 	}
 	recID := fmt.Sprintf("%d:%d", id, started.UnixMilli())
-	_ = rc.BindFeatureRecord(context.Background(), "backup_preview", recID)
-	_ = rc.SetStep(context.Background(), "prepare")
+	prepStep := "prepare"
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{FeatureRecordKind: "backup_preview", FeatureRecordID: recID},
+		Step:  &prepStep,
+	})
 
 	s.wg.Add(1)
 	go func() {
@@ -842,7 +852,8 @@ func (s *Service) followBackupPreview(ctx context.Context, rc *jobs.RunContext, 
 	}
 	tick := time.NewTicker(pollEvery)
 	defer tick.Stop()
-	_ = rc.SetStep(context.Background(), "compare")
+	compareStep := "compare"
+	rc.ReportProgress(jobs.ProgressUpdate{Step: &compareStep})
 
 	var lastCur, lastTotal int64
 	cancelForwarded := false
@@ -859,7 +870,7 @@ func (s *Service) followBackupPreview(ctx context.Context, rc *jobs.RunContext, 
 					}
 					if p.Current != lastCur || tot != lastTotal {
 						lastCur, lastTotal = p.Current, tot
-						_ = rc.SetProgress(context.Background(), p)
+						rc.ReportProgress(jobs.ProgressUpdate{Progress: p})
 					}
 				}
 			}
@@ -1009,8 +1020,11 @@ func (s *Service) runCheckDestinationJob(ctx context.Context, rc *jobs.RunContex
 		return jobs.RunResult{State: jobs.StateFailed, OutcomeCode: "failed", ErrorCode: "record_failed", Error: err.Error()}
 	}
 	recID := fmt.Sprintf("%d:%d", id, started.UnixMilli())
-	_ = rc.BindFeatureRecord(context.Background(), "backup_destination_check", recID)
-	_ = rc.SetStep(context.Background(), "check")
+	checkStep := "check"
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{FeatureRecordKind: "backup_destination_check", FeatureRecordID: recID},
+		Step:  &checkStep,
+	})
 
 	s.wg.Add(1)
 	go func() {
@@ -1259,10 +1273,7 @@ func (s *Service) runRestoreStacksJob(ctx context.Context, rc *jobs.RunContext) 
 	}
 }
 
-func (s *Service) syncRestoreJobItems(rc *jobs.RunContext, view BackupRestoreOperation) {
-	if rc == nil {
-		return
-	}
+func restoreJobItems(view BackupRestoreOperation) []jobs.ItemSpec {
 	items := make([]jobs.ItemSpec, len(view.Stacks))
 	for i, st := range view.Stacks {
 		var state jobs.JobItemState
@@ -1297,7 +1308,14 @@ func (s *Service) syncRestoreJobItems(rc *jobs.RunContext, view BackupRestoreOpe
 			FinishedAt:        st.FinishedAt,
 		}
 	}
-	_ = rc.UpsertItems(context.Background(), items)
+	return items
+}
+
+func (s *Service) syncRestoreJobItems(rc *jobs.RunContext, view BackupRestoreOperation) {
+	if rc == nil {
+		return
+	}
+	_ = rc.UpsertItems(context.Background(), restoreJobItems(view))
 }
 
 func (s *Service) reconcileRestoreStacksJob(ctx context.Context, job jobs.Job, payload map[string]any, rebooted bool) jobs.ReconcileDecision {
@@ -1431,8 +1449,14 @@ func (s *Service) runRestoreSettingsJob(ctx context.Context, rc *jobs.RunContext
 		}
 	}
 
-	_ = rc.BindFeatureRecord(context.Background(), "server_settings_restore", fmt.Sprintf("%d:%s", destID, strings.TrimSpace(pending.req.Snapshot)))
-	_ = rc.SetStep(context.Background(), "read_snapshot")
+	readStep := "read_snapshot"
+	_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+		Links: &jobs.JobLinks{
+			FeatureRecordKind: "server_settings_restore",
+			FeatureRecordID:   fmt.Sprintf("%d:%s", destID, strings.TrimSpace(pending.req.Snapshot)),
+		},
+		Step: &readStep,
+	})
 	res, err := s.restoreServerSettingsDirect(ctx, destID, pending.req)
 	pending.done <- settingsRestoreOutcome{res: res, err: err}
 
