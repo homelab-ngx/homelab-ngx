@@ -627,7 +627,7 @@ func (m *Module) DownloadRelease(ctx context.Context) (CoreDeploy, error) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindDownload, "", false, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, KindDownload, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	return m.start(ctx, KindDownload)
 }
@@ -657,7 +657,7 @@ func (m *Module) releaseTick(ctx context.Context) {
 		if c = m.CheckRelease(ctx); c.Error == "" && wantsRelease(c.Latest, c.Image) {
 			var err error
 			if m.jobsService() != nil {
-				_, err = m.enqueueDeployJob(ctx, KindDownload, "", false, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
+				_, err = m.enqueueDeployJob(ctx, KindDownload, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
 			} else {
 				_, err = m.start(ctx, KindDownload)
 			}

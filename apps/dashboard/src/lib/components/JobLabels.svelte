@@ -74,11 +74,14 @@
     "update.extension": "Live Extension Update",
     "update.core": "Live Extension Update",
     "update.image": "OS Image Update",
+    "update.install": "Host Update",
     "update.host": "Host Update",
     "storage.disk_remove": "Remove Disk",
     "storage.scrub": "Scrub Array",
     "audit.run": "Security Audit",
     "system.boot_stacks": "Starting Stacks",
+    "power.reboot": "Reboot Host",
+    "power.poweroff": "Shut Down Host",
   };
 
   const STEP_LABELS: Record<string, string> = {
@@ -114,6 +117,7 @@
     storage_wait: "Waiting for storage",
     updates_busy: "Waiting for host update",
     power_hold: "Held for pending power action",
+    update_hold: "Held for pending host update",
     jobs_running: "Waiting for active jobs to finish",
   };
 
@@ -200,6 +204,8 @@
         return "Open Storage";
       case "audit":
         return "Open Security";
+      case "system":
+        return "Open System Settings";
       default:
         return "Open Feature";
     }

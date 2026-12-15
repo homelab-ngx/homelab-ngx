@@ -107,7 +107,7 @@ describe("ImageCard", () => {
   });
   it("warns when rebooting now would interrupt a running backup", async () => {
     const get = vi.spyOn(api, "GET").mockResolvedValue({
-      data: { phase: "idle", steps: [], busy: ["backup All stacks except Immich"], frozen: [], boot_id: "b1", expected_seconds: 90 },
+      data: { phase: "idle", steps: [], busy: ["backup All stacks except Immich"], affected_jobs: [], frozen: [], boot_id: "b1", expected_seconds: 90 },
       response: new Response(null, { status: 200 }),
     } as never);
     try {
@@ -126,6 +126,43 @@ describe("ImageCard", () => {
       expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
     } finally {
       get.mockRestore();
+    }
+  });
+  it("offers Update When Jobs Finish by default for a Live Extension update during active work", async () => {
+    const get = vi.spyOn(api, "GET").mockResolvedValue({
+      data: {
+        phase: "idle",
+        steps: [],
+        busy: [],
+        affected_jobs: [
+          { id: 4, feature: "backups", action: "backup.run", target_label: "Nightly", state: "running", impact: "backup", severity: "warning", can_cancel: true },
+        ],
+        frozen: [],
+        boot_id: "b1",
+        expected_seconds: 90,
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { id: 12, job_id: 12, kind: "install", rev: "", phase: "Queued", steps: ["apply"], result: "running", reason: "", failed_units: [], started_at: "2026-12-15T18:00:00Z", finished_at: null, log: "" },
+      response: new Response(null, { status: 202 }),
+    } as never);
+    try {
+      // Live Extension-only update (no OS Image available).
+      show(img({ available: [], core: { active: "0.7.0", installed: ["0.7.0"], available: ["0.7.1"] } }));
+      await vi.waitFor(() => expect(get).toHaveBeenCalled());
+      await fireEvent.click(screen.getByRole("button", { name: "Update to 0.7.1" }));
+      await vi.waitFor(() => expect(text()).toContain("Backup Run: Nightly"));
+      expect(screen.getByRole("button", { name: "Update When Jobs Finish" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Update Now" })).toBeTruthy();
+
+      await fireEvent.click(screen.getByRole("button", { name: "Update When Jobs Finish" }));
+      await vi.waitFor(() =>
+        expect(post).toHaveBeenCalledWith("/system-updates/image/release", { body: { reboot: "", wait_for_jobs: true } }),
+      );
+    } finally {
+      get.mockRestore();
+      post.mockRestore();
     }
   });
 });

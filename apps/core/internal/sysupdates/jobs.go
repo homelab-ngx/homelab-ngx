@@ -55,6 +55,18 @@ func (m *Module) registerJobHandlers(j *jobs.Service) {
 	}
 
 	register := func(action, kind string, cancellable bool, allowed []string) {
+		var waitFn func(jobs.JobInitiator, map[string]any) *jobs.JobWait
+		if kind == KindCoreUpdate || kind == KindInstall {
+			waitFn = func(init jobs.JobInitiator, payload map[string]any) *jobs.JobWait {
+				if !deployWaitForJobs(kind, init, payload) {
+					return nil
+				}
+				return &jobs.JobWait{
+					Code:   "update_hold",
+					Detail: "Held while waiting for active jobs before host update.",
+				}
+			}
+		}
 		j.RegisterAction(action, jobs.ActionHandler{
 			Feature:                 "updates",
 			RequiredScope:           httpx.ScopeOperator,
@@ -63,6 +75,7 @@ func (m *Module) registerJobHandlers(j *jobs.Service) {
 			Retryable:               true,
 			DefaultSteps:            slices.Clone(deploySteps[kind]),
 			AllowedPayloadKeys:      allowed,
+			WaitForJobs:             waitFn,
 			Validate: func(_ context.Context, req jobs.EnqueueRequest) error {
 				return m.validateDeployRequest(kind, req.Payload)
 			},
@@ -79,8 +92,21 @@ func (m *Module) registerJobHandlers(j *jobs.Service) {
 	register(JobActionDownload, KindDownload, true, []string{})
 	register(JobActionBuild, KindBuild, true, []string{"force"})
 	register(JobActionImage, KindImageUpdate, false, []string{"reboot"})
-	register(JobActionExtension, KindCoreUpdate, false, []string{})
-	register(JobActionInstall, KindInstall, false, []string{"reboot"})
+	register(JobActionExtension, KindCoreUpdate, false, []string{"wait_for_jobs"})
+	register(JobActionInstall, KindInstall, false, []string{"reboot", "wait_for_jobs"})
+}
+
+func deployWaitForJobs(kind string, init jobs.JobInitiator, payload map[string]any) bool {
+	if kind != KindCoreUpdate && kind != KindInstall {
+		return false
+	}
+	if init.Kind == jobs.InitiatorSchedule {
+		return true
+	}
+	if v, ok := payload["wait_for_jobs"].(bool); ok {
+		return v
+	}
+	return kind == KindCoreUpdate
 }
 
 func actionForKind(kind string) string {
@@ -127,16 +153,31 @@ func (m *Module) validateDeployRequest(kind string, payload map[string]any) erro
 	return nil
 }
 
-func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot string, force bool, init jobs.JobInitiator) (CoreDeploy, error) {
+func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot string, force bool, waitForJobs *bool, init jobs.JobInitiator) (CoreDeploy, error) {
 	payload := map[string]any{}
 	switch kind {
 	case KindBuild:
 		if force {
 			payload["force"] = true
 		}
-	case KindImageUpdate, KindInstall:
+	case KindImageUpdate:
 		if reboot != "" {
 			payload["reboot"] = reboot
+		}
+	case KindCoreUpdate:
+		if waitForJobs != nil {
+			payload["wait_for_jobs"] = *waitForJobs
+		} else {
+			payload["wait_for_jobs"] = true
+		}
+	case KindInstall:
+		if reboot != "" {
+			payload["reboot"] = reboot
+		}
+		if waitForJobs != nil {
+			payload["wait_for_jobs"] = *waitForJobs
+		} else if init.Kind == jobs.InitiatorSchedule {
+			payload["wait_for_jobs"] = true
 		}
 	}
 	action := actionForKind(kind)

@@ -36,7 +36,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 		DefaultStatus: http.StatusAccepted,
 		Errors:        []int{http.StatusBadRequest, http.StatusConflict},
 	}, func(ctx context.Context, in *requestIn) (*statusOut, error) {
-		if err := h.svc.Request(ctx, in.Body.Action, in.Body.Force, in.Body.Thaw); err != nil {
+		if err := h.svc.RequestWithOptions(ctx, in.Body.Action, in.Body.Force, in.Body.Thaw, in.Body.WaitForJobs); err != nil {
 			return nil, err
 		}
 		return &statusOut{Body: h.svc.Status(ctx)}, nil
@@ -58,6 +58,16 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Errors:  []int{http.StatusNotFound},
 	}, func(ctx context.Context, _ *struct{}) (*statusOut, error) {
 		if err := h.svc.CancelScheduled(ctx); err != nil {
+			return nil, err
+		}
+		return &statusOut{Body: h.svc.Status(ctx)}, nil
+	})
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "cancelDeferredPower", Method: http.MethodDelete, Path: "/system/power/deferred", Tags: tags,
+		Summary: "Cancel a reboot or poweroff waiting for active jobs to finish.",
+		Errors:  []int{http.StatusNotFound},
+	}, func(ctx context.Context, _ *struct{}) (*statusOut, error) {
+		if err := h.svc.CancelDeferred(ctx); err != nil {
 			return nil, err
 		}
 		return &statusOut{Body: h.svc.Status(ctx)}, nil

@@ -670,3 +670,167 @@ func containsState(states []VersionState, want VersionState) bool {
 	}
 	return false
 }
+
+func TestLiveExtensionWaitsForActiveJobsAndHoldsScheduled(t *testing.T) {
+	imageHost(t, "0.7.0")
+	useCore(t, "0.7.0")
+
+	var mu sync.Mutex
+	unitActive := false
+	var deployStarts int
+	var m *Module
+
+	f := cmdrunnertest.NewFake()
+	f.On("systemctl", "is-active", deployUnit).Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		mu.Lock()
+		active := unitActive
+		mu.Unlock()
+		if active {
+			return cmdrunner.Result{Stdout: "active\n", Output: "active\n"}, nil
+		}
+		res := cmdrunner.Result{ExitCode: 3, Stdout: "inactive\n", Output: "inactive\n"}
+		return res, &cmdrunner.Error{Result: res, Err: errors.New("inactive")}
+	})
+	f.On("systemctl", "reset-failed").Reply("")
+	f.On("systemd-run").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		id := readDeployIDFromArgs(c.Args)
+		mu.Lock()
+		unitActive = true
+		deployStarts++
+		mu.Unlock()
+		go func() {
+			now := time.Now()
+			recs := readDeploysFile(deployFilePath(m))
+			for _, r := range recs {
+				if r.Id == id {
+					r.Step = StepHealth
+					r.Result = DeployHealthy
+					r.FinishedAt = &now
+					writeDeployRecord(t, deployFilePath(m), r)
+					break
+				}
+			}
+			mu.Lock()
+			unitActive = false
+			mu.Unlock()
+		}()
+		return cmdrunner.Result{}, nil
+	})
+
+	var j *jobs.Service
+	m, j, _ = newSysupdatesJobsModule(t, f)
+	ctx := context.Background()
+
+	blockerStarted := make(chan struct{})
+	releaseBlocker := make(chan struct{})
+	var schedRuns int
+	var schedMu sync.Mutex
+
+	j.RegisterAction("backup.run", jobs.ActionHandler{
+		Feature:       "backups",
+		RequiredScope: httpx.ScopeOperator,
+		Run: func(_ context.Context, rc *jobs.RunContext) jobs.RunResult {
+			if rc.Job.Initiator.Kind == jobs.InitiatorSchedule {
+				schedMu.Lock()
+				schedRuns++
+				schedMu.Unlock()
+				return jobs.RunResult{State: jobs.StateCompleted}
+			}
+			close(blockerStarted)
+			<-releaseBlocker
+			return jobs.RunResult{State: jobs.StateCompleted}
+		},
+	})
+
+	blocker, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+		Action:    "backup.run",
+		Target:    jobs.JobTarget{Kind: "backup", ID: "b1", Label: "Nightly"},
+		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+	})
+	if err != nil {
+		t.Fatalf("Enqueue blocker: %v", err)
+	}
+	<-blockerStarted
+
+	// 1. Default Live Extension update waits for active jobs and holds scheduled work.
+	dExt, err := m.StartImage(ctx, KindCoreUpdate, "")
+	if err != nil {
+		t.Fatalf("StartImage(core-update): %v", err)
+	}
+	if dExt.JobId == nil {
+		t.Fatalf("missing JobId: %+v", dExt)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := j.Get(ctx, *dExt.JobId)
+		if err == nil && got.State == jobs.StateQueued && got.Wait != nil && got.Wait.Code == "jobs_running" {
+			if got.Wait.BlockingJobID == nil || *got.Wait.BlockingJobID != blocker.ID {
+				t.Fatalf("blocking_job_id = %v, want %d", got.Wait.BlockingJobID, blocker.ID)
+			}
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Scheduled backup arriving while Live Extension update waits is held with update_hold.
+	schedJob, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+		Action:    "backup.run",
+		Target:    jobs.JobTarget{Kind: "backup", ID: "s1", Label: "Scheduled"},
+		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "nightly"},
+	})
+	if err != nil {
+		t.Fatalf("Enqueue scheduled backup: %v", err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := j.Get(ctx, schedJob.ID)
+		if err == nil && got.State == jobs.StateQueued && got.Wait != nil && got.Wait.Code == "update_hold" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Cancel deferred update: hold releases and scheduled backup completes.
+	if _, err := j.Cancel(ctx, *dExt.JobId); err != nil {
+		t.Fatalf("Cancel deferred extension update: %v", err)
+	}
+	if got := waitSysupdateJobTerminal(t, j, schedJob.ID); got.State != jobs.StateCompleted {
+		t.Fatalf("scheduled backup after cancel = %+v", got)
+	}
+
+	// 2. Explicit wait_for_jobs=false starts immediately even while blocker is still running.
+	immediate := false
+	dNow, err := m.StartImageWithOptions(ctx, KindCoreUpdate, "", &immediate)
+	if err != nil {
+		t.Fatalf("StartImageWithOptions(immediate): %v", err)
+	}
+	if got := waitSysupdateJobTerminal(t, j, *dNow.JobId); got.State != jobs.StateCompleted {
+		t.Fatalf("immediate extension update = %+v", got)
+	}
+
+	// 3. Scheduled update waits automatically until blocker finishes, then runs once.
+	dSched, err := m.enqueueDeployJob(ctx, KindCoreUpdate, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
+	if err != nil {
+		t.Fatalf("enqueue scheduled update: %v", err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := j.Get(ctx, *dSched.JobId)
+		if err == nil && got.State == jobs.StateQueued && got.Wait != nil && got.Wait.Code == "jobs_running" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	close(releaseBlocker)
+	waitSysupdateJobTerminal(t, j, blocker.ID)
+	if got := waitSysupdateJobTerminal(t, j, *dSched.JobId); got.State != jobs.StateCompleted {
+		t.Fatalf("scheduled extension update after blocker = %+v", got)
+	}
+	mu.Lock()
+	starts := deployStarts
+	mu.Unlock()
+	if starts != 2 {
+		t.Fatalf("deployStarts = %d, want 2 (immediate + scheduled)", starts)
+	}
+}

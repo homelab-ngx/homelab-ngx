@@ -217,3 +217,52 @@ func TestPowerLines(t *testing.T) {
 		t.Errorf("off: %q", got)
 	}
 }
+
+func TestSystemDeferredPowerAndCancel(t *testing.T) {
+	var gotReq power.PowerRequest
+	var canceledDeferred bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/system/power", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"phase":"idle","steps":[],"busy":[],"affected_jobs":[{"id":7,"feature":"restore","action":"restore.stack","target_label":"Immich","state":"running","impact":"restore","severity":"critical","can_cancel":false}],"frozen":[],"boot_id":"b1","expected_seconds":120,"deferred":{"action":"reboot","job_id":9,"created_at":"2026-12-15T18:00:00Z","wait":{"code":"jobs_running","detail":"Waiting for Immich to finish.","blocking_job_id":7}}}`)
+	})
+	mux.HandleFunc("POST /api/system/power", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotReq)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"phase":"idle","steps":[],"busy":[],"affected_jobs":[],"frozen":[],"boot_id":"b1","expected_seconds":120,"deferred":{"action":"reboot","job_id":9,"created_at":"2026-12-15T18:00:00Z","wait":{"code":"jobs_running","detail":"Waiting for Immich to finish."}}}`)
+	})
+	mux.HandleFunc("DELETE /api/system/power/deferred", func(w http.ResponseWriter, _ *http.Request) {
+		canceledDeferred = true
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"phase":"idle","steps":[],"busy":[],"affected_jobs":[],"frozen":[],"boot_id":"b1","expected_seconds":120}`)
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "system", "status") })
+	if err != nil {
+		t.Fatalf("system status: %v", err)
+	}
+	for _, want := range []string{"reboot waiting for active jobs (job #9)", "CRITICAL active job #7", "partially restored"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("system status missing %q:\n%s", want, out)
+		}
+	}
+
+	out, err = captureStdout(t, func() error { return runApp(t, "system", "reboot", "--yes", "--wait-for-jobs", "--no-wait") })
+	if err != nil {
+		t.Fatalf("system reboot --wait-for-jobs: %v", err)
+	}
+	if !gotReq.WaitForJobs || gotReq.Force || gotReq.Action != power.Reboot {
+		t.Fatalf("PowerRequest = %+v", gotReq)
+	}
+	if !strings.Contains(out, "job #9") {
+		t.Errorf("reboot output missing job #9: %q", out)
+	}
+
+	if err := runApp(t, "system", "cancel"); err != nil {
+		t.Fatalf("system cancel: %v", err)
+	}
+	if !canceledDeferred {
+		t.Fatal("expected DELETE /api/system/power/deferred")
+	}
+}

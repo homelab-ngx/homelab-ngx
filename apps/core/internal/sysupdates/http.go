@@ -32,7 +32,13 @@ type (
 	installIn struct {
 		// Optional: no body is a later reboot.
 		Body *struct {
-			Reboot string `json:"reboot,omitempty" doc:"Empty: the new version boots at the next reboot. now: reboot at once. HH:MM: reboot then, today."`
+			Reboot      string `json:"reboot,omitempty" doc:"Empty: the new version boots at the next reboot. now: reboot at once. HH:MM: reboot then, today."`
+			WaitForJobs *bool  `json:"wait_for_jobs,omitempty" doc:"Wait for active jobs to finish before applying the update. Holds new scheduled jobs while waiting."`
+		} `required:"false"`
+	}
+	coreUpdateIn struct {
+		Body *struct {
+			WaitForJobs *bool `json:"wait_for_jobs,omitempty" doc:"Wait for active jobs to finish before restarting System Services. Defaults to true; pass false to update immediately."`
 		} `required:"false"`
 	}
 	buildIn struct {
@@ -121,24 +127,32 @@ func (h *HTTP) download(ctx context.Context, _ *struct{}) (*httpx.Response[CoreD
 	return startOut(h.mod.DownloadRelease(ctx))
 }
 
-func (h *HTTP) updateCore(ctx context.Context, _ *struct{}) (*httpx.Response[CoreDeploy], error) {
-	return startOut(h.mod.StartImage(ctx, KindCoreUpdate, ""))
+func (h *HTTP) updateCore(ctx context.Context, in *coreUpdateIn) (*httpx.Response[CoreDeploy], error) {
+	var wait *bool
+	if in != nil && in.Body != nil {
+		wait = in.Body.WaitForJobs
+	}
+	return startOut(h.mod.StartImageWithOptions(ctx, KindCoreUpdate, "", wait))
 }
 
 func (h *HTTP) install(ctx context.Context, in *installIn) (*httpx.Response[CoreDeploy], error) {
 	reboot := ""
-	if in.Body != nil {
+	var wait *bool
+	if in != nil && in.Body != nil {
 		reboot = in.Body.Reboot
+		wait = in.Body.WaitForJobs
 	}
-	return startOut(h.mod.StartImage(ctx, KindImageUpdate, reboot))
+	return startOut(h.mod.StartImageWithOptions(ctx, KindImageUpdate, reboot, wait))
 }
 
 func (h *HTTP) installRelease(ctx context.Context, in *installIn) (*httpx.Response[CoreDeploy], error) {
 	reboot := ""
-	if in.Body != nil {
+	var wait *bool
+	if in != nil && in.Body != nil {
 		reboot = in.Body.Reboot
+		wait = in.Body.WaitForJobs
 	}
-	return startOut(h.mod.StartImage(ctx, KindInstall, reboot))
+	return startOut(h.mod.StartImageWithOptions(ctx, KindInstall, reboot, wait))
 }
 
 func imageStatusOut(st ImageStatus, err error) (*httpx.Response[ImageStatus], error) {

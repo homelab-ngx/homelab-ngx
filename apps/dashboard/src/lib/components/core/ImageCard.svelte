@@ -14,6 +14,7 @@
   import Switch from "#lib/components/Switch.svelte";
   import { ago } from "#lib/format.ts";
   import { fetchPower, powerHref, powerKey } from "#lib/power.ts";
+  import { actionLabel as jobActionLabel } from "#lib/components/JobLabels.svelte";
   import { startInstall } from "#lib/power-start.svelte.ts";
   import { availableRelease, type CoreDeploy, headline, installedSummary, liveExtensionAvailable, osImageAvailable, pendingVersion, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
 
@@ -36,9 +37,22 @@
   let when = $state<"later" | "now" | "at">("later");
   let at = $state("03:30");
 
-  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, enabled: installing, staleTime: 0 }));
-  const busyWork = $derived(power.data?.busy ?? []);
-  const interrupts = $derived(when === "now" && busyWork.length > 0);
+  // One operation installs what was downloaded: the image, then the core.
+  // Only a new image has a reboot to choose.
+  const update = $derived(updateOf(image));
+
+  const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, enabled: !!update || installing, staleTime: 0 }));
+  const affectedJobs = $derived(power.data?.affected_jobs ?? []);
+  const criticalJobs = $derived(affectedJobs.filter((j) => j.severity === "critical"));
+  const warningJobs = $derived(affectedJobs.filter((j) => j.severity !== "critical"));
+  const busyWork = $derived(affectedJobs.length === 0 ? (power.data?.busy ?? []) : []);
+  const hasActiveWork = $derived(affectedJobs.length > 0 || busyWork.length > 0);
+  const interrupts = $derived(hasActiveWork && (!update?.reboot || when === "now"));
+
+  function jobTitle(j: Schema<"PowerAffectedJob">): string {
+    const label = jobActionLabel(j.action);
+    return j.target_label ? `${label}: ${j.target_label}` : label;
+  }
 
   const op = createMutation(() => ({
     mutationFn: (run: () => Promise<unknown>) => run(),
@@ -64,21 +78,18 @@
     runDeploy(() => call<CoreDeploy>(api.POST("/system-updates/image/download")));
   };
 
-  // One operation installs what was downloaded: the image, then the core.
-  // Only a new image has a reboot to choose.
-  const update = $derived(updateOf(image));
   const release = $derived(availableRelease(image));
   const head = $derived(headline(image));
   const releaseNeeds = $derived(releaseReboot(image));
   const pendingOs = $derived(pendingVersion(image));
   const osAvail = $derived(osImageAvailable(image));
   const extAvail = $derived(liveExtensionAvailable(image));
-  async function install() {
+  async function install(waitForJobs?: boolean) {
     installing = false;
     const reboot = !update?.reboot || when === "later" ? "" : when === "now" ? "now" : at;
-    // Updating and rebooting now is one run, followed on the power page
-    // from the start. It needs the boot the run begins in.
-    if (reboot === "now" && update) {
+    // Updating and rebooting now (without waiting for jobs) is one run, followed
+    // on the power page from the start. It needs the boot the run begins in.
+    if (reboot === "now" && !waitForJobs && update) {
       const version = update.version;
       const from = (await client.ensureQueryData({ queryKey: powerKey, queryFn: fetchPower }).catch(() => undefined))?.boot_id;
       if (from) {
@@ -87,9 +98,26 @@
         return;
       }
     }
-    runDeploy(() => call<CoreDeploy>(api.POST("/system-updates/image/release", { body: { reboot } })));
+    const body: { reboot: string; wait_for_jobs?: boolean } = { reboot };
+    if (waitForJobs !== undefined) body.wait_for_jobs = waitForJobs;
+    runDeploy(() => call<CoreDeploy>(api.POST("/system-updates/image/release", { body })));
   }
   const boot = (version: string, mode: "once" | "default") => op.mutate(() => call(api.POST("/system-updates/image/boot", { body: { version, mode } })));
+
+  async function onUpdateClick() {
+    if (!update) return;
+    if (update.reboot) {
+      installing = true;
+      return;
+    }
+    const p = power.data ?? (await client.ensureQueryData({ queryKey: powerKey, queryFn: fetchPower }).catch(() => undefined));
+    const active = (p?.affected_jobs?.length ?? 0) > 0 || (p?.busy?.length ?? 0) > 0;
+    if (active) {
+      installing = true;
+      return;
+    }
+    await install(true);
+  }
   const bootMenu = (version: string) => [
     { label: "Boot Once", onSelect: () => boot(version, "once") },
     { label: "Boot by Default", onSelect: () => boot(version, "default") },
@@ -132,7 +160,7 @@
       {#if image.pending_reboot}
         <button type="button" class="btn btn-primary" disabled={busy} onclick={onReboot}>Reboot Host</button>
       {:else if update}
-        <button type="button" class="btn btn-primary" disabled={busy || op.isPending} onclick={() => (update.reboot ? (installing = true) : install())}>
+        <button type="button" class="btn btn-primary" disabled={busy || op.isPending} onclick={onUpdateClick}>
           Update to {update.version}
         </button>
       {/if}
@@ -243,19 +271,39 @@
   open={installing}
   onOpenChange={(o) => (installing = o)}
   title="Update to {update?.version ?? ""}"
-  description="OS Image activates at reboot. Compatible Live Extension updates restart services now; others wait for reboot."
+  description={update?.reboot
+    ? "OS Image activates at reboot. Compatible Live Extension updates restart services now; others wait for reboot."
+    : "Updating the Live Extension restarts System Services while stacks keep running."}
 >
   {#snippet children()}
-    <fieldset class="grid gap-2">
-      <legend class="mb-1 text-muted">Reboot</legend>
-      <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="later" /> Later</label>
-      <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="now" /> Now</label>
-      <label class="flex items-center gap-2">
-        <input type="radio" class="accent-accent" bind:group={when} value="at" /> At
-        <input type="time" class="input w-32" aria-label="Reboot time" bind:value={at} disabled={when !== "at"} />
-      </label>
-    </fieldset>
-    {#if interrupts}
+    {#if update?.reboot}
+      <fieldset class="grid gap-2">
+        <legend class="mb-1 text-muted">Reboot</legend>
+        <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="later" /> Later</label>
+        <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="now" /> Now</label>
+        <label class="flex items-center gap-2">
+          <input type="radio" class="accent-accent" bind:group={when} value="at" /> At
+          <input type="time" class="input w-32" aria-label="Reboot time" bind:value={at} disabled={when !== "at"} />
+        </label>
+      </fieldset>
+    {/if}
+    {#if criticalJobs.length > 0 && interrupts}
+      <div role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">
+        <p class="font-medium">Critical work in progress</p>
+        <ul class="mt-1 list-inside list-disc">
+          {#each criticalJobs as j (j.id)}<li>{jobTitle(j)} ({j.state})</li>{/each}
+        </ul>
+      </div>
+    {/if}
+    {#if warningJobs.length > 0 && interrupts}
+      <div role="status" class="mt-3 rounded-md bg-warn-soft px-3 py-2 text-warn">
+        <p class="font-medium">Active jobs in progress</p>
+        <ul class="mt-1 list-inside list-disc">
+          {#each warningJobs as j (j.id)}<li>{jobTitle(j)} ({j.state})</li>{/each}
+        </ul>
+      </div>
+    {/if}
+    {#if busyWork.length > 0 && interrupts}
       <div role="status" class="mt-3 rounded-md bg-warn-soft px-3 py-2 text-warn">
         <p>Interrupted:</p>
         <ul class="mt-1 list-inside list-disc">
@@ -263,8 +311,16 @@
         </ul>
       </div>
     {/if}
+    {#if interrupts}
+      <p class="mt-3 text-sm text-muted">New scheduled jobs stay on hold while waiting.</p>
+    {/if}
   {/snippet}
   {#snippet actions()}
-    <button type="button" class="btn {interrupts ? 'btn-danger' : 'btn-primary'}" onclick={install}>{interrupts ? "Update Anyway" : "Update"}</button>
+    {#if interrupts}
+      <button type="button" class="btn btn-danger" onclick={() => install(false)}>{update?.reboot && when === "now" ? "Update Anyway" : "Update Now"}</button>
+      <button type="button" class="btn btn-primary" onclick={() => install(true)}>Update When Jobs Finish</button>
+    {:else}
+      <button type="button" class="btn btn-primary" onclick={() => install()}>Update</button>
+    {/if}
   {/snippet}
 </Modal>

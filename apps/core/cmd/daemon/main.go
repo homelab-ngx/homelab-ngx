@@ -356,6 +356,7 @@ func run(configPath string) error {
 	sysMod.UseJobs(jobsSvc)
 	stor.UseJobs(jobsSvc)
 	auditSvc.UseJobs(jobsSvc)
+	pw.UseJobs(jobsSvc)
 
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,

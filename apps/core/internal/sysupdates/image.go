@@ -326,7 +326,7 @@ func (m *Module) StartBuild(ctx context.Context, force bool) (CoreDeploy, error)
 		return CoreDeploy{}, ErrDeployNotSet
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindBuild, "", force, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, KindBuild, "", force, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	var extra []string
 	if force {
@@ -339,6 +339,12 @@ func (m *Module) StartBuild(ctx context.Context, force bool) (CoreDeploy, error)
 // of everything staged. reboot is for a new image: "" leaves the new version
 // for the next reboot, "now" reboots at once, "HH:MM" at that time.
 func (m *Module) StartImage(ctx context.Context, kind, reboot string) (CoreDeploy, error) {
+	return m.StartImageWithOptions(ctx, kind, reboot, nil)
+}
+
+// StartImageWithOptions starts a host update operation, optionally controlling
+// whether Live Extension and combined updates wait for active jobs to finish.
+func (m *Module) StartImageWithOptions(ctx context.Context, kind, reboot string, waitForJobs *bool) (CoreDeploy, error) {
 	if !m.image {
 		return CoreDeploy{}, ErrNotImageHost
 	}
@@ -349,7 +355,7 @@ func (m *Module) StartImage(ctx context.Context, kind, reboot string) (CoreDeplo
 		return CoreDeploy{}, ErrBadReboot
 	}
 	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, kind, reboot, false, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+		return m.enqueueDeployJob(ctx, kind, reboot, false, waitForJobs, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	return m.start(ctx, kind, "--reboot", reboot)
 }

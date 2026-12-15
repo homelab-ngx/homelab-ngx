@@ -12,6 +12,7 @@
   import { type CoreDeploy, type DeployNotice, deployNotice, pendingVersion, typicalSeconds } from "#lib/components/core/core.ts";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime, shortRev } from "#lib/format.ts";
+  import { cancelJob, fetchJobs, jobKeys } from "#lib/jobs.ts";
   import { fetchPower, powerKey } from "#lib/power.ts";
 
   const deploys = createQuery(() => ({
@@ -111,11 +112,35 @@
 
   const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: deploying ? poll.live : poll.normal }));
   const scheduled = $derived(power.data?.scheduled);
+  const deferredPower = $derived(power.data?.deferred);
   const cancel = createMutation(() => ({
     mutationFn: () => call(api.DELETE("/system/power/scheduled")),
     onMutate: () => (error = ""),
     onError: (e: unknown) => (error = `Cancel: ${describe(e)}`),
     onSettled: () => markStale(client, "power"),
+  }));
+  const cancelDeferredPower = createMutation(() => ({
+    mutationFn: () => call(api.DELETE("/system/power/deferred")),
+    onMutate: () => (error = ""),
+    onError: (e: unknown) => (error = `Cancel: ${describe(e)}`),
+    onSettled: () => markStale(client, "power"),
+  }));
+
+  const activeJobsQuery = createQuery(() => ({
+    queryKey: jobKeys.snapshot,
+    queryFn: () => fetchJobs("active", 20),
+    refetchInterval: poll.normal,
+  }));
+  const queuedUpdate = $derived(
+    (activeJobsQuery.data?.jobs ?? []).find(
+      (j) => j.feature === "updates" && j.state === "queued" && j.wait?.code === "jobs_running",
+    ),
+  );
+  const cancelQueuedUpdate = createMutation(() => ({
+    mutationFn: (id: number) => cancelJob(id),
+    onMutate: () => (error = ""),
+    onError: (e: unknown) => (error = `Cancel: ${describe(e)}`),
+    onSettled: () => markStale(client, "jobs"),
   }));
 
   const stackSettings = createQuery(() => ({
@@ -145,6 +170,26 @@
 <div class="max-w-4xl">
   {#if error}
     <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+  {/if}
+  {#if deferredPower}
+    <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+      <span class="grow">
+        {deferredPower.action === "reboot" ? "Waiting to Reboot" : "Waiting to Shut Down"}
+        {#if deferredPower.wait?.detail}: {deferredPower.wait.detail}{/if}
+      </span>
+      <a href="/jobs" class="btn btn-sm">View Jobs</a>
+      <button type="button" class="btn btn-sm" disabled={cancelDeferredPower.isPending} onclick={() => cancelDeferredPower.mutate()}>{deferredPower.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
+    </p>
+  {/if}
+  {#if queuedUpdate}
+    <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+      <span class="grow">
+        Host Update Queued
+        {#if queuedUpdate.wait?.detail}: {queuedUpdate.wait.detail}{/if}
+      </span>
+      <a href="/jobs" class="btn btn-sm">View Jobs</a>
+      <button type="button" class="btn btn-sm" disabled={cancelQueuedUpdate.isPending} onclick={() => cancelQueuedUpdate.mutate(queuedUpdate.id)}>Cancel Update</button>
+    </p>
   {/if}
   {#if scheduled}
     <p role="status" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-core-soft px-3 py-2 text-core">

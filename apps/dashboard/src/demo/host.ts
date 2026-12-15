@@ -1771,6 +1771,7 @@ const idlePower = (boot: string): Schema<"PowerStatus"> => ({
   phase: "idle",
   steps: [],
   busy: [],
+  affected_jobs: [],
   frozen: [],
   boot_id: boot,
   expected_seconds: REBOOT_SECONDS,
@@ -1780,6 +1781,7 @@ const idlePower = (boot: string): Schema<"PowerStatus"> => ({
 export function powerStatus(h: Host): Schema<"PowerStatus"> {
   return {
     ...h.power,
+    affected_jobs: [],
     frozen:
       h.power.phase === "idle"
         ? h.stacks.filter((s) => s.frozen).map((s) => s.name)

@@ -266,12 +266,24 @@ type ActionHandler struct {
 	// rebooted, before any queued work is dispatched. Must never blindly replay
 	// a write. When nil, interrupted running jobs are marked StateInterrupted.
 	Reconcile func(ctx context.Context, job Job, payload map[string]any, rebooted bool) ReconcileDecision
+	// WaitForJobs, when non-nil and returning a non-nil JobWait, tells the queue
+	// that this job waits until all other active non-held jobs finish before
+	// starting, and while queued or running holds new scheduled jobs with the
+	// returned JobWait reason (for example power_hold or update_hold).
+	WaitForJobs func(initiator JobInitiator, payload map[string]any) *JobWait
+}
+
+type scheduledHold struct {
+	ownerJobID int64
+	fromSched  bool
+	wait       *JobWait
 }
 
 type activeRun struct {
 	jobID             int64
 	label             string
 	locks             []Lock
+	waitForJobs       bool
 	starting          bool
 	finished          bool
 	cancellable       bool
@@ -374,6 +386,81 @@ func (s *Service) ReleaseScheduledHold() {
 	s.notifyDispatch()
 }
 
+func sanitizeJobWait(w *JobWait) *JobWait {
+	if w == nil {
+		return nil
+	}
+	return &JobWait{
+		Code:          strings.TrimSpace(w.Code),
+		Detail:        truncate(RedactText(strings.TrimSpace(w.Detail)), maxDetailBytes),
+		BlockingJobID: w.BlockingJobID,
+	}
+}
+
+func (s *Service) scheduledHoldForLocked(jobID int64, initKind JobInitiatorKind) *JobWait {
+	if initKind != InitiatorSchedule {
+		return nil
+	}
+	if s.holdSched != nil {
+		return s.holdSched
+	}
+	for _, h := range s.autoHolds {
+		if !h.fromSched {
+			return h.wait
+		}
+	}
+	for _, h := range s.autoHolds {
+		if h.ownerJobID != jobID {
+			return h.wait
+		}
+	}
+	return nil
+}
+
+func (s *Service) scheduledHoldFor(jobID int64, initKind JobInitiatorKind) *JobWait {
+	s.qMu.Lock()
+	defer s.qMu.Unlock()
+	return s.scheduledHoldForLocked(jobID, initKind)
+}
+
+func (s *Service) rowWaitForJobsLocked(row store.Job) *JobWait {
+	h, ok := s.handlers[row.Action]
+	if !ok || h.WaitForJobs == nil {
+		return nil
+	}
+	payload, _ := decodePayload(row.PayloadJson)
+	return sanitizeJobWait(h.WaitForJobs(JobInitiator{
+		Kind: JobInitiatorKind(row.InitiatorKind),
+		Name: row.InitiatorName,
+	}, payload))
+}
+
+func (s *Service) hasOtherActiveBlockerLocked(ctx context.Context, jobID int64) bool {
+	rows, err := s.st.Queries().ListActiveJobs(ctx)
+	if err != nil {
+		// Fail closed: if we cannot verify the queue is idle, defer and retry.
+		return true
+	}
+	for _, other := range rows {
+		if _, pf := s.pendingFinishes[other.ID]; other.ID == jobID || pf {
+			continue
+		}
+		switch JobState(other.State) {
+		case StateRunning:
+			return true
+		case StateQueued:
+			if s.scheduledHoldForLocked(other.ID, JobInitiatorKind(other.InitiatorKind)) != nil {
+				continue
+			}
+			if s.rowWaitForJobsLocked(other) != nil && other.ID > jobID {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // Enqueue validates, authorizes, persists, and schedules a new job attempt.
 func (s *Service) Enqueue(ctx context.Context, req EnqueueRequest) (Job, error) {
 	action := strings.TrimSpace(req.Action)
@@ -439,6 +526,17 @@ func (s *Service) Enqueue(ctx context.Context, req EnqueueRequest) (Job, error) 
 	})
 	if err != nil {
 		return Job{}, err
+	}
+	if h.WaitForJobs != nil {
+		if hw := sanitizeJobWait(h.WaitForJobs(req.Initiator, req.Payload)); hw != nil {
+			s.qMu.Lock()
+			s.autoHolds = append(s.autoHolds, scheduledHold{
+				ownerJobID: job.ID,
+				fromSched:  req.Initiator.Kind == InitiatorSchedule,
+				wait:       hw,
+			})
+			s.qMu.Unlock()
+		}
 	}
 	s.notifyDispatch()
 	return job, nil
@@ -987,7 +1085,32 @@ func (s *Service) dispatchPass(ctx context.Context) {
 	for id := range s.pendingReconcile {
 		pendingReconcileIDs[id] = true
 	}
-	holdSched := s.holdSched
+	// Derive automatic scheduled-work holds from active WaitForJobs jobs so
+	// holds survive restarts and release automatically on cancel or finish.
+	waitForJobsRows := make(map[int64]*JobWait)
+	var autoHolds []scheduledHold
+	for _, row := range rows {
+		if pendingFinishIDs[row.ID] {
+			continue
+		}
+		if hw := s.rowWaitForJobsLocked(row); hw != nil {
+			waitForJobsRows[row.ID] = hw
+			autoHolds = append(autoHolds, scheduledHold{
+				ownerJobID: row.ID,
+				fromSched:  JobInitiatorKind(row.InitiatorKind) == InitiatorSchedule,
+				wait:       hw,
+			})
+		}
+	}
+	s.autoHolds = autoHolds
+	heldSchedIDs := make(map[int64]bool)
+	for _, row := range rows {
+		if JobState(row.State) == StateQueued && !pendingFinishIDs[row.ID] {
+			if s.scheduledHoldForLocked(row.ID, JobInitiatorKind(row.InitiatorKind)) != nil {
+				heldSchedIDs[row.ID] = true
+			}
+		}
+	}
 	s.qMu.Unlock()
 
 	// Also respect locks of any DB-running rows not tracked in activeRuns, and
@@ -1069,17 +1192,10 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		}
 
 		// Check scheduled-work hold (used by power actions and deferred updates).
-		if holdSched != nil && JobInitiatorKind(row.InitiatorKind) == InitiatorSchedule {
-			s.syncWait(ctx, row, holdSched)
-			// Reserve this job's locks in FIFO order so later conflicting work
-			// does not jump ahead of it.
-			for _, l := range locks {
-				if l.Key != "" {
-					if _, exists := claimed[l.Key]; !exists {
-						claimed[l.Key] = lockClaim{jobID: row.ID, label: jobLabel(row)}
-					}
-				}
-			}
+		// Held scheduled jobs must not reserve locks so they cannot block the
+		// deferred action that installed the hold.
+		if hold := s.scheduledHoldFor(row.ID, JobInitiatorKind(row.InitiatorKind)); hold != nil {
+			s.syncWait(ctx, row, hold)
 			continue
 		}
 
@@ -1126,6 +1242,50 @@ func (s *Service) dispatchPass(ctx context.Context) {
 			continue
 		}
 
+		// Check wait-for-jobs deferral (used by Live Extension updates and
+		// deferred power actions). Never wait on self, held scheduled jobs, or
+		// later WaitForJobs jobs.
+		if waitForJobsRows[row.ID] != nil {
+			var firstBlocker store.Job
+			blockerCount := 0
+			for _, other := range rows {
+				if other.ID == row.ID || pendingFinishIDs[other.ID] {
+					continue
+				}
+				switch JobState(other.State) {
+				case StateRunning:
+					if blockerCount == 0 {
+						firstBlocker = other
+					}
+					blockerCount++
+				case StateQueued:
+					if heldSchedIDs[other.ID] {
+						continue
+					}
+					if waitForJobsRows[other.ID] != nil && other.ID > row.ID {
+						continue
+					}
+					if blockerCount == 0 {
+						firstBlocker = other
+					}
+					blockerCount++
+				}
+			}
+			if blockerCount > 0 {
+				detail := fmt.Sprintf("Waiting for %s to finish.", jobLabel(firstBlocker))
+				if blockerCount > 1 {
+					detail = fmt.Sprintf("Waiting for %d active jobs to finish.", blockerCount)
+				}
+				bid := firstBlocker.ID
+				s.syncWait(ctx, row, &JobWait{
+					Code:          "jobs_running",
+					Detail:        detail,
+					BlockingJobID: &bid,
+				})
+				continue
+			}
+		}
+
 		h, ok := s.handlerFor(row.Action)
 		if !ok || h.Run == nil {
 			// Unregistered action: leave waiting if daemon is still registering,
@@ -1149,6 +1309,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 			jobID:         row.ID,
 			label:         jobLabel(row),
 			locks:         locks,
+			waitForJobs:   waitForJobsRows[row.ID] != nil,
 			starting:      true,
 			cancellable:   row.CancellableWhileRunning,
 			handoffCancel: handoffCancel,
@@ -1308,6 +1469,25 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		// in SQLite so the next startup picks it up.
 		s.qMu.Unlock()
 		return
+	}
+	// Recheck scheduled-work hold installed during validation (Finding 11).
+	if hold := s.scheduledHoldForLocked(row.ID, JobInitiatorKind(row.InitiatorKind)); hold != nil {
+		s.qMu.Unlock()
+		s.syncWait(context.WithoutCancel(handoffCtx), row, hold)
+		return
+	}
+	// Recheck active work immediately before starting a WaitForJobs action.
+	if ar.waitForJobs {
+		for otherID := range s.activeRuns {
+			if otherID != row.ID {
+				s.qMu.Unlock()
+				return
+			}
+		}
+		if s.hasOtherActiveBlockerLocked(context.WithoutCancel(handoffCtx), row.ID) {
+			s.qMu.Unlock()
+			return
+		}
 	}
 	nowMS := s.now().UnixMilli()
 	var started int64

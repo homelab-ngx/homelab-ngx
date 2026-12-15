@@ -45,8 +45,14 @@ func systemCmd() *cli.Command {
 			memoryCmd(),
 			{
 				Name:  "cancel",
-				Usage: "Cancel a scheduled reboot or power off",
+				Usage: "Cancel a waiting or scheduled reboot or power off",
 				Action: func(c *cli.Context) error {
+					if st, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil); err == nil && st.Deferred != nil {
+						if err := send(c.Context, http.MethodDelete, "/system/power/deferred", nil); err != nil {
+							return err
+						}
+						return emit(c, map[string]any{"success": true}, "✔ Canceled waiting power action.")
+					}
 					if err := send(c.Context, http.MethodDelete, "/system/power/scheduled", nil); err != nil {
 						return err
 					}
@@ -64,14 +70,52 @@ func printPowerStatus(st power.PowerStatus) {
 			fmt.Println(" ", stepText(s))
 		}
 	}
+	if def := st.Deferred; def != nil {
+		reason := "waiting for active jobs to finish"
+		if def.Wait != nil && def.Wait.Detail != "" {
+			reason = def.Wait.Detail
+		}
+		fmt.Printf("%s waiting for active jobs (job #%d): %s (cancel with: homelab system cancel)\n", def.Action, def.JobID, reason)
+	}
 	if sch := st.Scheduled; sch != nil {
 		fmt.Printf("%s scheduled at %s\n", sch.Action, sch.At.Local().Format("2006-01-02 15:04"))
 	}
-	for _, b := range st.Busy {
-		fmt.Println("running:", b)
+	if len(st.AffectedJobs) > 0 {
+		for _, aj := range st.AffectedJobs {
+			label := aj.TargetLabel
+			if label == "" {
+				label = aj.Action
+			}
+			prefix := "active job"
+			if aj.Severity == power.SeverityCritical {
+				prefix = "CRITICAL active job"
+			}
+			fmt.Printf("%s #%d (%s): %s [%s]: %s\n", prefix, aj.ID, aj.State, label, aj.Action, impactNote(aj.Impact))
+		}
+	} else {
+		for _, b := range st.Busy {
+			fmt.Println("running:", b)
+		}
 	}
-	if st.Action == "" && st.Scheduled == nil && len(st.Busy) == 0 {
+	if st.Action == "" && st.Deferred == nil && st.Scheduled == nil && len(st.AffectedJobs) == 0 && len(st.Busy) == 0 {
 		fmt.Println("no shutdown under way or scheduled")
+	}
+}
+
+func impactNote(impact power.PowerImpact) string {
+	switch impact {
+	case power.ImpactRestore:
+		return "interrupting a restore can leave data partially restored and require an explicit retry"
+	case power.ImpactDiskOperation:
+		return "interrupting a disk operation can leave array data unbalanced or incomplete"
+	case power.ImpactBackup:
+		return "interrupting a backup stops the copy before completion"
+	case power.ImpactHostUpdate:
+		return "interrupting a host update stops it before completion"
+	case power.ImpactStackOperation:
+		return "interrupting a stack operation stops the build or update before completion"
+	default:
+		return "interrupting this job stops it before completion"
 	}
 }
 
@@ -85,6 +129,7 @@ func powerCmd(a power.PowerAction, usage string, aliases []string) *cli.Command 
 		Usage:   usage,
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: "yes", Usage: "required: confirm it"},
+			&cli.BoolFlag{Name: "wait-for-jobs", Usage: "wait for active jobs to finish before proceeding; holds new scheduled jobs until done or canceled"},
 			&cli.BoolFlag{Name: "force", Usage: "go ahead even when it interrupts stack operations, an update or backups; frozen stacks are killed and lose what they held"},
 			&cli.BoolFlag{Name: "thaw", Usage: "thaw the frozen stacks, so they stop cleanly"},
 			&cli.BoolFlag{Name: "no-wait", Usage: "return once it has started, without following it"},
@@ -93,14 +138,27 @@ func powerCmd(a power.PowerAction, usage string, aliases []string) *cli.Command 
 			if !c.Bool("yes") {
 				return fmt.Errorf("a %s takes every service down; pass --yes to confirm", a)
 			}
-			req := power.PowerRequest{Action: a, Force: c.Bool("force"), Thaw: c.Bool("thaw")}
+			req := power.PowerRequest{
+				Action:      a,
+				Force:       c.Bool("force"),
+				Thaw:        c.Bool("thaw"),
+				WaitForJobs: c.Bool("wait-for-jobs"),
+			}
 			if !req.Force && !req.Thaw {
 				if err := askFrozen(c, &req); err != nil {
 					return err
 				}
 			}
-			if _, err := call[power.PowerStatus](c.Context, http.MethodPost, "/system/power", req); err != nil {
+			st, err := call[power.PowerStatus](c.Context, http.MethodPost, "/system/power", req)
+			if err != nil {
 				return err
+			}
+			if st != nil && st.Deferred != nil {
+				if c.Bool("no-wait") || jsonFlag(c) {
+					return emit(c, st, fmt.Sprintf("✔ %s queued until active jobs finish (job #%d). Cancel with: homelab system cancel", a, st.Deferred.JobID))
+				}
+				fmt.Fprintf(os.Stderr, "► %s waiting for active jobs (job #%d). Cancel with: homelab system cancel\n", a, st.Deferred.JobID)
+				return followPower(c, a)
 			}
 			if c.Bool("no-wait") {
 				return emit(c, map[string]any{"success": true}, "✔ The "+string(a)+" has started.")
@@ -153,11 +211,22 @@ func askFrozen(c *cli.Context, req *power.PowerRequest) error {
 func followPower(c *cli.Context, a power.PowerAction) error {
 	shown := map[string]string{}
 	phase := power.PowerPhase("")
+	waitDetail := ""
+	wasDeferred := false
 	for {
 		st, err := call[power.PowerStatus](c.Context, http.MethodGet, "/system/power", nil)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "✔ The daemon has stopped; the host is going down.")
 			return nil
+		}
+		if st.Deferred != nil {
+			wasDeferred = true
+			if st.Deferred.Wait != nil && st.Deferred.Wait.Detail != "" && st.Deferred.Wait.Detail != waitDetail {
+				waitDetail = st.Deferred.Wait.Detail
+				fmt.Fprintln(os.Stderr, "…", waitDetail)
+			}
+		} else if wasDeferred && st.Phase == power.PhaseIdle {
+			return fmt.Errorf("the waiting %s was canceled", a)
 		}
 		if st.Phase != phase {
 			phase = st.Phase

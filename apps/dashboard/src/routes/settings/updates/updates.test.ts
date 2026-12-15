@@ -63,7 +63,7 @@ function mockApi(deploys: CoreDeploy[], onPostDownload?: () => CoreDeploy) {
     if (path === "/system-updates/changelog") return ok({ releases: [] });
     if (path === "/settings/assistant") return ok({ configured: false });
     if (path === "/system/power") {
-      return ok({ phase: "idle", steps: [], busy: [], frozen: [], boot_id: "b1", expected_seconds: 90 });
+      return ok({ phase: "idle", steps: [], busy: [], affected_jobs: [], frozen: [], boot_id: "b1", expected_seconds: 90 });
     }
     return ok(undefined);
   }) as never);

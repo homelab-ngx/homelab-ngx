@@ -22,6 +22,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -102,6 +103,7 @@ type Service struct {
 	r       cmdrunner.Runner
 	busy    []func(context.Context) []string
 	notify  Notifier
+	jobs    *jobs.Service
 	log     *slog.Logger
 	now     func() time.Time
 	bootID  string
@@ -274,11 +276,16 @@ func (s *Service) Request(ctx context.Context, a PowerAction, force, thaw bool) 
 			return httpx.Conflict("stacks_frozen", "frozen stacks lose what they hold: %s; thaw them first, or force to %s without thawing", strings.Join(frozen, ", "), a)
 		}
 	}
+	_, err := s.startPowerSequence(a, force, thaw)
+	return err
+}
+
+func (s *Service) startPowerSequence(a PowerAction, force, thaw bool) (<-chan struct{}, error) {
 	kill := force && !thaw
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
-		return httpx.Conflict("shutting_down", "the host is already shutting down")
+		return nil, httpx.Conflict("shutting_down", "the host is already shutting down")
 	}
 	s.running = true
 	done := make(chan struct{})
@@ -302,7 +309,7 @@ func (s *Service) Request(ctx context.Context, a PowerAction, force, thaw bool) 
 			}
 		}
 	}()
-	return nil
+	return done, nil
 }
 
 // Busy lists the work a shutdown would interrupt now.
@@ -310,6 +317,16 @@ func (s *Service) Busy(ctx context.Context) []string {
 	out := []string{}
 	for _, b := range s.busy {
 		out = append(out, b(ctx)...)
+	}
+	if len(out) == 0 {
+		for _, aj := range s.affectedJobs(ctx) {
+			label := aj.TargetLabel
+			if label != "" {
+				out = append(out, aj.Action+": "+label)
+			} else {
+				out = append(out, aj.Action)
+			}
+		}
 	}
 	return out
 }
@@ -639,10 +656,15 @@ func (s *Service) Status(ctx context.Context) PowerStatus {
 	}
 	if st.Phase == PhaseIdle {
 		st.Busy = s.Busy(ctx)
+		st.AffectedJobs = s.affectedJobs(ctx)
 		st.Frozen = s.stacks.Frozen(ctx)
+		st.Deferred = s.deferredStatus(ctx)
 	}
 	if st.Busy == nil {
 		st.Busy = []string{}
+	}
+	if st.AffectedJobs == nil {
+		st.AffectedJobs = []PowerAffectedJob{}
 	}
 	if st.Frozen == nil {
 		st.Frozen = []string{}

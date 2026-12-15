@@ -54,10 +54,17 @@
 
   const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: poll.normal }));
   const scheduled = $derived(power.data?.scheduled);
+  const deferred = $derived(power.data?.deferred);
   let action = $state<PowerAction | null>(null);
   let powerError = $state("");
   const cancel = createMutation(() => ({
     mutationFn: () => call(api.DELETE("/system/power/scheduled")),
+    onMutate: () => (powerError = ""),
+    onError: (e: unknown) => (powerError = `Cancel: ${describe(e)}`),
+    onSettled: () => markStale(client, "power"),
+  }));
+  const cancelDeferred = createMutation(() => ({
+    mutationFn: () => call(api.DELETE("/system/power/deferred")),
     onMutate: () => (powerError = ""),
     onError: (e: unknown) => (powerError = `Cancel: ${describe(e)}`),
     onSettled: () => markStale(client, "power"),
@@ -102,6 +109,16 @@
   <section id="power" class="card scroll-mt-16" aria-labelledby="power-h">
     <h2 id="power-h" class="font-semibold">Power</h2>
     {#if powerError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{powerError}</p>{/if}
+    {#if deferred}
+      <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+        <span class="grow">
+          {deferred.action === "reboot" ? "Waiting to Reboot" : "Waiting to Shut Down"}
+          {#if deferred.wait?.detail}: {deferred.wait.detail}{/if}
+        </span>
+        <a href="/jobs" class="btn btn-sm">View Jobs</a>
+        <button type="button" class="btn btn-sm" disabled={cancelDeferred.isPending} onclick={() => cancelDeferred.mutate()}>{deferred.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
+      </p>
+    {/if}
     {#if scheduled}
       <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-accent-soft px-3 py-2 text-accent">
         <span class="grow">{scheduled.action === "reboot" ? "Scheduled Reboot" : "Scheduled Shutdown"} <span class="tabular-nums">{clockTime(scheduled.at)}</span></span>

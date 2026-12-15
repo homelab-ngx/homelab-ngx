@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/power"
 	"homelab-ngx.com/core/internal/system"
@@ -164,7 +166,16 @@ func updateCmd() *cli.Command {
 				Name:    "extension",
 				Aliases: []string{"core"},
 				Usage:   "Install the newest staged Live Extension without rebooting (restarts System Services)",
-				Action:  func(c *cli.Context) error { return runDeploy(c, "/system-updates/image/core", nil) },
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "now", Usage: "update immediately without waiting for active jobs to finish"},
+				},
+				Action: func(c *cli.Context) error {
+					var body any
+					if c.Bool("now") {
+						body = map[string]bool{"wait_for_jobs": false}
+					}
+					return runDeploy(c, "/system-updates/image/core", body)
+				},
 			},
 			{
 				Name:  "image",
@@ -353,6 +364,51 @@ var (
 	deployWait = 10 * time.Minute
 )
 
+// waitQueuedDeployJob follows a queued update job until it starts its deploy
+// record or finishes early (for example, when canceled while waiting).
+func waitQueuedDeployJob(c *cli.Context, jobID int64) (int64, error) {
+	lastDetail := ""
+	for {
+		jb, err := call[jobs.Job](c.Context, http.MethodGet, fmt.Sprintf("/jobs/%d", jobID), nil)
+		if err != nil {
+			return 0, err
+		}
+		if jb.Links.FeatureRecordKind == "core_deploy" && jb.Links.FeatureRecordID != "" {
+			if id, perr := strconv.ParseInt(jb.Links.FeatureRecordID, 10, 64); perr == nil && id > 0 {
+				return id, nil
+			}
+		}
+		if jb.State == jobs.StateQueued && !jsonFlag(c) {
+			detail := "Waiting for active jobs to finish."
+			if jb.Wait != nil && jb.Wait.Detail != "" {
+				detail = jb.Wait.Detail
+			}
+			if detail != lastDetail {
+				lastDetail = detail
+				fmt.Fprintf(os.Stderr, "► Queued (job #%d): %s (cancel with: homelab jobs cancel %d)\n", jobID, detail, jobID)
+			}
+		}
+		if jb.State.IsTerminal() {
+			if jb.State == jobs.StateCanceled {
+				return 0, fmt.Errorf("update job #%d was canceled", jobID)
+			}
+			if jb.State.IsFailure() {
+				msg := jb.State.DisplayLabel()
+				if jb.Error != nil && jb.Error.Message != "" {
+					msg = jb.Error.Message
+				}
+				return 0, fmt.Errorf("update job #%d failed: %s", jobID, msg)
+			}
+			return 0, nil
+		}
+		select {
+		case <-c.Context.Done():
+			return 0, c.Context.Err()
+		case <-time.After(deployPoll):
+		}
+	}
+}
+
 // runDeploy starts an update operation and follows it to its result. The
 // daemon restarts during a Live Extension update, so a failed call is retried.
 func runDeploy(c *cli.Context, path string, body any) error {
@@ -361,6 +417,15 @@ func runDeploy(c *cli.Context, path string, body any) error {
 		return err
 	}
 	stepLabel, silentSince := "", time.Now()
+	if started.Phase == "Queued" && started.JobId != nil {
+		deployID, err := waitQueuedDeployJob(c, *started.JobId)
+		if err != nil {
+			return err
+		}
+		if deployID > 0 {
+			started.Id = deployID
+		}
+	}
 	for {
 		select {
 		case <-c.Context.Done():

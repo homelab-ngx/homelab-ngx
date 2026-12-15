@@ -57,6 +57,7 @@ type Service struct {
 	bgCtx             context.Context
 	started           bool
 	holdSched         *JobWait
+	autoHolds         []scheduledHold
 	runWG             sync.WaitGroup
 }
 

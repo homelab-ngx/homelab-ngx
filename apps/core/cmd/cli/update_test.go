@@ -293,3 +293,53 @@ func TestUpdateHelpShowsExtensionPreferredAndCoreAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateExtensionNowAndQueuedJobFollow(t *testing.T) {
+	oldPoll := deployPoll
+	deployPoll = time.Millisecond
+	t.Cleanup(func() { deployPoll = oldPoll })
+
+	var gotBody map[string]bool
+	var jobCalls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/system-updates/image/core", func(w http.ResponseWriter, r *http.Request) {
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		if gotBody != nil && !gotBody["wait_for_jobs"] {
+			fmt.Fprint(w, `{"id":55,"kind":"core-update","version":"0.8.3","phase":"Apply","step":"apply","result":"running"}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":12,"job_id":12,"kind":"core-update","phase":"Queued","result":"running"}`)
+	})
+	mux.HandleFunc("GET /api/jobs/12", func(w http.ResponseWriter, _ *http.Request) {
+		jobCalls++
+		w.Header().Set("Content-Type", "application/json")
+		if jobCalls == 1 {
+			fmt.Fprint(w, `{"id":12,"feature":"updates","action":"update.extension","target":{"kind":"live_extension","id":"live-extension","label":"Live Extension"},"initiator":{"kind":"operator"},"state":"queued","steps":[],"wait":{"code":"jobs_running","detail":"Waiting for Nightly to finish."},"links":{},"attempt":1,"retried_by":[],"items":[]}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":12,"feature":"updates","action":"update.extension","target":{"kind":"live_extension","id":"live-extension","label":"Live Extension"},"initiator":{"kind":"operator"},"state":"running","steps":[],"links":{"feature_record_kind":"core_deploy","feature_record_id":"55"},"attempt":1,"retried_by":[],"items":[]}`)
+	})
+	mux.HandleFunc("GET /api/system-updates/deploys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":55,"kind":"core-update","version":"0.8.3","phase":"Done","step":"health","result":"healthy"}]`)
+	})
+	serve(t, mux)
+
+	// 1. Default waits for queued job to start deploy 55 and finishes cleanly.
+	if _, err := captureStdout(t, func() error { return runApp(t, "update", "extension") }); err != nil {
+		t.Fatalf("update extension (queued): %v", err)
+	}
+	if jobCalls < 2 {
+		t.Fatalf("expected job polling while queued, got %d calls", jobCalls)
+	}
+
+	// 2. --now sends wait_for_jobs: false.
+	if _, err := captureStdout(t, func() error { return runApp(t, "update", "extension", "--now") }); err != nil {
+		t.Fatalf("update extension --now: %v", err)
+	}
+	if gotBody == nil || gotBody["wait_for_jobs"] {
+		t.Fatalf("expected wait_for_jobs=false, got %+v", gotBody)
+	}
+}

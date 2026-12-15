@@ -3647,6 +3647,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/power/deferred": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a reboot or poweroff waiting for active jobs to finish. */
+        delete: operations["cancelDeferredPower"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/power/force-stop": {
         parameters: {
             query?: never;
@@ -4520,6 +4537,10 @@ export interface components {
             /** @description Verified Live Extension versions and states: active, staged, pending_reboot, pending_restart, fallback, failed, or unknown. An extension deferred to boot is pending_reboot. */
             versions?: components["schemas"]["ComponentVersion"][];
         };
+        CoreUpdateInBody: {
+            /** @description Wait for active jobs to finish before restarting System Services. Defaults to true; pass false to update immediately. */
+            wait_for_jobs?: boolean;
+        };
         Counts: {
             /** Format: int64 */
             critical: number;
@@ -5326,6 +5347,8 @@ export interface components {
         InstallInBody: {
             /** @description Empty: the new version boots at the next reboot. now: reboot at once. HH:MM: reboot then, today. */
             reboot?: string;
+            /** @description Wait for active jobs to finish before applying the update. Holds new scheduled jobs while waiting. */
+            wait_for_jobs?: boolean;
         };
         InstallInBody1: {
             disk: string;
@@ -6451,6 +6474,20 @@ export interface components {
             /** Format: double */
             used_percent: number;
         };
+        PowerAffectedJob: {
+            action: string;
+            can_cancel: boolean;
+            feature: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            impact: "restore" | "disk_operation" | "backup" | "host_update" | "stack_operation" | "other";
+            /** @enum {string} */
+            severity: "warning" | "critical";
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "partially_completed" | "rolled_back" | "failed" | "canceled" | "interrupted" | "unknown";
+            target_label?: string;
+        };
         PowerBlocker: {
             /** @description The PCI address or USB port, as in sysfs. */
             device: string;
@@ -6463,6 +6500,16 @@ export interface components {
             kind: "aspm" | "runtime_pm" | "usb_autosuspend" | "aspm_wired";
             /** @description The USB product name; empty for PCI. */
             name: string;
+        };
+        PowerDeferred: {
+            /** @enum {string} */
+            action: "reboot" | "poweroff";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            job_id: number;
+            thaw?: boolean;
+            wait?: components["schemas"]["JobWait"];
         };
         PowerForceStop: {
             /** @description A stack stopping for the shutdown that waits on a unit (waiting_on). */
@@ -6568,6 +6615,8 @@ export interface components {
             force?: boolean;
             /** @description Thaw the frozen stacks, so they stop cleanly. Without thaw or force a request with frozen stacks is refused with stacks_frozen. */
             thaw?: boolean;
+            /** @description Wait for active jobs to finish before starting the reboot or poweroff. Holds new scheduled jobs until the action runs or is canceled. */
+            wait_for_jobs?: boolean;
         };
         PowerScheduled: {
             /** @enum {string} */
@@ -6581,10 +6630,14 @@ export interface components {
              * @enum {string}
              */
             action?: "reboot" | "poweroff";
+            /** @description Active jobs a shutdown would interrupt, with impact and severity. Only while idle. */
+            affected_jobs: components["schemas"]["PowerAffectedJob"][];
             /** @description This boot's id. A page waiting through a reboot knows the host is back when it changes. */
             boot_id: string;
             /** @description Work a shutdown would interrupt now: stack operations, an update, backups. Only while idle. */
             busy: string[];
+            /** @description A reboot or poweroff waiting for active jobs to finish; distinct from a time-scheduled reboot or a version marked Pending reboot. */
+            deferred?: components["schemas"]["PowerDeferred"];
             /** @description Why the shutdown did not start (phase failed). */
             error?: string;
             /**
@@ -23382,7 +23435,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CoreUpdateInBody"];
+            };
+        };
         responses: {
             /** @description Accepted */
             202: {
@@ -23414,6 +23471,25 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -24271,6 +24347,64 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    cancelDeferredPower: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerStatus"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
