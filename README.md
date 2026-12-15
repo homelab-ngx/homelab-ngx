@@ -218,6 +218,7 @@ make image-check   # boot the built image in a VM
 - [CONTRIBUTING.md](CONTRIBUTING.md): build, test, change and release it.
 - [docs/manifest.md](docs/manifest.md): stack manifest version 1.3 and its compatibility promise.
 - [docs/marketplace.md](docs/marketplace.md): the marketplace format and how a host reads it.
+- [docs/routes.md](docs/routes.md): domains, host routes, Cloudflare tunnel publishing and route sign-in.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 
