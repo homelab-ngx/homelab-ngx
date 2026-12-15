@@ -24,6 +24,7 @@ import (
 	"unicode/utf16"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -235,9 +236,19 @@ func (m *Module) autoInstall(ctx context.Context) {
 	if staged == "" || staged == st.AutoTried {
 		return
 	}
-	if _, err := m.start(ctx, KindInstall, "--reboot", reboot); err != nil {
-		if !errors.Is(err, ErrDeployRunning) {
-			log.Warn("could not start the install", "version", staged, "error", err)
+	var startErr error
+	if m.jobsService() != nil {
+		kind := KindInstall
+		if len(img.Available) == 0 && len(img.Core.Available) > 0 {
+			kind = KindCoreUpdate
+		}
+		_, startErr = m.enqueueDeployJob(ctx, kind, reboot, false, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
+	} else {
+		_, startErr = m.start(ctx, KindInstall, "--reboot", reboot)
+	}
+	if startErr != nil {
+		if !errors.Is(startErr, ErrDeployRunning) {
+			log.Warn("could not start the install", "version", staged, "error", startErr)
 		}
 		return
 	}

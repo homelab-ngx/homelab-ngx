@@ -862,6 +862,7 @@ type StackOperation struct {
 
 	// FinishedAt Absent while it runs.
 	FinishedAt *time.Time         `json:"finished_at,omitempty" doc:"Absent while it runs."`
+	JobId      *int64             `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback,restore,previous_copy"`
 
 	// Phase What it is doing, or did last, in words. Nothing reads meaning from it.

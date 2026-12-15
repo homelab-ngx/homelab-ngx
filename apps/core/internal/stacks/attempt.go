@@ -85,7 +85,11 @@ func (s *Service) startAttempt(ctx context.Context, o *operation, name, kind, re
 	o.attempt = id
 	o.attemptStack = name
 	o.attemptKind = kind
+	onAttempt := o.onAttempt
 	s.mu.Unlock()
+	if onAttempt != nil {
+		onAttempt(id)
+	}
 }
 
 // attemptBuilt stores the generation an attempt built and the packages that
@@ -307,6 +311,15 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 			}
 			for _, l := range nix.apply(ev, s.now()) {
 				o.log.Line(l)
+			}
+			onProg := o.onProgress
+			if onProg != nil {
+				steps := append([]StackStep(nil), o.steps...)
+				step := o.step
+				view := nix.view()
+				s.mu.Unlock()
+				onProg(steps, step, view, false)
+				s.mu.Lock()
 			}
 		},
 	})

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
@@ -81,6 +82,13 @@ type operation struct {
 	// quiet: an update applied without asking (quiet.go); its success is
 	// not notified.
 	quiet bool
+	// jobID is the durable Jobs ID tracking this operation, or 0 for non-job ops.
+	jobID        int64
+	onAttempt    func(int64)
+	beforeCommit func(context.Context) error
+	onProgress   func(steps []StackStep, step StackStep, build *StackBuildProgress, force bool)
+	resumed      bool
+	resumedStep  string
 }
 
 func (s *Service) beginLocked(name, kind string, check bool) (*operation, error) {
@@ -159,28 +167,47 @@ func (s *Service) phase(o *operation, format string, a ...any) {
 // that operation's steps. replan gives it other steps and keeps its place.
 func (s *Service) plan(o *operation, steps ...StackStep) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if len(o.steps) > 0 {
+		s.mu.Unlock()
 		return
 	}
 	o.steps, o.step = steps, steps[0]
+	onProg := o.onProgress
+	cpSteps := slices.Clone(o.steps)
+	curStep := o.step
+	s.mu.Unlock()
+	if onProg != nil {
+		onProg(cpSteps, curStep, nil, true)
+	}
 }
 
 func (s *Service) replan(o *operation, steps ...StackStep) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	o.steps = steps
+	onProg := o.onProgress
+	cpSteps := slices.Clone(o.steps)
+	curStep := o.step
+	s.mu.Unlock()
+	if onProg != nil {
+		onProg(cpSteps, curStep, nil, true)
+	}
 }
 
 // at moves an operation to one of its steps. A step it does not have is
 // not an error: the same code runs for operations with other steps.
 func (s *Service) at(o *operation, step StackStep) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if o.undoing || !slices.Contains(o.steps, step) {
+		s.mu.Unlock()
 		return
 	}
 	o.step = step
+	onProg := o.onProgress
+	cpSteps := slices.Clone(o.steps)
+	s.mu.Unlock()
+	if onProg != nil {
+		onProg(cpSteps, step, nil, true)
+	}
 }
 
 // StackField is the journal field an entry about a stack carries: its name.
@@ -257,6 +284,10 @@ func (s *Service) operationView(name string) *StackOperation {
 		return nil
 	}
 	v := &StackOperation{Kind: StackOperationKind(o.kind), Phase: o.phase, StartedAt: o.started, Error: o.err, Step: o.step, Steps: slices.Clone(o.steps)}
+	if o.jobID != 0 {
+		id := o.jobID
+		v.JobId = &id
+	}
 	if !o.finished.IsZero() {
 		t := o.finished
 		v.FinishedAt = &t
@@ -331,6 +362,19 @@ func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack)
 // Start boots the stack on its current generation, building the approved
 // commit first when nothing is built.
 func (s *Service) Start(ctx context.Context, name string) (Stack, error) {
+	if s.jobsService() != nil {
+		r, err := s.row(ctx, name)
+		if err != nil {
+			return Stack{}, err
+		}
+		// Only a first start that builds the stack (Generation == 0) is an
+		// install tracked in Jobs; ordinary single-stack starts stay on the
+		// stack page.
+		if r.Generation == 0 {
+			st, _, err := s.enqueueStackJob(ctx, JobActionInstall, name, false, 0, jobs.JobInitiator{})
+			return st, err
+		}
+	}
 	return s.launch(ctx, name, opStart, s.startCheck(ctx, name),
 		func(ctx context.Context, o *operation) error { return s.start(ctx, o, name) })
 }
@@ -408,9 +452,8 @@ func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
 	return s.updateWith(ctx, name, false)
 }
 
-// updateWith is Update; quiet marks an update applied without asking.
-func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
-	return s.launch(ctx, name, opUpdate, func(r store.Stack) error {
+func (s *Service) updateCheck(ctx context.Context, name string) func(store.Stack) error {
+	return func(r store.Stack) error {
 		if err := s.readyToRun(ctx, r); err != nil {
 			return err
 		}
@@ -429,7 +472,30 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 			return httpx.Conflict("up_to_date", "stack %q already runs the approved commit %s", name, r.ApprovedRev)
 		}
 		return nil
-	}, func(ctx context.Context, o *operation) error {
+	}
+}
+
+func (s *Service) rollbackCheck(ctx context.Context, name string, to int64) func(store.Stack) error {
+	return func(r store.Stack) error {
+		if err := s.readyToRun(ctx, r); err != nil {
+			return err
+		}
+		_, err := s.target(ctx, r, to)
+		return err
+	}
+}
+
+// updateWith is Update; quiet marks an update applied without asking.
+func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
+	if s.jobsService() != nil {
+		var init jobs.JobInitiator
+		if quiet {
+			init = jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"}
+		}
+		st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, quiet, 0, init)
+		return st, err
+	}
+	return s.launch(ctx, name, opUpdate, s.updateCheck(ctx, name), func(ctx context.Context, o *operation) error {
 		s.mu.Lock()
 		o.quiet = quiet
 		s.mu.Unlock()
@@ -440,13 +506,12 @@ func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stac
 // Rollback switches the stack to generation to, or to the generation before
 // the current one when to is 0.
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
-	return s.launch(ctx, name, opRollback, func(r store.Stack) error {
-		if err := s.readyToRun(ctx, r); err != nil {
-			return err
-		}
-		_, err := s.target(ctx, r, to)
-		return err
-	}, func(ctx context.Context, o *operation) error { return s.rollback(ctx, o, name, to) })
+	if s.jobsService() != nil {
+		st, _, err := s.enqueueStackJob(ctx, JobActionRollback, name, false, to, jobs.JobInitiator{})
+		return st, err
+	}
+	return s.launch(ctx, name, opRollback, s.rollbackCheck(ctx, name, to),
+		func(ctx context.Context, o *operation) error { return s.rollback(ctx, o, name, to) })
 }
 
 // target is the generation a rollback goes to: to, or the previous one.
@@ -549,6 +614,19 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 // stack the monitor is checking is busy for a moment, so a refusal for that
 // is tried again. quiet: it is applied without asking.
 func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
+	if j := s.jobsService(); j != nil {
+		var init jobs.JobInitiator
+		if quiet {
+			init = jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"}
+		}
+		_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, name, quiet, 0, init)
+		if err != nil {
+			s.log.Warn("update all: stack not updated", "stack", name, "error", err)
+			return
+		}
+		s.waitJobDone(ctx, j, job.ID)
+		return
+	}
 	for try := 0; ; try++ {
 		_, err := s.updateWith(ctx, name, quiet)
 		if problemIs(err, "busy") && try < 30 {
@@ -626,6 +704,10 @@ func (s *Service) StartWanted(ctx context.Context) {
 			continue
 		}
 		if o, err := s.begin(r.Name, r.OpKind); err == nil {
+			s.mu.Lock()
+			o.resumed = true
+			o.resumedStep = r.OpStep
+			s.mu.Unlock()
 			if err := s.invalid(ctx, r); err != nil {
 				// Its manifest is one this host cannot read: the
 				// operation ends here, and the stack stays as it is.
@@ -760,6 +842,14 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if err != nil {
 		s.setResult(o, resultBuildFailed)
 		return store.StackGeneration{}, err
+	}
+	s.mu.Lock()
+	beforeCommit := o.beforeCommit
+	s.mu.Unlock()
+	if beforeCommit != nil {
+		if err := beforeCommit(ctx); err != nil {
+			return store.StackGeneration{}, err
+		}
 	}
 	id, err := s.setProfile(ctx, r.Name, system)
 	if err != nil {
@@ -1219,10 +1309,10 @@ func (s *Service) recordOp(ctx context.Context, name, kind string, prev *store.S
 // clearOp forgets the stored operation once it has ended. While the daemon
 // is shutting down it stays, so the next daemon finishes it.
 func (s *Service) clearOp(ctx context.Context, name string) {
-	if ctx.Err() != nil {
+	if s.daemonStopping() || (s.jobsService() == nil && ctx.Err() != nil) {
 		return
 	}
-	if err := s.st.Queries().ClearStackOp(ctx, name); err != nil {
+	if err := s.st.Queries().ClearStackOp(context.WithoutCancel(ctx), name); err != nil {
 		s.log.Warn("could not clear the stored stack operation", "stack", name, "error", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/stackbackup"
@@ -272,6 +273,9 @@ type Service struct {
 	activeRestore       int64                        // currently running restore op id (0 when idle)
 	restores            map[int64]*restoreOp
 	restoreOrder        []int64 // restore op ids in creation order
+	pendingRestores     map[int64]*pendingRestorePlan
+	pendingSettings     map[int64]*pendingSettingsRestore
+	jobs                *jobs.Service
 	cron                *cron.Cron
 	sig                 string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that

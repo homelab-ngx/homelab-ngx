@@ -151,6 +151,7 @@ type DestinationCheck struct {
 	FinishedAt *time.Time             `json:"finished_at"`
 	Result     DestinationCheckResult `json:"result"`
 	Error      string                 `json:"error"`
+	JobId      *int64                 `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 }
 
 // S3Input is an S3 destination as the operator enters it.
@@ -381,7 +382,8 @@ type BackupPatch struct {
 
 // BackupRunStarted is the run a manual start recorded.
 type BackupRunStarted struct {
-	RunId int64 `json:"run_id"`
+	RunId int64  `json:"run_id"`
+	JobId *int64 `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 }
 
 // BackupRun is one recorded run of a backup.
@@ -977,6 +979,7 @@ func (BackupRestoreStackItem) TransformSchema(_ huma.Registry, s *huma.Schema) *
 // BackupRestoreOperation is one multi-stack restore operation (D11).
 type BackupRestoreOperation struct {
 	Id              int64                    `json:"id"`
+	JobId           *int64                   `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	DestinationId   int64                    `json:"destination_id"`
 	DestinationName string                   `json:"destination_name"`
 	ServerId        string                   `json:"server_id"`

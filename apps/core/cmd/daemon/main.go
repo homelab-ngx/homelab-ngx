@@ -174,6 +174,10 @@ func run(configPath string) error {
 	sysMod.SetNotifier(notify)
 	// Only a host on the image has updates.
 	sysMod.SetImage(hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage)
+	sysMod.SetRunningCore(func() string {
+		v, _ := system.Running()
+		return v
+	})
 	if exe, err := os.Executable(); err == nil {
 		sysMod.SetDeploy(sysupdates.DeployConfig{
 			Source: os.Getenv("HOMELAB_CORE_SOURCE"), Socket: nix.Paths.Socket, Exe: exe,
@@ -346,6 +350,10 @@ func run(configPath string) error {
 
 	jobsSvc := jobs.New(st, logging.Logger("jobs"))
 	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
+	stacksSvc.UseJobs(jobsSvc)
+	draftsSvc.UseJobs(jobsSvc)
+	bk.UseJobs(jobsSvc)
+	sysMod.UseJobs(jobsSvc)
 
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,

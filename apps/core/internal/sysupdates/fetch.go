@@ -51,6 +51,7 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -625,6 +626,9 @@ func (m *Module) DownloadRelease(ctx context.Context) (CoreDeploy, error) {
 	if !wantsRelease(c.Latest, c.Image) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")
 	}
+	if m.jobsService() != nil {
+		return m.enqueueDeployJob(ctx, KindDownload, "", false, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
+	}
 	return m.start(ctx, KindDownload)
 }
 
@@ -651,7 +655,13 @@ func (m *Module) imageReleaseLoop(ctx context.Context) {
 func (m *Module) releaseTick(ctx context.Context) {
 	if c := m.Release(); c.CheckedAt == nil || m.now().Sub(*c.CheckedAt) >= releaseCheckEvery {
 		if c = m.CheckRelease(ctx); c.Error == "" && wantsRelease(c.Latest, c.Image) {
-			if _, err := m.start(ctx, KindDownload); err != nil && !errors.Is(err, ErrDeployRunning) {
+			var err error
+			if m.jobsService() != nil {
+				_, err = m.enqueueDeployJob(ctx, KindDownload, "", false, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
+			} else {
+				_, err = m.start(ctx, KindDownload)
+			}
+			if err != nil && !errors.Is(err, ErrDeployRunning) {
 				log.Warn("could not start the release download", "error", err)
 			}
 		}

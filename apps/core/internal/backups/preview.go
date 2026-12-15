@@ -96,6 +96,9 @@ func (s *Service) previewPlan(ctx context.Context, b store.Backup) (*plan, error
 // takes the backup's place in line like a run, so the two never overlap, and
 // replaces the backup's earlier preview.
 func (s *Service) Preview(ctx context.Context, id int64) error {
+	if s.jobsService() != nil {
+		return s.enqueuePreviewJob(ctx, id)
+	}
 	b, err := s.backupRow(ctx, id)
 	if err != nil {
 		return err

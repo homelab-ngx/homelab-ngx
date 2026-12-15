@@ -15,6 +15,7 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -35,6 +36,8 @@ type restoreOp struct {
 	done      chan struct{}
 	unit      string // currently running systemd runner unit, if any
 	cancelled bool
+	jobID     int64
+	jobRC     *jobs.RunContext
 }
 
 type preparedRestoreFolder struct {
@@ -778,6 +781,11 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 	snapView := cloneRestoreOp(op.view)
 	s.mu.Unlock()
 
+	if s.jobsService() != nil {
+		cancel()
+		return s.enqueueRestoreStacksJob(ctx, op, row, prepared)
+	}
+
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -865,8 +873,33 @@ func (s *Service) CancelRestore(ctx context.Context, id int64) error {
 	op.cancelled = true
 	cancel := op.cancel
 	unit := op.unit
+	jobID := op.jobID
+	pending := s.pendingRestores[id]
+	if pending != nil {
+		delete(s.pendingRestores, id)
+		now := s.now().UTC()
+		op.view.Result = RestoreResultCancelled
+		op.view.Error = "the restore was stopped"
+		op.view.FinishedAt = &now
+		for i := range op.view.Stacks {
+			op.view.Stacks[i].Result = RestoreItemCancelled
+			op.view.Stacks[i].Error = "the restore was stopped"
+		}
+		if s.activeRestore == id {
+			s.activeRestore = 0
+		}
+	}
 	s.mu.Unlock()
 
+	if jobID != 0 && s.jobsService() != nil {
+		if _, err := s.jobsService().Cancel(ctx, jobID); err != nil && !errors.Is(err, jobs.ErrAlreadyFinished) && !errors.Is(err, jobs.ErrNotCancellable) {
+			return err
+		}
+	}
+	if pending != nil {
+		close(op.done)
+		return nil
+	}
 	if cancel != nil {
 		cancel()
 	}
@@ -898,7 +931,13 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 		op.view.Stacks[i].Result = RestoreItemRunning
 		op.view.Stacks[i].Phase = RestorePhasePreparing
 		op.view.Stacks[i].StartedAt = &now
+		rc := op.jobRC
+		snap := cloneRestoreOp(op.view)
 		s.mu.Unlock()
+		if rc != nil {
+			_ = rc.SetStep(context.Background(), string(RestorePhasePreparing))
+			s.syncRestoreJobItems(rc, snap)
+		}
 
 		var err error
 		if ps.preErr != "" {
@@ -907,6 +946,11 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 			err = s.restoreInstalledStack(ctx, op, i, destRow, ps)
 		} else {
 			err = s.restoreFreshStack(ctx, op, i, destRow, ps)
+		}
+		if ctx.Err() != nil && rc != nil && !rc.CancelRequested() {
+			// Daemon shutting down: preserve completed items and leave this stack
+			// running so startup reconciliation marks it interrupted.
+			return
 		}
 		end := s.now().UTC()
 		s.mu.Lock()
@@ -920,7 +964,7 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 			if !ps.installed {
 				allLinks = append(allLinks, ps.snap.Links...)
 			}
-		case ctx.Err() != nil || op.cancelled:
+		case ctx.Err() != nil || op.cancelled || errors.Is(err, jobs.ErrCancelRequested):
 			op.view.Stacks[i].Result = RestoreItemCancelled
 			op.view.Stacks[i].Error = "the restore was stopped"
 		default:
@@ -928,7 +972,20 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 			op.view.Stacks[i].Error = err.Error()
 			failed++
 		}
+		snap = cloneRestoreOp(op.view)
 		s.mu.Unlock()
+		if rc != nil {
+			s.syncRestoreJobItems(rc, snap)
+			tot := int64(len(stacks))
+			_ = rc.SetProgress(context.Background(), &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(i + 1), Total: &tot})
+		}
+	}
+
+	s.mu.Lock()
+	rc := op.jobRC
+	s.mu.Unlock()
+	if ctx.Err() != nil && rc != nil && !rc.CancelRequested() {
+		return
 	}
 
 	if len(allLinks) > 0 && ctx.Err() == nil {
@@ -974,7 +1031,13 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 func (s *Service) setRestorePhase(op *restoreOp, idx int, phase BackupRestorePhase) {
 	s.mu.Lock()
 	op.view.Stacks[idx].Phase = phase
+	rc := op.jobRC
+	snap := cloneRestoreOp(op.view)
 	s.mu.Unlock()
+	if rc != nil {
+		_ = rc.SetStep(context.Background(), string(phase))
+		s.syncRestoreJobItems(rc, snap)
+	}
 }
 
 func (s *Service) restoreInstalledStack(ctx context.Context, op *restoreOp, idx int, destRow store.BackupDestination, ps preparedRestoreStack) error {
@@ -1050,6 +1113,18 @@ func (s *Service) restoreInstalledStack(ctx context.Context, op *restoreOp, idx 
 		return ctx.Err()
 	}
 
+	s.mu.Lock()
+	rc := op.jobRC
+	s.mu.Unlock()
+	if rc != nil {
+		// Point of no return: do not allow cancellation to race live state swap.
+		if err := rc.SetCancellable(context.Background(), false); err != nil {
+			sess.Abort(context.WithoutCancel(ctx))
+			return err
+		}
+		defer func() { _ = rc.SetCancellable(context.Background(), true) }()
+	}
+
 	s.setRestorePhase(op, idx, RestorePhaseStarting)
 	if err := sess.Commit(ctx); err != nil {
 		return err
@@ -1122,6 +1197,16 @@ func (s *Service) restoreFreshStack(ctx context.Context, op *restoreOp, idx int,
 	// Install the stack from stack.json at the backup's commit & nixpkgs rev,
 	// with variables updated for any overridden path-variable targets and sealed
 	// to this host's age key.
+	s.mu.Lock()
+	rc := op.jobRC
+	s.mu.Unlock()
+	if rc != nil {
+		// Point of no return: do not allow cancellation to race stack registration.
+		if err := rc.SetCancellable(context.Background(), false); err != nil {
+			return err
+		}
+		defer func() { _ = rc.SetCancellable(context.Background(), true) }()
+	}
 	s.setRestorePhase(op, idx, RestorePhaseInstalling)
 	in := restoreInputFromSnapshot(ps.snap, ps.folders)
 	if err := s.stacks.InstallFromBackup(ctx, in); err != nil {
@@ -1342,7 +1427,12 @@ func (s *Service) extractStackFolders(
 
 		select {
 		case <-ctx.Done():
-			_ = s.stopUnit(context.Background(), unit)
+			s.mu.Lock()
+			rc := op.jobRC
+			s.mu.Unlock()
+			if rc == nil || rc.CancelRequested() {
+				_ = s.stopUnit(context.Background(), unit)
+			}
 			return ctx.Err()
 		case <-tick.C:
 		}
@@ -1351,7 +1441,6 @@ func (s *Service) extractStackFolders(
 
 func (s *Service) applyRestoreState(op *restoreOp, idx int, st *runfile.State, folderIdxByTarget map[string]int) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if st.Progress != nil {
 		op.view.Stacks[idx].Progress = &BackupProgress{
 			Destination: st.Progress.Destination,
@@ -1375,6 +1464,13 @@ func (s *Service) applyRestoreState(op *restoreOp, idx int, st *runfile.State, f
 			f.Files = it.Files
 			f.Bytes = it.Bytes
 			f.Error = it.Error
+		}
+	}
+	rc := op.jobRC
+	s.mu.Unlock()
+	if rc != nil && st.Progress != nil {
+		if p := backupProgressFromRunfile(st.Progress); p != nil {
+			_ = rc.SetProgress(context.Background(), p)
 		}
 	}
 }

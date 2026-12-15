@@ -3328,8 +3328,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The active, installed, pending reboot, fallback, failed and staged versions of the OS Image and Live Extension.
-         * @description Reports the OS Image and Live Extension versions separately from the latest published Release.
+         * The active, staged, pending reboot, pending restart, fallback and failed versions of the OS Image and Live Extension.
+         * @description Reports OS Image and Live Extension versions separately from the latest published Release (`release`). Each component's `versions` list reports verified states: `active`, `staged`, `pending_reboot`, `pending_restart`, `fallback`, `failed`, or `unknown`. Deferred activation: when a staged Live Extension requires a newer OS Image than the active one, or when `installRelease` is called with an immediate reboot, Live Extension activation is deferred until that boot and reported as `pending_reboot` (not `staged` or `pending_restart`). Both active versions are verified independently from the booted OS Image and the running daemon process after restart or fallback.
          */
         get: operations["getImageStatus"];
         put?: never;
@@ -3411,7 +3411,7 @@ export interface paths {
         put?: never;
         /**
          * Update the Live Extension without a reboot.
-         * @description Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. If health checks fail, the previous Live Extension version is restored and the failed version is marked so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead.
+         * @description Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. While the new extension is selected on disk before System Services restart, its state is `pending_restart`. If health checks fail, the previous Live Extension version is restored (`fallback` becomes `active`) and the failed version is marked `failed` so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead (deferred activation is reported as `pending_reboot`).
          */
         post: operations["updateCoreExtension"];
         delete?: never;
@@ -3451,7 +3451,7 @@ export interface paths {
         put?: never;
         /**
          * Install the newest staged OS Image into the inactive slot.
-         * @description Writes the OS Image as Pending reboot. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM. If the new OS Image fails to boot, the host falls back to the previous slot automatically.
+         * @description Writes the OS Image as `pending_reboot` while the current OS Image remains `active`. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM; leaving `reboot` empty schedules no reboot. If the new OS Image fails to boot, the host falls back to the previous slot automatically.
          */
         post: operations["installImage"];
         delete?: never;
@@ -3471,7 +3471,7 @@ export interface paths {
         put?: never;
         /**
          * Install the staged OS Image and Live Extension in one operation.
-         * @description Writes the staged OS Image to the inactive slot (Pending reboot), then handles the staged Live Extension. When the Live Extension requires the new OS Image or reboot is now, Live Extension activation is deferred until that boot (Pending reboot); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in /system-updates/deploys.
+         * @description Writes the staged OS Image to the inactive slot (`pending_reboot`), then handles the staged Live Extension. Deferred activation: when the Live Extension requires the new OS Image or `reboot` is `now`, Live Extension activation is deferred until that boot and reported as `pending_reboot` (the OS Image's first boot applies it and falls back if the daemon does not answer); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in `/system-updates/deploys` or `/jobs`.
          */
         post: operations["installRelease"];
         delete?: never;
@@ -4029,6 +4029,11 @@ export interface components {
             finished_at: string | null;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @enum {string} */
             result: "running" | "success" | "partial" | "failure" | "cancelled";
             server_id: string;
@@ -4126,6 +4131,11 @@ export interface components {
             started_at: string | null;
         };
         BackupRunStarted: {
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** Format: int64 */
             run_id: number;
         };
@@ -4375,6 +4385,16 @@ export interface components {
             /** @description Send it as X-Installer-Token with every change. */
             token: string;
         };
+        ComponentVersion: {
+            /** @enum {string} */
+            state: "active" | "staged" | "pending_reboot" | "pending_restart" | "fallback" | "failed" | "unknown";
+            /**
+             * Format: int64
+             * @description Remaining boot tries for a pending_reboot OS Image version.
+             */
+            tries_left?: number;
+            version: string;
+        };
         ConfigView: {
             core_services: string[];
             /** Format: int64 */
@@ -4397,6 +4417,11 @@ export interface components {
              * @description Start time in unix milliseconds.
              */
             id: number;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @enum {string} */
             kind: "build" | "download" | "core-update" | "image-update" | "install";
             /** @description The end of the operation's output. */
@@ -4426,13 +4451,23 @@ export interface components {
             version?: string;
         };
         CoreExtension: {
-            /** @description The active Live Extension version; empty when none is installed. */
+            /** @description The selected Live Extension version on disk; empty when none is installed. */
             active: string;
             /** @description Staged in the update directory, newer than the active Live Extension version. */
             available: string[];
+            /** @description Live Extension versions marked failed after not passing health checks. */
+            failed?: string[];
             /** @description A Live Extension version that failed to start at boot; the host fell back to the previous version. */
             fell_back_from?: string;
             installed: string[];
+            /** @description Live Extension version whose activation is deferred until the host reboots into the pending OS Image. */
+            pending_reboot?: string;
+            /** @description Live Extension version waiting for System Services restart. */
+            pending_restart?: string;
+            /** @description The verified Live Extension version running in this daemon process. */
+            running?: string;
+            /** @description Verified Live Extension versions and states: active, staged, pending_reboot, pending_restart, fallback, failed, or unknown. An extension deferred to boot is pending_reboot. */
+            versions?: components["schemas"]["ComponentVersion"][];
         };
         Counts: {
             /** Format: int64 */
@@ -4519,6 +4554,11 @@ export interface components {
             error: string;
             /** Format: date-time */
             finished_at: string | null;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @enum {string} */
             result: "running" | "success" | "failure" | "cancelled" | "unknown";
             /** Format: date-time */
@@ -4783,6 +4823,11 @@ export interface components {
             error?: string;
             /** Format: date-time */
             finished_at?: string;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @description Everything the build printed, its head and tail when it is long. */
             log: string;
             /**
@@ -5173,6 +5218,8 @@ export interface components {
             release: components["schemas"]["ReleaseCheck"];
             /** @description What a build fetches: the repository the OS Image and Live Extension are built from. */
             source: string;
+            /** @description Verified OS Image versions and states: active, staged, pending_reboot, fallback, failed, or unknown. Kept separate from the published Release. */
+            versions?: components["schemas"]["ComponentVersion"][];
         };
         ImageVersion: {
             /** @enum {string} */
@@ -7888,6 +7935,11 @@ export interface components {
              * @description Absent while it runs.
              */
             finished_at?: string;
+            /**
+             * Format: int64
+             * @description Durable job identifier when tracked in Jobs.
+             */
+            job_id?: number;
             /** @enum {string} */
             kind: "start" | "stop" | "restart" | "update" | "rollback" | "restore" | "previous_copy";
             /** @description What it is doing, or did last, in words. Read step for where it is. */

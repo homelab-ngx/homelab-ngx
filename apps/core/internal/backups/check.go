@@ -119,6 +119,13 @@ func checkView(row *store.BackupDestinationCheck) *DestinationCheck {
 // CheckDestination starts a repository check (restic check --read-data-subset=5%)
 // on a restic destination in the backup slice while holding the destination's lock.
 func (s *Service) CheckDestination(ctx context.Context, id int64) (DestinationCheck, error) {
+	if s.jobsService() != nil {
+		return s.enqueueCheckDestinationJob(ctx, id, false)
+	}
+	return s.checkDestinationDirect(ctx, id)
+}
+
+func (s *Service) checkDestinationDirect(ctx context.Context, id int64) (DestinationCheck, error) {
 	row, err := s.destination(ctx, id)
 	if err != nil {
 		return DestinationCheck{}, err
@@ -472,7 +479,13 @@ func (s *Service) checkDueDestinations(ctx context.Context) {
 			if down {
 				return
 			}
-			if _, err := s.CheckDestination(base, id); err != nil {
+			var err error
+			if s.jobsService() != nil {
+				_, err = s.enqueueCheckDestinationJob(base, id, true)
+			} else {
+				_, err = s.checkDestinationDirect(base, id)
+			}
+			if err != nil {
 				if !errors.Is(err, ErrAlreadyRunning) && !errors.Is(err, ErrShuttingDown) {
 					s.log.Warn("scheduled destination check not started", "destination_id", id, "error", err)
 				}

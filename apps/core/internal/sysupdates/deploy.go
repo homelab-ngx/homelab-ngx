@@ -103,6 +103,7 @@ func withSteps(d CoreDeploy) CoreDeploy {
 // CoreDeploy is one update operation: a build, a download or an install.
 type CoreDeploy struct {
 	Id          int64      `json:"id" doc:"Start time in unix milliseconds."`
+	JobId       *int64     `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	Kind        string     `json:"kind" enum:"build,download,core-update,image-update,install"`
 	Rev         string     `json:"rev" doc:"The commit of main a build is of; empty until it is fetched, and for every other kind."`
 	Version     string     `json:"version,omitempty" doc:"The OS Image or Live Extension version built, downloaded or installed."`
@@ -208,6 +209,10 @@ func (m *Module) deployActive(ctx context.Context) bool {
 // start records an operation of kind and starts it in the deploy unit, with
 // extra arguments for its run.
 func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreDeploy, error) {
+	return m.startDirect(ctx, kind, extra...)
+}
+
+func (m *Module) startDirect(ctx context.Context, kind string, extra ...string) (CoreDeploy, error) {
 	m.ds.mu.Lock()
 	defer m.ds.mu.Unlock()
 	if m.deployActive(ctx) {

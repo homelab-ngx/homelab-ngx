@@ -185,6 +185,19 @@ func (rc *RunContext) UpsertItems(ctx context.Context, items []ItemSpec) error {
 	return err
 }
 
+// CancelRequested reports whether an explicit cancellation was requested for
+// this run, distinguishing user cancellation from daemon shutdown when ctx is
+// canceled.
+func (rc *RunContext) CancelRequested() bool {
+	if rc == nil || rc.svc == nil || rc.ar == nil {
+		return false
+	}
+	rc.svc.qMu.Lock()
+	canceled := rc.ar.cancelRequested
+	rc.svc.qMu.Unlock()
+	return canceled
+}
+
 // SetCancellable updates whether this running job can currently be canceled
 // safely (for example, turning off cancellation once a disk wipe or final swap
 // point is reached). Turning cancellation off fails with ErrCancelRequested

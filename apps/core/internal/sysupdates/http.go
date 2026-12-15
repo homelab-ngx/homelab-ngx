@@ -52,9 +52,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}, h.getDeploys)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getImageStatus", Method: http.MethodGet, Path: "/system-updates/image", Tags: tags,
-		Summary:     "The active, installed, pending reboot, fallback, failed and staged versions of the OS Image and Live Extension.",
-		Description: "Reports the OS Image and Live Extension versions separately from the latest published Release.",
-		Errors:      []int{http.StatusConflict},
+		Summary: "The active, staged, pending reboot, pending restart, fallback and failed versions of the OS Image and Live Extension.",
+		Description: "Reports OS Image and Live Extension versions separately from the latest published Release (`release`). " +
+			"Each component's `versions` list reports verified states: `active`, `staged`, `pending_reboot`, `pending_restart`, `fallback`, `failed`, or `unknown`. " +
+			"Deferred activation: when a staged Live Extension requires a newer OS Image than the active one, or when `installRelease` is called with an immediate reboot, Live Extension activation is deferred until that boot and reported as `pending_reboot` (not `staged` or `pending_restart`). " +
+			"Both active versions are verified independently from the booted OS Image and the running daemon process after restart or fallback.",
+		Errors: []int{http.StatusConflict},
 	}, h.getImage)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getReleaseChangelog", Method: http.MethodGet, Path: "/system-updates/changelog", Tags: tags,
@@ -72,13 +75,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Checks the release server for its newest Release and, when its OS Image or Live Extension is newer than what the host has, downloads it, checks its signed checksums and stages it in the update directory. Nothing is installed. Follow it in /system-updates/deploys."), h.download)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("updateCoreExtension", "/system-updates/image/core",
 		"Update the Live Extension without a reboot.",
-		"Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. If health checks fail, the previous Live Extension version is restored and the failed version is marked so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead."), h.updateCore)
+		"Merges the newest staged Live Extension and restarts System Services (homelab-daemon and Caddy) while stacks keep running; the dashboard may briefly disconnect. While the new extension is selected on disk before System Services restart, its state is `pending_restart`. If health checks fail, the previous Live Extension version is restored (`fallback` becomes `active`) and the failed version is marked `failed` so boots skip it. Refused if the staged Live Extension requires a newer OS Image than the active one; install the OS Image and reboot instead (deferred activation is reported as `pending_reboot`)."), h.updateCore)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("installImage", "/system-updates/image/install",
 		"Install the newest staged OS Image into the inactive slot.",
-		"Writes the OS Image as Pending reboot. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM. If the new OS Image fails to boot, the host falls back to the previous slot automatically."), h.install)
+		"Writes the OS Image as `pending_reboot` while the current OS Image remains `active`. It activates at the next reboot, which this operation can start immediately or schedule for HH:MM; leaving `reboot` empty schedules no reboot. If the new OS Image fails to boot, the host falls back to the previous slot automatically."), h.install)
 	httpx.Register(a, httpx.ScopeOperator, imageOp("installRelease", "/system-updates/image/release",
 		"Install the staged OS Image and Live Extension in one operation.",
-		"Writes the staged OS Image to the inactive slot (Pending reboot), then handles the staged Live Extension. When the Live Extension requires the new OS Image or reboot is now, Live Extension activation is deferred until that boot (Pending reboot); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in /system-updates/deploys."), h.installRelease)
+		"Writes the staged OS Image to the inactive slot (`pending_reboot`), then handles the staged Live Extension. Deferred activation: when the Live Extension requires the new OS Image or `reboot` is `now`, Live Extension activation is deferred until that boot and reported as `pending_reboot` (the OS Image's first boot applies it and falls back if the daemon does not answer); otherwise it merges and restarts homelab-daemon and Caddy now, falling back to the previous Live Extension if health checks fail. Follow it in `/system-updates/deploys` or `/jobs`."), h.installRelease)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "bootImage", Method: http.MethodPost, Path: "/system-updates/image/boot", Tags: tags,
 		Summary:     "Boot another installed OS Image version, once or by default.",

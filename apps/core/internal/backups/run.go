@@ -404,6 +404,10 @@ func (s *Service) runScheduled(id int64) {
 // Trigger records a run and starts it in the background. It returns the run
 // id as soon as the run is recorded.
 func (s *Service) Trigger(ctx context.Context, id int64, trigger string) (int64, error) {
+	if s.jobsService() != nil {
+		runID, _, err := s.TriggerWithJob(ctx, id, trigger)
+		return runID, err
+	}
 	b, err := s.backupRow(ctx, id)
 	if err != nil {
 		return 0, err

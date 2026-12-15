@@ -104,6 +104,7 @@ const (
 // DraftBuild is a build of a saved commit, the way an install builds it.
 type DraftBuild struct {
 	Rev        string           `json:"rev" doc:"The commit built."`
+	JobId      *int64           `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	StartedAt  time.Time        `json:"started_at"`
 	FinishedAt *time.Time       `json:"finished_at,omitempty"`
 	Result     DraftBuildResult `json:"result" enum:"running,built,failed,interrupted" doc:"running, built, failed, or interrupted (the daemon stopped during it)."`

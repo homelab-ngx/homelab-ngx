@@ -401,11 +401,11 @@ func (h *HTTP) deleteBackup(ctx context.Context, in *idIn) (*struct{}, error) {
 }
 
 func (h *HTTP) runBackup(ctx context.Context, in *idIn) (*httpx.Response[BackupRunStarted], error) {
-	id, err := h.svc.Trigger(ctx, in.Id, TriggerManual)
+	id, jobID, err := h.svc.TriggerWithJob(ctx, in.Id, TriggerManual)
 	if err != nil {
 		return nil, problem(err)
 	}
-	return &httpx.Response[BackupRunStarted]{Body: BackupRunStarted{RunId: id}}, nil
+	return &httpx.Response[BackupRunStarted]{Body: BackupRunStarted{RunId: id, JobId: jobID}}, nil
 }
 
 func (h *HTTP) cancelBackup(ctx context.Context, in *idIn) (*struct{}, error) {

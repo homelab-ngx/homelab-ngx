@@ -253,6 +253,10 @@ func backupCmd() *cli.Command {
 					if err != nil {
 						return err
 					}
+					if started.RunId == 0 && started.JobId != nil {
+						return emit(c, started, fmt.Sprintf("Queued backup %s (job %d). Follow it: homelab jobs follow %d",
+							ref, *started.JobId, *started.JobId))
+					}
 					return emit(c, started, fmt.Sprintf("Started backup %s (run %d). Follow it: homelab backup run-show %d --watch",
 						ref, started.RunId, started.RunId))
 				})},

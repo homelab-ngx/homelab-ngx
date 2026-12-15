@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/jobs"
 	logging "homelab-ngx.com/core/internal/logging"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
@@ -34,10 +35,17 @@ type Module struct {
 	rel   imageRelease   // the release check (fetch.go)
 	cl    changelogCache // the release changelog cache (changelog.go)
 
-	now func() time.Time // seam for tests
+	now             func() time.Time // seam for tests
+	runningCore     func() string    // verified running Live Extension version; nil falls back to symlink
+	deployPollEvery time.Duration    // seam for tests; defaults to 1s
+	jobs            *jobs.Service
 
 	power Power // reboots after bootImage; nil: systemctl
 }
+
+// SetRunningCore configures the callback that reports the verified Live
+// Extension version running in this daemon process.
+func (m *Module) SetRunningCore(fn func() string) { m.runningCore = fn }
 
 // Power reboots the host the way every shutdown goes: the stacks stop and
 // the pools unmount first (*power.Service).

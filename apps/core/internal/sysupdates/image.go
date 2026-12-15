@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/source"
 )
 
@@ -97,20 +98,52 @@ type ImageVersion struct {
 	TriesLeft int    `json:"tries_left,omitempty" doc:"Boots a pending version still gets before it counts as bad."`
 }
 
+// VersionState is the verified state of one OS Image or Live Extension version.
+type VersionState string
+
+const (
+	VersionActive         VersionState = "active"
+	VersionStaged         VersionState = "staged"
+	VersionPendingReboot  VersionState = "pending_reboot"
+	VersionPendingRestart VersionState = "pending_restart"
+	VersionFallback       VersionState = "fallback"
+	VersionFailed         VersionState = "failed"
+	VersionUnknown        VersionState = "unknown"
+)
+
+// ComponentVersion describes one OS Image or Live Extension version and its
+// verified state.
+type ComponentVersion struct {
+	Version   string       `json:"version"`
+	State     VersionState `json:"state" enum:"active,staged,pending_reboot,pending_restart,fallback,failed,unknown"`
+	TriesLeft int          `json:"tries_left,omitempty" doc:"Remaining boot tries for a pending_reboot OS Image version."`
+}
+
 // CoreExtension is the homelab-core system extension's versions.
 type CoreExtension struct {
-	Active    string   `json:"active" doc:"The active Live Extension version; empty when none is installed."`
+	Active    string   `json:"active" doc:"The selected Live Extension version on disk; empty when none is installed."`
+	Running   string   `json:"running,omitempty" doc:"The verified Live Extension version running in this daemon process."`
 	Installed []string `json:"installed"`
 	Available []string `json:"available" doc:"Staged in the update directory, newer than the active Live Extension version."`
+	// PendingRestart is set when a different Live Extension version is selected
+	// on disk and takes effect after System Services restart.
+	PendingRestart string `json:"pending_restart,omitempty" doc:"Live Extension version waiting for System Services restart."`
+	// PendingReboot is set when Live Extension activation is deferred until the
+	// host boots the pending OS Image (for example because it requires that OS
+	// Image or an immediate reboot was requested).
+	PendingReboot string   `json:"pending_reboot,omitempty" doc:"Live Extension version whose activation is deferred until the host reboots into the pending OS Image."`
+	Failed        []string `json:"failed,omitempty" doc:"Live Extension versions marked failed after not passing health checks."`
 	// FellBackFrom: the boot check put the core before back (boot.go).
-	FellBackFrom string `json:"fell_back_from,omitempty" doc:"A Live Extension version that failed to start at boot; the host fell back to the previous version."`
+	FellBackFrom string             `json:"fell_back_from,omitempty" doc:"A Live Extension version that failed to start at boot; the host fell back to the previous version."`
+	Versions     []ComponentVersion `json:"versions,omitempty" doc:"Verified Live Extension versions and states: active, staged, pending_reboot, pending_restart, fallback, failed, or unknown. An extension deferred to boot is pending_reboot."`
 }
 
 // ImageStatus is where the image host stands.
 type ImageStatus struct {
-	Booted    string         `json:"booted" doc:"The active OS Image version."`
-	Installed []ImageVersion `json:"installed" doc:"Installed OS Image versions in the boot menu, newest first."`
-	Available []string       `json:"available" doc:"OS Image versions staged in the update directory, newer than every installed one."`
+	Booted    string             `json:"booted" doc:"The active OS Image version."`
+	Installed []ImageVersion     `json:"installed" doc:"Installed OS Image versions in the boot menu, newest first."`
+	Available []string           `json:"available" doc:"OS Image versions staged in the update directory, newer than every installed one."`
+	Versions  []ComponentVersion `json:"versions,omitempty" doc:"Verified OS Image versions and states: active, staged, pending_reboot, fallback, failed, or unknown. Kept separate from the published Release."`
 	// PendingReboot: a newer version is installed and boots next.
 	PendingReboot bool `json:"pending_reboot"`
 	// FellBackFrom is a newer version that failed its tries, so the host is
@@ -237,7 +270,7 @@ func newer(list []string, than string) []string {
 }
 
 // ImageStatus reads the image host's versions from its files.
-func (m *Module) ImageStatus(context.Context) (ImageStatus, error) {
+func (m *Module) ImageStatus(ctx context.Context) (ImageStatus, error) {
 	if !m.image {
 		return ImageStatus{}, ErrNotImageHost
 	}
@@ -279,6 +312,7 @@ func (m *Module) ImageStatus(context.Context) (ImageStatus, error) {
 		st.Core.FellBackFrom = fb.From
 	}
 	st.AutoInstallAt = m.autoInstallAt()
+	m.populateComponentVersions(ctx, &st)
 	return st, nil
 }
 
@@ -290,6 +324,9 @@ func (m *Module) StartBuild(ctx context.Context, force bool) (CoreDeploy, error)
 	}
 	if m.dep.Source == "" {
 		return CoreDeploy{}, ErrDeployNotSet
+	}
+	if m.jobsService() != nil {
+		return m.enqueueDeployJob(ctx, KindBuild, "", force, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	var extra []string
 	if force {
@@ -310,6 +347,9 @@ func (m *Module) StartImage(ctx context.Context, kind, reboot string) (CoreDeplo
 	}
 	if reboot != "" && ((kind != KindImageUpdate && kind != KindInstall) || (reboot != "now" && !rebootAtRE.MatchString(reboot))) {
 		return CoreDeploy{}, ErrBadReboot
+	}
+	if m.jobsService() != nil {
+		return m.enqueueDeployJob(ctx, kind, reboot, false, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	return m.start(ctx, kind, "--reboot", reboot)
 }

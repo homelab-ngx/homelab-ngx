@@ -23,6 +23,7 @@ import (
 	"homelab-ngx.com/core/internal/agefile"
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/services"
 	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store"
@@ -176,6 +177,7 @@ type Service struct {
 	// into startup recovery.
 	recoveryReady func()
 	recoveryOnce  sync.Once
+	jobs          *jobs.Service
 
 	// backupAdded hears of recommended backup folders a healthy install or
 	// update brought (OnBackupFoldersAdded); guarded by mu.

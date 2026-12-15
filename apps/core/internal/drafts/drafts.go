@@ -24,6 +24,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
@@ -88,12 +89,14 @@ type Service struct {
 	mu     sync.Mutex
 	builds map[string]*running
 	revs   map[string]cachedRev
+	jobs   *jobs.Service
 }
 
 // running is a build in flight.
 type running struct {
-	view DraftBuild
-	log  stacks.BuildLog
+	jobID int64
+	view  DraftBuild
+	log   stacks.BuildLog
 }
 
 // New returns the service. dir holds one repo per draft; gpu is the host's

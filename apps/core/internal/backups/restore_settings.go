@@ -148,6 +148,34 @@ func (s *Service) RestoreServerSettings(ctx context.Context, destID int64, req S
 	if row.Kind != string(KindRestic) {
 		return ServerSettingsRestore{}, invalid("invalid_destination", "only a restic destination can be restored")
 	}
+	if s.jobsService() != nil {
+		return s.enqueueRestoreSettingsJob(ctx, destID, row, req)
+	}
+	return s.restoreServerSettingsDirect(ctx, destID, req)
+}
+
+func (s *Service) restoreServerSettingsDirect(ctx context.Context, destID int64, req ServerSettingsRestoreRequest) (ServerSettingsRestore, error) {
+	snapshotID := strings.TrimSpace(req.Snapshot)
+	if !runfile.ValidSnapshotID(snapshotID) {
+		return ServerSettingsRestore{}, invalid("invalid_snapshot", "snapshot id must be 6 to 64 hexadecimal characters")
+	}
+	picked := map[BrowseServerSectionKind]bool{}
+	for _, k := range req.Sections {
+		if !validServerSection(k) {
+			return ServerSettingsRestore{}, invalid("invalid_section", "%q is not a server settings section", k)
+		}
+		picked[k] = true
+	}
+	if len(picked) == 0 {
+		return ServerSettingsRestore{}, invalid("invalid_section", "pick at least one section")
+	}
+	row, err := s.destination(ctx, destID)
+	if err != nil {
+		return ServerSettingsRestore{}, err
+	}
+	if row.Kind != string(KindRestic) {
+		return ServerSettingsRestore{}, invalid("invalid_destination", "only a restic destination can be restored")
+	}
 	destSpec, _, err := s.destinationSpec(row)
 	if err != nil {
 		return ServerSettingsRestore{}, &BrowseUnreachableError{Msg: err.Error()}

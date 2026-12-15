@@ -161,6 +161,9 @@ func (s *Service) stacksGate() *stacks.StoreGate {
 // Build builds the saved commit the way an install would, in the
 // background. Get shows it while it runs and keeps the result.
 func (s *Service) Build(ctx context.Context, name string) (Draft, error) {
+	if s.jobsService() != nil {
+		return s.enqueueBuildJob(ctx, name)
+	}
 	if _, err := s.row(ctx, name); err != nil {
 		return Draft{}, err
 	}
