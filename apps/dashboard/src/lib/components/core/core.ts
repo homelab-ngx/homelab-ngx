@@ -63,7 +63,7 @@ export function deployRows(d: CoreDeploy | undefined, away = false): Row[] {
     const row = (tone: Tone, word: string, bar: Bar): Row => ({ key: `step-${name}`, name, tone, word, bar });
     if (n < current) return row("ok", "Completed", "full");
     if (n === current && failed) return row("bad", "Failed", "bad");
-    if (n === current) return away && n === restart ? row("info", "Restarting", "run") : row("info", "Running", "run");
+    if (n === current) return away && n === restart ? row("running", "Restarting", "run") : row("running", "Running", "run");
     return row("idle", "Waiting", "empty");
   });
 }

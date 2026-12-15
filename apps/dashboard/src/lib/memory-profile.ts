@@ -58,7 +58,7 @@ export function memoryTunableState(t: MemoryTunable): { tone: Tone; word: string
 /** What the profile did, as one mark and word. */
 export function memoryApplied(st: MemoryProfileStatus): { tone: Tone; word: string } {
   if (st.read_only) return { tone: "idle", word: "read only" };
-  if (st.tunables.length === 0) return { tone: "info", word: "applying" };
+  if (st.tunables.length === 0) return { tone: "running", word: "applying" };
   if (st.tunables.some((t) => t.state === "refused")) return { tone: "warn", word: "partial" };
   if (st.pressure === "backed_off") return { tone: "warn", word: "backed off" };
   return { tone: "ok", word: "applied" };

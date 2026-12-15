@@ -107,7 +107,7 @@ export function matchesFilter(job: Job, filter: JobFilter): boolean {
 export function jobTone(state: JobState): Tone {
   switch (state) {
     case "running":
-      return "info";
+      return "running";
     case "completed":
       return "ok";
     case "failed":
@@ -126,7 +126,7 @@ export function jobTone(state: JobState): Tone {
 export function itemTone(state: JobItemState): Tone {
   switch (state) {
     case "running":
-      return "info";
+      return "running";
     case "completed":
       return "ok";
     case "failed":

@@ -12,7 +12,7 @@ describe("memory profile", () => {
   it("says what the profile did", () => {
     expect(memoryApplied(status())).toEqual({ tone: "ok", word: "applied" });
     expect(memoryApplied(status("balanced", { read_only: true }))).toEqual({ tone: "idle", word: "read only" });
-    expect(memoryApplied(status("balanced", { tunables: [] }))).toEqual({ tone: "info", word: "applying" });
+    expect(memoryApplied(status("balanced", { tunables: [] }))).toEqual({ tone: "running", word: "applying" });
     expect(memoryApplied(status("balanced", { pressure: "backed_off" }))).toEqual({ tone: "warn", word: "backed off" });
     const refused = status("balanced", { tunables: [{ name: "zram", value: "8G", state: "refused", detail: "busy" }] });
     expect(memoryApplied(refused)).toEqual({ tone: "warn", word: "partial" });

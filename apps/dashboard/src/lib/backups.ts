@@ -216,8 +216,8 @@ export interface State {
 
 /** What a backup's row says first. */
 export function backupState(b: Backup): State {
-  if (b.running) return { tone: "info", label: "Running" };
-  if (b.previewing) return { tone: "info", label: "Previewing" };
+  if (b.running) return { tone: "running", label: "Running" };
+  if (b.previewing) return { tone: "running", label: "Previewing" };
   if (!b.enabled) return { tone: "idle", label: "Disabled" };
   switch (b.last_run?.result) {
     case "failure":
@@ -234,7 +234,7 @@ export function backupState(b: Backup): State {
 }
 
 export const RUN_STATE: Record<Run["result"], State> = {
-  running: { tone: "info", label: "Running" },
+  running: { tone: "running", label: "Running" },
   success: { tone: "ok", label: "OK" },
   partial: { tone: "warn", label: "Partially completed" },
   failure: { tone: "bad", label: "Failed" },
@@ -244,7 +244,7 @@ export const RUN_STATE: Record<Run["result"], State> = {
 
 export const ITEM_STATE: Record<RunItem["result"], State> = {
   pending: { tone: "idle", label: "Waiting" },
-  running: { tone: "info", label: "Copying" },
+  running: { tone: "running", label: "Copying" },
   success: { tone: "ok", label: "OK" },
   partial: { tone: "warn", label: "Partially completed" },
   failure: { tone: "bad", label: "Failed" },
@@ -254,7 +254,7 @@ export const ITEM_STATE: Record<RunItem["result"], State> = {
 
 export const STEP_STATE: Record<RunStep["result"], State> = {
   pending: { tone: "idle", label: "Waiting" },
-  running: { tone: "info", label: "Running" },
+  running: { tone: "running", label: "Running" },
   success: { tone: "ok", label: "Completed" },
   partial: { tone: "warn", label: "Partially completed" },
   failure: { tone: "bad", label: "Failed" },
@@ -263,7 +263,7 @@ export const STEP_STATE: Record<RunStep["result"], State> = {
 };
 
 export const CHECK_STATE: Record<DestinationCheck["result"], State> = {
-  running: { tone: "info", label: "Checking" },
+  running: { tone: "running", label: "Checking" },
   success: { tone: "ok", label: "OK" },
   failure: { tone: "bad", label: "Failed" },
   cancelled: { tone: "warn", label: "Canceled" },
@@ -271,7 +271,7 @@ export const CHECK_STATE: Record<DestinationCheck["result"], State> = {
 };
 
 export const RESTORE_STATE: Record<RestoreOperation["result"], State> = {
-  running: { tone: "info", label: "Restoring" },
+  running: { tone: "running", label: "Restoring" },
   success: { tone: "ok", label: "Completed" },
   partial: { tone: "warn", label: "Partially completed" },
   failure: { tone: "bad", label: "Failed" },
@@ -280,7 +280,7 @@ export const RESTORE_STATE: Record<RestoreOperation["result"], State> = {
 
 export const RESTORE_ITEM_STATE: Record<RestoreStackItem["result"], State> = {
   pending: { tone: "idle", label: "Waiting" },
-  running: { tone: "info", label: "Restoring" },
+  running: { tone: "running", label: "Restoring" },
   success: { tone: "ok", label: "Completed" },
   failure: { tone: "bad", label: "Failed" },
   cancelled: { tone: "warn", label: "Canceled" },

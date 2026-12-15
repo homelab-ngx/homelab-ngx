@@ -80,6 +80,13 @@
   --animate-halo: power-halo 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
   --animate-tick: power-tick 0.35s ease-out;
   --animate-sheet-in: sheet-in 150ms ease-out;
+  --animate-mark-spin: mark-spin 1.4s linear infinite;
+
+  @keyframes mark-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   /* The notification tray slides in from the right. */
   @keyframes sheet-in {

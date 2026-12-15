@@ -23,7 +23,7 @@
 <section class="card" aria-live="polite" aria-label="Audit progress">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="font-semibold">Auditing</h2>
-    <Pill tone="info">running</Pill>
+    <Pill tone="running">running</Pill>
   </div>
   <div
     class="mt-3 h-1.5 overflow-hidden rounded-full bg-sunken"

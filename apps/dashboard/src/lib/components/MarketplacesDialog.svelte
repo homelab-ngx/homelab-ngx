@@ -186,7 +186,7 @@
               <tr class="border-b border-line last:border-0">
                 <td class="px-3 py-2">
                   {#if rowRefreshing}
-                    <Pill tone="info">Refreshing</Pill>
+                    <Pill tone="running">Refreshing</Pill>
                   {:else if m.state === "fetched"}
                     <Pill tone="ok">Fetched</Pill>
                   {:else if m.state === "failed"}

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Tone = "ok" | "warn" | "bad" | "info" | "idle";
+  export type Tone = "ok" | "warn" | "bad" | "info" | "running" | "idle";
 </script>
 
 <script lang="ts">

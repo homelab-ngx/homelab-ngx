@@ -241,7 +241,7 @@ export function phaseRows(i: PhaseInput): Row[] {
         : d?.rolling_back
           ? "going back"
           : (d?.step && installStepWord[d.step]) || (stage === "starting" ? "starting" : "installing");
-      out.push(row("install", "Install", "info", word, "run"));
+      out.push(row("install", "Install", "running", word, "run"));
     }
     if (out[0]!.word !== "done") {
       out.push(...pending(i));
@@ -260,7 +260,7 @@ export function phaseRows(i: PhaseInput): Row[] {
     if (at > n) return [row(key, name, bad ? "warn" : "ok", bad ? `${bad} ${trouble}` : "done", bad ? "warn" : "full"), ...troubled(all, away)];
     if (at === n && away) return [row(key, name, "idle", "not seen", "unknown")];
     if (at === n || (n === first && (stage === "stopping" || stage === "starting"))) {
-      return [row(key, name, "info", all.length ? `${over} of ${all.length}` : "starting", "run"), ...troubled(all, away)];
+      return [row(key, name, "running", all.length ? `${over} of ${all.length}` : "starting", "run"), ...troubled(all, away)];
     }
     if (n === first && !i.install && stage === "refused") return [row(key, name, "bad", "failed", "bad")];
     return [row(key, name, "idle", "waiting", "empty")];
@@ -281,12 +281,12 @@ function last(i: PhaseInput): Row[] {
   const { stage } = i;
   if (i.action === "poweroff") {
     if (stage === "off") return [row("off", "Power Off", "ok", "off", "full")];
-    if (stage === "ready") return [row("off", "Power Off", "info", "powering off", "run")];
+    if (stage === "ready") return [row("off", "Power Off", "running", "powering off", "run")];
     return [row("off", "Power Off", "idle", "waiting", "empty")];
   }
   const back = (tone: Tone, word: string, bar: Bar) => row("back", "Back Online", tone, word, bar, i.to ? { version: i.to } : {});
   if (stage === "back") return [row("reboot", "Reboot", "ok", "done", "full"), back("ok", "back", "full")];
-  if (stage === "ready" || stage === "down") return [row("reboot", "Reboot", "info", "rebooting", "run"), back("idle", "waiting", "empty")];
+  if (stage === "ready" || stage === "down") return [row("reboot", "Reboot", "running", "rebooting", "run"), back("idle", "waiting", "empty")];
   if (stage === "late") return [row("reboot", "Reboot", "warn", "late", "run"), back("idle", "waiting", "empty")];
   return [row("reboot", "Reboot", "idle", "waiting", "empty"), back("idle", "waiting", "empty")];
 }
@@ -309,14 +309,14 @@ export function stepState(s: PowerStep, hostGone = false): { tone: Tone; word: s
     case "done":
       return { tone: "ok", word: mount ? "unmounted" : "stopped" };
     case "working":
-      return { tone: "info", word: mount ? "unmounting" : "stopping" };
+      return { tone: "running", word: mount ? "unmounting" : "stopping" };
     case "failed":
       return mount ? { tone: "warn", word: "busy" } : s.kind === "backup" ? { tone: "warn", word: "failed" } : { tone: "bad", word: "killed" };
   }
   return { tone: "idle", word: "waiting" };
 }
 
-const barOf: Record<Tone, Bar> = { ok: "full", info: "run", warn: "warn", bad: "bad", idle: "empty" };
+const barOf: Record<Tone, Bar> = { ok: "full", info: "run", running: "run", warn: "warn", bad: "bad", idle: "empty" };
 
 /** The shutdown's steps as rows. */
 export function powerRows(steps: PowerStep[], hostGone = false): Row[] {

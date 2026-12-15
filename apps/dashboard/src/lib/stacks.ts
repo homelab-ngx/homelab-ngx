@@ -72,7 +72,7 @@ export const stateTone: Record<StackState, Tone> = {
   frozen: "info",
   degraded: "warn",
   stopped: "idle",
-  starting: "info",
+  starting: "running",
   waiting: "warn",
   "not-installed": "idle",
 };
@@ -114,7 +114,7 @@ export function unitTone(u: ServiceInfo): Tone {
   if (u.masked || u.skipped) return "idle";
   if (u.active_state === "active") return "ok";
   if (u.active_state === "failed") return "bad";
-  if (u.active_state === "activating" || u.active_state === "reloading") return "info";
+  if (u.active_state === "activating" || u.active_state === "reloading") return "running";
   return "idle";
 }
 

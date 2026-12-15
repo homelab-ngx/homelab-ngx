@@ -412,12 +412,12 @@ export interface PreparedBase {
   channel: string;
   rev: string;
   state: string;
-  tone: "ok" | "warn" | "bad" | "info";
+  tone: "ok" | "warn" | "bad" | "info" | "running";
 }
 
 const baseState: Record<Schema<"StackBase">["state"], [string, PreparedBase["tone"]]> = {
   queued: ["Queued", "info"],
-  building: ["Building", "info"],
+  building: ["Building", "running"],
   ready: ["Ready", "ok"],
   failed: ["Failed", "bad"],
   low_disk: ["Low disk", "warn"],

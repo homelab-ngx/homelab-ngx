@@ -134,7 +134,7 @@ describe("host settings", () => {
     expect(changed({ a: [1] }, { a: [2] })).toBe(true);
   });
   it("maps tunnel and route states to pills", () => {
-    expect(tunnelPill(undefined, { state: "waiting" }, false, false)).toEqual({ tone: "info", word: "Connecting" });
+    expect(tunnelPill(undefined, { state: "waiting" }, false, false)).toEqual({ tone: "running", word: "Connecting" });
     expect(tunnelPill({ state: "connected", connections: 4, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "ok", word: "Connected" });
     expect(tunnelPill({ state: "degraded", connections: 2, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "warn", word: "Degraded" });
     expect(tunnelPill({ state: "down", connections: 0, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "bad", word: "Down" });

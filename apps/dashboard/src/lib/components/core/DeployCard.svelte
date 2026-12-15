@@ -46,7 +46,7 @@
     </h3>
     <div class="flex items-center gap-2">
       {#if running}
-        <Pill tone="info">{deploy.rolling_back ? "Rolling back" : deploy.step ? deployStepWord[deploy.step] : "Starting"}</Pill>
+        <Pill tone="running">{deploy.rolling_back ? "Rolling back" : deploy.step ? deployStepWord[deploy.step] : "Starting"}</Pill>
       {:else if ok}
         <Pill tone="ok">Completed</Pill>
       {:else if deploy.result === "rolled_back"}

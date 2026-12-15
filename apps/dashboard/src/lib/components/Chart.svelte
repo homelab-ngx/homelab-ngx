@@ -76,6 +76,7 @@
     const font = `11px ${token("--font-sans") || "system-ui, sans-serif"}`;
     const axis = { stroke: muted, font, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 } };
     const zone = clock.zone;
+    const spline = uPlot.paths.spline?.();
     return {
       width,
       height,
@@ -86,7 +87,13 @@
         points: { size: 8 },
         ...(sync ? { sync: { key: sync, setSeries: false, scales: ["x", null] } } : {}),
       },
-      legend: { live: true },
+      legend: {
+        live: true,
+        markers: {
+          width: 0,
+          fill: (_u, i) => (i > 0 && lines[i - 1] ? color(lines[i - 1]!) : ""),
+        },
+      },
       scales: {
         y: {
           range: (_u, _min, max) => {
@@ -129,6 +136,7 @@
           stroke: color(l),
           width: stacked ? 1.5 : 2,
           fill: stacked ? `${color(l)}59` : undefined,
+          ...(spline ? { paths: spline } : {}),
           points: { show: false },
           // Away from the plot the legend shows each line's latest value.
           value: (_u: uPlot, _v: number | null, _si: number, idx: number | null) => {
@@ -197,6 +205,27 @@
 
   const last = (vs: (number | null)[] | undefined) => vs?.findLast((v) => v !== null);
 
+  /** Orders legend rows descending by latest value so top series fill column 1 first. */
+  function orderLegend(u: uPlot, ls: Line[]) {
+    const tbody = u.root.querySelector<HTMLElement>(".u-legend tbody");
+    if (!tbody) return;
+    const rows = ([...tbody.children] as HTMLElement[]).slice(1);
+    if (rows.length === 0) return;
+    const rowsPerCol = Math.ceil(rows.length / 2);
+    tbody.style.setProperty("--legend-rows", String(rowsPerCol));
+    const vals = ls.map((l) => last(l.values) ?? -Infinity);
+    const order = rows.map((_, i) => i).sort((a, b) => vals[b]! - vals[a]! || a - b);
+    const colBottom = new Set([order[rowsPerCol - 1], order.at(-1)]);
+    const lastIdx = order.at(-1);
+    for (let rank = 0; rank < order.length; rank++) {
+      const idx = order[rank]!;
+      const row = rows[idx]!;
+      row.style.order = String(rank + 1);
+      row.classList.toggle("u-col-bottom", colBottom.has(idx));
+      row.classList.toggle("u-last", idx === lastIdx);
+    }
+  }
+
   let plot: uPlot | undefined;
 
   const mount: Attachment<HTMLDivElement> = (node) => {
@@ -204,6 +233,7 @@
     void clock.format;
     void clock.zone;
     const u = untrack(() => new uPlot(options(node.clientWidth), data(), node));
+    untrack(() => orderLegend(u, raw));
     plot = u;
     const ro = new ResizeObserver(() => u.setSize({ width: node.clientWidth, height }));
     ro.observe(node);
@@ -216,7 +246,10 @@
 
   $effect(() => {
     const d = data();
-    plot?.setData(d);
+    if (plot) {
+      plot.setData(d);
+      if (plot.legend.idx == null) orderLegend(plot, raw);
+    }
   });
 </script>
 
@@ -226,29 +259,32 @@
   .chart {
     width: 100%;
     min-width: 0;
+    container-type: inline-size;
   }
   .chart :global(.u-legend) {
     font-size: 12px;
     color: var(--fg);
     text-align: left;
-    margin-top: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
   }
   .chart :global(.u-legend .u-series) {
-    padding: 2px;
+    padding: 4px 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   }
   .chart :global(.u-legend .u-series > *) {
     padding: 0;
   }
-  /* The legend's entries line up in equal columns, the time on its own line above when hovered. */
+  /* The legend's entries flow down column 1 first, then column 2, with the hovered time above them. */
   .chart :global(.u-legend.u-inline tbody) {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-    column-gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .chart :global(.u-legend.u-inline tr) {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
     margin-right: 0;
   }
@@ -258,15 +294,24 @@
   .chart :global(.u-legend.u-inline th) {
     display: flex;
     align-items: center;
+    gap: 7px;
     min-width: 0;
   }
+  .chart :global(.u-legend.u-inline th:hover .u-label) {
+    color: var(--fg);
+  }
   .chart :global(.u-legend.u-inline .u-marker) {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 0;
     flex-shrink: 0;
   }
   .chart :global(.u-legend.u-inline .u-label) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: color 120ms ease;
   }
   .chart :global(.u-inline.u-live th::after) {
     content: none;
@@ -274,9 +319,31 @@
   .chart :global(.u-legend.u-inline td) {
     flex-shrink: 0;
     margin-left: auto;
+    color: var(--fg);
   }
   .chart :global(.u-legend.u-inline tr:first-child) {
     grid-column: 1 / -1;
+    grid-row: 1;
+    padding-bottom: 6px;
+    margin-bottom: 2px;
+    border-bottom-color: var(--line);
+  }
+  .chart :global(.u-legend.u-inline tr.u-last) {
+    border-bottom: 0;
+  }
+  @container (min-width: 380px) {
+    .chart :global(.u-legend.u-inline tbody) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(var(--legend-rows, 1), auto);
+      grid-auto-flow: column;
+      column-gap: 20px;
+    }
+    .chart :global(.uplot.chart-hover .u-legend.u-inline tbody) {
+      grid-template-rows: auto repeat(var(--legend-rows, 1), auto);
+    }
+    .chart :global(.u-legend.u-inline tr.u-col-bottom) {
+      border-bottom: 0;
+    }
   }
   .chart :global(.uplot:not(.chart-hover) .u-legend.u-inline tr:first-child) {
     display: none;

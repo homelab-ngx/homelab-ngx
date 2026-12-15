@@ -54,7 +54,7 @@
   const roleWord = { fast: "Fast disk", storage: "Storage disk", "": "–" } as const;
   /** The removal's state, one plain phrase per phase. */
   const phaseWord = { moving: "Moving files", removing: "Removing", erasing: "Erasing", done: "Removed", failed: "Failed" } as const;
-  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
+  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
 </script>
 
 {#snippet removalLine(o: NonNullable<Pool["operation"]>, track = "bg-sunken")}
@@ -222,7 +222,7 @@
               <td class="px-3 py-2 whitespace-nowrap text-muted max-md:hidden">{d.bcachefs_label || "–"}</td>
               <td class="px-3 py-2 whitespace-nowrap max-md:hidden">{roleWord[role(p, d)]}</td>
               <td class="px-3 py-2">
-                {#if leaving === d.path}<Pill tone="info">Leaving</Pill>{:else}<Pill tone={st.tone}>{st.word}</Pill>{/if}
+                {#if leaving === d.path}<Pill tone="running">Leaving</Pill>{:else}<Pill tone={st.tone}>{st.word}</Pill>{/if}
               </td>
               <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden {h && h.temperature_c >= 55 ? 'text-warn' : ''}">{h ? `${h.temperature_c} °C` : "–"}</td>
               <td class="px-3 py-2 text-right whitespace-nowrap max-md:hidden">{h ? h.power_on_hours.toLocaleString() : "–"}</td>

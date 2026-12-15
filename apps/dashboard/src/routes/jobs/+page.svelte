@@ -179,7 +179,7 @@
   </div>
   <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
     <div class="inline-flex items-center gap-1.5">
-      <StatusMark tone={counts.running > 0 ? "info" : "idle"} />
+      <StatusMark tone={counts.running > 0 ? "running" : "idle"} />
       <dt class="text-muted">Running</dt>
       <dd class="font-semibold text-fg">{counts.running}</dd>
     </div>

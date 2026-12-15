@@ -67,7 +67,7 @@ export function tailscaleNeedsPoll(st: TailscaleStatus | undefined, now = Date.n
 export function tailscaleState(
   st: TailscaleStatus | undefined,
   now = Date.now(),
-): { tone: "ok" | "warn" | "bad" | "info" | "idle"; word: string } {
+): { tone: "ok" | "warn" | "bad" | "info" | "running" | "idle"; word: string } {
   switch (st?.state) {
     case "running": {
       if (st.auth_url) return { tone: "info", word: "Waiting for login" };
@@ -87,7 +87,7 @@ export function tailscaleState(
     case "needs-approval":
       return { tone: "warn", word: "Awaiting approval" };
     case "starting":
-      return { tone: "info", word: "Starting" };
+      return { tone: "running", word: "Starting" };
   }
   return { tone: "idle", word: "Off" };
 }
@@ -246,7 +246,7 @@ export function tunnelPill(
   creds: boolean,
   managed: HostSettings["managed"] = "image",
 ): { tone: Tone; word: string } {
-  if (login?.state === "waiting") return { tone: "info", word: "Connecting" };
+  if (login?.state === "waiting") return { tone: "running", word: "Connecting" };
   if (!enabled || (managed === "image" && !creds)) return { tone: "idle", word: "Off" };
   switch (st?.state) {
     case "connected":
@@ -256,20 +256,20 @@ export function tunnelPill(
     case "down":
       return { tone: "bad", word: "Down" };
     case "starting":
-      return { tone: "info", word: "Starting" };
+      return { tone: "running", word: "Starting" };
   }
-  return { tone: "info", word: "Starting" };
+  return { tone: "running", word: "Starting" };
 }
 
 /** One tunnel route's state pill, prioritizing DNS errors and unintended exposure. */
 export function routePill(rs: RouteStatus | undefined, tunnelOn: boolean): { tone: Tone; word: string } {
   if (rs?.dns === "failed") return { tone: "bad", word: "DNS failed" };
   if (!tunnelOn) return { tone: "idle", word: "Off" };
-  if (!rs) return { tone: "info", word: "Checking" };
+  if (!rs) return { tone: "running", word: "Checking" };
   if (rs.protection === "open") return { tone: "warn", word: "Open" };
   if (rs.no_target) return { tone: "warn", word: "No target" };
   if (rs.protection === "unreachable") return { tone: "bad", word: "Unreachable" };
-  if (rs.dns === "pending" || rs.protection === "checking") return { tone: "info", word: "Checking" };
+  if (rs.dns === "pending" || rs.protection === "checking") return { tone: "running", word: "Checking" };
   if (rs.protection === "protected") return { tone: "ok", word: "Protected" };
   if (rs.protection === "public") return { tone: "ok", word: "Public" };
   if (rs.protection === "not-served") return { tone: "idle", word: "Not served" };
@@ -324,9 +324,9 @@ export function signinPill(st: SigninStatus | undefined, enabled: boolean): { to
     case "running":
       return { tone: "ok", word: "Running" };
     case "starting":
-      return { tone: "info", word: "Starting" };
+      return { tone: "running", word: "Starting" };
     case "down":
       return { tone: "bad", word: "Down" };
   }
-  return { tone: "info", word: "Starting" };
+  return { tone: "running", word: "Starting" };
 }

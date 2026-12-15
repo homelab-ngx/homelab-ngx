@@ -114,7 +114,7 @@ export function channelWhere(c: Channel): string {
 
 /** A channel's row state: the last test, else whether it is disabled or failing. */
 export function channelState(c: Channel, failing: boolean, test: Schema<"ChannelTest"> | "running" | undefined): { tone: Tone; label: string } {
-  if (test === "running") return { tone: "info", label: "Testing" };
+  if (test === "running") return { tone: "running", label: "Testing" };
   if (test) return test.ok ? { tone: "ok", label: "Test sent" } : { tone: "bad", label: "Test failed" };
   if (!c.enabled) return { tone: "idle", label: "Disabled" };
   return failing ? { tone: "bad", label: "Failing" } : { tone: "ok", label: "Enabled" };

@@ -89,7 +89,7 @@
                     <li class="relative inline-flex">
                       <Tooltip inLink class="relative inline-flex">
                         <StackIcon src={unitIcon(s, u)} name={label} size="sm" dim={tone === "idle"} />
-                        {#if tone === "bad" || tone === "info" || tone === "warn"}
+                        {#if tone === "bad" || tone === "info" || tone === "running" || tone === "warn"}
                           <span class="absolute -right-1 -bottom-1 inline-flex rounded-full bg-surface p-px"><StatusMark {tone} /></span>
                         {/if}
                         {#snippet content()}
@@ -142,7 +142,7 @@
           >
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               {#if s.operation && !s.operation.finished_at}
-                <Pill tone="info">{s.operation.kind[0]!.toUpperCase() + s.operation.kind.slice(1)}…</Pill>
+                <Pill tone="running">{s.operation.kind[0]!.toUpperCase() + s.operation.kind.slice(1)}…</Pill>
               {:else if s.invalid}
                 <Pill tone="bad">Invalid</Pill>
               {:else if !s.running && s.app_data?.state === "waiting"}

@@ -60,6 +60,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <h2 id="area-{c.area}" class="font-semibold">{c.title}</h2>
       {#if c.state === "failed"}<Pill tone="bad">failed</Pill>
+      {:else if c.state === "running"}<Pill tone="running">{c.state}</Pill>
       {:else if c.state !== "done"}<Pill tone="info">{c.state}</Pill>
       {:else if c.findings.length === 0}<Pill tone="ok">clear</Pill>{/if}
     </div>

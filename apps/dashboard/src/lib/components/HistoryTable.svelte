@@ -95,7 +95,7 @@
               {:else if row.attempt?.result === "failed"}
                 <Pill tone="bad">Failed</Pill>
               {:else if row.attempt?.result === "running"}
-                <Pill tone="info">Running</Pill>
+                <Pill tone="running">Running</Pill>
               {:else}
                 <span class="text-muted">Healthy</span>
               {/if}

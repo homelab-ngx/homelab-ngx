@@ -24,7 +24,7 @@ export function meterState(m: PowerMeter): { tone: Tone; word: string } {
     case "connected":
       return { tone: "ok", word: "connected" };
     case "connecting":
-      return { tone: "info", word: "connecting" };
+      return { tone: "running", word: "connecting" };
     case "auth_failed":
       return { tone: "bad", word: "refused" };
     case "error":

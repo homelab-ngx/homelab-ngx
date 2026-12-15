@@ -19,7 +19,7 @@
   }
   let { check, checkStale, build, buildStale, onShow, onClear }: Props = $props();
 
-  const buildTone: Record<DraftBuild["result"], Tone> = { running: "info", built: "ok", failed: "bad", interrupted: "warn" };
+  const buildTone: Record<DraftBuild["result"], Tone> = { running: "running", built: "ok", failed: "bad", interrupted: "warn" };
   const buildLabel: Record<DraftBuild["result"], string> = {
     running: "Building",
     built: "Built",

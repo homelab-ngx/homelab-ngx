@@ -98,7 +98,7 @@
         <div class="px-3 py-2">
           <dt class="label">Running</dt>
           <dd class="mt-0.5 inline-flex items-center justify-center gap-1.5 font-semibold tabular-nums">
-            <StatusMark tone={counts.running > 0 ? "info" : "idle"} />
+            <StatusMark tone={counts.running > 0 ? "running" : "idle"} />
             <span>{counts.running}</span>
           </dd>
         </div>

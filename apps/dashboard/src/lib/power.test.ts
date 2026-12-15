@@ -80,7 +80,7 @@ describe("helpers", () => {
   });
 
   it("names a step's state", () => {
-    expect(stepState({ kind: "backup", name: "Nightly", state: "working" })).toEqual({ tone: "info", word: "stopping" });
+    expect(stepState({ kind: "backup", name: "Nightly", state: "working" })).toEqual({ tone: "running", word: "stopping" });
     expect(stepState({ kind: "backup", name: "Nightly", state: "done" })).toEqual({ tone: "ok", word: "stopped" });
     expect(stepState({ kind: "backup", name: "Nightly", state: "failed" })).toEqual({ tone: "warn", word: "failed" });
     expect(stepState({ kind: "mount", name: "/var/mnt/tank", state: "failed" })).toEqual({ tone: "warn", word: "busy" });
@@ -89,7 +89,7 @@ describe("helpers", () => {
 
   it("does not guess at a step the host left unfinished", () => {
     const step = { kind: "mount", name: "/var/mnt/tank", state: "working" } as const;
-    expect(stepState(step)).toEqual({ tone: "info", word: "unmounting" });
+    expect(stepState(step)).toEqual({ tone: "running", word: "unmounting" });
     expect(stepState(step, true)).toEqual({ tone: "idle", word: "not seen" });
     expect(stepState({ ...step, state: "done" }, true)).toEqual({ tone: "ok", word: "unmounted" });
   });

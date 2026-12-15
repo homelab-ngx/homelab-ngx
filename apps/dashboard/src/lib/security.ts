@@ -39,7 +39,7 @@ export const RESULT: Record<
   SecurityAuditItem["result"],
   { tone: Tone; label: string }
 > = {
-  running: { tone: "info", label: "running" },
+  running: { tone: "running", label: "running" },
   done: { tone: "ok", label: "done" },
   partial: { tone: "warn", label: "partial" },
   failed: { tone: "bad", label: "failed" },

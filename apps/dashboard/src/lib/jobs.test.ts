@@ -85,7 +85,7 @@ describe("jobs state helpers", () => {
   });
 
   it("maps job states to semantic status tones", () => {
-    expect(jobTone("running")).toBe("info");
+    expect(jobTone("running")).toBe("running");
     expect(jobTone("queued")).toBe("idle");
     expect(jobTone("completed")).toBe("ok");
     expect(jobTone("failed")).toBe("bad");

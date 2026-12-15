@@ -161,7 +161,7 @@
     op.mutate(() => call(api.POST("/storage/subvolume", { body: { path } })));
   }
 
-  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
+  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
 </script>
 
 <svelte:head><title>Storage · Homelab-ngx</title></svelte:head>

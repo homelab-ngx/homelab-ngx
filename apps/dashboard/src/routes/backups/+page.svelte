@@ -170,7 +170,7 @@
 
   /** A destination's row state: the last test's answer, else whether it is ready for runs. */
   function destinationState(d: Destination, t: Schema<"DestinationTest"> | "running" | undefined): { tone: Tone; label: string } {
-    if (t === "running") return { tone: "info", label: "Testing" };
+    if (t === "running") return { tone: "running", label: "Testing" };
     if (t) return t.ok ? { tone: "ok", label: "Tested" } : { tone: "bad", label: "Failed" };
     if (d.kind === "restic" && !d.password_confirmed) return { tone: "warn", label: "Skipped" };
     return d.used_by.length > 0 ? { tone: "ok", label: "Ready" } : { tone: "idle", label: "Unused" };

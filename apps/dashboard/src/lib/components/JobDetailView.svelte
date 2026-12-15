@@ -86,12 +86,12 @@
     },
   }));
 
-  function stepTone(idx: number): "ok" | "info" | "bad" | "warn" | "idle" {
+  function stepTone(idx: number): "ok" | "info" | "running" | "bad" | "warn" | "idle" {
     if (job.state === "completed") return "ok";
     if (currentStepIdx < 0) return "idle";
     if (idx < currentStepIdx) return "ok";
     if (idx === currentStepIdx) {
-      if (job.state === "running") return "info";
+      if (job.state === "running") return "running";
       if (job.state === "failed" || job.state === "rolled_back") return "bad";
       if (isFailureState(job.state)) return "warn";
       return "idle";

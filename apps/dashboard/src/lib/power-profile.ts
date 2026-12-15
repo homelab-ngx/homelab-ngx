@@ -40,7 +40,7 @@ export function appliedState(st: PowerProfileStatus): {
   word: string;
 } {
   if (st.read_only) return { tone: "idle", word: "read only" };
-  if (st.tunables.length === 0) return { tone: "info", word: "applying" };
+  if (st.tunables.length === 0) return { tone: "running", word: "applying" };
   if (st.tunables.some((t) => t.state === "refused" || t.state === "partial"))
     return { tone: "warn", word: "partial" };
   return { tone: "ok", word: "applied" };

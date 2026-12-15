@@ -8,7 +8,7 @@
   const store = createQuery(() => ({ queryKey: keys.nixStore, queryFn: fetchNixStore, refetchInterval: poll.slow }));
   const disk = $derived(store.data ? systemDisk(store.data) : null);
   const bases = $derived(store.data ? preparedBases(store.data) : []);
-  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", idle: "text-muted" } as const;
+  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
   const partLabel: Record<SystemDiskPartKind, string> = {
     nix_store: "Nix Store",
     stack_data: "Stack Data",
