@@ -16,3 +16,11 @@ func SetTestRetryDelay(s *Service, base, maxDelay time.Duration) {
 	s.retryMax = maxDelay
 	s.qMu.Unlock()
 }
+
+// SetAfterCreateCommit registers a hook called immediately after Create's
+// SQLite transaction commits, before response assembly.
+func SetAfterCreateCommit(s *Service, fn func(jobID int64)) {
+	s.qMu.Lock()
+	s.afterCreateCommit = fn
+	s.qMu.Unlock()
+}

@@ -74,6 +74,35 @@ func TestMigrateJobs(t *testing.T) {
 	if _, err := p.DownTo(ctx, 64); err != nil {
 		t.Fatalf("down 64: %v", err)
 	}
+	if _, err := p.UpTo(ctx, 66); err != nil {
+		t.Fatalf("up 66: %v", err)
+	}
+
+	// Migration 66 enforces at most one active retry child per parent job.
+	var parentID int64
+	if err := sdb.QueryRowContext(ctx, `
+		INSERT INTO jobs (feature, action, initiator_kind, state, created_at, updated_at, finished_at)
+		VALUES ('restore', 'restore.stacks', 'operator', 'failed', 1000, 1000, 1001)
+		RETURNING id
+	`).Scan(&parentID); err != nil {
+		t.Fatalf("insert parent job: %v", err)
+	}
+	if _, err := sdb.ExecContext(ctx, `
+		INSERT INTO jobs (retry_of, attempt, feature, action, initiator_kind, state, created_at, updated_at)
+		VALUES (?, 2, 'restore', 'restore.stacks', 'operator', 'queued', 1002, 1002)
+	`, parentID); err != nil {
+		t.Fatalf("insert first active retry: %v", err)
+	}
+	if _, err := sdb.ExecContext(ctx, `
+		INSERT INTO jobs (retry_of, attempt, feature, action, initiator_kind, state, created_at, updated_at)
+		VALUES (?, 2, 'restore', 'restore.stacks', 'operator', 'queued', 1003, 1003)
+	`, parentID); err == nil {
+		t.Fatal("duplicate active retry_of should fail UNIQUE constraint")
+	}
+
+	if _, err := p.DownTo(ctx, 65); err != nil {
+		t.Fatalf("down 65: %v", err)
+	}
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatalf("up again: %v", err)
 	}

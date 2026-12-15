@@ -198,6 +198,10 @@ type ActionHandler struct {
 	// Validate checks target existence, approvals, and prerequisites. Called on
 	// Enqueue, immediately before starting a queued job, and on Retry.
 	Validate func(ctx context.Context, req EnqueueRequest) error
+	// PrepareRetry optionally rebuilds a retry request from the previous
+	// attempt (for example, keeping only failed or interrupted items after a
+	// partial restore and recomputing payload or locks) before Validate runs.
+	PrepareRetry func(ctx context.Context, orig Job, req EnqueueRequest) (EnqueueRequest, error)
 	// Locks computes the resource locks required by this job. Disjoint lock sets
 	// run in parallel; intersecting lock sets serialize in FIFO request order.
 	Locks func(ctx context.Context, req EnqueueRequest) ([]Lock, error)
@@ -1100,6 +1104,12 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	}()
 
 	payload := decodePayload(row.PayloadJson)
+	jobSnap, snapErr := s.hydrateOne(context.WithoutCancel(handoffCtx), row)
+	if snapErr != nil {
+		s.recordPersistFailure("handoff_read", row.ID, snapErr)
+		skipImmediateDispatch = true
+		return
+	}
 	req := EnqueueRequest{
 		JobID:      row.ID,
 		Feature:    row.Feature,
@@ -1112,6 +1122,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		ProblemKey: row.ProblemKey,
 		Locks:      ar.locks,
 		Payload:    payload,
+		Items:      itemSpecsFromJobItems(jobSnap.Items),
 	}
 
 	// Recheck authorization (using recorded initiator identity) and prerequisites
@@ -1121,7 +1132,6 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		startCtx = httpx.WithCallerStack(startCtx, req.Initiator.Name)
 	}
 	if h.Authorize != nil {
-		jobSnap, _ := s.hydrateOne(context.WithoutCancel(startCtx), row)
 		if err := h.Authorize(startCtx, AuthRequest{
 			Op:      AuthOpStart,
 			Action:  req.Action,
@@ -1520,7 +1530,7 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 	}); err != nil {
 		return Job{}, err
 	}
-	if !row.Retryable || !ok {
+	if !ok || !h.Retryable || !row.Retryable {
 		return Job{}, ErrNotRetryable
 	}
 
@@ -1533,9 +1543,23 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		Initiator:  initiator,
 		Steps:      decodeStrings(row.StepsJson),
 		Links:      JobLinks{FeaturePath: row.FeaturePath, LogUnit: row.LogUnit},
+		DedupeKey:  row.DedupeKey,
 		ProblemKey: row.ProblemKey,
 		Locks:      decodeLocks(row.LocksJson),
 		Payload:    payload,
+		Items:      itemSpecsForRetry(orig.Items),
+	}
+	if h.PrepareRetry != nil {
+		rebuilt, err := h.PrepareRetry(ctx, orig, req)
+		if err != nil {
+			return Job{}, err
+		}
+		if strings.TrimSpace(rebuilt.Feature) == "" {
+			rebuilt.Feature = row.Feature
+		}
+		rebuilt.Action = row.Action
+		rebuilt.Initiator = initiator
+		req = rebuilt
 	}
 	if h.Validate != nil {
 		if err := h.Validate(ctx, req); err != nil {
@@ -1559,18 +1583,58 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		Links:                   req.Links,
 		RetryOf:                 &prevID,
 		Attempt:                 orig.Attempt + 1,
+		DedupeKey:               req.DedupeKey,
 		ProblemKey:              req.ProblemKey,
 		CancellableWhileRunning: h.CancellableWhileRunning,
 		Retryable:               h.Retryable,
 		ReconcilePolicy:         h.ReconcilePolicy,
 		Locks:                   locks,
-		Payload:                 payload,
+		Payload:                 req.Payload,
+		Items:                   req.Items,
 	})
 	if err != nil {
 		return Job{}, err
 	}
-	s.notifyDispatch()
 	return created, nil
+}
+
+func itemSpecsFromJobItems(items []JobItem) []ItemSpec {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]ItemSpec, len(items))
+	for i, it := range items {
+		out[i] = ItemSpec{
+			Key:               it.Key,
+			Label:             it.Label,
+			Position:          i,
+			State:             it.State,
+			Step:              it.Step,
+			Wait:              it.Wait,
+			Error:             it.Error,
+			FeatureRecordKind: it.FeatureRecordKind,
+			FeatureRecordID:   it.FeatureRecordID,
+			StartedAt:         it.StartedAt,
+			FinishedAt:        it.FinishedAt,
+		}
+	}
+	return out
+}
+
+func itemSpecsForRetry(items []JobItem) []ItemSpec {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]ItemSpec, len(items))
+	for i, it := range items {
+		out[i] = ItemSpec{
+			Key:      it.Key,
+			Label:    it.Label,
+			Position: i,
+			State:    ItemQueued,
+		}
+	}
+	return out
 }
 
 func (s *Service) checkAuthorization(ctx context.Context, required httpx.Scope, h ActionHandler, req AuthRequest) error {

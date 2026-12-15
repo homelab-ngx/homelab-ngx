@@ -43,6 +43,9 @@ SELECT * FROM jobs WHERE dedupe_key = ? ORDER BY id DESC LIMIT 1;
 -- name: GetActiveJobByDedupeKey :one
 SELECT * FROM jobs WHERE dedupe_key = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1;
 
+-- name: GetActiveRetryOf :one
+SELECT * FROM jobs WHERE retry_of = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1;
+
 -- name: GetJobByFeatureRecord :one
 SELECT * FROM jobs
 WHERE feature_record_kind = ? AND feature_record_id = ?

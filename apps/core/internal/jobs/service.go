@@ -38,24 +38,25 @@ type Service struct {
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
 
-	qMu              sync.Mutex
-	handlers         map[string]ActionHandler
-	activeRuns       map[int64]*activeRun
-	pendingFinishes  map[int64]FinishRequest
-	pendingReconcile map[int64]bool
-	featureGates     map[string]bool // feature -> ready; absent means no gate
-	startupReconcile bool
-	dispatchCh       chan struct{}
-	retryCh          chan struct{}
-	retryBase        time.Duration
-	retryMax         time.Duration
-	retryFailures    int
-	onPersistFailure func(op string, jobID int64, err error)
-	testFault        func(op string) error
-	bgCtx            context.Context
-	started          bool
-	holdSched        *JobWait
-	runWG            sync.WaitGroup
+	qMu               sync.Mutex
+	handlers          map[string]ActionHandler
+	activeRuns        map[int64]*activeRun
+	pendingFinishes   map[int64]FinishRequest
+	pendingReconcile  map[int64]bool
+	featureGates      map[string]bool // feature -> ready; absent means no gate
+	startupReconcile  bool
+	dispatchCh        chan struct{}
+	retryCh           chan struct{}
+	retryBase         time.Duration
+	retryMax          time.Duration
+	retryFailures     int
+	onPersistFailure  func(op string, jobID int64, err error)
+	testFault         func(op string) error
+	afterCreateCommit func(jobID int64)
+	bgCtx             context.Context
+	started           bool
+	holdSched         *JobWait
+	runWG             sync.WaitGroup
 }
 
 // New constructs a Jobs service backed by st.
@@ -234,6 +235,14 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 			attempt = 1
 		}
 
+		if req.RetryOf != nil && state.IsActive() {
+			if _, err := q.GetActiveRetryOf(ctx, req.RetryOf); err == nil {
+				return ErrDuplicateActive
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+
 		if req.DedupeKey != "" && state.IsActive() {
 			if _, err := q.GetActiveJobByDedupeKey(ctx, req.DedupeKey); err == nil {
 				return ErrDuplicateActive
@@ -285,7 +294,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 			FinishedAt:              finishedAt,
 		})
 		if err != nil {
-			if isUniqueConstraint(err) && req.DedupeKey != "" {
+			if isUniqueConstraint(err) && (req.DedupeKey != "" || req.RetryOf != nil) {
 				return ErrDuplicateActive
 			}
 			return err
@@ -301,22 +310,52 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	job, err := s.hydrateOne(ctx, row)
-	if err != nil {
+
+	// Acceptance is durably committed. Wake the queue immediately so a client
+	// disconnect during response assembly can never strand queued work.
+	if state == StateQueued {
+		s.notifyDispatch()
+	}
+	s.qMu.Lock()
+	afterCommit := s.afterCreateCommit
+	s.qMu.Unlock()
+	if afterCommit != nil {
+		afterCommit(row.ID)
+	}
+
+	// Publish the accepted job independently of the caller's request context.
+	var accepted Job
+	if len(req.Items) == 0 {
+		accepted = jobFromStore(row, nil, nil)
+	} else if hydrated, herr := s.hydrateOne(context.WithoutCancel(ctx), row); herr == nil {
+		accepted = hydrated
+	} else {
+		accepted = jobFromStore(row, nil, nil)
+	}
+	s.publish(accepted)
+
+	// Response assembly honors caller cancellation separately from acceptance.
+	if err := ctx.Err(); err != nil {
 		return Job{}, err
 	}
-	s.publish(job)
-	return job, nil
+	if len(req.Items) > 0 {
+		return s.hydrateOne(ctx, row)
+	}
+	return accepted, nil
 }
 
 // CreateRetry records a new attempt linked to prevID, copying the previous
-// attempt's feature, action, target, links defaults, capabilities, locks, and
-// sanitized payload unless explicitly overridden in override.
+// attempt's feature, action, target, dedupe key, grouped items, links defaults,
+// capabilities, locks, and sanitized payload.
 func (s *Service) CreateRetry(ctx context.Context, prevID int64, initiator JobInitiator) (Job, error) {
 	prev, err := s.st.Queries().GetJob(ctx, prevID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
+	if err != nil {
+		return Job{}, err
+	}
+	orig, err := s.hydrateOne(ctx, prev)
 	if err != nil {
 		return Job{}, err
 	}
@@ -342,12 +381,14 @@ func (s *Service) CreateRetry(ctx context.Context, prevID int64, initiator JobIn
 		Links:                   JobLinks{FeaturePath: prev.FeaturePath, LogUnit: prev.LogUnit},
 		RetryOf:                 &id,
 		Attempt:                 int(prev.Attempt) + 1,
+		DedupeKey:               prev.DedupeKey,
 		ProblemKey:              prev.ProblemKey,
 		CancellableWhileRunning: prev.CancellableWhileRunning,
 		Retryable:               prev.Retryable,
 		ReconcilePolicy:         ReconcilePolicy(prev.ReconcilePolicy),
 		Locks:                   locks,
 		Payload:                 payload,
+		Items:                   itemSpecsForRetry(orig.Items),
 	})
 }
 
@@ -880,7 +921,11 @@ func (s *Service) hydrateMany(ctx context.Context, rows []store.Job) ([]Job, err
 
 	out := make([]Job, len(rows))
 	for i, r := range rows {
-		out[i] = jobFromStore(r, itemsByJob[r.ID], retriesByJob[r.ID])
+		j := jobFromStore(r, itemsByJob[r.ID], retriesByJob[r.ID])
+		if h, ok := s.handlerFor(r.Action); ok && !h.Retryable {
+			j.CanRetry = false
+		}
+		out[i] = j
 	}
 	return out, nil
 }

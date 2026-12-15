@@ -241,6 +241,59 @@ func (q *Queries) GetActiveJobByDedupeKey(ctx context.Context, dedupeKey string)
 	return i, err
 }
 
+const getActiveRetryOf = `-- name: GetActiveRetryOf :one
+SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE retry_of = ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) GetActiveRetryOf(ctx context.Context, retryOf *int64) (Job, error) {
+	row := q.db.QueryRowContext(ctx, getActiveRetryOf, retryOf)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.RetryOf,
+		&i.Attempt,
+		&i.DedupeKey,
+		&i.Feature,
+		&i.Action,
+		&i.TargetKind,
+		&i.TargetID,
+		&i.TargetLabel,
+		&i.InitiatorKind,
+		&i.InitiatorName,
+		&i.RequiredScope,
+		&i.State,
+		&i.OutcomeCode,
+		&i.WaitCode,
+		&i.WaitDetail,
+		&i.WaitJobID,
+		&i.StepsJson,
+		&i.Step,
+		&i.ProgressKind,
+		&i.ProgressCurrent,
+		&i.ProgressTotal,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.FeatureRecordKind,
+		&i.FeatureRecordID,
+		&i.FeaturePath,
+		&i.LogUnit,
+		&i.LogPath,
+		&i.ProblemKey,
+		&i.ReadAt,
+		&i.CancellableWhileRunning,
+		&i.Retryable,
+		&i.ReconcilePolicy,
+		&i.LocksJson,
+		&i.PayloadJson,
+		&i.BootID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.UpdatedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getJob = `-- name: GetJob :one
 SELECT id, retry_of, attempt, dedupe_key, feature, "action", target_kind, target_id, target_label, initiator_kind, initiator_name, required_scope, state, outcome_code, wait_code, wait_detail, wait_job_id, steps_json, step, progress_kind, progress_current, progress_total, error_code, error_message, feature_record_kind, feature_record_id, feature_path, log_unit, log_path, problem_key, read_at, cancellable_while_running, retryable, reconcile_policy, locks_json, payload_json, boot_id, created_at, started_at, updated_at, finished_at FROM jobs WHERE id = ?
 `
