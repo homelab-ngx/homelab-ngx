@@ -21,11 +21,20 @@ import (
 const (
 	defaultListLimit = 50
 	maxListLimit     = 200
+	subBufferSize    = 64
 )
 
 // Event is pushed to live stream subscribers whenever a job changes.
+// When Resync is true, earlier buffered events were dropped for a slow
+// subscriber and the consumer should reload authoritative state.
 type Event struct {
-	Job Job
+	Job    Job
+	Resync bool
+}
+
+type subscriber struct {
+	ch    chan Event
+	jobID int64 // 0 for all jobs; >0 for one job
 }
 
 // Service owns durable job records, grouped items, retention pruning, live
@@ -40,7 +49,7 @@ type Service struct {
 	notify   *notifications.Notifier
 
 	subMu sync.Mutex
-	subs  map[chan Event]struct{}
+	subs  map[*subscriber]struct{}
 
 	qMu               sync.Mutex
 	handlers          map[string]ActionHandler
@@ -75,7 +84,7 @@ func New(st *store.Store, log *slog.Logger) *Service {
 		log:              log,
 		now:              time.Now,
 		bootID:           readBootID(),
-		subs:             make(map[chan Event]struct{}),
+		subs:             make(map[*subscriber]struct{}),
 		handlers:         make(map[string]ActionHandler),
 		activeRuns:       make(map[int64]*activeRun),
 		pendingFinishes:  make(map[int64]FinishRequest),
@@ -875,19 +884,7 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 // Subscribe returns an initial job list snapshot and a channel receiving live
 // job updates until cancel is called.
 func (s *Service) Subscribe(ctx context.Context) (JobListResponse, <-chan Event, func(), error) {
-	ch := make(chan Event, 64)
-	s.subMu.Lock()
-	s.subs[ch] = struct{}{}
-	s.subMu.Unlock()
-
-	cancel := func() {
-		s.subMu.Lock()
-		if _, ok := s.subs[ch]; ok {
-			delete(s.subs, ch)
-			close(ch)
-		}
-		s.subMu.Unlock()
-	}
+	ch, cancel := s.addSubscriber(0)
 
 	snap, err := s.List(ctx, ListOptions{Filter: FilterAll, Limit: defaultListLimit})
 	if err != nil {
@@ -900,19 +897,7 @@ func (s *Service) Subscribe(ctx context.Context) (JobListResponse, <-chan Event,
 // SubscribeJob returns the current state of job id and a channel that receives
 // updates for that job until cancel is called.
 func (s *Service) SubscribeJob(ctx context.Context, id int64) (Job, <-chan Event, func(), error) {
-	ch := make(chan Event, 64)
-	s.subMu.Lock()
-	s.subs[ch] = struct{}{}
-	s.subMu.Unlock()
-
-	cancel := func() {
-		s.subMu.Lock()
-		if _, ok := s.subs[ch]; ok {
-			delete(s.subs, ch)
-			close(ch)
-		}
-		s.subMu.Unlock()
-	}
+	ch, cancel := s.addSubscriber(id)
 
 	job, err := s.Get(ctx, id)
 	if err != nil {
@@ -922,22 +907,46 @@ func (s *Service) SubscribeJob(ctx context.Context, id int64) (Job, <-chan Event
 	return job, ch, cancel, nil
 }
 
+func (s *Service) addSubscriber(jobID int64) (<-chan Event, func()) {
+	sub := &subscriber{
+		ch:    make(chan Event, subBufferSize),
+		jobID: jobID,
+	}
+	s.subMu.Lock()
+	s.subs[sub] = struct{}{}
+	s.subMu.Unlock()
+
+	cancel := func() {
+		s.subMu.Lock()
+		if _, ok := s.subs[sub]; ok {
+			delete(s.subs, sub)
+			close(sub.ch)
+		}
+		s.subMu.Unlock()
+	}
+	return sub.ch, cancel
+}
+
 func (s *Service) publish(job Job) {
 	ev := Event{Job: job}
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
-	for ch := range s.subs {
+	for sub := range s.subs {
+		if sub.jobID != 0 && sub.jobID != job.ID {
+			continue
+		}
 		select {
-		case ch <- ev:
+		case sub.ch <- ev:
 		default:
-			// Slow listener: drop the oldest queued event so the latest state
-			// gets through without blocking writers.
+			// Slow listener: drop the oldest queued event and mark the
+			// replacement with Resync so the consumer reloads current state.
 			select {
-			case <-ch:
+			case <-sub.ch:
 			default:
 			}
+			overflowEv := Event{Job: job, Resync: true}
 			select {
-			case ch <- ev:
+			case sub.ch <- overflowEv:
 			default:
 			}
 		}

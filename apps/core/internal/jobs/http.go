@@ -16,11 +16,19 @@ const streamHeartbeat = 25 * time.Second
 
 // HTTP is the jobs slice of the daemon API.
 type HTTP struct {
-	svc *Service
+	svc       *Service
+	heartbeat time.Duration
 }
 
 // NewHTTP returns the HTTP adapter for svc.
 func NewHTTP(svc *Service) *HTTP { return &HTTP{svc: svc} }
+
+func (h *HTTP) heartbeatInterval() time.Duration {
+	if h.heartbeat > 0 {
+		return h.heartbeat
+	}
+	return streamHeartbeat
+}
 
 type listJobsIn struct {
 	Filter  JobFilter `query:"filter" default:"all" doc:"Preset view: all, active (queued or running), or failed (failed, partially_completed, rolled_back, interrupted, or unknown)."`
@@ -223,6 +231,19 @@ func redactJobForStack(j Job) Job {
 	}
 }
 
+func drainEvents(ch <-chan Event) bool {
+	for {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				return false
+			}
+		default:
+			return true
+		}
+	}
+}
+
 func (h *HTTP) streamJobs(ctx context.Context, _ *struct{}, send sse.Sender) {
 	snap, ch, cancel, err := h.svc.Subscribe(ctx)
 	if err != nil {
@@ -232,7 +253,7 @@ func (h *HTTP) streamJobs(ctx context.Context, _ *struct{}, send sse.Sender) {
 	if send.Data(snap) != nil {
 		return
 	}
-	hb := time.NewTicker(streamHeartbeat)
+	hb := time.NewTicker(h.heartbeatInterval())
 	defer hb.Stop()
 	for {
 		select {
@@ -241,6 +262,18 @@ func (h *HTTP) streamJobs(ctx context.Context, _ *struct{}, send sse.Sender) {
 		case ev, ok := <-ch:
 			if !ok {
 				return
+			}
+			if ev.Resync {
+				if !drainEvents(ch) {
+					return
+				}
+				fresh, err := h.svc.List(ctx, ListOptions{Filter: FilterAll, Limit: defaultListLimit})
+				if err == nil {
+					if send.Data(fresh) != nil {
+						return
+					}
+					continue
+				}
 			}
 			if send.Data(ev.Job) != nil {
 				return
@@ -267,7 +300,9 @@ func (h *HTTP) streamJob(ctx context.Context, in *jobIDIn, send sse.Sender) {
 	if send.Data(cur) != nil || cur.State.IsTerminal() {
 		return
 	}
-	hb := time.NewTicker(streamHeartbeat)
+	lastState := cur.State
+	lastUpdated := cur.UpdatedAt
+	hb := time.NewTicker(h.heartbeatInterval())
 	defer hb.Stop()
 	for {
 		select {
@@ -277,13 +312,50 @@ func (h *HTTP) streamJob(ctx context.Context, in *jobIDIn, send sse.Sender) {
 			if !ok {
 				return
 			}
+			if ev.Resync {
+				if !drainEvents(ch) {
+					return
+				}
+				latest, err := h.svc.Get(ctx, in.ID)
+				if err != nil {
+					if errors.Is(err, ErrNotFound) {
+						_ = send.Data(JobStreamError{Code: "job_not_found", Message: "Job not found."})
+						return
+					}
+					if ev.Job.ID != in.ID {
+						continue
+					}
+					latest = ev.Job
+				}
+				if send.Data(latest) != nil || latest.State.IsTerminal() {
+					return
+				}
+				lastState = latest.State
+				lastUpdated = latest.UpdatedAt
+				continue
+			}
 			if ev.Job.ID != in.ID {
 				continue
 			}
 			if send.Data(ev.Job) != nil || ev.Job.State.IsTerminal() {
 				return
 			}
+			lastState = ev.Job.State
+			lastUpdated = ev.Job.UpdatedAt
 		case now := <-hb.C:
+			latest, err := h.svc.Get(ctx, in.ID)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					_ = send.Data(JobStreamError{Code: "job_not_found", Message: "Job not found."})
+					return
+				}
+			} else if latest.State.IsTerminal() || latest.State != lastState || !latest.UpdatedAt.Equal(lastUpdated) {
+				if send.Data(latest) != nil || latest.State.IsTerminal() {
+					return
+				}
+				lastState = latest.State
+				lastUpdated = latest.UpdatedAt
+			}
 			if send.Data(JobPing{Time: now.UTC()}) != nil {
 				return
 			}

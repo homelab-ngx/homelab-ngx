@@ -24,3 +24,8 @@ func SetAfterCreateCommit(s *Service, fn func(jobID int64)) {
 	s.afterCreateCommit = fn
 	s.qMu.Unlock()
 }
+
+// SetTestHeartbeat overrides the SSE heartbeat interval for tests.
+func SetTestHeartbeat(h *HTTP, d time.Duration) {
+	h.heartbeat = d
+}
