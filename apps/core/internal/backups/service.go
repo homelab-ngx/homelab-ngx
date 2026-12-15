@@ -276,11 +276,13 @@ type Service struct {
 	sig                 string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that
 	// never succeeded is measured from here.
-	started   time.Time
-	wg        sync.WaitGroup
-	folders   *folderCache
-	runReady  chan struct{}
-	readyOnce sync.Once
+	started       time.Time
+	wg            sync.WaitGroup
+	folders       *folderCache
+	runReady      chan struct{}
+	readyOnce     sync.Once
+	recoveryReady func()
+	recoveryOnce  sync.Once
 
 	// Seams overridden by tests.
 	now        func() time.Time
@@ -340,17 +342,38 @@ func (s *Service) snapshots() Snapshots {
 	return s.cfg.Snapshots
 }
 
+// SetRecoveryReady registers a callback invoked once Run finishes adopting
+// surviving backup runs, sweeping leftover snapshots, and resolving orphans.
+func (s *Service) SetRecoveryReady(fn func()) {
+	s.mu.Lock()
+	s.recoveryReady = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) signalRecoveryReady() {
+	s.recoveryOnce.Do(func() {
+		s.mu.Lock()
+		fn := s.recoveryReady
+		s.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	})
+}
+
 // Run adopts the runs a previous daemon left running, sweeps leftover run
 // snapshots, schedules the backups and checks them for staleness every hour.
 // It blocks until ctx is done, then stops the scheduler and waits for the
 // watchers; the runs themselves go on in their own units.
 func (s *Service) Run(ctx context.Context) {
+	defer s.signalRecoveryReady()
 	s.mu.Lock()
 	s.base = ctx
 	s.mu.Unlock()
 	s.adoptRunning(ctx)
 	s.sweepSnapshots(ctx, 0)
 	s.resolveOrphans(ctx)
+	s.signalRecoveryReady()
 	s.reschedule(ctx)
 	tick := time.NewTicker(staleCheckEvery)
 	defer tick.Stop()

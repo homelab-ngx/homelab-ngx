@@ -265,6 +265,48 @@ func (s *Service) HoldScheduled(code, detail string) {
 	s.notifyDispatch()
 }
 
+// RequireFeatureReady gates reconciliation and dispatch for each named feature
+// domain until MarkFeatureReady is called for it. Call before Run so a feature's
+// own startup recovery (such as stack attempt cleanup or backup runner
+// adoption) finishes before Jobs dispatches or reconciles work for that feature.
+func (s *Service) RequireFeatureReady(features ...string) {
+	s.qMu.Lock()
+	for _, f := range features {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if _, exists := s.featureGates[f]; !exists {
+			s.featureGates[f] = false
+		}
+	}
+	s.qMu.Unlock()
+}
+
+// MarkFeatureReady records that startup recovery for each named feature domain
+// has completed and wakes the queue to reconcile and dispatch pending work for
+// those features.
+func (s *Service) MarkFeatureReady(features ...string) {
+	s.qMu.Lock()
+	for _, f := range features {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		s.featureGates[f] = true
+	}
+	s.qMu.Unlock()
+	s.notifyDispatch()
+}
+
+func (s *Service) isFeatureReady(feature string) bool {
+	feature = strings.TrimSpace(feature)
+	s.qMu.Lock()
+	ready, gated := s.featureGates[feature]
+	s.qMu.Unlock()
+	return !gated || ready
+}
+
 // ReleaseScheduledHold releases any scheduled-job hold and wakes the queue.
 func (s *Service) ReleaseScheduledHold() {
 	s.qMu.Lock()
@@ -493,6 +535,14 @@ func (s *Service) reconcileOnStart(ctx context.Context) error {
 	hadErr := false
 	for _, row := range rows {
 		if JobState(row.State) != StateRunning {
+			continue
+		}
+		if !s.isFeatureReady(row.Feature) {
+			// Wait for the owning feature's startup recovery (e.g. backup
+			// adoption or stack attempt cleanup) before reconciling this row.
+			s.qMu.Lock()
+			s.pendingReconcile[row.ID] = true
+			s.qMu.Unlock()
 			continue
 		}
 		if err := s.reconcileRunningRow(ctx, row); err != nil {
@@ -741,6 +791,9 @@ func (s *Service) flushPendingReconcile(ctx context.Context) bool {
 			s.qMu.Unlock()
 			continue
 		}
+		if !s.isFeatureReady(row.Feature) {
+			continue
+		}
 		if err := s.reconcileRunningRow(ctx, row); err != nil {
 			hadErr = true
 			s.qMu.Lock()
@@ -845,13 +898,22 @@ func (s *Service) dispatchPass(ctx context.Context) {
 	for id := range s.pendingFinishes {
 		pendingFinishIDs[id] = true
 	}
+	pendingReconcileIDs := make(map[int64]bool, len(s.pendingReconcile))
+	for id := range s.pendingReconcile {
+		pendingReconcileIDs[id] = true
+	}
 	holdSched := s.holdSched
 	s.qMu.Unlock()
 
-	// Also respect locks of any DB-running rows not tracked in activeRuns.
+	// Also respect locks of any DB-running rows not tracked in activeRuns, and
+	// remember which features still have unreconciled startup rows.
+	unreconciledFeatures := make(map[string]bool)
 	for _, row := range rows {
 		if JobState(row.State) != StateRunning {
 			continue
+		}
+		if pendingReconcileIDs[row.ID] {
+			unreconciledFeatures[strings.TrimSpace(row.Feature)] = true
 		}
 		for _, l := range decodeLocks(row.LocksJson) {
 			if l.Key != "" {
@@ -878,6 +940,23 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		if pendingFinishIDs[row.ID] {
 			// Keep locks reserved until the queued terminal state (such as a
 			// handoff cancel or validation failure) commits cleanly.
+			for _, l := range locks {
+				if l.Key != "" {
+					if _, exists := claimed[l.Key]; !exists {
+						claimed[l.Key] = lockClaim{jobID: row.ID, label: jobLabel(row)}
+					}
+				}
+			}
+			continue
+		}
+
+		// Gate dispatch per feature until that feature has finished its own
+		// startup recovery and its pre-existing running jobs are reconciled.
+		if !s.isFeatureReady(row.Feature) || unreconciledFeatures[strings.TrimSpace(row.Feature)] {
+			s.syncWait(ctx, row, &JobWait{
+				Code:   "feature_recovering",
+				Detail: "Waiting for feature recovery to finish.",
+			})
 			for _, l := range locks {
 				if l.Key != "" {
 					if _, exists := claimed[l.Key]; !exists {

@@ -568,6 +568,25 @@ func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
 	_ = s.waitOp(ctx, name)
 }
 
+// SetRecoveryReady registers a callback invoked once StartWanted finishes
+// closing interrupted stack attempts and resuming interrupted operations.
+func (s *Service) SetRecoveryReady(fn func()) {
+	s.mu.Lock()
+	s.recoveryReady = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) signalRecoveryReady() {
+	s.recoveryOnce.Do(func() {
+		s.mu.Lock()
+		fn := s.recoveryReady
+		s.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	})
+}
+
 // StartWanted starts every stack the operator left running, and finishes
 // any install or update the last daemon was interrupted in. The daemon calls
 // it once at startup, after the pools are mounted: after a reboot it boots
@@ -575,6 +594,7 @@ func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
 // their rules and routes back. It also makes ctx the lifetime of later
 // operations.
 func (s *Service) StartWanted(ctx context.Context) {
+	defer s.signalRecoveryReady()
 	s.mu.Lock()
 	s.ctx = ctx
 	s.mu.Unlock()
@@ -594,27 +614,33 @@ func (s *Service) StartWanted(ctx context.Context) {
 		s.log.Error("cannot list stacks to start", "error", err)
 		return
 	}
+	// Finish interrupted installs/updates first so startup recovery completes
+	// before Jobs dispatches queued stack work.
 	for _, r := range rows {
+		if r.OpKind == "" {
+			continue
+		}
 		loc := s.resolveState(ctx, r.Name)
-		if r.OpKind != "" {
-			if loc.Status != stateOK {
-				s.event(r.Name, journal.Warning, "not resuming %s: storage is %s", r.OpKind, loc.Status)
+		if loc.Status != stateOK {
+			s.event(r.Name, journal.Warning, "not resuming %s: storage is %s", r.OpKind, loc.Status)
+			continue
+		}
+		if o, err := s.begin(r.Name, r.OpKind); err == nil {
+			if err := s.invalid(ctx, r); err != nil {
+				// Its manifest is one this host cannot read: the
+				// operation ends here, and the stack stays as it is.
+				s.finish(r.Name, o, err)
 				continue
 			}
-			if o, err := s.begin(r.Name, r.OpKind); err == nil {
-				if err := s.invalid(ctx, r); err != nil {
-					// Its manifest is one this host cannot read: the
-					// operation ends here, and the stack stays as it is.
-					s.finish(r.Name, o, err)
-					continue
-				}
-				s.finish(r.Name, o, s.resume(ctx, o, r))
-			}
+			s.finish(r.Name, o, s.resume(ctx, o, r))
+		}
+	}
+	s.signalRecoveryReady()
+	for _, r := range rows {
+		if r.OpKind != "" || r.WantRunning == 0 {
 			continue
 		}
-		if r.WantRunning == 0 {
-			continue
-		}
+		loc := s.resolveState(ctx, r.Name)
 		if err := s.invalid(ctx, r); err != nil {
 			// Its manifest is one this host cannot read: it stays stopped,
 			// and the list shows why.

@@ -171,6 +171,11 @@ type Service struct {
 	// bootID is this boot's id (/proc/sys/kernel/random/boot_id); a seam
 	// for tests. StartWanted applies autostart once per boot.
 	bootID func() string
+	// recoveryReady runs once after StartWanted closes interrupted attempts
+	// and resumes interrupted operations so Jobs does not dispatch stack work
+	// into startup recovery.
+	recoveryReady func()
+	recoveryOnce  sync.Once
 
 	// backupAdded hears of recommended backup folders a healthy install or
 	// update brought (OnBackupFoldersAdded); guarded by mu.

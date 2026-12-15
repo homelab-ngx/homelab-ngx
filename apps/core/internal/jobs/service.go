@@ -43,6 +43,7 @@ type Service struct {
 	activeRuns       map[int64]*activeRun
 	pendingFinishes  map[int64]FinishRequest
 	pendingReconcile map[int64]bool
+	featureGates     map[string]bool // feature -> ready; absent means no gate
 	startupReconcile bool
 	dispatchCh       chan struct{}
 	retryCh          chan struct{}
@@ -72,6 +73,7 @@ func New(st *store.Store, log *slog.Logger) *Service {
 		activeRuns:       make(map[int64]*activeRun),
 		pendingFinishes:  make(map[int64]FinishRequest),
 		pendingReconcile: make(map[int64]bool),
+		featureGates:     make(map[string]bool),
 		dispatchCh:       make(chan struct{}, 1),
 		retryCh:          make(chan struct{}, 1),
 		retryBase:        250 * time.Millisecond,

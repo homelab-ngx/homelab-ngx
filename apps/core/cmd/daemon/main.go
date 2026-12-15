@@ -438,8 +438,18 @@ func run(configPath string) error {
 		})
 	}
 	g.Go(func() error { met.Run(gctx); return nil })
+	// Gate Jobs per feature until each feature finishes its own startup
+	// recovery (stack attempt cleanup, backup runner adoption, audit resume).
+	jobsSvc.RequireFeatureReady("stacks", "backups", "restore", "audit")
+	stacksSvc.SetRecoveryReady(func() { jobsSvc.MarkFeatureReady("stacks") })
+	bk.SetRecoveryReady(func() { jobsSvc.MarkFeatureReady("backups", "restore") })
+
 	// An audit a restart cut off goes on with its next chunk.
-	g.Go(func() error { auditSvc.Resume(gctx); return nil })
+	g.Go(func() error {
+		auditSvc.Resume(gctx)
+		jobsSvc.MarkFeatureReady("audit")
+		return nil
+	})
 	g.Go(func() error {
 		st.RunMaintenance(gctx, nix.DB.SnapshotSchedule, "30 4 * * *", nix.Paths.DBBackupDir,
 			nix.DB.SnapshotKeep, time.Duration(nix.DB.RetentionDays)*24*time.Hour)
