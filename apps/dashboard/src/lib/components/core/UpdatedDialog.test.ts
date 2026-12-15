@@ -94,8 +94,8 @@ describe("UpdatedDialog", () => {
     mockAPI({ running: "0.2.5" });
     render(Harness, { props: { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) } });
 
-    expect(await screen.findByText("Update Went Back")).toBeTruthy();
-    expect(screen.getByText("0.2.6 did not start.")).toBeTruthy();
+    expect(await screen.findByText("Update rolled back")).toBeTruthy();
+    expect(screen.getByText("0.2.6 failed to start.")).toBeTruthy();
     expect(screen.queryByText("add outbound SMTP relay")).toBeNull();
   });
 

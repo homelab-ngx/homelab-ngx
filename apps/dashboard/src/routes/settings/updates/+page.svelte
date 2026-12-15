@@ -68,25 +68,25 @@
   function formatNotice(n: DeployNotice): string {
     switch (n.code) {
       case "reboot_pending":
-        return "No newer release. Reboot to finish the update.";
+        return "No newer release. Reboot to activate the pending OS Image.";
       case "already_ready":
-        return `${n.version} is downloaded and ready to install.`;
+        return `${n.version} is staged and ready to install.`;
       case "image_up_to_date":
-        return "The image is up to date.";
+        return "OS Image is up to date.";
       case "downloaded":
-        return n.version ? `Downloaded ${n.version}. It is ready to install.` : "The update is downloaded.";
+        return n.version ? `Downloaded ${n.version}. Staged and ready to install.` : "The update is staged.";
       case "already_on_main":
         return n.rev ? `The newest commit on main, ${shortRev(n.rev)}, is already built.` : "The newest commit on main is already built.";
       case "built":
-        return n.version ? `Built ${n.version}. It is ready to install.` : "The build finished.";
+        return n.version ? `Built ${n.version}. Staged and ready to install.` : "The build finished.";
       case "core_up_to_date":
-        return "The dashboard is up to date.";
+        return "Live Extension is up to date.";
       case "core_updated":
-        return n.version ? `Updated to ${n.version}.` : "The update finished.";
+        return n.version ? `Live Extension updated to ${n.version}.` : "Live Extension updated.";
       case "installed":
-        return n.version ? `Installed ${n.version}. It starts at the next reboot.` : "The update is installed.";
+        return n.version ? `OS Image ${n.version} is pending reboot.` : "OS Image update is pending reboot.";
       case "done":
-        return "Done.";
+        return "Completed.";
     }
   }
 
@@ -136,11 +136,11 @@
 
 <SettingsHead title="Updates" core>
   {#snippet help()}
-    OS image, daemon and dashboard updates. Returns to the fallback automatically if an update fails to start. Stacks update on their own pages.
+    OS Image and Live Extension updates. Failed updates return to the fallback automatically. Stacks update on their own pages.
   {/snippet}
   {#snippet actions()}
     {#if image.data}
-      <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot Host…</button>
+      <button type="button" class="btn" disabled={deploying} onclick={() => (confirmReboot = true)}>Reboot Host</button>
     {/if}
   {/snippet}
 </SettingsHead>

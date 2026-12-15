@@ -11,11 +11,14 @@
     wide?: boolean;
     /** No Close button, and Escape or a click outside does nothing: the dialog ends only through its own action. */
     locked?: boolean;
+    /** Label for the dismiss button; defaults to "Cancel" when actions are present, else "Close". */
+    closeLabel?: string;
     children: Snippet;
     headerActions?: Snippet;
     actions?: Snippet;
   }
-  let { open, onOpenChange, title, description, wide = false, locked = false, children, headerActions, actions }: Props = $props();
+  let { open, onOpenChange, title, description, wide = false, locked = false, closeLabel, children, headerActions, actions }: Props = $props();
+  const dismissLabel = $derived(closeLabel ?? (actions ? "Cancel" : "Close"));
 </script>
 
 <Dialog.Root {open} {onOpenChange}>
@@ -39,7 +42,7 @@
       </div>
       <div class="min-h-0 overflow-auto">{@render children()}</div>
       <div class="flex flex-wrap justify-end gap-2">
-        {#if !locked}<Dialog.Close class="btn">Close</Dialog.Close>{/if}
+        {#if !locked}<Dialog.Close class="btn">{dismissLabel}</Dialog.Close>{/if}
         {@render actions?.()}
       </div>
     </Dialog.Content>

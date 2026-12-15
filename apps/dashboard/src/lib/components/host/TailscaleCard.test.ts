@@ -75,13 +75,13 @@ describe("TailscaleCard", () => {
     expect(screen.getByText("1.104.7")).toBeTruthy();
     expect(screen.getByText(/node key expires in 5 days/)).toBeTruthy();
     expect(screen.getByText("Tailscale could not reach the control server.")).toBeTruthy();
-    expect(screen.getByText("approved")).toBeTruthy();
+    expect(screen.getByText("Approved")).toBeTruthy();
 
     // Quick-pick button skips 192.168.1.0/24 (already offered) and offers enp6s0's subnet.
     expect(screen.queryByRole("button", { name: /^Add 192\.168\.1\.0\/24/ })).toBeNull();
     const pick = screen.getByRole("button", { name: "Add 10.0.20.0/24 enp6s0" });
     await fireEvent.click(pick);
-    expect(screen.getByText("pending")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add 10\.0\.20\.0\/24/ })).toBeNull();
   });
 

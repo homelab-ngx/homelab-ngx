@@ -163,7 +163,7 @@ describe("Settings Sign-in page", () => {
       },
     });
 
-    expect(screen.getByText("down")).toBeTruthy();
+    expect(screen.getByText("Down")).toBeTruthy();
     expect(screen.getByText("https://signin.home.example.com/oauth2/callback")).toBeTruthy();
     expect(screen.getByText("https://signin.extra.example.net/oauth2/callback")).toBeTruthy();
     expect(screen.getByText("oidc discovery failed: connection refused")).toBeTruthy();

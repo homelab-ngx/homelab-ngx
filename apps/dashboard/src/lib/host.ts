@@ -70,26 +70,26 @@ export function tailscaleState(
 ): { tone: "ok" | "warn" | "bad" | "info" | "idle"; word: string } {
   switch (st?.state) {
     case "running": {
-      if (st.auth_url) return { tone: "info", word: "waiting for login" };
+      if (st.auth_url) return { tone: "info", word: "Waiting for login" };
       const days = tailscaleExpiryDays(st, now);
-      if (days !== null && days <= 0) return { tone: "bad", word: "key expired" };
-      if (tailscalePending(st).any) return { tone: "warn", word: "awaiting approval" };
-      if (days !== null && days <= TAILSCALE_EXPIRY_WARN_DAYS) return { tone: "warn", word: "key expiring" };
-      if ((st.health?.length ?? 0) > 0) return { tone: "warn", word: "warning" };
-      return { tone: "ok", word: "connected" };
+      if (days !== null && days <= 0) return { tone: "bad", word: "Key expired" };
+      if (tailscalePending(st).any) return { tone: "warn", word: "Awaiting approval" };
+      if (days !== null && days <= TAILSCALE_EXPIRY_WARN_DAYS) return { tone: "warn", word: "Key expiring" };
+      if ((st.health?.length ?? 0) > 0) return { tone: "warn", word: "Warning" };
+      return { tone: "ok", word: "Connected" };
     }
     case "expired":
-      return { tone: "bad", word: "key expired" };
+      return { tone: "bad", word: "Key expired" };
     case "stopped":
-      return { tone: "warn", word: "stopped" };
+      return { tone: "warn", word: "Stopped" };
     case "needs-login":
-      return st.auth_url ? { tone: "info", word: "waiting for login" } : { tone: "warn", word: "logged out" };
+      return st.auth_url ? { tone: "info", word: "Waiting for login" } : { tone: "warn", word: "Logged out" };
     case "needs-approval":
-      return { tone: "warn", word: "awaiting approval" };
+      return { tone: "warn", word: "Awaiting approval" };
     case "starting":
-      return { tone: "info", word: "starting" };
+      return { tone: "info", word: "Starting" };
   }
-  return { tone: "idle", word: "off" };
+  return { tone: "idle", word: "Off" };
 }
 
 /** Non-added IPv4 subnets from LAN and wired interfaces, as quick-pick buttons. */
@@ -246,34 +246,34 @@ export function tunnelPill(
   creds: boolean,
   managed: HostSettings["managed"] = "image",
 ): { tone: Tone; word: string } {
-  if (login?.state === "waiting") return { tone: "info", word: "connecting" };
-  if (!enabled || (managed === "image" && !creds)) return { tone: "idle", word: "off" };
+  if (login?.state === "waiting") return { tone: "info", word: "Connecting" };
+  if (!enabled || (managed === "image" && !creds)) return { tone: "idle", word: "Off" };
   switch (st?.state) {
     case "connected":
-      return { tone: "ok", word: "connected" };
+      return { tone: "ok", word: "Connected" };
     case "degraded":
-      return { tone: "warn", word: "degraded" };
+      return { tone: "warn", word: "Degraded" };
     case "down":
-      return { tone: "bad", word: "down" };
+      return { tone: "bad", word: "Down" };
     case "starting":
-      return { tone: "info", word: "starting" };
+      return { tone: "info", word: "Starting" };
   }
-  return { tone: "info", word: "starting" };
+  return { tone: "info", word: "Starting" };
 }
 
 /** One tunnel route's state pill, prioritizing DNS errors and unintended exposure. */
 export function routePill(rs: RouteStatus | undefined, tunnelOn: boolean): { tone: Tone; word: string } {
-  if (rs?.dns === "failed") return { tone: "bad", word: "dns failed" };
-  if (!tunnelOn) return { tone: "idle", word: "off" };
-  if (!rs) return { tone: "info", word: "checking" };
-  if (rs.protection === "open") return { tone: "warn", word: "open" };
-  if (rs.no_target) return { tone: "warn", word: "no target" };
-  if (rs.protection === "unreachable") return { tone: "bad", word: "unreachable" };
-  if (rs.dns === "pending" || rs.protection === "checking") return { tone: "info", word: "checking" };
-  if (rs.protection === "protected") return { tone: "ok", word: "protected" };
-  if (rs.protection === "public") return { tone: "ok", word: "public" };
-  if (rs.protection === "not-served") return { tone: "idle", word: "not served" };
-  return { tone: "idle", word: "off" };
+  if (rs?.dns === "failed") return { tone: "bad", word: "DNS failed" };
+  if (!tunnelOn) return { tone: "idle", word: "Off" };
+  if (!rs) return { tone: "info", word: "Checking" };
+  if (rs.protection === "open") return { tone: "warn", word: "Open" };
+  if (rs.no_target) return { tone: "warn", word: "No target" };
+  if (rs.protection === "unreachable") return { tone: "bad", word: "Unreachable" };
+  if (rs.dns === "pending" || rs.protection === "checking") return { tone: "info", word: "Checking" };
+  if (rs.protection === "protected") return { tone: "ok", word: "Protected" };
+  if (rs.protection === "public") return { tone: "ok", word: "Public" };
+  if (rs.protection === "not-served") return { tone: "idle", word: "Not served" };
+  return { tone: "idle", word: "Off" };
 }
 
 /** Shortens a tunnel UUID for display: 6f1c…e2a0. */
@@ -319,14 +319,14 @@ export function isSigninLabel(label: string, s: Pick<Signin, "gate_label"> | und
 
 /** The sign-in gate's live state as a status mark and word. */
 export function signinPill(st: SigninStatus | undefined, enabled: boolean): { tone: Tone; word: string } {
-  if (!enabled) return { tone: "idle", word: "off" };
+  if (!enabled) return { tone: "idle", word: "Off" };
   switch (st?.state) {
     case "running":
-      return { tone: "ok", word: "running" };
+      return { tone: "ok", word: "Running" };
     case "starting":
-      return { tone: "info", word: "starting" };
+      return { tone: "info", word: "Starting" };
     case "down":
-      return { tone: "bad", word: "down" };
+      return { tone: "bad", word: "Down" };
   }
-  return { tone: "info", word: "starting" };
+  return { tone: "info", word: "Starting" };
 }

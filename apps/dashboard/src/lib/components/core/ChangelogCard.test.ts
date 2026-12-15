@@ -56,7 +56,7 @@ describe("ChangelogCard", () => {
       },
     });
     expect(screen.getByText("add outbound SMTP relay")).toBeTruthy();
-    expect(screen.getByText("ready")).toBeTruthy();
+    expect(screen.getByText("Staged")).toBeTruthy();
     expect(screen.getByText("Earlier Releases")).toBeTruthy();
     expect(screen.getByText("2 versions")).toBeTruthy();
   });
@@ -69,7 +69,7 @@ describe("ChangelogCard", () => {
       },
     });
     expect(screen.getByText("preview backup changes before copying")).toBeTruthy();
-    expect(screen.getByText("running")).toBeTruthy();
+    expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByText("1 version")).toBeTruthy();
   });
 

@@ -19,7 +19,7 @@ const AREA_LABELS: Record<string, string> = {
   storage: "Storage",
   daemon: "Daemon",
   host: "Host",
-  image: "Image",
+  image: "OS Image",
   updates: "Updates",
   notifications: "Notifications",
   drafts: "Drafts",
@@ -68,11 +68,11 @@ export function splitChangelog(
 
 /** Status badge shown beside a release entry on the Updates page. */
 export function releaseBadge(version: string, image: ImageStatus): { tone: Tone; label: string } | null {
-  if (version === pendingVersion(image)) return { tone: "info", label: "next boot" };
-  if (version === updateOf(image)?.version) return { tone: "info", label: "ready" };
+  if (version === pendingVersion(image)) return { tone: "info", label: "Pending reboot" };
+  if (version === updateOf(image)?.version) return { tone: "info", label: "Staged" };
   if (image.release.latest && version === image.release.latest && compareVersions(version, runningVersion(image)) > 0) {
-    return { tone: "info", label: "newest" };
+    return { tone: "info", label: "Available" };
   }
-  if (version === runningVersion(image)) return { tone: "ok", label: "running" };
+  if (version === runningVersion(image)) return { tone: "ok", label: "Active" };
   return null;
 }

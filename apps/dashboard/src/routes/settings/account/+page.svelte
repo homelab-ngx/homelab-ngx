@@ -37,7 +37,7 @@
 </script>
 
 <SettingsHead title="Account">
-  {#snippet help()}The dashboard's one account. The password is the same in every browser; the theme belongs to this browser.{/snippet}
+  {#snippet help()}Dashboard sign-in uses one password across browsers. Theme is stored in this browser.{/snippet}
 </SettingsHead>
 
 <div class="mt-5 grid max-w-4xl gap-4">

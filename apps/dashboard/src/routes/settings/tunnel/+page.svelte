@@ -145,7 +145,7 @@
     items.push({ label: "View Logs", onSelect: () => void goto("/settings/logs?unit=homelab-cloudflared") });
     if (!readOnly) {
       items.push({ label: "Connect Again", disabled: pending, onSelect: () => void connect() });
-      items.push({ label: "Forget Tunnel…", danger: true, disabled: pending, onSelect: () => (confirmForget = true) });
+      items.push({ label: "Forget Tunnel", danger: true, disabled: pending, onSelect: () => (confirmForget = true) });
     }
     return items;
   });

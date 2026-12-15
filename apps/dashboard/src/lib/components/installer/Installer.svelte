@@ -418,7 +418,7 @@
           type="button"
           class="btn {pick.erase ? 'btn-danger' : 'btn-primary'}"
           disabled={pending || !hostname}
-          onclick={() => (pick!.erase ? ((confirm = { kind: "erase", name: pick!.disk }), (typed = "")) : install())}>{pick.erase ? "Install…" : "Install"}</button>
+          onclick={() => (pick!.erase ? ((confirm = { kind: "erase", name: pick!.disk }), (typed = "")) : install())}>{pick.erase ? "Erase and Install" : "Install"}</button>
         <dl class="flex flex-wrap gap-x-5 gap-y-1">
           <div class="flex gap-2"><dt class="text-muted">Disk</dt><dd>{pick.disk} <span class="text-muted">{pick.erase ? "erased" : "free space"}</span></dd></div>
           <div class="flex gap-2"><dt class="text-muted">Address</dt><dd>http://{hostname || "…"}.local</dd></div>

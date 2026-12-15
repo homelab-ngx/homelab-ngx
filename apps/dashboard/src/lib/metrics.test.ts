@@ -97,9 +97,9 @@ describe("byScope and stackTableRows", () => {
       "d",
       "c",
       "All other stacks",
-      "Core services",
-      "Core sessions",
-      "Core kernel",
+      "System Services",
+      "System Sessions",
+      "System Kernel",
     ]);
     expect(cpuLines[6]?.hue).toBe(OTHER_HUE);
     expect(cpuLines[6]?.values).toEqual([3, 3]); // a (1) + b (2), stopped ignored
@@ -114,9 +114,9 @@ describe("byScope and stackTableRows", () => {
       "e",
       "f",
       "All other stacks",
-      "Core services",
-      "Core sessions",
-      "Core kernel",
+      "System Services",
+      "System Sessions",
+      "System Kernel",
     ]);
     expect(memLines[6]?.values).toEqual([500, 500]); // g (300) + h (200)
     // Shared stacks keep the same colour across CPU and Memory charts.

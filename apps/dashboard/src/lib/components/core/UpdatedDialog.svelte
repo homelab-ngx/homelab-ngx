@@ -99,18 +99,18 @@
   }
 </script>
 
-<Modal {open} onOpenChange={(o) => !o && close()} title={wentBack ? "Update Went Back" : "Updated"}>
+<Modal {open} onOpenChange={(o) => !o && close()} title={wentBack ? "Update rolled back" : "Host updated"}>
   {#snippet children()}
     <div class="grid gap-3">
       <p class="flex flex-wrap items-center gap-x-2">
-        <Pill tone={wentBack ? "warn" : "ok"}>running</Pill>
+        <Pill tone={wentBack ? "warn" : "ok"}>{wentBack ? "Fallback" : "Active"}</Pill>
         <span class="tabular-nums">{targetVersion}</span>
         {#if !wentBack && fromVersion && compareVersions(targetVersion, fromVersion) > 0}
           <span class="text-xs text-muted tabular-nums">Previous {fromVersion}</span>
         {/if}
       </p>
       {#if wentBack}
-        <p class="text-muted">{want} did not start.</p>
+        <p class="text-muted">{want} failed to start.</p>
       {:else if notes.length > 0}
         <div class="grid gap-3 border-t border-line pt-3">
           {#if notes.length === 1}

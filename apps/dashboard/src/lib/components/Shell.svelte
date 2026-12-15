@@ -187,7 +187,7 @@
   <footer class="flex flex-wrap justify-center gap-x-5 gap-y-1 px-4 py-4 text-xs text-muted tabular-nums">
     <span>homelab-ngx</span>
     <dl class="contents">
-      {#if version.data?.version}<div class="flex gap-1.5"><dt>Core</dt><dd class="text-fg">{version.data.version}</dd></div>{/if}
+      {#if version.data?.version}<div class="flex gap-1.5"><dt>Live Extension</dt><dd class="text-fg">{version.data.version}</dd></div>{/if}
       <div class="flex gap-1.5"><dt>Dashboard</dt><dd class="text-fg">{uiBuild}</dd></div>
       {#if uptimeText}<div class="flex gap-1.5"><dt>Uptime</dt><dd class="text-fg">{uptimeText}</dd></div>{/if}
     </dl>

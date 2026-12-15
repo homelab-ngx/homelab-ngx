@@ -96,7 +96,7 @@ describe("Updates page", () => {
       await vi.waitFor(() => expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy());
       expect(document.body.textContent).not.toContain("Building from main");
       expect(document.body.textContent).not.toContain("Verify Signature");
-      expect(document.body.textContent).not.toContain("The image is up to date.");
+      expect(document.body.textContent).not.toContain("OS Image is up to date.");
     } finally {
       restore();
     }
@@ -109,11 +109,11 @@ describe("Updates page", () => {
       renderPage();
       const checkBtn = await vi.waitFor(() => screen.getByRole("button", { name: "Check for Updates" }));
       await fireEvent.click(checkBtn);
-      await vi.waitFor(() => expect(document.body.textContent).toContain("The image is up to date."));
+      await vi.waitFor(() => expect(document.body.textContent).toContain("OS Image is up to date."));
       expect(document.body.textContent).not.toContain("Verify Signature");
 
       await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-      expect(document.body.textContent).not.toContain("The image is up to date.");
+      expect(document.body.textContent).not.toContain("OS Image is up to date.");
     } finally {
       restore();
     }

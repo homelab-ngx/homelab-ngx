@@ -73,7 +73,7 @@ describe("Settings → Cloudflare Tunnel page", () => {
     render(TunnelPageHarness, { props: { client: setupClient("nixos") } });
 
     expect(screen.getByRole("link", { name: "photos.example.net" })).toBeTruthy();
-    expect(screen.getByText("protected")).toBeTruthy();
+    expect(screen.getByText("Protected")).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "Cloudflare Tunnel" })).toBeNull();
   });
 });

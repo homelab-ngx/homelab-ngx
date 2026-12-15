@@ -10,7 +10,7 @@
 
   const DEFAULT_UNIT = "homelab-daemon";
   // Stack services have their logs on their stack's page.
-  const GROUPS: Record<string, string> = { core: "Core", backup: "Backups" };
+  const GROUPS: Record<string, string> = { core: "System Services", backup: "Backups" };
 
   const config = createQuery(() => ({
     queryKey: keys.logViewerConfig,
@@ -27,7 +27,7 @@
 
 <p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
 <h1 class="mt-1 text-xl font-semibold">
-  <Help label="Logs">Log lines of the host and of backup jobs, newest first. A stack's services have their logs on the stack's page.</Help>
+  <Help label="Logs">Log lines of System Services and backup runs, newest first. A stack's services have their logs on the stack's page.</Help>
 </h1>
 
 <div class="mt-4">

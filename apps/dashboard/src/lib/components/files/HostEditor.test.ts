@@ -127,7 +127,7 @@ describe("HostEditor", () => {
     guard(away);
     expect(away.cancel).toHaveBeenCalled();
     expect(await screen.findByRole("dialog", { name: "Leave Without Saving" })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(goto).not.toHaveBeenCalledWith("/storage");
 

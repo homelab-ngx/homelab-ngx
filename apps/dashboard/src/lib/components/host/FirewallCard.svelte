@@ -14,11 +14,11 @@
   const stored = (): Row[] => settings.firewall.openings.map((o) => ({ port: o.port, proto: o.proto, from: joinList(o.from), note: o.note ?? "" }));
   let rows = $state(untrack(stored));
   const body = (): Opening[] => rows.map((r) => ({ port: Number(r.port), proto: r.proto, from: splitList(r.from), note: r.note || undefined }));
-  const problem = $derived(rows.some((r) => !(Number(r.port) >= 1 && Number(r.port) <= 65535)) ? "A port must be between 1 and 65535." : "");
+  const problem = $derived(rows.some((r) => !(Number(r.port) >= 1 && Number(r.port) <= 65535)) ? "Enter a port from 1 to 65535." : "");
 </script>
 
 <HostCard
-  subtitle="Ports open to the outside, besides the built-in ones."
+  subtitle="Inbound ports open to the host, besides the built-in ones."
   {readOnly}
   dirty={changed(rows, stored())}
   {problem}

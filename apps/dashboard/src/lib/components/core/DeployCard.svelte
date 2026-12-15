@@ -46,16 +46,16 @@
     </h3>
     <div class="flex items-center gap-2">
       {#if running}
-        <Pill tone="info">{deploy.rolling_back ? "going back" : deploy.step ? deployStepWord[deploy.step].toLowerCase() : "starting"}</Pill>
+        <Pill tone="info">{deploy.rolling_back ? "Rolling back" : deploy.step ? deployStepWord[deploy.step] : "Starting"}</Pill>
       {:else if ok}
-        <Pill tone="ok">done</Pill>
+        <Pill tone="ok">Completed</Pill>
       {:else if deploy.result === "rolled_back"}
-        <Pill tone="warn">went back</Pill>
+        <Pill tone="warn">Rolled back</Pill>
       {:else}
-        <Pill tone="bad">failed</Pill>
+        <Pill tone="bad">Failed</Pill>
       {/if}
       {#if !running && (!ok || deploy.failed_units.length > 0)}
-        <AskButton small title="Core {deploy.kind}" subject={{ kind: "core_deploy", ref: String(deploy.id) }} />
+        <AskButton small title="Host {deploy.kind}" subject={{ kind: "core_deploy", ref: String(deploy.id) }} />
       {/if}
       {#if !running && onDismiss}
         <button type="button" class="btn btn-sm" onclick={onDismiss}>Dismiss</button>
@@ -75,7 +75,7 @@
     {/if}
   </dl>
   {#if running && away}
-    <p class="mt-1 text-xs text-muted">The daemon is restarting. The health check goes on.</p>
+    <p class="mt-1 text-xs text-muted">The daemon and dashboard are restarting. The health check continues.</p>
   {:else if !running && !ok}
     <p class="mt-2 text-bad">{deployError(deploy)}.</p>
   {/if}

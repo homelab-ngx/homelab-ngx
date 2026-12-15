@@ -15,7 +15,7 @@
   import { ago } from "#lib/format.ts";
   import { fetchPower, powerHref, powerKey } from "#lib/power.ts";
   import { startInstall } from "#lib/power-start.svelte.ts";
-  import { availableRelease, type CoreDeploy, headline, installedSummary, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
+  import { availableRelease, type CoreDeploy, headline, installedSummary, liveExtensionAvailable, osImageAvailable, pendingVersion, releaseReboot, updateOf, VERSION_ROLE } from "./core.ts";
 
   interface Props {
     image: Schema<"ImageStatus">;
@@ -70,6 +70,9 @@
   const release = $derived(availableRelease(image));
   const head = $derived(headline(image));
   const releaseNeeds = $derived(releaseReboot(image));
+  const pendingOs = $derived(pendingVersion(image));
+  const osAvail = $derived(osImageAvailable(image));
+  const extAvail = $derived(liveExtensionAvailable(image));
   async function install() {
     installing = false;
     const reboot = !update?.reboot || when === "later" ? "" : when === "now" ? "now" : at;
@@ -109,8 +112,8 @@
 
 <section class="card mt-5 border-core/40" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="font-semibold text-core">
-    <Help label="Version">
-      Downloads and verifies updates before installing beside the running image. Failed boots return to the fallback automatically.
+    <Help label="Versions">
+      Downloads and verifies updates before installing beside the active OS Image. Failed boots return to the fallback automatically.
     </Help>
   </h2>
 
@@ -118,7 +121,7 @@
     <p class="flex flex-wrap items-center gap-x-2">
       <Pill tone={head.tone}>{head.state}</Pill>
       {#if head.version}<span class="tabular-nums">{head.version}</span>{/if}
-      {#if head.reboot !== undefined}<span class="text-muted">{head.reboot ? "Needs a reboot" : "No reboot needed"}</span>{/if}
+      {#if head.reboot !== undefined}<span class="text-muted">{head.reboot ? "Requires reboot" : "No reboot required"}</span>{/if}
     </p>
     <div class="flex flex-wrap gap-2">
       {#if release}
@@ -131,10 +134,10 @@
         </button>
       {/if}
       {#if image.pending_reboot}
-        <button type="button" class="btn btn-primary" disabled={busy} onclick={onReboot}>Reboot Host…</button>
+        <button type="button" class="btn btn-primary" disabled={busy} onclick={onReboot}>Reboot Host</button>
       {:else if update}
         <button type="button" class="btn btn-primary" disabled={busy || op.isPending} onclick={() => (update.reboot ? (installing = true) : install())}>
-          Update to {update.version}{update.reboot ? "…" : ""}
+          Update to {update.version}
         </button>
       {/if}
     </div>
@@ -142,37 +145,43 @@
 
   <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <div>
-      <dt class="label">Core</dt>
-      <dd class="mt-0.5 tabular-nums">{image.core.active || "–"}</dd>
+      <dt class="label">Live Extension</dt>
+      <dd class="mt-0.5 tabular-nums">{image.core.active || "Unknown"}</dd>
+      {#if extAvail}<dd class="text-xs text-muted tabular-nums">Available {extAvail}</dd>{/if}
     </div>
     <div>
-      <dt class="label">Image</dt>
-      <dd class="mt-0.5 tabular-nums">{image.booted || "–"}</dd>
+      <dt class="label">OS Image</dt>
+      <dd class="mt-0.5 tabular-nums">{image.booted || "Unknown"}</dd>
+      {#if pendingOs}
+        <dd class="text-xs text-muted tabular-nums">Pending reboot {pendingOs}</dd>
+      {:else if osAvail}
+        <dd class="text-xs text-muted tabular-nums">Available {osAvail}</dd>
+      {/if}
     </div>
     <div>
-      <dt class="label">Newest Release</dt>
-      <dd class="mt-0.5 tabular-nums">{image.release.latest || "–"}</dd>
-      {#if releaseNeeds !== undefined}<dd class="text-muted">{releaseNeeds ? "Needs a reboot" : "No reboot needed"}</dd>{/if}
+      <dt class="label">Available Release</dt>
+      <dd class="mt-0.5 tabular-nums">{image.release.latest || "Not checked"}</dd>
+      {#if releaseNeeds !== undefined}<dd class="text-xs text-muted">{releaseNeeds ? "Requires reboot" : "No reboot required"}</dd>{/if}
     </div>
     <div>
       <dt class="label">Last Checked</dt>
-      <dd class="mt-0.5 whitespace-nowrap">{image.release.checked_at ? ago(image.release.checked_at) : "–"}</dd>
+      <dd class="mt-0.5 whitespace-nowrap">{image.release.checked_at ? ago(image.release.checked_at) : "Never"}</dd>
     </div>
   </dl>
   {#if image.release.error}<p class="mt-2 text-muted">Check failed: {image.release.error}</p>{/if}
   {#if image.boot_check}
     <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">
-      <Help label="Start Check Failed">This version ran before, so the host stayed up. Fix the cause or pick another version under Installed Images.</Help>: {image.boot_check}
+      <Help label="Start Check Failed">This version ran before, so the host stayed up. Fix the cause or pick another version under OS Images.</Help>: {image.boot_check}
     </p>
   {/if}
   {#if image.fell_back_from}
     <p class="mt-3 flex flex-wrap items-center gap-x-2">
-      <Pill tone="warn">went back</Pill><span class="grow">{image.fell_back_from} did not start.</span>
+      <Pill tone="warn">Fallback</Pill><span class="grow">OS Image {image.fell_back_from} failed to start.</span>
       <RowMenu name={image.fell_back_from} items={bootMenu(image.fell_back_from)} />
     </p>
   {/if}
   {#if image.core.fell_back_from}
-    <p class="mt-3 flex flex-wrap items-center gap-x-2"><Pill tone="warn">went back</Pill>{image.core.fell_back_from} did not start.</p>
+    <p class="mt-3 flex flex-wrap items-center gap-x-2"><Pill tone="warn">Fallback</Pill>Live Extension {image.core.fell_back_from} failed to start.</p>
   {/if}
 
   {#if error}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
@@ -196,8 +205,8 @@
 {@render changelog?.()}
 
 <section class="card mt-4">
-  <Disclosure section label="Installed Images" summary={slotSummary || undefined} remember="updates-versions">
-    {#snippet help()}Keeps the running image and one fallback image. Boots the fallback automatically if an update fails.{/snippet}
+  <Disclosure section label="OS Images" summary={slotSummary || undefined} remember="updates-versions">
+    {#snippet help()}Keeps the active OS Image and one fallback slot. Boots the fallback automatically if an update fails.{/snippet}
     <ul class="flex flex-col divide-y divide-line">
       {#each versions as v (v.version)}
         {@const role = VERSION_ROLE[v.state] ?? { tone: "idle" as const, label: v.state }}
@@ -238,7 +247,7 @@
   open={installing}
   onOpenChange={(o) => (installing = o)}
   title="Update to {update?.version ?? ""}"
-  description="The dashboard restarts now. The rest of the update starts at a reboot."
+  description="OS Image activates at reboot. Compatible Live Extension updates restart services now; others wait for reboot."
 >
   {#snippet children()}
     <fieldset class="grid gap-2">

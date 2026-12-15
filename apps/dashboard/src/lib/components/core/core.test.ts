@@ -64,11 +64,11 @@ describe("stepsOf, deployError and deployNotice", () => {
     expect(stepsOf(d({ kind: "download" }))).toEqual(["Verify Signature", "Download", "Prepare"]);
     expect(stepsOf(d({ kind: "build" }))).toEqual(["Fetch", "Build", "Prepare"]);
     expect(stepsOf(d({ kind: "image-update" }))).toEqual(["Install"]);
-    expect(stepsOf(d({ kind: "core-update" }))).toEqual(["Apply Core", "Restart", "Health Check"]);
-    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install", "Apply Core", "Restart", "Health Check"]);
+    expect(stepsOf(d({ kind: "core-update" }))).toEqual(["Apply Live Extension", "Restart", "Health Check"]);
+    expect(stepsOf(d({ kind: "install" }))).toEqual(["Install", "Apply Live Extension", "Restart", "Health Check"]);
   });
   it("says nothing changed when the build failed", () => {
-    expect(deployError(d({ result: "build_failed" }))).toMatch(/Nothing on the homelab changed/);
+    expect(deployError(d({ result: "build_failed" }))).toMatch(/No host components changed/);
   });
   it("returns structured notices for healthy outcomes", () => {
     expect(deployNotice(d({ kind: "download", unchanged: true, result: "healthy" }))).toEqual({ code: "image_up_to_date" });
@@ -135,16 +135,16 @@ describe("versions on an image host", () => {
     expect(updateOf(img({ core: { active: "0.2.2", installed: [], available: ["0.2.3"] } }))).toEqual({ version: "0.2.3", reboot: false });
   });
   it("says first what waits: a reboot, an update, an available release, or nothing", () => {
-    expect(headline(img())).toEqual({ tone: "ok", state: "up to date", version: "" });
+    expect(headline(img())).toEqual({ tone: "ok", state: "Up to date", version: "" });
     expect(headline(img({ release: { url: "", latest: "0.2.3", checked_at: null } }))).toEqual({
       tone: "info",
-      state: "update available",
+      state: "Update available",
       version: "0.2.3",
     });
-    expect(headline(img({ available: ["0.2.3"] }))).toEqual({ tone: "info", state: "update ready", version: "0.2.3", reboot: true });
+    expect(headline(img({ available: ["0.2.3"] }))).toEqual({ tone: "info", state: "Staged", version: "0.2.3", reboot: true });
     expect(headline(img({ core: { active: "0.2.2", installed: [], available: ["0.2.3"] } })).reboot).toBe(false);
     const waiting = img({ pending_reboot: true, available: ["0.2.4"], installed: [{ version: "0.2.3", state: "pending" }, { version: "0.2.2", state: "booted" }] });
-    expect(headline(waiting)).toEqual({ tone: "info", state: "reboot to finish", version: "0.2.3" });
+    expect(headline(waiting)).toEqual({ tone: "info", state: "Pending reboot", version: "0.2.3" });
   });
   it("omits the installed summary in the normal two-slot state", () => {
     expect(installedSummary(img())).toBe("");
@@ -158,7 +158,7 @@ describe("versions on an image host", () => {
           ],
         }),
       ),
-    ).toBe("Next Boot: 0.2.3");
+    ).toBe("Pending reboot: 0.2.3");
   });
 });
 
@@ -169,7 +169,7 @@ describe("an operation's bars", () => {
 
   it("gives each step a row with its own bar", () => {
     expect(deployRows(build()).map((r) => `${r.name}:${r.bar}`)).toEqual(["Fetch:full", "Build:run", "Prepare:empty"]);
-    expect(deployRows(build({ result: "build_failed" })).map((r) => r.word)).toEqual(["done", "failed", "waiting"]);
+    expect(deployRows(build({ result: "build_failed" })).map((r) => r.word)).toEqual(["Completed", "Failed", "Waiting"]);
   });
 
   it("moves with the clock inside its step, using the last build's time", () => {

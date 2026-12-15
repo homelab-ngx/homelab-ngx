@@ -52,15 +52,15 @@ describe("changelog helpers", () => {
   });
 
   it("assigns badges for next boot, ready, newest, and running", () => {
-    expect(releaseBadge("0.4.5", img())).toEqual({ tone: "ok", label: "running" });
+    expect(releaseBadge("0.4.5", img())).toEqual({ tone: "ok", label: "Active" });
     expect(releaseBadge("0.4.4", img())).toBeNull();
     expect(releaseBadge("0.4.6", img({ available: ["0.4.6"], release: { url: "", latest: "0.4.6", checked_at: null } }))).toEqual({
       tone: "info",
-      label: "ready",
+      label: "Staged",
     });
     expect(releaseBadge("0.4.6", img({ release: { url: "", latest: "0.4.6", checked_at: null } }))).toEqual({
       tone: "info",
-      label: "newest",
+      label: "Available",
     });
     expect(
       releaseBadge(
@@ -73,6 +73,6 @@ describe("changelog helpers", () => {
           ],
         }),
       ),
-    ).toEqual({ tone: "info", label: "next boot" });
+    ).toEqual({ tone: "info", label: "Pending reboot" });
   });
 });

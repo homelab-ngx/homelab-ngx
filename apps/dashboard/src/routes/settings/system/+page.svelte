@@ -114,8 +114,8 @@
       </p>
     {/if}
     <div class="mt-3 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host…</button>
-      <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut Down Host…</button>
+      <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host</button>
+      <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut Down Host</button>
     </div>
   </section>
 </div>

@@ -83,15 +83,15 @@
   function routePill(raw: string): { tone: "ok" | "warn" | "idle"; word: string } {
     const c = raw.trim();
     if (!c || !st || st.state === "off" || st.state === "needs-login" || st.state === "starting") {
-      return { tone: "idle", word: "not offered yet" };
+      return { tone: "idle", word: "Not offered yet" };
     }
     if (st.state === "running" && routeApproved.has(c)) {
-      return routeApproved.get(c) ? { tone: "ok", word: "approved" } : { tone: "warn", word: "pending" };
+      return routeApproved.get(c) ? { tone: "ok", word: "Approved" } : { tone: "warn", word: "Pending" };
     }
     if (routeApproved.has(c)) {
-      return { tone: "warn", word: "pending" };
+      return { tone: "warn", word: "Pending" };
     }
-    return { tone: "idle", word: "not offered yet" };
+    return { tone: "idle", word: "Not offered yet" };
   }
 
   function addSubnet(cidr = "") {
@@ -304,9 +304,9 @@
     </div>
     {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
       {#if st.exit_node === "approved"}
-        <Pill tone="ok">approved</Pill>
+        <Pill tone="ok">Approved</Pill>
       {:else if st.exit_node === "pending"}
-        <Pill tone="warn">pending</Pill>
+        <Pill tone="warn">Pending</Pill>
       {/if}
     {/if}
   </div>

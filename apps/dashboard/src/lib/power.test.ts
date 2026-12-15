@@ -239,34 +239,34 @@ describe("the request and the install", () => {
 
   it("stops at an install that went back", () => {
     const v = powerView(input({ install: { deploy: install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), past: false } }));
-    expect([v.stage, v.error]).toEqual(["install_failed", "Didn't come up, so the homelab went back to the version before"]);
+    expect([v.stage, v.error]).toEqual(["install_failed", "The update failed to start. The previous version was restored"]);
   });
 
   it("names the install's steps, the restart included", () => {
     const words = (d: CoreDeploy | undefined, away: boolean) => deployRows(d, away).map((r) => `${r.name}:${r.word}`);
     expect(words(install({ step: "restart", phase: "Restart" }), true)).toEqual([
-      "Install:done",
-      "Apply Core:done",
-      "Restart:restarting",
-      "Health Check:waiting",
+      "Install:Completed",
+      "Apply Live Extension:Completed",
+      "Restart:Restarting",
+      "Health Check:Waiting",
     ]);
     expect(words(install({ step: "install" }), true)).toEqual([
-      "Install:done",
-      "Apply Core:done",
-      "Restart:restarting",
-      "Health Check:waiting",
+      "Install:Completed",
+      "Apply Live Extension:Completed",
+      "Restart:Restarting",
+      "Health Check:Waiting",
     ]);
     expect(words(install({ result: "healthy", phase: "Installed 0.5.0; rebooting" }), false)).toEqual([
-      "Install:done",
-      "Apply Core:done",
-      "Restart:done",
-      "Health Check:done",
+      "Install:Completed",
+      "Apply Live Extension:Completed",
+      "Restart:Completed",
+      "Health Check:Completed",
     ]);
     expect(words(install({ result: "rolled_back", step: "health", rolling_back: true, phase: "Roll back" }), false)).toEqual([
-      "Install:done",
-      "Apply Core:done",
-      "Restart:done",
-      "Health Check:failed",
+      "Install:Completed",
+      "Apply Live Extension:Completed",
+      "Restart:Completed",
+      "Health Check:Failed",
     ]);
   });
 });

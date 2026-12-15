@@ -29,9 +29,9 @@
       case "failed-services":
         return plural("failed service");
       case "failed-host-services":
-        return plural("failed host service");
+        return plural("failed system service");
       case "core-update-failed":
-        return "Core update rolled back";
+        return "Host update rolled back";
       case "failing-channels":
         return plural("failing channel");
       case "open-problems":
@@ -45,7 +45,7 @@
       case "stack-updates":
         return plural("stack update");
       case "core-update":
-        return "Core update ready";
+        return "Host update ready";
       case "uncovered-backups":
         return `${plural("stack")} not backed up`;
     }
@@ -226,10 +226,10 @@
 
   const health = $derived(mood(now));
   const MOOD: Record<Mood, { tone: Tone; word: string }> = {
-    idle: { tone: "ok", word: "idle" },
-    light: { tone: "ok", word: "light load" },
-    medium: { tone: "warn", word: "medium load" },
-    heavy: { tone: "bad", word: "heavy load" },
+    idle: { tone: "ok", word: "Idle" },
+    light: { tone: "ok", word: "Light load" },
+    medium: { tone: "warn", word: "Medium load" },
+    heavy: { tone: "bad", word: "Heavy load" },
   };
   const WAITS: Record<Resource, string> = { cpu: "CPU Wait", memory: "Memory Wait", disks: "Disk Wait" };
   const line = $derived.by(() => {
@@ -469,8 +469,8 @@
     <section class="card min-w-0">
       <h2 class="font-semibold">
         <Help label="CPU Usage">
-          Share of total CPU ({cores || "all"} cores) each stack used. Core is the host itself: Core services are the
-          host's services, backups and this dashboard, Core sessions are sign-ins and what they start, Core kernel is the kernel's own work.
+          Share of total CPU ({cores || "all"} cores) each stack used. System is the host outside stacks: System Services are the
+          host's services, backups and this dashboard, System Sessions are sign-ins and what they start, and System Kernel is the kernel's own work.
         </Help>
       </h2>
       <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
@@ -478,7 +478,7 @@
     <section class="card min-w-0">
       <h2 class="font-semibold">
         <Help label="Memory">
-          Memory each stack uses, without file cache the host can hand back at once. Core kernel is memory the host keeps for
+          Memory each stack uses, without file cache the host can hand back at once. System Kernel is memory the host keeps for
           itself, much of it file cache.
         </Help>
       </h2>
@@ -615,7 +615,7 @@
                   aria-controls={PARTS.map((p) => `part-${p.key}`).join(" ")}
                   onclick={() => (coreOpen = !coreOpen)}
                 >
-                  <span class="truncate">Core</span>
+                  <span class="truncate">System</span>
                   <ChevronRight class="size-3.5 shrink-0 text-muted transition-transform {coreOpen ? 'rotate-90' : ''}" aria-hidden="true" />
                 </button>
               </span>

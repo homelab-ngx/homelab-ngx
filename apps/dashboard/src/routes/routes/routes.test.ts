@@ -137,9 +137,9 @@ describe("Routes page", () => {
 
     expect(screen.getByRole("link", { name: "photos.home.example.com" }).getAttribute("href")).toBe("https://photos.home.example.com");
     expect(screen.getByRole("link", { name: "legacy.extra.example.net" })).toBeTruthy();
-    expect(screen.getAllByText("no longer suggested").length).toBeGreaterThan(0);
-    expect(screen.getByText("serving")).toBeTruthy();
-    expect(screen.getByText("stopped")).toBeTruthy();
+    expect(screen.getAllByText("No longer suggested").length).toBeGreaterThan(0);
+    expect(screen.getByText("Serving")).toBeTruthy();
+    expect(screen.getByText("Stopped")).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Add Route" }));
     const dialog = screen.getByRole("dialog");
@@ -192,7 +192,7 @@ describe("Routes page", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
     const rmDialog = screen.getByRole("dialog");
     expect(within(rmDialog).getByText(/declines the stack's suggested route grant/i)).toBeTruthy();
     await fireEvent.click(within(rmDialog).getByRole("button", { name: "Remove Route" }));
@@ -285,7 +285,7 @@ describe("Routes page", () => {
     render(RoutesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
     await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
     await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
     expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 2 } } });
@@ -307,7 +307,7 @@ describe("Routes page", () => {
     render(RoutesPageHarness, { props: { client: setupClient() } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Route" }));
     await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Route" }));
     await vi.waitFor(() => expect(del).toHaveBeenCalledTimes(1));
     expect(del.mock.calls[0]![1]).toEqual({ params: { path: { id: 1 } } });

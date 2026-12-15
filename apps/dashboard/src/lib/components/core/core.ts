@@ -15,7 +15,7 @@ export const deployStepWord: Record<DeployStep, string> = {
   verify: "Verify Signature",
   download: "Download",
   install: "Install",
-  apply: "Apply Core",
+  apply: "Apply Live Extension",
   restart: "Restart",
   health: "Health Check",
 };
@@ -61,10 +61,10 @@ export function deployRows(d: CoreDeploy | undefined, away = false): Row[] {
   const failed = !!d && d.result !== "running" && d.result !== "healthy";
   return names.map((name, n) => {
     const row = (tone: Tone, word: string, bar: Bar): Row => ({ key: `step-${name}`, name, tone, word, bar });
-    if (n < current) return row("ok", "done", "full");
-    if (n === current && failed) return row("bad", "failed", "bad");
-    if (n === current) return away && n === restart ? row("info", "restarting", "run") : row("info", "running", "run");
-    return row("idle", "waiting", "empty");
+    if (n < current) return row("ok", "Completed", "full");
+    if (n === current && failed) return row("bad", "Failed", "bad");
+    if (n === current) return away && n === restart ? row("info", "Restarting", "run") : row("info", "Running", "run");
+    return row("idle", "Waiting", "empty");
   });
 }
 
@@ -97,11 +97,11 @@ export function deployShare(d: CoreDeploy, now: number, typical?: number): numbe
 export function deployError(d: CoreDeploy): string {
   switch (d.result) {
     case "rolled_back":
-      return "Didn't come up, so the homelab went back to the version before";
+      return "The update failed to start. The previous version was restored";
     case "build_failed":
-      return "Couldn't be built. Nothing on the homelab changed";
+      return "The build failed. No host components changed";
     case "interrupted":
-      return "Stopped before it finished";
+      return "The operation stopped before completion";
     default:
       return "Failed";
   }
@@ -167,15 +167,29 @@ export interface Headline {
   reboot?: boolean;
 }
 
+/** Available OS Image version (staged or in the latest release), if newer than booted. */
+export function osImageAvailable(image: ImageStatus): string {
+  if (image.available[0]) return image.available[0];
+  if (image.release.image && image.booted && compareVersions(image.release.image, image.booted) > 0) return image.release.image;
+  return "";
+}
+
+/** Available Live Extension version (staged or in the latest release), if newer than active. */
+export function liveExtensionAvailable(image: ImageStatus): string {
+  if (image.core.available[0]) return image.core.available[0];
+  if (image.release.latest && image.core.active && compareVersions(image.release.latest, image.core.active) > 0) return image.release.latest;
+  return "";
+}
+
 /** What the page says first: waiting for a reboot, an update, or nothing to do. */
 export function headline(image: ImageStatus): Headline {
   const pending = pendingVersion(image);
-  if (image.pending_reboot) return { tone: "info", state: "reboot to finish", version: pending };
+  if (image.pending_reboot) return { tone: "info", state: "Pending reboot", version: pending };
   const update = updateOf(image);
-  if (update) return { tone: "info", state: "update ready", version: update.version, reboot: update.reboot };
+  if (update) return { tone: "info", state: "Staged", version: update.version, reboot: update.reboot };
   const release = availableRelease(image);
-  if (release) return { tone: "info", state: "update available", version: release };
-  return { tone: "ok", state: "up to date", version: "" };
+  if (release) return { tone: "info", state: "Update available", version: release };
+  return { tone: "ok", state: "Up to date", version: "" };
 }
 
 export type DeployNotice =
@@ -217,16 +231,16 @@ export function deployNotice(d: CoreDeploy, image?: ImageStatus): DeployNotice {
 
 /** An installed version's role label and mark tone. */
 export const VERSION_ROLE: Record<string, { tone: "ok" | "idle" | "info" | "bad"; label: string }> = {
-  booted: { tone: "ok", label: "Running Image" },
-  good: { tone: "idle", label: "Fallback Image" },
-  pending: { tone: "info", label: "Next Boot" },
-  bad: { tone: "bad", label: "Failed Image" },
+  booted: { tone: "ok", label: "Active" },
+  good: { tone: "idle", label: "Fallback" },
+  pending: { tone: "info", label: "Pending reboot" },
+  bad: { tone: "bad", label: "Failed" },
 };
 
-/** Optional summary beside "Installed Images"; blank in the normal running + fallback state. */
+/** Optional summary beside "OS Images"; blank in the normal active + fallback state. */
 export function installedSummary(image: ImageStatus): string {
   const pending = pendingVersion(image);
-  if (pending) return `Next Boot: ${pending}`;
+  if (pending) return `Pending reboot: ${pending}`;
   const failed = image.installed.filter((v) => v.state === "bad" && v.version !== image.fell_back_from).length;
   if (failed > 0) return `${failed} failed`;
   return "";

@@ -76,25 +76,25 @@ describe("host settings", () => {
     const later = new Date(now + 30 * 86_400_000).toISOString();
     const past = new Date(now - 3600_000).toISOString();
 
-    expect(tailscaleState(tsBase({ key_expiry: later }), now)).toEqual({ tone: "ok", word: "connected" });
-    expect(tailscaleState(tsBase({ key_expiry: soon }), now)).toEqual({ tone: "warn", word: "key expiring" });
-    expect(tailscaleState(tsBase({ key_expiry: past }), now)).toEqual({ tone: "bad", word: "key expired" });
-    expect(tailscaleState(tsBase({ state: "expired" }), now)).toEqual({ tone: "bad", word: "key expired" });
-    expect(tailscaleState(tsBase({ state: "stopped" }), now)).toEqual({ tone: "warn", word: "stopped" });
-    expect(tailscaleState(tsBase({ state: "needs-login" }), now)).toEqual({ tone: "warn", word: "logged out" });
+    expect(tailscaleState(tsBase({ key_expiry: later }), now)).toEqual({ tone: "ok", word: "Connected" });
+    expect(tailscaleState(tsBase({ key_expiry: soon }), now)).toEqual({ tone: "warn", word: "Key expiring" });
+    expect(tailscaleState(tsBase({ key_expiry: past }), now)).toEqual({ tone: "bad", word: "Key expired" });
+    expect(tailscaleState(tsBase({ state: "expired" }), now)).toEqual({ tone: "bad", word: "Key expired" });
+    expect(tailscaleState(tsBase({ state: "stopped" }), now)).toEqual({ tone: "warn", word: "Stopped" });
+    expect(tailscaleState(tsBase({ state: "needs-login" }), now)).toEqual({ tone: "warn", word: "Logged out" });
     expect(tailscaleState(tsBase({ state: "needs-login", auth_url: "https://login.tailscale.com/a/1" }), now)).toEqual({
       tone: "info",
-      word: "waiting for login",
+      word: "Waiting for login",
     });
     expect(tailscaleState(tsBase({ state: "running", auth_url: "https://login.tailscale.com/a/2" }), now)).toEqual({
       tone: "info",
-      word: "waiting for login",
+      word: "Waiting for login",
     });
-    expect(tailscaleState(tsBase({ health: ["relay issue"] }), now)).toEqual({ tone: "warn", word: "warning" });
+    expect(tailscaleState(tsBase({ health: ["relay issue"] }), now)).toEqual({ tone: "warn", word: "Warning" });
     expect(
       tailscaleState(tsBase({ routes: [{ prefix: "192.168.1.0/24", approved: false }] }), now),
-    ).toEqual({ tone: "warn", word: "awaiting approval" });
-    expect(tailscaleState(undefined)).toEqual({ tone: "idle", word: "off" });
+    ).toEqual({ tone: "warn", word: "Awaiting approval" });
+    expect(tailscaleState(undefined)).toEqual({ tone: "idle", word: "Off" });
 
     expect(tailscaleExpiryDays(tsBase({ key_expiry: soon }), now)).toBe(5);
     expect(tailscalePending(tsBase({ routes: [{ prefix: "192.168.1.0/24", approved: false }], exit_node: "pending" }))).toEqual({
@@ -134,18 +134,18 @@ describe("host settings", () => {
     expect(changed({ a: [1] }, { a: [2] })).toBe(true);
   });
   it("maps tunnel and route states to pills", () => {
-    expect(tunnelPill(undefined, { state: "waiting" }, false, false)).toEqual({ tone: "info", word: "connecting" });
-    expect(tunnelPill({ state: "connected", connections: 4, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "ok", word: "connected" });
-    expect(tunnelPill({ state: "degraded", connections: 2, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "warn", word: "degraded" });
-    expect(tunnelPill({ state: "down", connections: 0, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "bad", word: "down" });
-    expect(tunnelPill(undefined, undefined, false, true)).toEqual({ tone: "idle", word: "off" });
+    expect(tunnelPill(undefined, { state: "waiting" }, false, false)).toEqual({ tone: "info", word: "Connecting" });
+    expect(tunnelPill({ state: "connected", connections: 4, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "ok", word: "Connected" });
+    expect(tunnelPill({ state: "degraded", connections: 2, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "warn", word: "Degraded" });
+    expect(tunnelPill({ state: "down", connections: 0, want: 4, colos: [], recent_errors: [], routes: [] }, undefined, true, true)).toEqual({ tone: "bad", word: "Down" });
+    expect(tunnelPill(undefined, undefined, false, true)).toEqual({ tone: "idle", word: "Off" });
 
-    expect(routePill({ hostname: "a", target: "t", public: false, dns: "failed", protection: "unreachable" }, true)).toEqual({ tone: "bad", word: "dns failed" });
-    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "open" }, true)).toEqual({ tone: "warn", word: "open" });
-    expect(routePill({ hostname: "a", target: "t", public: true, dns: "added", protection: "public" }, true)).toEqual({ tone: "ok", word: "public" });
-    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "protected", no_target: true }, true)).toEqual({ tone: "warn", word: "no target" });
-    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "protected" }, true)).toEqual({ tone: "ok", word: "protected" });
-    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "not-served" }, true)).toEqual({ tone: "idle", word: "not served" });
+    expect(routePill({ hostname: "a", target: "t", public: false, dns: "failed", protection: "unreachable" }, true)).toEqual({ tone: "bad", word: "DNS failed" });
+    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "open" }, true)).toEqual({ tone: "warn", word: "Open" });
+    expect(routePill({ hostname: "a", target: "t", public: true, dns: "added", protection: "public" }, true)).toEqual({ tone: "ok", word: "Public" });
+    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "protected", no_target: true }, true)).toEqual({ tone: "warn", word: "No target" });
+    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "protected" }, true)).toEqual({ tone: "ok", word: "Protected" });
+    expect(routePill({ hostname: "a", target: "t", public: false, dns: "added", protection: "not-served" }, true)).toEqual({ tone: "idle", word: "Not served" });
   });
   it("checks tunnel zones and dashboard targets", () => {
     expect(shortTunnelId("6f1c1234-5678-90ab-cdef-12345678e2a0")).toBe("6f1c…e2a0");

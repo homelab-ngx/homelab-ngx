@@ -61,7 +61,7 @@
   );
   const openCount = $derived(
     tunnelOn
-      ? shown.filter((r) => r.publish && routePill(tunnelByHost.get(r.host.toLowerCase()), tunnelOn).word === "open").length
+      ? shown.filter((r) => r.publish && routePill(tunnelByHost.get(r.host.toLowerCase()), tunnelOn).word === "Open").length
       : 0,
   );
 
@@ -240,7 +240,7 @@
         onSelect: () => void recheckRoute(r.host),
       });
     }
-    items.push({ label: "Remove Route…", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) });
+    items.push({ label: "Remove Route", danger: true, separatorBefore: true, onSelect: () => (removeTarget = r) });
     return items;
   }
 </script>
@@ -376,7 +376,7 @@
                   <dd class="tabular-nums">{r.port}</dd>
                   {#if r.suggestion === "removed"}
                     <dt>Source</dt>
-                    <dd><Pill tone="warn">no longer suggested</Pill></dd>
+                    <dd><Pill tone="warn">No longer suggested</Pill></dd>
                   {/if}
                 </dl>
               </td>
@@ -392,7 +392,7 @@
               <td class="px-3 py-2.5 tabular-nums text-muted max-md:hidden">{r.max_body || "–"}</td>
               <td class="px-3 py-2.5 max-md:hidden">
                 {#if r.suggestion === "removed"}
-                  <Pill tone="warn">no longer suggested</Pill>
+                  <Pill tone="warn">No longer suggested</Pill>
                 {:else if r.suggestion === "suggested"}
                   <span class="text-muted">Suggested</span>
                 {:else}
@@ -414,7 +414,7 @@
                       {/if}
                       {#if tPill}
                         <Pill tone={tPill.tone}>{tPill.word}</Pill>
-                        {#if tPill.word === "open" && !readOnly}
+                        {#if tPill.word === "Open" && !readOnly}
                           <button
                             type="button"
                             class="btn btn-sm"
@@ -445,17 +445,17 @@
                       onChange={(on) => void updateSignin(r, on)}
                     />
                   {:else if r.require_signin}
-                    <Pill tone="ok">required</Pill>
+                    <Pill tone="ok">Required</Pill>
                   {:else}
                     <span class="text-muted">–</span>
                   {/if}
                   {#if isProvider}
-                    <Pill tone="info">provider</Pill>
+                    <Pill tone="info">Provider</Pill>
                   {/if}
                 </div>
               </td>
               <td class="px-3 py-2.5">
-                <Pill tone={r.serving ? "ok" : "idle"}>{r.serving ? "serving" : "stopped"}</Pill>
+                <Pill tone={r.serving ? "ok" : "idle"}>{r.serving ? "Serving" : "Stopped"}</Pill>
               </td>
               {#if !readOnly}
                 <td class="px-3 py-2.5 text-right">
