@@ -375,6 +375,14 @@ func TestSystemctlWhenLogindRefuses(t *testing.T) {
 	}
 }
 
+// TestRunnerKnowsTheModule: cmdrunner panics on a caller module it does
+// not list. The fake above does not validate the module, so it did not
+// catch "power" missing from the list; the systemctl fallback in Request
+// would have panicked instead of asking systemctl.
+func TestRunnerKnowsTheModule(t *testing.T) {
+	cmdrunner.New("power", "true")
+}
+
 func TestLogindShutdownRunsTheSequenceBeforeTheLockGoes(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
