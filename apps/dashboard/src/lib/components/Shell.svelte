@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, DEMO, type Schema } from "#lib/api/client.ts";
+  import { api, call, type Schema } from "#lib/api/client.ts";
   import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
   import { clock, hostZone } from "#lib/clock.svelte.ts";
   import JobsTopBar from "#lib/components/JobsTopBar.svelte";
@@ -111,9 +111,6 @@
 <svelte:window {onkeydown} />
 
 <div class="flex min-h-dvh flex-col">
-  {#if DEMO}
-    <p class="bg-accent-soft px-4 py-1 text-center text-xs text-accent">This is a demo with sample data. Reloading the page resets it.</p>
-  {/if}
   <header class="sticky top-0 z-30 min-w-0 border-b border-line bg-surface/95 backdrop-blur">
     <nav aria-label="Main" class="mx-auto flex max-w-6xl flex-wrap items-center sm:flex-nowrap sm:gap-1 sm:px-4 sm:py-2">
       {#if hostname}

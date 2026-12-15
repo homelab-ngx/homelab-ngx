@@ -1,5 +1,7 @@
 // The README's screenshots, into docs/images: each page in the light and the
-// dark theme, 1366x768. Run it through `make screenshots` (the dashboard dev
+// dark theme, captured at a narrow viewport (880 CSS px, at twice the
+// density) so the dashboard's text stays readable when a picture is shown
+// at column width. Run it through `make screenshots` (the dashboard dev
 // shell brings the browser):
 //
 //   make screenshots
@@ -19,7 +21,7 @@ import { chromium } from "playwright-core";
 import { DEMO_URL, serveDemo } from "./demo-server.mjs";
 
 const out = join(dirname(fileURLToPath(import.meta.url)), "../../../docs/images");
-const size = { width: 1366, height: 768 };
+const size = { width: 880, height: 640 };
 const themes = ["light", "dark"];
 const pages = [
   ["overview", "/"],
@@ -50,7 +52,7 @@ async function capture(browser) {
   if (!demo && !env.HOMELAB_PASSWORD) fail("set HOMELAB_PASSWORD beside HOMELAB_URL");
   for (const theme of themes) {
     // A host's own certificate is often private; this only reads pages.
-    const context = await browser.newContext({ viewport: size, ignoreHTTPSErrors: true, colorScheme: theme });
+    const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, ignoreHTTPSErrors: true, colorScheme: theme });
     await context.addInitScript((t) => {
       localStorage.setItem("theme", t);
       localStorage.setItem("demo-healthy", "1");
@@ -84,7 +86,7 @@ async function capture(browser) {
     await context.close();
 
     if (installerUrl) {
-      const installer = await browser.newContext({ viewport: size, ignoreHTTPSErrors: true, colorScheme: theme });
+      const installer = await browser.newContext({ viewport: size, deviceScaleFactor: 2, ignoreHTTPSErrors: true, colorScheme: theme });
       await installer.addInitScript((t) => localStorage.setItem("theme", t), theme);
       const page = await installer.newPage();
       await page.goto(installerUrl);
