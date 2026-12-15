@@ -273,6 +273,25 @@ func (s *Service) caller(ctx context.Context, token string) (apiCaller, bool, er
 	return found, match == 1, nil
 }
 
+// HasAPIScope reports whether stack currently has an approved API grant for
+// scope (read or control) and an active token. Operator scope is never granted
+// to stacks.
+func (s *Service) HasAPIScope(ctx context.Context, stack string, scope httpx.Scope) (bool, error) {
+	if scope == httpx.ScopeOperator || scope == "" {
+		return false, nil
+	}
+	callers, err := s.apiCallers(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range callers {
+		if c.name == stack {
+			return slices.Contains(c.scopes, string(scope)), nil
+		}
+	}
+	return false, nil
+}
+
 // APIAuth is the stack listener's middleware. A request needs a stack's
 // token as `Authorization: Bearer <token>` (401 unauthorized), must come
 // from that stack's address (403 wrong_source), and may call only an

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -335,7 +336,7 @@ func (s *Service) Enqueue(ctx context.Context, req EnqueueRequest) (Job, error) 
 	if req.Initiator.Kind == "" {
 		req.Initiator = initiatorFromContext(ctx)
 	}
-	if err := s.checkAuthorization(ctx, h.RequiredScope, h, AuthRequest{
+	if err := s.checkAuthorization(ctx, h.RequiredScope, h, true, AuthRequest{
 		Op:      AuthOpEnqueue,
 		Action:  action,
 		Target:  req.Target,
@@ -1125,23 +1126,21 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 		Items:      itemSpecsFromJobItems(jobSnap.Items),
 	}
 
-	// Recheck authorization (using recorded initiator identity) and prerequisites
-	// immediately before starting!
+	// Recheck live grant, current required scope, handler authorization, and
+	// prerequisites immediately before starting.
 	startCtx := handoffCtx
 	if req.Initiator.Kind == InitiatorStack && req.Initiator.Name != "" {
 		startCtx = httpx.WithCallerStack(startCtx, req.Initiator.Name)
 	}
-	if h.Authorize != nil {
-		if err := h.Authorize(startCtx, AuthRequest{
-			Op:      AuthOpStart,
-			Action:  req.Action,
-			Target:  req.Target,
-			Payload: payload,
-			Job:     &jobSnap,
-		}); err != nil {
-			skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
-			return
-		}
+	if err := s.checkAuthorization(startCtx, h.RequiredScope, h, true, AuthRequest{
+		Op:      AuthOpStart,
+		Action:  req.Action,
+		Target:  req.Target,
+		Payload: payload,
+		Job:     &jobSnap,
+	}); err != nil {
+		skipImmediateDispatch = !s.finishHandoffFailure(row.ID, ar, err)
+		return
 	}
 	if h.Validate != nil {
 		if err := h.Validate(startCtx, req); err != nil {
@@ -1378,8 +1377,8 @@ func (s *Service) Cancel(ctx context.Context, id int64) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	h, _ := s.handlerFor(row.Action)
-	if err := s.checkAuthorization(ctx, httpx.Scope(row.RequiredScope), h, AuthRequest{
+	h, ok := s.handlerFor(row.Action)
+	if err := s.checkAuthorization(ctx, effectiveRequiredScope(h, ok), h, ok, AuthRequest{
 		Op:      AuthOpCancel,
 		Action:  row.Action,
 		Target:  job.Target,
@@ -1517,11 +1516,8 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if orig.State.IsActive() {
-		return Job{}, ErrJobActive
-	}
 	h, ok := s.handlerFor(row.Action)
-	if err := s.checkAuthorization(ctx, httpx.Scope(row.RequiredScope), h, AuthRequest{
+	if err := s.checkAuthorization(ctx, effectiveRequiredScope(h, ok), h, ok, AuthRequest{
 		Op:      AuthOpRetry,
 		Action:  row.Action,
 		Target:  orig.Target,
@@ -1529,6 +1525,9 @@ func (s *Service) Retry(ctx context.Context, id int64) (Job, error) {
 		Job:     &orig,
 	}); err != nil {
 		return Job{}, err
+	}
+	if orig.State.IsActive() {
+		return Job{}, ErrJobActive
 	}
 	if !ok || !h.Retryable || !row.Retryable {
 		return Job{}, ErrNotRetryable
@@ -1637,18 +1636,51 @@ func itemSpecsForRetry(items []JobItem) []ItemSpec {
 	return out
 }
 
-func (s *Service) checkAuthorization(ctx context.Context, required httpx.Scope, h ActionHandler, req AuthRequest) error {
-	if required == "" {
+func effectiveRequiredScope(h ActionHandler, registered bool) httpx.Scope {
+	if !registered || h.RequiredScope == "" {
+		return httpx.ScopeOperator
+	}
+	return h.RequiredScope
+}
+
+func (s *Service) checkAuthorization(ctx context.Context, required httpx.Scope, h ActionHandler, registered bool, req AuthRequest) error {
+	if !registered || required == "" {
 		required = httpx.ScopeOperator
 	}
 	if stack, isStack := httpx.CallerStack(ctx); isStack {
-		// Stack callers never satisfy operator-only actions.
+		// Stack callers never satisfy operator-only actions and must hold a
+		// live approved grant for the action's current required scope.
 		if required == httpx.ScopeOperator {
-			return fmt.Errorf("%w: stack %q is not allowed to %s %s", ErrForbidden, stack, req.Op, req.Action)
+			return ErrForbidden
+		}
+		s.qMu.Lock()
+		checker := s.stackScopeCheck
+		s.qMu.Unlock()
+		if checker != nil {
+			allowed, err := checker(ctx, stack, required)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrForbidden
+			}
 		}
 	}
 	if h.Authorize != nil {
-		return h.Authorize(ctx, req)
+		if err := h.Authorize(ctx, req); err != nil {
+			// Do not disclose action names or internal job details in 403
+			// responses to stack callers.
+			if _, isStack := httpx.CallerStack(ctx); isStack {
+				var p *httpx.Problem
+				if errors.As(err, &p) && p.Status == http.StatusForbidden {
+					return ErrForbidden
+				}
+				if errors.Is(err, ErrForbidden) {
+					return ErrForbidden
+				}
+			}
+			return err
+		}
 	}
 	return nil
 }

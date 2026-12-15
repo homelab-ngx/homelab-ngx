@@ -51,6 +51,7 @@ type Service struct {
 	retryMax          time.Duration
 	retryFailures     int
 	onPersistFailure  func(op string, jobID int64, err error)
+	stackScopeCheck   func(ctx context.Context, stack string, scope httpx.Scope) (bool, error)
 	testFault         func(op string) error
 	afterCreateCommit func(jobID int64)
 	bgCtx             context.Context
@@ -87,6 +88,15 @@ func New(st *store.Store, log *slog.Logger) *Service {
 func (s *Service) SetPersistFailureHandler(fn func(op string, jobID int64, err error)) {
 	s.qMu.Lock()
 	s.onPersistFailure = fn
+	s.qMu.Unlock()
+}
+
+// SetStackScopeChecker registers the live grant checker used to verify that a
+// stack caller still holds an approved API scope at enqueue, dispatch, cancel,
+// and retry.
+func (s *Service) SetStackScopeChecker(fn func(ctx context.Context, stack string, scope httpx.Scope) (bool, error)) {
+	s.qMu.Lock()
+	s.stackScopeCheck = fn
 	s.qMu.Unlock()
 }
 

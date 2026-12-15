@@ -345,6 +345,7 @@ func run(configPath string) error {
 	}, notify, logging.Logger("llm"))
 
 	jobsSvc := jobs.New(st, logging.Logger("jobs"))
+	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
 
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,

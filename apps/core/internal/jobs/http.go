@@ -156,6 +156,9 @@ func (h *HTTP) cancelJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job]
 	if err != nil {
 		return nil, mapError(err)
 	}
+	if _, isStack := httpx.CallerStack(ctx); isStack {
+		job = redactJobForStack(job)
+	}
 	return &httpx.Response[Job]{Body: job}, nil
 }
 
@@ -164,7 +167,46 @@ func (h *HTTP) retryJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job],
 	if err != nil {
 		return nil, mapError(err)
 	}
+	if _, isStack := httpx.CallerStack(ctx); isStack {
+		job = redactJobForStack(job)
+	}
 	return &httpx.Response[Job]{Body: job}, nil
+}
+
+// redactJobForStack limits stack control responses to permitted status fields,
+// omitting operator-only details such as grouped items, log/feature links,
+// blocking job IDs, wait details, problem keys, and error text.
+func redactJobForStack(j Job) Job {
+	var wait *JobWait
+	if j.Wait != nil && j.Wait.Code != "" {
+		wait = &JobWait{Code: j.Wait.Code}
+	}
+	var jerr *JobError
+	if j.Error != nil && j.Error.Code != "" {
+		jerr = &JobError{Code: j.Error.Code}
+	}
+	return Job{
+		ID:          j.ID,
+		Feature:     j.Feature,
+		Action:      j.Action,
+		Target:      JobTarget{Kind: j.Target.Kind, ID: j.Target.ID},
+		Initiator:   j.Initiator,
+		State:       j.State,
+		OutcomeCode: j.OutcomeCode,
+		Steps:       []string{},
+		Wait:        wait,
+		Error:       jerr,
+		Attempt:     j.Attempt,
+		RetryOf:     j.RetryOf,
+		RetriedBy:   []int64{},
+		CanCancel:   j.CanCancel,
+		CanRetry:    j.CanRetry,
+		Items:       []JobItem{},
+		CreatedAt:   j.CreatedAt,
+		StartedAt:   j.StartedAt,
+		UpdatedAt:   j.UpdatedAt,
+		FinishedAt:  j.FinishedAt,
+	}
 }
 
 func (h *HTTP) streamJobs(ctx context.Context, _ *struct{}, send sse.Sender) {
