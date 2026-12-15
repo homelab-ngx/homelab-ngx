@@ -127,11 +127,12 @@ func TestBackupRestorePlanAndStartCLI(t *testing.T) {
 		t.Errorf("plan output missing folder details:\n%s", out)
 	}
 
-	out, err = captureRestoreCLI(t, "backup", "restore", "--stack", "pgcheck@abc12345", "--target", "pgcheck:PGDATA=/pool/pg2", "--skip", "pgcheck:/var/backup/pgcheck", "Offsite")
+	out, err = captureRestoreCLI(t, "backup", "restore", "--stack", "pgcheck@abc12345", "--restore-settings", "--restore-version", "--target", "pgcheck:PGDATA=/pool/pg2", "--skip", "pgcheck:/var/backup/pgcheck", "Offsite")
 	if err != nil {
 		t.Fatalf("restore run: %v", err)
 	}
-	if gotStart.ServerId != "srv-old-1" || len(gotStart.Stacks) != 1 || len(gotStart.Stacks[0].Folders) != 2 {
+	if gotStart.ServerId != "srv-old-1" || len(gotStart.Stacks) != 1 || len(gotStart.Stacks[0].Folders) != 2 ||
+		!gotStart.Stacks[0].RestoreSettings || !gotStart.Stacks[0].RestoreVersion {
 		t.Errorf("start input = %+v", gotStart)
 	}
 	if !strings.Contains(out, "Restore 12 finished: success") {

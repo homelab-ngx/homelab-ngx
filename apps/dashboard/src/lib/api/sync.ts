@@ -86,8 +86,6 @@ export const keys = {
     browseServer: (id: number, server: string) => ["daemon", "backups", "browse", id, "server", server] as const,
     browseStack: (id: number, server: string, stack: string) => ["daemon", "backups", "browse", id, "stack", server, stack] as const,
     browseSnapshot: (id: number, snapshot: string) => ["daemon", "backups", "browse", id, "snapshot", snapshot] as const,
-    installedRestorePlan: (id: number, snapshot: string) => ["daemon", "backups", "browse", id, "snapshot", snapshot, "installed-plan"] as const,
-    installedRestore: (job: string) => ["daemon", "backups", "installed-restore", job] as const,
     restores: ["daemon", "backups", "restores"] as const,
     restore: (id: number) => ["daemon", "backups", "restore", id] as const,
   },
@@ -253,6 +251,20 @@ const ends: Ends[] = [
       return { running: latest?.result === "running" ? [String(latest.id ?? "")] : [] };
     },
     then: ["systemUpdates", "power"],
+  },
+  {
+    // A backup restore operation: refresh stacks and backups when it ends.
+    under: keys.backups.restores,
+    read: (data) => {
+      if (!Array.isArray(data)) return null;
+      const running = data
+        .filter((op): op is { id: number; result: string } =>
+          !!op && typeof op === "object" && (op as { result?: string }).result === "running",
+        )
+        .map((op) => String(op.id));
+      return { running };
+    },
+    then: ["stacks", "backups"],
   },
 ];
 

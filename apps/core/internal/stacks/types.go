@@ -595,49 +595,45 @@ const (
 	StackGrantKindStorage    StackGrantKind = GrantStorage
 )
 
-// StackLock is the lock of the installed stacks as the API carries it. It
-// mirrors Lock's JSON.
+// StackLock is the lock of the installed stacks: what a rebuilt host needs to
+// get its stacks back. Generations are not in it; a restored stack builds its
+// approved commit again.
 type StackLock struct {
-	Stacks  []StackLockEntry `json:"stacks"`
 	Version int              `json:"version"`
+	Stacks  []StackLockEntry `json:"stacks"`
 }
 
-// StackLockEntry is one stack in a StackLock.
+// StackLockEntry is one stack in a StackLock. Only stacks with an approved
+// commit are locked: one that was never approved has nothing to restore beyond
+// its source, and is added again.
 type StackLockEntry struct {
+	Name string `json:"name"`
 	// Autostart The stack starts after the host boots, and after a restore.
 	Autostart *bool `json:"autostart,omitempty" doc:"The stack starts after the host boots, and after a restore. Absent (a lock written before autostart existed): want_running decides."`
-
+	// Label The name the dashboard shows for the stack. Absent: its name.
+	Label string `json:"label,omitempty" doc:"The name the dashboard shows for the stack. Absent: its name."`
+	// QuietUpdates The stack's choice for dependency-only updates. Absent: default.
+	QuietUpdates string `json:"quiet_updates,omitempty" doc:"Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting."`
+	// MaskedUnits Main units of services the operator disabled.
+	MaskedUnits []string `json:"masked_units,omitempty" doc:"Main units of services the operator disabled."`
 	// DeclinedGrants Stable keys of grants the operator declined.
 	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the operator declined."`
-
+	// NixpkgsRev The nixpkgs commit the stack builds with.
+	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the stack builds with, so a restore rebuilds the same system."`
+	// Nixpkgs The operator's choice of nixpkgs. Absent: the manifest's.
+	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose. Absent: the one the manifest recommends."`
+	Source  string `json:"source"`
+	SSHKey  string `json:"ssh_key,omitempty" doc:"Name of the SSH key used for a private repository, when set."`
+	// Rev Approved commit.
+	Rev string `json:"rev" doc:"Approved commit."`
+	// URL Locked flake reference of that commit.
+	URL string `json:"url" doc:"Locked flake reference of that commit."`
 	// Manifest The validated `homelab-stack.json` of a commit, kept verbatim in
 	// its 1.x wire format so a restore reinstates every grant.
 	Manifest json.RawMessage `json:"manifest"`
-
 	// MinVersion The manifest's minimum version. Absent counts as 1.0.
-	MinVersion string `json:"min_version,omitempty" doc:"The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0."`
-
-	// Label The name the dashboard shows for the stack. Absent: its name.
-	Label string `json:"label,omitempty" doc:"The name the dashboard shows for the stack. Absent: its name."`
-
-	// QuietUpdates The stack's choice for dependency-only updates. Absent: default.
-	QuietUpdates string `json:"quiet_updates,omitempty" doc:"Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting."`
-	Name         string `json:"name"`
-
-	// Nixpkgs The operator's choice of nixpkgs. Absent: the manifest's.
-	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose. Absent: the one the manifest recommends."`
-
-	// NixpkgsRev The nixpkgs commit the stack builds with.
-	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the stack builds with, so a restore rebuilds the same system."`
-
-	// Rev Approved commit.
-	Rev    string `json:"rev" doc:"Approved commit."`
-	Source string `json:"source"`
-	SSHKey string `json:"ssh_key,omitempty" doc:"Name of the SSH key used for a private repository, when set."`
-	Subnet string `json:"subnet"`
-
-	// Url Locked flake reference of that commit.
-	Url         string `json:"url" doc:"Locked flake reference of that commit."`
+	MinVersion  string `json:"min_version,omitempty" doc:"The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0."`
+	Subnet      string `json:"subnet"`
 	WantRunning bool   `json:"want_running"`
 }
 
@@ -866,7 +862,7 @@ type StackOperation struct {
 
 	// FinishedAt Absent while it runs.
 	FinishedAt *time.Time         `json:"finished_at,omitempty" doc:"Absent while it runs."`
-	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback"`
+	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback,restore,previous_copy"`
 
 	// Phase What it is doing, or did last, in words. Nothing reads meaning from it.
 	Phase     string    `json:"phase" doc:"What it is doing, or did last, in words. Read step for where it is."`
@@ -976,11 +972,13 @@ type StackOperationKind string
 
 // Values of StackOperationKind.
 const (
-	StackOperationKindRestart  StackOperationKind = "restart"
-	StackOperationKindRollback StackOperationKind = "rollback"
-	StackOperationKindStart    StackOperationKind = "start"
-	StackOperationKindStop     StackOperationKind = "stop"
-	StackOperationKindUpdate   StackOperationKind = "update"
+	StackOperationKindPreviousCopy StackOperationKind = "previous_copy"
+	StackOperationKindRestart      StackOperationKind = "restart"
+	StackOperationKindRestore      StackOperationKind = "restore"
+	StackOperationKindRollback     StackOperationKind = "rollback"
+	StackOperationKindStart        StackOperationKind = "start"
+	StackOperationKindStop         StackOperationKind = "stop"
+	StackOperationKindUpdate       StackOperationKind = "update"
 )
 
 // StackRestore is the body of restoreStacks.

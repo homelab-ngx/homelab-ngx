@@ -390,15 +390,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeRead, op("getStackLock", http.MethodGet, "/stacks-lock",
 		"The lock of the installed stacks.", 0),
 		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackLock], error) {
-			l, err := h.svc.CurrentLock(ctx)
-			if err != nil {
-				return nil, err
-			}
-			out := &httpx.Response[StackLock]{}
-			if err := convert(l, &out.Body); err != nil {
-				return nil, err
-			}
-			return out, nil
+			return httpx.Reply(h.svc.CurrentLock(ctx))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("restoreStacks", http.MethodPost, "/stacks-lock/restore",
 		"Reinstall the stacks a lock lists.", 0),
@@ -406,10 +398,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			if in.Body.UseHostLock {
 				return httpx.Reply(h.svc.RestoreLockFile(ctx, in.Body.AgeKey, in.Body.Start))
 			}
-			var l Lock
-			if err := convert(StackLock{Version: in.Body.Version, Stacks: in.Body.Stacks}, &l); err != nil {
-				return nil, badLock("%v", err)
-			}
+			l := Lock{Version: in.Body.Version, Stacks: in.Body.Stacks}
 			return httpx.Reply(h.svc.Restore(ctx, l, in.Body.AgeKey, in.Body.Start))
 		})
 	backupOp := op("exportStacksBackup", http.MethodPost, "/stacks-backup",
@@ -461,14 +450,4 @@ func (h *HTTP) Register(a httpx.APIs) {
 		func(ctx context.Context, _ *struct{}) (*httpx.Response[StackSSHKeys], error) {
 			return httpx.Reply(h.svc.SSHKeys(ctx))
 		})
-}
-
-// convert copies between the lock and its API shape, which mirror each
-// other's JSON.
-func convert(from, to any) error {
-	b, err := json.Marshal(from)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, to)
 }

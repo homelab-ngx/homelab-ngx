@@ -585,17 +585,15 @@ const (
 	RestoreStatusCancelled    = "cancelled"
 )
 
-// RestoreSpec configures --restore mode.
+// RestoreSpec configures --restore mode (dumping one snapshot metadata file).
 type RestoreSpec struct {
 	Snapshot string `json:"snapshot"`
-	// MetaPath, when non-empty, writes MetaFile from the snapshot to this
-	// path (mode 0600, inside tmpfs WorkDir).
-	MetaPath string `json:"meta_path,omitempty"`
+	// MetaPath writes MetaFile from the snapshot to this path (mode 0600,
+	// inside tmpfs WorkDir).
+	MetaPath string `json:"meta_path"`
 	// MetaFile is the snapshot file MetaPath receives: MetaStackFile (the
 	// default when empty) or MetaServerFile.
 	MetaFile string `json:"meta_file,omitempty"`
-	// Folders are the snapshot subtrees to extract with restic restore.
-	Folders []RestoreFolder `json:"folders,omitempty"`
 }
 
 // The snapshot files RestoreSpec.MetaFile can name.
@@ -604,28 +602,10 @@ const (
 	MetaServerFile = "/homelab/server.json"
 )
 
-// RestoreFolder is one subtree of a snapshot to restore into TargetPath.
-type RestoreFolder struct {
-	Key          string `json:"key"`
-	SnapshotPath string `json:"snapshot_path"` // e.g. "/stack/var/lib/postgresql"
-	TargetPath   string `json:"target_path"`   // host path to restore into
-}
-
 // RestoreResult is the structured outcome of --restore mode.
 type RestoreResult struct {
-	Status  string                `json:"status"`
-	Error   string                `json:"error,omitempty"`
-	Folders []RestoreFolderResult `json:"folders,omitempty"`
-}
-
-// RestoreFolderResult is the outcome of restoring one folder.
-type RestoreFolderResult struct {
-	Key        string `json:"key"`
-	TargetPath string `json:"target_path"`
-	Status     string `json:"status"`
-	Files      int64  `json:"files,omitempty"`
-	Bytes      int64  `json:"bytes,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
 }
 
 // ReadSpec loads a spec and checks its version.

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"filippo.io/age"
+
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
@@ -39,31 +41,53 @@ func (s *Service) IsInstalled(ctx context.Context, name string) (bool, error) {
 	return false, err
 }
 
+// stateTarget is the resolved location where a stack's state lives or would be
+// created, used by both fresh and installed restore.
+type stateTarget struct {
+	dir          string
+	onSystem     bool
+	hadOld       bool
+	missingArray string
+	missingLabel string
+	readOnly     bool
+}
+
+func (s *Service) resolveStateTarget(ctx context.Context, name string) stateTarget {
+	loc := s.resolveState(ctx, name)
+	switch loc.Status {
+	case stateOK:
+		return stateTarget{dir: loc.Path, onSystem: loc.OnSystem, hadOld: true}
+	case stateUnavailable:
+		return stateTarget{missingArray: loc.MountPath, missingLabel: loc.Array}
+	case stateReadOnly:
+		return stateTarget{missingArray: loc.MountPath, missingLabel: loc.Array, readOnly: true}
+	}
+	ad := s.appDataInfo(ctx)
+	if ad.Path != "" {
+		if !ad.Mounted {
+			return stateTarget{missingArray: ad.MountPath, missingLabel: ad.PoolLabel}
+		}
+		if ad.ReadOnly {
+			return stateTarget{missingArray: ad.MountPath, missingLabel: ad.PoolLabel, readOnly: true}
+		}
+		return stateTarget{dir: filepath.Join(ad.Path, name), onSystem: false}
+	}
+	return stateTarget{dir: filepath.Join(s.host.StateDir, name), onSystem: true}
+}
+
 // DefaultRestoreStateDir returns where stack name's state directory would live
 // on this host: an existing state directory if lookup finds one, else under the
 // configured app-data array, else under host.StateDir (/var). When the app-data
 // array is configured but unmounted, missingArray names its mountpoint.
 func (s *Service) DefaultRestoreStateDir(ctx context.Context, name string) (dir, missingArray string, err error) {
-	loc := s.resolveState(ctx, name)
-	switch loc.Status {
-	case stateOK:
-		return loc.Path, "", nil
-	case stateUnavailable:
-		return "", loc.MountPath, nil
-	case stateReadOnly:
-		return "", loc.MountPath, storageReadOnly(name, loc.Array)
+	t := s.resolveStateTarget(ctx, name)
+	if t.readOnly {
+		return "", t.missingArray, storageReadOnly(name, t.missingLabel)
 	}
-	ad := s.appDataInfo(ctx)
-	if ad.Path != "" {
-		if !ad.Mounted {
-			return "", ad.MountPath, nil
-		}
-		if ad.ReadOnly {
-			return "", ad.MountPath, storageReadOnly(name, ad.PoolLabel)
-		}
-		return filepath.Join(ad.Path, name), "", nil
+	if t.missingArray != "" {
+		return "", t.missingArray, nil
 	}
-	return filepath.Join(s.host.StateDir, name), "", nil
+	return t.dir, "", nil
 }
 
 // CheckRestoreManifest checks that a manifest from a backup snapshot can be
@@ -120,114 +144,165 @@ func (s *Service) PrepareRestoreStateDir(ctx context.Context, name string) (path
 	return p, true, nil
 }
 
-// InstallFromBackup registers an uninstalled stack at its backed-up commit and
-// nixpkgs rev, sealing its plain-text variables, added folders and egress to
-// this host's age key. Data should already be extracted before calling this
-// and starting the stack (D12).
-func (s *Service) InstallFromBackup(ctx context.Context, in stackbackup.RestoreInput) error {
-	if !ValidName(in.Name) {
-		return fmt.Errorf("%q is not a stack name", in.Name)
+// buildRestoredVarsFile converts snapshot variables, added folders and egress
+// rules into the encrypted variables.age shape, applying optional path-variable
+// overrides.
+func buildRestoredVarsFile(now int64, vars []stackbackup.Var, folders []stackbackup.AddedFolder, egress []stackbackup.Egress, pathOverrides map[string]string) varsFile {
+	vf := varsFile{
+		Version:   varsFormat,
+		Variables: make([]storedVar, 0, len(vars)),
+		Folders:   make([]storedFolder, 0, len(folders)),
+		Egress:    make([]storedEgress, 0, len(egress)),
 	}
-	if in.Commit == "" || in.URL == "" || in.Source == "" {
-		return errors.New("source, commit and url are required")
+	seenVar := map[string]bool{}
+	for _, v := range vars {
+		ts := v.UpdatedAt
+		if ts == 0 {
+			ts = now
+		}
+		val := v.Value
+		if ov, ok := pathOverrides[v.Name]; ok && ov != "" {
+			val = ov
+		}
+		seenVar[v.Name] = true
+		vf.Variables = append(vf.Variables, storedVar{
+			Name:      v.Name,
+			Value:     val,
+			Secret:    v.Secret,
+			ReadOnly:  v.ReadOnly,
+			UpdatedAt: ts,
+		})
 	}
-	if err := s.CheckRestoreManifest(in.Manifest, in.MinVersion, in.CoreVersion); err != nil {
-		return err
+	for k, ov := range pathOverrides {
+		if ov != "" && !seenVar[k] {
+			vf.Variables = append(vf.Variables, storedVar{
+				Name:      k,
+				Value:     ov,
+				UpdatedAt: now,
+			})
+		}
 	}
-	m, err := s.readStored(string(in.Manifest), in.MinVersion)
+	for _, af := range folders {
+		ts := af.UpdatedAt
+		if ts == 0 {
+			ts = now
+		}
+		vf.Folders = append(vf.Folders, storedFolder{
+			Host:      af.Host,
+			Mount:     af.Mount,
+			ReadOnly:  af.ReadOnly,
+			UpdatedAt: ts,
+		})
+	}
+	for _, eg := range egress {
+		ts := eg.UpdatedAt
+		if ts == 0 {
+			ts = now
+		}
+		vf.Egress = append(vf.Egress, storedEgress{
+			To:        eg.To,
+			Port:      eg.Port,
+			PortEnd:   eg.PortEnd,
+			Proto:     eg.Proto,
+			UpdatedAt: ts,
+		})
+	}
+	return vf
+}
+
+type restoredStackSpec struct {
+	name           string
+	source         string
+	rev            string
+	url            string
+	manifest       json.RawMessage
+	minVersion     string
+	coreVersion    string
+	checkFormat    bool
+	subnet         string
+	autostart      bool
+	label          string
+	quietUpdates   string
+	maskedUnits    []string
+	declinedGrants []string
+	nixpkgs        string
+	nixpkgsRev     string
+	sshKey         string
+	oldIDs         []age.Identity
+	variables      []stackbackup.Var
+	addedFolders   []stackbackup.AddedFolder
+	egress         []stackbackup.Egress
+}
+
+// registerRestoredStack validates and registers one uninstalled stack from
+// either stacks.lock.json (restoreOne) or a restic backup (InstallFromBackup).
+func (s *Service) registerRestoredStack(ctx context.Context, in restoredStackSpec) (bool, error) {
+	if !ValidName(in.name) {
+		return false, fmt.Errorf("%q is not a stack name", in.name)
+	}
+	if in.rev == "" || in.url == "" || in.source == "" {
+		return false, errors.New("source, rev and url are required")
+	}
+	if in.checkFormat {
+		if err := s.CheckRestoreManifest(in.manifest, in.minVersion, in.coreVersion); err != nil {
+			return false, err
+		}
+	}
+	m, err := s.readStored(string(in.manifest), in.minVersion)
 	if err != nil {
-		return fmt.Errorf("manifest: %w", err)
+		return false, fmt.Errorf("manifest: %w", err)
 	}
-	if err := hostUnitsClash(in.Name, m); err != nil {
-		return err
+	if err := hostUnitsClash(in.name, m); err != nil {
+		return false, err
 	}
-	label, err := validLabel(in.Label)
+	label, err := validLabel(in.label)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if in.Nixpkgs != "" && !ValidNixpkgs(in.Nixpkgs) {
-		return fmt.Errorf("nixpkgs %q is not a nixpkgs choice for this manifest", in.Nixpkgs)
+	if in.nixpkgs != "" && !ValidNixpkgs(in.nixpkgs) {
+		return false, fmt.Errorf("nixpkgs %q is not a nixpkgs choice for this manifest", in.nixpkgs)
 	}
-	if in.NixpkgsRev != "" && !commitRE.MatchString(in.NixpkgsRev) {
-		return fmt.Errorf("nixpkgs_rev %q is not a nixpkgs commit for this manifest", in.NixpkgsRev)
+	if in.nixpkgsRev != "" && !commitRE.MatchString(in.nixpkgsRev) {
+		return false, fmt.Errorf("nixpkgs_rev %q is not a nixpkgs commit for this manifest", in.nixpkgsRev)
 	}
-	if _, err := s.st.Queries().GetStack(ctx, in.Name); err == nil {
-		return httpx.Conflict("stack_exists", "stack %q is already installed", in.Name)
+	if _, err := s.st.Queries().GetStack(ctx, in.name); err == nil {
+		return false, httpx.Conflict("stack_exists", "stack %q is already installed", in.name)
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return false, err
 	}
-	if err := s.ifaceFree(ctx, in.Name); err != nil {
-		return err
+	if err := s.ifaceFree(ctx, in.name); err != nil {
+		return false, err
 	}
-	disabled, declined, eff := restoreEnabled(m, in.MaskedUnits, in.DeclinedGrants)
-	if err := s.grantClash(ctx, in.Name, eff.GrantEntries()); err != nil {
-		return err
+	disabled, declined, eff := restoreEnabled(m, in.maskedUnits, in.declinedGrants)
+	if err := s.grantClash(ctx, in.name, eff.GrantEntries()); err != nil {
+		return false, err
 	}
-	if _, err := s.createStateDir(ctx, in.Name); err != nil {
-		return err
+	if _, err := s.createStateDir(ctx, in.name); err != nil {
+		return false, err
 	}
 
-	// Seal plain-text variables, added folders and egress to this host's age key.
-	if len(in.Variables) > 0 || len(in.AddedFolders) > 0 || len(in.Egress) > 0 {
-		vf := varsFile{
-			Version:   varsFormat,
-			Variables: make([]storedVar, 0, len(in.Variables)),
-			Folders:   make([]storedFolder, 0, len(in.AddedFolders)),
-			Egress:    make([]storedEgress, 0, len(in.Egress)),
+	var resealed bool
+	if len(in.oldIDs) > 0 {
+		resealed, err = s.resealVarsFile(in.name, in.oldIDs)
+		if err != nil {
+			return false, err
 		}
-		now := s.now().UnixMilli()
-		for _, v := range in.Variables {
-			ts := v.UpdatedAt
-			if ts == 0 {
-				ts = now
-			}
-			vf.Variables = append(vf.Variables, storedVar{
-				Name:      v.Name,
-				Value:     v.Value,
-				Secret:    v.Secret,
-				ReadOnly:  v.ReadOnly,
-				UpdatedAt: ts,
-			})
-		}
-		for _, af := range in.AddedFolders {
-			ts := af.UpdatedAt
-			if ts == 0 {
-				ts = now
-			}
-			vf.Folders = append(vf.Folders, storedFolder{
-				Host:      af.Host,
-				Mount:     af.Mount,
-				ReadOnly:  af.ReadOnly,
-				UpdatedAt: ts,
-			})
-		}
-		for _, eg := range in.Egress {
-			ts := eg.UpdatedAt
-			if ts == 0 {
-				ts = now
-			}
-			vf.Egress = append(vf.Egress, storedEgress{
-				To:        eg.To,
-				Port:      eg.Port,
-				PortEnd:   eg.PortEnd,
-				Proto:     eg.Proto,
-				UpdatedAt: ts,
-			})
-		}
+	} else if len(in.variables) > 0 || len(in.addedFolders) > 0 || len(in.egress) > 0 {
+		vf := buildRestoredVarsFile(s.now().UnixMilli(), in.variables, in.addedFolders, in.egress, nil)
 		s.varsMu.Lock()
-		saveErr := s.saveVarsFile(in.Name, vf)
+		saveErr := s.saveVarsFile(in.name, vf)
 		s.varsMu.Unlock()
 		if saveErr != nil {
-			return fmt.Errorf("sealing variables for %s: %w", in.Name, saveErr)
+			return false, fmt.Errorf("sealing variables for %s: %w", in.name, saveErr)
 		}
 	}
 
-	subnet := in.Subnet
+	subnet := in.subnet
 	if _, _, err := addrs(subnet); err != nil {
 		subnet = ""
 	}
 	autostart := int64(0)
-	if in.Autostart {
+	if in.autostart {
 		autostart = 1
 	}
 	err = s.st.Tx(ctx, func(q *store.Queries) error {
@@ -241,32 +316,64 @@ func (s *Service) InstallFromBackup(ctx context.Context, in stackbackup.RestoreI
 			}
 		}
 		return q.RestoreStack(ctx, store.RestoreStackParams{
-			Name:           in.Name,
-			Source:         in.Source,
+			Name:           in.name,
+			Source:         in.source,
 			Now:            s.now().UnixMilli(),
-			Rev:            in.Commit,
-			Url:            in.URL,
+			Rev:            in.rev,
+			Url:            in.url,
 			Manifest:       encode(m),
-			MinVersion:     lockMinVersion(in.MinVersion),
+			MinVersion:     lockMinVersion(in.minVersion),
 			WantRunning:    0,
 			Autostart:      autostart,
 			Subnet:         subnet,
 			Label:          label,
-			NixpkgsRev:     in.NixpkgsRev,
-			Nixpkgs:        in.Nixpkgs,
+			NixpkgsRev:     in.nixpkgsRev,
+			Nixpkgs:        in.nixpkgs,
 			MaskedUnits:    encodeMasks(disabled),
 			DeclinedGrants: encodeDeclined(declined),
-			SshKey:         in.SSHKey,
-			QuietUpdates:   quietLocked(in.QuietUpdates),
+			SshKey:         in.sshKey,
+			QuietUpdates:   quietLocked(in.quietUpdates),
 		})
 	})
 	if err != nil {
+		return false, err
+	}
+	s.syncAPITokenLogged(ctx, in.name)
+	s.materializePathsLogged(in.name, eff)
+	s.CheckStateProblems(ctx)
+	return resealed, nil
+}
+
+// InstallFromBackup registers an uninstalled stack at its backed-up commit and
+// nixpkgs rev, sealing its plain-text variables, added folders and egress to
+// this host's age key. Data should already be extracted before calling this
+// and starting the stack (D12).
+func (s *Service) InstallFromBackup(ctx context.Context, in stackbackup.RestoreInput) error {
+	if _, err := s.registerRestoredStack(ctx, restoredStackSpec{
+		name:           in.Name,
+		source:         in.Source,
+		rev:            in.Commit,
+		url:            in.URL,
+		manifest:       in.Manifest,
+		minVersion:     in.MinVersion,
+		coreVersion:    in.CoreVersion,
+		checkFormat:    true,
+		subnet:         in.Subnet,
+		autostart:      in.Autostart,
+		label:          in.Label,
+		quietUpdates:   in.QuietUpdates,
+		maskedUnits:    in.MaskedUnits,
+		declinedGrants: in.DeclinedGrants,
+		nixpkgs:        in.Nixpkgs,
+		nixpkgsRev:     in.NixpkgsRev,
+		sshKey:         in.SSHKey,
+		variables:      in.Variables,
+		addedFolders:   in.AddedFolders,
+		egress:         in.Egress,
+	}); err != nil {
 		return err
 	}
-	s.syncAPITokenLogged(ctx, in.Name)
-	s.materializePathsLogged(in.Name, eff)
 	s.writeLock(ctx)
-	s.CheckStateProblems(ctx)
 	s.log.Info("stack installed from backup", "stack", in.Name, "rev", in.Commit, "nixpkgs_rev", in.NixpkgsRev)
 	return nil
 }

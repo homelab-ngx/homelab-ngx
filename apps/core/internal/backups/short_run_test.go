@@ -2,11 +2,8 @@ package backups
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +11,6 @@ import (
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
-	"homelab-ngx.com/core/internal/stackbackup"
 )
 
 func TestShortRunnerProbeDeadlineStopsUnitAndCleansDir(t *testing.T) {
@@ -118,61 +114,5 @@ func TestShortRunnerMetaLifetimeAndRestoreFoldersCancel(t *testing.T) {
 	}
 	if _, err := os.Stat(metaWorkDir); !os.IsNotExist(err) {
 		t.Fatalf("meta WorkDir %s still exists after return: err=%v", metaWorkDir, err)
-	}
-
-	// Mid-flight cancel during runRestoreFolders with no state file returns
-	// ctx.Err() over runErr, passes restore caps + rwPaths, and cleans WorkDir.
-	cctx, cancel := context.WithCancel(ctx)
-	var folderArgs []string
-	fake := cmdrunnertest.NewFake()
-	fake.On("systemctl", "set-property").Reply("")
-	fake.On("systemd-run").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
-		folderArgs = append([]string(nil), c.Args...)
-		cancel()
-		return cmdrunner.Result{}, errors.New("exit status 1")
-	})
-	h.svc.r = fake
-
-	rw := []string{filepath.Join(t.TempDir(), "staging")}
-	rerr := h.svc.runRestoreFolders(cctx, row, destSpec, "aaaa1111", nil, rw)
-	if !errors.Is(rerr, context.Canceled) {
-		t.Fatalf("runRestoreFolders cancelled err = %v, want context.Canceled", rerr)
-	}
-	if !slices.Contains(folderArgs, "CapabilityBoundingSet="+restoreRunnerCaps) || !slices.Contains(folderArgs, "ReadWritePaths=-"+rw[0]) {
-		t.Fatalf("restore folders launch args missing caps or rwPath: %v", folderArgs)
-	}
-	if ents, err := os.ReadDir(h.svc.cfg.RunDir); err == nil && len(ents) != 0 {
-		t.Fatalf("RunDir not cleaned after restore folders cancel: %v", ents)
-	}
-}
-
-func TestRestoreInputFromSnapshotClonesVariables(t *testing.T) {
-	t.Parallel()
-	snap := StackSnapshot{
-		Format:      StackSnapshotFormat,
-		Stack:       "pgcheck",
-		Source:      "github:example/pgcheck",
-		URL:         "https://github.com/example/pgcheck",
-		Commit:      "0123456789abcdef0123456789abcdef01234567",
-		Manifest:    json.RawMessage(`{"version":"1.4","name":"pgcheck"}`),
-		CoreVersion: "0.7.16",
-		Label:       "Postgres",
-		Variables: []stackbackup.Var{
-			{Name: "PGDATA", Value: "/old/pg"},
-			{Name: "APP_MODE", Value: "prod"},
-		},
-	}
-	folders := []preparedRestoreFolder{{
-		spec:       StackSnapshotFolder{Key: "PGDATA", Kind: FolderKindPathVariable, Variable: "PGDATA"},
-		targetPath: "/new/pg",
-		overridden: true,
-	}}
-
-	in := restoreInputFromSnapshot(snap, folders)
-	if in.Name != "pgcheck" || in.Label != "Postgres" || in.CoreVersion != "0.7.16" {
-		t.Fatalf("restore input metadata = %+v", in)
-	}
-	if in.Variables[0].Value != "/new/pg" || snap.Variables[0].Value != "/old/pg" {
-		t.Fatalf("variable override mutated original snapshot: in=%+v snap=%+v", in.Variables, snap.Variables)
 	}
 }

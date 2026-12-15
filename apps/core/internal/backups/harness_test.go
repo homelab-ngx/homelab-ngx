@@ -79,6 +79,15 @@ type fakeStacks struct {
 	startErr        map[string]error
 	startBlock      map[string]chan struct{}
 	restoredLinks   []stackbackup.Link
+
+	installedInfo   map[string]stackbackup.InstalledRestoreInfo
+	instPrepErr     error
+	instCommitErr   error
+	instStagingDir  string
+	instPrepSpecs   []stackbackup.InstalledRestoreSpec
+	instCommitted   []string
+	instAborted     []string
+	instCommitBlock chan struct{}
 }
 
 func (f *fakeStacks) BackupFolders(context.Context) ([]StackFolders, error) {
@@ -162,7 +171,82 @@ func (f *fakeStacks) RunRestored(_ context.Context, stack, unit string) error {
 func (f *fakeStacks) IsInstalled(_ context.Context, stack string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if info, ok := f.installedInfo[stack]; ok {
+		return info.Installed, nil
+	}
 	return f.installed[stack], nil
+}
+
+type fakeRestoreSession struct {
+	f           *fakeStacks
+	name        string
+	stagingDir  string
+	previousDir string
+	autostart   bool
+}
+
+func (s *fakeRestoreSession) StagingDir() string  { return s.stagingDir }
+func (s *fakeRestoreSession) PreviousDir() string { return s.previousDir }
+func (s *fakeRestoreSession) Autostart() bool     { return s.autostart }
+
+func (s *fakeRestoreSession) Commit(ctx context.Context) error {
+	s.f.mu.Lock()
+	ch := s.f.instCommitBlock
+	err := s.f.instCommitErr
+	s.f.mu.Unlock()
+	if ch != nil {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	s.f.mu.Lock()
+	s.f.instCommitted = append(s.f.instCommitted, s.name)
+	s.f.mu.Unlock()
+	return nil
+}
+
+func (s *fakeRestoreSession) Abort(_ context.Context) {
+	s.f.mu.Lock()
+	s.f.instAborted = append(s.f.instAborted, s.name)
+	s.f.mu.Unlock()
+}
+
+func (f *fakeStacks) InstalledRestoreInfo(_ context.Context, name, _ string, _ time.Time) (stackbackup.InstalledRestoreInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if info, ok := f.installedInfo[name]; ok {
+		return info, nil
+	}
+	if f.installed[name] {
+		return stackbackup.InstalledRestoreInfo{Installed: true}, nil
+	}
+	return stackbackup.InstalledRestoreInfo{}, nil
+}
+
+func (f *fakeStacks) PrepareInstalledRestore(_ context.Context, spec stackbackup.InstalledRestoreSpec) (stackbackup.RestoreSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.instPrepSpecs = append(f.instPrepSpecs, spec)
+	if f.instPrepErr != nil {
+		return nil, f.instPrepErr
+	}
+	info := f.installedInfo[spec.Name]
+	staging := f.instStagingDir
+	if staging == "" {
+		staging = filepath.Join(filepath.Dir(info.StateDir), spec.Name+".restore")
+	}
+	return &fakeRestoreSession{
+		f:           f,
+		name:        spec.Name,
+		stagingDir:  staging,
+		previousDir: filepath.Join(filepath.Dir(info.StateDir), spec.Name+".old"),
+		autostart:   info.Autostart,
+	}, nil
 }
 
 func (f *fakeStacks) DefaultRestoreStateDir(_ context.Context, stack string) (string, string, error) {

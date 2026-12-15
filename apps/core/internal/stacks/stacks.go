@@ -186,10 +186,9 @@ type Service struct {
 	openShell  ShellOpener
 	shellSlots chan struct{}
 
-	// prevCopyMu guards prevCopyCache and prevCopyBusy (previous_copy.go).
+	// prevCopyMu guards prevCopyCache (previous_copy.go).
 	prevCopyMu    sync.Mutex
 	prevCopyCache map[string]cachedPreviousCopy
-	prevCopyBusy  map[string]bool
 
 	// compareCommits checks whether backupRev is newer than installedRev for a
 	// stack's repo; a seam for tests, nil uses defaultCompareCommits.

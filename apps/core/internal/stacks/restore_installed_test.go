@@ -111,23 +111,41 @@ func TestInstalledRestoreDataOnlyKeepsOldAndFollowsAutostart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareInstalledRestore: %v", err)
 	}
-	if prep.OnSystem {
-		t.Fatalf("expected app-data subvolume restore, got onSystem=true")
-	}
-	if prep.StagingDir != filepath.Join(appRoot, "app.restore") {
-		t.Fatalf("StagingDir = %q, want %q", prep.StagingDir, filepath.Join(appRoot, "app.restore"))
+	if prep.StagingDir() != filepath.Join(appRoot, "app.restore") {
+		t.Fatalf("StagingDir = %q, want %q", prep.StagingDir(), filepath.Join(appRoot, "app.restore"))
 	}
 
 	// Simulate runner extracting restored files into staging root.
-	if err := os.MkdirAll(filepath.Join(prep.StagingDir, "root", "var", "lib", "app"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(prep.StagingDir(), "root", "var", "lib", "app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(prep.StagingDir, "root", "var", "lib", "app", "data.txt"), []byte("restored-data"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(prep.StagingDir(), "root", "var", "lib", "app", "data.txt"), []byte("restored-data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := svc.CommitInstalledRestore(ctx, prep); err != nil {
-		t.Fatalf("CommitInstalledRestore: %v", err)
+	// While the restore session is open, s.ops blocks concurrent stack ops and
+	// reports the restore operation on Get and Busy.
+	if _, err := svc.Start(ctx, "app"); err == nil {
+		t.Fatal("Start succeeded while restore session held s.ops")
+	} else {
+		wantCode(t, err, 409, "busy")
+	}
+	if _, err := svc.Stop(ctx, "app"); err == nil {
+		t.Fatal("Stop succeeded while restore session held s.ops")
+	} else {
+		wantCode(t, err, 409, "busy")
+	}
+	if _, _, err := svc.beginCheck("app"); err == nil {
+		t.Fatal("beginCheck succeeded while restore session held s.ops")
+	} else {
+		wantCode(t, err, 409, "busy")
+	}
+	if cur, err := svc.Get(ctx, "app"); err != nil || cur.Operation == nil || cur.Operation.Kind != StackOperationKindRestore || cur.Operation.FinishedAt != nil {
+		t.Fatalf("Get while restoring: op = %+v (err %v), want active restore", cur.Operation, err)
+	}
+
+	if err := prep.Commit(ctx); err != nil {
+		t.Fatalf("Commit: %v", err)
 	}
 
 	// Verify restored data is in active state dir and old data is in app.old.
@@ -194,14 +212,14 @@ func TestInstalledRestoreAutostartOffStaysStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareInstalledRestore: %v", err)
 	}
-	if !prep.OnSystem {
-		t.Fatalf("expected /var restore when app-data is unset")
+	if prep.Autostart() {
+		t.Fatalf("expected autostart=false")
 	}
-	if err := os.WriteFile(filepath.Join(prep.StagingDir, "root", "var", "lib", "restored"), []byte("ok"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(prep.StagingDir(), "root", "var", "lib", "restored"), []byte("ok"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CommitInstalledRestore(ctx, prep); err != nil {
-		t.Fatalf("CommitInstalledRestore: %v", err)
+	if err := prep.Commit(ctx); err != nil {
+		t.Fatalf("Commit: %v", err)
 	}
 
 	s, err := svc.Get(ctx, "app")
@@ -250,11 +268,11 @@ func TestInstalledRestoreFollowsManualMove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareInstalledRestore after manual move: %v", err)
 	}
-	if prep.StateDir != movedAppDir || prep.PreviousDir != filepath.Join(appRoot, "app.old") || prep.OnSystem {
-		t.Fatalf("did not follow manually moved state dir: %+v", prep)
+	if prep.StagingDir() != filepath.Join(appRoot, "app.restore") || prep.PreviousDir() != filepath.Join(appRoot, "app.old") {
+		t.Fatalf("did not follow manually moved state dir: staging=%q prev=%q", prep.StagingDir(), prep.PreviousDir())
 	}
-	if err := svc.CommitInstalledRestore(ctx, prep); err != nil {
-		t.Fatalf("CommitInstalledRestore: %v", err)
+	if err := prep.Commit(ctx); err != nil {
+		t.Fatalf("Commit: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(appRoot, "app.old")); err != nil {
 		t.Fatalf("expected app.old beside moved state dir: %v", err)
@@ -305,8 +323,8 @@ func TestInstalledRestoreSettingsAndVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareInstalledRestore: %v", err)
 	}
-	if err := svc.CommitInstalledRestore(ctx, prep); err != nil {
-		t.Fatalf("CommitInstalledRestore: %v", err)
+	if err := prep.Commit(ctx); err != nil {
+		t.Fatalf("Commit: %v", err)
 	}
 
 	s, err := svc.Get(ctx, "app")
@@ -466,15 +484,15 @@ func TestInstalledRestoreFailureLeavesOldStateInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.AbortInstalledRestore(ctx, prep)
-	if exists(prep.StagingDir) || exists(prep.PreviousDir) {
+	prep.Abort(ctx)
+	if exists(prep.StagingDir()) || exists(prep.PreviousDir()) {
 		t.Fatalf("abort left staging or previous dir behind")
 	}
 	if b, err := os.ReadFile(filepath.Join(stateDir, "root", "var", "lib", "app", "data.txt")); err != nil || string(b) != "precious" {
 		t.Fatalf("old state damaged after abort: %q %v", string(b), err)
 	}
 
-	// Case B: Failure during CommitInstalledRestore (backup.restored hook fails) rolls back old state into place.
+	// Case B: Failure during Commit (backup.restored hook fails) rolls back old state into place.
 	prep2, err := svc.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
 		Name:   "app",
 		Commit: rev,
@@ -483,17 +501,17 @@ func TestInstalledRestoreFailureLeavesOldStateInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	host.On("systemctl", "--machine=app", "start", "--", "app-restored.service").Fail("post-restore hook failed")
-	if err := os.MkdirAll(filepath.Join(prep2.StagingDir, "root", "var", "lib", "app"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(prep2.StagingDir(), "root", "var", "lib", "app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(prep2.StagingDir, "root", "var", "lib", "app", "data.txt"), []byte("bad-restore"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(prep2.StagingDir(), "root", "var", "lib", "app", "data.txt"), []byte("bad-restore"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := svc.CommitInstalledRestore(ctx, prep2); err == nil {
-		t.Fatalf("expected CommitInstalledRestore to fail when backup.restored fails")
+	if err := prep2.Commit(ctx); err == nil {
+		t.Fatalf("expected Commit to fail when backup.restored fails")
 	}
-	if exists(prep2.PreviousDir) || exists(prep2.StagingDir) {
+	if exists(prep2.PreviousDir()) || exists(prep2.StagingDir()) {
 		t.Fatalf("rollback left previous or staging dir behind")
 	}
 	if b, err := os.ReadFile(filepath.Join(stateDir, "root", "var", "lib", "app", "data.txt")); err != nil || string(b) != "precious" {
@@ -526,13 +544,13 @@ func TestPreviousCopySwapAndRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(prep.StagingDir, "root", "var", "lib", "app"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(prep.StagingDir(), "root", "var", "lib", "app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(prep.StagingDir, "root", "var", "lib", "app", "v.txt"), []byte("v2"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(prep.StagingDir(), "root", "var", "lib", "app", "v.txt"), []byte("v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CommitInstalledRestore(ctx, prep); err != nil {
+	if err := prep.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 

@@ -69,6 +69,8 @@ var (
 	ErrShuttingDown = errors.New("the host is shutting down")
 	// ErrRepositoryExists means a new destination location already holds a restic repository.
 	ErrRepositoryExists = errors.New("This location already holds a backup. Add it as an existing backup.")
+	// ErrUnknownRestore means no restore operation has that id.
+	ErrUnknownRestore = errors.New("unknown restore operation")
 	// ErrRestoreRunning means another restore operation is already in progress.
 	ErrRestoreRunning = errors.New("a restore is already in progress")
 	// ErrRestoreNotRunning means the restore operation is not running and cannot be cancelled.
@@ -167,6 +169,9 @@ type Stacks interface {
 	InstallFromBackup(ctx context.Context, in stackbackup.RestoreInput) error
 	StartAndWait(ctx context.Context, stack string) error
 	RestoreLinks(ctx context.Context, links []stackbackup.Link) error
+
+	InstalledRestoreInfo(ctx context.Context, name, backupCommit string, backupTakenAt time.Time) (stackbackup.InstalledRestoreInfo, error)
+	PrepareInstalledRestore(ctx context.Context, spec stackbackup.InstalledRestoreSpec) (stackbackup.RestoreSession, error)
 }
 
 // Subvolume is one bcachefs subvolume on a mounted array.
@@ -245,30 +250,30 @@ type Service struct {
 	hc     HealthPinger
 	log    *slog.Logger
 
-	mu                sync.Mutex
-	base              context.Context // set by Run; parent of every run's context
-	goingDown         bool
-	running           map[int64]int64              // backup id -> run id in flight
-	startCancel       map[int64]context.CancelFunc // cancels prepare/snapshot before launch
-	runDone           map[int64]chan struct{}      // closed by release when a run goroutine finishes
-	runAfter          map[int64][]afterHook        // run id -> stack backup.after hooks to run on finish
-	previewing        map[int64]bool               // the flight in running is a preview (run id 0)
-	cancelled         map[int64]bool               // the operator asked for the flight to stop
-	destLocks         map[int64]chan struct{}      // per-destination lock held by runs and checks
-	checking          map[int64]bool               // destination id -> repo check in flight
-	checkCancel       map[int64]context.CancelFunc // cancels lock wait before check launch
-	checkDone         map[int64]chan struct{}      // closed when a check goroutine finishes
-	checkStopped      map[int64]bool               // host shutdown stopped the check
-	checkSchedRunning bool                         // weekly due-check sweep in flight
-	installedRestores map[string]*installedRestoreRun
-	settingsTargets   SettingsTargets      // where a settings restore writes (restore_settings.go)
-	settingsMu        sync.Mutex           // held by the settings restore in flight
-	restoreSeq        int64                // monotonic restore operation id
-	activeRestore     int64                // currently running restore op id (0 when idle)
-	restores          map[int64]*restoreOp // active and recent restore operations
-	restoreOrder      []int64              // restore op ids in creation order
-	cron              *cron.Cron
-	sig               string // signature of what cron was built from
+	mu                  sync.Mutex
+	base                context.Context // set by Run; parent of every run's context
+	goingDown           bool
+	running             map[int64]int64              // backup id -> run id in flight
+	startCancel         map[int64]context.CancelFunc // cancels prepare/snapshot before launch
+	runDone             map[int64]chan struct{}      // closed by release when a run goroutine finishes
+	runAfter            map[int64][]afterHook        // run id -> stack backup.after hooks to run on finish
+	previewing          map[int64]bool               // the flight in running is a preview (run id 0)
+	cancelled           map[int64]bool               // the operator asked for the flight to stop
+	destLocks           map[int64]chan struct{}      // per-destination lock held by runs and checks
+	checking            map[int64]bool               // destination id -> repo check in flight
+	checkCancel         map[int64]context.CancelFunc // cancels lock wait before check launch
+	checkDone           map[int64]chan struct{}      // closed when a check goroutine finishes
+	checkStopped        map[int64]bool               // host shutdown stopped the check
+	checkSchedRunning   bool                         // weekly due-check sweep in flight
+	settingsTargets     SettingsTargets              // where a settings restore writes (restore_settings.go)
+	settingsRestoreDest int64                        // destination id of an in-flight settings restore (0 when idle)
+	settingsRestoreName string                       // destination name of an in-flight settings restore
+	restoreSeq          int64                        // monotonic restore operation id
+	activeRestore       int64                        // currently running restore op id (0 when idle)
+	restores            map[int64]*restoreOp
+	restoreOrder        []int64 // restore op ids in creation order
+	cron                *cron.Cron
+	sig                 string // signature of what cron was built from
 	// started is when the Service was built (the daemon start): a backup that
 	// never succeeded is measured from here.
 	started   time.Time
@@ -295,9 +300,8 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		runAfter: map[int64][]afterHook{}, previewing: map[int64]bool{}, cancelled: map[int64]bool{},
 		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
 		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
-		installedRestores: map[string]*installedRestoreRun{},
-		restores:          map[int64]*restoreOp{},
-		started:           time.Now(), runReady: make(chan struct{}),
+		restores: map[int64]*restoreOp{},
+		started:  time.Now(), runReady: make(chan struct{}),
 		now: time.Now, pollEvery: 2 * time.Second, retryEvery: 30 * time.Second,
 	}
 }

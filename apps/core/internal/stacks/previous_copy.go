@@ -31,37 +31,6 @@ type previousCopyLocation struct {
 	OnSystem bool
 }
 
-func (s *Service) lockPrevCopyOp(name string) (func(), error) {
-	s.mu.Lock()
-	if s.goingDown {
-		s.mu.Unlock()
-		return nil, shuttingDown()
-	}
-	if o := s.ops[name]; o != nil && o.finished.IsZero() {
-		err := httpx.Conflict("busy", "stack %q is busy with a %s (%s)", name, o.kind, o.phase)
-		s.mu.Unlock()
-		return nil, err
-	}
-	s.mu.Unlock()
-
-	s.prevCopyMu.Lock()
-	if s.prevCopyBusy == nil {
-		s.prevCopyBusy = map[string]bool{}
-	}
-	if s.prevCopyBusy[name] {
-		s.prevCopyMu.Unlock()
-		return nil, httpx.Conflict("busy", "stack %q is busy with a restore or previous-copy change", name)
-	}
-	s.prevCopyBusy[name] = true
-	s.prevCopyMu.Unlock()
-
-	return func() {
-		s.prevCopyMu.Lock()
-		delete(s.prevCopyBusy, name)
-		s.prevCopyMu.Unlock()
-	}, nil
-}
-
 // resolvePreviousCopy finds <name>.old beside the stack's resolved state
 // directory, falling back to the configured app-data folder or /var so a
 // previous copy is never hidden if the active state moved.
@@ -294,36 +263,52 @@ func (s *Service) RemovePreviousCopy(ctx context.Context, name string) (Stack, e
 	if _, err := s.row(ctx, name); err != nil {
 		return Stack{}, err
 	}
-	unlock, err := s.lockPrevCopyOp(name)
+	o, err := s.begin(name, opPreviousCopy)
 	if err != nil {
 		return Stack{}, err
 	}
-	defer unlock()
+	finished := false
+	var opErr error
+	defer func() {
+		if !finished {
+			s.finish(name, o, opErr)
+		}
+	}()
+	s.phase(o, "removing previous copy")
 
 	loc := s.resolveState(ctx, name)
 	if loc.Status == stateUnavailable {
-		return Stack{}, storageUnavailable(name, loc.Array)
+		opErr = storageUnavailable(name, loc.Array)
+		return Stack{}, opErr
 	}
 	if loc.Status == stateReadOnly {
-		return Stack{}, storageReadOnly(name, loc.Array)
+		opErr = storageReadOnly(name, loc.Array)
+		return Stack{}, opErr
 	}
 	prev, ok := s.resolvePreviousCopy(ctx, name, loc)
 	if !ok {
-		return Stack{}, httpx.NotFound("no_previous_copy", "stack %q has no previous copy", name)
+		opErr = httpx.NotFound("no_previous_copy", "stack %q has no previous copy", name)
+		return Stack{}, opErr
 	}
 	if !prev.OnSystem {
 		ad := s.appDataInfo(ctx)
 		if ad.Path != "" && !ad.Mounted {
-			return Stack{}, storageUnavailable(name, ad.PoolLabel)
+			opErr = storageUnavailable(name, ad.PoolLabel)
+			return Stack{}, opErr
 		}
 		if ad.Path != "" && ad.ReadOnly {
-			return Stack{}, storageReadOnly(name, ad.PoolLabel)
+			opErr = storageReadOnly(name, ad.PoolLabel)
+			return Stack{}, opErr
 		}
 	}
 	if err := s.deleteStateDir(ctx, prev.Path, prev.OnSystem); err != nil {
-		return Stack{}, fmt.Errorf("removing previous copy %s: %w", prev.Path, err)
+		opErr = fmt.Errorf("removing previous copy %s: %w", prev.Path, err)
+		return Stack{}, opErr
 	}
 	s.invalidatePreviousCopyCache(prev.Path)
+	s.phase(o, "removed previous copy")
+	s.finish(name, o, nil)
+	finished = true
 	s.log.Info("removed stack previous copy", "stack", name, "path", prev.Path)
 	s.event(name, journal.Info, "removed previous copy (%s)", prev.Path)
 	return s.Get(ctx, name)
@@ -337,60 +322,79 @@ func (s *Service) SwapPreviousCopy(ctx context.Context, name string) (Stack, err
 	if err != nil {
 		return Stack{}, err
 	}
-	unlock, err := s.lockPrevCopyOp(name)
+	o, err := s.begin(name, opPreviousCopy)
 	if err != nil {
 		return Stack{}, err
 	}
-	defer unlock()
+	finished := false
+	var opErr error
+	defer func() {
+		if !finished {
+			s.finish(name, o, opErr)
+		}
+	}()
+	s.phase(o, "swapping previous copy")
 
 	if s.frozen(ctx, name) {
-		return Stack{}, stackFrozen(name)
+		opErr = stackFrozen(name)
+		return Stack{}, opErr
 	}
 	loc := s.resolveState(ctx, name)
 	switch loc.Status {
 	case stateUnavailable:
-		return Stack{}, storageUnavailable(name, loc.Array)
+		opErr = storageUnavailable(name, loc.Array)
+		return Stack{}, opErr
 	case stateReadOnly:
-		return Stack{}, storageReadOnly(name, loc.Array)
+		opErr = storageReadOnly(name, loc.Array)
+		return Stack{}, opErr
 	case stateMissing:
-		return Stack{}, stateMissingErr(name)
+		opErr = stateMissingErr(name)
+		return Stack{}, opErr
 	}
 	prev, ok := s.resolvePreviousCopy(ctx, name, loc)
 	if !ok {
-		return Stack{}, httpx.NotFound("no_previous_copy", "stack %q has no previous copy", name)
+		opErr = httpx.NotFound("no_previous_copy", "stack %q has no previous copy", name)
+		return Stack{}, opErr
 	}
 	parent := filepath.Dir(loc.Path)
 	if filepath.Dir(prev.Path) != parent {
-		return Stack{}, httpx.Conflict("storage_mismatch",
+		opErr = httpx.Conflict("storage_mismatch",
 			"stack %q's previous copy (%s) is not in the same folder as its current state (%s)", name, prev.Path, loc.Path)
+		return Stack{}, opErr
 	}
 
 	swapPath := filepath.Join(parent, name+".swap")
 	if exists(swapPath) {
-		return Stack{}, httpx.Conflict("swap_in_progress", "temporary swap folder %s already exists", swapPath)
+		opErr = httpx.Conflict("swap_in_progress", "temporary swap folder %s already exists", swapPath)
+		return Stack{}, opErr
 	}
 
 	wasRunning := s.isRunning(ctx, name)
 	if wasRunning {
-		if err := s.stopSync(ctx, name); err != nil {
-			return Stack{}, fmt.Errorf("stopping stack %q before swap: %w", name, err)
+		if err := s.stop(ctx, o, name); err != nil {
+			opErr = fmt.Errorf("stopping stack %q before swap: %w", name, err)
+			return Stack{}, opErr
 		}
 		if !s.isStopped(ctx, name) {
-			return Stack{}, httpx.Conflict("stop_failed", "stack %q did not stop before swap", name)
+			opErr = httpx.Conflict("stop_failed", "stack %q did not stop before swap", name)
+			return Stack{}, opErr
 		}
 	}
 
 	if err := os.Rename(loc.Path, swapPath); err != nil {
-		return Stack{}, fmt.Errorf("moving current state aside: %w", err)
+		opErr = fmt.Errorf("moving current state aside: %w", err)
+		return Stack{}, opErr
 	}
 	if err := os.Rename(prev.Path, loc.Path); err != nil {
 		_ = os.Rename(swapPath, loc.Path)
-		return Stack{}, fmt.Errorf("moving previous copy into place: %w", err)
+		opErr = fmt.Errorf("moving previous copy into place: %w", err)
+		return Stack{}, opErr
 	}
 	if err := os.Rename(swapPath, prev.Path); err != nil {
 		_ = os.Rename(loc.Path, prev.Path)
 		_ = os.Rename(swapPath, loc.Path)
-		return Stack{}, fmt.Errorf("saving previous state as %s: %w", prev.Path, err)
+		opErr = fmt.Errorf("saving previous state as %s: %w", prev.Path, err)
+		return Stack{}, opErr
 	}
 
 	clearPreviousMeta(loc.Path)
@@ -405,6 +409,10 @@ func (s *Service) SwapPreviousCopy(ctx context.Context, name string) (Stack, err
 		_ = s.renderVars(ctx, name, running)
 	}
 	s.refreshHostIDs(ctx, name)
+
+	s.phase(o, "swapped previous copy")
+	s.finish(name, o, nil)
+	finished = true
 
 	s.log.Info("swapped stack state with previous copy", "stack", name, "path", loc.Path)
 	s.event(name, journal.Info, "swapped state with previous copy")

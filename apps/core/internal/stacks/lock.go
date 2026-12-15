@@ -26,38 +26,11 @@ const LockFile = "stacks.lock.json"
 // LockVersion is the lock format this daemon writes and reads.
 const LockVersion = 1
 
-// Lock is what a rebuilt host needs to get its stacks back: each stack's
-// source, approved commit and approved manifest, the subnet it had and
-// whether it was left running. Generations are not in it; a restored stack
-// builds its approved commit again.
-type Lock struct {
-	Version int           `json:"version"`
-	Stacks  []LockedStack `json:"stacks"`
-}
-
-// LockedStack is one stack in the lock. Only stacks with an approved commit
-// are locked: one that was never approved has nothing to restore beyond its
-// source, and is added again.
-type LockedStack struct {
-	Name           string          `json:"name"`
-	Autostart      *bool           `json:"autostart,omitempty"`
-	Label          string          `json:"label,omitempty"`
-	QuietUpdates   string          `json:"quiet_updates,omitempty"`
-	MaskedUnits    []string        `json:"masked_units,omitempty"`
-	DeclinedGrants []string        `json:"declined_grants,omitempty"`
-	NixpkgsRev     string          `json:"nixpkgs_rev,omitempty"`
-	Nixpkgs        string          `json:"nixpkgs,omitempty"`
-	Source         string          `json:"source"`
-	SSHKey         string          `json:"ssh_key,omitempty"`
-	Rev            string          `json:"rev"`
-	URL            string          `json:"url"`
-	Manifest       json.RawMessage `json:"manifest"`
-	// MinVersion is the approved manifest's minimum version; a lock written
-	// before the host kept it has none, which counts as 1.0.
-	MinVersion  string `json:"min_version,omitempty"`
-	Subnet      string `json:"subnet"`
-	WantRunning bool   `json:"want_running"`
-}
+// Lock and LockedStack alias the canonical wire/storage lock types in types.go.
+type (
+	Lock        = StackLock
+	LockedStack = StackLockEntry
+)
 
 func (s *Service) lockPath() string { return filepath.Join(s.host.StateDir, LockFile) }
 
@@ -259,53 +232,6 @@ func (s *Service) startInTurn(ctx context.Context, names []string) {
 }
 
 func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Identity) (bool, error) {
-	if !ValidName(e.Name) {
-		return false, fmt.Errorf("%q is not a stack name", e.Name)
-	}
-	if e.Rev == "" || e.URL == "" || e.Source == "" {
-		return false, errors.New("source, rev and url are required")
-	}
-	// A lock entry is read like a stored manifest: as it was accepted, up to
-	// this host's version.
-	m, err := s.readStored(string(e.Manifest), e.MinVersion)
-	if err != nil {
-		return false, fmt.Errorf("manifest: %w", err)
-	}
-	if err := hostUnitsClash(e.Name, m); err != nil {
-		return false, err
-	}
-	label, err := validLabel(e.Label)
-	if err != nil {
-		return false, err
-	}
-	if e.Nixpkgs != "" && !ValidNixpkgs(e.Nixpkgs) {
-		return false, fmt.Errorf("nixpkgs %q is not a nixpkgs choice for this manifest", e.Nixpkgs)
-	}
-	if e.NixpkgsRev != "" && !commitRE.MatchString(e.NixpkgsRev) {
-		return false, fmt.Errorf("nixpkgs_rev %q is not a nixpkgs commit for this manifest", e.NixpkgsRev)
-	}
-	if _, err := s.st.Queries().GetStack(ctx, e.Name); err == nil {
-		return false, errors.New("already installed")
-	}
-	disabled, declined, eff := restoreEnabled(m, e.MaskedUnits, e.DeclinedGrants)
-	if err := s.grantClash(ctx, e.Name, eff.GrantEntries()); err != nil {
-		return false, err
-	}
-	if _, err := s.createStateDir(ctx, e.Name); err != nil {
-		return false, err
-	}
-	var resealed bool
-	if len(oldIDs) > 0 {
-		var rerr error
-		resealed, rerr = s.resealVarsFile(e.Name, oldIDs)
-		if rerr != nil {
-			return false, rerr
-		}
-	}
-	subnet := e.Subnet
-	if _, _, err := addrs(subnet); err != nil {
-		subnet = ""
-	}
 	// The stack starts at boot as it did; a lock from before autostart has
 	// want_running only. It does not want to run until its start comes up
 	// in the restore's queue, so the monitor leaves it alone until then.
@@ -313,36 +239,24 @@ func (s *Service) restoreOne(ctx context.Context, e LockedStack, oldIDs []age.Id
 	if e.Autostart != nil {
 		auto = *e.Autostart
 	}
-	autostart := int64(0)
-	if auto {
-		autostart = 1
-	}
-	err = s.st.Tx(ctx, func(q *store.Queries) error {
-		rows, err := q.ListStacks(ctx)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			if subnet != "" && r.Subnet == subnet {
-				subnet = "" // another stack has it now; start allocates one
-			}
-		}
-		return q.RestoreStack(ctx, store.RestoreStackParams{
-			Name: e.Name, Source: e.Source, Now: s.now().UnixMilli(),
-			Rev: e.Rev, Url: e.URL, Manifest: encode(m), MinVersion: lockMinVersion(e.MinVersion), WantRunning: 0, Autostart: autostart, Subnet: subnet, Label: label, NixpkgsRev: e.NixpkgsRev, Nixpkgs: e.Nixpkgs,
-			MaskedUnits: encodeMasks(disabled), DeclinedGrants: encodeDeclined(declined), SshKey: e.SSHKey,
-			QuietUpdates: quietLocked(e.QuietUpdates),
-		})
+	return s.registerRestoredStack(ctx, restoredStackSpec{
+		name:           e.Name,
+		source:         e.Source,
+		rev:            e.Rev,
+		url:            e.URL,
+		manifest:       e.Manifest,
+		minVersion:     e.MinVersion,
+		subnet:         e.Subnet,
+		autostart:      auto,
+		label:          e.Label,
+		quietUpdates:   e.QuietUpdates,
+		maskedUnits:    e.MaskedUnits,
+		declinedGrants: e.DeclinedGrants,
+		nixpkgs:        e.Nixpkgs,
+		nixpkgsRev:     e.NixpkgsRev,
+		sshKey:         e.SSHKey,
+		oldIDs:         oldIDs,
 	})
-	if err != nil {
-		return false, err
-	}
-	// The lock holds no token; an API grant gets a new one.
-	s.syncAPITokenLogged(ctx, e.Name)
-	// The restore approves the locked manifest again. Paths kept in the
-	// restored variables.age stay as they are.
-	s.materializePathsLogged(e.Name, eff)
-	return resealed, nil
 }
 
 func badLock(f string, a ...any) *httpx.Problem {

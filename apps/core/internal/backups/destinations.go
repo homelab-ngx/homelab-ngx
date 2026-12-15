@@ -548,12 +548,14 @@ func (s *Service) DeleteDestination(ctx context.Context, id int64) error {
 	if n > 0 {
 		return fmt.Errorf("%w: %s", ErrDestinationInUse, row.Name)
 	}
-	s.mu.Lock()
-	busy := s.checking[id]
-	s.mu.Unlock()
-	if busy {
-		return fmt.Errorf("%w: %s", ErrAlreadyRunning, row.Name)
+	unlock, err := s.claimDestination(ctx, row)
+	if err != nil {
+		if errors.Is(err, ErrDestinationBusy) {
+			return fmt.Errorf("%w: %s", ErrAlreadyRunning, row.Name)
+		}
+		return err
 	}
+	defer unlock()
 	if err := s.q.DeleteBackupDestination(ctx, id); err != nil {
 		return err
 	}

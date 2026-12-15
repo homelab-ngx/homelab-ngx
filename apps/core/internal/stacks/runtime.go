@@ -33,11 +33,13 @@ func problemKey(name string) string { return "stack:" + name }
 
 // Operation kinds.
 const (
-	opStart    = "start"
-	opStop     = "stop"
-	opRestart  = "restart"
-	opUpdate   = "update"
-	opRollback = "rollback"
+	opStart        = "start"
+	opStop         = "stop"
+	opRestart      = "restart"
+	opUpdate       = "update"
+	opRollback     = "rollback"
+	opRestore      = "restore"
+	opPreviousCopy = "previous_copy"
 )
 
 // errStartCancelled is a start's error when a stop ended its health wait.

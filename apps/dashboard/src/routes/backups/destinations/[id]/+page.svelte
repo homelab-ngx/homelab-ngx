@@ -7,7 +7,6 @@
   import RestoreDialog from "#lib/components/backups/RestoreDialog.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import RestoreInstalledDialog from "#lib/components/RestoreInstalledDialog.svelte";
   import RestoreSettingsDialog from "#lib/components/RestoreSettingsDialog.svelte";
   import { ago, bytes, stamp } from "#lib/format.ts";
   import {
@@ -21,7 +20,6 @@
     type BrowseStackDetail,
     type Destination,
     type DestinationBrowse,
-    type InstalledRestorePlan,
   } from "#lib/backups.ts";
 
   const id = $derived(Number(page.params.id));
@@ -87,19 +85,6 @@
     refetchInterval: false,
   }));
 
-  const installedPlanQuery = createQuery(() => ({
-    queryKey: backupKeys.installedRestorePlan(id, selectedSnapshot),
-    queryFn: () =>
-      call<InstalledRestorePlan>(
-        api.GET("/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan", {
-          params: { path: { id, snapshot: selectedSnapshot } },
-        }),
-      ),
-    enabled: isRestic && !!selectedSnapshot && snapshotQuery.data?.kind === "stack",
-    refetchInterval: false,
-  }));
-
-  let restoringInstalled = $state(false);
   let restoringSettings = $state(false);
 
   const baseHref = $derived(`/backups/destinations/${id}`);
@@ -514,11 +499,7 @@
                 <Pill tone="warn">newer format</Pill>
               {/if}
             </div>
-            {#if snapshotQuery.data?.kind === "stack" && installedPlanQuery.data?.installed}
-              <button type="button" class="btn btn-primary" onclick={() => (restoringInstalled = true)}>
-                Restore…
-              </button>
-            {:else if snapshotQuery.data?.kind === "stack" && installedPlanQuery.data && !installedPlanQuery.data.installed}
+            {#if snapshotQuery.data?.kind === "stack"}
               <button
                 type="button"
                 class="btn btn-primary"
@@ -619,15 +600,6 @@
                   </tbody>
                 </table>
               </div>
-            {/if}
-            {#if snap.kind === "stack" && installedPlanQuery.data?.installed}
-              <RestoreInstalledDialog
-                open={restoringInstalled}
-                destinationId={id}
-                snapshot={snap}
-                plan={installedPlanQuery.data}
-                onClose={() => (restoringInstalled = false)}
-              />
             {/if}
           {/if}
         </section>

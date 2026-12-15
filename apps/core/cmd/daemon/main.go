@@ -47,7 +47,6 @@ import (
 	"homelab-ngx.com/core/internal/powermeter"
 	"homelab-ngx.com/core/internal/powerprofile"
 	"homelab-ngx.com/core/internal/services"
-	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/storage"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
@@ -613,10 +612,8 @@ func (a storageSnapshots) ListSubvolumesRecursive(ctx context.Context, mountpoin
 }
 
 // stackBackups adapts the stacks service to the backups: the folders the
-// stacks recommend, grouped per stack, and the opaque installed-restore handle.
+// stacks recommend, grouped per stack.
 type stackBackups struct{ *stacks.Service }
-
-var _ backups.InstalledStackRestorer = stackBackups{}
 
 func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders, error) {
 	in, err := a.Service.BackupStacks(ctx)
@@ -646,38 +643,6 @@ func (a stackBackups) BackupFolders(ctx context.Context) ([]backups.StackFolders
 		out = append(out, sf)
 	}
 	return out, nil
-}
-
-func (a stackBackups) PrepareInstalledRestore(ctx context.Context, spec stackbackup.InstalledRestoreSpec) (*backups.PreparedInstalledRestore, error) {
-	prep, err := a.Service.PrepareInstalledRestore(ctx, spec)
-	if err != nil {
-		return nil, err
-	}
-	return &backups.PreparedInstalledRestore{
-		Name:        prep.Name,
-		StateDir:    prep.StateDir,
-		StagingDir:  prep.StagingDir,
-		PreviousDir: prep.PreviousDir,
-		OnSystem:    prep.OnSystem,
-		Autostart:   prep.Autostart,
-		Raw:         prep,
-	}, nil
-}
-
-func (a stackBackups) CommitInstalledRestore(ctx context.Context, prep *backups.PreparedInstalledRestore) error {
-	var raw *stacks.PreparedInstalledRestore
-	if prep != nil {
-		raw, _ = prep.Raw.(*stacks.PreparedInstalledRestore)
-	}
-	return a.Service.CommitInstalledRestore(ctx, raw)
-}
-
-func (a stackBackups) AbortInstalledRestore(ctx context.Context, prep *backups.PreparedInstalledRestore) {
-	if prep == nil {
-		return
-	}
-	raw, _ := prep.Raw.(*stacks.PreparedInstalledRestore)
-	a.Service.AbortInstalledRestore(ctx, raw)
 }
 
 // logSources adapts the stacks, backups and optional host units to the log viewer.

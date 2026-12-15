@@ -3,12 +3,10 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,88 +14,26 @@ import (
 	"homelab-ngx.com/core/internal/stackbackup"
 )
 
-type fakeInstalledRestorer struct {
-	*fakeStacks
-
-	rmu        sync.Mutex
-	info       map[string]stackbackup.InstalledRestoreInfo
-	prepErr    error
-	commitErr  error
-	prepSpecs  []stackbackup.InstalledRestoreSpec
-	committed  []string
-	aborted    []string
-	stagingDir string
-}
-
-func (f *fakeInstalledRestorer) InstalledRestoreInfo(_ context.Context, name, _ string, _ time.Time) (stackbackup.InstalledRestoreInfo, error) {
-	f.rmu.Lock()
-	defer f.rmu.Unlock()
-	return f.info[name], nil
-}
-
-func (f *fakeInstalledRestorer) PrepareInstalledRestore(_ context.Context, spec stackbackup.InstalledRestoreSpec) (*PreparedInstalledRestore, error) {
-	f.rmu.Lock()
-	defer f.rmu.Unlock()
-	f.prepSpecs = append(f.prepSpecs, spec)
-	if f.prepErr != nil {
-		return nil, f.prepErr
-	}
-	info := f.info[spec.Name]
-	staging := f.stagingDir
-	if staging == "" {
-		staging = filepath.Join(filepath.Dir(info.StateDir), spec.Name+".restore")
-	}
-	return &PreparedInstalledRestore{
-		Name:        spec.Name,
-		StateDir:    info.StateDir,
-		StagingDir:  staging,
-		PreviousDir: filepath.Join(filepath.Dir(info.StateDir), spec.Name+".old"),
-		OnSystem:    info.OnSystem,
-		Autostart:   info.Autostart,
-	}, nil
-}
-
-func (f *fakeInstalledRestorer) CommitInstalledRestore(_ context.Context, prep *PreparedInstalledRestore) error {
-	f.rmu.Lock()
-	defer f.rmu.Unlock()
-	if f.commitErr != nil {
-		return f.commitErr
-	}
-	f.committed = append(f.committed, prep.Name)
-	return nil
-}
-
-func (f *fakeInstalledRestorer) AbortInstalledRestore(_ context.Context, prep *PreparedInstalledRestore) {
-	f.rmu.Lock()
-	defer f.rmu.Unlock()
-	if prep != nil {
-		f.aborted = append(f.aborted, prep.Name)
-	}
-}
-
-func TestInstalledRestorePlanAndLifecycle(t *testing.T) {
+func TestInstalledRestoreUnifiedPlanAndLifecycle(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	ctx := context.Background()
 	tmp := t.TempDir()
 	stateDir := filepath.Join(tmp, "appdata", "photos")
 	mediaDir := filepath.Join(tmp, "pool", "photos")
 	stagingDir := filepath.Join(tmp, "appdata", "photos.restore")
 
-	restorer := &fakeInstalledRestorer{
-		fakeStacks: h.stacks,
-		stagingDir: stagingDir,
-		info: map[string]stackbackup.InstalledRestoreInfo{
-			"photos": {
-				Installed:       true,
-				StateDir:        stateDir,
-				Autostart:       true,
-				Running:         true,
-				InstalledCommit: "1111111111111111111111111111111111111111",
-				PathValues:      map[string]string{"UPLOAD_LOCATION": mediaDir},
-			},
+	h.stacks.instStagingDir = stagingDir
+	h.stacks.installedInfo = map[string]stackbackup.InstalledRestoreInfo{
+		"photos": {
+			Installed:       true,
+			StateDir:        stateDir,
+			Autostart:       true,
+			Running:         true,
+			InstalledCommit: "1111111111111111111111111111111111111111",
+			PathValues:      map[string]string{"UPLOAD_LOCATION": mediaDir},
 		},
 	}
-	h.svc.stacks = restorer
 
 	var resticDest DestinationCreated
 	if code, m := call(t, h, "POST", "/api/backup-destinations", body(t, resticInput("Offsite", "/mnt/usb/repo", "pw")), &resticDest); code != 201 {
@@ -127,194 +63,237 @@ func TestInstalledRestorePlanAndLifecycle(t *testing.T) {
 			},
 		},
 	}
-	rawSnapMeta, err := EncodeStackSnapshot(snapMeta)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rawSnapMeta := makeTestStackJSON(t, snapMeta)
 
-	var restoreSpecs []*runfile.RestoreSpec
-	var specMu sync.Mutex
 	h.setState(func(spec *runfile.Spec) *runfile.State {
-		st := &runfile.State{Version: runfile.Version, StartedAt: now, UpdatedAt: now, Result: runfile.ResultSuccess, Items: []runfile.Item{}}
-		if spec.Browse != nil && spec.Browse.Mode == runfile.BrowseModeSnapshot {
-			st.Browse = &runfile.BrowseResult{
-				Status: runfile.BrowseStatusOK,
-				Snapshot: &runfile.BrowseSnapshotDetail{
-					ID: "aaaa1111", ShortID: "aaaa1111", Kind: "stack", Time: now,
-					Stack: "photos", Commit: snapMeta.Commit, CoreVersion: "0.7.10", Format: 1,
-					Folders: []runfile.BrowseSnapshotFolder{
-						{Key: "/var/lib/photos", Label: "Database", Kind: FolderKindState, ContainerPath: "/var/lib/photos", HostPath: "/old/appdata/photos/root/var/lib/photos", SnapshotPath: "/stack/var/lib/photos", Size: 2048, Files: 4},
-						{Key: "UPLOAD_LOCATION", Label: "Library", Kind: FolderKindPathVariable, Variable: "UPLOAD_LOCATION", HostPath: "/oldpool/photos", SnapshotPath: "/stack/UPLOAD_LOCATION", Size: 8192, Files: 10},
-					},
+		if spec.RestorePlan != nil {
+			return &runfile.State{
+				Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+				Result: runfile.ResultSuccess,
+				RestorePlan: &runfile.RestorePlanResult{
+					ServerID: "srv-1",
+					Stacks: []runfile.RestorePlanStack{{
+						Stack: "photos", SnapshotID: "aaaa1111", ShortID: "aaaa1111", TakenAt: now,
+						StackJSON:   rawSnapMeta,
+						FolderSizes: map[string]int64{"/stack/var/lib/photos": 2048, "/stack/UPLOAD_LOCATION": 8192},
+					}},
 				},
 			}
-			return st
 		}
-		if spec.Restore != nil {
-			specMu.Lock()
-			cp := *spec.Restore
-			cp.Folders = append([]runfile.RestoreFolder(nil), spec.Restore.Folders...)
-			restoreSpecs = append(restoreSpecs, &cp)
-			specMu.Unlock()
-			if spec.Restore.MetaPath != "" {
-				_ = os.WriteFile(spec.Restore.MetaPath, rawSnapMeta, 0o600)
+		if spec.RestoreStacks != nil {
+			items := []runfile.Item{{Kind: runfile.ItemDestination, Destination: "Offsite", Result: runfile.ResultSuccess}}
+			for _, f := range spec.RestoreStacks.Folders {
+				items = append(items, runfile.Item{
+					Kind: runfile.ItemFolder, Destination: "Offsite", Label: f.Label, Path: f.TargetPath,
+					Result: runfile.ResultSuccess, Files: 4, Bytes: 2048,
+				})
 			}
-			st.Restore = &runfile.RestoreResult{Status: runfile.RestoreStatusOK}
+			return &runfile.State{
+				Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+				Result: runfile.ResultSuccess, Items: items,
+			}
 		}
-		return st
+		return nil
 	})
 
-	// 1. Installed restore plan resolves current state dir and current path variable value.
-	var plan InstalledRestorePlan
-	if code, m := call(t, h, "GET", fmt.Sprintf("/api/backup-destinations/%d/browse/snapshots/aaaa1111/installed-plan", resticDest.Destination.Id), "", &plan); code != 200 {
-		t.Fatalf("installed-plan = %d %v", code, m)
+	// 1. Unified restore-plan resolves installed stack state dir and path variable value.
+	var plan RestorePlan
+	planReq := RestorePlanInput{Stacks: []RestoreStackSelection{{Stack: "photos", SnapshotId: "aaaa1111"}}}
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-plan", resticDest.Destination.Id), body(t, planReq), &plan); code != 200 {
+		t.Fatalf("restore-plan = %d %v", code, m)
 	}
-	if !plan.Installed || plan.StateDir != stateDir || len(plan.Folders) != 2 {
-		t.Fatalf("plan = %+v", plan)
+	if len(plan.Stacks) != 1 || !plan.Stacks[0].Installed || plan.Stacks[0].ErrorCode != RestorePlanErrNone {
+		t.Fatalf("plan.Stacks = %+v", plan.Stacks)
 	}
-	if plan.Folders[0].DefaultTarget != filepath.Join(stateDir, "root", "var", "lib", "photos") {
-		t.Fatalf("state folder target = %q", plan.Folders[0].DefaultTarget)
+	ps := plan.Stacks[0]
+	if ps.StateDir != stateDir || !ps.Autostart || !ps.Running || len(ps.Folders) != 2 {
+		t.Fatalf("plan stack = %+v", ps)
 	}
-	if plan.Folders[1].DefaultTarget != mediaDir {
-		t.Fatalf("path_variable target = %q, want %q", plan.Folders[1].DefaultTarget, mediaDir)
+	if ps.Folders[0].DefaultTarget != filepath.Join(stateDir, "root", "var", "lib", "photos") {
+		t.Fatalf("state folder target = %q", ps.Folders[0].DefaultTarget)
+	}
+	if ps.Folders[1].DefaultTarget != mediaDir {
+		t.Fatalf("path_variable target = %q, want %q", ps.Folders[1].DefaultTarget, mediaDir)
 	}
 
-	// 2. Start installed restore skipping UPLOAD_LOCATION.
-	var job InstalledRestoreJob
-	req := InstalledRestoreRequest{
-		Snapshot: "aaaa1111",
-		Folders:  []InstalledRestoreFolderChoice{{Key: "UPLOAD_LOCATION", Skip: true}},
+	// 2. Start unified restore skipping UPLOAD_LOCATION.
+	var op BackupRestoreOperation
+	startReq := RestoreStartInput{
+		Stacks: []RestoreStackRequest{{
+			Stack:      "photos",
+			SnapshotId: "aaaa1111",
+			Folders:    []RestoreFolderOverride{{Key: "UPLOAD_LOCATION", Skip: true}},
+		}},
 	}
-	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id), body(t, req), &job); code != 202 {
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore", resticDest.Destination.Id), body(t, startReq), &op); code != 202 {
 		t.Fatalf("start restore = %d %v", code, m)
 	}
 
-	// Poll until finished.
-	deadline := time.Now().Add(5 * time.Second)
-	for job.Status == InstalledRestoreRunning && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-		if code, m := call(t, h, "GET", "/api/backup-restores/installed/"+job.Id, "", &job); code != 200 {
-			t.Fatalf("get restore = %d %v", code, m)
-		}
+	done := waitRestoreDone(t, h.svc, op.Id)
+	if done.Result != RestoreResultSuccess || len(done.Stacks) != 1 {
+		t.Fatalf("done = %+v, want success", done)
 	}
-	if job.Status != InstalledRestoreSuccess || !job.Started {
-		t.Fatalf("job = %+v, want success & started", job)
+	item := done.Stacks[0]
+	if !item.Installed || item.PreviousCopyPath != filepath.Join(filepath.Dir(stateDir), "photos.old") {
+		t.Fatalf("item = %+v", item)
 	}
-	if !slices.Equal(job.RestoredFolders, []string{"/var/lib/photos"}) || !slices.Equal(job.SkippedFolders, []string{"UPLOAD_LOCATION"}) {
-		t.Fatalf("folders = restored:%v skipped:%v", job.RestoredFolders, job.SkippedFolders)
+	if len(item.Folders) != 2 || item.Folders[0].Result != BackupItemResult(runfile.ResultSuccess) || !item.Folders[1].Skipped {
+		t.Fatalf("folders = %+v", item.Folders)
 	}
-	if len(restorer.committed) != 1 || restorer.committed[0] != "photos" {
-		t.Fatalf("committed = %v, want [photos]", restorer.committed)
+	if !slices.Equal(h.stacks.instCommitted, []string{"photos"}) {
+		t.Fatalf("committed = %v, want [photos]", h.stacks.instCommitted)
 	}
-	// Verify runner was launched with restore capabilities (CAP_CHOWN etc.) and ReadWritePaths for stagingDir.
+
+	// Verify runner was launched via --restore-stacks with CAP_FSETID and stagingDir writable.
 	var sawRestoreUnit bool
 	for _, c := range h.fake.CallsMatching("systemd-run") {
-		if slices.Contains(c.Args, "--restore") && slices.Contains(c.Args, "ReadWritePaths=-"+stagingDir) {
+		if slices.Contains(c.Args, "--restore-stacks") && slices.Contains(c.Args, "ReadWritePaths=-"+stagingDir) {
 			sawRestoreUnit = true
 			if !slices.Contains(c.Args, "CapabilityBoundingSet="+restoreRunnerCaps) {
-				t.Fatalf("restore unit missing restore capabilities: %v", c.Args)
+				t.Fatalf("restore unit missing CAP_FSETID/restore capabilities: %v", c.Args)
 			}
 		}
 	}
 	if !sawRestoreUnit {
-		t.Fatalf("expected systemd-run --restore with ReadWritePaths=-%s", stagingDir)
+		t.Fatalf("expected systemd-run --restore-stacks with ReadWritePaths=-%s", stagingDir)
+	}
+
+	// Verify /backup-restores lists the unified installed restore operation.
+	if list := h.svc.ListRestores(ctx); len(list) != 1 || list[0].Id != op.Id {
+		t.Fatalf("ListRestores = %+v", list)
 	}
 }
 
-func TestInstalledRestoreGuardsAndAbortOnFailure(t *testing.T) {
+func TestInstalledRestoreGuardsHaltAndDeleteRefusal(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	ctx := context.Background()
 	tmp := t.TempDir()
 	stateDir := filepath.Join(tmp, "appdata", "photos")
 
-	restorer := &fakeInstalledRestorer{
-		fakeStacks: h.stacks,
-		info: map[string]stackbackup.InstalledRestoreInfo{
-			"photos": {
-				Installed:       true,
-				StateDir:        stateDir,
-				HasPreviousCopy: true,
-				NewerCommit:     true,
-			},
+	h.stacks.installedInfo = map[string]stackbackup.InstalledRestoreInfo{
+		"photos": {
+			Installed:       true,
+			StateDir:        stateDir,
+			HasPreviousCopy: true,
+			NewerCommit:     true,
 		},
 	}
-	h.svc.stacks = restorer
 
 	var resticDest DestinationCreated
 	if code, m := call(t, h, "POST", "/api/backup-destinations", body(t, resticInput("Offsite", "/mnt/usb/repo", "pw")), &resticDest); code != 201 {
 		t.Fatalf("create restic destination = %d %v", code, m)
 	}
+	destID := resticDest.Destination.Id
 
 	now := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
 	snapMeta := StackSnapshot{
 		Format: 1, Stack: "photos", Commit: "2222222222222222222222222222222222222222",
+		Source: "github:example/stack-photos", URL: "github:example/stack-photos/2222222222222222222222222222222222222222",
 		Manifest: json.RawMessage(`{"version":"1.4","name":"photos"}`), TakenAt: now,
 		Folders: []StackSnapshotFolder{{
-			Key: "/var/lib/photos", Label: "Data", Kind: FolderKindState,
+			Key: "/var/lib/photos", Label: "Database", Kind: FolderKindState,
 			ContainerPath: "/var/lib/photos", SnapshotPath: "/stack/var/lib/photos",
 		}},
 	}
-	rawMeta, _ := EncodeStackSnapshot(snapMeta)
+	rawSnapMeta := makeTestStackJSON(t, snapMeta)
 
-	failFolderRestore := false
+	extractFail := false
 	h.setState(func(spec *runfile.Spec) *runfile.State {
-		st := &runfile.State{Version: runfile.Version, StartedAt: now, UpdatedAt: now, Result: runfile.ResultSuccess, Items: []runfile.Item{}}
-		if spec.Restore != nil {
-			if spec.Restore.MetaPath != "" {
-				_ = os.WriteFile(spec.Restore.MetaPath, rawMeta, 0o600)
-				st.Restore = &runfile.RestoreResult{Status: runfile.RestoreStatusOK}
-				return st
+		if spec.RestorePlan != nil {
+			return &runfile.State{
+				Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+				Result: runfile.ResultSuccess,
+				RestorePlan: &runfile.RestorePlanResult{
+					ServerID: "srv-1",
+					Stacks:   []runfile.RestorePlanStack{{Stack: "photos", SnapshotID: "bbbb2222", ShortID: "bbbb2222", TakenAt: now, StackJSON: rawSnapMeta}},
+				},
 			}
-			if failFolderRestore {
-				st.Result = runfile.ResultFailure
-				st.Restore = &runfile.RestoreResult{Status: runfile.RestoreStatusError, Error: "corrupt pack"}
-				return st
-			}
-			st.Restore = &runfile.RestoreResult{Status: runfile.RestoreStatusOK}
 		}
-		return st
+		if spec.RestoreStacks != nil {
+			res := runfile.ResultSuccess
+			errMsg := ""
+			if extractFail {
+				res = runfile.ResultFailure
+				errMsg = "disk full"
+			}
+			return &runfile.State{
+				Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+				Result: res, Error: errMsg, Items: []runfile.Item{},
+			}
+		}
+		return nil
 	})
 
-	// 1. Refused with 409 previous_copy_exists while <name>.old exists.
-	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id),
-		body(t, InstalledRestoreRequest{Snapshot: "aaaa1111"}), nil); code != 409 || m["code"] != "previous_copy_exists" {
-		t.Fatalf("expected 409 previous_copy_exists, got %d %v", code, m)
+	// 1. Plan reports previous_copy_exists when HasPreviousCopy is true.
+	var plan RestorePlan
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-plan", destID),
+		body(t, RestorePlanInput{Stacks: []RestoreStackSelection{{Stack: "photos", SnapshotId: "bbbb2222"}}}), &plan); code != 200 {
+		t.Fatalf("plan = %d %v", code, m)
+	}
+	if len(plan.Stacks) != 1 || plan.Stacks[0].ErrorCode != RestorePlanErrPreviousCopy || !plan.Stacks[0].NewerCommit {
+		t.Fatalf("plan stack = %+v, want previous_copy_exists + newer_commit", plan.Stacks)
 	}
 
-	// 2. Clear previous copy: refused with 409 newer_stack_version unless RestoreVersion is ticked.
-	restorer.info["photos"] = stackbackup.InstalledRestoreInfo{
-		Installed: true, StateDir: stateDir, HasPreviousCopy: false, NewerCommit: true,
-	}
-	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id),
-		body(t, InstalledRestoreRequest{Snapshot: "aaaa1111"}), nil); code != 409 || m["code"] != "newer_stack_version" {
-		t.Fatalf("expected 409 newer_stack_version, got %d %v", code, m)
+	// 2. Start refused with 409 previous_copy_exists.
+	startReq := RestoreStartInput{Stacks: []RestoreStackRequest{{Stack: "photos", SnapshotId: "bbbb2222"}}}
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore", destID), body(t, startReq), nil); code != 409 || m["code"] != "previous_copy_exists" {
+		t.Fatalf("previous_copy_exists = %d %v", code, m)
 	}
 
-	// 3. Runner failure calls AbortInstalledRestore and leaves old state untouched.
-	failFolderRestore = true
-	var job InstalledRestoreJob
-	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id),
-		body(t, InstalledRestoreRequest{Snapshot: "aaaa1111", RestoreVersion: true}), &job); code != 202 {
+	// 3. Clear previous copy -> refused with 409 newer_stack_version when RestoreVersion is false.
+	info := h.stacks.installedInfo["photos"]
+	info.HasPreviousCopy = false
+	h.stacks.installedInfo["photos"] = info
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore", destID), body(t, startReq), nil); code != 409 || m["code"] != "newer_stack_version" {
+		t.Fatalf("newer_stack_version = %d %v", code, m)
+	}
+
+	// 4. Extraction failure aborts the restore session.
+	extractFail = true
+	startReq.Stacks[0].RestoreVersion = true
+	var op BackupRestoreOperation
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore", destID), body(t, startReq), &op); code != 202 {
 		t.Fatalf("start restore = %d %v", code, m)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for job.Status == InstalledRestoreRunning && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-		if code, m := call(t, h, "GET", "/api/backup-restores/installed/"+job.Id, "", &job); code != 200 {
-			t.Fatalf("get restore = %d %v", code, m)
-		}
+	done := waitRestoreDone(t, h.svc, op.Id)
+	if done.Result != RestoreResultFailure {
+		t.Fatalf("done = %+v, want failure", done)
 	}
-	if job.Status != InstalledRestoreFailure || !strings.Contains(job.Error, "corrupt pack") {
-		t.Fatalf("job = %+v, want failure with corrupt pack", job)
-	}
-	if len(restorer.aborted) != 1 || len(restorer.committed) != 0 {
-		t.Fatalf("aborted=%v committed=%v, want aborted=[photos] committed=[]", restorer.aborted, restorer.committed)
+	if !slices.Equal(h.stacks.instAborted, []string{"photos"}) {
+		t.Fatalf("aborted = %v, want [photos]", h.stacks.instAborted)
 	}
 
-	// 4. Newer snapshot format (D17) is refused with the core update message.
-	rawMeta = []byte(`{"format":99,"core_version":"0.9.0","stack":"photos"}`)
-	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-installed", resticDest.Destination.Id),
-		body(t, InstalledRestoreRequest{Snapshot: "aaaa1111"}), nil); code != 400 || m["code"] != "unsupported_snapshot_format" || !strings.Contains(fmt.Sprint(m["detail"]), "0.9.0") {
-		t.Fatalf("expected 400 unsupported_snapshot_format naming 0.9.0, got %d %v", code, m)
+	// 5. While an installed restore is in flight, Running() reports it,
+	// DeleteDestination refuses, and Halt() cancels it cleanly.
+	extractFail = false
+	block := make(chan struct{})
+	h.stacks.instCommitBlock = block
+	var op2 BackupRestoreOperation
+	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore", destID), body(t, startReq), &op2); code != 202 {
+		t.Fatalf("start restore 2 = %d %v", code, m)
+	}
+	// Wait until Running() sees the active restore.
+	deadline := time.Now().Add(2 * time.Second)
+	var running []string
+	for time.Now().Before(deadline) {
+		running, _ = h.svc.Running(ctx)
+		if slices.Contains(running, "restore Offsite") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !slices.Contains(running, "restore Offsite") {
+		t.Fatalf("Running() = %v, want restore Offsite", running)
+	}
+	if err := h.svc.DeleteDestination(ctx, destID); !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("DeleteDestination during restore = %v, want ErrAlreadyRunning", err)
+	}
+	if err := h.svc.Halt(ctx, "restore Offsite"); err != nil {
+		t.Fatalf("Halt: %v", err)
+	}
+	done2 := waitRestoreDone(t, h.svc, op2.Id)
+	if done2.Result != RestoreResultCancelled {
+		t.Fatalf("done2 after Halt = %+v, want cancelled", done2)
 	}
 }

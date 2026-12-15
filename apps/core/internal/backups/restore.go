@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -20,6 +22,7 @@ import (
 const (
 	restorePlanTimeout = 5 * time.Minute
 	maxRetainedRestore = 20
+	restoreRunnerCaps  = "CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_FSETID"
 )
 
 type subvolumeCreator interface {
@@ -43,11 +46,15 @@ type preparedRestoreFolder struct {
 }
 
 type preparedRestoreStack struct {
-	stack      string
-	snapshotID string
-	snap       StackSnapshot
-	folders    []preparedRestoreFolder
-	preErr     string
+	stack           string
+	snapshotID      string
+	snap            StackSnapshot
+	installed       bool
+	restoreSettings bool
+	restoreVersion  bool
+	pathOverrides   map[string]string
+	folders         []preparedRestoreFolder
+	preErr          string
 }
 
 func updateRequiredMessage(coreVersion string) string {
@@ -74,14 +81,15 @@ func (s *Service) restoreStatePath(opID int64, stackIdx int) string {
 func (s *Service) runningRestoreName() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.activeRestore == 0 {
-		return ""
+	if s.activeRestore != 0 {
+		if op := s.restores[s.activeRestore]; op != nil {
+			return "restore " + op.view.DestinationName
+		}
 	}
-	op := s.restores[s.activeRestore]
-	if op == nil {
-		return ""
+	if s.settingsRestoreDest != 0 {
+		return "restore " + s.settingsRestoreName
 	}
-	return "restore " + op.view.DestinationName
+	return ""
 }
 
 // haltRestore stops an active restore if name matches its runningRestoreName.
@@ -228,7 +236,8 @@ func (s *Service) runRestorePlanRunner(ctx context.Context, row store.BackupDest
 
 	out, err := s.runShort(ctx, shortRun{
 		kind: "restore-plan", desc: "Homelab backup restore plan: " + row.Name, dest: d,
-		spec: runfile.Spec{RestorePlan: &req}, timeout: restorePlanTimeout, runnerArgs: []string{"--restore-plan"},
+		spec: runfile.Spec{RestorePlan: &req}, timeout: restorePlanTimeout,
+		runnerArgs: []string{"--restore-plan"}, stopOnCancel: true,
 	})
 	if err != nil {
 		return runfile.RestorePlanResult{}, err
@@ -256,7 +265,7 @@ func (s *Service) runRestorePlanRunner(ctx context.Context, row store.BackupDest
 
 // PlanRestore inspects the selected stack snapshots on restic destination id
 // and builds the folder checklist with sizes, default targets, missing-array
-// flags and D17 core-version compatibility checks.
+// flags, installed-stack guards (D13, D14), and D17 core-version checks.
 func (s *Service) PlanRestore(ctx context.Context, destID int64, in RestorePlanInput) (RestorePlan, error) {
 	row, err := s.destination(ctx, destID)
 	if err != nil {
@@ -306,13 +315,13 @@ func (s *Service) PlanRestore(ctx context.Context, destID int64, in RestorePlanI
 		Stacks:          make([]RestorePlanStack, 0, len(raw.Stacks)),
 	}
 	for _, rsk := range raw.Stacks {
-		ps := s.evaluatePlanStack(ctx, rsk, mounted, knownPools)
+		ps := s.evaluatePlanStack(ctx, rsk, mounted, knownPools, in.AllStacks)
 		plan.Stacks = append(plan.Stacks, ps)
 	}
 	return plan, nil
 }
 
-func (s *Service) evaluatePlanStack(ctx context.Context, rsk runfile.RestorePlanStack, mounted, knownPools []string) RestorePlanStack {
+func (s *Service) evaluatePlanStack(ctx context.Context, rsk runfile.RestorePlanStack, mounted, knownPools []string, allStacks bool) RestorePlanStack {
 	ps := RestorePlanStack{
 		Stack:      rsk.Stack,
 		SnapshotId: rsk.SnapshotID,
@@ -349,6 +358,7 @@ func (s *Service) evaluatePlanStack(ctx context.Context, rsk runfile.RestorePlan
 		ps.TakenAt = snap.TakenAt.UTC()
 	}
 
+	var instInfo stackbackup.InstalledRestoreInfo
 	if s.stacks != nil {
 		if err := s.stacks.CheckRestoreManifest(snap.Manifest, snap.MinVersion, snap.CoreVersion); err != nil {
 			if strings.HasPrefix(err.Error(), "Update this server") {
@@ -360,21 +370,47 @@ func (s *Service) evaluatePlanStack(ctx context.Context, rsk runfile.RestorePlan
 				ps.Error = err.Error()
 			}
 		}
-		if installed, err := s.stacks.IsInstalled(ctx, ps.Stack); err == nil && installed {
+		if info, ierr := s.stacks.InstalledRestoreInfo(ctx, ps.Stack, snap.Commit, ps.TakenAt); ierr == nil && info.Installed {
+			instInfo = info
 			ps.Installed = true
+			ps.StateDir = info.StateDir
+			ps.OnSystem = info.OnSystem
+			ps.HasPreviousCopy = info.HasPreviousCopy
+			ps.Autostart = info.Autostart
+			ps.Running = info.Running
+			ps.InstalledCommit = info.InstalledCommit
+			ps.NewerCommit = info.NewerCommit
 			if ps.ErrorCode == RestorePlanErrNone {
-				ps.ErrorCode = RestorePlanErrAlreadyInstalled
-				ps.Error = fmt.Sprintf("stack %q is already installed", ps.Stack)
+				if allStacks {
+					ps.ErrorCode = RestorePlanErrAlreadyInstalled
+					ps.Error = fmt.Sprintf("stack %q is already installed", ps.Stack)
+				} else if info.HasPreviousCopy {
+					ps.ErrorCode = RestorePlanErrPreviousCopy
+					ps.Error = fmt.Sprintf("stack %q already has a previous copy; remove or swap it back before restoring again", ps.Stack)
+				}
 			}
 		}
 	}
 
 	var defaultStateDir, stateMissing string
 	if s.stacks != nil {
-		defaultStateDir, stateMissing, _ = s.stacks.DefaultRestoreStateDir(ctx, ps.Stack)
+		if instInfo.Installed && instInfo.StateDir != "" {
+			defaultStateDir = instInfo.StateDir
+		} else {
+			defaultStateDir, stateMissing, _ = s.stacks.DefaultRestoreStateDir(ctx, ps.Stack)
+		}
 	}
 	for _, f := range snap.Folders {
-		defTarget, miss := defaultFolderTarget(f, defaultStateDir, stateMissing, mounted, knownPools)
+		var defTarget, miss string
+		if instInfo.Installed && f.Kind == FolderKindPathVariable {
+			defTarget = instInfo.PathValues[f.Variable]
+			if defTarget == "" {
+				defTarget = f.HostPath
+			}
+			miss = missingArrayMount(defTarget, mounted, knownPools)
+		} else {
+			defTarget, miss = defaultFolderTarget(f, defaultStateDir, stateMissing, mounted, knownPools)
+		}
 		ps.Folders = append(ps.Folders, RestorePlanFolder{
 			Key:              f.Key,
 			Label:            f.Label,
@@ -397,7 +433,7 @@ func defaultFolderTarget(f StackSnapshotFolder, defaultStateDir, stateMissing st
 			if rel == "" {
 				rel = f.Key
 			}
-			rel = strings.TrimPrefix(rel, "/")
+			rel = strings.TrimPrefix(path.Clean("/"+rel), "/")
 			target = filepath.Join(defaultStateDir, "root", filepath.FromSlash(rel))
 			return target, missingArrayMount(target, mounted, knownPools)
 		}
@@ -411,7 +447,9 @@ func defaultFolderTarget(f StackSnapshotFolder, defaultStateDir, stateMissing st
 }
 
 // StartRestore validates the selected stacks and folder targets, then launches
-// a single background operation that restores each stack in turn (D11, D12).
+// a single background operation that restores each stack in turn (D11, D12,
+// D13, D14). AllStacks skips already-installed stacks; explicitly selected
+// stacks restore onto already-installed stacks keeping <name>.old.
 func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStartInput) (BackupRestoreOperation, error) {
 	if s.stacks == nil {
 		return BackupRestoreOperation{}, invalid("invalid_restore", "stacks service is not available")
@@ -432,12 +470,13 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 		s.mu.Unlock()
 		return BackupRestoreOperation{}, ErrShuttingDown
 	}
-	if s.activeRestore != 0 {
+	if s.activeRestore != 0 || s.settingsRestoreDest != 0 {
 		s.mu.Unlock()
 		return BackupRestoreOperation{}, ErrRestoreRunning
 	}
 	s.mu.Unlock()
 
+	reqByStack := map[string]RestoreStackRequest{}
 	overridesByStack := map[string]map[string]RestoreFolderOverride{}
 	planReq := runfile.RestorePlanSpec{
 		ServerID:  strings.TrimSpace(in.ServerId),
@@ -450,6 +489,7 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 			Stack:      name,
 			SnapshotID: strings.TrimSpace(st.SnapshotId),
 		})
+		reqByStack[name] = st
 		if len(st.Folders) > 0 {
 			m := map[string]RestoreFolderOverride{}
 			for _, ov := range st.Folders {
@@ -498,6 +538,130 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 			return BackupRestoreOperation{}, invalid("invalid_snapshot", "%s: %v", snap.Stack, err)
 		}
 
+		stReq := reqByStack[snap.Stack]
+		if stReq.Stack == "" {
+			stReq = reqByStack[rsk.Stack]
+		}
+		ovs := overridesByStack[snap.Stack]
+		if ovs == nil {
+			ovs = overridesByStack[rsk.Stack]
+		}
+
+		info, err := s.stacks.InstalledRestoreInfo(ctx, snap.Stack, snap.Commit, snap.TakenAt)
+		if err != nil {
+			return BackupRestoreOperation{}, err
+		}
+
+		if info.Installed {
+			if in.AllStacks {
+				prepared = append(prepared, preparedRestoreStack{
+					stack:      snap.Stack,
+					snapshotID: rsk.SnapshotID,
+					snap:       snap,
+					installed:  true,
+					preErr:     fmt.Sprintf("stack %q is already installed", snap.Stack),
+				})
+				continue
+			}
+			if info.HasPreviousCopy {
+				if len(raw.Stacks) == 1 {
+					return BackupRestoreOperation{}, httpx.Conflict("previous_copy_exists",
+						"stack %q already has a previous copy; remove or swap it back before restoring again", snap.Stack)
+				}
+				prepared = append(prepared, preparedRestoreStack{
+					stack:      snap.Stack,
+					snapshotID: rsk.SnapshotID,
+					snap:       snap,
+					installed:  true,
+					preErr:     fmt.Sprintf("stack %q already has a previous copy; remove or swap it back before restoring again", snap.Stack),
+				})
+				continue
+			}
+			if info.NewerCommit && !stReq.RestoreVersion {
+				if len(raw.Stacks) == 1 {
+					return BackupRestoreOperation{}, httpx.Conflict("newer_stack_version",
+						"backup data for stack %q is from a newer commit than installed; tick Restore version to restore it", snap.Stack)
+				}
+				prepared = append(prepared, preparedRestoreStack{
+					stack:      snap.Stack,
+					snapshotID: rsk.SnapshotID,
+					snap:       snap,
+					installed:  true,
+					preErr:     fmt.Sprintf("backup data for stack %q is from a newer commit than installed; enable Restore version to restore it", snap.Stack),
+				})
+				continue
+			}
+
+			pathOverrides := map[string]string{}
+			folders := make([]preparedRestoreFolder, 0, len(snap.Folders))
+			for _, f := range snap.Folders {
+				ov, hasOv := ovs[f.Key]
+				skip := hasOv && ov.Skip
+				if f.Kind == FolderKindPathVariable {
+					target := strings.TrimSpace(ov.Target)
+					overridden := target != ""
+					if target == "" {
+						if stReq.RestoreSettings {
+							target = f.HostPath
+						} else if info.PathValues != nil && info.PathValues[f.Variable] != "" {
+							target = info.PathValues[f.Variable]
+						} else {
+							target = f.HostPath
+						}
+					}
+					target = filepath.Clean(target)
+					if !skip {
+						if !filepath.IsAbs(target) || target == "/" {
+							return BackupRestoreOperation{}, invalid("invalid_target",
+								"folder %q of stack %q has an invalid target path %q", f.Key, snap.Stack, target)
+						}
+						if miss := missingArrayMount(target, mounted, knownPools); miss != "" {
+							return BackupRestoreOperation{}, invalid("missing_array",
+								"folder %q of stack %q targets %s on missing array %s; change its target or skip it", f.Key, snap.Stack, target, miss)
+						}
+					}
+					if overridden && f.Variable != "" {
+						pathOverrides[f.Variable] = target
+					}
+					folders = append(folders, preparedRestoreFolder{
+						spec:         f,
+						targetPath:   target,
+						skip:         skip,
+						overridden:   overridden,
+						snapshotPath: f.SnapshotPath,
+					})
+				} else {
+					rel := path.Clean("/" + f.ContainerPath)
+					if rel == "/" || strings.Contains(rel, "..") {
+						return BackupRestoreOperation{}, invalid("invalid_snapshot",
+							"folder %q of stack %q has invalid container path %q", f.Key, snap.Stack, f.ContainerPath)
+					}
+					displayTarget := f.HostPath
+					if info.StateDir != "" {
+						displayTarget = filepath.Join(info.StateDir, "root", filepath.FromSlash(strings.TrimPrefix(rel, "/")))
+					}
+					folders = append(folders, preparedRestoreFolder{
+						spec:         f,
+						targetPath:   displayTarget,
+						skip:         skip,
+						snapshotPath: f.SnapshotPath,
+					})
+				}
+			}
+
+			prepared = append(prepared, preparedRestoreStack{
+				stack:           snap.Stack,
+				snapshotID:      rsk.SnapshotID,
+				snap:            snap,
+				installed:       true,
+				restoreSettings: stReq.RestoreSettings,
+				restoreVersion:  stReq.RestoreVersion,
+				pathOverrides:   pathOverrides,
+				folders:         folders,
+			})
+			continue
+		}
+
 		defaultStateDir, stateMissing, stateErr := s.stacks.DefaultRestoreStateDir(ctx, snap.Stack)
 		if stateErr != nil {
 			return BackupRestoreOperation{}, invalid("storage_unavailable", "%s: %v", snap.Stack, stateErr)
@@ -507,7 +671,6 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 				"stack %q's app-data array %s is not mounted", snap.Stack, stateMissing)
 		}
 
-		ovs := overridesByStack[snap.Stack]
 		folders := make([]preparedRestoreFolder, 0, len(snap.Folders))
 		for _, f := range snap.Folders {
 			defTarget, _ := defaultFolderTarget(f, defaultStateDir, stateMissing, mounted, knownPools)
@@ -551,13 +714,16 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 		s.mu.Unlock()
 		return BackupRestoreOperation{}, ErrShuttingDown
 	}
-	if s.activeRestore != 0 {
+	if s.activeRestore != 0 || s.settingsRestoreDest != 0 {
 		s.mu.Unlock()
 		return BackupRestoreOperation{}, ErrRestoreRunning
 	}
 	s.restoreSeq++
 	opID := s.restoreSeq
 	base := s.base
+	if base == nil {
+		base = context.Background()
+	}
 	opCtx, cancel := context.WithCancel(base)
 	items := make([]BackupRestoreStackItem, len(prepared))
 	for i, ps := range prepared {
@@ -578,6 +744,7 @@ func (s *Service) StartRestore(ctx context.Context, destID int64, in RestoreStar
 		items[i] = BackupRestoreStackItem{
 			Stack:      ps.stack,
 			SnapshotId: ps.snapshotID,
+			Installed:  ps.installed,
 			Result:     RestoreItemPending,
 			Phase:      RestorePhaseNone,
 			Folders:    fItems,
@@ -728,8 +895,10 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 		var err error
 		if ps.preErr != "" {
 			err = errors.New(ps.preErr)
+		} else if ps.installed {
+			err = s.restoreInstalledStack(ctx, op, i, destRow, ps)
 		} else {
-			err = s.restoreOneStack(ctx, op, i, destRow, ps)
+			err = s.restoreFreshStack(ctx, op, i, destRow, ps)
 		}
 		end := s.now().UTC()
 		s.mu.Lock()
@@ -740,7 +909,9 @@ func (s *Service) runRestoreOp(ctx context.Context, op *restoreOp, destRow store
 			op.view.Stacks[i].Result = RestoreItemSuccess
 			op.view.Stacks[i].Phase = RestorePhaseDone
 			succeeded++
-			allLinks = append(allLinks, ps.snap.Links...)
+			if !ps.installed {
+				allLinks = append(allLinks, ps.snap.Links...)
+			}
 		case ctx.Err() != nil || op.cancelled:
 			op.view.Stacks[i].Result = RestoreItemCancelled
 			op.view.Stacks[i].Error = "the restore was stopped"
@@ -798,7 +969,90 @@ func (s *Service) setRestorePhase(op *restoreOp, idx int, phase BackupRestorePha
 	s.mu.Unlock()
 }
 
-func (s *Service) restoreOneStack(ctx context.Context, op *restoreOp, idx int, destRow store.BackupDestination, ps preparedRestoreStack) error {
+func (s *Service) restoreInstalledStack(ctx context.Context, op *restoreOp, idx int, destRow store.BackupDestination, ps preparedRestoreStack) error {
+	sess, err := s.stacks.PrepareInstalledRestore(ctx, stackbackup.InstalledRestoreSpec{
+		Name:            ps.stack,
+		RestoreSettings: ps.restoreSettings,
+		RestoreVersion:  ps.restoreVersion,
+		Source:          ps.snap.Source,
+		URL:             ps.snap.URL,
+		Commit:          ps.snap.Commit,
+		Manifest:        ps.snap.Manifest,
+		MinVersion:      ps.snap.MinVersion,
+		Nixpkgs:         ps.snap.Nixpkgs,
+		NixpkgsRev:      ps.snap.NixpkgsRev,
+		Variables:       ps.snap.Variables,
+		Links:           ps.snap.Links,
+		AddedFolders:    ps.snap.AddedFolders,
+		Egress:          ps.snap.Egress,
+		TakenAt:         ps.snap.TakenAt,
+		PathOverrides:   ps.pathOverrides,
+	})
+	if err != nil {
+		return err
+	}
+
+	var toExtract []runfile.RestoreStackFolderSpec
+	writePaths := []string{sess.StagingDir()}
+	seenRW := map[string]bool{sess.StagingDir(): true}
+	folderIdxByTarget := map[string]int{}
+	sn := s.snapshots()
+	creator, hasCreator := sn.(subvolumeCreator)
+
+	for j, pf := range ps.folders {
+		if pf.skip {
+			continue
+		}
+		target := pf.targetPath
+		if pf.spec.Kind == FolderKindState {
+			rel := strings.TrimPrefix(path.Clean("/"+pf.spec.ContainerPath), "/")
+			target = filepath.Join(sess.StagingDir(), "root", filepath.FromSlash(rel))
+		} else {
+			if err := ensureRestoreTarget(ctx, pf, sn, creator, hasCreator); err != nil {
+				s.mu.Lock()
+				op.view.Stacks[idx].Folders[j].Result = BackupItemResult(runfile.ResultFailure)
+				op.view.Stacks[idx].Folders[j].Error = err.Error()
+				s.mu.Unlock()
+				sess.Abort(context.WithoutCancel(ctx))
+				return err
+			}
+			if !seenRW[target] {
+				seenRW[target] = true
+				writePaths = append(writePaths, target)
+			}
+		}
+		toExtract = append(toExtract, runfile.RestoreStackFolderSpec{
+			Key:          pf.spec.Key,
+			Label:        pf.spec.Label,
+			SnapshotPath: pf.snapshotPath,
+			TargetPath:   target,
+		})
+		folderIdxByTarget[target] = j
+	}
+
+	if len(toExtract) > 0 {
+		s.setRestorePhase(op, idx, RestorePhaseRestoringData)
+		if err := s.extractStackFolders(ctx, op, idx, destRow, ps, toExtract, writePaths, folderIdxByTarget); err != nil {
+			sess.Abort(context.WithoutCancel(ctx))
+			return err
+		}
+	}
+	if ctx.Err() != nil {
+		sess.Abort(context.WithoutCancel(ctx))
+		return ctx.Err()
+	}
+
+	s.setRestorePhase(op, idx, RestorePhaseStarting)
+	if err := sess.Commit(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	op.view.Stacks[idx].PreviousCopyPath = sess.PreviousDir()
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Service) restoreFreshStack(ctx context.Context, op *restoreOp, idx int, destRow store.BackupDestination, ps preparedRestoreStack) error {
 	name := ps.stack
 	installed, err := s.stacks.IsInstalled(ctx, name)
 	if err != nil {
@@ -1020,7 +1274,7 @@ func (s *Service) extractStackFolders(
 	}()
 
 	lctx, lcancel := context.WithTimeout(ctx, launchTimeout)
-	_, launchErr := s.launchWithCaps(lctx, unit, "Homelab backup restore: "+ps.stack, specPath, statePath, writePaths, nil, restoreRunnerCaps+" CAP_FSETID", false, "--restore-stacks")
+	_, launchErr := s.launchWithCaps(lctx, unit, "Homelab backup restore: "+ps.stack, specPath, statePath, writePaths, nil, restoreRunnerCaps, false, "--restore-stacks")
 	lcancel()
 	if launchErr != nil {
 		return fmt.Errorf("start restore runner: %w", launchErr)
@@ -1124,6 +1378,5 @@ func (s *Service) unitActive(ctx context.Context, unit string) (bool, error) {
 	if p == nil {
 		return false, errors.New("systemd returned no properties for " + unit)
 	}
-	state := p["ActiveState"]
-	return state == "active" || state == "activating" || state == "reloading", nil
+	return unitRunning(p["ActiveState"]), nil
 }

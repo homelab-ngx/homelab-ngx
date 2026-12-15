@@ -104,15 +104,6 @@
     latestRestore && (latestRestore.result === "running" || latestRestore.id !== dismissedRestoreId) ? latestRestore : null,
   );
 
-  let sawRunningRestore = false;
-  $effect(() => {
-    const running = latestRestore?.result === "running";
-    if (sawRunningRestore && !running) {
-      void markStale(client, "stacks", "backups");
-    }
-    sawRunningRestore = running;
-  });
-
   const askCancelRestore = (id: number) =>
     (confirm = {
       title: "Stop Restore",

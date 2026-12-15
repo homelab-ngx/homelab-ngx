@@ -71,15 +71,6 @@ type browseSnapshotIn struct {
 	Snapshot string `path:"snapshot"`
 }
 
-type installedRestoreIn struct {
-	Id   int64 `path:"id"`
-	Body InstalledRestoreRequest
-}
-
-type restoreJobIn struct {
-	Job string `path:"job"`
-}
-
 type restorePlanIn struct {
 	Id   int64 `path:"id"`
 	Body RestorePlanInput
@@ -307,41 +298,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 			"Errors: `400 invalid_snapshot`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
 	}, h.browseSnapshot)
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "getInstalledRestorePlan", Method: http.MethodGet,
-		Path: "/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan", Tags: tags,
-		Summary: "Check a stack snapshot against the installed stack and resolve folder targets and guards.",
-		Description: "Reports whether the stack is installed, whether a previous copy exists, whether the snapshot is from a newer stack commit, and each folder's default target. " +
-			"Errors: `400`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.",
-		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusBadGateway},
-	}, h.getInstalledRestorePlan)
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "startInstalledRestore", Method: http.MethodPost,
-		Path: "/backup-destinations/{id}/restore-installed", Tags: tags,
-		Summary:       "Restore a stack snapshot onto an already-installed stack.",
-		DefaultStatus: http.StatusAccepted,
-		Description: "Restores data into a fresh subvolume (or folder on /var), keeps the old state as `<name>.old`, optionally restores settings and version, follows Start at Boot and runs `backup.restored`. " +
-			"Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `409 previous_copy_exists`, `409 newer_stack_version`, `409 already_running`, `502 destination_unreachable`.",
-		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
-	}, h.startInstalledRestore)
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "getInstalledRestore", Method: http.MethodGet,
-		Path: "/backup-restores/installed/{job}", Tags: tags,
-		Summary: "Poll the state and outcome of an installed-stack restore job.",
-		Errors:  []int{http.StatusNotFound},
-	}, h.getInstalledRestore)
-	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
-		OperationID: "cancelInstalledRestore", Method: http.MethodPost,
-		Path: "/backup-restores/installed/{job}/cancel", Tags: tags,
-		Summary: "Cancel an in-flight installed-stack restore job.",
-		Errors:  []int{http.StatusNotFound},
-	}, h.cancelInstalledRestore)
 	h.registerSettingsRestore(a, tags)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "planBackupRestore", Method: http.MethodPost,
 		Path: "/backup-destinations/{id}/restore-plan", Tags: tags,
 		Summary:     "Inspect selected stack snapshots and build the restore folder checklist.",
-		Description: "Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core or targets on a missing array.",
+		Description: "Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core, targets on a missing array, and installed-stack guards (previous copy, newer commit).",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 	}, h.planRestore)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
@@ -350,7 +312,8 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Summary:       "Restore one, several or all stacks from a restic destination.",
 		DefaultStatus: http.StatusAccepted,
 		Description: "Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. " +
-			"Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running` or `409 shutting_down`.",
+			"Uninstalled stacks are installed from `stack.json`; explicitly picked installed stacks restore data into a fresh state directory and keep the old state as `<name>.old`. " +
+			"Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict},
 	}, h.startRestore)
 	httpx.Register(a, httpx.ScopeRead, read("listBackupRestores", http.MethodGet, "/backup-restores",
@@ -409,8 +372,6 @@ func problem(err error) error {
 		return httpx.Conflict("repository_exists", "%s", err)
 	case errors.Is(err, ErrConfirm):
 		return httpx.BadRequest("confirm_mismatch", "%s", err)
-	case errors.Is(err, ErrUnknownRestore):
-		return httpx.NotFound("unknown_restore", "%s", err)
 	case errors.Is(err, ErrRestoreRunning):
 		return httpx.Conflict("already_running", "%s", err)
 	case errors.Is(err, ErrRestoreNotRunning):
@@ -577,22 +538,6 @@ func (h *HTTP) browseStack(ctx context.Context, in *browseStackIn) (*httpx.Respo
 
 func (h *HTTP) browseSnapshot(ctx context.Context, in *browseSnapshotIn) (*httpx.Response[BrowseSnapshotDetail], error) {
 	return reply(h.svc.BrowseSnapshot(ctx, in.Id, in.Snapshot))
-}
-
-func (h *HTTP) getInstalledRestorePlan(ctx context.Context, in *browseSnapshotIn) (*httpx.Response[InstalledRestorePlan], error) {
-	return reply(h.svc.InstalledRestorePlan(ctx, in.Id, in.Snapshot))
-}
-
-func (h *HTTP) startInstalledRestore(ctx context.Context, in *installedRestoreIn) (*httpx.Response[InstalledRestoreJob], error) {
-	return reply(h.svc.StartInstalledRestore(ctx, in.Id, in.Body))
-}
-
-func (h *HTTP) getInstalledRestore(ctx context.Context, in *restoreJobIn) (*httpx.Response[InstalledRestoreJob], error) {
-	return reply(h.svc.GetInstalledRestore(ctx, in.Job))
-}
-
-func (h *HTTP) cancelInstalledRestore(ctx context.Context, in *restoreJobIn) (*httpx.Response[InstalledRestoreJob], error) {
-	return reply(h.svc.CancelInstalledRestore(ctx, in.Job))
 }
 
 func reply[T any](body T, err error) (*httpx.Response[T], error) {

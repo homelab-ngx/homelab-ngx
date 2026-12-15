@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -151,10 +152,30 @@ func (s *Service) RestoreServerSettings(ctx context.Context, destID int64, req S
 	if err != nil {
 		return ServerSettingsRestore{}, &BrowseUnreachableError{Msg: err.Error()}
 	}
-	if !s.settingsMu.TryLock() {
-		return ServerSettingsRestore{}, fmt.Errorf("%w: a settings restore", ErrAlreadyRunning)
+	s.mu.Lock()
+	if s.goingDown {
+		s.mu.Unlock()
+		return ServerSettingsRestore{}, ErrShuttingDown
 	}
-	defer s.settingsMu.Unlock()
+	if s.activeRestore != 0 || s.settingsRestoreDest != 0 {
+		s.mu.Unlock()
+		return ServerSettingsRestore{}, fmt.Errorf("%w: a restore", ErrAlreadyRunning)
+	}
+	s.settingsRestoreDest = destID
+	s.settingsRestoreName = row.Name
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.settingsRestoreDest = 0
+		s.settingsRestoreName = ""
+		s.mu.Unlock()
+	}()
+
+	unlock, lerr := s.lockDestinations(ctx, []int64{destID})
+	if lerr != nil {
+		return ServerSettingsRestore{}, lerr
+	}
+	defer unlock()
 
 	raw, err := s.readSnapshotMetaFile(ctx, row, destSpec, snapshotID, runfile.MetaServerFile)
 	if err != nil {
@@ -543,4 +564,62 @@ func (h *HTTP) restoreServerSettings(ctx context.Context, in *settingsRestoreIn)
 		return nil, problem(err)
 	}
 	return &settingsRestoreOut{Body: v}, nil
+}
+
+const restoreMetaTimeout = 2 * time.Minute
+
+// readSnapshotMetaFile reads one metadata file (runfile.MetaStackFile or
+// runfile.MetaServerFile) of a snapshot inside the runner's sandbox.
+func (s *Service) readSnapshotMetaFile(ctx context.Context, row store.BackupDestination, d runfile.Destination, snapshotID, file string) ([]byte, error) {
+	out, err := s.runShort(ctx, shortRun{
+		kind: "restore-meta", desc: "Homelab backup restore metadata: " + row.Name, dest: d,
+		spec:    runfile.Spec{Restore: &runfile.RestoreSpec{Snapshot: snapshotID, MetaFile: file}},
+		timeout: restoreMetaTimeout, runnerArgs: []string{"--restore"}, stopOnCancel: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if out.readErr != nil {
+		msg := "reading snapshot metadata left no result"
+		if out.runErr != nil {
+			msg = "reading snapshot metadata failed: " + out.runErr.Error()
+		}
+		return nil, &BrowseUnreachableError{Msg: msg}
+	}
+	st := out.state
+	if st.Restore == nil {
+		msg := st.Error
+		if msg == "" {
+			msg = "reading snapshot metadata left no result"
+		}
+		return nil, &BrowseUnreachableError{Msg: msg}
+	}
+	if st.Restore.Status != runfile.RestoreStatusOK {
+		return nil, restoreStatusError(*st.Restore)
+	}
+	if out.metaErr != nil {
+		return nil, fmt.Errorf("read restored %s: %w", path.Base(file), out.metaErr)
+	}
+	return out.meta, nil
+}
+
+func restoreStatusError(res runfile.RestoreResult) error {
+	msg := res.Error
+	if msg == "" {
+		msg = "could not restore from the backup repository"
+	}
+	switch res.Status {
+	case runfile.RestoreStatusNotFound:
+		return &BrowseNotFoundError{Code: "unknown_snapshot", Msg: msg}
+	case runfile.RestoreStatusRepoNotFound:
+		return invalid("repository_not_found", "%s", msg)
+	case runfile.RestoreStatusWrongPass:
+		return invalid("wrong_password", "%s", msg)
+	case runfile.RestoreStatusOldFormat:
+		return invalid("unsupported_repository_format", "%s", msg)
+	case runfile.RestoreStatusUnreachable:
+		return &BrowseUnreachableError{Msg: msg}
+	default:
+		return errors.New(msg)
+	}
 }

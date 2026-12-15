@@ -26,6 +26,8 @@ func restoreCmd() *cli.Command {
 			&cli.BoolFlag{Name: "all", Usage: "restore all stacks of the selected server at their latest snapshot"},
 			&cli.StringSliceFlag{Name: "target", Usage: "override a folder target as <stack>:<key>=<path> (repeatable)"},
 			&cli.StringSliceFlag{Name: "skip", Usage: "skip restoring a folder as <stack>:<key> (repeatable)"},
+			&cli.BoolFlag{Name: "restore-settings", Usage: "for installed stacks, also restore variables, links, added folders and egress"},
+			&cli.BoolFlag{Name: "restore-version", Usage: "for installed stacks, also restore the stack commit and nixpkgs revision"},
 			&cli.BoolFlag{Name: "plan", Usage: "show the folder checklist, sizes and compatibility checks without restoring"},
 			&cli.BoolFlag{Name: "no-wait", Usage: "start the restore and return without waiting for it to finish"},
 		},
@@ -73,14 +75,18 @@ func restoreCmd() *cli.Command {
 			if err != nil {
 				return err
 			}
+			restoreSettings := c.Bool("restore-settings")
+			restoreVersion := c.Bool("restore-version")
 			reqs := make([]backups.RestoreStackRequest, 0, len(selections))
 			seen := map[string]bool{}
 			for _, sel := range selections {
 				seen[sel.Stack] = true
 				reqs = append(reqs, backups.RestoreStackRequest{
-					Stack:      sel.Stack,
-					SnapshotId: sel.SnapshotId,
-					Folders:    overrides[sel.Stack],
+					Stack:           sel.Stack,
+					SnapshotId:      sel.SnapshotId,
+					RestoreSettings: restoreSettings,
+					RestoreVersion:  restoreVersion,
+					Folders:         overrides[sel.Stack],
 				})
 			}
 			// Carry folder overrides for stacks selected via --all too.
@@ -290,7 +296,14 @@ func printRestorePlan(p backups.RestorePlan) error {
 		if snap == "" {
 			snap = st.SnapshotId
 		}
-		fmt.Fprintf(os.Stdout, "\nStack %s (snapshot %s, core %s)\n", st.Stack, dash(snap), dash(st.CoreVersion))
+		mode := "install"
+		if st.Installed {
+			mode = "installed"
+		}
+		fmt.Fprintf(os.Stdout, "\nStack %s (%s, snapshot %s, core %s)\n", st.Stack, mode, dash(snap), dash(st.CoreVersion))
+		if st.Installed && st.NewerCommit {
+			fmt.Fprintln(os.Stdout, "  Note: snapshot is from a newer commit than installed (pass --restore-version to restore it)")
+		}
 		if st.Error != "" {
 			fmt.Fprintf(os.Stdout, "  Blocked: %s\n", st.Error)
 		}
@@ -380,6 +393,11 @@ func restoreStackLine(st backups.BackupRestoreStackItem) string {
 		return fmt.Sprintf("%s: %s", st.Stack, st.Phase)
 	case backups.RestoreItemFailure:
 		return fmt.Sprintf("%s: failed (%s)", st.Stack, st.Error)
+	case backups.RestoreItemSuccess:
+		if st.PreviousCopyPath != "" {
+			return fmt.Sprintf("%s: success (previous copy kept at %s)", st.Stack, st.PreviousCopyPath)
+		}
+		return fmt.Sprintf("%s: %s", st.Stack, st.Result)
 	default:
 		return fmt.Sprintf("%s: %s", st.Stack, st.Result)
 	}

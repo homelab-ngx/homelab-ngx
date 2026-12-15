@@ -4,14 +4,15 @@
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import { bytes, stamp } from "#lib/format.ts";
-  import type {
-    Destination,
-    RestoreFolderOverride,
-    RestoreOperation,
-    RestorePlan,
-    RestorePlanFolder,
-    RestorePlanStack,
-    RestoreStackRequest,
+  import {
+    shortRev,
+    type Destination,
+    type RestoreFolderOverride,
+    type RestoreOperation,
+    type RestorePlan,
+    type RestorePlanFolder,
+    type RestorePlanStack,
+    type RestoreStackRequest,
   } from "#lib/backups.ts";
 
   interface Props {
@@ -32,8 +33,10 @@
   let submitting = $state(false);
   let error = $state("");
 
-  /** Per-stack editable selection and per-folder target/skip draft keyed by `${stack}::${key}`. */
+  /** Per-stack editable selection, installed-restore toggles, and per-folder target/skip draft keyed by `${stack}::${key}`. */
   let selectedStacks = $state<Record<string, boolean>>({});
+  let restoreSettings = $state<Record<string, boolean>>({});
+  let restoreVersion = $state<Record<string, boolean>>({});
   let folderTargets = $state<Record<string, string>>({});
   let folderSkips = $state<Record<string, boolean>>({});
 
@@ -41,10 +44,14 @@
 
   function initDrafts(p: RestorePlan) {
     const nextSel: Record<string, boolean> = {};
+    const nextSettings: Record<string, boolean> = {};
+    const nextVersion: Record<string, boolean> = {};
     const nextTargets: Record<string, string> = {};
     const nextSkips: Record<string, boolean> = {};
     for (const st of p.stacks) {
       nextSel[st.stack] = st.error_code === "";
+      nextSettings[st.stack] = false;
+      nextVersion[st.stack] = false;
       for (const f of st.folders) {
         const k = fKey(st.stack, f.key);
         nextTargets[k] = f.default_target;
@@ -52,6 +59,8 @@
       }
     }
     selectedStacks = nextSel;
+    restoreSettings = nextSettings;
+    restoreVersion = nextVersion;
     folderTargets = nextTargets;
     folderSkips = nextSkips;
   }
@@ -103,6 +112,7 @@
   function folderNeedsFix(stack: RestorePlanStack, f: RestorePlanFolder): boolean {
     const k = fKey(stack.stack, f.key);
     if (folderSkips[k]) return false;
+    if (stack.installed && f.kind !== "path_variable") return false;
     const target = (folderTargets[k] ?? "").trim();
     if (!target || !target.startsWith("/") || target === "/") return true;
     if (f.missing_array && target === f.default_target) return true;
@@ -115,6 +125,9 @@
     if (restorableStacks.length === 0) return "No restorable stacks are available in this backup.";
     if (chosenStacks.length === 0) return "Select at least one stack to restore.";
     for (const st of chosenStacks) {
+      if (st.installed && st.newer_commit && !restoreVersion[st.stack]) {
+        return `Tick Restore Version for ${st.stack} (snapshot is from a newer commit).`;
+      }
       for (const f of st.folders) {
         if (folderNeedsFix(st, f)) {
           return f.missing_array
@@ -145,16 +158,22 @@
         for (const f of st.folders) {
           const k = fKey(st.stack, f.key);
           const skip = !!folderSkips[k];
-          const target = (folderTargets[k] ?? "").trim();
+          const editable = !st.installed || f.kind === "path_variable";
+          const target = editable ? (folderTargets[k] ?? "").trim() : "";
           if (skip || (target && target !== f.default_target)) {
             folders.push({ key: f.key, target: target || undefined, skip });
           }
         }
-        return {
+        const req: RestoreStackRequest = {
           stack: st.stack,
           snapshot_id: st.snapshot_id,
           folders: folders.length > 0 ? folders : undefined,
         };
+        if (st.installed) {
+          if (restoreSettings[st.stack]) req.restore_settings = true;
+          if (restoreVersion[st.stack]) req.restore_version = true;
+        }
+        return req;
       });
       const op = await call<RestoreOperation>(
         api.POST("/backup-destinations/{id}/restore", {
@@ -207,7 +226,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs text-muted">
           <Help label="Folder Targets">
-            State folders go to the default app-data array. Path-variable folders return to their old path unless changed or skipped.
+            State folders go to the default app-data array (or a fresh copy beside an installed stack). Path-variable folders return to their path unless changed or skipped.
           </Help>
         </div>
         {#if restorableStacks.length > 1}
@@ -252,10 +271,14 @@
                 {/if}
                 {#if st.error_code === "update_required"}
                   <Pill tone="bad">update required</Pill>
+                {:else if st.error_code === "previous_copy_exists"}
+                  <Pill tone="warn">previous copy</Pill>
                 {:else if st.error_code === "already_installed"}
                   <Pill tone="warn">installed</Pill>
                 {:else if st.error_code}
                   <Pill tone="bad">unavailable</Pill>
+                {:else if st.installed}
+                  <Pill tone="info">installed</Pill>
                 {:else}
                   <Pill tone="ok">ready</Pill>
                 {/if}
@@ -263,62 +286,131 @@
             </div>
 
             {#if st.error}
-              <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-1.5 text-xs text-bad">{st.error}</p>
-            {:else if checked && st.folders.length > 0}
-              <div class="mt-3 overflow-x-auto rounded-md border border-line">
-                <table class="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr class="border-b border-line bg-sunken">
-                      <th scope="col" class="label px-2.5 py-1.5">Restore</th>
-                      <th scope="col" class="label px-2.5 py-1.5">Folder</th>
-                      <th scope="col" class="label px-2.5 py-1.5">Size</th>
-                      <th scope="col" class="label px-2.5 py-1.5">Target</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {#each st.folders as f (f.key)}
-                      {@const k = fKey(st.stack, f.key)}
-                      {@const skipped = !!folderSkips[k]}
-                      {@const needsFix = folderNeedsFix(st, f)}
-                      <tr class="border-b border-line align-top last:border-0">
-                        <td class="w-px px-2.5 py-2 whitespace-nowrap">
-                          <input
-                            type="checkbox"
-                            class="accent-accent"
-                            aria-label="Restore {f.label} for {st.stack}"
-                            checked={!skipped}
-                            disabled={submitting}
-                            onchange={(e) => (folderSkips[k] = !(e.currentTarget as HTMLInputElement).checked)}
-                          />
-                        </td>
-                        <td class="px-2.5 py-2 whitespace-nowrap">
-                          <div class="font-medium">{f.label || f.key}</div>
-                          <div class="text-muted">{f.kind === "path_variable" ? f.variable || f.key : "State"}</div>
-                        </td>
-                        <td class="px-2.5 py-2 whitespace-nowrap tabular-nums">
-                          {bytes(f.size_bytes)}
-                        </td>
-                        <td class="px-2.5 py-2">
-                          <input
-                            type="text"
-                            class="input w-full {needsFix ? 'border-warn' : ''}"
-                            aria-label="Target path for {f.label} in {st.stack}"
-                            disabled={skipped || submitting}
-                            bind:value={folderTargets[k]}
-                          />
-                          {#if skipped}
-                            <div class="mt-1 text-muted">Skipped</div>
-                          {:else if f.missing_array && folderTargets[k]?.trim() === f.default_target}
-                            <div class="mt-1 text-warn">Array {f.missing_array_path} is not mounted. Change the target or skip.</div>
-                          {/if}
-                        </td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
+              <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-1.5 text-xs text-bad">
+                {st.error}
+                {#if st.error_code === "previous_copy_exists"}
+                  <a class="ml-1 underline" href="/stacks/{encodeURIComponent(st.stack)}">Go to Stack</a>
+                {/if}
+              </p>
             {:else if checked}
-              <p class="mt-2 text-xs text-muted">No data folders in this snapshot.</p>
+              {#if st.installed}
+                <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
+                  <dt class="text-muted">Installed Version</dt>
+                  <dd title={st.installed_commit}>{shortRev(st.installed_commit ?? "")}</dd>
+                  <dt class="text-muted">Backup Version</dt>
+                  <dd title={st.commit}>{shortRev(st.commit ?? "")}</dd>
+                  {#if st.state_dir}
+                    <dt class="text-muted">State Folder</dt>
+                    <dd class="truncate sm:col-span-3" title={st.state_dir}>{st.state_dir}</dd>
+                  {/if}
+                </dl>
+
+                <fieldset class="mt-3 space-y-1.5 text-xs">
+                  <legend class="font-semibold">Options</legend>
+                  <label class="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 accent-accent"
+                      aria-label="Restore Settings for {st.stack}"
+                      disabled={submitting}
+                      bind:checked={restoreSettings[st.stack]}
+                    />
+                    <span>
+                      <Help label="Restore Settings">
+                        Replace this stack's variables, links, added folders and outbound access from the backup.
+                      </Help>
+                    </span>
+                  </label>
+                  <label class="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 accent-accent"
+                      aria-label="Restore Version for {st.stack}"
+                      disabled={submitting}
+                      bind:checked={restoreVersion[st.stack]}
+                    />
+                    <span>
+                      <Help label="Restore Version">
+                        Build and run the backup's stack commit and nixpkgs revision instead of the installed one.
+                      </Help>
+                    </span>
+                  </label>
+                </fieldset>
+              {/if}
+
+              {#if st.folders.length > 0}
+                <div class="mt-3 overflow-x-auto rounded-md border border-line">
+                  <table class="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr class="border-b border-line bg-sunken">
+                        <th scope="col" class="label px-2.5 py-1.5">Restore</th>
+                        <th scope="col" class="label px-2.5 py-1.5">Folder</th>
+                        <th scope="col" class="label px-2.5 py-1.5">Size</th>
+                        <th scope="col" class="label px-2.5 py-1.5">Target</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {#each st.folders as f (f.key)}
+                        {@const k = fKey(st.stack, f.key)}
+                        {@const skipped = !!folderSkips[k]}
+                        {@const needsFix = folderNeedsFix(st, f)}
+                        {@const targetEditable = !st.installed || f.kind === "path_variable"}
+                        <tr class="border-b border-line align-top last:border-0">
+                          <td class="w-px px-2.5 py-2 whitespace-nowrap">
+                            <input
+                              type="checkbox"
+                              class="accent-accent"
+                              aria-label="Restore {f.label} for {st.stack}"
+                              checked={!skipped}
+                              disabled={submitting}
+                              onchange={(e) => (folderSkips[k] = !(e.currentTarget as HTMLInputElement).checked)}
+                            />
+                          </td>
+                          <td class="px-2.5 py-2 whitespace-nowrap">
+                            <div class="font-medium">{f.label || f.key}</div>
+                            <div class="text-muted">{f.kind === "path_variable" ? f.variable || f.key : "State"}</div>
+                          </td>
+                          <td class="px-2.5 py-2 whitespace-nowrap tabular-nums">
+                            {bytes(f.size_bytes)}
+                          </td>
+                          <td class="px-2.5 py-2">
+                            {#if targetEditable}
+                              <input
+                                type="text"
+                                class="input w-full {needsFix ? 'border-warn' : ''}"
+                                aria-label="Target path for {f.label} in {st.stack}"
+                                disabled={skipped || submitting}
+                                bind:value={folderTargets[k]}
+                              />
+                            {:else}
+                              <span class="block max-w-xs truncate text-muted" title={f.default_target}>
+                                {f.default_target || "–"}
+                              </span>
+                            {/if}
+                            {#if skipped}
+                              <div class="mt-1 text-muted">Skipped</div>
+                            {:else if f.missing_array && folderTargets[k]?.trim() === f.default_target}
+                              <div class="mt-1 text-warn">Array {f.missing_array_path} is not mounted. Change the target or skip.</div>
+                            {/if}
+                          </td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {:else}
+                <p class="mt-2 text-xs text-muted">No data folders in this snapshot.</p>
+              {/if}
+
+              {#if st.installed}
+                <p class="mt-2 text-xs text-muted">
+                  {#if st.autostart}
+                    Old state stays as {st.stack}.old until removed.
+                  {:else}
+                    Start at Boot is off; {st.stack} stays stopped.
+                  {/if}
+                </p>
+              {/if}
             {/if}
           </div>
         {/each}

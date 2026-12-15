@@ -3,6 +3,7 @@
 package stackbackup
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -155,4 +156,15 @@ type InstalledRestoreSpec struct {
 	// restore checklist. Applied to restored variables when RestoreSettings is
 	// true.
 	PathOverrides map[string]string
+}
+
+// RestoreSession is the active staging handle returned by
+// PrepareInstalledRestore. While open, it holds the stack's operation lease
+// and staging directory; the caller must finish it with Commit or Abort.
+type RestoreSession interface {
+	StagingDir() string
+	PreviousDir() string
+	Autostart() bool
+	Commit(ctx context.Context) error
+	Abort(ctx context.Context)
 }

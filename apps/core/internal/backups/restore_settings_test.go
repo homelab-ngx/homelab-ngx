@@ -142,7 +142,7 @@ func TestRestoreServerSettings(t *testing.T) {
 	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/restore-settings", here.Id), reqBody, &out); code != 200 {
 		t.Fatalf("restore-settings = %d %v", code, m)
 	}
-	if len(*specs) != 1 || (*specs)[0].MetaFile != runfile.MetaServerFile || (*specs)[0].Snapshot != "cccc3333" || len((*specs)[0].Folders) != 0 {
+	if len(*specs) != 1 || (*specs)[0].MetaFile != runfile.MetaServerFile || (*specs)[0].Snapshot != "cccc3333" {
 		t.Fatalf("runner specs = %+v", *specs)
 	}
 	if out.Result != SettingsRestored || out.ServerName != "homelab" || out.CoreVersion != "0.7.9" || len(out.Sections) != 5 {

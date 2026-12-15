@@ -1,30 +1,21 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/stackbackup"
-	"homelab-ngx.com/core/internal/storage"
 )
-
-type fakeRestoreAppData struct {
-	info storage.AppDataInfo
-}
-
-func (f fakeRestoreAppData) AppDataInfo(context.Context) storage.AppDataInfo { return f.info }
-func (f fakeRestoreAppData) AppDataPath() string                             { return f.info.Path }
-func (f fakeRestoreAppData) CreateAppDataSubvolume(_ context.Context, path string) error {
-	return os.MkdirAll(path, 0o700)
-}
-func (f fakeRestoreAppData) DeleteAppDataSubvolume(_ context.Context, path string) error {
-	return os.RemoveAll(path)
-}
 
 func TestCheckRestoreManifestVersionRefusal(t *testing.T) {
 	t.Parallel()
@@ -151,45 +142,67 @@ func TestInstallFromBackupSealsVariablesAndPinsCommit(t *testing.T) {
 	}
 }
 
-func TestDefaultRestoreStateDir(t *testing.T) {
+func TestStackLockHTTPPreservesMaskedUnits(t *testing.T) {
 	t.Parallel()
-	svc, _, _ := newRuntime(t)
 	ctx := context.Background()
-
-	// Without app-data configured, falls back to host.StateDir/<stack>.
-	dir, missing, err := svc.DefaultRestoreStateDir(ctx, "fresh")
-	if err != nil || missing != "" || dir != filepath.Join(svc.host.StateDir, "fresh") {
-		t.Fatalf("default without appData = (%q, %q, %v)", dir, missing, err)
+	svc, src, _ := newServiceOn(t)
+	rev := "1111111111111111111111111111111111111111"
+	const twoSvcManifest = `{
+		"version":"1.0","name":"media","nixpkgs":"nixos-unstable",
+		"services":[{"unit":"plex.service"},{"unit":"jellyfin.service"}]
+	}`
+	src.set(rev, twoSvcManifest)
+	if _, err := svc.Add(ctx, "github:example/stack-media", "media"); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if _, err := svc.Approve(ctx, "media", rev); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	disabled := []string{"jellyfin.service"}
+	if _, err := svc.SetEnabled(ctx, "media", StackEnabledSet{Disabled: &disabled}); err != nil {
+		t.Fatalf("SetEnabled: %v", err)
 	}
 
-	// With mounted app-data array, targets <appData>/<stack>.
-	cachePath := filepath.Join(t.TempDir(), "appdata", "stacks")
-	svc.UseAppData(fakeRestoreAppData{info: storage.AppDataInfo{Path: cachePath, MountPath: "/cache", Mounted: true}})
-	dir, missing, err = svc.DefaultRestoreStateDir(ctx, "fresh")
-	if err != nil || missing != "" || dir != filepath.Join(cachePath, "fresh") {
-		t.Fatalf("default with mounted appData = (%q, %q, %v)", dir, missing, err)
+	mux1 := http.NewServeMux()
+	NewHTTP(svc).Register(httpx.APIs{Operator: httpx.NewAPI(mux1, "test", "1")})
+
+	rec := httptest.NewRecorder()
+	mux1.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stacks-lock", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/stacks-lock = %d: %s", rec.Code, rec.Body.String())
+	}
+	var lock StackLock
+	if err := json.Unmarshal(rec.Body.Bytes(), &lock); err != nil {
+		t.Fatalf("decode lock: %v", err)
+	}
+	if len(lock.Stacks) != 1 || !slices.Equal(lock.Stacks[0].MaskedUnits, []string{"jellyfin.service"}) {
+		t.Fatalf("GET /api/stacks-lock masked_units = %+v, want [jellyfin.service]", lock.Stacks)
 	}
 
-	// With unmounted app-data array, flags missingArray.
-	svc.UseAppData(fakeRestoreAppData{info: storage.AppDataInfo{Path: "/cache/appdata/stacks", MountPath: "/cache", Mounted: false}})
-	dir, missing, err = svc.DefaultRestoreStateDir(ctx, "fresh")
-	if err != nil || dir != "" || missing != "/cache" {
-		t.Fatalf("default with unmounted appData = (%q, %q, %v), want missing /cache", dir, missing, err)
+	// Restoring that lock over HTTP on a fresh daemon must preserve masked_units.
+	svc2, _, _ := newServiceOn(t)
+	mux2 := http.NewServeMux()
+	NewHTTP(svc2).Register(httpx.APIs{Operator: httpx.NewAPI(mux2, "test", "1")})
+	body, err := json.Marshal(StackRestore{
+		Version: lock.Version,
+		Stacks:  lock.Stacks,
+		Start:   []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestPrepareRestoreStateDirScaffoldsRoot(t *testing.T) {
-	t.Parallel()
-	svc, _, _ := newRuntime(t)
-	ctx := context.Background()
-
-	dir, created, err := svc.PrepareRestoreStateDir(ctx, "pgcheck")
-	if err != nil || !created {
-		t.Fatalf("PrepareRestoreStateDir = (%q, %v, %v), want created", dir, created, err)
+	rec2 := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/stacks-lock/restore", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	mux2.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /api/stacks-lock/restore = %d: %s", rec2.Code, rec2.Body.String())
 	}
-	for _, rel := range []string{"root/usr", "root/etc/os-release", "root/var/lib"} {
-		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
-			t.Errorf("missing scaffolded %s: %v", rel, err)
-		}
+	l2, err := svc2.CurrentLock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l2.Stacks) != 1 || !slices.Equal(l2.Stacks[0].MaskedUnits, []string{"jellyfin.service"}) {
+		t.Fatalf("restored lock masked_units = %+v, want [jellyfin.service]", l2.Stacks)
 	}
 }

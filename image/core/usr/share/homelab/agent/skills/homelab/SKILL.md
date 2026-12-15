@@ -24,11 +24,10 @@ homelab services status          # every service unit of every stack, as <stack>
 homelab doctor                   # host checks: daemon, caddy, disk, bcachefs, arrays, failed units, SMART, tunnel
 homelab backup status            # each backup's last and next run
 homelab backup browse <dest> [server] [stack]  # list servers, stacks, snapshots and folder sizes in a restic destination
-homelab backup restore-stack <dest> <snapshot> # restore a snapshot onto an installed stack (keeps old state as <name>.old)
 homelab backup restore-settings <dest> <snapshot> --section <name>|--all # replace this server's arrays, ssh_keys, host_settings, notifications or backups with a server snapshot's
 homelab backup preview <backup>  # start a comparison with the destinations that copies nothing; read it with: backup preview-show <backup>
 homelab backup cancel <backup>   # stop its run or preview; files already copied stay
-homelab backup restore <dest>    # restore one, several or all stacks from a restic destination (--plan, --stack, --all, --target, --skip)
+homelab backup restore [flags] <dest> # restore one, several or all stacks (--plan, --stack, --all, --target, --skip, --restore-settings, --restore-version; installed stacks keep old state as <name>.old)
 ```
 
 `update_state` is `up_to_date`, `commits_available` (an approved commit is

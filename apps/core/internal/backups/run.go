@@ -332,11 +332,8 @@ func (cfg *shortRun) assignNames(now int64) (unit, dir string) {
 	switch cfg.kind {
 	case "test":
 		return fmt.Sprintf("homelab-backup-test-%d", cfg.dest.ID), fmt.Sprintf("test-%d-%d", cfg.dest.ID, now)
-	case "browse":
+	case "browse", "restore-meta":
 		seq = browseSeq.Add(1)
-		prefix += fmt.Sprintf("-%d", cfg.dest.ID)
-	case "restore", "restore-meta":
-		seq = restoreSeq.Add(1)
 		prefix += fmt.Sprintf("-%d", cfg.dest.ID)
 	default: // probe or restore-plan
 		seq = probeSeq.Add(1)
@@ -1109,7 +1106,6 @@ func (s *Service) Busy(ctx context.Context) []string {
 			out = append(out, "backup "+name)
 		}
 	}
-	out = append(out, s.runningInstalledRestores()...)
 	if name := s.runningRestoreName(); name != "" {
 		out = append(out, name)
 	}

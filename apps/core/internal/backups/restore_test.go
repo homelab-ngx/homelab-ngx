@@ -41,30 +41,6 @@ func waitRestoreDone(t *testing.T, svc *Service, id int64) BackupRestoreOperatio
 	return op
 }
 
-func TestMissingArrayMountDetection(t *testing.T) {
-	t.Parallel()
-	mounted := []string{"/pool", "/cache"}
-	known := []string{"/pool", "/pool2", "/cache"}
-
-	cases := []struct {
-		path string
-		want string
-	}{
-		{"/pool/pgcheck", ""},
-		{"/cache/appdata/stacks/pgcheck/root/var/backup", ""},
-		{"/pool2/media", "/pool2"},
-		{"/pool3/other", "/pool3"},
-		{"/cache2/data", "/cache2"},
-		{"/var/mnt/oldpool/data", "/var/mnt/oldpool"},
-		{"/var/lib/homelab/appdata/stacks/pgcheck", ""},
-	}
-	for _, tc := range cases {
-		if got := missingArrayMount(tc.path, mounted, known); got != tc.want {
-			t.Errorf("missingArrayMount(%q) = %q, want %q", tc.path, got, tc.want)
-		}
-	}
-}
-
 func addRestoreResticDest(h *harness, name, repo string) Destination {
 	h.t.Helper()
 	return h.dest(DestinationInput{

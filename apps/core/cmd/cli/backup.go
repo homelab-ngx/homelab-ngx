@@ -407,7 +407,6 @@ func backupCmd() *cli.Command {
 				},
 			},
 			browseCmd(),
-			restoreInstalledCmd(),
 			restoreSettingsCmd(),
 			destCmd(),
 			restoreCmd(),

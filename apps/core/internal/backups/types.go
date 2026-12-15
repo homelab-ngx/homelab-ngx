@@ -824,85 +824,7 @@ type BrowseServerSection struct {
 	Count int                     `json:"count"`
 }
 
-// InstalledRestoreStatus is the status of an installed-stack restore job.
-type InstalledRestoreStatus string
-
-const (
-	InstalledRestoreRunning   InstalledRestoreStatus = "running"
-	InstalledRestoreSuccess   InstalledRestoreStatus = "success"
-	InstalledRestoreFailure   InstalledRestoreStatus = "failure"
-	InstalledRestoreCancelled InstalledRestoreStatus = "cancelled"
-)
-
-// InstalledRestorePlan inspects a stack snapshot against the host's installed
-// stack (if any) so the UI and CLI can show defaults, blockers and guards
-// before starting a restore (D13, D14, D17).
-type InstalledRestorePlan struct {
-	DestinationId   int64                        `json:"destination_id"`
-	SnapshotId      string                       `json:"snapshot_id"`
-	Stack           string                       `json:"stack"`
-	Installed       bool                         `json:"installed"`
-	StateDir        string                       `json:"state_dir,omitempty"`
-	OnSystem        bool                         `json:"on_system,omitempty"`
-	HasPreviousCopy bool                         `json:"has_previous_copy"`
-	Autostart       bool                         `json:"autostart"`
-	Running         bool                         `json:"running"`
-	InstalledCommit string                       `json:"installed_commit,omitempty"`
-	SnapshotCommit  string                       `json:"snapshot_commit,omitempty"`
-	NewerCommit     bool                         `json:"newer_commit"`
-	NewerFormat     bool                         `json:"newer_format"`
-	CoreVersion     string                       `json:"core_version,omitempty"`
-	Folders         []InstalledRestorePlanFolder `json:"folders"`
-}
-
-// InstalledRestorePlanFolder is one folder in an installed-stack restore plan.
-type InstalledRestorePlanFolder struct {
-	Key                string `json:"key"`
-	Label              string `json:"label"`
-	Kind               string `json:"kind"`
-	Variable           string `json:"variable,omitempty"`
-	ContainerPath      string `json:"container_path,omitempty"`
-	SnapshotPath       string `json:"snapshot_path"`
-	DefaultTarget      string `json:"default_target"`
-	TargetMissingArray bool   `json:"target_missing_array,omitempty"`
-	Size               int64  `json:"size"`
-	Files              int64  `json:"files"`
-}
-
-// InstalledRestoreRequest starts restoring a snapshot onto an installed stack.
-type InstalledRestoreRequest struct {
-	Snapshot        string                         `json:"snapshot" minLength:"6" maxLength:"64" doc:"Snapshot id (or short id) to restore."`
-	Stack           string                         `json:"stack,omitempty" doc:"Optional target installed stack name; defaults to stack.json's stack name."`
-	RestoreSettings bool                           `json:"restore_settings,omitempty" doc:"Restore variables, links, added folders and egress from stack.json."`
-	RestoreVersion  bool                           `json:"restore_version,omitempty" doc:"Restore the snapshot's stack commit and nixpkgs revision."`
-	Folders         []InstalledRestoreFolderChoice `json:"folders,omitempty" doc:"Optional per-folder choices (skip or custom target path for path variables)."`
-}
-
-// InstalledRestoreFolderChoice skips a folder or changes a path-variable folder's target.
-type InstalledRestoreFolderChoice struct {
-	Key    string `json:"key" minLength:"1"`
-	Skip   bool   `json:"skip,omitempty"`
-	Target string `json:"target,omitempty"`
-}
-
-// InstalledRestoreJob reports the state and outcome of an installed-stack restore.
-type InstalledRestoreJob struct {
-	Id               string                 `json:"id"`
-	DestinationId    int64                  `json:"destination_id"`
-	SnapshotId       string                 `json:"snapshot_id"`
-	Stack            string                 `json:"stack"`
-	Status           InstalledRestoreStatus `json:"status" enum:"running,success,failure,cancelled"`
-	Phase            string                 `json:"phase"`
-	Error            string                 `json:"error,omitempty"`
-	StartedAt        time.Time              `json:"started_at"`
-	FinishedAt       *time.Time             `json:"finished_at,omitempty"`
-	PreviousCopyPath string                 `json:"previous_copy_path,omitempty"`
-	Started          bool                   `json:"started"`
-	RestoredFolders  []string               `json:"restored_folders"`
-	SkippedFolders   []string               `json:"skipped_folders"`
-}
-
-// ---- Restore types (D11, D12, D17) ----
+// ---- Restore types (D11, D12, D13, D14, D17) ----
 
 // RestorePlanErrorCode classifies why a stack snapshot cannot be restored.
 type RestorePlanErrorCode string
@@ -911,6 +833,7 @@ const (
 	RestorePlanErrNone             RestorePlanErrorCode = ""
 	RestorePlanErrUpdateRequired   RestorePlanErrorCode = "update_required"
 	RestorePlanErrAlreadyInstalled RestorePlanErrorCode = "already_installed"
+	RestorePlanErrPreviousCopy     RestorePlanErrorCode = "previous_copy_exists"
 	RestorePlanErrNotFound         RestorePlanErrorCode = "not_found"
 	RestorePlanErrInvalidSnapshot  RestorePlanErrorCode = "invalid_snapshot"
 )
@@ -918,7 +841,7 @@ const (
 // Schema documents RestorePlanErrorCode as its enum.
 func (RestorePlanErrorCode) Schema(huma.Registry) *huma.Schema {
 	return enumSchema(RestorePlanErrNone, RestorePlanErrUpdateRequired, RestorePlanErrAlreadyInstalled,
-		RestorePlanErrNotFound, RestorePlanErrInvalidSnapshot)
+		RestorePlanErrPreviousCopy, RestorePlanErrNotFound, RestorePlanErrInvalidSnapshot)
 }
 
 // RestoreStackSelection picks one stack and optionally a specific snapshot id
@@ -951,18 +874,25 @@ type RestorePlanFolder struct {
 
 // RestorePlanStack is one stack snapshot prepared for restore.
 type RestorePlanStack struct {
-	Stack          string               `json:"stack"`
-	SnapshotId     string               `json:"snapshot_id"`
-	ShortId        string               `json:"short_id"`
-	TakenAt        time.Time            `json:"taken_at"`
-	CoreVersion    string               `json:"core_version"`
-	Commit         string               `json:"commit"`
-	NixpkgsRev     string               `json:"nixpkgs_rev"`
-	Installed      bool                 `json:"installed"`
-	UpdateRequired string               `json:"update_required,omitempty"`
-	ErrorCode      RestorePlanErrorCode `json:"error_code"`
-	Error          string               `json:"error"`
-	Folders        []RestorePlanFolder  `json:"folders"`
+	Stack           string               `json:"stack"`
+	SnapshotId      string               `json:"snapshot_id"`
+	ShortId         string               `json:"short_id"`
+	TakenAt         time.Time            `json:"taken_at"`
+	CoreVersion     string               `json:"core_version"`
+	Commit          string               `json:"commit"`
+	NixpkgsRev      string               `json:"nixpkgs_rev"`
+	Installed       bool                 `json:"installed"`
+	StateDir        string               `json:"state_dir,omitempty"`
+	OnSystem        bool                 `json:"on_system,omitempty"`
+	HasPreviousCopy bool                 `json:"has_previous_copy,omitempty"`
+	Autostart       bool                 `json:"autostart,omitempty"`
+	Running         bool                 `json:"running,omitempty"`
+	InstalledCommit string               `json:"installed_commit,omitempty"`
+	NewerCommit     bool                 `json:"newer_commit,omitempty"`
+	UpdateRequired  string               `json:"update_required,omitempty"`
+	ErrorCode       RestorePlanErrorCode `json:"error_code"`
+	Error           string               `json:"error"`
+	Folders         []RestorePlanFolder  `json:"folders"`
 }
 
 // RestorePlan is the folder checklist and compatibility check for a restore.
@@ -982,11 +912,15 @@ type RestoreFolderOverride struct {
 	Skip   bool   `json:"skip,omitempty"`
 }
 
-// RestoreStackRequest picks one stack snapshot and any per-folder overrides.
+// RestoreStackRequest picks one stack snapshot, optional per-folder overrides,
+// and (for an already-installed stack) whether to also restore settings and
+// stack version.
 type RestoreStackRequest struct {
-	Stack      string                  `json:"stack" minLength:"1"`
-	SnapshotId string                  `json:"snapshot_id,omitempty"`
-	Folders    []RestoreFolderOverride `json:"folders,omitempty"`
+	Stack           string                  `json:"stack" minLength:"1"`
+	SnapshotId      string                  `json:"snapshot_id,omitempty"`
+	RestoreSettings bool                    `json:"restore_settings,omitempty" doc:"For an installed stack, also restore variables, links, added folders and egress from stack.json."`
+	RestoreVersion  bool                    `json:"restore_version,omitempty" doc:"For an installed stack, also restore the snapshot's stack commit and nixpkgs revision."`
+	Folders         []RestoreFolderOverride `json:"folders,omitempty"`
 }
 
 // RestoreStartInput starts restoring one, several or all stacks from a restic
@@ -1064,15 +998,17 @@ type BackupRestoreFolderItem struct {
 
 // BackupRestoreStackItem is one stack's progress line in a restore operation.
 type BackupRestoreStackItem struct {
-	Stack      string                    `json:"stack"`
-	SnapshotId string                    `json:"snapshot_id"`
-	Result     BackupRestoreItemResult   `json:"result"`
-	Phase      BackupRestorePhase        `json:"phase"`
-	StartedAt  *time.Time                `json:"started_at"`
-	FinishedAt *time.Time                `json:"finished_at"`
-	Error      string                    `json:"error"`
-	Folders    []BackupRestoreFolderItem `json:"folders"`
-	Progress   *BackupProgress           `json:"progress" doc:"Live extraction progress while restoring_data; null otherwise."`
+	Stack            string                    `json:"stack"`
+	SnapshotId       string                    `json:"snapshot_id"`
+	Installed        bool                      `json:"installed,omitempty" doc:"True when restoring onto an already-installed stack."`
+	PreviousCopyPath string                    `json:"previous_copy_path,omitempty" doc:"Path of the kept previous state copy (<name>.old) after restoring onto an installed stack."`
+	Result           BackupRestoreItemResult   `json:"result"`
+	Phase            BackupRestorePhase        `json:"phase"`
+	StartedAt        *time.Time                `json:"started_at"`
+	FinishedAt       *time.Time                `json:"finished_at"`
+	Error            string                    `json:"error"`
+	Folders          []BackupRestoreFolderItem `json:"folders"`
+	Progress         *BackupProgress           `json:"progress" doc:"Live extraction progress while restoring_data; null otherwise."`
 }
 
 // TransformSchema makes progress nullable.

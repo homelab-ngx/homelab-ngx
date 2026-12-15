@@ -262,6 +262,12 @@ func (s *Service) saveVarsFile(name string, f varsFile) error {
 	if err != nil {
 		return err
 	}
+	return s.sealVarsFileToDir(stateDir, f)
+}
+
+// sealVarsFileToDir encrypts f to the host's age key and writes variables.age
+// atomically inside dir. The caller holds s.varsMu.
+func (s *Service) sealVarsFileToDir(dir string, f varsFile) error {
 	vars := slices.Clone(f.Variables)
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	plain, err := json.Marshal(varsFile{Version: varsFormat, Variables: vars, Folders: f.Folders, Links: f.Links, Egress: f.Egress})
@@ -272,7 +278,7 @@ func (s *Service) saveVarsFile(name string, f varsFile) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(varsFileAt(stateDir), sealed, 0o600)
+	return writeAtomic(varsFileAt(dir), sealed, 0o600)
 }
 
 // writeAtomic replaces path with data through a temporary file in the same

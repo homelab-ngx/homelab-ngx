@@ -299,26 +299,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/backup-destinations/{id}/browse/snapshots/{snapshot}/installed-plan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check a stack snapshot against the installed stack and resolve folder targets and guards.
-         * @description Reports whether the stack is installed, whether a previous copy exists, whether the snapshot is from a newer stack commit, and each folder's default target. Errors: `400`, `404 unknown_destination`, `404 unknown_snapshot`, `502 destination_unreachable`.
-         */
-        get: operations["getInstalledRestorePlan"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/backup-destinations/{id}/change-password": {
         parameters: {
             query?: never;
@@ -427,29 +407,9 @@ export interface paths {
         put?: never;
         /**
          * Restore one, several or all stacks from a restic destination.
-         * @description Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running` or `409 shutting_down`.
+         * @description Restores stacks one after another as one operation with progress per stack and cancel; a failure stops only that stack. Uninstalled stacks are installed from `stack.json`; explicitly picked installed stacks restore data into a fresh state directory and keep the old state as `<name>.old`. Errors: `400` on invalid input, missing array target, or snapshot requiring a newer core (`update_required`); `404 unknown_destination`; `409 already_running`, `409 previous_copy_exists`, `409 newer_stack_version`, or `409 shutting_down`.
          */
         post: operations["startBackupRestore"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/backup-destinations/{id}/restore-installed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Restore a stack snapshot onto an already-installed stack.
-         * @description Restores data into a fresh subvolume (or folder on /var), keeps the old state as `<name>.old`, optionally restores settings and version, follows Start at Boot and runs `backup.restored`. Errors: `400`, `404 unknown_destination`, `404 unknown_stack`, `409 previous_copy_exists`, `409 newer_stack_version`, `409 already_running`, `502 destination_unreachable`.
-         */
-        post: operations["startInstalledRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -467,7 +427,7 @@ export interface paths {
         put?: never;
         /**
          * Inspect selected stack snapshots and build the restore folder checklist.
-         * @description Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core or targets on a missing array.
+         * @description Reads `/homelab/stack.json` and folder sizes through the runner without modifying anything. Flags snapshots requiring a newer core, targets on a missing array, and installed-stack guards (previous copy, newer commit).
          */
         post: operations["planBackupRestore"];
         delete?: never;
@@ -547,40 +507,6 @@ export interface paths {
         get: operations["listBackupRestores"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/backup-restores/installed/{job}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Poll the state and outcome of an installed-stack restore job. */
-        get: operations["getInstalledRestore"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/backup-restores/installed/{job}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel an in-flight installed-stack restore job. */
-        post: operations["cancelInstalledRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3919,8 +3845,12 @@ export interface components {
             /** Format: date-time */
             finished_at: string | null;
             folders: components["schemas"]["BackupRestoreFolderItem"][];
+            /** @description True when restoring onto an already-installed stack. */
+            installed?: boolean;
             /** @enum {string} */
             phase: "" | "preparing" | "restoring_data" | "installing" | "starting" | "running_hook" | "done";
+            /** @description Path of the kept previous state copy (<name>.old) after restoring onto an installed stack. */
+            previous_copy_path?: string;
             /** @description Live extraction progress while restoring_data; null otherwise. */
             progress: components["schemas"]["BackupProgress"] | null;
             /** @enum {string} */
@@ -5105,74 +5035,6 @@ export interface components {
             size: number;
             type: string;
         };
-        InstalledRestoreFolderChoice: {
-            key: string;
-            skip?: boolean;
-            target?: string;
-        };
-        InstalledRestoreJob: {
-            /** Format: int64 */
-            destination_id: number;
-            error?: string;
-            /** Format: date-time */
-            finished_at?: string;
-            id: string;
-            phase: string;
-            previous_copy_path?: string;
-            restored_folders: string[];
-            skipped_folders: string[];
-            snapshot_id: string;
-            stack: string;
-            started: boolean;
-            /** Format: date-time */
-            started_at: string;
-            /** @enum {string} */
-            status: "running" | "success" | "failure" | "cancelled";
-        };
-        InstalledRestorePlan: {
-            autostart: boolean;
-            core_version?: string;
-            /** Format: int64 */
-            destination_id: number;
-            folders: components["schemas"]["InstalledRestorePlanFolder"][];
-            has_previous_copy: boolean;
-            installed: boolean;
-            installed_commit?: string;
-            newer_commit: boolean;
-            newer_format: boolean;
-            on_system?: boolean;
-            running: boolean;
-            snapshot_commit?: string;
-            snapshot_id: string;
-            stack: string;
-            state_dir?: string;
-        };
-        InstalledRestorePlanFolder: {
-            container_path?: string;
-            default_target: string;
-            /** Format: int64 */
-            files: number;
-            key: string;
-            kind: string;
-            label: string;
-            /** Format: int64 */
-            size: number;
-            snapshot_path: string;
-            target_missing_array?: boolean;
-            variable?: string;
-        };
-        InstalledRestoreRequest: {
-            /** @description Optional per-folder choices (skip or custom target path for path variables). */
-            folders?: components["schemas"]["InstalledRestoreFolderChoice"][];
-            /** @description Restore variables, links, added folders and egress from stack.json. */
-            restore_settings?: boolean;
-            /** @description Restore the snapshot's stack commit and nixpkgs revision. */
-            restore_version?: boolean;
-            /** @description Snapshot id (or short id) to restore. */
-            snapshot: string;
-            /** @description Optional target installed stack name; defaults to stack.json's stack name. */
-            stack?: string;
-        };
         InstallerState: {
             /** @description The daemon runs in installer mode (the installer stick). */
             active: boolean;
@@ -6344,23 +6206,34 @@ export interface components {
             stacks?: components["schemas"]["RestoreStackSelection"][];
         };
         RestorePlanStack: {
+            autostart?: boolean;
             commit: string;
             core_version: string;
             error: string;
             /** @enum {string} */
-            error_code: "" | "update_required" | "already_installed" | "not_found" | "invalid_snapshot";
+            error_code: "" | "update_required" | "already_installed" | "previous_copy_exists" | "not_found" | "invalid_snapshot";
             folders: components["schemas"]["RestorePlanFolder"][];
+            has_previous_copy?: boolean;
             installed: boolean;
+            installed_commit?: string;
+            newer_commit?: boolean;
             nixpkgs_rev: string;
+            on_system?: boolean;
+            running?: boolean;
             short_id: string;
             snapshot_id: string;
             stack: string;
+            state_dir?: string;
             /** Format: date-time */
             taken_at: string;
             update_required?: string;
         };
         RestoreStackRequest: {
             folders?: components["schemas"]["RestoreFolderOverride"][];
+            /** @description For an installed stack, also restore variables, links, added folders and egress from stack.json. */
+            restore_settings?: boolean;
+            /** @description For an installed stack, also restore the snapshot's stack commit and nixpkgs revision. */
+            restore_version?: boolean;
             snapshot_id?: string;
             stack: string;
         };
@@ -7284,6 +7157,8 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
+            /** @description Main units of services the operator disabled. */
+            masked_units?: string[];
             /** @description The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0. */
             min_version?: string;
             name: string;
@@ -7508,7 +7383,7 @@ export interface components {
              */
             finished_at?: string;
             /** @enum {string} */
-            kind: "start" | "stop" | "restart" | "update" | "rollback";
+            kind: "start" | "stop" | "restart" | "update" | "rollback" | "restore" | "previous_copy";
             /** @description What it is doing, or did last, in words. Read step for where it is. */
             phase: string;
             /** Format: date-time */
@@ -9883,124 +9758,6 @@ export interface operations {
             };
         };
     };
-    getInstalledRestorePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                snapshot: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstalledRestorePlan"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
     changeBackupDestinationPassword: {
         parameters: {
             query?: never;
@@ -10654,146 +10411,6 @@ export interface operations {
             };
         };
     };
-    startInstalledRestore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InstalledRestoreRequest"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstalledRestoreJob"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
     planBackupRestore: {
         parameters: {
             query?: never;
@@ -11237,164 +10854,6 @@ export interface operations {
             };
             /** @description Error */
             default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    getInstalledRestore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstalledRestoreJob"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    cancelInstalledRestore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstalledRestoreJob"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": {
-                        code?: string;
-                        detail?: string;
-                        instance?: string;
-                        /** Format: int32 */
-                        status: number;
-                        title: string;
-                        type: string;
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };

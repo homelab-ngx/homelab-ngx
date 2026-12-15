@@ -138,4 +138,103 @@ describe("RestoreDialog", () => {
       },
     });
   });
+
+  it("handles installed-stack newer-commit guard and sends restore_settings and restore_version", async () => {
+    const plan: RestorePlan = {
+      destination_id: 3,
+      destination_name: "Offsite",
+      server_id: "srv-old",
+      app_data_path: "/cache/appdata",
+      arrays: ["/cache", "/pool"],
+      stacks: [
+        {
+          stack: "photos",
+          snapshot_id: "snap-photos-2",
+          short_id: "snap-pho",
+          taken_at: "2026-12-10T20:00:00Z",
+          core_version: "0.7.10",
+          commit: "22222222",
+          nixpkgs_rev: "fedcba98",
+          installed: true,
+          state_dir: "/cache/appdata/photos",
+          autostart: true,
+          running: true,
+          installed_commit: "11111111",
+          newer_commit: true,
+          error_code: "",
+          error: "",
+          folders: [
+            {
+              key: "/var/lib/photos",
+              label: "Database",
+              kind: "state",
+              original_path: "/cache/appdata/photos/root/var/lib/photos",
+              default_target: "/cache/appdata/photos/root/var/lib/photos",
+              size_bytes: 2048,
+              missing_array: false,
+            },
+          ],
+        },
+      ],
+    };
+
+    const startedOp: RestoreOperation = {
+      id: 10,
+      destination_id: 3,
+      destination_name: "Offsite",
+      server_id: "srv-old",
+      started_at: "2026-12-10T22:01:00Z",
+      finished_at: null,
+      result: "running",
+      error: "",
+      stacks: [],
+    };
+
+    const post = vi.spyOn(api, "POST").mockImplementation(((path: string) => {
+      if (path === "/backup-destinations/{id}/restore-plan") {
+        return Promise.resolve({ data: plan, response: new Response() });
+      }
+      if (path === "/backup-destinations/{id}/restore") {
+        return Promise.resolve({ data: startedOp, response: new Response() });
+      }
+      throw new Error("unexpected POST " + path);
+    }) as never);
+
+    const onStarted = vi.fn();
+    render(RestoreDialog, {
+      props: {
+        destination: resticDest,
+        initialServerId: "srv-old",
+        initialStacks: [{ stack: "photos", snapshot_id: "snap-photos-2" }],
+        onStarted,
+        onClose: () => {},
+      },
+    });
+
+    const submit = (await screen.findByRole("button", { name: "Restore 1 Stack" })) as HTMLButtonElement;
+    // Blocked because snapshot is from a newer commit and Restore Version is unchecked.
+    expect(submit.disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Restore Settings for photos" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Restore Version for photos" }));
+    await waitFor(() => expect(submit.disabled).toBe(false));
+
+    await fireEvent.click(submit);
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(startedOp));
+    expect(post).toHaveBeenCalledWith("/backup-destinations/{id}/restore", {
+      params: { path: { id: 3 } },
+      body: {
+        server_id: "srv-old",
+        stacks: [
+          {
+            stack: "photos",
+            snapshot_id: "snap-photos-2",
+            restore_settings: true,
+            restore_version: true,
+            folders: undefined,
+          },
+        ],
+      },
+    });
+  });
 });

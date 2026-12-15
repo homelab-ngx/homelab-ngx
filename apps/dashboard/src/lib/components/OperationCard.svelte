@@ -27,8 +27,24 @@
   /** While it runs the card says what is happening; once it has ended, what it was. */
   const title = $derived(
     (running
-      ? { start: installing ? "Installing" : "Starting", stop: "Stopping", restart: "Restarting", update: "Updating", rollback: "Rolling Back" }
-      : { start: installing ? "Install of" : "Start of", stop: "Stop of", restart: "Restart of", update: "Update of", rollback: "Rollback of" })[op.kind] +
+      ? {
+          start: installing ? "Installing" : "Starting",
+          stop: "Stopping",
+          restart: "Restarting",
+          update: "Updating",
+          rollback: "Rolling Back",
+          restore: "Restoring",
+          previous_copy: "Updating Previous Copy of",
+        }
+      : {
+          start: installing ? "Install of" : "Start of",
+          stop: "Stop of",
+          restart: "Restart of",
+          update: "Update of",
+          rollback: "Rollback of",
+          restore: "Restore of",
+          previous_copy: "Previous Copy Change on",
+        })[op.kind] +
       ` ${stackTitle(stack)}` +
       (op.kind === "update" && stack.approved ? ` to ${shortRev(stack.approved.rev)}` : ""),
   );

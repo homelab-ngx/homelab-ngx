@@ -135,13 +135,8 @@ func (s *Service) claimDestination(ctx context.Context, row store.BackupDestinat
 			job = "a restore reads from it"
 		}
 	}
-	if job == "" {
-		for _, r := range s.installedRestores {
-			if r.job.DestinationId == row.ID && r.job.Status == InstalledRestoreRunning {
-				job = "a restore reads from it"
-				break
-			}
-		}
+	if job == "" && s.settingsRestoreDest == row.ID {
+		job = "a restore reads from it"
 	}
 	s.mu.Unlock()
 	if job != "" {
