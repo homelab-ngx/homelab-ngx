@@ -2,12 +2,17 @@
   import { CircleArrowUp, ShieldAlert } from "@lucide/svelte";
   import type { Stack } from "#lib/api/client.ts";
   import { updateChipKind, type UpdateChipKind } from "#lib/stacks.ts";
+  import Tooltip from "./Tooltip.svelte";
 
   interface Props {
     stack: Pick<Stack, "update_state" | "generation"> &
       Partial<Pick<Stack, "update_reasons" | "generations" | "approved" | "fetched" | "nixpkgs_rev">>;
+    /** Icon-only badge with tooltip, for compact card footers. */
+    compact?: boolean;
+    /** Set true inside a card link so the tooltip adds no nested tab stop. */
+    inLink?: boolean;
   }
-  let { stack }: Props = $props();
+  let { stack, compact = false, inLink = false }: Props = $props();
 
   const CHIP_WORD: Record<Exclude<UpdateChipKind, "needs_approval">, string> = {
     definition_app: "Definition and app",
@@ -20,18 +25,48 @@
     ready: "Update ready",
   };
 
+  /** App updates trump definition updates, which trump dependency/package updates. */
+  const CHIP_TONE: Record<UpdateChipKind, string> = {
+    needs_approval: "bg-warn-soft text-warn",
+    app: "bg-accent-soft text-accent border border-accent/30",
+    definition_app: "bg-accent-soft text-accent border border-accent/30",
+    definition: "bg-sunken text-fg border border-line",
+    definition_packages: "bg-sunken text-fg border border-line",
+    owners: "bg-sunken text-fg border border-line",
+    ready: "bg-sunken text-fg border border-line",
+    dependencies: "bg-sunken text-muted/75",
+    packages: "bg-sunken text-muted/75",
+  };
+
   const kind = $derived(updateChipKind(stack));
-  const label = $derived(kind && kind !== "needs_approval" ? CHIP_WORD[kind] : "");
+  const label = $derived(
+    !kind ? "" : kind === "needs_approval" ? "Awaiting approval" : CHIP_WORD[kind],
+  );
 </script>
 
-<!-- What a stack has waiting, on its card and its page. The one status that
-     sits on its soft tint. -->
-{#if stack.generation > 0 && stack.update_state === "needs_approval"}
-  <span class="inline-flex items-center gap-1 rounded-full bg-warn-soft py-0.5 pr-2.5 pl-1.5 text-xs whitespace-nowrap text-warn">
-    <ShieldAlert class="size-3.5" aria-hidden="true" />Awaiting approval
-  </span>
-{:else if label}
-  <span class="inline-flex items-center gap-1 rounded-full bg-accent-soft py-0.5 pr-2.5 pl-1.5 text-xs whitespace-nowrap text-accent">
-    <CircleArrowUp class="size-3.5" aria-hidden="true" />{label}
-  </span>
+<!-- What a stack has waiting, on its card and its page. -->
+{#if kind && label}
+  {@const tone = CHIP_TONE[kind]}
+  {#if compact}
+    <Tooltip {inLink}>
+      <span class="inline-flex size-5 items-center justify-center rounded-full {tone}">
+        {#if kind === "needs_approval"}
+          <ShieldAlert class="size-3.5" aria-hidden="true" />
+        {:else}
+          <CircleArrowUp class="size-3.5" aria-hidden="true" />
+        {/if}
+        <span class="sr-only">{label}</span>
+      </span>
+      {#snippet content()}{label}{/snippet}
+    </Tooltip>
+  {:else}
+    <span class="inline-flex items-center gap-1 rounded-full py-0.5 pr-2.5 pl-1.5 text-xs whitespace-nowrap {tone}">
+      {#if kind === "needs_approval"}
+        <ShieldAlert class="size-3.5" aria-hidden="true" />
+      {:else}
+        <CircleArrowUp class="size-3.5" aria-hidden="true" />
+      {/if}
+      {label}
+    </span>
+  {/if}
 {/if}

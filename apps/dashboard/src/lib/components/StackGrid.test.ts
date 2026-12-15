@@ -87,20 +87,42 @@ describe("StackGrid", () => {
     expect(within(card("media")).getByText("Skipped")).toBeTruthy();
   });
 
-  it("says what kind of update is waiting and when one needs approval", () => {
+  it("differentiates update chip colors by app, definition, and dependencies", () => {
     const stacks = [
+      stack("plex", { update_state: "commits_available", update_reasons: ["app"] } as Partial<Stack>),
       stack("email", { update_state: "commits_available", update_reasons: ["definition"] } as Partial<Stack>),
       stack("photos", { update_state: "commits_available", update_reasons: ["packages"] } as Partial<Stack>),
-      stack("arr", { update_state: "commits_available", update_reasons: ["definition", "packages"] } as Partial<Stack>),
+      stack("navidrome", { update_state: "commits_available", update_reasons: ["dependencies"] } as Partial<Stack>),
+      stack("arr", { update_state: "commits_available", update_reasons: ["definition", "app"] } as Partial<Stack>),
       stack("vault", { update_state: "commits_available", update_reasons: ["owners"] } as Partial<Stack>),
       stack("media", { update_state: "needs_approval", update_reasons: ["definition"] } as Partial<Stack>),
     ];
     render(StackGrid, { props: { stacks, services: [], view: "minimal" } });
-    expect(within(card("email")).getByText("Definition update")).toBeTruthy();
-    expect(within(card("photos")).getByText("Package update")).toBeTruthy();
-    expect(within(card("arr")).getByText("Definition and packages")).toBeTruthy();
-    expect(within(card("vault")).getByText("Rebuild needed")).toBeTruthy();
-    expect(within(card("media")).getByText("Awaiting approval")).toBeTruthy();
+    const badgeOf = (name: string, label: string) => within(card(name)).getByText(label).parentElement!;
+    expect(badgeOf("plex", "App update").className).toContain("text-accent");
+    expect(badgeOf("arr", "Definition and app").className).toContain("text-accent");
+    expect(badgeOf("email", "Definition update").className).toContain("text-fg");
+    expect(badgeOf("vault", "Rebuild needed").className).toContain("text-fg");
+    expect(badgeOf("photos", "Package update").className).toContain("text-muted/75");
+    expect(badgeOf("navidrome", "Dependency update").className).toContain("text-muted/75");
+    expect(badgeOf("media", "Awaiting approval").className).toContain("text-warn");
+  });
+
+  it("caps minimal service icons to one row with an overflow count", () => {
+    const svcs = Array.from({ length: 8 }, (_, i) => unit(`arr-svc${i + 1}`, i === 7 ? "failed" : "active", "arr"));
+    render(StackGrid, {
+      props: {
+        stacks: [stack("arr", { health: { state: "degraded", active: 7, total: 8, failed: ["arr-svc8"] } })],
+        services: svcs,
+        view: "minimal",
+      },
+    });
+    const list = within(card("arr")).getByRole("list", { name: "Services" });
+    // 5 visible icons + 1 overflow item (+3) = 6 list items.
+    expect(within(list).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(list).getByText("+3")).toBeTruthy();
+    // The failed service is prioritized into the visible 5 icons.
+    expect(within(list).getByText("svc8: Failed")).toBeTruthy();
   });
 
   it("adds a direct external link for one approved route and a route menu for several", async () => {
@@ -159,19 +181,21 @@ describe("StackGrid", () => {
     expect(within(card("Media")).getAllByText("jellyfin")).toHaveLength(1);
   });
 
-  it("shows a running stack's uptime in both card views and none for a stopped one", () => {
+  it("shows running active/total without spelling Running or uptime in minimal view, and keeps both in detailed view", () => {
     const started = new Date(Date.now() - (2 * 86_400 + 3 * 3_600) * 1000 - 5_000).toISOString();
-    for (const view of ["minimal", "detailed"] as const) {
-      render(StackGrid, {
-        props: {
-          stacks: [stack("media", { started_at: started }), stack("photos", { running: false, health: { state: "stopped", active: 0, total: 0, failed: [] } })],
-          services: [],
-          view,
-        },
-      });
-      expect(within(card("media")).getByText("Up 2 d 3 h")).toBeTruthy();
-      expect(within(card("photos")).queryByText(/^Up /)).toBeNull();
-      cleanup();
-    }
+    const running = stack("media", { started_at: started, health: { state: "running", active: 3, total: 3, failed: [] } });
+    const stopped = stack("photos", { running: false, health: { state: "stopped", active: 0, total: 0, failed: [] } });
+
+    render(StackGrid, { props: { stacks: [running, stopped], services: [], view: "minimal" } });
+    expect(within(card("media")).getByText("3/3")).toBeTruthy();
+    expect(within(card("media")).queryByText(/^Running$/)).toBeNull();
+    expect(within(card("media")).queryByText(/^Up /)).toBeNull();
+    expect(within(card("photos")).getByText("Stopped")).toBeTruthy();
+    cleanup();
+
+    render(StackGrid, { props: { stacks: [running, stopped], services: [], view: "detailed" } });
+    expect(within(card("media")).getByText("Running")).toBeTruthy();
+    expect(within(card("media")).getByText("Up 2 d 3 h")).toBeTruthy();
+    expect(within(card("photos")).queryByText(/^Up /)).toBeNull();
   });
 });

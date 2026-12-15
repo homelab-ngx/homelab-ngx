@@ -48,6 +48,17 @@
       return { stack: s, units, health: s.health, links };
     }),
   );
+
+  /** Prioritizes failed/attention services so a truncated Minimal strip never hides trouble. */
+  function minimalUnits(units: ServiceInfo[]): { visible: ServiceInfo[]; overflow: ServiceInfo[] } {
+    if (units.length <= 6) return { visible: units, overflow: [] };
+    const rank = (u: ServiceInfo) => {
+      const t = unitTone(u);
+      return t === "bad" ? 0 : t === "warn" ? 1 : t === "running" ? 2 : t === "ok" ? 3 : 4;
+    };
+    const ordered = [...units].sort((a, b) => rank(a) - rank(b));
+    return { visible: ordered.slice(0, 5), overflow: ordered.slice(5) };
+  }
 </script>
 
 <!-- The Stacks overview card views: a card per stack, the whole
@@ -62,52 +73,74 @@
       {@const sole = view === "minimal" && !slug && units.length === 1 ? shortName(s.name, units[0]!.name) : ""}
       {@const sub = view === "detailed" ? slug : slug || (sole.toLowerCase() !== title.toLowerCase() ? sole : "")}
       {@const up = stackUptime(s, now)}
-      {@const hasSecondLine = Boolean(sub) || Boolean(usage) || (view === "minimal" && units.length > 1)}
+      {@const hasSecondLine = view === "minimal" || Boolean(sub) || Boolean(usage)}
       <li class="relative flex">
         <a
           href="/stacks/{s.name}"
           class="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <div
-            class="flex gap-3.5 px-4 pt-4 {hasSecondLine ? 'items-start' : 'items-center'} {view === 'detailed' ? 'pb-3.5' : 'pb-3'} {links.length > 1
+            class="flex gap-3.5 {view === 'minimal' ? 'px-3.5 pt-3.5 pb-2.5' : 'px-4 pt-4 pb-3.5'} {hasSecondLine ? 'items-start' : 'items-center'} {links.length > 1
               ? 'pr-20'
               : links.length === 1
                 ? 'pr-14'
                 : ''}"
           >
             <StackIconTip stack={s} size="md" inLink {now} />
-            <div class="flex min-w-0 flex-col gap-1.5 {hasSecondLine ? 'pt-px' : ''}">
-              <span class="leading-tight font-semibold">{title}</span>
-              {#if sub}<span class="-mt-1 truncate leading-tight text-muted">{sub}</span>{/if}
-              {#if usage}<span class="-mt-1 truncate leading-tight text-muted tabular-nums">{cpu(usage.cpu_percent)} CPU · {bytes(usage.memory_bytes)} memory</span>{/if}
-              {#if view === "minimal" && units.length > 1}
-                <ul class="flex flex-wrap gap-1.5" aria-label="Services">
-                  {#each units as u (u.name)}
-                    {@const tone = unitTone(u)}
-                    {@const label = shortName(s.name, u.name)}
-                    {@const ver = serviceVersion(s, u)}
-                    <li class="relative inline-flex">
-                      <Tooltip inLink class="relative inline-flex">
-                        <StackIcon src={unitIcon(s, u)} name={label} size="sm" dim={tone === "idle"} />
-                        {#if tone === "bad" || tone === "info" || tone === "running" || tone === "warn"}
-                          <span class="absolute -right-1 -bottom-1 inline-flex rounded-full bg-surface p-px"><StatusMark {tone} /></span>
-                        {/if}
-                        {#snippet content()}
-                          <p class="font-medium">{label}</p>
-                          <dl class="mt-0.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
-                            <dt class="text-muted">State</dt>
-                            <dd>{unitWord(u)}</dd>
-                            {#if ver}
-                              <dt class="text-muted">Version</dt>
-                              <dd>{ver}</dd>
-                            {/if}
-                          </dl>
-                        {/snippet}
-                      </Tooltip>
-                      <span class="sr-only">{label}: {unitWord(u)}</span>
-                    </li>
-                  {/each}
-                </ul>
+            <div class="flex min-w-0 flex-1 flex-col {view === 'minimal' ? 'gap-1' : 'gap-1.5'} {hasSecondLine ? 'pt-px' : ''}">
+              <span class="truncate leading-tight font-semibold">{title}</span>
+              {#if view === "minimal"}
+                {#if units.length > 1}
+                  {@const strip = minimalUnits(units)}
+                  <ul class="flex h-5 flex-nowrap items-center gap-1.5 overflow-hidden" aria-label="Services">
+                    {#each strip.visible as u (u.name)}
+                      {@const tone = unitTone(u)}
+                      {@const label = shortName(s.name, u.name)}
+                      {@const ver = serviceVersion(s, u)}
+                      <li class="relative inline-flex shrink-0">
+                        <Tooltip inLink class="relative inline-flex">
+                          <StackIcon src={unitIcon(s, u)} name={label} size="sm" dim={tone === "idle"} />
+                          {#if tone === "bad" || tone === "info" || tone === "running" || tone === "warn"}
+                            <span class="absolute -right-1 -bottom-1 inline-flex rounded-full bg-surface p-px"><StatusMark {tone} /></span>
+                          {/if}
+                          {#snippet content()}
+                            <p class="font-medium">{label}</p>
+                            <dl class="mt-0.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+                              <dt class="text-muted">State</dt>
+                              <dd>{unitWord(u)}</dd>
+                              {#if ver}
+                                <dt class="text-muted">Version</dt>
+                                <dd>{ver}</dd>
+                              {/if}
+                            </dl>
+                          {/snippet}
+                        </Tooltip>
+                        <span class="sr-only">{label}: {unitWord(u)}</span>
+                      </li>
+                    {/each}
+                    {#if strip.overflow.length > 0}
+                      <li class="inline-flex shrink-0">
+                        <Tooltip inLink class="inline-flex">
+                          <span class="px-0.5 text-xs text-muted tabular-nums">+{strip.overflow.length}</span>
+                          {#snippet content()}
+                            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                              {#each strip.overflow as u (u.name)}
+                                <dt class="font-medium">{shortName(s.name, u.name)}</dt>
+                                <dd class="text-muted">{unitWord(u)}</dd>
+                              {/each}
+                            </dl>
+                          {/snippet}
+                        </Tooltip>
+                        <span class="sr-only">{strip.overflow.map((u) => `${shortName(s.name, u.name)}: ${unitWord(u)}`).join(", ")}</span>
+                      </li>
+                    {/if}
+                  </ul>
+                {:else}
+                  <span class="h-5 truncate text-xs leading-5 text-muted">{sub}</span>
+                {/if}
+              {:else}
+                {#if sub}<span class="-mt-1 truncate leading-tight text-muted">{sub}</span>{/if}
+                {#if usage}<span class="-mt-1 truncate leading-tight text-muted tabular-nums">{cpu(usage.cpu_percent)} CPU · {bytes(usage.memory_bytes)} memory</span>{/if}
               {/if}
             </div>
           </div>
@@ -134,11 +167,11 @@
             </ul>
           {/if}
           <div
-            class="flex min-h-6 flex-wrap items-center justify-between gap-2 px-4 {view === 'detailed'
+            class="flex min-h-6 flex-wrap items-center justify-between gap-2 {view === 'detailed'
               ? units.length > 0
-                ? 'py-3'
-                : 'mt-auto border-t border-line py-3'
-              : 'mt-auto pb-4'}"
+                ? 'px-4 py-3'
+                : 'mt-auto border-t border-line px-4 py-3'
+              : 'mt-auto px-3.5 pb-3.5'}"
           >
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               {#if s.operation && !s.operation.finished_at}
@@ -153,13 +186,21 @@
                 <Pill tone="bad">State missing</Pill>
               {:else}
                 {@const mark = stackMark(s)}
-                <Pill tone={mark.tone}>
-                  {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
-                </Pill>
+                {#if view === "minimal" && s.running && (h.state === "running" || h.state === "degraded")}
+                  <span class="inline-flex items-center gap-1.5 text-sm font-normal whitespace-nowrap tabular-nums">
+                    <StatusMark tone={mark.tone} />
+                    {#if h.total > 0}<span>{h.active}/{h.total}</span>{/if}
+                    <span class="sr-only">{mark.label}{#if h.total > 0}, {h.active} of {h.total} active{/if}</span>
+                  </span>
+                {:else}
+                  <Pill tone={mark.tone}>
+                    {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
+                  </Pill>
+                {/if}
               {/if}
-              {#if up}<span class="text-muted tabular-nums">Up {up}</span>{/if}
+              {#if view === "detailed" && up}<span class="text-muted tabular-nums">Up {up}</span>{/if}
             </div>
-            <UpdateChip stack={s} />
+            <UpdateChip stack={s} compact={view === "minimal"} inLink />
           </div>
         </a>
         {#if links.length === 1}
