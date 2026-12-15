@@ -16,6 +16,7 @@ var (
 	ErrAlreadyFinished = errors.New("job is already finished")
 	ErrJobActive       = errors.New("cannot retry a job while it is still active")
 	ErrNotCancellable  = errors.New("this job cannot be safely canceled while running")
+	ErrCancelRequested = errors.New("cancellation was already requested")
 	ErrNotRetryable    = errors.New("this job cannot be retried")
 	ErrForbidden       = errors.New("not authorized for this job")
 	ErrUnknownAction   = errors.New("no handler registered for this job action")

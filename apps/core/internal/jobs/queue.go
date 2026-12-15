@@ -154,10 +154,16 @@ func (rc *RunContext) UpsertItems(ctx context.Context, items []ItemSpec) error {
 
 // SetCancellable updates whether this running job can currently be canceled
 // safely (for example, turning off cancellation once a disk wipe or final swap
-// point is reached).
+// point is reached). Turning cancellation off fails with ErrCancelRequested
+// (wrapping context.Canceled) if a cancel request was already accepted, so the
+// handler must check the returned error before starting irreversible work.
 func (rc *RunContext) SetCancellable(ctx context.Context, ok bool) error {
 	rc.svc.qMu.Lock()
 	if rc.ar != nil {
+		if !ok && rc.ar.cancelRequested {
+			rc.svc.qMu.Unlock()
+			return fmt.Errorf("%w: %w", ErrCancelRequested, context.Canceled)
+		}
 		rc.ar.cancellable = ok
 	}
 	rc.svc.qMu.Unlock()
@@ -208,9 +214,11 @@ type activeRun struct {
 	label             string
 	locks             []Lock
 	starting          bool
+	finished          bool
 	cancellable       bool
 	cancelRequested   bool
 	canceledInHandoff bool
+	cancelErr         error
 	handoffCancel     context.CancelFunc
 	cancel            context.CancelFunc
 	done              chan struct{}
@@ -1057,7 +1065,7 @@ func (s *Service) executeQueued(handoffCtx context.Context, row store.Job, h Act
 	s.qMu.Lock()
 	if ar.canceledInHandoff {
 		s.qMu.Unlock()
-		skipImmediateDispatch = !s.finishCanceledInHandoff(row.ID)
+		skipImmediateDispatch = !s.finishCanceledInHandoff(row.ID, ar)
 		return
 	}
 	if s.bgCtx == nil || s.bgCtx.Err() != nil {
@@ -1155,7 +1163,7 @@ func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) bool 
 	s.qMu.Unlock()
 
 	if canceled {
-		return s.finishCanceledInHandoff(id)
+		return s.finishCanceledInHandoff(id, ar)
 	}
 	if shuttingDown && errors.Is(err, context.Canceled) {
 		// Daemon shutdown canceled validation: leave queued for next startup.
@@ -1174,7 +1182,7 @@ func (s *Service) finishHandoffFailure(id int64, ar *activeRun, err error) bool 
 	return true
 }
 
-func (s *Service) finishCanceledInHandoff(id int64) bool {
+func (s *Service) finishCanceledInHandoff(id int64, ar *activeRun) bool {
 	nowMS := s.now().UnixMilli()
 	err := s.injectFault("cancel_handoff")
 	var n int64
@@ -1189,6 +1197,9 @@ func (s *Service) finishCanceledInHandoff(id int64) bool {
 	}
 	if err != nil {
 		s.qMu.Lock()
+		if ar != nil {
+			ar.cancelErr = err
+		}
 		s.pendingFinishes[id] = FinishRequest{
 			State:       StateCanceled,
 			OutcomeCode: "canceled",
@@ -1208,6 +1219,8 @@ func (s *Service) finishCanceledInHandoff(id int64) bool {
 
 func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) bool {
 	s.qMu.Lock()
+	ar.cancellable = false
+	ar.finished = true
 	canceled := ar.cancelRequested
 	shuttingDown := s.bgCtx != nil && s.bgCtx.Err() != nil
 	s.qMu.Unlock()
@@ -1219,14 +1232,14 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult) bool {
 		return true
 	}
 
+	// Only report Canceled when the feature explicitly confirms it stopped via
+	// RunResult{State: StateCanceled}. A late cancel request must never turn a
+	// completed empty result into Canceled.
 	state := res.State
 	if state == "" {
-		switch {
-		case canceled:
-			state = StateCanceled
-		case res.Error != "" || res.ErrorCode != "":
+		if res.Error != "" || res.ErrorCode != "" {
 			state = StateFailed
-		default:
+		} else {
 			state = StateCompleted
 		}
 	}
@@ -1308,6 +1321,9 @@ func (s *Service) Cancel(ctx context.Context, id int64) (Job, error) {
 				return Job{}, cerr
 			}
 			if n > 0 {
+				s.qMu.Lock()
+				delete(s.pendingFinishes, id)
+				s.qMu.Unlock()
 				updated, gerr := s.Get(ctx, id)
 				if gerr != nil {
 					return Job{}, gerr
@@ -1340,16 +1356,34 @@ func (s *Service) Cancel(ctx context.Context, id int64) (Job, error) {
 			ar.cancelRequested = true
 			hCancel := ar.handoffCancel
 			done := ar.done
-			s.qMu.Unlock()
 			if hCancel != nil {
 				hCancel()
 			}
+			s.qMu.Unlock()
 			select {
 			case <-done:
 			case <-ctx.Done():
 				return Job{}, ctx.Err()
 			}
+			s.qMu.Lock()
+			cerr := ar.cancelErr
+			s.qMu.Unlock()
+			if cerr != nil {
+				return Job{}, cerr
+			}
 			return s.Get(ctx, id)
+		}
+
+		// Already finished its handler and persisting its terminal state.
+		if ar.finished {
+			done := ar.done
+			s.qMu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return Job{}, ctx.Err()
+			}
+			return Job{}, ErrAlreadyFinished
 		}
 
 		// Running: only allow cancellation when marked safe.
@@ -1360,11 +1394,11 @@ func (s *Service) Cancel(ctx context.Context, id int64) (Job, error) {
 		ar.cancelRequested = true
 		cancelFn := ar.cancel
 		done := ar.done
-		s.qMu.Unlock()
-
 		if cancelFn != nil {
 			cancelFn()
 		}
+		s.qMu.Unlock()
+
 		// Give fast-canceling runs a brief moment to settle so the HTTP/CLI
 		// response already reflects the Canceled state when possible.
 		t := time.NewTimer(250 * time.Millisecond)
