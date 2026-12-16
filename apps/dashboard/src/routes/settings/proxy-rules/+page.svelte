@@ -247,7 +247,7 @@
 
 <svelte:head><title>Proxy Rules · Settings · Homelab-ngx</title></svelte:head>
 
-<p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
+<p class="text-muted">Network /</p>
 <div class="mt-1 flex flex-wrap items-start justify-between gap-3">
   <div>
     <h1 class="text-xl leading-7 font-semibold">Proxy Rules</h1>

@@ -22,6 +22,8 @@
 </script>
 
 <HostCard
+  anchor="console"
+  title="Console"
   subtitle="The keyboard plugged into the host."
   {readOnly}
   dirty={keyboard !== (settings.console.keyboard ?? "")}

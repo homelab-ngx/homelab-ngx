@@ -42,7 +42,7 @@
 
 <svelte:head><title>Security Audit · Settings · Homelab-ngx</title></svelte:head>
 
-<p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
+<p class="text-muted">System /</p>
 <h1 class="mt-1 text-xl font-semibold">Security Audit</h1>
 
 <div class="mt-4 flex flex-wrap items-center gap-2">

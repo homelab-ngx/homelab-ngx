@@ -27,6 +27,8 @@
 </script>
 
 <HostCard
+  anchor="clock"
+  title="Clock"
   subtitle="How times read, and where the host gets the time."
   {readOnly}
   dirty={format !== saved || changed(splitList(ntp), settings.time.ntp ?? [])}

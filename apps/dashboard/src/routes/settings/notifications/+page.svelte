@@ -71,7 +71,7 @@
 
 <svelte:head><title>Notifications · Settings · Homelab-ngx</title></svelte:head>
 
-<p class="text-muted"><a class="link" href="/settings">Settings</a> /</p>
+<p class="text-muted">System /</p>
 <h1 class="mt-1 text-xl font-semibold">Notifications</h1>
 
 <div class="mt-5 grid max-w-4xl gap-4">

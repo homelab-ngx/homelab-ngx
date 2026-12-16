@@ -1,19 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { current, NAV, wide } from "./nav.ts";
+import { activeSettingsGroup, current, NAV, wide } from "./nav.ts";
 
 describe("current", () => {
-  it("keeps the overview and the stacks apart", () => {
+  it("matches top-level items and sidebar settings sub-links", () => {
     expect(current("/")).toBe("/");
     expect(current("/stacks")).toBe("/stacks");
     expect(current("/stacks/immich")).toBe("/stacks");
     expect(current("/stacks/immich/logs")).toBe("/stacks");
-    expect(current("/settings/proxy-rules")).toBe("/settings");
-    expect(current("/settings/logs")).toBe("/settings");
+    expect(current("/storage/browse")).toBe("/storage");
+    expect(current("/settings/proxy-rules")).toBe("/settings/proxy-rules");
+    expect(current("/settings/logs")).toBe("/settings/logs");
+    expect(current("/settings/notifications")).toBe("/settings/notifications");
+    expect(current("/settings/system")).toBe("/settings/system");
+    expect(current("/jobs")).toBe("");
   });
-  it("has no Notifications or Routes top-level page: Settings holds them", () => {
+
+  it("maps Storage Settings and Backup Settings back to Storage and Backups", () => {
     expect(NAV.map((n) => n.href)).not.toContain("/notifications");
     expect(NAV.map((n) => n.href)).not.toContain("/routes");
-    expect(current("/settings/notifications")).toBe("/settings");
+    expect(current("/settings/storage")).toBe("/storage");
+    expect(current("/settings/backups")).toBe("/backups");
+  });
+});
+
+describe("activeSettingsGroup", () => {
+  it("identifies Network and System routes for auto-expansion", () => {
+    expect(activeSettingsGroup("/settings/domain")).toBe("network");
+    expect(activeSettingsGroup("/settings/updates")).toBe("system");
+    expect(activeSettingsGroup("/stacks")).toBeNull();
+    expect(activeSettingsGroup("/settings/storage")).toBeNull();
   });
 });
 

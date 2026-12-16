@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe("Storage page", () => {
-  it("omits the header shortcut to Settings > Storage", async () => {
+  it("shows the header link to Storage Settings", async () => {
     vi.spyOn(api, "GET").mockImplementation(((path: string) => {
       const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
       if (path === "/storage") {
@@ -40,6 +40,7 @@ describe("Storage page", () => {
 
     render(Harness, { props: { client: new QueryClient() } });
     expect(await screen.findByText("No Cache or Pool configured.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Storage Settings" })).toBeNull();
+    const link = screen.getByRole("link", { name: "Storage Settings" });
+    expect(link.getAttribute("href")).toBe("/settings/storage");
   });
 });

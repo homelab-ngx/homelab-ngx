@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { markStale, poll } from "#lib/api/queries.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
+  import ClockCard from "#lib/components/host/ClockCard.svelte";
+  import ConsoleCard from "#lib/components/host/ConsoleCard.svelte";
   import CompareCard from "#lib/components/power-profile/CompareCard.svelte";
   import IdleCard from "#lib/components/power-profile/IdleCard.svelte";
   import MemoryCard from "#lib/components/memory-profile/MemoryCard.svelte";
@@ -17,7 +20,6 @@
   import { fetchPowerMeter, powerMeterKey, type PowerMeter } from "#lib/power-meter.ts";
   import { fetchPowerProfile, powerProfileKey, type PowerProfileStatus } from "#lib/power-profile.ts";
   import { fetchMemoryProfile, memoryProfileKey, type MemoryProfileStatus } from "#lib/memory-profile.ts";
-  import { settingsStatusKey } from "#lib/settings.ts";
 
   const client = useQueryClient();
 
@@ -28,6 +30,17 @@
     client.setQueryData(hostKeys.settings, next);
     void markStale(client, "settings");
   }
+
+  let scrolledFor = "";
+  $effect(() => {
+    const hash = page.url.hash.slice(1);
+    if (!hash || !h || scrolledFor === hash) return;
+    const target = document.getElementById(hash);
+    if (target) {
+      scrolledFor = hash;
+      target.scrollIntoView({ block: "start" });
+    }
+  });
 
   // The idle figures cover the last minute; reading them again each minute keeps up.
   const profileStatus = createQuery(() => ({ queryKey: powerProfileKey, queryFn: fetchPowerProfile, refetchInterval: poll.slow }));
@@ -71,7 +84,7 @@
   }));
 </script>
 
-<SettingsHead title="System Settings" />
+<SettingsHead title="General" />
 
 {#if host.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(host.error)}</p>
@@ -83,6 +96,8 @@
   {#if h}
     <!-- Keyed by the stored section: an Apply mounts the card afresh on the new values. -->
     {#key JSON.stringify([h.host.hostname, h.host.timezone])}<BasicsCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
+    {#key JSON.stringify(h.time)}<ClockCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
+    {#key JSON.stringify(h.console)}<ConsoleCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
   {:else if !host.error}
     <p class="text-muted">Loading…</p>
   {/if}
