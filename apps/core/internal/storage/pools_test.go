@@ -26,6 +26,7 @@ type tdisk struct {
 	label  string
 	uuid   string
 	mount  string
+	serial string // serial-<name> when empty
 }
 
 // world scripts lsblk, the bcachefs tool and the wipe for the pool tests.
@@ -78,9 +79,13 @@ func (w *world) lsblk() string {
 			}
 			return fmt.Sprintf("%q", s)
 		}
+		serial := d.serial
+		if serial == "" {
+			serial = "serial-" + d.name
+		}
 		rows = append(rows, fmt.Sprintf(
-			`{"name":%q,"path":"/dev/%s","size":4000,"type":"disk","model":"M","serial":"serial-%s","fstype":%s,"label":%s,"uuid":%s,"rota":%t,"ro":false,"mountpoint":%s,"mountpoints":[%s]}`,
-			d.name, d.name, d.name, q(d.fstype), q(d.label), q(d.uuid), d.rota, q(d.mount), q(d.mount)))
+			`{"name":%q,"path":"/dev/%s","size":4000,"type":"disk","model":"M","serial":%q,"fstype":%s,"label":%s,"uuid":%s,"rota":%t,"ro":false,"mountpoint":%s,"mountpoints":[%s]}`,
+			d.name, d.name, serial, q(d.fstype), q(d.label), q(d.uuid), d.rota, q(d.mount), q(d.mount)))
 	}
 	return `{"blockdevices":[` + strings.Join(rows, ",") + `]}`
 }
@@ -738,13 +743,53 @@ func TestRemoveDiskCancelAndStall(t *testing.T) {
 func TestResumeRemovals(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	rec := func(disk string) string {
+	recSerial := func(disk, serial string) string {
 		b, _ := json.Marshal(map[string]removal{poolUUID: {
 			PoolUUID: poolUUID, Mountpoint: "/var/mnt/pool", Disk: "/dev/" + disk, Name: disk,
-			Serial: "serial-sdc", Total: 1000, StartedAt: time.Now(),
+			Serial: serial, Total: 1000, StartedAt: time.Now(),
 		}})
 		return string(b)
 	}
+	rec := func(disk string) string { return recSerial(disk, "serial-sdc") }
+	// sharedSerial gives sdc and sdd one serial, as two partitions of one disk
+	// or two disks behind one USB bridge have.
+	sharedSerial := func(w *world) {
+		w.disk("sdc").serial, w.disk("sdd").serial = "bridge", "bridge"
+	}
+
+	t.Run("two disks share the serial: the path decides", func(t *testing.T) {
+		w := newWorld(t, true, true)
+		sharedSerial(w)
+		end := w.evacuation()
+		w.meta.m[removalsKey] = recSerial("sdd", "bridge")
+		w.svc.ResumeRemovals(ctx)
+		w.waitOp(t, "moving", func(op *PoolOperation) bool { return op != nil && op.Phase == "moving" })
+		end <- nil
+		w.waitOp(t, "done", func(op *PoolOperation) bool { return op != nil && op.Phase == "done" })
+		if got := w.commands("bcachefs", "device", "evacuate"); len(got) != 1 || got[0] != "bcachefs device evacuate /dev/sdd" {
+			t.Fatalf("evacuate = %v", got)
+		}
+		if !slices.Equal(w.zeroed, []string{"/dev/sdd"}) {
+			t.Fatalf("zeroed %v", w.zeroed)
+		}
+	})
+
+	t.Run("two disks share the serial and the path changed", func(t *testing.T) {
+		w := newWorld(t, true, true)
+		sharedSerial(w)
+		w.evacuation()
+		w.meta.m[removalsKey] = recSerial("sdx", "bridge")
+		w.svc.ResumeRemovals(ctx)
+		if op := w.svc.operation(poolUUID); op == nil || op.Phase != "failed" || !strings.Contains(op.Error, "share its serial number") {
+			t.Fatalf("operation = %+v", op)
+		}
+		if len(w.commands("bcachefs", "device")) != 0 || len(w.zeroed) != 0 {
+			t.Fatalf("zeroed %v, commands %v", w.zeroed, w.commands("bcachefs", "device"))
+		}
+		if v := w.meta.m[removalsKey]; v != "{}" {
+			t.Fatalf("the stored removal stays: %q", v)
+		}
+	})
 
 	t.Run("still moving, under another path", func(t *testing.T) {
 		w := newWorld(t, true, true)

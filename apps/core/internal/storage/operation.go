@@ -376,7 +376,8 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 	for uuid, rec := range recs {
 		// After a host reboot, never replay an interrupted disk removal tracked
 		// in Jobs: mark it interrupted so the operator reviews the pool first.
-		if j := s.jobsService(); j != nil && rec.BootID != "" && j.BootID() != "" && rec.BootID != j.BootID() {
+		jb := s.jobsService()
+		if jb != nil && rec.BootID != "" && jb.BootID() != "" && rec.BootID != jb.BootID() {
 			s.saveRemoval(ctx, uuid, nil)
 			s.failed(rec, errors.New("interrupted by host reboot; review pool and disk state before retrying"))
 			continue
@@ -388,13 +389,23 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 			continue
 		}
 		pool := pools[i]
-		// The disk can have another path after a reboot: find it by serial.
+		// Find the disk by its path. Partitions of one disk, and disks behind
+		// one USB bridge, share a serial, so the serial is only a fallback for
+		// a path that may have changed in a reboot; in the same boot a missing
+		// path means the disk was wiped or unplugged.
 		j := slices.IndexFunc(pool.Disks, func(d bcachefs.Disk) bool {
-			if rec.Serial != "" && d.Serial != "" {
-				return d.Serial == rec.Serial
-			}
-			return d.Path == rec.Disk
+			return d.Path == rec.Disk && (rec.Serial == "" || d.Serial == "" || d.Serial == rec.Serial)
 		})
+		sameBoot := jb != nil && rec.BootID != "" && rec.BootID == jb.BootID()
+		if j < 0 && rec.Serial != "" && !sameBoot {
+			bySerial := func(d bcachefs.Disk) bool { return d.Serial == rec.Serial }
+			j = slices.IndexFunc(pool.Disks, bySerial)
+			if j >= 0 && slices.ContainsFunc(pool.Disks[j+1:], bySerial) {
+				s.saveRemoval(ctx, uuid, nil)
+				s.failed(rec, errors.New("the disk is not at its old path and several disks in the pool share its serial number; review the pool before you remove a disk"))
+				continue
+			}
+		}
 		if j < 0 {
 			s.log.Warn("a removal's disk is not in the pool any more", "pool", uuid, "disk", rec.Disk)
 			s.saveRemoval(ctx, uuid, nil)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -359,4 +360,36 @@ func TestJobsDiskRemovalDaemonRestartAndHostReboot(t *testing.T) {
 			t.Errorf("interrupted disk removal must not be retryable")
 		}
 	})
+}
+
+func TestJobsDiskRemovalSameBootNeverMatchesBySerial(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newWorld(t, true, true)
+	w.evacuation()
+	// sdc and sdd share a serial; sdd was wiped before the restart and is
+	// no member any more, so its sibling must not be taken for it.
+	w.disk("sdc").serial = "bridge"
+	w.disks = slices.DeleteFunc(w.disks, func(d *tdisk) bool { return d.name == "sdd" })
+	w.usage = usageRows(
+		"hdd.hdd1 (device 0):  sdb     rw     4000  1000   25%  ",
+		"ssd.ssd1 (device 1):  sda     rw     4000  1000   25%  ",
+		"hdd.hdd2 (device 2):  sdc     rw     4000  1000   25%  ")
+	st, _ := storetest.Open(t)
+	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j.SetBootID("boot-1")
+	w.svc.UseJobs(j)
+	b, _ := json.Marshal(map[string]removal{poolUUID: {
+		PoolUUID: poolUUID, Mountpoint: "/var/mnt/pool", Disk: "/dev/sdd", Name: "sdd",
+		Serial: "bridge", Total: 1000, StartedAt: time.Now(), BootID: "boot-1",
+	}})
+	w.meta.m[removalsKey] = string(b)
+
+	w.svc.ResumeRemovals(ctx)
+	if len(w.commands("bcachefs", "device")) != 0 || len(w.zeroed) != 0 {
+		t.Fatalf("zeroed %v, commands %v", w.zeroed, w.commands("bcachefs", "device"))
+	}
+	if v := w.meta.m[removalsKey]; v != "{}" {
+		t.Fatalf("the stored removal stays: %q", v)
+	}
 }
