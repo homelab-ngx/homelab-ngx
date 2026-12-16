@@ -240,9 +240,8 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.evalAppVersions = s.evalStackVersions
 	s.buildBase = s.nixBuildBase
-	registryClient := &http.Client{Timeout: imageVersionTimeout}
 	s.imageVersion = func(ctx context.Context, ref string) (string, error) {
-		return registryImageVersion(ctx, registryClient, ref)
+		return registryImageVersion(ctx, nil, ref)
 	}
 	s.nixpkgsRelease = func(ctx context.Context, rev string) (NixpkgsRelease, error) {
 		return ReadNixpkgsRelease(ctx, s.r, rev)

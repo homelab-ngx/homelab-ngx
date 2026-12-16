@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,8 +70,10 @@ const imageVersionTimeout = 30 * time.Second
 
 // registryImageVersion reads the version of the image ref. A reference
 // with no digest is not looked up: what its tag names can change, so only
-// its tag is returned.
-func registryImageVersion(ctx context.Context, client *http.Client, ref string) (string, error) {
+// its tag is returned. The registry is reached through publicClient, since
+// the reference comes from a stack's commit, approved or not; tlsConf is
+// nil but in tests.
+func registryImageVersion(ctx context.Context, tlsConf *tls.Config, ref string) (string, error) {
 	r, err := parseImageRef(ref)
 	if err != nil {
 		return "", err
@@ -80,7 +83,7 @@ func registryImageVersion(ctx context.Context, client *http.Client, ref string) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, imageVersionTimeout)
 	defer cancel()
-	reg := &registry{client: client, host: r.registry, repo: r.repo}
+	reg := &registry{client: publicClient(tlsConf, imageVersionTimeout), host: r.registry, repo: r.repo}
 	if reg.host == "docker.io" {
 		reg.host = "registry-1.docker.io"
 	}

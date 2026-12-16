@@ -16,12 +16,13 @@ import (
 	"path"
 	"strings"
 	"syscall"
+	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
 )
 
-// maxIconRedirects bounds the redirects an icon URL may take.
-const maxIconRedirects = 3
+// maxRedirects bounds the redirects a publicClient follows.
+const maxRedirects = 3
 
 // URLIcon returns the image at an https icon URL, fetched by the daemon and
 // kept in the same on-disk cache as slug icons (keyed by the URL's sha256),
@@ -65,7 +66,7 @@ func (c *iconCache) downloadURL(u string) (Icon, string, error) {
 		return Icon{}, "", noIcon("%q is not an https icon URL", u)
 	}
 	res, err := c.urlClient().Do(req)
-	if errors.Is(err, errIconAddr) {
+	if errors.Is(err, errAddrNotPublic) {
 		return Icon{}, "", noIcon("%s: %v", u, err)
 	}
 	if err != nil {
@@ -113,13 +114,13 @@ func urlIconExt(contentType, urlPath string) string {
 	return ""
 }
 
-// errIconAddr is an icon URL that leads to an address the daemon does not
-// fetch from.
-var errIconAddr = errors.New("the address is not public")
+// errAddrNotPublic is a URL a manifest names (an icon URL, an image's
+// registry) that leads to an address the daemon does not fetch from.
+var errAddrNotPublic = errors.New("the address is not public")
 
-// iconURLAddrOK says whether the daemon may fetch an icon from addr. Tests
-// replace it to reach a local server.
-var iconURLAddrOK = publicAddr
+// fetchAddrOK says whether the daemon may fetch from addr for a manifest.
+// Tests replace it to reach a local server.
+var fetchAddrOK = publicAddr
 
 // sharedAddrSpace is 100.64.0.0/10, the carrier-grade NAT range overlay
 // networks such as Tailscale use.
@@ -135,36 +136,43 @@ func publicAddr(a netip.Addr) bool {
 		!a.IsUnspecified() && !sharedAddrSpace.Contains(a)
 }
 
-// urlClient is the client icon URLs are fetched with. Every connection,
-// redirects' too, is checked against iconURLAddrOK after the name is
-// resolved, and no proxy is used, so the check sees the address dialled.
-// It trusts what c.client trusts.
+// urlClient is the client icon URLs are fetched with. It trusts what
+// c.client trusts.
 func (c *iconCache) urlClient() *http.Client {
 	var tlsConf *tls.Config
 	if t, ok := c.client.Transport.(*http.Transport); ok && t.TLSClientConfig != nil {
 		tlsConf = t.TLSClientConfig.Clone()
 	}
+	return publicClient(tlsConf, iconFetchTimeout)
+}
+
+// publicClient is the client for URLs a manifest names: icon URLs and image
+// registries. Every connection, redirects' too, is checked against
+// fetchAddrOK after the name is resolved, and no proxy is used, so the
+// check sees the address dialled. Redirects must stay https. It trusts what
+// tlsConf trusts (nil: the system's roots).
+func publicClient(tlsConf *tls.Config, timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{
-		Timeout: iconFetchTimeout,
+		Timeout: timeout,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
-			if err != nil || !iconURLAddrOK(ap.Addr()) {
-				return fmt.Errorf("%s: %w", address, errIconAddr)
+			if err != nil || !fetchAddrOK(ap.Addr()) {
+				return fmt.Errorf("%s: %w", address, errAddrNotPublic)
 			}
 			return nil
 		},
 	}
 	return &http.Client{
-		Timeout: iconFetchTimeout,
+		Timeout: timeout,
 		Transport: &http.Transport{
 			DialContext:         dialer.DialContext,
 			TLSClientConfig:     tlsConf,
-			TLSHandshakeTimeout: iconFetchTimeout,
+			TLSHandshakeTimeout: timeout,
 			DisableKeepAlives:   true,
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= maxIconRedirects {
-				return fmt.Errorf("more than %d redirects", maxIconRedirects)
+			if len(via) >= maxRedirects {
+				return fmt.Errorf("more than %d redirects", maxRedirects)
 			}
 			if req.URL.Scheme != "https" {
 				return fmt.Errorf("a redirect to %s is not https", (&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}).String())

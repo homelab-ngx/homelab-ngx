@@ -34,13 +34,13 @@ func urlIconServer(t *testing.T, typ, body string) (*iconCache, *httptest.Server
 	return c, srv, &hits
 }
 
-// allowLocalIconURLs lets icon URLs reach the test server on 127.0.0.1. It
+// allowLocalAddrs lets publicClient reach test servers on 127.0.0.1. It
 // swaps a package variable, so the test calling it must not be parallel.
-func allowLocalIconURLs(t *testing.T) {
+func allowLocalAddrs(t *testing.T) {
 	t.Helper()
-	prev := iconURLAddrOK
-	iconURLAddrOK = func(netip.Addr) bool { return true }
-	t.Cleanup(func() { iconURLAddrOK = prev })
+	prev := fetchAddrOK
+	fetchAddrOK = func(netip.Addr) bool { return true }
+	t.Cleanup(func() { fetchAddrOK = prev })
 }
 
 func wantIconProblem(t *testing.T, err error, code string) {
@@ -52,7 +52,7 @@ func wantIconProblem(t *testing.T, err error, code string) {
 }
 
 func TestURLIconFetchedOnceAndKept(t *testing.T) {
-	allowLocalIconURLs(t)
+	allowLocalAddrs(t)
 	c, srv, hits := urlIconServer(t, "image/svg+xml; charset=utf-8", testSVG)
 	u := srv.URL + "/logo"
 	for range 2 {
@@ -80,7 +80,7 @@ func TestURLIconFetchedOnceAndKept(t *testing.T) {
 }
 
 func TestURLIconGenericTypeTakesTheExtension(t *testing.T) {
-	allowLocalIconURLs(t)
+	allowLocalAddrs(t)
 	c, srv, _ := urlIconServer(t, "application/octet-stream", "png bytes")
 	ic, err := c.fromURL(srv.URL + "/icons/app.PNG")
 	if err != nil || ic.Type != "image/png" {
@@ -92,7 +92,7 @@ func TestURLIconGenericTypeTakesTheExtension(t *testing.T) {
 }
 
 func TestURLIconRefusesOtherTypes(t *testing.T) {
-	allowLocalIconURLs(t)
+	allowLocalAddrs(t)
 	c, srv, hits := urlIconServer(t, "text/html", "<html>")
 	_, err := c.fromURL(srv.URL + "/icon.svg")
 	wantIconProblem(t, err, "no_icon")
@@ -109,14 +109,14 @@ func TestURLIconRefusesOtherTypes(t *testing.T) {
 }
 
 func TestURLIconTooLarge(t *testing.T) {
-	allowLocalIconURLs(t)
+	allowLocalAddrs(t)
 	c, srv, _ := urlIconServer(t, "image/png", strings.Repeat("x", maxSlugIcon+1))
 	_, err := c.fromURL(srv.URL + "/big.png")
 	wantIconProblem(t, err, "icon_fetch_failed")
 }
 
 func TestURLIconRedirectMustBeHTTPS(t *testing.T) {
-	allowLocalIconURLs(t)
+	allowLocalAddrs(t)
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write([]byte(testSVG))

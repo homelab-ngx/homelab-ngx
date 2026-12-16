@@ -2,13 +2,16 @@ package stacks
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"homelab-ngx.com/core/internal/store"
@@ -65,7 +68,7 @@ func TestParseImageRef(t *testing.T) {
 // anonymous token and serves an index, then the linux/amd64 manifest, then
 // its config.
 func TestRegistryReadsTheLabelsOfThePinnedImage(t *testing.T) {
-	t.Parallel()
+	allowLocalAddrs(t)
 	var srv *httptest.Server
 	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
@@ -94,12 +97,67 @@ func TestRegistryReadsTheLabelsOfThePinnedImage(t *testing.T) {
 	}))
 	defer srv.Close()
 	host := strings.TrimPrefix(srv.URL, "https://")
-	v, err := registryImageVersion(context.Background(), srv.Client(), host+"/o/app@sha256:index")
+	v, err := registryImageVersion(context.Background(), testTLS(srv), host+"/o/app@sha256:index")
 	if err != nil || v != "3.2.1" {
 		t.Fatalf("version %q, %v", v, err)
 	}
-	if v, err := registryImageVersion(context.Background(), srv.Client(), "o/app:1.0"); err != nil || v != "1.0" {
+	if v, err := registryImageVersion(context.Background(), testTLS(srv), "o/app:1.0"); err != nil || v != "1.0" {
 		t.Errorf("an unpinned tag: %q, %v", v, err)
+	}
+}
+
+func testTLS(srv *httptest.Server) *tls.Config {
+	return srv.Client().Transport.(*http.Transport).TLSClientConfig
+}
+
+// TestRegistryOnALocalAddressIsNotAsked: an image a stack's commit pins
+// cannot point the daemon at loopback or the LAN.
+func TestRegistryOnALocalAddressIsNotAsked(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	_, err := registryImageVersion(context.Background(), testTLS(srv), strings.TrimPrefix(srv.URL, "https://")+"/o/app@sha256:aa")
+	if err == nil || !strings.Contains(err.Error(), "not public") || hits.Load() != 0 {
+		t.Fatalf("err = %v, hits %d; want the address refused", err, hits.Load())
+	}
+}
+
+// TestRegistryCannotSendTheDaemonToALocalAddress plays a public registry
+// (the first address dialled) that sends the daemon on, by a redirect or a
+// token realm, to a local one (every later address).
+func TestRegistryCannotSendTheDaemonToALocalAddress(t *testing.T) {
+	var hits atomic.Int32
+	local := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer local.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer plain.Close()
+	prev := fetchAddrOK
+	t.Cleanup(func() { fetchAddrOK = prev })
+	for name, c := range map[string]struct {
+		send func(http.ResponseWriter, *http.Request)
+		want string
+	}{
+		"redirect": {func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, local.URL+r.URL.Path, http.StatusFound)
+		}, "not public"},
+		"token realm": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+local.URL+`/token"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}, "not public"},
+		"http redirect": {func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, plain.URL+r.URL.Path, http.StatusFound)
+		}, "not https"},
+	} {
+		dials := 0
+		fetchAddrOK = func(netip.Addr) bool { dials++; return dials == 1 }
+		reg := httptest.NewTLSServer(http.HandlerFunc(c.send))
+		// Both servers trust the same httptest certificate.
+		_, err := registryImageVersion(context.Background(), testTLS(reg), strings.TrimPrefix(reg.URL, "https://")+"/o/app@sha256:aa")
+		reg.Close()
+		if err == nil || !strings.Contains(err.Error(), c.want) || hits.Load() != 0 {
+			t.Errorf("%s: err = %v, hits %d; want %q", name, err, hits.Load(), c.want)
+		}
 	}
 }
 
