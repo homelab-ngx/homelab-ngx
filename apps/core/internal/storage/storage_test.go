@@ -768,8 +768,6 @@ func TestHTTPProblems(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	do := serveAPI(t, h)
-	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o644)
 	h.fake.On("mount").Fail("mount: wrong fs type")
 
 	for _, c := range []struct {
@@ -777,7 +775,7 @@ func TestHTTPProblems(t *testing.T) {
 		status                   int
 		code                     string
 	}{
-		{"subvolume not empty", "DELETE", "/api/storage/subvolume?path=" + dir, "", http.StatusConflict, "subvolume_not_empty"},
+		{"no job queue", "DELETE", "/api/storage/subvolume?path=/var/mnt/pool/x", "", http.StatusInternalServerError, "storage_failed"},
 		{"unknown pool", "PATCH", "/api/storage/pools/nope", `{"auto_mount":true}`, http.StatusNotFound, "unknown_pool"},
 		{"command failure carries its message", "POST", "/api/storage/mount", `{"uuid":"` + poolUUID + `"}`, http.StatusInternalServerError, "storage_failed"},
 		{"missing body", "POST", "/api/storage/mount", "", http.StatusBadRequest, "bad_request"},
@@ -820,7 +818,6 @@ func TestHTTPHappyPaths(t *testing.T) {
 		{"PATCH", "/api/storage/pools/" + poolUUID, `{"label":"Media"}`, http.StatusNoContent},
 		{"POST", "/api/storage/unmount", `{"mountpoint":"/var/mnt/pool"}`, http.StatusNoContent},
 		{"POST", "/api/storage/subvolume", `{"path":"/var/mnt/pool/x"}`, http.StatusCreated},
-		{"DELETE", "/api/storage/subvolume?path=" + t.TempDir(), "", http.StatusNoContent},
 	} {
 		if w, _ := do(c.method, c.path, c.body); w.Code != c.status {
 			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)

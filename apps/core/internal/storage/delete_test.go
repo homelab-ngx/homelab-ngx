@@ -75,7 +75,10 @@ func TestSubvolumeDeleteJob(t *testing.T) {
 			if w.Code != 200 || m["non_empty"] != data || m["snapshots"] != true || data && (m["files"] != float64(1) || m["bytes"] != float64(7)) {
 				t.Fatalf("preview: %d %v", w.Code, m)
 			}
-			if w, m := do("DELETE", del+"&identity="+m["identity"].(string), ""); w.Code != 204 {
+			if data {
+				del += "&identity=" + m["identity"].(string)
+			}
+			if w, m := do("DELETE", del, ""); w.Code != 204 {
 				t.Fatalf("delete: %d %v", w.Code, m)
 			}
 			calls := h.fake.CallsMatching("bcachefs", "subvolume", "delete")
@@ -117,6 +120,7 @@ func TestSubvolumeDeleteRefusals(t *testing.T) {
 			switch tc.name {
 			case "unknown":
 				path += "/ordinary"
+				err = os.Mkdir(path, 0755)
 			case "root":
 				path = mp
 			case "system":
