@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -196,18 +197,39 @@ func nixosUserPath(homeDir, userName string) string {
 	)
 }
 
-// resolveCommand finds name in the given PATH string. Uses exec.LookPath
-// internally, temporarily swapping PATH so user-profile binaries are
-// discoverable when AsUser is set.
-var resolveCmdMu sync.Mutex
-
+// resolveCommand finds name in the given PATH string without mutating the
+// process-global PATH environment variable.
 func resolveCommand(name, path string) (string, error) {
-	resolveCmdMu.Lock()
-	defer resolveCmdMu.Unlock()
-	oldPath := os.Getenv("PATH")
-	os.Setenv("PATH", path)
-	defer os.Setenv("PATH", oldPath)
-	return exec.LookPath(name)
+	if strings.Contains(name, "/") {
+		if err := checkExecutable(name); err != nil {
+			return "", &exec.Error{Name: name, Err: err}
+		}
+		return name, nil
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		candidate := filepath.Join(dir, name)
+		if checkExecutable(candidate) == nil {
+			return candidate, nil
+		}
+	}
+	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+}
+
+func checkExecutable(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return syscall.EISDIR
+	}
+	if info.Mode()&0o111 == 0 {
+		return os.ErrPermission
+	}
+	return nil
 }
 
 func (b *Builder) WithCwd(dir string) *Builder {
@@ -273,11 +295,7 @@ func (b *Builder) Output(mode OutputMode) *Builder {
 	return b
 }
 
-func (b *Builder) buildCredential() (*syscall.Credential, error) {
-	u, err := user.Lookup(b.user)
-	if err != nil {
-		return nil, fmt.Errorf("lookup user %q: %w", b.user, err)
-	}
+func credentialForUser(u *user.User) *syscall.Credential {
 	uid, _ := strconv.Atoi(u.Uid)
 	gid, _ := strconv.Atoi(u.Gid)
 	gidStrs, _ := u.GroupIds()
@@ -290,7 +308,7 @@ func (b *Builder) buildCredential() (*syscall.Credential, error) {
 		Uid:    uint32(uid),
 		Gid:    uint32(gid),
 		Groups: gids,
-	}, nil
+	}
 }
 
 func (b *Builder) Run() (Result, error) {
@@ -300,9 +318,14 @@ func (b *Builder) Run() (Result, error) {
 	// profile paths so home-manager / nix-profile binaries are found.
 	var absCmd string
 	var err error
+	var impUser *user.User
 	if b.escalation == EscalateAsUser && b.user != "" {
-		u, _ := user.Lookup(b.user)
-		absCmd, err = resolveCommand(b.name, nixosUserPath(u.HomeDir, u.Username))
+		impUser, err = user.Lookup(b.user)
+		if err != nil {
+			return b.logAndError(Result{ExitCode: -1}, start,
+				fmt.Errorf("lookup user %q: %w", b.user, err), b.ctx)
+		}
+		absCmd, err = resolveCommand(b.name, nixosUserPath(impUser.HomeDir, impUser.Username))
 	} else {
 		absCmd, err = exec.LookPath(b.name)
 	}
@@ -312,12 +335,8 @@ func (b *Builder) Run() (Result, error) {
 	}
 
 	var cred *syscall.Credential
-	if b.escalation == EscalateAsUser && b.user != "" {
-		cred, err = b.buildCredential()
-		if err != nil {
-			return b.logAndError(Result{ExitCode: -1}, start,
-				fmt.Errorf("credential for user %q: %w", b.user, err), b.ctx)
-		}
+	if impUser != nil {
+		cred = credentialForUser(impUser)
 	}
 
 	args := b.args
@@ -359,13 +378,12 @@ func (b *Builder) Run() (Result, error) {
 	}
 
 	// Build clean environment for impersonated processes.
-	if b.escalation == EscalateAsUser && b.user != "" {
-		u, _ := user.Lookup(b.user)
+	if impUser != nil {
 		env := []string{
-			"PATH=" + nixosUserPath(u.HomeDir, u.Username),
-			"HOME=" + u.HomeDir,
-			"USER=" + u.Username,
-			"LOGNAME=" + u.Username,
+			"PATH=" + nixosUserPath(impUser.HomeDir, impUser.Username),
+			"HOME=" + impUser.HomeDir,
+			"USER=" + impUser.Username,
+			"LOGNAME=" + impUser.Username,
 		}
 		env = append(env, b.env...)
 		cmd.Env = env
@@ -398,6 +416,7 @@ func (b *Builder) Run() (Result, error) {
 
 	if stdoutPipe != nil && stderrPipe != nil {
 		var wg sync.WaitGroup
+		var bufMu sync.Mutex
 		wg.Add(2)
 
 		go func() {
@@ -412,7 +431,9 @@ func (b *Builder) Run() (Result, error) {
 				if b.lineHandler != nil {
 					b.lineHandler("stdout", line)
 				}
+				bufMu.Lock()
 				stdoutBuf.WriteString(line + "\n")
+				bufMu.Unlock()
 			}
 		}()
 
@@ -430,7 +451,9 @@ func (b *Builder) Run() (Result, error) {
 					continue
 				}
 				if b.outputMode == OutputCombined {
+					bufMu.Lock()
 					stdoutBuf.WriteString(line + "\n")
+					bufMu.Unlock()
 				} else {
 					stderrBuf.WriteString(line + "\n")
 				}

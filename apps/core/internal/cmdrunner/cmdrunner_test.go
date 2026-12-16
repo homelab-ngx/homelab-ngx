@@ -307,3 +307,110 @@ func TestInSliceRunsThroughSystemdRun(t *testing.T) {
 		t.Errorf("Cmd = %s", res.Cmd)
 	}
 }
+
+func TestOutputCombinedConcurrentStreams(t *testing.T) {
+	t.Parallel()
+	res, err := New("api", "awk", `BEGIN { for (i = 0; i < 200; i++) { print "out-" i; print "err-" i > "/dev/stderr" } }`).
+		Output(OutputCombined).
+		Run()
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if res.Stderr != "" {
+		t.Errorf("expected empty Stderr under OutputCombined, got %d bytes", len(res.Stderr))
+	}
+	if res.Output != res.Stdout {
+		t.Errorf("expected Output to match Stdout under OutputCombined")
+	}
+	lines := strings.Split(strings.TrimSpace(res.Output), "\n")
+	if len(lines) != 400 {
+		t.Errorf("expected 400 combined lines, got %d", len(lines))
+	}
+}
+
+func TestResolveCommand(t *testing.T) {
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	dir3 := t.TempDir()
+
+	// dir1 has a directory named "tool", dir2 has a non-executable file named
+	// "tool", and dir3 has the actual executable.
+	if err := os.Mkdir(filepath.Join(dir1, "tool"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir2, "tool"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir3, "tool")
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	customPath := strings.Join([]string{dir1, dir2, dir3}, string(os.PathListSeparator))
+
+	got, err := resolveCommand("tool", customPath)
+	if err != nil {
+		t.Fatalf("resolveCommand(tool) failed: %v", err)
+	}
+	if got != want {
+		t.Errorf("resolveCommand(tool) = %q, want %q", got, want)
+	}
+
+	// Direct path with slash.
+	got, err = resolveCommand(want, "")
+	if err != nil || got != want {
+		t.Errorf("resolveCommand(%q) = %q, %v; want %q, nil", want, got, err, want)
+	}
+	if _, err := resolveCommand(filepath.Join(dir1, "tool"), ""); err == nil {
+		t.Errorf("expected error for directory path")
+	}
+	if _, err := resolveCommand(filepath.Join(dir2, "tool"), ""); err == nil {
+		t.Errorf("expected error for non-executable path")
+	}
+
+	// Missing command returns exec.ErrNotFound.
+	if _, err := resolveCommand("nonexistent-tool-zzz", customPath); !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("expected exec.ErrNotFound, got %v", err)
+	}
+
+	// Must not mutate process-global PATH.
+	origPath := os.Getenv("PATH")
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				if p := os.Getenv("PATH"); p != origPath {
+					t.Errorf("process PATH mutated to %q during resolveCommand", p)
+					return
+				}
+			}
+		}
+	}()
+	for range 200 {
+		if _, err := resolveCommand("tool", customPath); err != nil {
+			t.Fatalf("resolveCommand failed: %v", err)
+		}
+	}
+	close(done)
+	wg.Wait()
+}
+
+func TestAsUserLookupFailureInRun(t *testing.T) {
+	t.Parallel()
+	b := New("api", "echo", "hello")
+	b.escalation = EscalateAsUser
+	b.user = "nonexistent-user-zzz123"
+	_, err := b.Run()
+	if err == nil {
+		t.Fatal("expected error for nonexistent impersonated user, got nil")
+	}
+	if !strings.Contains(err.Error(), "lookup user") {
+		t.Errorf("expected user lookup error, got: %v", err)
+	}
+}
