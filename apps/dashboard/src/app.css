@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@fontsource-variable/archivo";
+@import "@fontsource-variable/inter";
 @import "@fontsource-variable/azeret-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -7,44 +7,52 @@
 /* Tokens: one set of names, redefined for dark. Core gets its own hue so
    the Settings side never looks like a stacks control. */
 :root {
-  --bg: #f4f5f7;
+  --sidebar: #f7f5f4;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --sunken: #eef0f3;
-  --line: #d9dde3;
-  --fg: #161b22;
-  --muted: #5d6773;
-  --accent: #0f6e8c;
-  --accent-soft: #dcedf2;
-  --core: #4a3f7a;
-  --core-soft: #e9e6f4;
-  --ok: #1f7a4d;
-  --ok-soft: #dff1e7;
-  --warn: #8f5c06;
-  --warn-soft: #f8ecd2;
-  --bad: #b03a2e;
-  --bad-soft: #f7e0dc;
+  --sunken: #f4f3f1;
+  --line: #e5e3df;
+  --fg: #1c1b1a;
+  --muted: #66635e;
+  --accent: #4b63c6;
+  --accent-fill: #4b63c6;
+  --accent-fill-hover: #3f55b5;
+  --accent-fg: #ffffff;
+  --accent-soft: #eef1fb;
+  --core: #564694;
+  --core-soft: #efecf8;
+  --ok: #1d7a48;
+  --ok-soft: #e3f4ea;
+  --warn: #946006;
+  --warn-soft: #fbf0d9;
+  --bad: #b9382c;
+  --bad-soft: #fbe4e1;
   /* Chart series, in this order: checked apart for colour-blind readers. */
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
 }
 .dark {
-  --bg: #101317;
-  --surface: #171b21;
-  --sunken: #13171c;
-  --line: #2a313a;
-  --fg: #e3e8ee;
-  --muted: #8e99a6;
-  --accent: #5cb8d6;
-  --accent-soft: #15323e;
-  --core: #b3a6ea;
-  --core-soft: #2a2545;
-  --ok: #5fc48f;
-  --ok-soft: #153325;
-  --warn: #e0b050;
-  --warn-soft: #3a2e12;
-  --bad: #ee8577;
-  --bad-soft: #43201c;
+  --sidebar: #141414;
+  --bg: #1b1b1c;
+  --surface: #202022;
+  --sunken: #171718;
+  --line: #2c2c2f;
+  --fg: #f2f2f3;
+  --muted: #9a9996;
+  --accent: #8198f5;
+  --accent-fill: #566dd0;
+  --accent-fill-hover: #4f65c6;
+  --accent-fg: #ffffff;
+  --accent-soft: #222842;
+  --core: #a79cf0;
+  --core-soft: #25223a;
+  --ok: #4ec483;
+  --ok-soft: #172e22;
+  --warn: #e0aa45;
+  --warn-soft: #332914;
+  --bad: #e56b62;
+  --bad-soft: #3b1e1d;
   color-scheme: dark;
   --series-1: #3987e5;
   --series-2: #d95926;
@@ -52,8 +60,9 @@
 }
 
 @theme inline {
-  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
   --font-mono: "Azeret Mono Variable", ui-monospace, monospace;
+  --color-sidebar: var(--sidebar);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
@@ -61,6 +70,9 @@
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-fill-hover: var(--accent-fill-hover);
+  --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-core: var(--core);
   --color-core-soft: var(--core-soft);
@@ -142,6 +154,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
@@ -151,7 +164,7 @@ body {
     @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-fg transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
   }
   .btn-primary {
-    @apply border-accent bg-accent text-surface hover:bg-accent/90;
+    @apply border-accent-fill bg-accent-fill text-accent-fg hover:border-accent-fill-hover hover:bg-accent-fill-hover;
   }
   .btn-danger {
     @apply border-bad text-bad hover:bg-bad-soft;
