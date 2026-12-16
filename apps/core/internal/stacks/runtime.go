@@ -1356,7 +1356,10 @@ func (s *Service) recordOp(ctx context.Context, name, kind string, prev *store.S
 // clearOp forgets the stored operation once it has ended. While the daemon
 // is shutting down it stays, so the next daemon finishes it.
 func (s *Service) clearOp(ctx context.Context, name string) {
-	if s.daemonStopping() || (s.jobsService() == nil && ctx.Err() != nil) {
+	s.mu.Lock()
+	bg := s.ctx
+	s.mu.Unlock()
+	if (bg != nil && bg.Err() != nil) || (s.jobsService() == nil && ctx.Err() != nil) {
 		return
 	}
 	if err := s.st.Queries().ClearStackOp(context.WithoutCancel(ctx), name); err != nil {

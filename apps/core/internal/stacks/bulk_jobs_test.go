@@ -5,11 +5,17 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/store"
 )
 
 func TestBulkStartStopRestartCreateOneJobAndPreservePartialResults(t *testing.T) {
@@ -280,5 +286,195 @@ func TestBulkJobAuthorizationAndRestartInterruptNeverReplays(t *testing.T) {
 	stackReadCtx := httpx.WithCallerStack(ctx, "caller")
 	if _, err := j2.Retry(stackReadCtx, created.ID); !errors.Is(err, jobs.ErrForbidden) {
 		t.Errorf("Retry bulk_start without control scope = %v, want ErrForbidden", err)
+	}
+}
+
+func TestBulkUpdateInterruptedByHostShutdownCountsJustFinishedStack(t *testing.T) {
+	t.Parallel()
+	svc, j, fs, h, _ := newJobsRuntime(t)
+	ctx := context.Background()
+
+	svc.mu.Lock()
+	svc.jobs = nil
+	svc.mu.Unlock()
+	beforeGen := make(map[string]int64, 3)
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		addBuiltStack(t, svc, fs, h, name, true)
+		if _, err := svc.Start(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, svc, name)
+		r, err := svc.row(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeGen[name] = r.Generation
+		rev := "rev-" + name + "-2"
+		fs.set(rev, `{"version":"1.0","name":"`+name+`","nixpkgs":"nixos-unstable","health":{"units":["`+name+`.service"]}}`)
+		if _, err := svc.Fetch(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Approve(ctx, name, rev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Simulate power.Service.sequence calling stacks.BeginShutdown() just as
+	// beta finishes its health check, while jobs.Service is still running.
+	base := svc.r
+	var once sync.Once
+	triggered := false
+	wrapped := &ctxRunner{base: base}
+	wrapped.setHook(func(hctx context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
+		if c.Name == "systemctl" && slices.Contains(c.Args, "--machine=beta") && slices.Contains(c.Args, "is-active") {
+			res, err := base.Run(hctx, c)
+			once.Do(func() {
+				triggered = true
+				svc.BeginShutdown()
+			})
+			return true, res, err
+		}
+		return false, cmdrunner.Result{}, nil
+	})
+	svc.r = wrapped
+	svc.host.Runner = wrapped
+	svc.UseJobs(j)
+
+	res, err := svc.UpdateAllWithJob(ctx, []string{"alpha", "beta", "gamma"})
+	if err != nil {
+		t.Fatalf("UpdateAllWithJob: %v", err)
+	}
+	if res.JobId == nil {
+		t.Fatalf("UpdateAllWithJob missing JobId: %+v", res)
+	}
+
+	got := waitForJobTerminal(t, j, *res.JobId)
+	if !triggered {
+		t.Fatal("expected BeginShutdown hook to fire during beta health check")
+	}
+	if got.State != jobs.StateInterrupted {
+		t.Fatalf("job state = %s, want interrupted (err=%+v)", got.State, got.Error)
+	}
+	if got.Progress == nil || got.Progress.Current != 2 || got.Progress.Total == nil || *got.Progress.Total != 3 {
+		t.Fatalf("job progress = %+v, want 2/3", got.Progress)
+	}
+	if got.Error == nil || !strings.Contains(got.Error.Message, "1 stack remaining") {
+		t.Fatalf("job error = %+v, want message naming 1 stack remaining", got.Error)
+	}
+	if len(got.Items) != 3 {
+		t.Fatalf("job items = %d, want 3", len(got.Items))
+	}
+	if got.Items[0].State != jobs.ItemCompleted || got.Items[1].State != jobs.ItemCompleted {
+		t.Errorf("items[0..1] = %s, %s; want both completed", got.Items[0].State, got.Items[1].State)
+	}
+	if got.Items[2].State != jobs.ItemInterrupted {
+		t.Errorf("items[2] (gamma) = %s, want interrupted", got.Items[2].State)
+	}
+
+	// Confirm the done count matches the stacks that actually updated and
+	// that beta's stored op was cleared so the next boot does not resume it.
+	alphaRow, _ := svc.row(ctx, "alpha")
+	betaRow, _ := svc.row(ctx, "beta")
+	gammaRow, _ := svc.row(ctx, "gamma")
+	if alphaRow.Generation <= beforeGen["alpha"] || betaRow.Generation <= beforeGen["beta"] || gammaRow.Generation != beforeGen["gamma"] {
+		t.Errorf("generations = alpha:%d (was %d) beta:%d (was %d) gamma:%d (was %d); want alpha & beta advanced, gamma unchanged",
+			alphaRow.Generation, beforeGen["alpha"], betaRow.Generation, beforeGen["beta"], gammaRow.Generation, beforeGen["gamma"])
+	}
+	if betaRow.OpKind != "" {
+		t.Errorf("beta op_kind = %q, want empty after clean completion during host shutdown", betaRow.OpKind)
+	}
+}
+
+func TestBulkUpdateReconcileAfterHardRebootCountsFinishedAttempt(t *testing.T) {
+	t.Parallel()
+	svc, j, fs, h, stop := newJobsRuntime(t)
+	ctx := context.Background()
+
+	svc.mu.Lock()
+	svc.jobs = nil
+	svc.mu.Unlock()
+	addBuiltStack(t, svc, fs, h, "alpha", true)
+	addBuiltStack(t, svc, fs, h, "beta", true)
+	addBuiltStack(t, svc, fs, h, "gamma", true)
+	svc.UseJobs(j)
+	stop()
+	j.SetBootID("boot-old")
+
+	now := time.Now()
+	nowMS := now.UnixMilli()
+	attemptID, err := svc.st.Queries().InsertStackUpdate(ctx, store.InsertStackUpdateParams{
+		Stack:          "beta",
+		Kind:           opUpdate,
+		Rev:            "rev-2",
+		FromGeneration: 1,
+		Now:            nowMS,
+	})
+	if err != nil {
+		t.Fatalf("InsertStackUpdate: %v", err)
+	}
+	if err := svc.st.Queries().FinishStackUpdate(ctx, store.FinishStackUpdateParams{
+		Now:    nowMS,
+		Result: resultHealthy,
+		ID:     attemptID,
+	}); err != nil {
+		t.Fatalf("FinishStackUpdate: %v", err)
+	}
+
+	total := int64(3)
+	created, err := j.Create(ctx, jobs.CreateRequest{
+		Feature:                 "stacks",
+		Action:                  JobActionBulkUpdate,
+		Target:                  jobs.JobTarget{Kind: "stacks", ID: "alpha,beta,gamma", Label: "3 stacks"},
+		Initiator:               jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		RequiredScope:           httpx.ScopeOperator,
+		State:                   jobs.StateRunning,
+		Step:                    string(StackStepHealth),
+		Progress:                &jobs.JobProgress{Kind: jobs.ProgressItems, Current: 1, Total: &total},
+		ReconcilePolicy:         jobs.ReconcileInterrupt,
+		CancellableWhileRunning: true,
+		Retryable:               true,
+		Payload:                 map[string]any{"stacks": []string{"alpha", "beta", "gamma"}},
+		AllowedPayloadKeys:      []string{"stacks"},
+		Items: []jobs.ItemSpec{
+			{Key: "alpha", Label: "alpha", Position: 0, State: jobs.ItemCompleted, Step: "done", StartedAt: &now, FinishedAt: &now},
+			{Key: "beta", Label: "beta", Position: 1, State: jobs.ItemRunning, Step: string(StackStepHealth), FeatureRecordKind: "stack_update", FeatureRecordID: strconv.FormatInt(attemptID, 10), StartedAt: &now},
+			{Key: "gamma", Label: "gamma", Position: 2, State: jobs.ItemQueued, Step: "queued"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create running bulk update job: %v", err)
+	}
+
+	j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j2.SetBootID("boot-new")
+	j2.SetStackScopeChecker(svc.HasAPIScope)
+	svc.UseJobs(j2)
+
+	runCtx, runCancel := context.WithCancel(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		defer close(runDone)
+		_ = j2.Run(runCtx)
+	}()
+	defer func() {
+		runCancel()
+		<-runDone
+	}()
+
+	reconciled := waitForJobTerminal(t, j2, created.ID)
+	if reconciled.State != jobs.StateInterrupted {
+		t.Fatalf("reconciled state = %s, want interrupted", reconciled.State)
+	}
+	if reconciled.Progress == nil || reconciled.Progress.Current != 2 || reconciled.Progress.Total == nil || *reconciled.Progress.Total != 3 {
+		t.Fatalf("reconciled progress = %+v, want 2/3", reconciled.Progress)
+	}
+	if reconciled.Error == nil || reconciled.Error.Message != "Interrupted by host reboot. 1 stack remaining." {
+		t.Fatalf("reconciled error = %+v, want %q", reconciled.Error, "Interrupted by host reboot. 1 stack remaining.")
+	}
+	if reconciled.Items[0].State != jobs.ItemCompleted || reconciled.Items[1].State != jobs.ItemCompleted {
+		t.Errorf("items[0..1] = %s, %s; want both completed", reconciled.Items[0].State, reconciled.Items[1].State)
+	}
+	if reconciled.Items[2].State != jobs.ItemInterrupted {
+		t.Errorf("items[2] (gamma) = %s, want interrupted", reconciled.Items[2].State)
 	}
 }

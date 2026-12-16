@@ -703,3 +703,48 @@ func TestJobsRunShutdownClosesActiveSubscribers(t *testing.T) {
 		t.Fatalf("Run exit: %v", err)
 	}
 }
+
+func TestFinishCompletedWithUnfinishedItemsBecomesInterrupted(t *testing.T) {
+	t.Parallel()
+	st, _ := storetest.Open(t)
+	svc := jobs.New(st, nil)
+	ctx := context.Background()
+
+	total := int64(3)
+	created, err := svc.Create(ctx, jobs.CreateRequest{
+		Feature:   "stacks",
+		Action:    "stack.bulk_update",
+		Target:    jobs.JobTarget{Kind: "stacks", ID: "a,b,c", Label: "3 stacks"},
+		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		State:     jobs.StateRunning,
+		Progress:  &jobs.JobProgress{Kind: jobs.ProgressItems, Current: 1, Total: &total},
+		Items: []jobs.ItemSpec{
+			{Key: "a", Label: "a", Position: 0, State: jobs.ItemCompleted, Step: "done"},
+			{Key: "b", Label: "b", Position: 1, State: jobs.ItemRunning, Step: "build"},
+			{Key: "c", Label: "c", Position: 2, State: jobs.ItemQueued, Step: "queued"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	finished, err := svc.Finish(ctx, created.ID, jobs.FinishRequest{
+		State:       jobs.StateCompleted,
+		OutcomeCode: "completed",
+	})
+	if err != nil {
+		t.Fatalf("finish job: %v", err)
+	}
+	if finished.State != jobs.StateInterrupted {
+		t.Fatalf("state = %s, want interrupted", finished.State)
+	}
+	if finished.Error == nil || finished.Error.Message != "Interrupted before completion. 2 items remaining." {
+		t.Fatalf("error = %+v, want %q", finished.Error, "Interrupted before completion. 2 items remaining.")
+	}
+	if finished.Items[0].State != jobs.ItemCompleted {
+		t.Errorf("item a = %s, want completed", finished.Items[0].State)
+	}
+	if finished.Items[1].State != jobs.ItemInterrupted || finished.Items[2].State != jobs.ItemInterrupted {
+		t.Errorf("items b,c = %s, %s; want interrupted", finished.Items[1].State, finished.Items[2].State)
+	}
+}

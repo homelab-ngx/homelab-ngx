@@ -560,7 +560,7 @@ func (s *Service) runBackupJob(ctx context.Context, rc *jobs.RunContext, id int6
 	s.mu.Lock()
 	if s.goingDown {
 		s.mu.Unlock()
-		return jobs.RunResult{}
+		return jobs.RunResult{State: jobs.StateInterrupted, OutcomeCode: "interrupted", ErrorCode: "interrupted", Error: "Interrupted by host shutdown."}
 	}
 	if _, busy := s.running[id]; busy {
 		s.mu.Unlock()
@@ -805,7 +805,7 @@ func (s *Service) runBackupPreviewJob(ctx context.Context, rc *jobs.RunContext, 
 	s.mu.Lock()
 	if s.goingDown {
 		s.mu.Unlock()
-		return jobs.RunResult{}
+		return jobs.RunResult{State: jobs.StateInterrupted, OutcomeCode: "interrupted", ErrorCode: "interrupted", Error: "Interrupted by host shutdown."}
 	}
 	if _, busy := s.running[id]; busy {
 		s.mu.Unlock()
@@ -997,7 +997,7 @@ func (s *Service) runCheckDestinationJob(ctx context.Context, rc *jobs.RunContex
 	s.mu.Lock()
 	if s.goingDown {
 		s.mu.Unlock()
-		return jobs.RunResult{}
+		return jobs.RunResult{State: jobs.StateInterrupted, OutcomeCode: "interrupted", ErrorCode: "interrupted", Error: "Interrupted by host shutdown."}
 	}
 	if s.checking[id] {
 		s.mu.Unlock()

@@ -294,11 +294,39 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 		}
 	}
 
+	markRemainingInterrupted := func(from int, baseMsg string) jobs.RunResult {
+		now := s.now()
+		remaining := 0
+		for k := from; k < len(items); k++ {
+			if isTerminalItemState(items[k].State) {
+				continue
+			}
+			remaining++
+			items[k].State = jobs.ItemInterrupted
+			items[k].Wait = nil
+			items[k].Error = &jobs.JobError{Code: "interrupted", Message: baseMsg}
+			items[k].FinishedAt = &now
+		}
+		if from < len(items) {
+			_ = rc.UpsertItems(context.Background(), items[from:])
+		}
+		return jobs.RunResult{
+			State:       jobs.StateInterrupted,
+			OutcomeCode: "interrupted",
+			Progress:    &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
+			ErrorCode:   "interrupted",
+			Error:       formatInterruptedMessage(baseMsg, remaining),
+		}
+	}
+
 	for i, name := range names {
-		if s.daemonStopping() {
+		if ctx.Err() != nil && !rc.CancelRequested() {
 			return jobs.RunResult{}
 		}
-		if rc.CancelRequested() || ctx.Err() != nil {
+		if s.hostStopping() {
+			return markRemainingInterrupted(i, "Interrupted by host shutdown.")
+		}
+		if rc.CancelRequested() {
 			return markRemainingCanceled(i)
 		}
 
@@ -329,11 +357,14 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
 				Items:    []jobs.ItemSpec{items[i]},
 			})
+		}, func(id int64) {
+			if id == 0 {
+				return
+			}
+			items[i].FeatureRecordKind = "stack_update"
+			items[i].FeatureRecordID = strconv.FormatInt(id, 10)
+			_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
 		})
-
-		if s.daemonStopping() {
-			return jobs.RunResult{}
-		}
 
 		doneAt := s.now()
 		if attemptID != 0 {
@@ -347,29 +378,51 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 			items[i].Step = "done"
 			items[i].Error = nil
 			items[i].FinishedAt = &doneAt
-		} else if errors.Is(err, jobs.ErrCancelRequested) || (ctx.Err() != nil && resKind != resultRolledBack) {
+			_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
+				Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
+				Items:    []jobs.ItemSpec{items[i]},
+			})
+			if i+1 < len(names) {
+				if ctx.Err() != nil && !rc.CancelRequested() {
+					return jobs.RunResult{}
+				}
+				if s.hostStopping() {
+					return markRemainingInterrupted(i+1, "Interrupted by host shutdown.")
+				}
+			}
+			continue
+		}
+		if ctx.Err() != nil && !rc.CancelRequested() {
+			return jobs.RunResult{}
+		}
+		if resKind != resultRolledBack && resKind != resultBuildFailed && s.hostStopping() {
+			return markRemainingInterrupted(i, "Interrupted by host shutdown.")
+		}
+		if errors.Is(err, jobs.ErrCancelRequested) || (ctx.Err() != nil && resKind != resultRolledBack) {
 			items[i].State = jobs.ItemCanceled
 			items[i].Error = &jobs.JobError{Code: "canceled", Message: "Canceled by request."}
 			items[i].FinishedAt = &doneAt
 			return markRemainingCanceled(i)
-		} else {
-			failed++
-			code, msg := stackErrorCode(err)
-			if resKind == resultRolledBack {
-				code = resultRolledBack
-				msg = err.Error()
-			} else if resKind == resultBuildFailed {
-				code = resultBuildFailed
-				msg = err.Error()
-			}
-			items[i].State = jobs.ItemFailed
-			items[i].Error = &jobs.JobError{Code: code, Message: msg}
-			items[i].FinishedAt = &doneAt
 		}
+		failed++
+		code, msg := stackErrorCode(err)
+		if resKind == resultRolledBack {
+			code = resultRolledBack
+			msg = err.Error()
+		} else if resKind == resultBuildFailed {
+			code = resultBuildFailed
+			msg = err.Error()
+		}
+		items[i].State = jobs.ItemFailed
+		items[i].Error = &jobs.JobError{Code: code, Message: msg}
+		items[i].FinishedAt = &doneAt
 		_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
 			Progress: &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total},
 			Items:    []jobs.ItemSpec{items[i]},
 		})
+		if i+1 < len(names) && s.hostStopping() {
+			return markRemainingInterrupted(i+1, "Interrupted by host shutdown.")
+		}
 	}
 
 	doneStep := "done"
@@ -407,7 +460,7 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 	}
 }
 
-func (s *Service) runBulkStackItem(ctx context.Context, rc *jobs.RunContext, action, name string, onStep func(StackStep)) (resKind string, attemptID int64, runErr error) {
+func (s *Service) runBulkStackItem(ctx context.Context, rc *jobs.RunContext, action, name string, onStep func(StackStep), onAttempt func(int64)) (resKind string, attemptID int64, runErr error) {
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return "", 0, err
@@ -446,6 +499,9 @@ func (s *Service) runBulkStackItem(ctx context.Context, rc *jobs.RunContext, act
 
 	s.mu.Lock()
 	o.jobID = rc.Job.ID
+	if onAttempt != nil {
+		o.onAttempt = onAttempt
+	}
 	if onStep != nil {
 		o.onProgress = func(_ []StackStep, step StackStep, _ *StackBuildProgress, _ bool) {
 			onStep(step)
@@ -512,15 +568,150 @@ func (s *Service) cancelHealthWaitForStop(ctx context.Context, name string) erro
 }
 
 func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, rebooted bool) jobs.ReconcileDecision {
-	msg := "Interrupted by daemon restart."
+	baseMsg := "Interrupted by daemon restart."
 	if rebooted {
-		msg = "Interrupted by host reboot."
+		baseMsg = "Interrupted by host reboot."
 	}
-	s.interruptUnfinishedItems(ctx, job, msg)
+	if len(job.Items) == 0 {
+		return jobs.ReconcileDecision{
+			Action:    jobs.ReconcileActionInterrupt,
+			ErrorCode: "interrupted",
+			Error:     baseMsg,
+		}
+	}
+
+	now := s.now()
+	var updated []jobs.ItemSpec
+	var completed, failed, remaining int
+	for i, it := range job.Items {
+		spec := jobs.ItemSpec{
+			Key:               it.Key,
+			Label:             it.Label,
+			Position:          i,
+			State:             it.State,
+			Step:              it.Step,
+			Wait:              it.Wait,
+			Error:             it.Error,
+			FeatureRecordKind: it.FeatureRecordKind,
+			FeatureRecordID:   it.FeatureRecordID,
+			StartedAt:         it.StartedAt,
+			FinishedAt:        it.FinishedAt,
+		}
+		changed := false
+		if !isTerminalItemState(it.State) {
+			if it.State == jobs.ItemRunning && it.FeatureRecordKind == "stack_update" && it.FeatureRecordID != "" {
+				if id, err := strconv.ParseInt(it.FeatureRecordID, 10, 64); err == nil && id > 0 {
+					if rec, err := s.st.Queries().GetStackUpdate(ctx, id); err == nil {
+						switch rec.Result {
+						case resultHealthy:
+							spec.State = jobs.ItemCompleted
+							spec.Step = "done"
+							spec.Wait = nil
+							spec.Error = nil
+							spec.FinishedAt = &now
+							changed = true
+						case resultRolledBack, resultBuildFailed, resultFailed:
+							spec.State = jobs.ItemFailed
+							spec.Wait = nil
+							spec.Error = &jobs.JobError{Code: rec.Result, Message: rec.Reason}
+							spec.FinishedAt = &now
+							changed = true
+						}
+					}
+				}
+			}
+			if !changed {
+				spec.State = jobs.ItemInterrupted
+				spec.Wait = nil
+				spec.Error = &jobs.JobError{Code: "interrupted", Message: baseMsg}
+				spec.FinishedAt = &now
+				changed = true
+			}
+		}
+		if changed {
+			updated = append(updated, spec)
+		}
+		switch spec.State {
+		case jobs.ItemCompleted:
+			completed++
+		case jobs.ItemFailed:
+			failed++
+		case jobs.ItemInterrupted, jobs.ItemQueued, jobs.ItemRunning:
+			remaining++
+		}
+	}
+	if len(updated) > 0 {
+		if j := s.jobsService(); j != nil {
+			_, _ = j.UpsertItems(ctx, job.ID, updated)
+		}
+	}
+
+	total := int64(len(job.Items))
+	prog := &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total}
+	if remaining == 0 {
+		doneStep := "done"
+		switch {
+		case failed == 0:
+			outcome := "completed"
+			if job.Action != JobActionBulkStop {
+				outcome = resultHealthy
+			}
+			return jobs.ReconcileDecision{
+				Action: jobs.ReconcileActionFinish,
+				Result: jobs.RunResult{
+					State:       jobs.StateCompleted,
+					OutcomeCode: outcome,
+					Step:        &doneStep,
+					Progress:    prog,
+				},
+			}
+		case completed > 0:
+			return jobs.ReconcileDecision{
+				Action: jobs.ReconcileActionFinish,
+				Result: jobs.RunResult{
+					State:       jobs.StatePartiallyCompleted,
+					OutcomeCode: "partial",
+					Step:        &doneStep,
+					Progress:    prog,
+					ErrorCode:   "partial",
+					Error:       fmt.Sprintf("%d of %d stacks failed.", failed, total),
+				},
+			}
+		default:
+			return jobs.ReconcileDecision{
+				Action: jobs.ReconcileActionFinish,
+				Result: jobs.RunResult{
+					State:       jobs.StateFailed,
+					OutcomeCode: resultFailed,
+					Step:        &doneStep,
+					Progress:    prog,
+					ErrorCode:   resultFailed,
+					Error:       fmt.Sprintf("%d of %d stacks failed.", failed, total),
+				},
+			}
+		}
+	}
+
 	return jobs.ReconcileDecision{
-		Action:    jobs.ReconcileActionInterrupt,
-		ErrorCode: "interrupted",
-		Error:     msg,
+		Action: jobs.ReconcileActionFinish,
+		Result: jobs.RunResult{
+			State:       jobs.StateInterrupted,
+			OutcomeCode: "interrupted",
+			Progress:    prog,
+			ErrorCode:   "interrupted",
+			Error:       formatInterruptedMessage(baseMsg, remaining),
+		},
+	}
+}
+
+func formatInterruptedMessage(base string, remaining int) string {
+	switch {
+	case remaining <= 0:
+		return base
+	case remaining == 1:
+		return base + " 1 stack remaining."
+	default:
+		return fmt.Sprintf("%s %d stacks remaining.", base, remaining)
 	}
 }
 

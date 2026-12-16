@@ -728,23 +728,97 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 				logPath = SanitizePath(req.Links.LogPath)
 			}
 		}
+		state := req.State
+		outcomeCode := strings.TrimSpace(req.OutcomeCode)
+		nowMS := s.now().UnixMilli()
+		fin := nowMS
+
+		if len(wantPendingItems) > 0 {
+			existingItems, err := q.ListJobItems(ctx, []int64{id})
+			if err != nil {
+				return err
+			}
+			for _, ci := range filterChangedItems(existingItems, wantPendingItems) {
+				if err := q.UpsertJobItem(ctx, ci); err != nil {
+					return err
+				}
+			}
+		}
+
+		// A grouped job whose children did not all run can never end as Completed.
+		if state == StateCompleted {
+			items, err := q.ListJobItems(ctx, []int64{id})
+			if err != nil {
+				return err
+			}
+			var unfinished []store.JobItem
+			var completedCount int64
+			remainingCount := 0
+			for _, it := range items {
+				switch JobItemState(it.State) {
+				case ItemCompleted:
+					completedCount++
+				case ItemQueued, ItemRunning:
+					unfinished = append(unfinished, it)
+					remainingCount++
+				case ItemInterrupted:
+					remainingCount++
+				}
+			}
+			if remainingCount > 0 {
+				const itemMsg = "Interrupted before completion."
+				for _, it := range unfinished {
+					if err := q.UpsertJobItem(ctx, store.UpsertJobItemParams{
+						JobID:             id,
+						ItemKey:           it.ItemKey,
+						ItemLabel:         it.ItemLabel,
+						Position:          it.Position,
+						State:             string(ItemInterrupted),
+						Severity:          string(DefaultSeverityForItemState(ItemInterrupted)),
+						Step:              it.Step,
+						WaitCode:          "",
+						WaitDetail:        "",
+						ErrorCode:         "interrupted",
+						ErrorMessage:      itemMsg,
+						FeatureRecordKind: it.FeatureRecordKind,
+						FeatureRecordID:   it.FeatureRecordID,
+						StartedAt:         it.StartedAt,
+						FinishedAt:        &fin,
+					}); err != nil {
+						return err
+					}
+				}
+				state = StateInterrupted
+				outcomeCode = "interrupted"
+				errCode = "interrupted"
+				if remainingCount == 1 {
+					errMsg = itemMsg + " 1 item remaining."
+				} else {
+					errMsg = fmt.Sprintf("%s %d items remaining.", itemMsg, remainingCount)
+				}
+				if progKind == string(ProgressItems) {
+					progCur = completedCount
+					t := int64(len(items))
+					progTotal = &t
+				}
+			}
+		}
+
 		problemKey := cur.ProblemKey
 		if req.ProblemKey != nil {
 			problemKey = strings.TrimSpace(*req.ProblemKey)
 		}
-		if problemKey == "" && req.State.IsFailure() {
+		if problemKey == "" && state.IsFailure() {
 			problemKey = defaultProblemKey(cur)
 		}
 		severity := cur.Severity
 		if req.Severity != "" {
 			severity = string(req.Severity)
 		}
-		nowMS := s.now().UnixMilli()
-		fin := nowMS
 		finished, err := q.FinishJob(ctx, store.FinishJobParams{
-			State:             string(req.State),
+			State:             string(state),
 			Severity:          severity,
-			OutcomeCode:       strings.TrimSpace(req.OutcomeCode),
+			OutcomeCode:       outcomeCode,
 			Step:              step,
 			ProgressKind:      progKind,
 			ProgressCurrent:   progCur,
@@ -766,17 +840,6 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 		}
 		if err != nil {
 			return err
-		}
-		if len(wantPendingItems) > 0 {
-			existingItems, err := q.ListJobItems(ctx, []int64{id})
-			if err != nil {
-				return err
-			}
-			for _, ci := range filterChangedItems(existingItems, wantPendingItems) {
-				if err := q.UpsertJobItem(ctx, ci); err != nil {
-					return err
-				}
-			}
 		}
 		row = finished
 		return nil

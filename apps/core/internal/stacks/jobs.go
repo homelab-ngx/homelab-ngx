@@ -286,7 +286,13 @@ func (s *Service) acquireOpForJob(ctx context.Context, name, kind string) (*oper
 func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, kind string, quiet bool, to int64) jobs.RunResult {
 	o, err := s.acquireOpForJob(ctx, name, kind)
 	if err != nil {
-		if ctx.Err() != nil && !s.daemonStopping() {
+		if ctx.Err() != nil && !rc.CancelRequested() {
+			return jobs.RunResult{}
+		}
+		if s.hostStopping() {
+			return jobs.RunResult{State: jobs.StateInterrupted, OutcomeCode: "interrupted", ErrorCode: "interrupted", Error: "Interrupted by host shutdown."}
+		}
+		if ctx.Err() != nil {
 			return jobs.RunResult{State: jobs.StateCanceled, OutcomeCode: "canceled"}
 		}
 		code, msg := stackErrorCode(err)
@@ -358,7 +364,7 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 
 	// On daemon shutdown, leave the stack_updates row running and op_kind in
 	// place so StartWanted and Jobs reconcile on the next startup.
-	if s.daemonStopping() {
+	if ctx.Err() != nil && !rc.CancelRequested() {
 		s.finish(name, o, runErr)
 		return jobs.RunResult{}
 	}
@@ -437,6 +443,17 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 			Progress:    finalProg,
 			ErrorCode:   resultBuildFailed,
 			Error:       runErr.Error(),
+			Links:       links,
+		}
+	}
+	if s.hostStopping() {
+		return jobs.RunResult{
+			State:       jobs.StateInterrupted,
+			OutcomeCode: "interrupted",
+			Step:        stepPtr,
+			Progress:    finalProg,
+			ErrorCode:   "interrupted",
+			Error:       "Interrupted by host shutdown.",
 			Links:       links,
 		}
 	}
@@ -586,6 +603,13 @@ func (s *Service) waitJobDone(ctx context.Context, j *jobs.Service, id int64) {
 			}
 		}
 	}
+}
+
+func (s *Service) hostStopping() bool {
+	s.mu.Lock()
+	down := s.goingDown
+	s.mu.Unlock()
+	return down
 }
 
 func (s *Service) daemonStopping() bool {

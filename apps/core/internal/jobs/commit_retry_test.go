@@ -26,8 +26,9 @@ func TestDisconnectAfterCommitDoesNotStrandAcceptedWork(t *testing.T) {
 		svc.RegisterAction("backup.run", jobs.ActionHandler{
 			Feature:   "backups",
 			Retryable: true,
-			Run: func(_ context.Context, _ *jobs.RunContext) jobs.RunResult {
+			Run: func(runCtx context.Context, rc *jobs.RunContext) jobs.RunResult {
 				runs.Add(1)
+				_ = rc.UpsertItems(runCtx, []jobs.ItemSpec{{Key: "immich", Label: "Immich", State: jobs.ItemCompleted}})
 				return jobs.RunResult{State: jobs.StateCompleted}
 			},
 		})

@@ -479,11 +479,11 @@ func (s *Service) reconcileBootStacksJob(ctx context.Context, job jobs.Job, payl
 	curBoot := s.bootID()
 	isReboot := rebooted || (payloadBoot != "" && curBoot != "" && payloadBoot != curBoot)
 	if isReboot {
-		s.interruptUnfinishedItems(ctx, job, "Interrupted by host reboot.")
+		remaining := s.interruptUnfinishedItems(ctx, job, "Interrupted by host reboot.")
 		return jobs.ReconcileDecision{
 			Action:    jobs.ReconcileActionInterrupt,
 			ErrorCode: "interrupted",
-			Error:     "Interrupted by host reboot.",
+			Error:     formatInterruptedMessage("Interrupted by host reboot.", remaining),
 		}
 	}
 
@@ -517,25 +517,31 @@ func (s *Service) reconcileBootStacksJob(ctx context.Context, job jobs.Job, payl
 	}
 	s.bootJobMu.Unlock()
 
-	s.interruptUnfinishedItems(ctx, job, "Interrupted by daemon restart.")
+	remaining := s.interruptUnfinishedItems(ctx, job, "Interrupted by daemon restart.")
 	return jobs.ReconcileDecision{
 		Action:    jobs.ReconcileActionInterrupt,
 		ErrorCode: "interrupted",
-		Error:     "Interrupted by daemon restart.",
+		Error:     formatInterruptedMessage("Interrupted by daemon restart.", remaining),
 	}
 }
 
-func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, msg string) {
+func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, msg string) int {
 	j := s.jobsService()
-	if j == nil || len(job.Items) == 0 {
-		return
+	if len(job.Items) == 0 {
+		return 0
 	}
 	now := s.now()
 	var updated []jobs.ItemSpec
+	remaining := 0
 	for i, it := range job.Items {
+		if it.State == jobs.ItemInterrupted {
+			remaining++
+			continue
+		}
 		if isTerminalItemState(it.State) {
 			continue
 		}
+		remaining++
 		updated = append(updated, jobs.ItemSpec{
 			Key:               it.Key,
 			Label:             it.Label,
@@ -550,9 +556,10 @@ func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, ms
 			FinishedAt:        &now,
 		})
 	}
-	if len(updated) > 0 {
+	if j != nil && len(updated) > 0 {
 		_, _ = j.UpsertItems(ctx, job.ID, updated)
 	}
+	return remaining
 }
 
 func (s *Service) resolvePriorBootProblems(ctx context.Context, currentBoot string) {
