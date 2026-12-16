@@ -229,7 +229,6 @@ func (s *Service) runDiskRemoveJob(ctx context.Context, rc *jobs.RunContext, uui
 	_ = rc.UpdateProgress(context.Background(), initUpd)
 
 	op := s.startWithHooks(context.Background(), rec, rc)
-	s.invalidate()
 	s.poolMu.Unlock()
 
 	return s.observePoolOp(ctx, rc, op)
@@ -248,6 +247,9 @@ func (s *Service) startWithHooks(ctx context.Context, rec removal, rc *jobs.RunC
 	s.attachOpHooks(op, rc)
 	s.opMu.Lock()
 	s.ops[rec.PoolUUID] = op
+	// Once waitRemovalActiveOrQueued sees op, Status must no longer
+	// serve a cached pool without the job ID.
+	s.invalidate()
 	s.opMu.Unlock()
 	s.saveRemoval(ctx, rec.PoolUUID, &rec)
 	go func() {
