@@ -197,3 +197,24 @@ func TestStorageStatusShowsDiskUsageCacheAndReconcile(t *testing.T) {
 		}
 	}
 }
+
+func TestSubvolumeDeleteCommand(t *testing.T) {
+	var seen []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/storage/subvolume", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("path") != "/pool/music & films" {
+			t.Errorf("path: %s", r.URL)
+		}
+		seen = append(seen, r.URL.Query().Get("delete_all_data"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	serve(t, mux)
+	for _, args := range [][]string{{"storage", "subvolume-delete", "/pool/music & films"}, {"storage", "subvolume-delete", "--delete-all-data", "/pool/music & films"}} {
+		if err := runApp(t, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(seen, ",") != ",true" {
+		t.Fatalf("flags: %q", seen)
+	}
+}

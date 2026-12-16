@@ -1157,3 +1157,52 @@ func TestScheduledRunFires(t *testing.T) {
 	// A backup deleted between the tick and the run is not an error to act on.
 	h.svc.runScheduled(999)
 }
+
+func TestSubvolumeDeleteBackupDependencies(t *testing.T) {
+	ctx := t.Context()
+	h := newHarness(t)
+	h.backup("Daily")
+	for _, p := range []string{h.data, h.dir, h.data + "/child"} {
+		if err := h.svc.CheckSubvolumeDelete(ctx, p); err == nil || !strings.Contains(err.Error(), "Daily") {
+			t.Fatalf("backup includes %s: %v", p, err)
+		}
+	}
+	other := h.data + "2"
+	if err := h.svc.CheckSubvolumeDelete(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.running[1] = 123
+	if err := h.svc.CheckSubvolumeDelete(ctx, other); err == nil || !strings.Contains(err.Error(), "backup") {
+		t.Fatalf("running backup: %v", err)
+	}
+	delete(h.svc.running, 1)
+	h.svc.activeRestore = 1
+	if err := h.svc.CheckSubvolumeDelete(ctx, other); err == nil || !strings.Contains(err.Error(), "restore") {
+		t.Fatalf("running restore: %v", err)
+	}
+	h.svc.activeRestore = 0
+	h.svc.settingsRestoreDest = 1
+	if err := h.svc.CheckSubvolumeDelete(ctx, other); err == nil || !strings.Contains(err.Error(), "restore") {
+		t.Fatalf("settings restore: %v", err)
+	}
+}
+
+func TestSubvolumeDeleteStackBackupSource(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	h.stacks.folders = []StackFolders{{Stack: "media", Folders: []StackFolder{{Key: "photos", HostPath: h.data}, {Key: "other", HostPath: h.dir + "/other"}}}}
+	d := h.dest(s3Input("Bucket"))
+	if _, err := h.svc.Create(ctx, BackupInput{Name: "Daily", DestinationIds: []int64{d.Id}, Sources: []SourceInput{stackSrc("media", "other")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.CheckSubvolumeDelete(ctx, h.data); err == nil || !strings.Contains(err.Error(), "Daily") {
+		t.Fatalf("stack backup: %v", err)
+	}
+	if err := h.svc.CheckSubvolumeDelete(ctx, h.dir+"/other"); err != nil {
+		t.Fatal(err)
+	}
+	h.stacks.err = errors.New("cannot list directories")
+	if err := h.svc.CheckSubvolumeDelete(ctx, h.dir+"/other"); err == nil || !strings.Contains(err.Error(), "cannot list") {
+		t.Fatalf("unreadable sources: %v", err)
+	}
+}

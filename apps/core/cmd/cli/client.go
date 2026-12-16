@@ -39,6 +39,10 @@ func httpClient() *http.Client {
 // nil, is sent as the JSON body. Transport errors become "contacting daemon",
 // non-2xx answers an *APIError.
 func call[O any](ctx context.Context, method, path string, in any) (*O, error) {
+	return callWithClient[O](ctx, httpClient(), method, path, in)
+}
+
+func callWithClient[O any](ctx context.Context, client *http.Client, method, path string, in any) (*O, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -54,7 +58,7 @@ func call[O any](ctx context.Context, method, path string, in any) (*O, error) {
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := httpClient().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("contacting daemon: %w", err)
 	}

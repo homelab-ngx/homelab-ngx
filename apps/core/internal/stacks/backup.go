@@ -3,9 +3,7 @@ package stacks
 import (
 	"context"
 	"encoding/json"
-
 	"fmt"
-
 	"os"
 	"path/filepath"
 	"slices"
@@ -565,34 +563,93 @@ func (s *Service) CheckSubvolumeDelete(ctx context.Context, target string) error
 		return fmt.Errorf("list stacks: %w", err)
 	}
 	for _, r := range rows {
-		m, err := s.runningManifest(ctx, r)
-		if err == nil && !m.Present {
-			m, err = s.fetchedManifest(r)
-		}
+		approved, fetched, err := s.manifests(r)
 		if err != nil {
 			return fmt.Errorf("read the manifest for stack %s: %w", r.Name, err)
+		}
+		if !approved.Present {
+			approved = fetched
+		}
+		// During an update the current generation can have different
+		// storage grants from the already approved revision.
+		current := approved
+		if r.Generation != 0 {
+			current, err = s.runningManifest(ctx, r)
+			if err != nil {
+				return fmt.Errorf("read the manifest for stack %s: %w", r.Name, err)
+			}
 		}
 		vars, folders, err := s.loadBinds(r.Name)
 		if err != nil {
 			return fmt.Errorf("read the directory bindings for stack %s: %w", r.Name, err)
 		}
-		// Identify shares by the manifest, not the installed name. Keep
-		// checking path variables and any binds outside the share directory.
-		if m.Name == "samba" && m.AddedFolders != nil && m.AddedFolders.Under == "/shares" {
-			folders = slices.DeleteFunc(folders, func(f storedFolder) bool { return filepath.Dir(f.Mount) == "/shares" })
+		if err := s.checkStoredBinds(r, approved, vars, folders, target); err != nil {
+			return err
 		}
-		binds, err := hostBinds(viewEnabledRow(r, m).effective, vars, folders, s.host.StateDir)
+		if r.Generation != 0 {
+			if err := s.checkStoredBinds(r, current, vars, folders, target); err != nil {
+				return err
+			}
+		}
+
+		// Bind changes take effect at restart. The current container can
+		// still have a directory that is absent from the saved settings.
+		if err := s.checkBootedBinds(ctx, r, target, isSamba(current)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isSamba(m Manifest) bool {
+	return m.Name == "samba" && m.AddedFolders != nil && m.AddedFolders.Under == "/shares"
+}
+
+func (s *Service) checkStoredBinds(r store.Stack, m Manifest, vars []storedVar, folders []storedFolder, target string) error {
+	// Identify shares by the manifest, not the installed name. Keep
+	// checking path variables and any binds outside the share directory.
+	if isSamba(m) {
+		folders = slices.DeleteFunc(slices.Clone(folders), func(f storedFolder) bool { return filepath.Dir(f.Mount) == "/shares" })
+	}
+	binds, err := hostBinds(viewEnabledRow(r, m).effective, vars, folders, s.host.StateDir)
+	if err != nil {
+		return fmt.Errorf("check the directory bindings for stack %s: %w", r.Name, err)
+	}
+	for _, bind := range binds {
+		used, err := storage.OverlapsSubvolume(target, bind.Host)
 		if err != nil {
-			return fmt.Errorf("check the directory bindings for stack %s: %w", r.Name, err)
+			return fmt.Errorf("check stack %s: %w", r.Name, err)
 		}
-		for _, bind := range binds {
-			used, err := storage.OverlapsSubvolume(target, bind.Host)
-			if err != nil {
-				return fmt.Errorf("check stack %s: %w", r.Name, err)
-			}
-			if used {
-				return fmt.Errorf("change or remove the binding for %s in stack %s first", bind.Host, r.Name)
-			}
+		if used {
+			return fmt.Errorf("change or remove the binding for %s in stack %s first", bind.Host, r.Name)
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkBootedBinds(ctx context.Context, r store.Stack, target string, samba bool) error {
+	var args []string
+	if r.BootedArgs != "" {
+		if err := json.Unmarshal([]byte(r.BootedArgs), &args); err != nil {
+			return fmt.Errorf("read the running bindings for stack %s: %w", r.Name, err)
+		}
+	}
+	for _, arg := range args {
+		flag, spec, _ := strings.Cut(arg, "=")
+		if flag != "--bind" && flag != "--bind-ro" {
+			continue
+		}
+		host, rest, _ := strings.Cut(spec, ":")
+		mount, _, _ := strings.Cut(rest, ":")
+		if samba && filepath.Dir(mount) == "/shares" {
+			continue
+		}
+		used, err := storage.OverlapsSubvolume(target, host)
+		if err != nil {
+			return fmt.Errorf("check stack %s: %w", r.Name, err)
+		}
+		if used && !s.isStopped(ctx, r.Name) {
+			return fmt.Errorf("restart stack %s to release %s first", r.Name, host)
 		}
 	}
 	return nil

@@ -169,3 +169,35 @@ func TestSubvolumeDeleteRechecksDuringJob(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 }
+
+func TestSubvolumeDeleteNewDataRequiresConsent(t *testing.T) {
+	h, path, _ := deleteHarness(t, deleteTree)
+	var checks atomic.Int32
+	h.svc.stackCheck = func(context.Context, string) error {
+		if checks.Add(1) == 2 {
+			return os.Mkdir(path+"/arrived", 0755)
+		}
+		return nil
+	}
+	err := h.svc.DeleteSubvolume(t.Context(), path, "", false)
+	if !errors.Is(err, ErrSubvolumeNotEmpty) || len(h.fake.CallsMatching("bcachefs", "subvolume", "delete")) != 0 {
+		t.Fatalf("delete: %v", err)
+	}
+	preview, err := h.svc.previewDelete(t.Context(), path)
+	if err != nil || !preview.NonEmpty || preview.Files != 0 || preview.Bytes != 0 {
+		t.Fatalf("directory-only preview: %+v, %v", preview, err)
+	}
+}
+
+func TestSubvolumeDeleteAlias(t *testing.T) {
+	mp := t.TempDir()
+	if err := os.Mkdir(mp+"/data", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mp+"/data", mp+"/alias"); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := OverlapsSubvolume(mp+"/data", mp+"/alias/future"); err != nil || !used {
+		t.Fatalf("alias: %v, %v", used, err)
+	}
+}

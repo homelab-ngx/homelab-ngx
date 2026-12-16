@@ -12,6 +12,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/storage"
+	"homelab-ngx.com/core/internal/store"
 )
 
 // backupManifest is immich with a path variable and a backup section.
@@ -765,5 +766,87 @@ func TestImportSSHKeys(t *testing.T) {
 	}
 	if err := fresh.ImportSSHKeys(ctx, stackbackup.SSHKeys{Keys: []stackbackup.SSHKey{{Name: "bad", PrivateKey: "not a key"}}}); err == nil {
 		t.Fatal("a key that does not parse was taken")
+	}
+}
+
+func TestSubvolumeDeleteStoppedStack(t *testing.T) {
+	svc, source, _ := newServiceOn(t)
+	svc.statDir = func(string) error { return nil }
+	installed(t, svc, source, v7Vars(photosPath))
+	ctx := t.Context()
+	if _, err := svc.SetFolders(ctx, "immich", StackFoldersSet{Folders: []StackFolderIn{{Path: "/pool/library/one", Mount: "/shares/photos", ReadOnly: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"/pool/immich", "/pool/immich/library", "/pool/library", "/pool/library/one", "/pool/library/one/sub"} {
+		if err := svc.CheckSubvolumeDelete(ctx, target); err == nil || !strings.Contains(err.Error(), "stack immich") {
+			t.Errorf("delete %s: %v", target, err)
+		}
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/library2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(varsFileAt(svc.stateDir("immich")), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/library2"); err == nil || !strings.Contains(err.Error(), "bindings") {
+		t.Fatalf("unreadable binds: %v", err)
+	}
+}
+
+func TestSubvolumeDeleteUnreadableManifest(t *testing.T) {
+	svc, source, _ := newServiceOn(t)
+	installed(t, svc, source, v7Vars(photosPath))
+	ctx := t.Context()
+	q := svc.st.Queries()
+	if err := q.SetStackFetched(ctx, store.SetStackFetchedParams{Name: "immich", Rev: "broken", Manifest: "{"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/any"); err == nil || !strings.Contains(err.Error(), "manifest for stack immich") {
+		t.Fatalf("unreadable fetched manifest: %v", err)
+	}
+	if _, err := q.ApproveStackFetched(ctx, store.ApproveStackFetchedParams{Name: "immich", Rev: "broken"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/any"); err == nil || !strings.Contains(err.Error(), "manifest for stack immich") {
+		t.Fatalf("unreadable manifest: %v", err)
+	}
+}
+
+func TestSubvolumeDeleteSambaShares(t *testing.T) {
+	svc, source, _ := newServiceOn(t)
+	svc.statDir = func(string) error { return nil }
+	source.set("aaaaaaa1", v1SambaManifest)
+	ctx := t.Context()
+	if _, err := svc.Add(ctx, src, "files"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, "files", "aaaaaaa1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetFolders(ctx, "files", StackFoldersSet{Folders: []StackFolderIn{{Path: "/pool/media", Mount: "/shares/media"}, {Path: "/pool/other", Mount: "/other"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/media"); err != nil {
+		t.Fatalf("Samba share: %v", err)
+	}
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/other"); err == nil {
+		t.Fatal("ignored a non-share bind")
+	}
+}
+
+func TestSubvolumeDeletePendingStackRestart(t *testing.T) {
+	svc, source, h := newServiceOn(t)
+	installed(t, svc, source, v7Vars(photosPath))
+	ctx := t.Context()
+	if err := svc.st.Queries().SetStackBootedArgs(ctx, store.SetStackBootedArgsParams{Name: "immich", Args: `["systemd-nspawn","--bind-ro=/pool/old:/library:idmap"]`}); err != nil {
+		t.Fatal(err)
+	}
+	h.running = true
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/old"); err == nil || !strings.Contains(err.Error(), "restart") {
+		t.Fatalf("running with old bind: %v", err)
+	}
+	h.running = false
+	if err := svc.CheckSubvolumeDelete(ctx, "/pool/old"); err != nil {
+		t.Fatalf("stopped with outdated bind: %v", err)
 	}
 }

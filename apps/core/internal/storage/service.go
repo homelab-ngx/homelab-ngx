@@ -181,18 +181,20 @@ type Service struct {
 	settings        *StorageSettings // nil until read
 	settingsChanged chan struct{}
 
-	// Pool changes (pools.go, operation.go).
-	poolMu                  sync.Mutex // one create, add, remove or delete at a time
+	// Both checks must be available before a user subvolume can be deleted.
 	stackCheck, backupCheck func(context.Context, string) error
-	users                   Users    // who uses a pool's folders; may be nil
-	notify                  Notifier // tells the operator when disk removal finishes or fails; may be nil
-	bg                      context.Context
-	opMu                    sync.Mutex
-	ops                     map[string]*poolOp // by pool uuid
-	rmdir                   func(path string) error
-	usageEvery              time.Duration // how often a removal reads its progress
-	stallAfter              time.Duration // a removal with no progress for this long fails
-	jobs                    *jobs.Service
+
+	// Pool changes (pools.go, operation.go).
+	poolMu     sync.Mutex // one create, add, remove or delete at a time
+	users      Users      // who uses a pool's folders; may be nil
+	notify     Notifier   // tells the operator when disk removal finishes or fails; may be nil
+	bg         context.Context
+	opMu       sync.Mutex
+	ops        map[string]*poolOp // by pool uuid
+	rmdir      func(path string) error
+	usageEvery time.Duration // how often a removal reads its progress
+	stallAfter time.Duration // a removal with no progress for this long fails
+	jobs       *jobs.Service
 }
 
 // New wires a Service.

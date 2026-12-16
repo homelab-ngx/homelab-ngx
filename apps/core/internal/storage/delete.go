@@ -90,6 +90,36 @@ func (s *Service) checkSubvolumeMounts(mount, target string) error {
 	return nil
 }
 
+// Read the app data setting directly. Status can tolerate missing
+// metadata, but deletion must never silently use the default directory.
+func (s *Service) checkProtectedSubvolume(ctx context.Context, pool bcachefs.Pool, path string) error {
+	mp := pool.Mountdir
+	if _, system := Rebase(path, mp+"/"+SnapshotsDir, ""); system {
+		return errors.New("the snapshot directory is protected")
+	}
+	if s.meta == nil {
+		return errors.New("cannot verify the app data directory")
+	}
+	raw, set, err := s.meta.Meta(ctx, appDataKey)
+	if err != nil {
+		return fmt.Errorf("read the app data directory: %w", err)
+	}
+	configured := ""
+	if set {
+		var rec appDataRecord
+		if err := json.Unmarshal([]byte(raw), &rec); err != nil || rec.PoolUUID == "" || !folderNameRE.MatchString(rec.Folder) {
+			return errors.New("cannot verify the app data directory")
+		}
+		if rec.PoolUUID == pool.UUID {
+			configured = mp + "/" + rec.Folder
+		}
+	}
+	if s.isAppDataSubvolume(mp, path, configured) {
+		return errors.New("the app data directory is protected")
+	}
+	return nil
+}
+
 // Status is cached and tolerates partial discovery. For deletion require a
 // fresh match in both the status list and the tree including snapshots.
 func (s *Service) deleteTarget(ctx context.Context, path string) (SubvolumeDeletePreview, error) {
@@ -107,24 +137,11 @@ func (s *Service) deleteTarget(ctx context.Context, path string) (SubvolumeDelet
 		if !ok || pool.State != "mounted" || mp == "" || mp != sp.MountedAt() || !strings.HasPrefix(path, mp+"/") {
 			continue
 		}
-		if s.meta == nil || s.stackCheck == nil || s.backupCheck == nil {
+		if s.stackCheck == nil || s.backupCheck == nil {
 			return out, errors.New("cannot check subvolume dependencies")
 		}
-		raw, set, err := s.meta.Meta(ctx, appDataKey)
-		if err != nil {
-			return out, fmt.Errorf("read the app data directory: %w", err)
-		}
-		var rec appDataRecord
-		if set && raw != "" {
-			if err := json.Unmarshal([]byte(raw), &rec); err != nil || rec.PoolUUID == "" || !folderNameRE.MatchString(rec.Folder) {
-				return out, errors.New("cannot verify the app data directory")
-			}
-		}
-		if rec.PoolUUID == pool.UUID && s.isAppDataSubvolume(mp, path, mp+"/"+rec.Folder) || s.isAppDataSubvolume(mp, path, s.AppDataPath()) {
-			return out, errors.New("the app data directory is protected")
-		}
-		if _, system := Rebase(path, mp+"/"+SnapshotsDir, ""); system {
-			return out, errors.New("the snapshot directory is protected")
+		if err := s.checkProtectedSubvolume(ctx, pool, path); err != nil {
+			return out, err
 		}
 		if err := s.checkSubvolumeMounts(mp, path); err != nil {
 			return out, err
@@ -206,7 +223,9 @@ func (s *Service) previewDelete(ctx context.Context, path string) (SubvolumeDele
 
 func (s *Service) registerSubvolumeDelete(j *jobs.Service) {
 	j.RegisterAction(JobActionSubvolumeDelete, jobs.ActionHandler{
-		Feature: "storage", RequiredScope: httpx.ScopeOperator, ReconcilePolicy: jobs.ReconcileInterrupt,
+		Feature:            "storage",
+		RequiredScope:      httpx.ScopeOperator,
+		ReconcilePolicy:    jobs.ReconcileInterrupt,
 		AllowedPayloadKeys: []string{"delete_all_data", "identity"},
 		Run: func(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
 			path := rc.Job.Target.ID
@@ -262,24 +281,27 @@ func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, co
 	if identity != "" && target.Identity != identity {
 		return fmt.Errorf("%w: the subvolume changed. Review it again in Storage", ErrSubvolumeBlocked)
 	}
-	if !consent {
-		entries, err := os.ReadDir(path)
-		if err != nil {
-			return err
-		}
-		if len(entries) > 0 {
-			return fmt.Errorf("%w: %s. To delete all data, use --delete-all-data", ErrSubvolumeNotEmpty, path)
-		}
+	if err := bcachefs.CheckDeleteConsent(path, consent); err != nil {
+		return err
 	}
 	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
-		Action: JobActionSubvolumeDelete, Target: jobs.JobTarget{Kind: "subvolume", ID: path, Label: path},
-		Links: jobs.JobLinks{FeaturePath: "/storage"}, DedupeKey: JobActionSubvolumeDelete + ":" + path,
-		Payload: map[string]any{"delete_all_data": consent, "identity": target.Identity},
+		Action:    JobActionSubvolumeDelete,
+		Target:    jobs.JobTarget{Kind: "subvolume", ID: path, Label: path},
+		Links:     jobs.JobLinks{FeaturePath: "/storage"},
+		DedupeKey: JobActionSubvolumeDelete + ":" + path,
+		Payload:   map[string]any{"delete_all_data": consent, "identity": target.Identity},
 	})
+	if errors.Is(err, jobs.ErrDuplicateActive) {
+		return fmt.Errorf("%w: deletion is already in progress. Check Jobs for the result", ErrSubvolumeBlocked)
+	}
 	if err != nil {
 		return err
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, job.ID)
+	return waitSubvolumeDelete(ctx, j, job.ID)
+}
+
+func waitSubvolumeDelete(ctx context.Context, j *jobs.Service, id int64) error {
+	cur, ch, cancel, err := j.SubscribeJob(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -290,7 +312,7 @@ func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, co
 			return ctx.Err()
 		case ev, ok := <-ch:
 			if !ok {
-				return fmt.Errorf("check job %d for the result", job.ID)
+				return fmt.Errorf("check job %d for the result", id)
 			}
 			cur = ev.Job
 		}
@@ -304,7 +326,7 @@ func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, co
 		}
 		return fmt.Errorf("%w: %s", ErrSubvolumeBlocked, cur.Error.Message)
 	}
-	return fmt.Errorf("%w: job %d %s", ErrSubvolumeBlocked, job.ID, cur.State)
+	return fmt.Errorf("%w: job %d %s", ErrSubvolumeBlocked, id, cur.State)
 }
 
 func deletionError(err error) error {

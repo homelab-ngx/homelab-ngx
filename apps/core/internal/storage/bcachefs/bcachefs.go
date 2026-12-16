@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -742,17 +743,32 @@ func (c *Client) CreateSubvolume(ctx context.Context, path string) error {
 
 var ErrSubvolumeNotEmpty = errors.New("subvolume is not empty")
 
-// DeleteSubvolume requires explicit consent even after the caller has
-// checked dependencies. Never treat a failed directory read as empty.
-func (c *Client) DeleteSubvolume(ctx context.Context, path string, deleteData bool) error {
-	entries, err := os.ReadDir(path)
+// CheckDeleteConsent reads at most one entry even in large directories.
+// Only EOF proves that a directory is empty.
+func CheckDeleteConsent(path string, deleteData bool) error {
+	dir, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	if len(entries) > 0 && !deleteData {
+	defer dir.Close()
+	_, err = dir.ReadDir(1)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !deleteData {
 		return fmt.Errorf("%w: %s. To delete all data, use --delete-all-data", ErrSubvolumeNotEmpty, path)
 	}
-	_, err = c.run(ctx, "bcachefs", "subvolume", "delete", path)
+	return nil
+}
+
+func (c *Client) DeleteSubvolume(ctx context.Context, path string, deleteData bool) error {
+	if err := CheckDeleteConsent(path, deleteData); err != nil {
+		return err
+	}
+	_, err := c.run(ctx, "bcachefs", "subvolume", "delete", path)
 	return err
 }
 

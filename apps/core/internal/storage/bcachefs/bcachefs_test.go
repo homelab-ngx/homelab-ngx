@@ -498,3 +498,17 @@ func TestShrinkBtreeCacheWithNoPoolIsANoOp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSubvolumeDeleteReadFailure(t *testing.T) {
+	f := cmdrunnertest.NewFake()
+	c := New(f)
+	path := filepath.Join(t.TempDir(), "missing")
+	for _, consent := range []bool{false, true} {
+		if err := c.DeleteSubvolume(t.Context(), path, consent); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing directory: %v", err)
+		}
+	}
+	if len(f.CallsMatching("bcachefs", "subvolume", "delete")) > 0 {
+		t.Fatal("deleted after a failed read")
+	}
+}

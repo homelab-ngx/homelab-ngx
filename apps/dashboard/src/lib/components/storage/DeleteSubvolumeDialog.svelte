@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
-  import { api, call, describe, type Schema } from "#lib/api/client.ts";
+  import { api, call, describe, ProblemError, type Schema } from "#lib/api/client.ts";
   import { markStale } from "#lib/api/queries.ts";
   import Modal from "#lib/components/Modal.svelte";
   import { bytes } from "#lib/format.ts";
@@ -27,7 +27,11 @@
     mutationFn: (identity: string) =>
       call(api.DELETE("/storage/subvolume", { params: { query: { path, identity, delete_all_data: confirmed } } })),
     onSuccess: onClose,
-    onError: (e: unknown) => (error = describe(e)),
+    onError: (e: unknown) => {
+      error = e instanceof ProblemError && e.code === "subvolume_not_empty"
+        ? "The subvolume now contains data. Open Delete Subvolume again to review it."
+        : describe(e);
+    },
     onSettled: () => markStale(client, "storage"),
   }));
 </script>
@@ -56,7 +60,7 @@
         <p>Existing bcachefs snapshots will be kept. The space they use will not be freed.</p>
       {/if}
       {#if preview.non_empty}
-        <label class="flex items-center gap-2 font-semibold">
+        <label class="flex items-center gap-2 p-1 font-semibold">
           <input type="checkbox" bind:checked={confirmed} /> DELETE ALL DATA
         </label>
       {/if}
