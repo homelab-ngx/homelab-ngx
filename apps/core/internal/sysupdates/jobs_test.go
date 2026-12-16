@@ -106,8 +106,32 @@ func writeDeployRecord(t *testing.T, path string, rec CoreDeploy) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
+	tmp, err := os.CreateTemp(filepath.Dir(path), "core-deploys-*.tmp")
+	if err != nil {
+		t.Errorf("create temp deploy record: %v", err)
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		t.Errorf("write temp deploy record: %v", err)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		t.Errorf("close temp deploy record: %v", err)
+		return
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		t.Errorf("chmod temp deploy record: %v", err)
+		return
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		t.Errorf("rename temp deploy record: %v", err)
+		return
 	}
 }
 
