@@ -146,6 +146,9 @@ func (d dbStore) ReadUpTo(ctx context.Context) (int64, error) {
 }
 
 func (d dbStore) SetReadUpTo(ctx context.Context, id int64) (int64, error) {
+	if cur, err := d.ReadUpTo(ctx); err == nil && id <= cur {
+		return cur, nil
+	}
 	var cur int64
 	err := d.s.Tx(ctx, func(q *store.Queries) error {
 		raw, err := q.GetMeta(ctx, metaReadUpTo)

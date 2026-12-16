@@ -86,6 +86,13 @@ type Config struct {
 	LinkBase string
 
 	ReminderAfter time.Duration // default 24h
+	// RepeatFlushAfter is how long identical repeat reports of an already-open
+	// problem are batched in memory before flushing the accumulated count to the
+	// store. Zero means 15m.
+	RepeatFlushAfter time.Duration
+	// RepeatFlushCount flushes a problem's batched repeat count once this many
+	// identical repeats accumulate in memory. Zero means 30.
+	RepeatFlushCount int
 }
 
 // Message is one rendered notification.
@@ -124,6 +131,14 @@ type Notifier struct {
 
 	hookMu     sync.RWMutex
 	onMarkRead func(ctx context.Context, jobIDs []int64, problemKeys []string)
+
+	repeatMu       sync.Mutex
+	pendingRepeats map[string]pendingRepeat
+}
+
+type pendingRepeat struct {
+	delta   int
+	firstAt time.Time
 }
 
 // New creates a Notifier with defaults filled in. A nil st keeps state in
@@ -133,13 +148,82 @@ func New(cfg Config, st Store, now func() time.Time) *Notifier {
 	if cfg.ReminderAfter == 0 {
 		cfg.ReminderAfter = 24 * time.Hour
 	}
+	if cfg.RepeatFlushAfter == 0 {
+		cfg.RepeatFlushAfter = 15 * time.Minute
+	}
+	if cfg.RepeatFlushCount == 0 {
+		cfg.RepeatFlushCount = 30
+	}
 	if now == nil {
 		now = time.Now
 	}
 	if st == nil {
 		st = newMemStore()
 	}
-	return &Notifier{cfg: cfg, st: st, now: now, subs: map[chan StreamEvent]struct{}{}}
+	return &Notifier{
+		cfg:            cfg,
+		st:             st,
+		now:            now,
+		subs:           map[chan StreamEvent]struct{}{},
+		pendingRepeats: map[string]pendingRepeat{},
+	}
+}
+
+func (n *Notifier) pendingRepeatFor(key string) pendingRepeat {
+	n.repeatMu.Lock()
+	pr := n.pendingRepeats[key]
+	n.repeatMu.Unlock()
+	return pr
+}
+
+func (n *Notifier) pendingRepeatSnapshot() map[string]int {
+	n.repeatMu.Lock()
+	defer n.repeatMu.Unlock()
+	if len(n.pendingRepeats) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(n.pendingRepeats))
+	for k, pr := range n.pendingRepeats {
+		if pr.delta > 0 {
+			out[k] = pr.delta
+		}
+	}
+	return out
+}
+
+// FlushRepeats persists any batched problem repeat counts in one transaction.
+func (n *Notifier) FlushRepeats(ctx context.Context) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	pending := n.pendingRepeatSnapshot()
+	if len(pending) == 0 {
+		return nil
+	}
+	rows, err := n.st.Problems(ctx)
+	if err != nil {
+		return err
+	}
+	var ch Change
+	flushed := make([]string, 0, len(pending))
+	for _, r := range rows {
+		if d := pending[r.Key]; d > 0 {
+			r.Count += d
+			ch.Upsert = append(ch.Upsert, r)
+			flushed = append(flushed, r.Key)
+		}
+	}
+	if len(ch.Upsert) > 0 {
+		if _, err := n.st.Commit(ctx, ch); err != nil {
+			return err
+		}
+	}
+	n.repeatMu.Lock()
+	for _, k := range flushed {
+		delete(n.pendingRepeats, k)
+	}
+	n.repeatMu.Unlock()
+	return nil
 }
 
 // Enabled reports whether any channel is enabled.

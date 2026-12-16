@@ -105,54 +105,77 @@ func (s *Service) notifyFinished(ctx context.Context, job Job) {
 }
 
 func (s *Service) markReadFromNotifications(ctx context.Context, jobIDs []int64, problemKeys []string) {
-	nowMS := s.now().UnixMilli()
-	updated := make(map[int64]bool)
-
+	seenIDs := make(map[int64]bool, len(jobIDs))
+	cleanIDs := make([]int64, 0, len(jobIDs))
 	for _, id := range jobIDs {
-		if id <= 0 {
-			continue
-		}
-		n, err := s.st.Queries().MarkJobRead(ctx, store.MarkJobReadParams{
-			ReadAt:    &nowMS,
-			UpdatedAt: nowMS,
-			ID:        id,
-		})
-		if err != nil {
-			s.log.Warn("failed to sync notification read to job", "job", id, "error", err)
-			continue
-		}
-		if n > 0 {
-			updated[id] = true
+		if id > 0 && !seenIDs[id] {
+			seenIDs[id] = true
+			cleanIDs = append(cleanIDs, id)
 		}
 	}
-
+	seenKeys := make(map[string]bool, len(problemKeys))
+	cleanKeys := make([]string, 0, len(problemKeys))
 	for _, key := range problemKeys {
 		k := strings.TrimSpace(key)
-		if k == "" {
-			continue
-		}
-		ids, err := s.st.Queries().ListUnreadJobIDsByProblemKey(ctx, k)
-		if err != nil {
-			s.log.Warn("failed to list unread jobs for problem key", "problem_key", k, "error", err)
-			continue
-		}
-		if len(ids) == 0 {
-			continue
-		}
-		if _, err := s.st.Queries().MarkJobsReadByProblemKey(ctx, store.MarkJobsReadByProblemKeyParams{
-			ReadAt:     &nowMS,
-			UpdatedAt:  nowMS,
-			ProblemKey: k,
-		}); err != nil {
-			s.log.Warn("failed to sync problem read to jobs", "problem_key", k, "error", err)
-			continue
-		}
-		for _, id := range ids {
-			updated[id] = true
+		if k != "" && !seenKeys[k] {
+			seenKeys[k] = true
+			cleanKeys = append(cleanKeys, k)
 		}
 	}
+	if len(cleanIDs) == 0 && len(cleanKeys) == 0 {
+		return
+	}
 
-	for id := range updated {
+	nowMS := s.now().UnixMilli()
+	updated := make(map[int64]bool)
+	var updatedIDs []int64
+
+	err := s.st.Tx(ctx, func(q *store.Queries) error {
+		for _, id := range cleanIDs {
+			n, err := q.MarkJobRead(ctx, store.MarkJobReadParams{
+				ReadAt:    &nowMS,
+				UpdatedAt: nowMS,
+				ID:        id,
+			})
+			if err != nil {
+				return fmt.Errorf("mark job %d read: %w", id, err)
+			}
+			if n > 0 && !updated[id] {
+				updated[id] = true
+				updatedIDs = append(updatedIDs, id)
+			}
+		}
+
+		for _, k := range cleanKeys {
+			ids, err := q.ListUnreadJobIDsByProblemKey(ctx, k)
+			if err != nil {
+				return fmt.Errorf("list unread jobs for problem %q: %w", k, err)
+			}
+			if len(ids) == 0 {
+				continue
+			}
+			if _, err := q.MarkJobsReadByProblemKey(ctx, store.MarkJobsReadByProblemKeyParams{
+				ReadAt:     &nowMS,
+				UpdatedAt:  nowMS,
+				ProblemKey: k,
+			}); err != nil {
+				return fmt.Errorf("mark jobs read for problem %q: %w", k, err)
+			}
+			for _, id := range ids {
+				if !updated[id] {
+					updated[id] = true
+					updatedIDs = append(updatedIDs, id)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("failed to sync notification read to jobs", "error", err)
+		return
+	}
+
+	for _, id := range updatedIDs {
 		if job, err := s.Get(ctx, id); err == nil {
 			s.publish(job)
 		}

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -36,10 +37,64 @@ var ErrSchemaMismatch = errors.New("store: database schema version does not matc
 // Store is the SQLite runtime store. It is safe for concurrent use; several
 // processes (daemon, CLI) may each hold their own Store on the same file.
 type Store struct {
-	db        *sql.DB
-	q         *Queries
-	now       func() time.Time
-	txCommits atomic.Int64
+	db               *sql.DB
+	q                *Queries
+	now              func() time.Time
+	txCommits        atomic.Int64
+	autocommitWrites atomic.Int64
+}
+
+// countingDB wraps *sql.DB for autocommit queries on Store.Queries so tests can
+// count every SQLite write commit, not only explicit Store.Tx commits.
+type countingDB struct {
+	db     *sql.DB
+	writes *atomic.Int64
+}
+
+func (c *countingDB) ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error) {
+	res, err := c.db.ExecContext(ctx, query, args...)
+	if err == nil && isWriteSQL(query) {
+		c.writes.Add(1)
+	}
+	return res, err
+}
+
+func (c *countingDB) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return c.db.PrepareContext(ctx, query)
+}
+
+func (c *countingDB) QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error) {
+	rows, err := c.db.QueryContext(ctx, query, args...)
+	if err == nil && isWriteSQL(query) {
+		c.writes.Add(1)
+	}
+	return rows, err
+}
+
+func (c *countingDB) QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row {
+	if isWriteSQL(query) {
+		c.writes.Add(1)
+	}
+	return c.db.QueryRowContext(ctx, query, args...)
+}
+
+func isWriteSQL(query string) bool {
+	s := strings.TrimSpace(query)
+	for strings.HasPrefix(s, "--") {
+		if idx := strings.IndexByte(s, '\n'); idx >= 0 {
+			s = strings.TrimSpace(s[idx+1:])
+		} else {
+			return false
+		}
+	}
+	if len(s) < 6 {
+		return false
+	}
+	switch strings.ToUpper(s[:6]) {
+	case "INSERT", "UPDATE", "DELETE":
+		return true
+	}
+	return len(s) >= 7 && strings.EqualFold(s[:7], "REPLACE")
 }
 
 // Open opens (and optionally migrates) the database at path.
@@ -81,7 +136,9 @@ func Open(ctx context.Context, path string, o Options) (*Store, error) {
 		sdb.Close()
 		return nil, err
 	}
-	return &Store{db: sdb, q: New(sdb), now: time.Now}, nil
+	st := &Store{db: sdb, now: time.Now}
+	st.q = New(&countingDB{db: sdb, writes: &st.autocommitWrites})
+	return st, nil
 }
 
 func checkSchema(ctx context.Context, sdb *sql.DB, migrate bool) error {
@@ -137,6 +194,13 @@ func (s *Store) Tx(ctx context.Context, fn func(*Queries) error) error {
 
 // TxCommits returns the number of committed write transactions run through Tx.
 func (s *Store) TxCommits() int64 { return s.txCommits.Load() }
+
+// WriteCommits returns the total number of SQLite write commits: explicit
+// transactions run through Tx plus autocommit write statements run through
+// Queries.
+func (s *Store) WriteCommits() int64 {
+	return s.txCommits.Load() + s.autocommitWrites.Load()
+}
 
 // CheckpointTruncate copies the write-ahead log into the database and
 // truncates it to zero bytes. It fails when a reader keeps the checkpoint

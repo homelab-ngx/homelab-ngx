@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 )
@@ -83,6 +84,8 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 	seen := map[string]bool{}
 	var fresh, reminders []Problem
 	var ch Change
+	bufferedRepeats := map[string]pendingRepeat{}
+	flushedRepeats := map[string]bool{}
 	for _, p := range current {
 		seen[p.Key] = true
 		st, isOpen := open[p.Key]
@@ -92,28 +95,49 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		case now.Sub(st.LastSentAt) >= n.cfg.ReminderAfter:
 			reminders = append(reminders, p)
 		default:
-			st.Count++
-			if p.Title != "" {
+			changed := false
+			if p.Title != "" && p.Title != st.Title {
 				st.Title = p.Title
+				changed = true
 			}
-			if p.Code != "" {
+			if p.Code != "" && p.Code != st.Code {
 				st.Code = p.Code
+				changed = true
 			}
-			if p.Fields != nil {
+			if p.Fields != nil && !maps.Equal(p.Fields, st.Fields) {
 				st.Fields = p.Fields
+				changed = true
 			}
-			if p.Path != "" {
+			if p.Path != "" && p.Path != st.Path {
 				st.Path = p.Path
+				changed = true
 			}
-			if p.Level != "" {
+			if p.Level != "" && p.Level != st.Level {
 				st.Level = p.Level
+				changed = true
 			}
 			if p.JobID != nil {
 				st.JobID = copyInt64Ptr(p.JobID)
 				// A new failed attempt makes the problem unread again.
 				st.ReadAt = nil
+				changed = true
 			}
-			ch.Upsert = append(ch.Upsert, st)
+			pending := n.pendingRepeatFor(p.Key)
+			newDelta := pending.delta + 1
+			flushNow := changed ||
+				(n.cfg.RepeatFlushCount > 0 && newDelta >= n.cfg.RepeatFlushCount) ||
+				(pending.delta > 0 && now.Sub(pending.firstAt) >= n.cfg.RepeatFlushAfter)
+			if flushNow {
+				st.Count += newDelta
+				ch.Upsert = append(ch.Upsert, st)
+				flushedRepeats[p.Key] = true
+			} else {
+				firstAt := pending.firstAt
+				if pending.delta == 0 {
+					firstAt = now
+				}
+				bufferedRepeats[p.Key] = pendingRepeat{delta: newDelta, firstAt: firstAt}
+			}
 		}
 	}
 	var gone []string
@@ -162,11 +186,12 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 					Code: p.Code, Fields: p.Fields, Path: p.Path,
 					JobID: copyInt64Ptr(p.JobID), Level: p.Level,
 				})
+				flushedRepeats[p.Key] = true
 				res.Opened = append(res.Opened, p.Key)
 			}
 			for _, p := range reminders {
 				st := open[p.Key]
-				st.LastSentAt, st.Count = now, st.Count+1
+				st.LastSentAt, st.Count = now, st.Count+n.pendingRepeatFor(p.Key).delta+1
 				st.Title, st.Code, st.Fields, st.Path = p.Title, p.Code, p.Fields, p.Path
 				if p.Level != "" {
 					st.Level = p.Level
@@ -176,6 +201,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 					st.ReadAt = nil
 				}
 				ch.Upsert = append(ch.Upsert, st)
+				flushedRepeats[p.Key] = true
 				res.Reminded = append(res.Reminded, p.Key)
 			}
 		}
@@ -217,6 +243,9 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		} else {
 			ch.Delete = gone
 			res.Resolved = gone
+			for _, k := range gone {
+				flushedRepeats[k] = true
+			}
 		}
 	}
 	if firstErr != nil {
@@ -227,7 +256,23 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 		if err != nil {
 			return res, fmt.Errorf("record notification state: %w", err)
 		}
+		if len(flushedRepeats) > 0 || len(bufferedRepeats) > 0 {
+			n.repeatMu.Lock()
+			for k := range flushedRepeats {
+				delete(n.pendingRepeats, k)
+			}
+			for k, pr := range bufferedRepeats {
+				n.pendingRepeats[k] = pr
+			}
+			n.repeatMu.Unlock()
+		}
 		n.broadcast(ctx, committed)
+	} else if len(bufferedRepeats) > 0 {
+		n.repeatMu.Lock()
+		for k, pr := range bufferedRepeats {
+			n.pendingRepeats[k] = pr
+		}
+		n.repeatMu.Unlock()
 	}
 	return res, nil
 }

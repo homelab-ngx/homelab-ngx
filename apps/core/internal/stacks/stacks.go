@@ -65,6 +65,7 @@ type Service struct {
 
 	mu             sync.Mutex
 	ops            map[string]*operation // latest operation per stack
+	unhealthyErr   map[string]string     // last logged unhealthy error per stack
 	units          []Unit                // the last Units answer
 	unitsAt        time.Time
 	unitsRefreshMu sync.Mutex                       // serializes cold Units refreshes

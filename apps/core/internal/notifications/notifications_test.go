@@ -604,3 +604,85 @@ func TestRecordsTrayAndProblemsWithoutChannels(t *testing.T) {
 		t.Fatalf("snap without channels = %+v, err=%v", snap, err)
 	}
 }
+
+func TestRepeatReportsBatchCountsAndKeepAlertsAndRecoveriesImmediate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, _ := storetest.Open(t)
+	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
+	n := New(Config{ReminderAfter: 24 * time.Hour}, NewDBStore(st), func() time.Time { return now })
+
+	prob := Problem{
+		Key:    "stack:immich",
+		Title:  "Stack immich is unhealthy",
+		Detail: "connection refused",
+		Path:   "/stacks/immich",
+		Event:  "stack.unhealthy",
+		Code:   CodeStackUnhealthy,
+		Fields: Fields{"stack": "immich", "label": "Immich", "error": "connection refused"},
+	}
+
+	// 1. New alert commits immediately.
+	beforeOpen := st.WriteCommits()
+	res, err := n.Report(ctx, prob)
+	if err != nil || len(res.Opened) != 1 {
+		t.Fatalf("initial report: res=%+v err=%v", res, err)
+	}
+	if got := st.WriteCommits() - beforeOpen; got != 1 {
+		t.Fatalf("new alert performed %d commits, want 1", got)
+	}
+
+	// 2. 20 identical repeats (1 per minute) batch repeat counts instead of 20 commits.
+	beforeRepeats := st.WriteCommits()
+	for range 20 {
+		now = now.Add(time.Minute)
+		if _, err := n.Report(ctx, prob); err != nil {
+			t.Fatalf("repeat report: %v", err)
+		}
+	}
+	repeatCommits := st.WriteCommits() - beforeRepeats
+	if repeatCommits > 1 {
+		t.Fatalf("20 identical repeats performed %d commits, want <= 1", repeatCommits)
+	}
+	t.Logf("20 identical repeats (1/min): %d write commits", repeatCommits)
+
+	snap, err := n.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if got := snap.Open["stack:immich"].Count; got != 21 {
+		t.Fatalf("snapshot open count = %d, want 21", got)
+	}
+	open, err := n.OpenProblems(ctx)
+	if err != nil || len(open) != 1 || open[0].Count != 21 {
+		t.Fatalf("open problems = %+v (err=%v), want count=21", open, err)
+	}
+
+	// 3. A changed error field commits immediately and flushes the accumulated count.
+	beforeChange := st.WriteCommits()
+	changedProb := prob
+	changedProb.Detail = "502 bad gateway"
+	changedProb.Fields = Fields{"stack": "immich", "label": "Immich", "error": "502 bad gateway"}
+	now = now.Add(time.Minute)
+	if _, err := n.Report(ctx, changedProb); err != nil {
+		t.Fatalf("changed report: %v", err)
+	}
+	if got := st.WriteCommits() - beforeChange; got != 1 {
+		t.Fatalf("changed problem report performed %d commits, want 1", got)
+	}
+	dbRows, err := NewDBStore(st).Problems(ctx)
+	if err != nil || len(dbRows) != 1 || dbRows[0].Count != 22 || dbRows[0].Fields["error"] != "502 bad gateway" {
+		t.Fatalf("persisted problem after change = %+v (err=%v)", dbRows, err)
+	}
+
+	// 4. Recovery commits immediately.
+	beforeResolve := st.WriteCommits()
+	now = now.Add(time.Minute)
+	res, err = n.Resolve(ctx, prob.Key)
+	if err != nil || len(res.Resolved) != 1 {
+		t.Fatalf("resolve: res=%+v err=%v", res, err)
+	}
+	if got := st.WriteCommits() - beforeResolve; got != 1 {
+		t.Fatalf("recovery performed %d commits, want 1", got)
+	}
+}

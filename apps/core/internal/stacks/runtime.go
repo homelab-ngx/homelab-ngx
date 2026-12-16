@@ -1523,29 +1523,34 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		name, key := r.Name, problemKey(r.Name)
 		if r.WantRunning == 0 {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		// A stack with no approved commit cannot start: trying again
 		// every pass only fails again until the operator approves it.
 		if r.ApprovedRev == "" {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		// An invalid stack is not started; the list shows why.
 		if s.invalid(ctx, r) != nil {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		// A stack whose state is waiting on an unmounted array, read-only,
 		// or missing is handled by storage/state problems, not restarted here.
 		if loc := s.resolveState(ctx, name); loc.Status != stateOK {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		// A frozen stack answers nothing until it is thawed; that is the
 		// operator's choice, not a fault.
 		if s.frozen(ctx, name) {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		checked[name] = true
@@ -1563,6 +1568,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		if r, err = s.row(ctx, name); err != nil || r.WantRunning == 0 {
 			giveBack()
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		if !s.isRunning(ctx, name) {
@@ -1578,6 +1584,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		}
 		if errors.Is(err, errStartCancelled) {
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			continue
 		}
 		if ctx.Err() != nil || s.notifier == nil {
@@ -1588,6 +1595,7 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 				s.log.Info("stack is healthy again", "stack", name)
 			}
 			delete(fails, name)
+			s.clearUnhealthyErr(name)
 			if _, err := s.notifier.Resolve(ctx, key); err != nil {
 				s.log.Warn("stack problem not resolved", "stack", name, "error", err)
 			}
@@ -1597,7 +1605,11 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 		if fails[name] < unhealthyAfter {
 			continue
 		}
-		s.log.Warn("stack is unhealthy", "stack", name, "error", err)
+		errText := err.Error()
+		if fails[name] == unhealthyAfter || s.lastUnhealthyErr(name) != errText {
+			s.log.Warn("stack is unhealthy", "stack", name, "error", err)
+			s.setUnhealthyErr(name, errText)
+		}
 		if _, rerr := s.notifier.Report(ctx, notifications.Problem{
 			Key: key, Title: "Stack " + title(r) + " is unhealthy", Detail: err.Error(), Path: "/stacks/" + name, Event: "stack.unhealthy",
 			Code: notifications.CodeStackUnhealthy, Fields: notifications.Fields{"stack": name, "label": r.Label, "error": err.Error()},
@@ -1605,6 +1617,27 @@ func (s *Service) monitorOnce(ctx context.Context, fails map[string]int) {
 			s.log.Warn("stack problem not reported", "stack", name, "error", rerr)
 		}
 	}
+}
+
+func (s *Service) lastUnhealthyErr(name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unhealthyErr[name]
+}
+
+func (s *Service) setUnhealthyErr(name, errText string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unhealthyErr == nil {
+		s.unhealthyErr = map[string]string{}
+	}
+	s.unhealthyErr[name] = errText
+}
+
+func (s *Service) clearUnhealthyErr(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.unhealthyErr, name)
 }
 
 // settleProblems resolves the open "unhealthy" problems of stacks the

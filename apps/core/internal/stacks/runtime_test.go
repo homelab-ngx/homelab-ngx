@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1404,5 +1405,110 @@ func TestRestartRebootsContainerAndStopCancelsRestartWait(t *testing.T) {
 	stopped := waitIdle(t, svc, "immich")
 	if stopped.Running || stopped.WantRunning || stopped.Operation == nil || stopped.Operation.Kind != "stop" {
 		t.Fatalf("after stop: %+v", stopped)
+	}
+}
+
+type captureLogHandler struct {
+	mu      sync.Mutex
+	records []string
+}
+
+func (c *captureLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (c *captureLogHandler) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	c.records = append(c.records, r.Message)
+	c.mu.Unlock()
+	return nil
+}
+func (c *captureLogHandler) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *captureLogHandler) WithGroup(string) slog.Handler      { return c }
+func (c *captureLogHandler) count(msg string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, m := range c.records {
+		if m == msg {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMonitorUnhealthyStackBatchesRepeatsAndLogsOnlyChanges(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newRuntime(t)
+	ctx := context.Background()
+	finished(t, svc, svc.Start)
+
+	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
+	notifier := notifications.New(notifications.Config{
+		ReminderAfter: 24 * time.Hour,
+	}, notifications.NewDBStore(svc.st), func() time.Time { return now })
+	svc.notifier = notifier
+
+	logs := &captureLogHandler{}
+	svc.log = slog.New(logs)
+
+	var probeErr atomic.Pointer[string]
+	setErr := func(msg string) { probeErr.Store(&msg) }
+	setErr("connection refused")
+	svc.probe = func(context.Context, string) error {
+		if p := probeErr.Load(); p != nil && *p != "" {
+			return errors.New(*p)
+		}
+		return nil
+	}
+
+	fails := map[string]int{}
+	// First unhealthyAfter checks open the problem immediately and log once.
+	commitsBeforeOpen := svc.st.WriteCommits()
+	for range unhealthyAfter {
+		now = now.Add(time.Minute)
+		svc.monitorOnce(ctx, fails)
+	}
+	if got := logs.count("stack is unhealthy"); got != 1 {
+		t.Fatalf("initial unhealthy log count = %d, want 1", got)
+	}
+	if got := svc.st.WriteCommits() - commitsBeforeOpen; got != 1 {
+		t.Fatalf("initial unhealthy alert commits = %d, want 1", got)
+	}
+
+	// 20 repeat passes with the same error: no repeated warning logs and <= 1 batched commit.
+	commitsBeforeRepeats := svc.st.WriteCommits()
+	for range 20 {
+		now = now.Add(time.Minute)
+		svc.monitorOnce(ctx, fails)
+	}
+	repeatCommits := svc.st.WriteCommits() - commitsBeforeRepeats
+	if got := logs.count("stack is unhealthy"); got != 1 {
+		t.Fatalf("unhealthy log count after 20 identical repeats = %d, want 1", got)
+	}
+	if repeatCommits > 1 {
+		t.Fatalf("20 unhealthy repeat passes performed %d commits, want <= 1", repeatCommits)
+	}
+	t.Logf("20 unhealthy monitor repeats: %d write commits, %d unhealthy logs", repeatCommits, logs.count("stack is unhealthy"))
+
+	// Changing the error logs once and commits immediately.
+	commitsBeforeChange := svc.st.WriteCommits()
+	setErr("502 bad gateway")
+	now = now.Add(time.Minute)
+	svc.monitorOnce(ctx, fails)
+	if got := logs.count("stack is unhealthy"); got != 2 {
+		t.Fatalf("unhealthy log count after error change = %d, want 2", got)
+	}
+	if got := svc.st.WriteCommits() - commitsBeforeChange; got != 1 {
+		t.Fatalf("error change commits = %d, want 1", got)
+	}
+
+	// Recovery logs and resolves immediately.
+	commitsBeforeRecovery := svc.st.WriteCommits()
+	setErr("")
+	now = now.Add(time.Minute)
+	svc.monitorOnce(ctx, fails)
+	if got := logs.count("stack is healthy again"); got != 1 {
+		t.Fatalf("recovery log count = %d, want 1", got)
+	}
+	if got := svc.st.WriteCommits() - commitsBeforeRecovery; got != 1 {
+		t.Fatalf("recovery commits = %d, want 1", got)
 	}
 }

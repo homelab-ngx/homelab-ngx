@@ -3,6 +3,7 @@ package jobs_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -568,5 +569,86 @@ func TestJobsNotifyHostInstallFailureUsesHostUpdateCodeAndTitle(t *testing.T) {
 	}
 	if entries[0].Code != notifications.CodeHostUpdateFailed || entries[0].Title != "Host update failed" {
 		t.Fatalf("got code=%q title=%q, want host_update_failed / Host update failed", entries[0].Code, entries[0].Title)
+	}
+}
+
+func TestMarkReadBatchesLinkedJobsInOneTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, notifier, st, _ := newJobsWithNotifier(t, "https://homelab.example", nil)
+
+	const numJobs = 100
+	jobIDs := make([]int64, 0, numJobs)
+	for i := range numJobs {
+		j, err := svc.Create(ctx, jobs.CreateRequest{
+			Feature:   "stacks",
+			Action:    "stack.update",
+			Target:    jobs.JobTarget{Kind: "stack", ID: fmt.Sprintf("app-%03d", i), Label: fmt.Sprintf("App %03d", i)},
+			Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+			State:     jobs.StateRunning,
+		})
+		if err != nil {
+			t.Fatalf("create job %d: %v", i, err)
+		}
+		if _, err := svc.Finish(ctx, j.ID, jobs.FinishRequest{
+			State: jobs.StateFailed,
+			Error: &jobs.JobError{Code: "failed", Message: "boom"},
+		}); err != nil {
+			t.Fatalf("finish job %d: %v", i, err)
+		}
+		jobIDs = append(jobIDs, j.ID)
+	}
+
+	_, ch, cancel, err := svc.Subscribe(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	var evMu sync.Mutex
+	seenEvents := make(map[int64]bool, numJobs)
+	doneDrain := make(chan struct{})
+	go func() {
+		defer close(doneDrain)
+		for ev := range ch {
+			if ev.Job.ReadAt != nil {
+				evMu.Lock()
+				seenEvents[ev.Job.ID] = true
+				evMu.Unlock()
+			}
+		}
+	}()
+
+	commitsBefore := st.WriteCommits()
+	txBefore := st.TxCommits()
+	if _, err := notifier.MarkRead(ctx, 0); err != nil {
+		cancel()
+		<-doneDrain
+		t.Fatalf("MarkRead: %v", err)
+	}
+	commits := st.WriteCommits() - commitsBefore
+	txCommits := st.TxCommits() - txBefore
+	cancel()
+	<-doneDrain
+
+	// SetReadUpTo (1) + MarkProblemsReadUpTo (1) + markReadFromNotifications (1) = 3 commits.
+	// Previously this performed ~102 commits (100 separate MarkJobRead autocommits).
+	if commits > 3 {
+		t.Fatalf("MarkRead with %d unread failed jobs performed %d write commits (tx=%d), want <= 3", numJobs, commits, txCommits)
+	}
+	t.Logf("MarkRead with %d unread failed jobs: %d write commits (%d tx)", numJobs, commits, txCommits)
+
+	for _, id := range jobIDs {
+		got, err := svc.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("get job %d: %v", id, err)
+		}
+		if got.ReadAt == nil {
+			t.Fatalf("job %d was not marked read", id)
+		}
+	}
+	evMu.Lock()
+	eventCount := len(seenEvents)
+	evMu.Unlock()
+	if eventCount != numJobs {
+		t.Fatalf("received read events for %d/%d jobs", eventCount, numJobs)
 	}
 }

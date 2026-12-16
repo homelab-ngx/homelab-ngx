@@ -600,6 +600,60 @@ func (s *Service) UpdateWait(ctx context.Context, id int64, wait *JobWait) (Job,
 	return job, nil
 }
 
+type waitUpdate struct {
+	id   int64
+	wait *JobWait
+}
+
+// updateWaitsBatch persists multiple queued wait-reason updates in a single
+// transaction and publishes each updated job after commit.
+func (s *Service) updateWaitsBatch(ctx context.Context, updates []waitUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	nowMS := s.now().UnixMilli()
+	updatedRows := make([]store.Job, 0, len(updates))
+	err := s.st.Tx(ctx, func(q *store.Queries) error {
+		for _, u := range updates {
+			var code, detail string
+			var blocking *int64
+			if u.wait != nil {
+				code = strings.TrimSpace(u.wait.Code)
+				detail = truncate(RedactText(strings.TrimSpace(u.wait.Detail)), maxDetailBytes)
+				blocking = u.wait.BlockingJobID
+			}
+			row, err := q.UpdateJobWait(ctx, store.UpdateJobWaitParams{
+				WaitCode:   code,
+				WaitDetail: detail,
+				WaitJobID:  blocking,
+				UpdatedAt:  nowMS,
+				ID:         u.id,
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				// Job was deleted or already transitioned out of queued; skip it.
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			updatedRows = append(updatedRows, row)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, row := range updatedRows {
+		job, err := s.hydrateOne(ctx, row)
+		if err != nil {
+			s.log.Warn("failed to hydrate job after wait update", "job_id", row.ID, "error", err)
+			continue
+		}
+		s.publish(job)
+	}
+	return nil
+}
+
 // UpsertItems inserts or updates per-item states for a grouped job.
 func (s *Service) UpsertItems(ctx context.Context, id int64, items []ItemSpec) (Job, error) {
 	return s.UpdateProgress(ctx, id, ProgressUpdate{Items: items})

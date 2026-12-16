@@ -22,9 +22,10 @@ func (n *Notifier) Snapshot(ctx context.Context) (NotificationsSnapshot, error) 
 	if err != nil {
 		return out, err
 	}
+	pending := n.pendingRepeatSnapshot()
 	for _, p := range problems {
 		out.Open[p.Key] = OpenProblem{
-			Title: p.Title, OpenedAt: p.OpenedAt, Count: p.Count,
+			Title: p.Title, OpenedAt: p.OpenedAt, Count: p.Count + pending[p.Key],
 			Code: p.Code, Fields: p.Fields, Path: p.Path,
 			Level: p.Level, JobID: copyInt64Ptr(p.JobID), ReadAt: p.ReadAt,
 		}
@@ -71,5 +72,14 @@ func (n *Notifier) Log(ctx context.Context, before int64, limit int) ([]Entry, e
 
 // OpenProblems returns every currently open (deduplicated) problem.
 func (n *Notifier) OpenProblems(ctx context.Context) ([]ProblemState, error) {
-	return n.st.Problems(ctx)
+	problems, err := n.st.Problems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if pending := n.pendingRepeatSnapshot(); len(pending) > 0 {
+		for i := range problems {
+			problems[i].Count += pending[problems[i].Key]
+		}
+	}
+	return problems, nil
 }

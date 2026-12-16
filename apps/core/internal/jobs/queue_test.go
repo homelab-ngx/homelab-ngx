@@ -936,3 +936,138 @@ func TestCancelRetryHTTPAndAuthorization(t *testing.T) {
 		t.Fatalf("operator retry = %d %+v", resp.StatusCode, opRetry)
 	}
 }
+
+func TestDispatchBatchesWaitReasonUpdatesInOneTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, _ := storetest.Open(t)
+	svc := jobs.New(st, nil)
+
+	releaseFirst := make(chan struct{})
+	releaseRest := make(chan struct{})
+	started := make(chan int64, 32)
+	var firstID atomic.Int64
+
+	svc.RegisterAction("stack.update", jobs.ActionHandler{
+		Feature: "stacks",
+		Locks: func(_ context.Context, req jobs.EnqueueRequest) ([]jobs.Lock, error) {
+			return []jobs.Lock{{Key: "stack:" + req.Target.ID}}, nil
+		},
+		Run: func(runCtx context.Context, rc *jobs.RunContext) jobs.RunResult {
+			started <- rc.Job.ID
+			if rc.Job.ID == firstID.Load() {
+				<-releaseFirst
+			} else {
+				select {
+				case <-releaseRest:
+				case <-runCtx.Done():
+					return jobs.RunResult{State: jobs.StateCanceled}
+				}
+			}
+			return jobs.RunResult{State: jobs.StateCompleted}
+		},
+	})
+	startQueue(t, svc)
+	defer close(releaseRest)
+
+	const waiters = 30
+	allIDs := make([]int64, 0, waiters+1)
+	for i := range waiters + 1 {
+		j, err := svc.Enqueue(ctx, jobs.EnqueueRequest{
+			Action:    "stack.update",
+			Target:    jobs.JobTarget{Kind: "stack", ID: "alpha", Label: "Alpha"},
+			Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		})
+		if err != nil {
+			t.Fatalf("enqueue %d: %v", i, err)
+		}
+		if i == 0 {
+			firstID.Store(j.ID)
+		}
+		allIDs = append(allIDs, j.ID)
+	}
+
+	// Wait for job 1 to start and all 30 waiters to record their initial wait on job 1.
+	gotFirst := <-started
+	if gotFirst != allIDs[0] {
+		t.Fatalf("first started = %d, want %d", gotFirst, allIDs[0])
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		last, err := svc.Get(ctx, allIDs[len(allIDs)-1])
+		if err == nil && last.Wait != nil && last.Wait.BlockingJobID != nil && *last.Wait.BlockingJobID == allIDs[0] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("waiters did not settle on job %d: last=%+v", allIDs[0], last)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_, ch, cancel, err := svc.Subscribe(ctx)
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	var evMu sync.Mutex
+	publishedForSecond := make(map[int64]bool, waiters)
+	doneDrain := make(chan struct{})
+	go func() {
+		defer close(doneDrain)
+		for ev := range ch {
+			if ev.Job.Wait != nil && ev.Job.Wait.BlockingJobID != nil && *ev.Job.Wait.BlockingJobID == allIDs[1] {
+				evMu.Lock()
+				publishedForSecond[ev.Job.ID] = true
+				evMu.Unlock()
+			}
+		}
+	}()
+
+	commitsBefore := st.WriteCommits()
+	txBefore := st.TxCommits()
+	close(releaseFirst)
+
+	gotSecond := <-started
+	if gotSecond != allIDs[1] {
+		cancel()
+		<-doneDrain
+		t.Fatalf("second started = %d, want %d", gotSecond, allIDs[1])
+	}
+
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		evMu.Lock()
+		pubCount := len(publishedForSecond)
+		evMu.Unlock()
+		if pubCount == waiters-1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-doneDrain
+			t.Fatalf("published wait updates for %d/%d waiters", pubCount, waiters-1)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	commits := st.WriteCommits() - commitsBefore
+	txCommits := st.TxCommits() - txBefore
+	cancel()
+	<-doneDrain
+
+	// Job 1 finish (1) + job 2 Running transition (1) + batched wait update for
+	// all 29 remaining waiters (1) = 3 commits. Previously this took ~31 commits.
+	if commits > 4 {
+		t.Fatalf("blocking job handoff with %d waiters performed %d write commits (tx=%d), want <= 4", waiters-1, commits, txCommits)
+	}
+	t.Logf("blocking job handoff with %d waiters: %d write commits (%d tx)", waiters-1, commits, txCommits)
+
+	for _, id := range allIDs[2:] {
+		got, err := svc.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("get waiter %d: %v", id, err)
+		}
+		if got.Wait == nil || got.Wait.BlockingJobID == nil || *got.Wait.BlockingJobID != allIDs[1] {
+			t.Fatalf("waiter %d wait = %+v, want blocking_job_id=%d", id, got.Wait, allIDs[1])
+		}
+	}
+}

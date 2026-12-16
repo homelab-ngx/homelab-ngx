@@ -1163,6 +1163,13 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		}
 	}
 
+	var waitUpdates []waitUpdate
+	queueWait := func(row store.Job, want *JobWait) {
+		if waitChanged(row, want) {
+			waitUpdates = append(waitUpdates, waitUpdate{id: row.ID, wait: want})
+		}
+	}
+
 	for _, row := range rows {
 		if JobState(row.State) != StateQueued {
 			continue
@@ -1203,7 +1210,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		// Gate dispatch per feature until that feature has finished its own
 		// startup recovery and its pre-existing running jobs are reconciled.
 		if !s.isFeatureReady(row.Feature) || unreconciledFeatures[strings.TrimSpace(row.Feature)] {
-			s.syncWait(ctx, row, &JobWait{
+			queueWait(row, &JobWait{
 				Code:   "feature_recovering",
 				Detail: "Waiting for feature recovery to finish.",
 			})
@@ -1221,7 +1228,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		// Held scheduled jobs must not reserve locks so they cannot block the
 		// deferred action that installed the hold.
 		if hold := s.scheduledHoldFor(row.ID, JobInitiatorKind(row.InitiatorKind)); hold != nil {
-			s.syncWait(ctx, row, hold)
+			queueWait(row, hold)
 			continue
 		}
 
@@ -1250,7 +1257,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 				waitDetail = fmt.Sprintf("Waiting for %s", blocker.label)
 			}
 			bid := blocker.jobID
-			s.syncWait(ctx, row, &JobWait{
+			queueWait(row, &JobWait{
 				Code:          waitCode,
 				Detail:        waitDetail,
 				BlockingJobID: &bid,
@@ -1303,7 +1310,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 					detail = fmt.Sprintf("Waiting for %d active jobs to finish.", blockerCount)
 				}
 				bid := firstBlocker.ID
-				s.syncWait(ctx, row, &JobWait{
+				queueWait(row, &JobWait{
 					Code:          "jobs_running",
 					Detail:        detail,
 					BlockingJobID: &bid,
@@ -1316,7 +1323,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		if !ok || h.Run == nil {
 			// Unregistered action: leave waiting if daemon is still registering,
 			// with an explicit wait reason.
-			s.syncWait(ctx, row, &JobWait{
+			queueWait(row, &JobWait{
 				Code:   "handler_unavailable",
 				Detail: "Waiting for feature handler to register.",
 			})
@@ -1353,15 +1360,27 @@ func (s *Service) dispatchPass(ctx context.Context) {
 
 		go s.executeQueued(handoffCtx, row, h, ar)
 	}
+
+	if len(waitUpdates) > 0 {
+		if err := s.updateWaitsBatch(ctx, waitUpdates); err != nil {
+			s.log.Warn("failed to update job wait reasons", "count", len(waitUpdates), "error", err)
+		}
+	}
+}
+
+func waitChanged(row store.Job, want *JobWait) bool {
+	if want == nil {
+		return false
+	}
+	code := strings.TrimSpace(want.Code)
+	detail := truncate(RedactText(strings.TrimSpace(want.Detail)), maxDetailBytes)
+	sameID := (row.WaitJobID == nil && want.BlockingJobID == nil) ||
+		(row.WaitJobID != nil && want.BlockingJobID != nil && *row.WaitJobID == *want.BlockingJobID)
+	return row.WaitCode != code || row.WaitDetail != detail || !sameID
 }
 
 func (s *Service) syncWait(ctx context.Context, row store.Job, want *JobWait) {
-	if want == nil {
-		return
-	}
-	sameID := (row.WaitJobID == nil && want.BlockingJobID == nil) ||
-		(row.WaitJobID != nil && want.BlockingJobID != nil && *row.WaitJobID == *want.BlockingJobID)
-	if row.WaitCode == want.Code && row.WaitDetail == want.Detail && sameID {
+	if !waitChanged(row, want) {
 		return
 	}
 	if _, err := s.UpdateWait(ctx, row.ID, want); err != nil && !errors.Is(err, ErrNotFound) {
