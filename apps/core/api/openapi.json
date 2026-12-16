@@ -13601,6 +13601,38 @@
         ],
         "type": "object"
       },
+      "SubvolumeDeletePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Sum of file sizes before compression.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "identity": {
+            "description": "Array and subvolume IDs at the time of the check.",
+            "type": "string"
+          },
+          "non_empty": {
+            "type": "boolean"
+          },
+          "snapshots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "identity",
+          "non_empty",
+          "files",
+          "bytes",
+          "snapshots"
+        ],
+        "type": "object"
+      },
       "SubvolumeProfileRequest": {
         "additionalProperties": false,
         "properties": {
@@ -39945,7 +39977,7 @@
     },
     "/storage/subvolume": {
       "delete": {
-        "description": "`409 subvolume_not_empty` when the subvolume still holds data.",
+        "description": "Non-empty subvolumes require `delete_all_data=true`. Snapshots remain. Dependencies block deletion.",
         "operationId": "deleteSubvolume",
         "parameters": [
           {
@@ -39956,6 +39988,26 @@
             "schema": {
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "If supplied, the array and subvolume must still match the preview.",
+            "explode": false,
+            "in": "query",
+            "name": "identity",
+            "schema": {
+              "description": "If supplied, the array and subvolume must still match the preview.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Permanently delete all files and directories in this subvolume.",
+            "explode": false,
+            "in": "query",
+            "name": "delete_all_data",
+            "schema": {
+              "description": "Permanently delete all files and directories in this subvolume.",
+              "type": "boolean"
             }
           }
         ],
@@ -40002,7 +40054,7 @@
             "description": "Error"
           }
         },
-        "summary": "Delete an empty subvolume.",
+        "summary": "Delete a user subvolume and wait for the job to finish.",
         "tags": [
           "storage"
         ]
@@ -40193,6 +40245,77 @@
           }
         },
         "summary": "Disk usage of subvolumes (slow; computed on demand).",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/storage/subvolume/delete-preview": {
+      "get": {
+        "operationId": "previewSubvolumeDelete",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubvolumeDeletePreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check dependencies and count the files a subvolume deletion would erase.",
         "tags": [
           "storage"
         ]

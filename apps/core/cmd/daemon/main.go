@@ -278,6 +278,7 @@ func run(configPath string) error {
 	stor.UseStore(st)
 	stor.UsePartitions(st)
 	stor.UseStackFolders(stacksSvc)
+	stor.UseSubvolumeChecks(stacksSvc.CheckSubvolumeDelete, bk.CheckSubvolumeDelete)
 	stor.UseUsers(poolUsers{stacksSvc, bk})
 	stor.UseNotifier(notify)
 	stor.UseProblems(notify)

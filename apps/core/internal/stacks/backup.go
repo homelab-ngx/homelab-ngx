@@ -3,9 +3,9 @@ package stacks
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
-	"io/fs"
+
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/stackbackup"
+	"homelab-ngx.com/core/internal/storage"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -327,11 +328,11 @@ func mountOf(m Manifest, p string) (Variable, bool) {
 // them can point anywhere; an absolute one resolves against the host's root
 // when followed from the host.
 func within(root, p string) (string, error) {
-	realRoot, err := resolveExisting(root)
+	realRoot, err := storage.ResolveExisting(root)
 	if err != nil {
 		return "", err
 	}
-	real, err := resolveExisting(p)
+	real, err := storage.ResolveExisting(p)
 	if err != nil {
 		return "", err
 	}
@@ -339,31 +340,6 @@ func within(root, p string) (string, error) {
 		return "", fmt.Errorf("%s leads to %s, outside %s", p, real, root)
 	}
 	return real, nil
-}
-
-// resolveExisting is p with the symlinks of its deepest existing ancestor
-// resolved; the part that does not exist yet is kept as written.
-func resolveExisting(p string) (string, error) {
-	rest := ""
-	for cur := p; ; {
-		_, err := os.Lstat(cur)
-		if err == nil {
-			real, err := filepath.EvalSymlinks(cur)
-			if err != nil {
-				return "", fmt.Errorf("resolving %s: %w", cur, err)
-			}
-			return filepath.Join(real, rest), nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("resolving %s: %w", cur, err)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p, nil
-		}
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = parent
-	}
 }
 
 // BackupHooks returns the backup and restore hook units of stack, from the
@@ -579,4 +555,45 @@ func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// CheckSubvolumeDelete checks stopped stacks too. Unlike FolderUsers, a
+// partial answer is unsafe and a Samba share alone is not a dependency.
+func (s *Service) CheckSubvolumeDelete(ctx context.Context, target string) error {
+	rows, err := s.st.Queries().ListStacks(ctx)
+	if err != nil {
+		return fmt.Errorf("list stacks: %w", err)
+	}
+	for _, r := range rows {
+		m, err := s.runningManifest(ctx, r)
+		if err == nil && !m.Present {
+			m, err = s.fetchedManifest(r)
+		}
+		if err != nil {
+			return fmt.Errorf("read the manifest for stack %s: %w", r.Name, err)
+		}
+		vars, folders, err := s.loadBinds(r.Name)
+		if err != nil {
+			return fmt.Errorf("read the directory bindings for stack %s: %w", r.Name, err)
+		}
+		// Identify shares by the manifest, not the installed name. Keep
+		// checking path variables and any binds outside the share directory.
+		if m.Name == "samba" && m.AddedFolders != nil && m.AddedFolders.Under == "/shares" {
+			folders = slices.DeleteFunc(folders, func(f storedFolder) bool { return filepath.Dir(f.Mount) == "/shares" })
+		}
+		binds, err := hostBinds(viewEnabledRow(r, m).effective, vars, folders, s.host.StateDir)
+		if err != nil {
+			return fmt.Errorf("check the directory bindings for stack %s: %w", r.Name, err)
+		}
+		for _, bind := range binds {
+			used, err := storage.OverlapsSubvolume(target, bind.Host)
+			if err != nil {
+				return fmt.Errorf("check stack %s: %w", r.Name, err)
+			}
+			if used {
+				return fmt.Errorf("change or remove the binding for %s in stack %s first", bind.Host, r.Name)
+			}
+		}
+	}
+	return nil
 }

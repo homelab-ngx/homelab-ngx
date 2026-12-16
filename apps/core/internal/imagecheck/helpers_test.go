@@ -4231,3 +4231,28 @@ func (s *S) nixBuildQuota(when string, evalSlice bool) {
 		s.die("%s: the daemon's nix builds do not go through nix-daemon", when)
 	}
 }
+
+// Exercise the updated daemon even when the previous release already
+// completed the placement profile checks during the host scenario.
+func (s *S) deleteUserSubvolume() {
+	s.t.Helper()
+	path := s.st.Pool + "/delete-test"
+	snap := path + "-snapshot"
+	del := "storage/subvolume?path=" + path
+	s.ask("POST", "storage/subvolume", map[string]string{"path": path}, "create test subvolume")
+	s.must("mkdir " + path + "/dir && printf kept > " + path + "/dir/data && bcachefs subvolume snapshot -r " + path + " " + snap)
+	preview := s.getJ("storage/subvolume/delete-preview?path=" + path)
+	if nAt(preview, "files") != 1 || nAt(preview, "bytes") != 4 || !bAt(preview, "snapshots") {
+		s.die("unexpected deletion preview: %s", compact(preview))
+	}
+	if r := s.call("DELETE", del, nil); r.Status != 409 || r.Problem() != "subvolume_not_empty" {
+		s.die("unconfirmed deletion: %s", r)
+	}
+	s.must("bcachefs subvolume create " + path + "/child")
+	if r := s.call("DELETE", del+"&delete_all_data=true", nil); r.Status != 409 || r.Problem() != "subvolume_blocked" {
+		s.die("nested subvolume: %s", r)
+	}
+	s.must("bcachefs subvolume delete " + path + "/child && homelab storage subvolume-delete --delete-all-data " + path)
+	s.must("test ! -e " + path + " && test \"$(cat " + snap + "/dir/data)\" = kept && bcachefs subvolume delete " + snap)
+	s.ok("non-empty subvolume deletion requires consent, refuses nested subvolumes and keeps snapshot data")
+}

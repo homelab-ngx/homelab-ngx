@@ -84,6 +84,7 @@
     "update.image": "OS Image Update",
     "update.install": "Host Update",
     "update.host": "Host Update",
+    "storage.subvolume_delete": "Delete Subvolume",
     "storage.disk_remove": "Remove Disk",
     "storage.scrub": "Scrub Array",
     "audit.run": "Security Audit",

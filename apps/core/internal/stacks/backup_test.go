@@ -11,6 +11,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/stackbackup"
+	"homelab-ngx.com/core/internal/storage"
 )
 
 // backupManifest is immich with a path variable and a backup section.
@@ -580,7 +581,7 @@ func must(t *testing.T, err error) {
 // resolver returns.
 func evalPath(t *testing.T, p string) string {
 	t.Helper()
-	real, err := resolveExisting(p)
+	real, err := storage.ResolveExisting(p)
 	if err != nil {
 		t.Fatal(err)
 	}

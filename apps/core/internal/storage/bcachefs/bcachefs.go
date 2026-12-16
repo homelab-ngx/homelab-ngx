@@ -740,27 +740,19 @@ func (c *Client) CreateSubvolume(ctx context.Context, path string) error {
 	return err
 }
 
-// ErrSubvolumeNotEmpty is returned by DeleteSubvolume when the target still
-// contains files. The caller (UI/API) is expected to surface this so the user
-// can clean the contents out first; we never silently destroy data.
 var ErrSubvolumeNotEmpty = errors.New("subvolume is not empty")
 
-// DeleteSubvolume deletes a subvolume at the given path. Refuses to proceed
-// if the subvolume still contains entries — the user must clean them out
-// first via their own filesystem tools.
-func (c *Client) DeleteSubvolume(ctx context.Context, path string) error {
-	log.Info("Deleting bcachefs subvolume", "path", path)
-
+// DeleteSubvolume requires explicit consent even after the caller has
+// checked dependencies. Never treat a failed directory read as empty.
+func (c *Client) DeleteSubvolume(ctx context.Context, path string, deleteData bool) error {
 	entries, err := os.ReadDir(path)
-	if err == nil && len(entries) > 0 {
-		log.Warn("refusing to delete non-empty subvolume", "path", path, "entries", len(entries))
-		return fmt.Errorf("%w: %d entries remain at %s — remove its contents first", ErrSubvolumeNotEmpty, len(entries), path)
-	}
-
-	_, err = c.run(ctx, "bcachefs", "subvolume", "delete", path)
 	if err != nil {
-		log.Error("failed to delete subvolume", "error", err)
+		return err
 	}
+	if len(entries) > 0 && !deleteData {
+		return fmt.Errorf("%w: %s. To delete all data, use --delete-all-data", ErrSubvolumeNotEmpty, path)
+	}
+	_, err = c.run(ctx, "bcachefs", "subvolume", "delete", path)
 	return err
 }
 

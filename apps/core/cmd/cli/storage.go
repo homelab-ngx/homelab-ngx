@@ -98,12 +98,16 @@ func storageBaseCmd() *cli.Command {
 					return emit(c, nil, "Updated subvolume "+p)
 				},
 			},
-			{Name: "subvolume-delete", Usage: "Delete an empty bcachefs subvolume", ArgsUsage: "<path>", Action: func(c *cli.Context) error {
-				if err := requireArgs(c, 1, "homelab storage subvolume-delete <path>"); err != nil {
+			{Name: "subvolume-delete", Usage: "Delete a bcachefs subvolume", Flags: []cli.Flag{&cli.BoolFlag{Name: "delete-all-data", Usage: "Permanently delete all files and directories. Existing snapshots retain their space."}}, ArgsUsage: "<path>", Action: func(c *cli.Context) error {
+				if err := requireArgs(c, 1, "homelab storage subvolume-delete [--delete-all-data] <path>"); err != nil {
 					return err
 				}
 				p := c.Args().First()
-				if err := send(c.Context, http.MethodDelete, "/storage/subvolume?path="+url.QueryEscape(p), nil); err != nil {
+				q := url.Values{"path": {p}}
+				if c.Bool("delete-all-data") {
+					q.Set("delete_all_data", "true")
+				}
+				if err := send(c.Context, http.MethodDelete, "/storage/subvolume?"+q.Encode(), nil); err != nil {
 					return err
 				}
 				return emit(c, nil, "Deleted subvolume "+p)

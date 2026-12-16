@@ -490,6 +490,8 @@ func jobActionDisplay(action string) string {
 		return "OS Image Update"
 	case "update.host", "update.install":
 		return "Host Update"
+	case "storage.subvolume_delete":
+		return "Delete Subvolume"
 	case "storage.disk_remove":
 		return "Remove Disk"
 	case "audit.run":

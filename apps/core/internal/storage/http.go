@@ -28,6 +28,8 @@ func problem(err error) error {
 		return httpx.BadRequest("invalid_check_every", "%s", err)
 	case errors.Is(err, ErrErrorHold):
 		return httpx.BadRequest("invalid_error_hold", "%s", err)
+	case errors.Is(err, ErrSubvolumeBlocked):
+		return httpx.Conflict("subvolume_blocked", "%s", err)
 	case errors.Is(err, ErrSubvolumeNotEmpty):
 		return httpx.Conflict("subvolume_not_empty", "%s", err)
 	case errors.Is(err, ErrUnknownPool):
@@ -148,6 +150,11 @@ type (
 	subvolumeIn       struct{ Body SubvolumeRequest }
 	updateSubvolumeIn struct{ Body SubvolumeProfileRequest }
 	delSubvolumeIn    struct {
+		Path          string `query:"path" required:"true" minLength:"1"`
+		Identity      string `query:"identity" doc:"If supplied, the array and subvolume must still match the preview."`
+		DeleteAllData bool   `query:"delete_all_data" doc:"Permanently delete all files and directories in this subvolume."`
+	}
+	previewDeleteIn struct {
 		Path string `query:"path" required:"true" minLength:"1"`
 	}
 	browseIn struct {
@@ -267,9 +274,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 		DefaultStatus: http.StatusNoContent,
 	}, h.updateSubvolume)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "previewSubvolumeDelete", Method: http.MethodGet, Path: "/storage/subvolume/delete-preview", Tags: tags,
+		Summary: "Check dependencies and count the files a subvolume deletion would erase.",
+	}, h.previewDelete)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "deleteSubvolume", Method: http.MethodDelete, Path: "/storage/subvolume", Tags: tags,
-		Summary:       "Delete an empty subvolume.",
-		Description:   "`409 subvolume_not_empty` when the subvolume still holds data.",
+		Summary:       "Delete a user subvolume and wait for the job to finish.",
+		Description:   "Non-empty subvolumes require `delete_all_data=true`. Snapshots remain. Dependencies block deletion.",
 		DefaultStatus: http.StatusNoContent,
 	}, h.deleteSubvolume)
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
@@ -398,8 +409,13 @@ func (h *HTTP) updateSubvolume(ctx context.Context, in *updateSubvolumeIn) (*str
 	return noContent(h.svc.UpdateSubvolume(ctx, in.Body))
 }
 
+func (h *HTTP) previewDelete(ctx context.Context, in *previewDeleteIn) (*httpx.Response[SubvolumeDeletePreview], error) {
+	out, err := h.svc.previewDelete(ctx, in.Path)
+	return reply(out, deletionError(err))
+}
+
 func (h *HTTP) deleteSubvolume(ctx context.Context, in *delSubvolumeIn) (*struct{}, error) {
-	return noContent(h.svc.DeleteSubvolume(ctx, in.Path))
+	return noContent(h.svc.DeleteSubvolume(ctx, in.Path, in.Identity, in.DeleteAllData))
 }
 
 func (h *HTTP) mountPartition(ctx context.Context, in *mountPartitionIn) (*struct{}, error) {

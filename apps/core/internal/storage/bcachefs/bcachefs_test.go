@@ -285,7 +285,7 @@ func TestCreateAndDeleteSubvolume(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := c.DeleteSubvolume(ctx, dir)
+	err := c.DeleteSubvolume(ctx, dir, false)
 	if !errors.Is(err, ErrSubvolumeNotEmpty) {
 		t.Fatalf("err = %v", err)
 	}
@@ -293,7 +293,7 @@ func TestCreateAndDeleteSubvolume(t *testing.T) {
 		t.Fatal("non-empty subvolume must never reach the delete command")
 	}
 	empty := t.TempDir()
-	if err := c.DeleteSubvolume(ctx, empty); err != nil {
+	if err := c.DeleteSubvolume(ctx, empty, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.CallsMatching("bcachefs", "subvolume", "delete", empty)) != 1 {

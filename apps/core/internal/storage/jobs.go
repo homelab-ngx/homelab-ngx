@@ -16,8 +16,8 @@ import (
 // JobActionDiskRemove is the Jobs action registered for disk removal.
 const JobActionDiskRemove = "storage.disk_remove"
 
-// UseJobs connects long-running disk removals to the Jobs queue.
-// Quick storage actions (mount, unmount, add disk, subvolumes, browse, SMART
+// UseJobs connects disk removals and subvolume deletions to the Jobs queue.
+// Quick storage actions (mount, unmount, add disk, browse, SMART
 // health polling) stay out of Jobs.
 func (s *Service) UseJobs(j *jobs.Service) {
 	s.opMu.Lock()
@@ -26,6 +26,7 @@ func (s *Service) UseJobs(j *jobs.Service) {
 	if j == nil {
 		return
 	}
+	s.registerSubvolumeDelete(j)
 	j.RegisterAction(JobActionDiskRemove, jobs.ActionHandler{
 		Feature:                 "storage",
 		RequiredScope:           httpx.ScopeOperator,

@@ -822,3 +822,91 @@ func (s *Service) LogUnits(ctx context.Context) []LogUnit {
 	}
 	return out
 }
+
+// CheckSubvolumeDelete reads current sources, including disabled backups.
+// Never use the dashboard's cached or best-effort stack folder list here.
+func (s *Service) CheckSubvolumeDelete(ctx context.Context, target string) error {
+	active, err := s.q.ListActiveJobs(ctx)
+	if err != nil {
+		return fmt.Errorf("check running jobs: %w", err)
+	}
+	for _, job := range active {
+		if job.State != "running" {
+			continue
+		}
+		switch job.Action {
+		case JobActionRun, JobActionPreview, JobActionRestoreSettings, JobActionRestoreStacks:
+			return fmt.Errorf("wait for job %d (%s) to finish", job.ID, job.TargetLabel)
+		}
+	}
+	runs, err := s.q.RunningBackupRuns(ctx)
+	if err != nil {
+		return fmt.Errorf("check running backups: %w", err)
+	}
+	if len(runs) > 0 {
+		return fmt.Errorf("wait for backup %s to finish", runs[0].BackupName)
+	}
+	s.mu.Lock()
+	running, restoring := len(s.running) > 0, s.activeRestore != 0 || s.settingsRestoreDest != 0
+	s.mu.Unlock()
+	if restoring {
+		return errors.New("wait for the restore to finish")
+	}
+	if running {
+		return errors.New("wait for the backup to finish")
+	}
+	sources, err := s.q.ListBackupSources(ctx)
+	if err != nil {
+		return fmt.Errorf("list backup sources: %w", err)
+	}
+	var stacks []StackFolders
+	for _, row := range sources {
+		if SourceKind(row.Kind) == SourceServer {
+			continue
+		}
+		backup, err := s.q.GetBackup(ctx, row.BackupID)
+		if err != nil {
+			return fmt.Errorf("read backup %d: %w", row.BackupID, err)
+		}
+		var paths []string
+		switch SourceKind(row.Kind) {
+		case SourcePath:
+			paths = []string{row.Path}
+		case SourceStack:
+			if stacks == nil {
+				if s.stacks == nil {
+					return errors.New("cannot check stack backup directories")
+				}
+				stacks, err = s.stacks.BackupFolders(ctx)
+				if err != nil {
+					return fmt.Errorf("check stack backup directories: %w", err)
+				}
+			}
+			src := s.sourceView(row, stacks)
+			if src.Problem != "" {
+				return fmt.Errorf("check backup %s: %s", backup.Name, src.Problem)
+			}
+			for _, f := range src.Folders {
+				if f.Skipped {
+					continue
+				}
+				if f.Problem != "" {
+					return fmt.Errorf("check backup %s: %s", backup.Name, f.Problem)
+				}
+				paths = append(paths, f.HostPath)
+			}
+		default:
+			return fmt.Errorf("check the sources in backup %s", backup.Name)
+		}
+		for _, p := range paths {
+			used, err := storage.OverlapsSubvolume(target, p)
+			if err != nil {
+				return fmt.Errorf("check backup %s: %w", backup.Name, err)
+			}
+			if used {
+				return fmt.Errorf("remove %s from backup %s first", p, backup.Name)
+			}
+		}
+	}
+	return nil
+}

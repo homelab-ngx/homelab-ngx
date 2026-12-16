@@ -109,8 +109,7 @@
               {
                 label: "Delete Subvolume",
                 danger: true,
-                disabled: busy || users.length > 0,
-                title: users.length > 0 ? "Stacks use this subvolume." : undefined,
+                disabled: busy,
                 onSelect: () => onDelete(f.path),
               },
             ]}

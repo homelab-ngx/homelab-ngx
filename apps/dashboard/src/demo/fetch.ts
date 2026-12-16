@@ -1047,6 +1047,15 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
   "/stacks/{name}": (h, c) => stackOf(h, c.path.name!),
   "/stacks/{name}/files": (h, c) => filesOf(stackOf(h, c.path.name!)),
   "/storage": (h) => h.storage,
+  "/storage/subvolume/delete-preview": (h, c) => {
+    const path = c.query.get("path");
+    const volume = h.storage.subvolumes.find((v) => v.path === path);
+    if (!volume) throw new DemoProblem(404, "unknown_subvolume", "No such subvolume.");
+    const stack = h.stacks.find((s) => s.variables?.some((v) => v.kind === "path" && v.value === path));
+    if (stack) throw new DemoProblem(409, "subvolume_blocked", `Change the directory binding in stack ${stack.name} first.`);
+    const size = Math.max(0, volume.used_bytes);
+    return { identity: volume.id, non_empty: size > 0, files: size ? 1200 : 0, bytes: size, snapshots: false };
+  },
   "/storage/browse": (h, c) => listing(h, c.query.get("path") ?? "/"),
   "/storage/file": (h, c) => {
     const path = c.query.get("path") ?? "";

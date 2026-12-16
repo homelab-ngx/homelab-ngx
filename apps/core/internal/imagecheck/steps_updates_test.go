@@ -595,6 +595,7 @@ func (s *S) postUpdateChecks() {
 	s.t.Helper()
 	s.poolLifecycle()
 	s.subvolumeProfiles()
+	s.deleteUserSubvolume()
 	s.backupLifecycle()
 	s.backupSnapshotLifecycle()
 	s.backupStackSnapshotLifecycle()

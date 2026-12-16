@@ -3310,8 +3310,8 @@ export interface paths {
         /** Create a subvolume. */
         post: operations["createSubvolume"];
         /**
-         * Delete an empty subvolume.
-         * @description `409 subvolume_not_empty` when the subvolume still holds data.
+         * Delete a user subvolume and wait for the job to finish.
+         * @description Non-empty subvolumes require `delete_all_data=true`. Snapshots remain. Dependencies block deletion.
          */
         delete: operations["deleteSubvolume"];
         options?: never;
@@ -3334,6 +3334,23 @@ export interface paths {
         put?: never;
         /** Disk usage of subvolumes (slow; computed on demand). */
         post: operations["getSubvolumeUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/subvolume/delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check dependencies and count the files a subvolume deletion would erase. */
+        get: operations["previewSubvolumeDelete"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8546,6 +8563,19 @@ export interface components {
              * @description -1 if not yet measured.
              */
             used_bytes: number;
+        };
+        SubvolumeDeletePreview: {
+            /**
+             * Format: int64
+             * @description Sum of file sizes before compression.
+             */
+            bytes: number;
+            /** Format: int64 */
+            files: number;
+            /** @description Array and subvolume IDs at the time of the check. */
+            identity: string;
+            non_empty: boolean;
+            snapshots: boolean;
         };
         SubvolumeProfileRequest: {
             /**
@@ -22983,6 +23013,10 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description If supplied, the array and subvolume must still match the preview. */
+                identity?: string;
+                /** @description Permanently delete all files and directories in this subvolume. */
+                delete_all_data?: boolean;
             };
             header?: never;
             path?: never;
@@ -23079,6 +23113,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubvolumeUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    previewSubvolumeDelete: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubvolumeDeletePreview"];
                 };
             };
             /** @description Error */

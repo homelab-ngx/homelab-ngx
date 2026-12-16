@@ -8,6 +8,7 @@
   import AppDataBox from "#lib/components/storage/AppDataBox.svelte";
   import AppDataDialog from "#lib/components/storage/AppDataDialog.svelte";
   import CreatePoolDialog from "#lib/components/storage/CreatePoolDialog.svelte";
+  import DeleteSubvolumeDialog from "#lib/components/storage/DeleteSubvolumeDialog.svelte";
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
   import ImportDialog from "#lib/components/storage/ImportDialog.svelte";
   import PartitionsBox from "#lib/components/storage/PartitionsBox.svelte";
@@ -83,6 +84,7 @@
     | { kind: "add"; pool: Pool }
     | { kind: "remove"; pool: Pool; disk: Disk }
     | { kind: "delete"; pool: Pool }
+    | { kind: "deleteSubvolume"; path: string }
     | { kind: "profile"; pool: Pool; subvolume: Subvolume }
     | null
   >(null);
@@ -145,13 +147,6 @@
       body: `${p.mountdir} will be unmounted. Existing files will be retained. Stop stacks using it first.`,
       label: "Unmount",
       run: () => call(api.POST("/storage/unmount", { body: { mountpoint: p.mountdir } })),
-    });
-  const askDelete = (path: string) =>
-    (confirm = {
-      title: `Delete Subvolume "${path}"`,
-      body: "The subvolume will be permanently deleted. Only an empty subvolume can be deleted.",
-      label: "Delete",
-      run: () => call(api.DELETE("/storage/subvolume", { params: { query: { path } } })),
     });
   function create(e: SubmitEvent) {
     e.preventDefault();
@@ -233,7 +228,7 @@
       onMeasure={() => measure.mutate(groups.flatMap((g) => g.folders.map((f) => f.path)))}
       onNew={(p) => (newSubvolume = p)}
       onProfile={(pool, subvolume) => (dialog = { kind: "profile", pool, subvolume })}
-      onDelete={askDelete}
+      onDelete={(path) => (dialog = { kind: "deleteSubvolume", path })}
     />
   {/if}
 
@@ -303,6 +298,8 @@
   <RemoveDiskDialog pool={dialog.pool} disk={dialog.disk} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "delete"}
   <DeletePoolDialog pool={dialog.pool} users={usedBy(dialog.pool.mountdir || dialog.pool.mount_path, stacks.data ?? []).map(title)} onClose={() => (dialog = null)} />
+{:else if dialog?.kind === "deleteSubvolume"}
+  <DeleteSubvolumeDialog path={dialog.path} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "profile"}
   <SubvolumeProfileDialog pool={dialog.pool} subvolume={dialog.subvolume} onClose={() => (dialog = null)} />
 {/if}
