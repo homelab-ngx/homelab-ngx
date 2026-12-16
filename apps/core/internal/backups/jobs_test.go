@@ -693,3 +693,228 @@ func TestJobsRestorePartialCancelAndNoReplayOnRestartOrReboot(t *testing.T) {
 		}
 	})
 }
+
+func TestJobsCancelQueuedRestoreClearsPendingState(t *testing.T) {
+	t.Parallel()
+
+	holdDestination := func(t *testing.T, j *jobs.Service, destID int64) func() {
+		t.Helper()
+		started := make(chan struct{})
+		release := make(chan struct{})
+		j.RegisterAction("test.hold_dest", jobs.ActionHandler{
+			Feature: "test",
+			Locks: func(context.Context, jobs.EnqueueRequest) ([]jobs.Lock, error) {
+				return []jobs.Lock{{Key: "backup-destination:" + strconv.FormatInt(destID, 10)}}, nil
+			},
+			Run: func(ctx context.Context, _ *jobs.RunContext) jobs.RunResult {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return jobs.RunResult{State: jobs.StateCompleted}
+			},
+		})
+		blocker, err := j.Enqueue(context.Background(), jobs.EnqueueRequest{
+			Feature: "test",
+			Action:  "test.hold_dest",
+			Target:  jobs.JobTarget{Kind: "destination", ID: strconv.FormatInt(destID, 10)},
+		})
+		if err != nil {
+			t.Fatalf("enqueue blocker: %v", err)
+		}
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("blocker job did not start")
+		}
+		var once sync.Once
+		cleanup := func() {
+			once.Do(func() {
+				close(release)
+				waitBackupJobTerminal(t, j, blocker.ID)
+			})
+		}
+		t.Cleanup(cleanup)
+		return cleanup
+	}
+
+	t.Run("queued restore.stacks canceled via Jobs clears activeRestore and unblocks follow-ups", func(t *testing.T) {
+		t.Parallel()
+		h, j, _ := newJobsHarness(t)
+		ctx := context.Background()
+		h.stacks.stateRoot = filepath.Join(h.dir, "appdata", "stacks")
+
+		d := addRestoreResticDest(h, "repo", filepath.Join(h.dir, "repo"))
+		pgSnap := makeTestStackJSON(t, StackSnapshot{
+			Format: 1, Stack: "pgcheck", Source: "git+file:///src/pg", URL: "git+file:///src/pg",
+			Commit: "0123456789abcdef0123456789abcdef01234567", Manifest: json.RawMessage(`{"version":"1.4","name":"pgcheck"}`), CoreVersion: "0.7.10",
+			Folders: []StackSnapshotFolder{{Key: "DATA", Label: "Data", HostPath: filepath.Join(h.dir, "pg-live"), Kind: FolderKindPathVariable, Variable: "DATA", SnapshotPath: "/stack/DATA"}},
+		})
+		h.setState(func(spec *runfile.Spec) *runfile.State {
+			now := h.clock()
+			if spec.RestorePlan != nil {
+				return &runfile.State{
+					Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+					Result: runfile.ResultSuccess,
+					RestorePlan: &runfile.RestorePlanResult{
+						ServerID: "srv-old",
+						Stacks:   []runfile.RestorePlanStack{{Stack: "pgcheck", SnapshotID: "snap-pg", ShortID: "snap-pg", TakenAt: now, StackJSON: pgSnap}},
+					},
+				}
+			}
+			return &runfile.State{
+				Version: runfile.Version, StartedAt: now, UpdatedAt: now, FinishedAt: &now,
+				Result: runfile.ResultSuccess,
+				Items:  []runfile.Item{{Kind: runfile.ItemFolder, Destination: "repo", Result: runfile.ResultSuccess, Files: 1, Bytes: 64}},
+			}
+		})
+
+		release := holdDestination(t, j, d.Id)
+
+		op, err := h.svc.StartRestore(ctx, d.Id, RestoreStartInput{
+			ServerId: "srv-old",
+			Stacks:   []RestoreStackRequest{{Stack: "pgcheck", SnapshotId: "snap-pg"}},
+		})
+		if err != nil {
+			t.Fatalf("StartRestore: %v", err)
+		}
+		if op.JobId == nil {
+			t.Fatalf("StartRestore missing JobId: %+v", op)
+		}
+
+		if _, err := j.Cancel(ctx, *op.JobId); err != nil {
+			t.Fatalf("j.Cancel queued restore: %v", err)
+		}
+		gotJob := waitBackupJobTerminal(t, j, *op.JobId)
+		if gotJob.State != jobs.StateCanceled {
+			t.Fatalf("restore job state = %s, want canceled", gotJob.State)
+		}
+
+		// Wait for the restore op's done channel to close.
+		h.svc.mu.Lock()
+		opDone := h.svc.restores[op.Id].done
+		h.svc.mu.Unlock()
+		select {
+		case <-opDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("queued restore op.done was not closed after Jobs cancel")
+		}
+
+		view, err := h.svc.GetRestore(ctx, op.Id)
+		if err != nil {
+			t.Fatalf("GetRestore: %v", err)
+		}
+		if view.Result != RestoreResultCancelled || view.FinishedAt == nil {
+			t.Fatalf("restore view = %+v, want cancelled with FinishedAt", view)
+		}
+		if len(view.Stacks) != 1 || view.Stacks[0].Result != RestoreItemCancelled {
+			t.Fatalf("restore stack items = %+v, want cancelled", view.Stacks)
+		}
+
+		h.svc.mu.Lock()
+		active := h.svc.activeRestore
+		pendingCount := len(h.svc.pendingRestores)
+		h.svc.mu.Unlock()
+		if active != 0 || pendingCount != 0 {
+			t.Fatalf("after cancel: activeRestore=%d pendingRestores=%d, want 0 and 0", active, pendingCount)
+		}
+		if err := h.svc.CheckSubvolumeDelete(ctx, "/pool/subvol"); err != nil {
+			t.Fatalf("CheckSubvolumeDelete still blocked: %v", err)
+		}
+		if busy := h.svc.Busy(ctx); len(busy) != 0 {
+			t.Fatalf("Busy() = %v, want empty", busy)
+		}
+
+		// Releasing the blocker allows a subsequent restore to run to completion.
+		release()
+		op2, err := h.svc.StartRestore(ctx, d.Id, RestoreStartInput{
+			ServerId: "srv-old",
+			Stacks:   []RestoreStackRequest{{Stack: "pgcheck", SnapshotId: "snap-pg"}},
+		})
+		if err != nil {
+			t.Fatalf("second StartRestore after cancel: %v", err)
+		}
+		got2 := waitBackupJobTerminal(t, j, *op2.JobId)
+		if got2.State != jobs.StateCompleted {
+			t.Fatalf("second restore job = %+v, want completed", got2)
+		}
+	})
+
+	t.Run("queued restore.settings canceled via Jobs unblocks caller and clears pendingSettings", func(t *testing.T) {
+		t.Parallel()
+		h, j, _ := newJobsHarness(t)
+		ctx := context.Background()
+		rec := &settingsRecorder{}
+		h.svc.SetSettingsTargets(rec.targets())
+
+		d := addRestoreResticDest(h, "repo", filepath.Join(h.dir, "repo"))
+		raw, err := EncodeServerSnapshot(oldServerSnapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		serveServerSnapshot(h, raw)
+
+		release := holdDestination(t, j, d.Id)
+		defer release()
+
+		type settingsCallResult struct {
+			res ServerSettingsRestore
+			err error
+		}
+		callDone := make(chan settingsCallResult, 1)
+		go func() {
+			res, err := h.svc.RestoreServerSettings(ctx, d.Id, ServerSettingsRestoreRequest{
+				Snapshot: "cccc3333",
+				Sections: []BrowseServerSectionKind{BrowseSectionSSHKeys},
+			})
+			callDone <- settingsCallResult{res: res, err: err}
+		}()
+
+		var settingsJobID int64
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			ls, err := j.List(ctx, jobs.ListOptions{Feature: "restore", Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, jb := range ls.Jobs {
+				if jb.Action == JobActionRestoreSettings {
+					settingsJobID = jb.ID
+					break
+				}
+			}
+			if settingsJobID != 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if settingsJobID == 0 {
+			t.Fatal("restore.settings job did not appear in queue")
+		}
+
+		if _, err := j.Cancel(ctx, settingsJobID); err != nil {
+			t.Fatalf("j.Cancel queued restore.settings: %v", err)
+		}
+		gotJob := waitBackupJobTerminal(t, j, settingsJobID)
+		if gotJob.State != jobs.StateCanceled {
+			t.Fatalf("settings restore job state = %s, want canceled", gotJob.State)
+		}
+
+		select {
+		case out := <-callDone:
+			if !errors.Is(out.err, context.Canceled) {
+				t.Fatalf("RestoreServerSettings err = %v, want context.Canceled", out.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("RestoreServerSettings stayed blocked after queued job was canceled")
+		}
+
+		h.svc.mu.Lock()
+		pendingCount := len(h.svc.pendingSettings)
+		h.svc.mu.Unlock()
+		if pendingCount != 0 {
+			t.Fatalf("pendingSettings = %d, want 0", pendingCount)
+		}
+	})
+}

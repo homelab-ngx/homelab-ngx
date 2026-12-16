@@ -1197,7 +1197,93 @@ func (s *Service) enqueueRestoreStacksJob(ctx context.Context, op *restoreOp, de
 	op.view.JobId = &jid
 	snap := cloneRestoreOp(op.view)
 	s.mu.Unlock()
+	s.watchPendingJob(j, jid, func(jb jobs.Job) {
+		s.finishPendingRestore(op, jb)
+	})
 	return snap, nil
+}
+
+// watchPendingJob subscribes to jobID until it starts running or finishes.
+// If the job finishes before its Run handler starts (canceled while queued or
+// failed pre-start validation), onTerminal cleans up the pending state.
+func (s *Service) watchPendingJob(j *jobs.Service, jobID int64, onTerminal func(jobs.Job)) {
+	s.mu.Lock()
+	base := s.base
+	s.mu.Unlock()
+	if base == nil {
+		base = context.Background()
+	}
+	cur, ch, cancel, err := j.SubscribeJob(base, jobID)
+	if err != nil {
+		return
+	}
+	if cur.State == jobs.StateRunning {
+		cancel()
+		return
+	}
+	if cur.State.IsTerminal() {
+		cancel()
+		onTerminal(cur)
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer cancel()
+		for {
+			select {
+			case <-base.Done():
+				return
+			case ev, ok := <-ch:
+				if !ok {
+					return
+				}
+				if ev.Job.ID != jobID {
+					continue
+				}
+				if ev.Job.State == jobs.StateRunning {
+					return
+				}
+				if ev.Job.State.IsTerminal() {
+					onTerminal(ev.Job)
+					return
+				}
+			}
+		}
+	}()
+}
+
+func (s *Service) finishPendingRestore(op *restoreOp, job jobs.Job) {
+	s.mu.Lock()
+	if s.pendingRestores[op.view.Id] == nil {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.pendingRestores, op.view.Id)
+	now := s.now().UTC()
+	res := RestoreResultFailure
+	itemRes := RestoreItemFailure
+	msg := "restore failed"
+	if job.State == jobs.StateCanceled {
+		op.cancelled = true
+		res = RestoreResultCancelled
+		itemRes = RestoreItemCancelled
+		msg = "the restore was stopped"
+	} else if job.Error != nil && job.Error.Message != "" {
+		msg = job.Error.Message
+	}
+	op.view.Result = res
+	op.view.Error = msg
+	op.view.FinishedAt = &now
+	for i := range op.view.Stacks {
+		op.view.Stacks[i].Result = itemRes
+		op.view.Stacks[i].Error = msg
+	}
+	if s.activeRestore == op.view.Id {
+		s.activeRestore = 0
+	}
+	s.mu.Unlock()
+	close(op.done)
 }
 
 func (s *Service) runRestoreStacksJob(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
@@ -1402,7 +1488,7 @@ func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, r
 	s.pendingSettings[pid] = &pendingSettingsRestore{req: req, done: done}
 	s.mu.Unlock()
 
-	_, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "restore",
 		Action:  JobActionRestoreSettings,
 		Target:  jobs.JobTarget{Kind: "destination", ID: strconv.FormatInt(destID, 10), Label: row.Name},
@@ -1423,6 +1509,9 @@ func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, r
 		s.mu.Unlock()
 		return ServerSettingsRestore{}, unwrapBackupValidationError(err)
 	}
+	s.watchPendingJob(j, job.ID, func(jb jobs.Job) {
+		s.finishPendingSettingsRestore(pid, jb)
+	})
 
 	select {
 	case out := <-done:
@@ -1431,6 +1520,29 @@ func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, r
 		// Disconnecting the client leaves the accepted restore running in Jobs.
 		return ServerSettingsRestore{}, ctx.Err()
 	}
+}
+
+func (s *Service) finishPendingSettingsRestore(pid int64, job jobs.Job) {
+	s.mu.Lock()
+	pending := s.pendingSettings[pid]
+	if pending == nil {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.pendingSettings, pid)
+	s.mu.Unlock()
+
+	err := context.Canceled
+	if job.State != jobs.StateCanceled {
+		msg := "settings restore failed"
+		if job.Error != nil && job.Error.Message != "" {
+			msg = job.Error.Message
+		}
+		err = errors.New(msg)
+	} else if job.Error != nil && job.Error.Message != "" {
+		err = fmt.Errorf("%s: %w", job.Error.Message, context.Canceled)
+	}
+	pending.done <- settingsRestoreOutcome{err: err}
 }
 
 func (s *Service) runRestoreSettingsJob(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
