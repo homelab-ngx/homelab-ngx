@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Release is a release server as the release workflow lays one out, with
@@ -36,7 +37,10 @@ func NewRelease(dir string) (*Release, error) {
 	if err := os.Mkdir(r.GnuPG, 0o700); err != nil {
 		return nil, err
 	}
-	if _, err := Run("", "gpg", "--homedir", r.GnuPG, "--batch", "--quiet", "--passphrase", "",
+	// Backdate key creation and signatures so a QEMU guest whose clock lags
+	// slightly behind the host never sees a signature created in the future.
+	keyTime := time.Now().UTC().Add(-2*time.Minute).Format("20060102T150405") + "!"
+	if _, err := Run("", "gpg", "--homedir", r.GnuPG, "--faked-system-time", keyTime, "--batch", "--quiet", "--passphrase", "",
 		"--quick-gen-key", "image check <check@example.com>", "ed25519", "sign", "never"); err != nil {
 		return nil, err
 	}
@@ -126,7 +130,8 @@ func (r *Release) finish(out, v, image string, names []string, tamper string) er
 	if err := os.WriteFile(filepath.Join(d, "SHA256SUMS"), []byte(sums.String()), 0o644); err != nil {
 		return err
 	}
-	if _, err := Run("", "gpg", "--homedir", r.GnuPG, "--batch", "--yes", "--detach-sign",
+	signTime := time.Now().UTC().Add(-1*time.Minute).Format("20060102T150405") + "!"
+	if _, err := Run("", "gpg", "--homedir", r.GnuPG, "--faked-system-time", signTime, "--batch", "--yes", "--detach-sign",
 		"-o", filepath.Join(d, "SHA256SUMS.gpg"), filepath.Join(d, "SHA256SUMS")); err != nil {
 		return err
 	}

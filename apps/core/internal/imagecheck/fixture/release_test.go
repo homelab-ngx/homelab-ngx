@@ -1,11 +1,16 @@
 package fixture
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 // An image release names itself in its image file; a core-only release
@@ -57,8 +62,19 @@ func TestPublishACoreOnlyRelease(t *testing.T) {
 	if strings.Count(sums, "\n") != 2 || !strings.Contains(sums, "  core/homelab-core_1.0.1.raw\n") || !strings.Contains(sums, "  image\n") {
 		t.Fatalf("sums of the core-only release:\n%s", sums)
 	}
-	if _, err := os.Stat(filepath.Join(r.Dir, "1.0.1", "SHA256SUMS.gpg")); err != nil {
+	sig, err := os.ReadFile(filepath.Join(r.Dir, "1.0.1", "SHA256SUMS.gpg"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	keys, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(r.Public))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Verify with a guest clock 30s behind the host so minor VM clock skew
+	// never rejects freshly published signatures as created in the future.
+	skewed := &packet.Config{Time: func() time.Time { return time.Now().Add(-30 * time.Second) }}
+	if _, err := openpgp.CheckDetachedSignature(keys, strings.NewReader(sums), bytes.NewReader(sig), skewed); err != nil {
+		t.Fatalf("signature rejected with 30s clock skew: %v", err)
 	}
 	if !strings.Contains(read("1.0.0/SHA256SUMS"), "  homelab_1.0.0.efi\n") {
 		t.Fatal("the image release lost its image")
