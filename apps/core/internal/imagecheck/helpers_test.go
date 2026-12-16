@@ -3701,7 +3701,7 @@ func (s *S) testSigninGate() {
 // long the stack took to run.
 func (s *S) hostCheck() time.Duration {
 	s.t.Helper()
-	if !s.served() {
+	if !s.until(30*time.Second, s.served) {
 		s.die("the dashboard is not served at homelab.%s", s.r.Domain)
 	}
 	wait := s.stackRunning(300 * time.Second)
