@@ -92,3 +92,24 @@ export function describe(error: unknown): string {
   if (error instanceof TypeError) return "The daemon could not be reached.";
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * An AbortSignal that aborts after `ms` or when `parent` aborts.
+ * Always call `clear()` in a finally block so the timer does not linger.
+ */
+export function withTimeout(parent: AbortSignal | undefined, ms: number): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) controller.abort(parent.reason);
+    else parent.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), ms);
+  return {
+    signal: controller.signal,
+    clear() {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParentAbort);
+    },
+  };
+}

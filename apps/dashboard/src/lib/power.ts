@@ -4,7 +4,7 @@
  * update's install first when the reboot finishes one, the steps while the
  * daemon answers, then a countdown until it answers again from a new boot.
  */
-import { api, call, type Schema } from "#lib/api/client.ts";
+import { api, call, withTimeout, type Schema } from "#lib/api/client.ts";
 import type { Tone } from "#lib/components/Pill.svelte";
 import { deployError, deployStep, stepsOf, type CoreDeploy } from "#lib/components/core/core.ts";
 import type { Bar, Row, Wait } from "#lib/steps.ts";
@@ -15,7 +15,25 @@ export type PowerStep = Schema<"PowerStep">;
 export type PowerAction = "reboot" | "poweroff";
 
 export const powerKey = keys.power;
-export const fetchPower = () => call<PowerStatus>(api.GET("/system/power"));
+/**
+ * How long a reboot/restart status probe waits before aborting (ms).
+ * Without a bound, a request sent into a half-open socket or dropped-packet
+ * reboot hangs for minutes and blocks subsequent polls from seeing the host
+ * come back online.
+ */
+export const probeTimeout = 4_000;
+
+export async function fetchPower(opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<PowerStatus> {
+  if (!opts?.timeoutMs) {
+    return call<PowerStatus>(api.GET("/system/power", { signal: opts?.signal, cache: "no-store" }));
+  }
+  const t = withTimeout(opts.signal, opts.timeoutMs);
+  try {
+    return await call<PowerStatus>(api.GET("/system/power", { signal: t.signal, cache: "no-store" }));
+  } finally {
+    t.clear();
+  }
+}
 
 export const actionLabel: Record<PowerAction, string> = { reboot: "Reboot", poweroff: "Shut Down" };
 
@@ -136,8 +154,8 @@ export function powerView(i: PowerInput): PowerView {
   const total = i.expected + rebootMargin;
   const seg = segments(i.action, !!i.install);
   const base = { steps, left: total, done: 0, share: 0, error: "" };
-  if (i.start?.error) return { ...base, stage: "refused", error: i.start.error };
   if (i.reachable && i.status && i.from && i.status.boot_id !== i.from) return { ...base, stage: "back", done: 1, left: 0, share: 1 };
+  if (i.start?.error) return { ...base, stage: "refused", error: i.start.error };
   if (i.install && !i.install.past && i.install.deploy?.result !== "healthy") {
     const d = i.install.deploy;
     const share = at(seg.install, installShare(d));
@@ -280,6 +298,7 @@ function pending(i: PhaseInput): Row[] {
 function last(i: PhaseInput): Row[] {
   const { stage } = i;
   if (i.action === "poweroff") {
+    if (stage === "back") return [row("off", "Power Off", "ok", "off", "full"), row("back", "Back Online", "ok", "back", "full")];
     if (stage === "off") return [row("off", "Power Off", "ok", "off", "full")];
     if (stage === "ready") return [row("off", "Power Off", "running", "powering off", "run")];
     return [row("off", "Power Off", "idle", "waiting", "empty")];

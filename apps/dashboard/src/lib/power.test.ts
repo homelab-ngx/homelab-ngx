@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "./api/client.ts";
 import { deployRows, type CoreDeploy } from "./components/core/core.ts";
-import { clock, holdup, phaseRows, powerHref, powerRows, powerView, stepState, timer, titleOf, underWay, type PhaseInput, type PowerInput, type PowerStatus } from "./power.ts";
+import { clock, fetchPower, holdup, phaseRows, powerHref, powerRows, powerView, stepState, timer, titleOf, underWay, type PhaseInput, type PowerInput, type PowerStatus } from "./power.ts";
 
 const status = (p: Partial<PowerStatus> = {}): PowerStatus => ({
   phase: "stopping_stacks",
@@ -319,5 +320,49 @@ describe("the timer and the rows", () => {
     const step = { kind: "stack" as const, name: "players", state: "working" as const, waiting_on: { unit: "plex.service", kill_in: 5, stopping_for: 85 } };
     expect(powerRows([step])[0]).toMatchObject({ bar: "run", word: "stopping", wait: { unit: "plex.service", killIn: 5 } });
     expect(powerRows([step], true)[0]).toMatchObject({ bar: "unknown", word: "not seen", wait: undefined });
+  });
+});
+
+describe("reboot recovery edge cases", () => {
+  it("treats a new boot_id as back even if the start POST errored mid-flight", () => {
+    const v = powerView(
+      input({
+        status: status({ boot_id: "boot-2", phase: "idle" }),
+        start: { pending: false, error: "The daemon could not be reached." },
+      }),
+    );
+    expect(v.stage).toBe("back");
+  });
+
+  it("shows Power Off and Back Online rows when a powered-off host returns", () => {
+    const out = phaseRows({
+      action: "poweroff",
+      stage: "back",
+      phase: "going_down",
+      sawReady: true,
+      steps: [],
+    }).map((r) => `${r.name}:${r.word}`);
+    expect(out.slice(-2)).toEqual(["Power Off:off", "Back Online:back"]);
+  });
+
+  it("aborts a hung fetchPower probe after timeoutMs and uses no-store cache", async () => {
+    vi.useFakeTimers();
+    let seenCache: RequestCache | undefined;
+    const spy = vi.spyOn(api, "GET").mockImplementation(((_path: string, opts?: { signal?: AbortSignal; cache?: RequestCache }) => {
+      seenCache = opts?.cache;
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => reject(opts.signal?.reason ?? new Error("aborted")), { once: true });
+      });
+    }) as never);
+    try {
+      const p = fetchPower({ timeoutMs: 250 });
+      const settled = expect(p).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(250);
+      await settled;
+      expect(seenCache).toBe("no-store");
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

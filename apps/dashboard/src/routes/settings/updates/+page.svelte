@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { api, call, describe } from "#lib/api/client.ts";
+  import { api, call, describe, withTimeout } from "#lib/api/client.ts";
   import { keys, markStale, poll } from "#lib/api/queries.ts";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
@@ -13,12 +13,20 @@
   import { clockTime, shortRev } from "#lib/format.ts";
   import { cancelJob, fetchJobs, jobKeys } from "#lib/jobs.ts";
   import { liveJobs } from "#lib/live-jobs.svelte.ts";
-  import { fetchPower, powerKey } from "#lib/power.ts";
+  import { fetchPower, powerKey, probeTimeout } from "#lib/power.ts";
 
   const deploys = createQuery(() => ({
     queryKey: keys.deploys,
-    queryFn: () => call(api.GET("/system-updates/deploys")),
+    queryFn: async ({ signal }) => {
+      const t = withTimeout(signal, probeTimeout);
+      try {
+        return await call(api.GET("/system-updates/deploys", { signal: t.signal, cache: "no-store" }));
+      } finally {
+        t.clear();
+      }
+    },
     refetchInterval: (q) => (q.state.data?.[0]?.result === "running" ? poll.live : poll.normal),
+    networkMode: "always",
   }));
   const latest = $derived(deploys.data?.[0]);
   const deploying = $derived(latest?.result === "running");
@@ -27,10 +35,40 @@
   // machine) refuses this.
   const image = createQuery(() => ({
     queryKey: keys.image,
-    queryFn: () => call(api.GET("/system-updates/image")),
+    queryFn: async ({ signal }) => {
+      const t = withTimeout(signal, probeTimeout);
+      try {
+        return await call(api.GET("/system-updates/image", { signal: t.signal, cache: "no-store" }));
+      } finally {
+        t.clear();
+      }
+    },
     retry: false,
     refetchInterval: deploying ? poll.live : poll.normal,
+    refetchIntervalInBackground: deploying,
+    networkMode: "always",
   }));
+
+  $effect(() => {
+    if (!deploying) return;
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      void deploys.refetch({ cancelRefetch: true });
+      void image.refetch({ cancelRefetch: true });
+    };
+    const onOnline = () => {
+      void deploys.refetch({ cancelRefetch: true });
+      void image.refetch({ cancelRefetch: true });
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", onOnline);
+    };
+  });
 
   const changelogQuery = createQuery(() => ({
     queryKey: changelogKey,

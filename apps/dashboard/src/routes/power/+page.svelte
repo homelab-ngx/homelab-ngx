@@ -4,7 +4,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, call, DEMO, describe } from "#lib/api/client.ts";
+  import { api, call, DEMO, describe, withTimeout } from "#lib/api/client.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import type { CoreDeploy } from "#lib/components/core/core.ts";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
@@ -14,6 +14,7 @@
     fetchPower,
     phaseRows,
     powerView,
+    probeTimeout,
     stuck,
     timer,
     titleOf,
@@ -88,12 +89,36 @@
   // Every read answers: a host that is down is a result, not an error.
   let last = $state<PowerStatus | undefined>();
   let deploy = $state<CoreDeploy | undefined>();
+  let probeAbort: AbortController | undefined;
+  async function fetchDeploys(signal: AbortSignal | undefined) {
+    const t = withTimeout(signal, probeTimeout);
+    try {
+      return await call(api.GET("/system-updates/deploys", { signal: t.signal, cache: "no-store" }));
+    } finally {
+      t.clear();
+    }
+  }
   const read = createQuery(() => ({
     queryKey: keys.powerFollow,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const following = installs && !past;
-      const [p, d] = await Promise.allSettled([fetchPower(), following ? call(api.GET("/system-updates/deploys")) : Promise.resolve(undefined)]);
-      if (p.status === "rejected") {
+      const abort = new AbortController();
+      const onCancel = () => abort.abort(signal.reason);
+      if (signal.aborted) abort.abort(signal.reason);
+      else signal.addEventListener("abort", onCancel, { once: true });
+      probeAbort = abort;
+      let p: PromiseSettledResult<PowerStatus>;
+      let d: PromiseSettledResult<CoreDeploy[] | undefined>;
+      try {
+        [p, d] = await Promise.allSettled([
+          fetchPower({ signal: abort.signal, timeoutMs: probeTimeout }),
+          following ? fetchDeploys(abort.signal) : Promise.resolve(undefined),
+        ]);
+      } finally {
+        signal.removeEventListener("abort", onCancel);
+        if (probeAbort === abort) probeAbort = undefined;
+      }
+      if (p.status === "rejected" || !p.value || typeof p.value.boot_id !== "string" || !p.value.boot_id) {
         if (!following) wentDown();
         return { reachable: false, status: undefined };
       }
@@ -107,6 +132,7 @@
     },
     refetchInterval: poll.countdown,
     refetchIntervalInBackground: true,
+    networkMode: "always",
     retry: false,
     gcTime: 0,
   }));
@@ -115,6 +141,40 @@
   $effect(() => {
     const t = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(t);
+  });
+
+  // When a background tab or sleeping phone wakes, abort any stalled probe
+  // from before sleep and check the host right away.
+  $effect(() => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const triggerProbe = () => {
+      now = Date.now();
+      if (untrack(() => isBack)) return;
+      if (probeAbort) {
+        probeAbort.abort();
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => {
+          if (!untrack(() => isBack)) void read.refetch({ cancelRefetch: true });
+        }, 0);
+      } else {
+        void read.refetch({ cancelRefetch: true });
+      }
+    };
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      triggerProbe();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("online", triggerProbe);
+    return () => {
+      clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("online", triggerProbe);
+    };
   });
 
   const reachable = $derived(read.data?.reachable ?? false);
