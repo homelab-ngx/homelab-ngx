@@ -18,7 +18,6 @@ import {
   notificationHref,
   openOf,
   openProblemSeverity,
-  openProblemTone,
   problemCount,
   type Channel,
   type Entry,
@@ -136,9 +135,6 @@ describe("the tray", () => {
     expect(entryUrgency(entry({ kind: "sent", severity: "alert" }))).toEqual({ tone: "warn", level: "warning", resolved: false, reminded: false });
     expect(entryUrgency(entry({ kind: "sent", severity: "info" }))).toEqual({ tone: "info", level: "info", resolved: false, reminded: false });
 
-    expect(openProblemTone({ code: "appdata_on_system" })).toBe("info");
-    expect(openProblemTone({ code: "storage_full", fields: { level: "warn" } })).toBe("warn");
-    expect(openProblemTone({ code: "backup_failed" })).toBe("bad");
     expect(openProblemSeverity({ code: "job_partial", level: "critical" })).toEqual({ tone: "bad", level: "critical" });
     expect(openProblemSeverity({ code: "job_partial", level: "warning" })).toEqual({ tone: "warn", level: "warning" });
     expect(entryUrgency(entry({ kind: "opened", severity: "alert", level: "critical" }))).toEqual({

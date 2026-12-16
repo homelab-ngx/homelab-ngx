@@ -193,11 +193,6 @@ export function openProblemSeverity(p: { code?: string | null; level?: string | 
   return { tone: "bad", level: "error" };
 }
 
-/** Tone for an open problem's status mark. */
-export function openProblemTone(p: { code?: string | null; level?: string | null; fields?: Record<string, string> | null }): Tone {
-  return openProblemSeverity(p).tone;
-}
-
 /** Whether a notification history entry has been read (via tray watermark or linked job). */
 export function isEntryRead(e: Pick<Entry, "id" | "read_at">, seenUpTo: number): boolean {
   return Boolean(e.read_at) || e.id <= seenUpTo;

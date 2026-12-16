@@ -222,12 +222,6 @@ export function pinnedNixpkgs(p: { release?: string; modified: string }): string
   return Number.isNaN(at) || at <= 0 ? "" : new Date(at).toISOString().slice(0, 10);
 }
 
-/** The update waiting is only a newer nixpkgs: the stack already runs the approved commit. */
-export function nixpkgsOnly(s: Stack): boolean {
-  const g = s.generations?.find((x) => x.id === s.generation);
-  return !!g && !!s.nixpkgs_rev && g.rev === s.approved?.rev && g.nixpkgs_rev !== s.nixpkgs_rev;
-}
-
 export type StackUpdateReason = Stack["update_reasons"][number];
 
 type UpdateReasonInput = Pick<Stack, "update_state" | "generation"> &

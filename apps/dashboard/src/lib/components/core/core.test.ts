@@ -10,7 +10,6 @@ import {
   deployRows,
   deployShare,
   deployStep,
-  headline,
   heroState,
   installedSummary,
   releaseReboot,
@@ -136,18 +135,6 @@ describe("versions on an image host", () => {
     expect(updateOf(img())).toBeNull();
     expect(updateOf(img({ available: ["0.2.3", "0.2.1"] }))).toEqual({ version: "0.2.3", reboot: true });
     expect(updateOf(img({ core: { active: "0.2.2", installed: [], available: ["0.2.3"] } }))).toEqual({ version: "0.2.3", reboot: false });
-  });
-  it("says first what waits: a reboot, an update, an available release, or nothing", () => {
-    expect(headline(img())).toEqual({ tone: "ok", state: "Up to date", version: "" });
-    expect(headline(img({ release: { url: "", latest: "0.2.3", checked_at: null } }))).toEqual({
-      tone: "info",
-      state: "Update available",
-      version: "0.2.3",
-    });
-    expect(headline(img({ available: ["0.2.3"] }))).toEqual({ tone: "info", state: "Staged", version: "0.2.3", reboot: true });
-    expect(headline(img({ core: { active: "0.2.2", installed: [], available: ["0.2.3"] } })).reboot).toBe(false);
-    const waiting = img({ pending_reboot: true, available: ["0.2.4"], installed: [{ version: "0.2.3", state: "pending" }, { version: "0.2.2", state: "booted" }] });
-    expect(headline(waiting)).toEqual({ tone: "info", state: "Pending reboot", version: "0.2.3" });
   });
   it("omits the installed summary in the normal two-slot state", () => {
     expect(installedSummary(img())).toBe("");

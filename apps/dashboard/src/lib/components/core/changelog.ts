@@ -49,23 +49,6 @@ export function upgradeNotes(releases: readonly ReleaseNote[], to: string, from?
   return exact ? [exact] : [];
 }
 
-/** Splits changelog releases into featured top entries and older folded ones. */
-export function splitChangelog(
-  releases: readonly ReleaseNote[],
-  image: ImageStatus,
-): { featured: ReleaseNote[]; earlier: ReleaseNote[] } {
-  const running = runningVersion(image);
-  if (running) {
-    const newer = releases.filter((r) => compareVersions(r.version, running) > 0);
-    if (newer.length > 0) {
-      const featured = newer.slice(0, 3);
-      const shown = new Set(featured.map((r) => r.version));
-      return { featured, earlier: releases.filter((r) => !shown.has(r.version)) };
-    }
-  }
-  return { featured: releases.slice(0, 1), earlier: releases.slice(1) };
-}
-
 /** Status badge shown beside a release entry on the Updates page. */
 export function releaseBadge(version: string, image: ImageStatus): { tone: Tone; label: string } | null {
   if (version === pendingVersion(image)) return { tone: "info", label: "Pending reboot" };

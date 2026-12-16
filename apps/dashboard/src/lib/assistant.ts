@@ -1,10 +1,3 @@
-/** The assistant's providers, models and money figures, for Settings and the stack editor. */
-export const PROVIDERS = {
-  none: "Off",
-  anthropic: "Claude",
-  openai: "OpenAI-compatible",
-} as const;
-
 /** Models offered for Claude; any other id can be typed. */
 export const CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 

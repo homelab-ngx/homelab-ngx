@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, isStoppedStack, setupUnfinished, stackIcon, stackMark, stackSlug, storageBlocked, unitIcon, unitWord, nixpkgsLabel, nixpkgsOnly, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
+import { hostUnitName, isActionableIdleReason, isStoppedStack, setupUnfinished, stackIcon, stackMark, stackSlug, storageBlocked, unitIcon, unitWord, nixpkgsLabel, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -72,16 +72,6 @@ describe("nixpkgs", () => {
     const s = stack({ generation: 2, generations: [{ id: 2, rev: "a", built_at: "", failed: false, nixpkgs_rev: "x" }] } as Partial<Stack>);
     expect(runningNixpkgs(s)).toBe("x");
     expect(runningNixpkgs(stack({ generation: 0 }))).toBeUndefined();
-  });
-});
-
-describe("nixpkgsOnly", () => {
-  const gen = { id: 2, rev: "a", built_at: "", failed: false, nixpkgs_rev: "x" };
-  const approved = { rev: "a", url: "", at: "", manifest: {} } as Stack["approved"];
-  it("is true when only nixpkgs moved", () => {
-    expect(nixpkgsOnly(stack({ generation: 2, generations: [gen], approved, nixpkgs_rev: "y" } as Partial<Stack>))).toBe(true);
-    expect(nixpkgsOnly(stack({ generation: 2, generations: [gen], approved, nixpkgs_rev: "x" } as Partial<Stack>))).toBe(false);
-    expect(nixpkgsOnly(stack({ generation: 2, generations: [{ ...gen, rev: "b" }], approved, nixpkgs_rev: "y" } as Partial<Stack>))).toBe(false);
   });
 });
 

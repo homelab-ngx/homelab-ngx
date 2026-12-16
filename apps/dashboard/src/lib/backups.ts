@@ -465,9 +465,6 @@ export interface BackupDraft {
   destinations: number[];
 }
 
-export const sourceKey = (s: Pick<SourceDraft, "kind" | "stack" | "path">) =>
-  `${s.kind}\u0000${s.stack}\u0000${s.path}`;
-
 export const newSource = (kind: SourceInput["kind"], over: Partial<SourceDraft> = {}): SourceDraft => ({
   kind,
   stack: "",

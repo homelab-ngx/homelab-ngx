@@ -168,47 +168,6 @@ export function releaseReboot(image: ImageStatus): boolean | undefined {
   return compareVersions(of, image.booted) > 0;
 }
 
-export interface Headline {
-  tone: "ok" | "info";
-  /** The state, in the status mark's words. */
-  state: string;
-  /** The version it is about; empty when up to date. */
-  version: string;
-  /** For a downloaded update: whether installing it needs a reboot. */
-  reboot?: boolean;
-}
-
-/** Available OS Image version (staged or in the latest release), if newer than booted. */
-export function osImageAvailable(image: ImageStatus): string {
-  if (image.available[0]) return image.available[0];
-  if (image.release.image && image.booted && compareVersions(image.release.image, image.booted) > 0) return image.release.image;
-  return "";
-}
-
-/** Available Live Extension version (staged or in the latest release), if newer than active. */
-export function liveExtensionAvailable(image: ImageStatus): string {
-  const pending = image.core.pending_reboot || image.core.pending_restart;
-  const staged = image.core.available.find((v) => v !== pending);
-  if (staged) return staged;
-  const cur = liveExtensionRunning(image);
-  if (image.release.latest && cur && compareVersions(image.release.latest, cur) > 0 && image.release.latest !== pending) {
-    return image.release.latest;
-  }
-  return "";
-}
-
-/** What the page says first: waiting for a reboot, restart, update, or nothing to do. */
-export function headline(image: ImageStatus): Headline {
-  const pending = pendingVersion(image);
-  if (image.pending_reboot) return { tone: "info", state: "Pending reboot", version: pending };
-  if (image.core.pending_restart) return { tone: "info", state: "Pending restart", version: image.core.pending_restart };
-  const update = updateOf(image);
-  if (update) return { tone: "info", state: "Staged", version: update.version, reboot: update.reboot };
-  const release = availableRelease(image);
-  if (release) return { tone: "info", state: "Update available", version: release };
-  return { tone: "ok", state: "Up to date", version: "" };
-}
-
 export type DeployNotice =
   | { code: "reboot_pending" }
   | { code: "already_ready"; version: string }

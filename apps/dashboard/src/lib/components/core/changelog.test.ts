@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaLabel, isReleaseVersion, releaseBadge, splitChangelog, upgradeNotes, type ReleaseNote } from "./changelog.ts";
+import { areaLabel, isReleaseVersion, releaseBadge, upgradeNotes, type ReleaseNote } from "./changelog.ts";
 import type { ImageStatus } from "./core.ts";
 
 const img = (over: Partial<ImageStatus> = {}): ImageStatus => ({
@@ -38,17 +38,6 @@ describe("changelog helpers", () => {
     expect(upgradeNotes(releases, "0.4.6").map((r) => r.version)).toEqual(["0.4.6"]);
     expect(upgradeNotes(releases, "0.4.8", "0.4.6").map((r) => r.version)).toEqual(["0.4.7"]);
     expect(upgradeNotes(releases, "0.4.8", "0.4.7")).toEqual([]);
-  });
-
-  it("features releases newer than running, or the newest one when up to date", () => {
-    const releases = [note("0.4.6"), note("0.4.5"), note("0.4.4")];
-    const upToDate = splitChangelog(releases, img());
-    expect(upToDate.featured.map((r) => r.version)).toEqual(["0.4.6"]);
-    expect(upToDate.earlier.map((r) => r.version)).toEqual(["0.4.5", "0.4.4"]);
-
-    const withRunningTop = splitChangelog([note("0.4.5"), note("0.4.4")], img());
-    expect(withRunningTop.featured.map((r) => r.version)).toEqual(["0.4.5"]);
-    expect(withRunningTop.earlier.map((r) => r.version)).toEqual(["0.4.4"]);
   });
 
   it("assigns badges for next boot, ready, newest, and running", () => {
