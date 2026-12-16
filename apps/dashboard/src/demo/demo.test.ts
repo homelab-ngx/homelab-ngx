@@ -38,10 +38,16 @@ describe("the demo's API", () => {
     // notifications.ts), and icons: an <img> never goes through the demo's fetch,
     // so the page draws its letter tiles.
     const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/jobs/stream", "/jobs/{id}/stream", "/stacks/{name}/icon", "/marketplaces-icon/{name}"]);
+    const queries: Record<string, string> = {
+      "/metrics/history": "?range=24h",
+      "/metrics/summary": "?range=24h",
+      "/logs": "?unit=x",
+      "/storage/subvolume/delete-preview": "?path=/pool/scratch",
+    };
     for (const [path, ops] of Object.entries(openapi.paths)) {
       if (!("get" in ops) || none.has(path)) continue;
       const url = path.replace(/{(\w+)}/g, (_, n: string) => fill[n] ?? "1").replace("/stack-updates/1", "/stack-updates/1000");
-      const r = await d.send("GET", url + (path === "/metrics/history" || path === "/metrics/summary" ? "?range=24h" : path === "/logs" ? "?unit=x" : ""));
+      const r = await d.send("GET", url + (queries[path] ?? ""));
       expect(r.status, path).toBe(200);
     }
   });
