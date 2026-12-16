@@ -186,7 +186,7 @@
 </script>
 
 {#if actionError || (session.error && !pending)}
-  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError || session.error}</p>
+  <p role="alert" class="mx-4 mt-3 mb-1 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError || session.error}</p>
 {/if}
 
 <!-- One stack's services. Rows stay one per unit; Disable on any unit of a group
@@ -195,7 +195,7 @@
 <div class="relative overflow-x-auto">
   <table class="w-full border-collapse text-left tabular-nums">
     <thead>
-      <tr class="border-b border-line">
+      <tr class="border-b border-line bg-sunken">
         <th scope="col" class="label px-4 py-2">Service</th>
         <th scope="col" class="label px-3 py-2">State</th>
         <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">CPU</th>
@@ -210,7 +210,7 @@
         {@const label = shortName(stack.name, u.name)}
         {@const ver = serviceVersion(stack, u)}
         <tr class="border-b border-line last:border-0 {tone === 'bad' ? 'bg-bad-soft' : ''}">
-          <td class="py-1.5 pr-3 pl-4">
+          <td class="py-2 pr-3 pl-4">
             <div class="flex min-w-0 items-center gap-2.5">
               <Tooltip disabled={!ver} class="inline-flex min-w-0 items-center gap-2.5">
                 <StackIcon src={unitIcon(stack, u)} name={label} size="sm" dim={tone === "idle"} />
@@ -232,11 +232,11 @@
               </Tooltip>
             </div>
           </td>
-          <td class="px-3 py-1.5"><Pill {tone}>{unitWord(u)}</Pill></td>
-          <td class="px-3 py-1.5 text-right max-sm:hidden">{cpu(u.usage?.cpu_percent)}</td>
-          <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.usage?.memory_bytes)}</td>
-          <td class="px-3 py-1.5 text-right max-sm:hidden">{bytes(u.disk_bytes)}</td>
-          <td class="px-3 py-1.5 text-right">
+          <td class="px-3 py-2"><Pill {tone}>{unitWord(u)}</Pill></td>
+          <td class="px-3 py-2 text-right max-sm:hidden">{cpu(u.usage?.cpu_percent)}</td>
+          <td class="px-3 py-2 text-right max-sm:hidden">{bytes(u.usage?.memory_bytes)}</td>
+          <td class="px-3 py-2 text-right max-sm:hidden">{bytes(u.disk_bytes)}</td>
+          <td class="px-3 py-2 text-right">
             <RowMenu name={label} items={unitItems(u)} />
           </td>
         </tr>
