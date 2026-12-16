@@ -6,13 +6,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -130,7 +135,12 @@ func testKey(t *testing.T) *openpgp.Entity {
 
 func downloadRun(t *testing.T) *deployRun {
 	t.Helper()
-	return &deployRun{o: RunOptions{ID: 1, Kind: KindDownload}, st: deployStore{path: filepath.Join(t.TempDir(), deployFile)}, now: time.Now}
+	return &deployRun{
+		o:           RunOptions{ID: 1, Kind: KindDownload},
+		st:          deployStore{path: filepath.Join(t.TempDir(), deployFile)},
+		retryDelays: []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond},
+		now:         time.Now,
+	}
 }
 
 func staged(t *testing.T) []string {
@@ -773,8 +783,14 @@ func TestPinnedDownloadFailureStagesNothing(t *testing.T) {
 	x := downloadRun(t)
 	x.o.Version = "0.7.19"
 	res, why := x.download(context.Background())
-	if res != DeployFailed || !strings.Contains(why, "downloading 0.7.19") {
-		t.Fatalf("download = %s (%q), want failed downloading 0.7.19", res, why)
+	if res != DeployFailed || why != "Release 0.7.19 was not found on the release server." {
+		t.Fatalf("download = %s (%q), want failed 404 plain message", res, why)
+	}
+	if strings.Contains(why, "127.0.0.1") || strings.Contains(why, "http://") {
+		t.Fatalf("failure reason leaked URL/IP: %q", why)
+	}
+	if !strings.Contains(x.d.Log, "404 Not Found") {
+		t.Fatalf("raw 404 error missing from log: %q", x.d.Log)
 	}
 	if x.d.Version != "0.7.19" {
 		t.Fatalf("version = %q, want 0.7.19", x.d.Version)
@@ -788,5 +804,428 @@ func TestPinnedDownloadFailureStagesNothing(t *testing.T) {
 	m := &Module{image: true, now: time.Now}
 	if st, err := m.ImageStatus(context.Background()); err != nil || len(st.Available) != 0 || len(st.Core.Available) != 0 {
 		t.Fatalf("failed download exposed staged updates: avail=%v core=%v err=%v", st.Available, st.Core.Available, err)
+	}
+}
+
+// writePartialAndReset sends a partial HTTP response (200 or 206) for data
+// starting at offset, writes chunkLen bytes, then resets the TCP connection so
+// the client sees a dropped connection mid-file (connection reset or unexpected EOF).
+func writePartialAndReset(w http.ResponseWriter, r *http.Request, data []byte, chunkLen int) {
+	offset := 0
+	if rng := r.Header.Get("Range"); strings.HasPrefix(rng, "bytes=") {
+		startStr, _, _ := strings.Cut(strings.TrimPrefix(rng, "bytes="), "-")
+		if n, err := strconv.Atoi(startStr); err == nil && n >= 0 && n <= len(data) {
+			offset = n
+		}
+	}
+	remaining := data[offset:]
+	if chunkLen > len(remaining) {
+		chunkLen = len(remaining)
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, "no hijacker", http.StatusInternalServerError)
+		return
+	}
+	conn, bw, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	if offset > 0 {
+		fmt.Fprintf(bw, "HTTP/1.1 206 Partial Content\r\nContent-Length: %d\r\nContent-Range: bytes %d-%d/%d\r\n\r\n",
+			len(remaining), offset, len(data)-1, len(data))
+	} else {
+		fmt.Fprintf(bw, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", len(data))
+	}
+	_, _ = bw.Write(remaining[:chunkLen])
+	_ = bw.Flush()
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetLinger(0)
+	}
+	_ = conn.Close()
+}
+
+func TestDownloadRetriesDroppedConnectionMidFile(t *testing.T) {
+	imageHost(t, "0.7.20")
+	useCore(t, "0.7.20")
+	key := testKey(t)
+
+	coreData := bytes.Repeat([]byte("core-payload-0.7.21-"), 4096)
+	rootData := bytes.Repeat([]byte("root-payload-0.7.21-"), 4096)
+	efiData := []byte("uki 0.7.21")
+	verityData := []byte("verity 0.7.21")
+
+	files := map[string][]byte{
+		"core/homelab-core_0.7.21.raw": coreData,
+		"homelab_0.7.21.efi":           efiData,
+		"homelab_0.7.21.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw":        rootData,
+		"homelab_0.7.21.root-verity.2c7357ed-ebd2-46d9-aec1-23d437ec2bf5.raw": verityData,
+		"image": []byte("0.7.21\n"),
+	}
+	var sums strings.Builder
+	served := map[string][]byte{"latest": []byte("0.7.21\n")}
+	for name, b := range files {
+		served["0.7.21/"+name] = b
+		h := sha256.Sum256(b)
+		sums.WriteString(hex.EncodeToString(h[:]) + "  " + name + "\n")
+	}
+	var sig bytes.Buffer
+	if err := openpgp.DetachSign(&sig, key, strings.NewReader(sums.String()), nil); err != nil {
+		t.Fatal(err)
+	}
+	served["0.7.21/SHA256SUMS"] = []byte(sums.String())
+	served["0.7.21/SHA256SUMS.gpg"] = sig.Bytes()
+
+	var mu sync.Mutex
+	attempts := map[string]int{}
+	ranges := map[string][]string{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		data, ok := served[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		mu.Lock()
+		attempts[name]++
+		n := attempts[name]
+		ranges[name] = append(ranges[name], r.Header.Get("Range"))
+		mu.Unlock()
+
+		// Drop the Live Extension file mid-body on attempts 1 and 2, then succeed on attempt 3.
+		if name == "0.7.21/core/homelab-core_0.7.21.raw" && n <= 2 {
+			writePartialAndReset(w, r, data, 16384)
+			return
+		}
+		// Drop the OS Image root file mid-body on attempt 1, then succeed on attempt 2.
+		if name == "0.7.21/homelab_0.7.21.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw" && n == 1 {
+			writePartialAndReset(w, r, data, 20000)
+			return
+		}
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	}))
+	defer srv.Close()
+	t.Setenv(releaseURLEnv, srv.URL)
+
+	x := downloadRun(t)
+	res, why := x.download(context.Background())
+	if res != DeployHealthy || why != "" {
+		t.Fatalf("download = %s (%q), want healthy\nlog:\n%s", res, why, x.d.Log)
+	}
+
+	mu.Lock()
+	coreAttempts := attempts["0.7.21/core/homelab-core_0.7.21.raw"]
+	coreRanges := slices.Clone(ranges["0.7.21/core/homelab-core_0.7.21.raw"])
+	rootAttempts := attempts["0.7.21/homelab_0.7.21.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw"]
+	rootRanges := slices.Clone(ranges["0.7.21/homelab_0.7.21.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw"])
+	mu.Unlock()
+
+	if coreAttempts != 3 {
+		t.Fatalf("core attempts = %d, want 3 (ranges=%v)", coreAttempts, coreRanges)
+	}
+	if len(coreRanges) != 3 || coreRanges[0] != "" || coreRanges[1] != "bytes=16384-" || coreRanges[2] != "bytes=32768-" {
+		t.Fatalf("core ranges = %v, want ['', 'bytes=16384-', 'bytes=32768-']", coreRanges)
+	}
+	if rootAttempts != 2 {
+		t.Fatalf("root attempts = %d, want 2 (ranges=%v)", rootAttempts, rootRanges)
+	}
+	if len(rootRanges) != 2 || rootRanges[0] != "" || rootRanges[1] != "bytes=20000-" {
+		t.Fatalf("root ranges = %v, want ['', 'bytes=20000-']", rootRanges)
+	}
+
+	gotCore, err := os.ReadFile(filepath.Join(imageUpdates, "core", "homelab-core_0.7.21.raw"))
+	if err != nil || !bytes.Equal(gotCore, coreData) {
+		t.Fatalf("staged core mismatch: err=%v len=%d", err, len(gotCore))
+	}
+	gotRoot, err := os.ReadFile(filepath.Join(imageUpdates, "homelab_0.7.21.root.4f68bce3-e8cd-4db1-96e7-fbcaf984b709.raw"))
+	if err != nil || !bytes.Equal(gotRoot, rootData) {
+		t.Fatalf("staged root mismatch: err=%v len=%d", err, len(gotRoot))
+	}
+	if !strings.Contains(x.d.Log, "attempt 1/4 failed") || !strings.Contains(x.d.Log, "retrying in") {
+		t.Fatalf("retry details missing from log:\n%s", x.d.Log)
+	}
+}
+
+func TestDownloadRetriesExhaustedPlainMessage(t *testing.T) {
+	cases := []struct {
+		name      string
+		fail      func(w http.ResponseWriter, r *http.Request, data []byte)
+		logExpect string
+	}{
+		{
+			name: "dropped connection",
+			fail: func(w http.ResponseWriter, r *http.Request, data []byte) {
+				writePartialAndReset(w, r, data, 4096)
+			},
+			logExpect: "download failed after 4 attempt(s):",
+		},
+		{
+			name: "http 503",
+			fail: func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+				http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			},
+			logExpect: "503 Service Unavailable",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			imageHost(t, "0.7.20")
+			useCore(t, "0.7.20")
+			key := testKey(t)
+
+			coreData := bytes.Repeat([]byte("core-0.7.21-"), 4096)
+			h := sha256.Sum256(coreData)
+			imgSum := sha256.Sum256([]byte("0.7.20\n"))
+			sums := hex.EncodeToString(h[:]) + "  core/homelab-core_0.7.21.raw\n" +
+				hex.EncodeToString(imgSum[:]) + "  image\n"
+			var sig bytes.Buffer
+			if err := openpgp.DetachSign(&sig, key, strings.NewReader(sums), nil); err != nil {
+				t.Fatal(err)
+			}
+			served := map[string][]byte{
+				"latest":                              []byte("0.7.21\n"),
+				"0.7.21/SHA256SUMS":                   []byte(sums),
+				"0.7.21/SHA256SUMS.gpg":               sig.Bytes(),
+				"0.7.21/image":                        []byte("0.7.20\n"),
+				"0.7.21/core/homelab-core_0.7.21.raw": coreData,
+			}
+
+			var coreHits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name := strings.TrimPrefix(r.URL.Path, "/")
+				data, ok := served[name]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				if name == "0.7.21/core/homelab-core_0.7.21.raw" {
+					coreHits.Add(1)
+					tc.fail(w, r, data)
+					return
+				}
+				_, _ = w.Write(data)
+			}))
+			defer srv.Close()
+			t.Setenv(releaseURLEnv, srv.URL)
+
+			x := downloadRun(t)
+			res, why := x.download(context.Background())
+			if res != DeployFailed {
+				t.Fatalf("download = %s (%q), want failed", res, why)
+			}
+			if got := coreHits.Load(); got != 4 {
+				t.Fatalf("attempts = %d, want 4", got)
+			}
+			want := "Could not download release 0.7.21 after 4 attempts. Retry continues where it stopped."
+			if why != want {
+				t.Fatalf("reason = %q, want %q", why, want)
+			}
+			for _, bad := range []string{"127.0.0.1", "::1", "read tcp", "connection reset", "EOF", "http://", "503"} {
+				if strings.Contains(why, bad) {
+					t.Fatalf("reason leaked technical detail %q: %q", bad, why)
+				}
+			}
+			if !strings.Contains(x.d.Log, tc.logExpect) {
+				t.Fatalf("raw error %q missing from log:\n%s", tc.logExpect, x.d.Log)
+			}
+		})
+	}
+}
+
+func TestDownloadNonRetryableErrorsFailImmediately(t *testing.T) {
+	t.Run("404 not found", func(t *testing.T) {
+		imageHost(t, "0.7.20")
+		useCore(t, "0.7.20")
+		key := testKey(t)
+		rel := newTestRelease(t, key, "0.7.20")
+		rel.add(t, key, "0.7.21", "0.7.20")
+		rel.mu.Lock()
+		delete(rel.files, "0.7.21/core/homelab-core_0.7.21.raw")
+		rel.mu.Unlock()
+
+		x := downloadRun(t)
+		res, why := x.download(context.Background())
+		if res != DeployFailed || why != "Release 0.7.21 was not found on the release server." {
+			t.Fatalf("download = %s (%q)", res, why)
+		}
+		rel.mu.Lock()
+		hits := 0
+		for _, g := range rel.got {
+			if g == "0.7.21/core/homelab-core_0.7.21.raw" {
+				hits++
+			}
+		}
+		rel.mu.Unlock()
+		// 1 HEAD from roomFor + 1 GET from fetchFile (no retries).
+		if hits != 2 {
+			t.Fatalf("404 file hits = %d, want 2 (1 HEAD + 1 GET, no retries)", hits)
+		}
+	})
+
+	t.Run("checksum mismatch", func(t *testing.T) {
+		imageHost(t, "0.7.20")
+		useCore(t, "0.7.20")
+		key := testKey(t)
+		rel := newTestRelease(t, key, "0.7.20")
+		rel.add(t, key, "0.7.21", "0.7.20")
+		rel.mu.Lock()
+		rel.files["0.7.21/core/homelab-core_0.7.21.raw"] = []byte("corrupt")
+		rel.mu.Unlock()
+
+		x := downloadRun(t)
+		res, why := x.download(context.Background())
+		if res != DeployFailed || !strings.Contains(why, "does not match its sum") {
+			t.Fatalf("download = %s (%q)", res, why)
+		}
+		rel.mu.Lock()
+		hits := 0
+		for _, g := range rel.got {
+			if g == "0.7.21/core/homelab-core_0.7.21.raw" {
+				hits++
+			}
+		}
+		rel.mu.Unlock()
+		if hits != 2 {
+			t.Fatalf("checksum mismatch file hits = %d, want 2 (1 HEAD + 1 GET, no retries)", hits)
+		}
+	})
+
+	t.Run("bad signature", func(t *testing.T) {
+		imageHost(t, "0.7.20")
+		useCore(t, "0.7.20")
+		testKey(t)
+		other, _ := openpgp.NewEntity("other", "", "other@example.com", nil)
+		rel := newTestRelease(t, other, "0.7.21")
+
+		x := downloadRun(t)
+		res, why := x.download(context.Background())
+		if res != DeployFailed || why != "SHA256SUMS of 0.7.21 is not signed by the release key." {
+			t.Fatalf("download = %s (%q)", res, why)
+		}
+		rel.mu.Lock()
+		hits := 0
+		for _, g := range rel.got {
+			if g == "0.7.21/SHA256SUMS" {
+				hits++
+			}
+		}
+		rel.mu.Unlock()
+		if hits != 1 {
+			t.Fatalf("bad signature SHA256SUMS hits = %d, want 1 (no retries)", hits)
+		}
+	})
+
+	t.Run("disk full", func(t *testing.T) {
+		ctx := context.Background()
+		err := &os.PathError{Op: "write", Path: "/var/lib/homelab/updates/.download/0.7.21/core.raw", Err: syscall.ENOSPC}
+		if isTransientDownloadError(ctx, err) {
+			t.Fatal("ENOSPC should not be retryable")
+		}
+		got := downloadFailureReason("0.7.21", 1, err, true)
+		want := "Not enough disk space to download release 0.7.21. Free space and retry."
+		if got != want {
+			t.Fatalf("reason = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestDownloadCancelDuringBackoff(t *testing.T) {
+	imageHost(t, "0.7.20")
+	useCore(t, "0.7.20")
+	key := testKey(t)
+
+	coreData := bytes.Repeat([]byte("core-cancel-"), 4096)
+	h := sha256.Sum256(coreData)
+	imgSum := sha256.Sum256([]byte("0.7.20\n"))
+	sums := hex.EncodeToString(h[:]) + "  core/homelab-core_0.7.21.raw\n" +
+		hex.EncodeToString(imgSum[:]) + "  image\n"
+	var sig bytes.Buffer
+	if err := openpgp.DetachSign(&sig, key, strings.NewReader(sums), nil); err != nil {
+		t.Fatal(err)
+	}
+	served := map[string][]byte{
+		"latest":                              []byte("0.7.21\n"),
+		"0.7.21/SHA256SUMS":                   []byte(sums),
+		"0.7.21/SHA256SUMS.gpg":               sig.Bytes(),
+		"0.7.21/image":                        []byte("0.7.20\n"),
+		"0.7.21/core/homelab-core_0.7.21.raw": coreData,
+	}
+
+	var coreHits atomic.Int32
+	firstDropped := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		data, ok := served[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if name == "0.7.21/core/homelab-core_0.7.21.raw" {
+			n := coreHits.Add(1)
+			writePartialAndReset(w, r, data, 4096)
+			if n == 1 {
+				close(firstDropped)
+			}
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	t.Setenv(releaseURLEnv, srv.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	x := downloadRun(t)
+	x.retryDelays = []time.Duration{10 * time.Second, 10 * time.Second, 10 * time.Second}
+
+	done := make(chan struct{})
+	var res, why string
+	start := time.Now()
+	go func() {
+		defer close(done)
+		res, why = x.download(ctx)
+	}()
+
+	<-firstDropped
+	// Wait briefly so fetchFileWithRetry enters the 10s backoff sleep, then cancel.
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("download did not stop promptly when canceled during backoff")
+	}
+
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("cancel took %s, expected prompt exit during backoff", elapsed)
+	}
+	if res != DeployInterrupted {
+		t.Fatalf("download = %s (%q), want interrupted", res, why)
+	}
+	if got := coreHits.Load(); got != 1 {
+		t.Fatalf("attempts = %d, want 1 (should not retry after cancel)", got)
+	}
+	partialPath := filepath.Join(imageUpdates, ".download", "0.7.21", "core", "homelab-core_0.7.21.raw")
+	if fi, err := os.Stat(partialPath); err != nil || fi.Size() == 0 {
+		t.Fatalf("partial file should remain for future resume: err=%v", err)
 	}
 }

@@ -32,12 +32,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -87,6 +89,213 @@ const (
 var releaseClient = &http.Client{Transport: &http.Transport{
 	Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: time.Minute, TLSHandshakeTimeout: 30 * time.Second,
 }}
+
+// downloadRetryDelays are the backoff waits between automatic retries on
+// transient download errors (3 retries, 4 attempts total); a variable for tests.
+var downloadRetryDelays = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
+
+type httpStatusError struct {
+	URL        string
+	StatusCode int
+	Status     string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("%s: %s", e.URL, e.Status)
+}
+
+type checksumError struct {
+	File string
+}
+
+func (e *checksumError) Error() string {
+	return fmt.Sprintf("%s does not match its sum", e.File)
+}
+
+type signatureError struct {
+	Version string
+	Err     error
+}
+
+func (e *signatureError) Error() string {
+	return fmt.Sprintf("SHA256SUMS of %s is not signed by the release key: %v", e.Version, e.Err)
+}
+
+func (e *signatureError) Unwrap() error { return e.Err }
+
+type releaseMetadataError struct {
+	msg string
+}
+
+func (e *releaseMetadataError) Error() string { return e.msg }
+
+func isTransientHTTPStatus(code int) bool {
+	return code == http.StatusRequestTimeout ||
+		code == http.StatusTooManyRequests ||
+		(code >= 500 && code <= 599)
+}
+
+// isTransientDownloadError reports whether err is a transient network or
+// server error worth retrying automatically. Permanent errors (bad signature,
+// checksum mismatch, 404/4xx, disk full, TLS cert errors, canceled context)
+// return false so they fail immediately.
+func isTransientDownloadError(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	var ce *checksumError
+	if errors.As(err, &ce) {
+		return false
+	}
+	var sigErr *signatureError
+	if errors.As(err, &sigErr) {
+		return false
+	}
+	var metaErr *releaseMetadataError
+	if errors.As(err, &metaErr) {
+		return false
+	}
+	var he *httpStatusError
+	if errors.As(err, &he) {
+		return isTransientHTTPStatus(he.StatusCode)
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return false
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return false
+	}
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) ||
+		errors.Is(err, syscall.EROFS) || errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		return false
+	}
+	var unknownAuth x509.UnknownAuthorityError
+	var certInvalid x509.CertificateInvalidError
+	var hostErr x509.HostnameError
+	if errors.As(err, &unknownAuth) || errors.As(err, &certInvalid) || errors.As(err, &hostErr) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ETIMEDOUT) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) ||
+		errors.Is(err, syscall.EHOSTUNREACH) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return dnsErr.IsTimeout || dnsErr.IsTemporary
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "stream error:") ||
+		strings.Contains(msg, "http2: response body closed") ||
+		strings.Contains(msg, "http2: client connection lost") ||
+		strings.Contains(msg, "http2: server sent GOAWAY") {
+		return true
+	}
+	return false
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func retryTransient(ctx context.Context, delays []time.Duration, onRetry func(attempt, maxAttempts int, err error, delay time.Duration), fn func() error) (int, error) {
+	maxAttempts := 1 + len(delays)
+	for attempt := 1; ; attempt++ {
+		err := fn()
+		if err == nil {
+			return attempt, nil
+		}
+		if attempt >= maxAttempts || !isTransientDownloadError(ctx, err) {
+			return attempt, err
+		}
+		delay := delays[attempt-1]
+		if onRetry != nil {
+			onRetry(attempt, maxAttempts, err, delay)
+		}
+		if sleepErr := sleepWithContext(ctx, delay); sleepErr != nil {
+			return attempt, sleepErr
+		}
+	}
+}
+
+// downloadFailureReason formats a plain-language failure reason for operator
+// display without IP addresses or raw Go error text. The raw error is logged
+// separately so it remains available under View Logs.
+func downloadFailureReason(v string, attempts int, err error, partial bool) string {
+	var ce *checksumError
+	if errors.As(err, &ce) {
+		if v != "" {
+			return fmt.Sprintf("Could not verify release %s: %s does not match its sum.", v, ce.File)
+		}
+		return fmt.Sprintf("%s does not match its sum.", ce.File)
+	}
+	var sigErr *signatureError
+	if errors.As(err, &sigErr) {
+		return fmt.Sprintf("SHA256SUMS of %s is not signed by the release key.", sigErr.Version)
+	}
+	var metaErr *releaseMetadataError
+	if errors.As(err, &metaErr) {
+		return metaErr.msg
+	}
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		if v != "" {
+			return fmt.Sprintf("Not enough disk space to download release %s. Free space and retry.", v)
+		}
+		return "Not enough disk space to download the release. Free space and retry."
+	}
+	var he *httpStatusError
+	if errors.As(err, &he) {
+		if he.StatusCode == http.StatusNotFound {
+			if v != "" {
+				return fmt.Sprintf("Release %s was not found on the release server.", v)
+			}
+			return "The release was not found on the release server."
+		}
+		if !isTransientHTTPStatus(he.StatusCode) {
+			if v != "" {
+				return fmt.Sprintf("The release server rejected downloading release %s (HTTP %d).", v, he.StatusCode)
+			}
+			return fmt.Sprintf("The release server rejected the request (HTTP %d).", he.StatusCode)
+		}
+	}
+	if partial && v != "" {
+		if attempts > 1 {
+			return fmt.Sprintf("Could not download release %s after %d attempts. Retry continues where it stopped.", v, attempts)
+		}
+		return fmt.Sprintf("Could not download release %s. Retry continues where it stopped.", v)
+	}
+	if attempts > 1 {
+		return fmt.Sprintf("Could not reach the release server after %d attempts.", attempts)
+	}
+	return "Could not reach the release server."
+}
 
 // ReleaseCheck is what the host last heard from the release server.
 type ReleaseCheck struct {
@@ -148,11 +357,11 @@ func getSmall(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		return nil, &httpStatusError{URL: url, StatusCode: resp.StatusCode, Status: resp.Status}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, smallFileMax+1))
 	if err == nil && len(b) > smallFileMax {
-		err = fmt.Errorf("%s is larger than %d bytes", url, smallFileMax)
+		err = &releaseMetadataError{msg: fmt.Sprintf("Release server file exceeded the %d-byte limit.", smallFileMax)}
 	}
 	return b, err
 }
@@ -170,7 +379,7 @@ func latestRelease(ctx context.Context, base string) (string, error) {
 	}
 	v := strings.TrimSpace(string(b))
 	if !releaseVersionRE.MatchString(v) {
-		return "", fmt.Errorf("%s/latest names no version", base)
+		return "", &releaseMetadataError{msg: "The release server did not return a valid release version."}
 	}
 	return v, nil
 }
@@ -267,7 +476,7 @@ func signedSums(ctx context.Context, base, v string, keys openpgp.EntityList) ([
 		return nil, fmt.Errorf("the release server: %w", err)
 	}
 	if _, err := openpgp.CheckDetachedSignature(keys, bytes.NewReader(sums), bytes.NewReader(sig), nil); err != nil {
-		return nil, fmt.Errorf("SHA256SUMS of %s is not signed by the release key: %w", v, err)
+		return nil, &signatureError{Version: v, Err: err}
 	}
 	return sums, nil
 }
@@ -285,11 +494,11 @@ func releaseImage(ctx context.Context, base, v string, sums []byte) (string, err
 		return "", fmt.Errorf("the release server: %w", err)
 	}
 	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != sum {
-		return "", fmt.Errorf("the image file of %s does not match its sum", v)
+		return "", &checksumError{File: "image"}
 	}
 	image := strings.TrimSpace(string(b))
 	if !releaseVersionRE.MatchString(image) || compareVersions(image, v) > 0 {
-		return "", fmt.Errorf("release %s names no image of its own or before it: %q", v, image)
+		return "", &releaseMetadataError{msg: fmt.Sprintf("release %s names no image of its own or before it: %q", v, image)}
 	}
 	return image, nil
 }
@@ -347,11 +556,27 @@ func roomFor(ctx context.Context, dir string, files map[string]string) error {
 	return nil
 }
 
-// fetchFile downloads url to path and checks it against its sum. What an
-// earlier try left at path is kept and the rest asked for; a server that
-// does not do ranges sends the whole file again. A file that does not match
-// its sum is removed, so the next try starts it afresh.
+// fetchFile downloads url to path and checks it against its sum, retrying
+// transient network and server errors automatically. What an earlier try left
+// at path is kept and the rest asked for; a server that does not do ranges
+// sends the whole file again. A file that does not match its sum is removed,
+// so the next try starts it afresh.
 func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
+	n, _, err := fetchFileWithRetry(ctx, url, path, sum, downloadRetryDelays, nil)
+	return n, err
+}
+
+func fetchFileWithRetry(ctx context.Context, url, path, sum string, delays []time.Duration, onRetry func(attempt, maxAttempts int, err error, delay time.Duration)) (int64, int, error) {
+	var total int64
+	attempts, err := retryTransient(ctx, delays, onRetry, func() error {
+		n, err := fetchFileAttempt(ctx, url, path, sum)
+		total = n
+		return err
+	})
+	return total, attempts, err
+}
+
+func fetchFileAttempt(ctx context.Context, url, path, sum string) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, fileTimeout)
 	defer cancel()
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
@@ -394,7 +619,7 @@ func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
 		// Nothing after what is here: the sum says if it is the file.
 		resp.Body = http.NoBody
 	default:
-		return have, fmt.Errorf("%s: %s", url, resp.Status)
+		return have, &httpStatusError{URL: url, StatusCode: resp.StatusCode, Status: resp.Status}
 	}
 	n, err := io.Copy(io.MultiWriter(f, h), resp.Body)
 	n += have
@@ -406,9 +631,16 @@ func fetchFile(ctx context.Context, url, path, sum string) (int64, error) {
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
 		_ = os.Remove(path)
-		return n, fmt.Errorf("%s does not match its sum", filepath.Base(path))
+		return n, &checksumError{File: filepath.Base(path)}
 	}
 	return n, nil
+}
+
+func (x *deployRun) downloadDelays() []time.Duration {
+	if x.retryDelays != nil {
+		return x.retryDelays
+	}
+	return downloadRetryDelays
 }
 
 // ── the work, in the transient unit ──────────────────────────────────────
@@ -421,10 +653,24 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	base := releaseURL()
 	v := strings.TrimSpace(x.o.Version)
 	var err error
+	delays := x.downloadDelays()
+	logRetry := func(what string) func(int, int, error, time.Duration) {
+		return func(attempt, maxAttempts int, err error, delay time.Duration) {
+			x.logf("%s: attempt %d/%d failed (%v); retrying in %s", what, attempt, maxAttempts, err, delay)
+		}
+	}
 	if v == "" {
-		v, err = latestRelease(ctx, base)
-		if err != nil {
-			return DeployFailed, "the release server: " + err.Error()
+		attempts, rerr := retryTransient(ctx, delays, logRetry("latest release"), func() error {
+			var lerr error
+			v, lerr = latestRelease(ctx, base)
+			return lerr
+		})
+		if rerr != nil {
+			if ctx.Err() != nil {
+				return DeployInterrupted, errDeployInterrupted
+			}
+			x.logf("latest release failed after %d attempt(s): %v", attempts, rerr)
+			return DeployFailed, downloadFailureReason("", attempts, rerr, false)
 		}
 	} else if !releaseVersionRE.MatchString(v) {
 		return DeployFailed, fmt.Sprintf("invalid release version %q", v)
@@ -444,13 +690,29 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	if err != nil {
 		return DeployFailed, "the release key: " + err.Error()
 	}
-	sums, err := signedSums(ctx, base, v, keys)
-	if err != nil {
-		return DeployFailed, err.Error()
+	var sums []byte
+	if attempts, rerr := retryTransient(ctx, delays, logRetry(v+"/SHA256SUMS"), func() error {
+		var serr error
+		sums, serr = signedSums(ctx, base, v, keys)
+		return serr
+	}); rerr != nil {
+		if ctx.Err() != nil {
+			return DeployInterrupted, errDeployInterrupted
+		}
+		x.logf("release %s checksums failed after %d attempt(s): %v", v, attempts, rerr)
+		return DeployFailed, downloadFailureReason(v, attempts, rerr, false)
 	}
-	image, err := releaseImage(ctx, base, v, sums)
-	if err != nil {
-		return DeployFailed, err.Error()
+	var image string
+	if attempts, rerr := retryTransient(ctx, delays, logRetry(v+"/image"), func() error {
+		var ierr error
+		image, ierr = releaseImage(ctx, base, v, sums)
+		return ierr
+	}); rerr != nil {
+		if ctx.Err() != nil {
+			return DeployInterrupted, errDeployInterrupted
+		}
+		x.logf("release %s image pointer failed after %d attempt(s): %v", v, attempts, rerr)
+		return DeployFailed, downloadFailureReason(v, attempts, rerr, false)
 	}
 	localImage, localCore := localNewest()
 	wantImage, wantCore := compareVersions(image, localImage) > 0, compareVersions(v, localCore) > 0
@@ -472,8 +734,16 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	if wantImage {
 		isums := sums
 		if image != v {
-			if isums, err = signedSums(ctx, base, image, keys); err != nil {
-				return DeployFailed, err.Error()
+			if attempts, rerr := retryTransient(ctx, delays, logRetry(image+"/SHA256SUMS"), func() error {
+				var serr error
+				isums, serr = signedSums(ctx, base, image, keys)
+				return serr
+			}); rerr != nil {
+				if ctx.Err() != nil {
+					return DeployInterrupted, errDeployInterrupted
+				}
+				x.logf("image %s checksums failed after %d attempt(s): %v", image, attempts, rerr)
+				return DeployFailed, downloadFailureReason(image, attempts, rerr, false)
 			}
 		}
 		ifiles, err := imageFiles(isums, image)
@@ -516,9 +786,14 @@ func (x *deployRun) download(ctx context.Context) (string, string) {
 	}
 	for _, name := range names {
 		f := files[name]
-		n, err := fetchFile(ctx, f.url, local[f.url], f.sum)
+		n, attempts, err := fetchFileWithRetry(ctx, f.url, local[f.url], f.sum, delays, logRetry(name))
 		if err != nil {
-			return DeployFailed, "downloading " + v + ": " + err.Error() + "; the next download goes on from here"
+			if ctx.Err() != nil {
+				x.logf("%s: download canceled", name)
+				return DeployInterrupted, errDeployInterrupted
+			}
+			x.logf("%s: download failed after %d attempt(s): %v", name, attempts, err)
+			return DeployFailed, downloadFailureReason(v, attempts, err, true)
 		}
 		x.logf("%s: %d MB, sum checked", name, n>>20)
 	}
@@ -665,7 +940,7 @@ func (m *Module) DownloadReleaseVersion(ctx context.Context, version string) (Co
 	}
 	c := m.CheckRelease(ctx)
 	if c.Error != "" {
-		return m.recordInstant(ctx, KindDownload, "", "Check failed", DeployFailed, "the release server: "+c.Error)
+		return m.recordInstant(ctx, KindDownload, "", "Check failed", DeployFailed, "Could not reach the release server.")
 	}
 	if !wantsRelease(c.Latest, c.Image) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")

@@ -58,6 +58,7 @@ type deployRun struct {
 	restartsFrom  int // restarts before the daemon was restarted
 	healthTimeout time.Duration
 	healthEvery   time.Duration
+	retryDelays   []time.Duration // nil uses downloadRetryDelays
 	now           func() time.Time
 }
 
