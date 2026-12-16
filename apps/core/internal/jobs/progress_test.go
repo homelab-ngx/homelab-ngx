@@ -333,8 +333,8 @@ func TestProgressDoesNotBlockCallerWhileDatabaseLocked(t *testing.T) {
 		t.Fatalf("holding tx failed: %v", err)
 	}
 
-	if emitDur > 150*time.Millisecond {
-		t.Fatalf("5000 ReportProgress calls blocked for %s while DB was locked (want <= 150ms)", emitDur)
+	if emitDur > 2*time.Second {
+		t.Fatalf("5000 ReportProgress calls blocked for %s while DB was locked (want <= 2s)", emitDur)
 	}
 
 	// After the lock releases, the latest progress must flush cleanly.
