@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+  import { untrack } from "svelte";
   import { api, call } from "#lib/api/client.ts";
   import { changed, type HostSettings } from "#lib/host.ts";
   import HostCard from "./HostCard.svelte";
@@ -25,7 +25,7 @@
   apply={async () => onSaved(await call(api.PUT("/host-settings/host", { body: draft })))}
   reset={() => (draft = stored())}
 >
-  <div class="grid gap-3 sm:grid-cols-2">
+  <div class="grid max-w-xl gap-3 sm:grid-cols-2">
     <div class="grid gap-1">
       <label for="{id}-name" class="text-muted">Name</label>
       <input id="{id}-name" class="input" autocomplete="off" placeholder="homelab" bind:value={draft.hostname} />

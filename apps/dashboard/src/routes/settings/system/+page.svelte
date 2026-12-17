@@ -6,6 +6,7 @@
   import { session } from "#lib/auth.svelte.ts";
   import AssistantForm from "#lib/components/AssistantForm.svelte";
   import PasswordForm from "#lib/components/PasswordForm.svelte";
+  import Pill from "#lib/components/Pill.svelte";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
@@ -39,13 +40,20 @@
     }
   });
 
+  let passwordOpen = $state(false);
+  let passwordChanged = $state(false);
+  let signingOut = $state(false);
   let signOutError = $state("");
   async function signOut() {
+    if (signingOut) return;
+    signingOut = true;
     signOutError = "";
     try {
       await session.signOut();
     } catch (e) {
       signOutError = describe(e);
+    } finally {
+      signingOut = false;
     }
   }
 
@@ -108,35 +116,62 @@
   </section>
 
   <section id="account" class="scroll-mt-16 py-8" aria-labelledby="account-h">
-    <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-      <div class="min-w-0">
-        <h2 id="account-h" class="text-base font-semibold tracking-tight md:text-lg">Account</h2>
-        <p class="mt-1 text-xs text-muted">Browser theme, session sign-out, and the dashboard password.</p>
+    <h2 id="account-h" class="text-base font-semibold tracking-tight md:text-lg">Account</h2>
+    <p class="mt-1 text-xs text-muted">Browser theme, dashboard password, and session sign-out.</p>
+
+    <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <span id="theme-h" class="font-medium">Theme</span>
+        <span class="flex overflow-hidden rounded-md border border-line" role="radiogroup" aria-labelledby="theme-h">
+          {#each ["system", "light", "dark"] as const as t (t)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={theme === t}
+              class="cursor-pointer px-2.5 py-1 font-medium transition-colors not-first:border-l not-first:border-line hover:bg-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-checked:bg-accent-soft aria-checked:text-accent"
+              onclick={() => setTheme(t)}
+            >
+              {t[0]!.toUpperCase() + t.slice(1)}
+            </button>
+          {/each}
+        </span>
       </div>
-      <button type="button" class="btn" onclick={signOut}>Sign Out</button>
+
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div class="min-w-0">
+          <p class="font-medium">Dashboard Password</p>
+          <p class="text-xs text-muted">Change the password used to sign in to this dashboard.</p>
+        </div>
+        <button
+          type="button"
+          class="btn shrink-0"
+          onclick={() => {
+            passwordChanged = false;
+            passwordOpen = true;
+          }}
+        >
+          Change Password
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div class="min-w-0">
+          <p class="font-medium">Session</p>
+          <p class="text-xs text-muted">Sign out of the dashboard on this browser.</p>
+        </div>
+        <button type="button" class="btn shrink-0" disabled={signingOut} onclick={signOut}>
+          {signingOut ? "Signing out…" : "Sign Out"}
+        </button>
+      </div>
     </div>
 
-    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-      <span id="theme-h" class="text-muted">Theme</span>
-      <span class="flex overflow-hidden rounded-md border border-line" role="radiogroup" aria-labelledby="theme-h">
-        {#each ["system", "light", "dark"] as const as t (t)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={theme === t}
-            class="px-2.5 py-1 not-first:border-l not-first:border-line hover:bg-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-checked:bg-accent-soft aria-checked:text-accent"
-            onclick={() => setTheme(t)}
-          >
-            {t[0]!.toUpperCase() + t.slice(1)}
-          </button>
-        {/each}
-      </span>
-    </div>
+    {#if passwordChanged}
+      <p role="status" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-ok-soft px-3 py-2 text-ok">
+        <span>Password changed. Other browsers have been signed out.</span>
+        <button type="button" class="btn btn-sm" onclick={() => (passwordChanged = false)}>Dismiss</button>
+      </p>
+    {/if}
     {#if signOutError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{signOutError}</p>{/if}
-
-    <div class="mt-4">
-      <PasswordForm />
-    </div>
   </section>
 
   {#if h}
@@ -150,8 +185,17 @@
   {/if}
 
   <section id="assistant" class="scroll-mt-16 py-8" aria-labelledby="assistant-h">
-    <h2 id="assistant-h" class="text-base font-semibold tracking-tight md:text-lg">Assistant</h2>
-    <p class="mt-1 text-xs text-muted">Optional language model for the stack editor, log questions, and security audits.</p>
+    <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div class="min-w-0">
+        <h2 id="assistant-h" class="text-base font-semibold tracking-tight md:text-lg">Assistant</h2>
+        <p class="mt-1 text-xs text-muted">Optional language model for the stack editor, log questions, and security audits.</p>
+      </div>
+      {#if assistant.data}
+        <Pill tone={assistant.data.provider !== "none" ? "ok" : "idle"}>
+          {assistant.data.provider !== "none" ? "Configured" : "Off"}
+        </Pill>
+      {/if}
+    </div>
     {#if assistant.error}
       <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(assistant.error)}</p>
     {:else if assistant.data}
@@ -176,16 +220,29 @@
       </p>
     {/if}
     {#if scheduled}
-      <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-accent-soft px-3 py-2 text-accent">
+      <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-core-soft px-3 py-2 text-core">
         <span class="grow">{scheduled.action === "reboot" ? "Scheduled Reboot" : "Scheduled Shutdown"} <span class="tabular-nums">{clockTime(scheduled.at)}</span></span>
         <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>{scheduled.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
       </p>
     {/if}
-    <div class="mt-4 flex flex-wrap gap-2">
-      <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host</button>
-      <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut Down Host</button>
+    <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div class="min-w-0">
+          <p class="font-medium">Reboot Host</p>
+          <p class="text-xs text-muted">Stops all stacks and restarts the machine.</p>
+        </div>
+        <button type="button" class="btn shrink-0" onclick={() => (action = "reboot")}>Reboot Host</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+        <div class="min-w-0">
+          <p class="font-medium">Shut Down Host</p>
+          <p class="text-xs text-muted">Stops all stacks and powers off the machine.</p>
+        </div>
+        <button type="button" class="btn btn-danger shrink-0" onclick={() => (action = "poweroff")}>Shut Down Host</button>
+      </div>
     </div>
   </section>
 </div>
 
+<PasswordForm open={passwordOpen} onOpenChange={(o) => (passwordOpen = o)} onSaved={() => (passwordChanged = true)} />
 {#if action}<PowerDialog {action} onClose={() => (action = null)} />{/if}
