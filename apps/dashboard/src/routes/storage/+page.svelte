@@ -386,7 +386,7 @@
     {/if}
   </div>
 {:else}
-  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mx-auto mt-5 w-full max-w-4xl">
+  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mt-5 w-full max-w-4xl">
     <div class="divide-y divide-line">
       {#if storage.data}
         <div class="pb-6">

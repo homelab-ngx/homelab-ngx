@@ -7,8 +7,6 @@
     ChevronRight,
     CircleQuestionMark,
     Menu,
-    PanelLeftClose,
-    PanelLeftOpen,
     X,
   } from "@lucide/svelte";
   import type { Snippet } from "svelte";
@@ -46,13 +44,11 @@
     active: string;
     nav: NavItem[];
     groups?: Section[];
-    /** A workbench page (the stack editor): the full width, little margin. */
-    wide?: boolean;
     /** A settings form/card page: centered narrow column. */
     narrow?: boolean;
     children: Snippet;
   }
-  let { active, nav, groups = SECTIONS, wide = false, narrow = false, children }: Props = $props();
+  let { active, nav, groups = SECTIONS, narrow = false, children }: Props = $props();
 
   const GROUPS_KEY = "homelab-sidebar-groups";
   type GroupOpenState = Record<SettingsGroupId, boolean>;
@@ -96,26 +92,9 @@
     userCollapsedFor = currentlyOpen && activeGroup === id ? { group: id, active } : null;
   }
 
-  // Wide workbench routes auto-collapse the rail unless explicitly toggled on this mode.
-  let railOverride = $state<{ wide: boolean; collapsed: boolean } | null>(null);
-  const railCollapsed = $derived(railOverride?.wide === wide ? railOverride.collapsed : wide);
-
-  function toggleRail() {
-    railOverride = { wide, collapsed: !railCollapsed };
-  }
-
-  function openGroupFromRail(id: SettingsGroupId) {
-    const next = { ...storedGroups, [id]: true };
-    storedGroups = next;
-    saveGroups(next);
-    userCollapsedFor = null;
-    railOverride = { wide, collapsed: false };
-  }
-
   let drawerOpen = $state(false);
   afterNavigate(() => {
     drawerOpen = false;
-    if (railOverride && railOverride.wide !== wide) railOverride = null;
   });
 
   // The host's own name heads every page, and its clock format and time
@@ -408,142 +387,21 @@
   </div>
 {/snippet}
 
-<div class="flex min-h-dvh flex-col md:flex-row">
+<div class="flex min-h-dvh flex-col lg:flex-row">
   <aside
     aria-label="Sidebar"
-    class="hidden border-r border-line bg-sidebar transition-[width] duration-150 md:sticky md:top-0 md:flex md:h-dvh md:shrink-0 md:flex-col {railCollapsed
-      ? 'w-13'
-      : 'w-56'}"
+    class="hidden w-56 border-r border-line bg-sidebar lg:sticky lg:top-0 lg:flex lg:h-dvh lg:shrink-0 lg:flex-col"
   >
-    {#if railCollapsed}
-      <div class="flex shrink-0 flex-col items-center gap-2 border-b border-line/70 py-2.5">
-        <button
-          type="button"
-          class="flex size-8 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-          aria-label="Expand sidebar"
-          title="Expand sidebar"
-          onclick={toggleRail}
-        >
-          <PanelLeftOpen class="size-4" aria-hidden="true" />
-        </button>
-        <a
-          href="/"
-          class="flex size-8 items-center justify-center rounded-md hover:bg-sunken focus-visible:outline-2 focus-visible:outline-accent"
-          aria-label={hostname}
-          title={hostname}
-        >
-          {@render brandMark()}
-        </a>
-      </div>
+    <div class="flex shrink-0 items-center gap-2 border-b border-line/70 px-3 py-2.5">
+      {@render railBrand()}
+    </div>
 
-      <nav aria-label="Main" class="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
-        {#each nav as item (item.href)}
-          {@const isActive = active === item.href}
-          <a
-            href={item.href}
-            aria-current={isActive ? "page" : undefined}
-            aria-label={item.href === "/stacks" && pending > 0 ? `${item.label}, ${pending} stacks with updates` : item.label}
-            title={item.label}
-            class="relative flex size-9 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-accent {isActive
-              ? 'border-accent/45 bg-surface text-accent'
-              : 'border-transparent text-muted hover:bg-sunken hover:text-fg'}"
-          >
-            {#if isActive}<span aria-hidden="true" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-accent"></span>{/if}
-            <item.icon class="size-4" aria-hidden="true" />
-            {#if item.href === "/stacks" && pending > 0}
-              <span class="absolute top-0.5 right-0.5 size-2 rounded-full bg-warn" aria-hidden="true"></span>
-            {/if}
-          </a>
-        {/each}
-
-        <hr class="my-1.5 w-6 border-t border-line" />
-
-        {#each groups as section (section.id)}
-          {@const groupTone = groupAttentionTone(section, settingsStatus.data)}
-          {@const groupActive = activeGroup === section.id}
-          <button
-            type="button"
-            class="relative flex size-9 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-accent {groupActive
-              ? 'border-accent/45 bg-surface text-accent'
-              : 'border-transparent text-muted hover:bg-sunken hover:text-fg'}"
-            aria-label={groupTone ? `${section.title}, ${toneHint(groupTone)}` : section.title}
-            title={section.title}
-            onclick={() => openGroupFromRail(section.id)}
-          >
-            {#if groupActive}<span aria-hidden="true" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-accent"></span>{/if}
-            <section.icon class="size-4" aria-hidden="true" />
-            {#if groupTone}
-              <span class="absolute top-1 right-1 flex"><StatusMark tone={groupTone} /></span>
-            {/if}
-          </button>
-        {/each}
-      </nav>
-
-      <div class="mt-auto flex shrink-0 flex-col items-center gap-1 border-t border-line py-2.5">
-        <button
-          type="button"
-          class="relative flex size-9 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
-          aria-label={jobsLabel}
-          aria-expanded={jobsPanel.open}
-          title="Jobs"
-          onclick={() => (jobsPanel.open = !jobsPanel.open)}
-        >
-          <Activity class="size-4" aria-hidden="true" />
-          {#if jobTotal > 0}
-            <span
-              class="absolute top-1 right-1 min-w-3.5 rounded-full px-0.5 text-center text-xs leading-none font-semibold tabular-nums {jobCounts.unread_failed > 0 ? 'bg-bad-soft text-bad' : 'bg-accent-soft text-accent'}"
-              aria-hidden="true"
-            >{jobTotal}</span>
-          {/if}
-        </button>
-        <button
-          type="button"
-          class="relative flex size-9 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
-          aria-label={notifLabel}
-          aria-expanded={notificationsTray.open}
-          title="Notifications"
-          onclick={() => (notificationsTray.open = !notificationsTray.open)}
-        >
-          <Bell class="size-4" aria-hidden="true" />
-          {#if count > 0}
-            <span
-              class="absolute top-1 right-1 min-w-3.5 rounded-full px-0.5 text-center text-xs leading-none font-semibold tabular-nums {problems > 0 ? 'bg-bad-soft text-bad' : 'bg-accent-soft text-accent'}"
-              aria-hidden="true"
-            >{count}</span>
-          {/if}
-        </button>
-        <button
-          type="button"
-          class="flex size-9 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-          aria-pressed={help.all}
-          aria-label="Help (F1)"
-          title="Show the help under every label (F1). A single label unfolds its own when clicked."
-          onclick={toggleHelp}
-        >
-          <CircleQuestionMark class="size-4" aria-hidden="true" />
-        </button>
-      </div>
-    {:else}
-      <div class="flex shrink-0 items-center gap-2 border-b border-line/70 px-3 py-2.5">
-        {@render railBrand()}
-        <button
-          type="button"
-          class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-          aria-label="Collapse sidebar"
-          title="Collapse sidebar"
-          onclick={toggleRail}
-        >
-          <PanelLeftClose class="size-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      {@render expandedNav("rail")}
-      {@render expandedFooter()}
-    {/if}
+    {@render expandedNav("rail")}
+    {@render expandedFooter()}
   </aside>
 
   <div class="flex min-w-0 flex-1 flex-col">
-    <header class="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-sidebar/95 px-3 py-2 backdrop-blur md:hidden">
+    <header class="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-sidebar/95 px-3 py-2 backdrop-blur lg:hidden">
       <button
         type="button"
         class="flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
@@ -612,20 +470,14 @@
       </div>
     </header>
 
-    <main
-      class="w-full min-w-0 flex-1 {wide
-        ? 'px-2 py-2 sm:px-3'
-        : narrow
-          ? 'mx-auto max-w-4xl px-4 pt-4 pb-10 md:px-8 md:pt-6'
-          : 'px-4 pt-4 pb-10 md:px-8 md:pt-6'}"
-    >
+    <main class="w-full min-w-0 flex-1 px-4 pt-4 pb-10 md:px-8 md:pt-6 {narrow ? 'mx-auto max-w-4xl' : ''}">
       {@render children()}
     </main>
   </div>
 </div>
 
 {#if drawerOpen}
-  <div class="fixed inset-0 z-40 md:hidden">
+  <div class="fixed inset-0 z-40 lg:hidden">
     <button
       type="button"
       tabindex="-1"

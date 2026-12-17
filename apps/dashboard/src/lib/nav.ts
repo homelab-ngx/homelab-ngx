@@ -27,9 +27,6 @@ export function current(pathname: string): string {
 
 export const activeSettingsGroup = settingsGroupFor;
 
-/** The pages that hold an editor take the whole width: a draft, a stack's source code, and a host file. */
-export const wide = (pathname: string) => /^\/(stacks\/(drafts\/[^/]+|[^/]+\/source)|storage\/edit)\/?$/.test(pathname);
-
 /** Settings form/card pages sit in a centered narrow column, except full-width data and log views. */
 export function narrow(pathname: string): boolean {
   if (!pathname.startsWith("/settings/")) return false;

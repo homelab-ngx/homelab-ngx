@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSettingsGroup, current, narrow, NAV, wide } from "./nav.ts";
+import { activeSettingsGroup, current, narrow, NAV } from "./nav.ts";
 
 describe("current", () => {
   it("matches top-level items and consolidated sidebar settings sub-links", () => {
@@ -32,18 +32,6 @@ describe("activeSettingsGroup", () => {
     expect(activeSettingsGroup("/settings/updates")).toBe("system");
     expect(activeSettingsGroup("/settings/performance")).toBe("system");
     expect(activeSettingsGroup("/stacks")).toBeNull();
-  });
-});
-
-describe("wide", () => {
-  it("is a draft's editor and a stack's source code, nothing else", () => {
-    expect(wide("/stacks/drafts/mine")).toBe(true);
-    expect(wide("/stacks/immich/source")).toBe(true);
-    expect(wide("/storage/edit")).toBe(true);
-    expect(wide("/storage/browse")).toBe(false);
-    expect(wide("/stacks/immich")).toBe(false);
-    expect(wide("/stacks/immich/logs")).toBe(false);
-    expect(wide("/stacks")).toBe(false);
   });
 });
 

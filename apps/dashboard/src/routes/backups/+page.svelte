@@ -826,7 +826,7 @@
     {/if}
   </div>
 {:else}
-  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mx-auto mt-5 w-full max-w-4xl">
+  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mt-5 w-full max-w-4xl">
     {#if settings.error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>
     {:else if settings.data}
