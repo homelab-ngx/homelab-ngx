@@ -125,7 +125,7 @@ function setupClient(opts: {
   return client;
 }
 
-describe("Settings → Domains & Web page", () => {
+describe("Settings → Domains page", () => {
   it("shows Cloudflare Tunnel 3-step onboarding when not connected and starts login", async () => {
     const post = vi.spyOn(api, "POST").mockResolvedValue({
       data: {
@@ -199,7 +199,7 @@ describe("Settings → Domains & Web page", () => {
 
     render(DomainPageHarness, { props: { client: setupClient({ settings: initial }) } });
 
-    expect(screen.getByRole("heading", { name: "Domains & Web" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Domains" })).toBeTruthy();
     expect(document.getElementById("domains")).toBeTruthy();
     const tunnel = within(document.getElementById("tunnel")!);
     expect(tunnel.getAllByText("Connected")).toHaveLength(1);

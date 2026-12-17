@@ -36,7 +36,7 @@
   }
 </script>
 
-<SettingsHead title="LAN & Firewall" />
+<SettingsHead title="LAN" />
 
 {#if settings.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>

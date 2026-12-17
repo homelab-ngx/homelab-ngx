@@ -554,7 +554,7 @@ describe("Proxy Rules page", () => {
     expect(within(stackSection).queryByRole("columnheader", { name: "Source" })).toBeNull();
   });
 
-  it("shows quiet empty strips on a fresh host, with a Domains & Web notice only when no domains exist", () => {
+  it("shows quiet empty strips on a fresh host, with a Domains notice only when no domains exist", () => {
     render(ProxyRulesPageHarness, { props: { client: setupClient("image", []) } });
 
     const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
@@ -564,7 +564,7 @@ describe("Proxy Rules page", () => {
     expect(within(stackSection).getByText("No stack proxy rules.")).toBeTruthy();
     const addBtn = screen.getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
     expect(addBtn.disabled).toBe(false);
-    expect(screen.queryByRole("link", { name: "Domains & Web" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Domains" })).toBeNull();
 
     cleanup();
 
@@ -574,8 +574,8 @@ describe("Proxy Rules page", () => {
 
     const disabledAddBtn = screen.getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
     expect(disabledAddBtn.disabled).toBe(true);
-    expect(disabledAddBtn.getAttribute("title")).toBe("Add a domain in Domains & Web first.");
-    const setupLink = screen.getByRole("link", { name: "Domains & Web" });
+    expect(disabledAddBtn.getAttribute("title")).toBe("Add a domain in Domains first.");
+    const setupLink = screen.getByRole("link", { name: "Domains" });
     expect(setupLink.getAttribute("href")).toBe("/settings/domain");
   });
 

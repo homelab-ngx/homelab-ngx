@@ -276,7 +276,7 @@
       {#if !canDDNS && !draft.ddns.enabled}
         <p class="text-xs text-muted">
           Requires a primary domain with DNS provider credentials in
-          <a class="link" href="/settings/domain">Domains &amp; Web</a>.
+          <a class="link" href="/settings/domain">Domains</a>.
         </p>
       {/if}
 

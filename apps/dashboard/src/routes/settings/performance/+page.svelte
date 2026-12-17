@@ -50,7 +50,7 @@
   });
 </script>
 
-<SettingsHead title="Power & Memory" />
+<SettingsHead title="Performance" />
 
 <div class="mt-6 divide-y divide-line">
   <div id="profile" class="scroll-mt-16 pb-8">

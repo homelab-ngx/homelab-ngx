@@ -42,7 +42,7 @@
   const blocked = $derived(!assistantOn ? "Set up the assistant first." : running ? "An audit is running." : "");
 </script>
 
-<SettingsHead title="Security Audit">
+<SettingsHead title="Security">
   {#snippet actions()}
     {#if (audits.data?.length ?? 0) > 1}
       <button type="button" class="btn" onclick={() => (past = true)}>View Past Audits</button>

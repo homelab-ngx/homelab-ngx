@@ -49,17 +49,17 @@ export const SECTIONS: Section[] = [
     icon: Network,
     tiles: [
       tile("proxy-rules", "Proxy Rules", ArrowLeftRight),
-      tile("domain", "Domains & Web", Globe, {
+      tile("domain", "Domains", Globe, {
         extraKeys: ["tunnel", "signin"],
         words: { off: "not set", ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
       }),
-      tile("tailscale", "VPN & Tailscale", Waypoints, {
+      tile("tailscale", "VPN", Waypoints, {
         href: "/settings/vpn",
         extraKeys: ["wireguard"],
         words: { ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
         noun: ["device", "devices"],
       }),
-      tile("lan", "LAN & Firewall", Network, { extraKeys: ["firewall", "ssh"], words: { off: "not set", ...notApplied } }),
+      tile("lan", "LAN", Network, { extraKeys: ["firewall", "ssh"], words: { off: "not set", ...notApplied } }),
     ],
   },
   {
@@ -71,15 +71,15 @@ export const SECTIONS: Section[] = [
         extraKeys: ["account", "clock", "console", "assistant"],
         words: { ...notApplied, warn: "not synced", info: "scheduled" },
       }),
-      tile("performance", "Power & Memory", Gauge),
+      tile("performance", "Performance", Gauge),
       tile("updates", "Updates", RefreshCw, { core: true, words: { info: "update waiting", bad: "rolled back" } }),
       tile("logs", "Logs", ScrollText),
-      tile("notifications", "Notifications & Mail", Bell, {
+      tile("notifications", "Notifications", Bell, {
         extraKeys: ["mail"],
         words: { ok: "on", bad: "failing", off: "no channels" },
         noun: ["channel", "channels"],
       }),
-      tile("security", "Security Audit", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
+      tile("security", "Security", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
     ],
   },
 ];
@@ -144,7 +144,7 @@ export function settingsSectionLabel(pathname: string): "Network" | "System" {
 
 const WORDS: Record<TileState, string> = { ok: "ok", warn: "warning", bad: "failed", info: "pending", off: "off" };
 
-/** The tile link's spoken name: its name, then the badge in words ("VPN & Tailscale, connected, 4 devices"). */
+/** The tile link's spoken name: its name, then the badge in words ("VPN, connected, 4 devices"). */
 export function tileLabel(t: Tile, st: TileStatus | undefined): string {
   const parts = [t.name];
   if (st?.state) parts.push(t.words?.[st.state] ?? WORDS[st.state]);

@@ -294,7 +294,7 @@ describe("VpnCard", () => {
 
     const ddnsSwitch = screen.getByRole("switch", { name: "Dynamic DNS" }) as HTMLButtonElement;
     expect(ddnsSwitch.disabled).toBe(true);
-    expect(screen.getByRole("link", { name: "Domains & Web" }).getAttribute("href")).toBe("/settings/domain");
+    expect(screen.getByRole("link", { name: "Domains" }).getAttribute("href")).toBe("/settings/domain");
 
     cleanup();
 

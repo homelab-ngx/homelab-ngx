@@ -81,7 +81,7 @@
   const noDomains = $derived(Boolean(settings.data) && domains.domains.length === 0);
   const addBlockedReason = $derived.by(() => {
     if (readOnly) return "Managed by NixOS.";
-    if (domains.domains.length === 0) return "Add a domain in Domains & Web first.";
+    if (domains.domains.length === 0) return "Add a domain in Domains first.";
     if (choices.length === 0) return "No installed stack opens a route port.";
     return "";
   });
@@ -294,7 +294,7 @@
 {#if !readOnly && settings.data && addBlockedReason}
   <p class="mt-2 text-xs text-muted">
     {#if noDomains}
-      Add a domain in <a class="link" href="/settings/domain">Domains &amp; Web</a> before adding proxy rules.
+      Add a domain in <a class="link" href="/settings/domain">Domains</a> before adding proxy rules.
     {:else}
       {addBlockedReason}
     {/if}
@@ -345,14 +345,14 @@
           <th scope="col" class="label px-3 py-2 max-md:hidden">Body Limit</th>
           {#if showSource}<th scope="col" class="label px-3 py-2 max-sm:hidden">Source</th>{/if}
           {#if showPublishColumn}
-            <th scope="col" class="label px-3 py-2">
+            <th scope="col" class="label px-3 py-2 max-sm:hidden">
               <Help label="Publish">
                 Published through the Cloudflare tunnel. Protected: behind Cloudflare Access. Public: open on purpose. Open: reachable without Access.
               </Help>
             </th>
           {/if}
           {#if showSigninColumn}
-            <th scope="col" class="label px-3 py-2">
+            <th scope="col" class="label px-3 py-2 max-sm:hidden">
               <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this proxy rule.</Help>
             </th>
           {/if}
@@ -389,6 +389,17 @@
                   <dt>Source</dt>
                   <dd><Pill tone="warn">No longer suggested</Pill></dd>
                 {/if}
+                {#if r.publish && tPill}
+                  <dt>Publish</dt>
+                  <dd><Pill tone={tPill.tone}>{tPill.word}</Pill></dd>
+                {/if}
+                {#if r.require_signin}
+                  <dt>Sign-in</dt>
+                  <dd><Pill tone="ok">Required</Pill></dd>
+                {:else if isProvider}
+                  <dt>Sign-in</dt>
+                  <dd><Pill tone="info">Provider</Pill></dd>
+                {/if}
               </dl>
             </td>
             <td class="px-3 py-2.5 max-sm:hidden">
@@ -411,7 +422,7 @@
               </td>
             {/if}
             {#if showPublishColumn}
-              <td class="px-3 py-2.5">
+              <td class="px-3 py-2.5 max-sm:hidden">
                 {#if (!readOnly && (eligible || r.publish)) || r.publish}
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     {#if !readOnly && (eligible || r.publish)}
@@ -436,7 +447,7 @@
               </td>
             {/if}
             {#if showSigninColumn}
-              <td class="px-3 py-2.5">
+              <td class="px-3 py-2.5 max-sm:hidden">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {#if !readOnly}
                     <Switch

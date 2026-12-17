@@ -15,23 +15,23 @@ const byKey = (k: string): Tile => SECTIONS.flatMap((s) => s.tiles).find((t) => 
 
 describe("tileLabel", () => {
   it("names the state and the count", () => {
-    expect(tileLabel(byKey("notifications"), { state: "bad", count: 1 })).toBe("Notifications & Mail, failing, 1 channel");
-    expect(tileLabel(byKey("notifications"), { state: "ok", count: 2 })).toBe("Notifications & Mail, on, 2 channels");
-    expect(tileLabel(byKey("tailscale"), { state: "ok", count: 4 })).toBe("VPN & Tailscale, connected, 4 devices");
-    expect(tileLabel(byKey("tailscale"), { state: "warn", count: 1 })).toBe("VPN & Tailscale, needs attention, 1 device");
-    expect(tileLabel(byKey("tailscale"), { state: "bad" })).toBe("VPN & Tailscale, needs attention");
-    expect(tileLabel(byKey("domain"), { state: "off" })).toBe("Domains & Web, not set");
-    expect(tileLabel(byKey("lan"), { state: "bad" })).toBe("LAN & Firewall, not applied");
+    expect(tileLabel(byKey("notifications"), { state: "bad", count: 1 })).toBe("Notifications, failing, 1 channel");
+    expect(tileLabel(byKey("notifications"), { state: "ok", count: 2 })).toBe("Notifications, on, 2 channels");
+    expect(tileLabel(byKey("tailscale"), { state: "ok", count: 4 })).toBe("VPN, connected, 4 devices");
+    expect(tileLabel(byKey("tailscale"), { state: "warn", count: 1 })).toBe("VPN, needs attention, 1 device");
+    expect(tileLabel(byKey("tailscale"), { state: "bad" })).toBe("VPN, needs attention");
+    expect(tileLabel(byKey("domain"), { state: "off" })).toBe("Domains, not set");
+    expect(tileLabel(byKey("lan"), { state: "bad" })).toBe("LAN, not applied");
   });
 
   it("falls back to a plain word for a state the tile does not name", () => {
-    expect(tileLabel(byKey("performance"), { state: "bad" })).toBe("Power & Memory, failed");
-    expect(tileLabel(byKey("tailscale"), { state: "off" })).toBe("VPN & Tailscale, off");
+    expect(tileLabel(byKey("performance"), { state: "bad" })).toBe("Performance, failed");
+    expect(tileLabel(byKey("tailscale"), { state: "off" })).toBe("VPN, off");
   });
 
   it("is the name alone with no badge", () => {
     expect(tileLabel(byKey("logs"), undefined)).toBe("Logs");
-    expect(tileLabel(byKey("performance"), {})).toBe("Power & Memory");
+    expect(tileLabel(byKey("performance"), {})).toBe("Performance");
   });
 
   it("describes General badges for apply errors, clock sync warnings, and scheduled power", () => {
@@ -85,17 +85,17 @@ describe("SECTIONS", () => {
     expect(SECTIONS.map((s) => s.title)).toEqual(["Network", "System"]);
     expect(SECTIONS[0]!.tiles.map((t) => [t.key, t.href, t.name])).toEqual([
       ["proxy-rules", "/settings/proxy-rules", "Proxy Rules"],
-      ["domain", "/settings/domain", "Domains & Web"],
-      ["tailscale", "/settings/vpn", "VPN & Tailscale"],
-      ["lan", "/settings/lan", "LAN & Firewall"],
+      ["domain", "/settings/domain", "Domains"],
+      ["tailscale", "/settings/vpn", "VPN"],
+      ["lan", "/settings/lan", "LAN"],
     ]);
     expect(SECTIONS[1]!.tiles.map((t) => [t.key, t.href, t.name])).toEqual([
       ["system", "/settings/system", "General"],
-      ["performance", "/settings/performance", "Power & Memory"],
+      ["performance", "/settings/performance", "Performance"],
       ["updates", "/settings/updates", "Updates"],
       ["logs", "/settings/logs", "Logs"],
-      ["notifications", "/settings/notifications", "Notifications & Mail"],
-      ["security", "/settings/security", "Security Audit"],
+      ["notifications", "/settings/notifications", "Notifications"],
+      ["security", "/settings/security", "Security"],
     ]);
     const tiles = SECTIONS.flatMap((s) => s.tiles);
     expect(tiles).toHaveLength(10);
