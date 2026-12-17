@@ -56,13 +56,14 @@
       {/key}
     </section>
 
-    <section id="ssh" class="scroll-mt-16 pt-8">
+    <section id="ssh" class="scroll-mt-16 py-8">
       {#key JSON.stringify(s.host.ssh_keys)}
         <SshCard settings={s} {readOnly} {onSaved} />
       {/key}
-      <div class="mt-6">
-        <StackKeysCard />
-      </div>
+    </section>
+
+    <section id="stack-keys" class="scroll-mt-16 pt-8" aria-labelledby="stack-keys-h">
+      <StackKeysCard />
     </section>
   </div>
 {:else}

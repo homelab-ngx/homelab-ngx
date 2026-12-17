@@ -10,6 +10,7 @@
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import RouteForm from "#lib/components/routes/RouteForm.svelte";
+  import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import {
     fetchHostSettings,
     fetchTunnelStatus,
@@ -59,6 +60,11 @@
   );
   const hasRemovedStackRoute = $derived(stackRoutes.some((r) => r.suggestion === "removed"));
   const showPublishColumn = $derived(Boolean(tunnel?.credentials_set) || shown.some((r) => r.publish));
+  const signinEnabled = $derived(Boolean(signin?.enabled));
+  const hasAnySigninRoute = $derived(
+    shown.some((r) => r.require_signin || Boolean(signin?.provider_route_id && signin.provider_route_id === r.id)),
+  );
+  const showSigninColumn = $derived(signinEnabled || hasAnySigninRoute);
   const stackByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, s])));
   const stackTitleByName = $derived(new Map((stacks.data ?? []).map((s) => [s.name, stackTitle(s)])));
   const choices = $derived(routeStackChoices(stacks.data));
@@ -72,9 +78,10 @@
       : 0,
   );
 
+  const noDomains = $derived(Boolean(settings.data) && domains.domains.length === 0);
   const addBlockedReason = $derived.by(() => {
     if (readOnly) return "Managed by NixOS.";
-    if (domains.domains.length === 0) return "Add a domain in Settings first.";
+    if (domains.domains.length === 0) return "Add a domain in Domains & Web first.";
     if (choices.length === 0) return "No installed stack opens a route port.";
     return "";
   });
@@ -233,11 +240,18 @@
     if (readOnly) return [];
     const items: MenuItem[] = [{ label: "Edit Proxy Rule", onSelect: () => openEdit(r) }];
     if (r.publish) {
+      const tPill = routePill(tunnelByHost.get(r.host.toLowerCase()), tunnelOn);
       if (r.public) {
         items.push({
           label: "Unmark Public",
           disabled: busyId !== null,
           onSelect: () => void updatePublish(r, true, false),
+        });
+      } else if (tPill.word === "Open") {
+        items.push({
+          label: busyId === r.id ? "Saving…" : "Mark Public",
+          disabled: busyId !== null,
+          onSelect: () => void updatePublish(r, true, true),
         });
       }
       items.push({
@@ -252,19 +266,40 @@
   }
 </script>
 
-<svelte:head><title>Proxy Rules · Settings · Homelab-ngx</title></svelte:head>
+<SettingsHead title="Proxy Rules">
+  {#snippet actions()}
+    {#if !readOnly}
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={Boolean(addBlockedReason)}
+        title={addBlockedReason || undefined}
+        onclick={openAdd}
+      >
+        <Plus class="size-4 shrink-0" aria-hidden="true" />
+        <span>Add Proxy Rule</span>
+      </button>
+    {/if}
+  {/snippet}
+</SettingsHead>
 
-<p class="text-muted">Network /</p>
-<div class="mt-1">
-  <h1 class="text-2xl font-semibold tracking-tight md:text-3xl">Proxy Rules</h1>
-  <p class="mt-0.5 text-muted tabular-nums">
-    {shown.length} {shown.length === 1 ? "proxy rule" : "proxy rules"}
-    {#if stackFilter}
-      · {stackTitleByName.get(stackFilter) ?? stackFilter}
-      <a class="link ml-2" href="/settings/proxy-rules">Show All</a>
+<p class="mt-1 text-muted tabular-nums">
+  {shown.length} {shown.length === 1 ? "proxy rule" : "proxy rules"}
+  {#if stackFilter}
+    · {stackTitleByName.get(stackFilter) ?? stackFilter}
+    <a class="link ml-2" href="/settings/proxy-rules">Show All</a>
+  {/if}
+</p>
+
+{#if !readOnly && settings.data && addBlockedReason}
+  <p class="mt-2 text-xs text-muted">
+    {#if noDomains}
+      Add a domain in <a class="link" href="/settings/domain">Domains &amp; Web</a> before adding proxy rules.
+    {:else}
+      {addBlockedReason}
     {/if}
   </p>
-</div>
+{/if}
 
 {#if readOnly}
   <p class="mt-4 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
@@ -316,9 +351,11 @@
               </Help>
             </th>
           {/if}
-          <th scope="col" class="label px-3 py-2">
-            <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this proxy rule.</Help>
-          </th>
+          {#if showSigninColumn}
+            <th scope="col" class="label px-3 py-2">
+              <Help label="Sign-in">Requires sign-in through the host OIDC gate before visitors reach this proxy rule.</Help>
+            </th>
+          {/if}
           <th scope="col" class="label px-3 py-2">State</th>
           {#if !readOnly}<th scope="col" class="label w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
         </tr>
@@ -338,7 +375,7 @@
                 href="https://{r.host}"
                 target="_blank"
                 rel="noreferrer"
-                class="link inline-flex items-center gap-1.5 font-medium {r.serving ? '' : 'opacity-60'}"
+                class="link inline-flex items-center gap-1.5 font-medium"
               >
                 <span>{r.host}</span>
                 <ExternalLink class="size-3.5 shrink-0" aria-hidden="true" />
@@ -388,16 +425,6 @@
                     {/if}
                     {#if tPill}
                       <Pill tone={tPill.tone}>{tPill.word}</Pill>
-                      {#if tPill.word === "Open" && !readOnly}
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          disabled={busyId !== null}
-                          onclick={() => void updatePublish(r, true, true)}
-                        >
-                          {busyId === r.id ? "Saving…" : "Mark Public"}
-                        </button>
-                      {/if}
                     {/if}
                   </div>
                   {#if r.publish && rs?.dns === "failed" && rs.dns_error}
@@ -408,26 +435,28 @@
                 {/if}
               </td>
             {/if}
-            <td class="px-3 py-2.5">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {#if !readOnly}
-                  <Switch
-                    checked={r.require_signin}
-                    label="Require sign-in for {r.host}"
-                    disabled={busyId !== null || Boolean(siBlocked)}
-                    title={siBlocked || undefined}
-                    onChange={(on) => void updateSignin(r, on)}
-                  />
-                {:else if r.require_signin}
-                  <Pill tone="ok">Required</Pill>
-                {:else}
-                  <span class="text-muted">–</span>
-                {/if}
-                {#if isProvider}
-                  <Pill tone="info">Provider</Pill>
-                {/if}
-              </div>
-            </td>
+            {#if showSigninColumn}
+              <td class="px-3 py-2.5">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {#if !readOnly}
+                    <Switch
+                      checked={r.require_signin}
+                      label="Require sign-in for {r.host}"
+                      disabled={busyId !== null || Boolean(siBlocked)}
+                      title={siBlocked || undefined}
+                      onChange={(on) => void updateSignin(r, on)}
+                    />
+                  {:else if r.require_signin}
+                    <Pill tone="ok">Required</Pill>
+                  {:else}
+                    <span class="text-muted">–</span>
+                  {/if}
+                  {#if isProvider}
+                    <Pill tone="info">Provider</Pill>
+                  {/if}
+                </div>
+              </td>
+            {/if}
             <td class="px-3 py-2.5">
               <Pill tone={r.serving ? "ok" : "idle"}>{r.serving ? "Serving" : "Stopped"}</Pill>
             </td>
@@ -447,42 +476,25 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(routes.error)}</p>
 {:else if routes.data}
   <section class="mt-6" aria-labelledby="custom-rules-h">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 id="custom-rules-h" class="text-base font-semibold tracking-tight md:text-lg">Custom Proxy Rules</h2>
-        <p class="mt-0.5 text-muted">Proxy rules you added on this host.</p>
-      </div>
-      {#if !readOnly}
-        <button
-          type="button"
-          class="btn btn-primary"
-          disabled={Boolean(addBlockedReason)}
-          title={addBlockedReason || undefined}
-          onclick={openAdd}
-        >
-          <Plus class="size-4 shrink-0" aria-hidden="true" />
-          <span>Add Proxy Rule</span>
-        </button>
-      {/if}
+    <div>
+      <h2 id="custom-rules-h" class="text-base font-semibold tracking-tight md:text-lg">Custom Proxy Rules</h2>
+      <p class="mt-0.5 text-xs text-muted">Proxy rules you added on this host.</p>
     </div>
     {#if manualRoutes.length > 0}
       <div class="mt-3">
         {@render routesTable(manualRoutes, false)}
       </div>
     {:else}
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-        <p>{stackFilter ? "No custom proxy rules target this stack." : "No custom proxy rules."}</p>
-        {#if !readOnly && shown.length === 0 && domains.domains.length === 0}
-          <a class="btn" href="/settings/domain">Set Up Domain</a>
-        {/if}
-      </div>
+      <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+        {stackFilter ? "No custom proxy rules target this stack." : "No custom proxy rules."}
+      </p>
     {/if}
   </section>
 
-  <section class="mt-8" aria-labelledby="stack-rules-h">
+  <section class="mt-8 border-t border-line pt-6" aria-labelledby="stack-rules-h">
     <div>
       <h2 id="stack-rules-h" class="text-base font-semibold tracking-tight md:text-lg">Stack Proxy Rules</h2>
-      <p class="mt-0.5 text-muted">Proxy rules created from installed stack manifests.</p>
+      <p class="mt-0.5 text-xs text-muted">Proxy rules created from installed stack manifests.</p>
     </div>
     {#if stackRoutes.length > 0}
       <div class="mt-3">

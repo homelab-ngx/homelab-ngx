@@ -65,6 +65,7 @@
     return ports;
   });
 
+  const normalizedLabel = $derived(label.trim().toLowerCase());
   const domainPublishable = $derived(canPublishOnDomain(selectedDomain, tunnel));
   const showPublish = $derived(domainPublishable || publish);
   const publishBlocked = $derived(
@@ -184,13 +185,21 @@
         </select>
       </div>
     </div>
+    {#if selectedDomain}
+      <p class="-mt-2 text-xs text-muted">
+        Address: <span class={normalizedLabel ? "text-fg" : "text-muted"}>https://{normalizedLabel || "…"}.{selectedDomain}</span>
+      </p>
+    {/if}
 
     <div class="grid gap-3 sm:grid-cols-2">
       <div>
-        <label class="mb-1 block text-muted" for="host-route-stack">Stack</label>
         {#if route}
-          <input id="host-route-stack" class="input w-full opacity-70" value={activeChoice?.title ?? route.stack} disabled />
+          <div class="mb-1 text-muted">Stack</div>
+          <p class="rounded-md border border-line bg-surface px-2.5 py-1.5 font-medium text-fg">
+            {activeChoice?.title ?? route.stack}
+          </p>
         {:else}
+          <label class="mb-1 block text-muted" for="host-route-stack">Stack</label>
           <select
             id="host-route-stack"
             class="input w-full"
@@ -204,11 +213,12 @@
         {/if}
       </div>
       <div>
-        <div class="mb-1 text-muted">
+        <div class="mb-1 flex flex-wrap items-baseline gap-x-2 text-muted">
+          <label class="sr-only" for="host-route-port">Port</label>
           <Help label="Port">TCP port opened by one of the stack's approved route grants.</Help>
         </div>
         <select
-          aria-label="Port"
+          id="host-route-port"
           class="input w-full tabular-nums"
           value={String(selectedPort)}
           onchange={(e) => (selectedPort = Number(e.currentTarget.value))}
@@ -221,7 +231,7 @@
     </div>
 
     {#if showPublish}
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-x-2">
         <Help label="Publish">Exposes this proxy rule on the internet through the Cloudflare tunnel.</Help>
         <Switch
           checked={publish}
@@ -233,7 +243,7 @@
       </div>
     {/if}
 
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-x-2">
       <Help label="Require Sign-in">Requires sign-in through the host OIDC gate before reaching this proxy rule.</Help>
       <Switch
         checked={requireSignin}
@@ -260,15 +270,14 @@
           />
         </div>
         {#if publish}
-          <div class="flex flex-wrap items-center gap-x-2">
-            <input id="host-route-public" type="checkbox" class="accent-accent" aria-label="Open to Anyone" bind:checked={isPublic} />
+          <div class="flex flex-wrap items-center justify-between gap-x-2">
             <Help label="Open to Anyone">Allows visitors without Cloudflare Access and clears the open warning.</Help>
+            <Switch checked={isPublic} label="Open to Anyone" onChange={(on) => (isPublic = on)} />
           </div>
           <div>
-            <div class="mb-1 flex items-baseline justify-between gap-2">
-              <label class="text-muted" for="host-route-tunnel-path">
-                <Help label="Tunnel Path">Regular expression matching published paths. Empty publishes every path.</Help>
-              </label>
+            <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
+              <label class="sr-only" for="host-route-tunnel-path">Tunnel Path</label>
+              <Help label="Tunnel Path" class="text-muted">Regular expression matching published paths. Empty publishes every path.</Help>
               <span class="text-xs text-muted">optional</span>
             </div>
             <input
@@ -282,10 +291,9 @@
         {/if}
         {#if requireSignin}
           <div>
-            <div class="mb-1 flex items-baseline justify-between gap-2">
-              <label class="text-muted" for="host-route-signin-bypass">
-                <Help label="Bypass Paths">Regular expression of paths that skip sign-in, such as ^/api. Empty requires sign-in on every path.</Help>
-              </label>
+            <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
+              <label class="sr-only" for="host-route-signin-bypass">Bypass Paths</label>
+              <Help label="Bypass Paths" class="text-muted">Regular expression of paths that skip sign-in, such as ^/api. Empty requires sign-in on every path.</Help>
               <span class="text-xs text-muted">optional</span>
             </div>
             <input
@@ -299,13 +307,15 @@
         {/if}
       </div>
     </Disclosure>
+  </form>
 
+  {#snippet notice()}
     {#if error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
     {:else if problem}
-      <p class="text-muted">{problem}</p>
+      <p class="text-right text-xs text-muted">{problem}</p>
     {/if}
-  </form>
+  {/snippet}
 
   {#snippet actions()}
     <button

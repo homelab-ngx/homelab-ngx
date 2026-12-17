@@ -11,20 +11,38 @@
   }
   let { value = $bindable(), disabled = false }: Props = $props();
   const id = $props.id();
-  // Typed as text and written back as a list when the field is left, so a
-  // trailing comma survives typing; a new value (a reset) shows again.
-  let dnsText = $derived(joinList(value.dns ?? []));
+  // Keep raw text while typing so trailing commas survive until blur or reset.
+  let rawDns = $state<string | null>(null);
+  const dnsText = $derived(
+    rawDns !== null && JSON.stringify(splitList(rawDns)) === JSON.stringify(value.dns ?? [])
+      ? rawDns
+      : joinList(value.dns ?? []),
+  );
 </script>
 
 <!-- DHCP or a static IPv4 address for the wired interfaces. -->
 <fieldset class="grid gap-3" {disabled}>
-  <legend class="sr-only">IPv4</legend>
-  <div class="flex flex-wrap gap-4">
-    <label class="flex items-center gap-2"><input type="radio" name="{id}-mode" value="dhcp" bind:group={value.mode} /> DHCP</label>
-    <label class="flex items-center gap-2"><input type="radio" name="{id}-mode" value="static" bind:group={value.mode} /> Static</label>
+  <legend class="mb-1 text-muted">IPv4 Mode</legend>
+  <div class="flex flex-wrap gap-2">
+    <label
+      class="flex items-center gap-2 rounded-md border px-3 py-2 {disabled
+        ? 'cursor-not-allowed opacity-60'
+        : 'cursor-pointer'} {value.mode === 'dhcp' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}"
+    >
+      <input type="radio" class="accent-accent" name="{id}-mode" value="dhcp" bind:group={value.mode} />
+      <span>DHCP</span>
+    </label>
+    <label
+      class="flex items-center gap-2 rounded-md border px-3 py-2 {disabled
+        ? 'cursor-not-allowed opacity-60'
+        : 'cursor-pointer'} {value.mode === 'static' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}"
+    >
+      <input type="radio" class="accent-accent" name="{id}-mode" value="static" bind:group={value.mode} />
+      <span>Static</span>
+    </label>
   </div>
   {#if value.mode === "static"}
-    <div class="grid gap-3 sm:grid-cols-3">
+    <div class="grid max-w-2xl gap-3 sm:grid-cols-3">
       <div class="grid gap-1">
         <label for="{id}-addr" class="text-muted">Address</label>
         <input id="{id}-addr" class="input" autocomplete="off" placeholder="192.168.1.20/24" bind:value={value.address} />
@@ -35,7 +53,21 @@
       </div>
       <div class="grid gap-1">
         <label for="{id}-dns" class="text-muted">DNS</label>
-        <input id="{id}-dns" class="input" autocomplete="off" placeholder="192.168.1.1" bind:value={dnsText} onchange={() => (value.dns = splitList(dnsText))} />
+        <input
+          id="{id}-dns"
+          class="input"
+          autocomplete="off"
+          placeholder="192.168.1.1"
+          value={dnsText}
+          oninput={(e) => {
+            rawDns = e.currentTarget.value;
+            value.dns = splitList(e.currentTarget.value);
+          }}
+          onchange={(e) => {
+            value.dns = splitList(e.currentTarget.value);
+            rawDns = null;
+          }}
+        />
       </div>
     </div>
   {/if}

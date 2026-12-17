@@ -147,6 +147,7 @@ describe("Proxy Rules page", () => {
     const dialog = screen.getByRole("dialog");
     await fireEvent.input(within(dialog).getByLabelText("Label"), { target: { value: "pics" } });
     await fireEvent.change(within(dialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
+    expect(within(dialog).getByText("https://pics.extra.example.net")).toBeTruthy();
     await fireEvent.change(within(dialog).getByLabelText("Stack"), { target: { value: "immich" } });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Add Proxy Rule" }));
 
@@ -182,6 +183,9 @@ describe("Proxy Rules page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "More actions for photos.home.example.com" }));
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Proxy Rule" }));
     const editDialog = screen.getByRole("dialog");
+    expect(within(editDialog).queryByLabelText("Stack")).toBeNull();
+    expect(within(editDialog).getByText("Photos")).toBeTruthy();
+    expect(within(editDialog).getByLabelText("Port")).toBeTruthy();
     await fireEvent.input(within(editDialog).getByLabelText("Label"), { target: { value: "gallery" } });
     await fireEvent.change(within(editDialog).getByLabelText("Domain"), { target: { value: "extra.example.net" } });
     await fireEvent.click(within(editDialog).getByRole("button", { name: "Save Proxy Rule" }));
@@ -365,12 +369,14 @@ describe("Proxy Rules page", () => {
 
     // Route on home.example.com is outside zone -> no Publish switch.
     expect(screen.queryByRole("switch", { name: "Publish photos.home.example.com" })).toBeNull();
-    // Route on extra.example.net is in zone -> has Publish switch, open warning, and Mark Public button.
+    // Route on extra.example.net is in zone -> has Publish switch and open warning; Mark Public lives in RowMenu.
     const sw = screen.getByRole("switch", { name: "Publish legacy.extra.example.net" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText(/answers without Cloudflare Access/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark Public" })).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Mark Public" }));
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Mark Public" }));
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     expect(put.mock.calls[0]![1]).toEqual({
       params: { path: { id: 2 } },
@@ -466,11 +472,38 @@ describe("Proxy Rules page", () => {
     });
   });
 
-  it("disables Require sign-in switches when no sign-in provider is configured", () => {
+  it("hides the Sign-in column when no sign-in provider is configured and no route uses sign-in, and shows disabled switches when a route uses sign-in", () => {
     render(ProxyRulesPageHarness, { props: { client: setupClient("image", routesData) } });
-    const sw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
+    expect(screen.queryByRole("columnheader", { name: "Sign-in" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Require sign-in/ })).toBeNull();
+
+    cleanup();
+
+    const withSigninRoute: HostRoute[] = [{ ...routesData[0]!, require_signin: true }, routesData[1]!];
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", withSigninRoute) } });
+    expect(screen.getByRole("columnheader", { name: "Sign-in" })).toBeTruthy();
+    const sw = screen.getByRole("switch", { name: "Require sign-in for legacy.extra.example.net" });
     expect((sw as HTMLButtonElement).disabled).toBe(true);
     expect(sw.getAttribute("title")).toBe("Set up a sign-in provider in Settings first.");
+  });
+
+  it("renders Open to Anyone as a Switch inside RouteForm", async () => {
+    const tunnel: HostSettings["tunnel"] = {
+      enabled: true,
+      name: "homelab",
+      zone: "example.net",
+      credentials_set: true,
+      dns_managed: true,
+    };
+    const publishedRoute: HostRoute = { ...routesData[1]!, publish: true, public: false };
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", [publishedRoute], tunnel) } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "More actions for legacy.extra.example.net" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Edit Proxy Rule" }));
+    const dialog = screen.getByRole("dialog");
+    await fireEvent.click(within(dialog).getByText("Advanced"));
+    const sw = within(dialog).getByRole("switch", { name: "Open to Anyone" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
   });
 
   it("splits manual and stack proxy rules into separate sections", () => {
@@ -495,8 +528,9 @@ describe("Proxy Rules page", () => {
     const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
     const stackSection = screen.getByRole("region", { name: "Stack Proxy Rules" });
 
+    expect(screen.getByRole("button", { name: "Add Proxy Rule" })).toBeTruthy();
     expect(within(customSection).getByRole("link", { name: "pics.extra.example.net" })).toBeTruthy();
-    expect(within(customSection).getByRole("button", { name: "Add Proxy Rule" })).toBeTruthy();
+    expect(within(customSection).queryByRole("button", { name: "Add Proxy Rule" })).toBeNull();
     expect(within(customSection).queryByRole("link", { name: "photos.home.example.com" })).toBeNull();
     expect(within(customSection).queryByRole("link", { name: "legacy.extra.example.net" })).toBeNull();
     expect(within(customSection).queryByRole("columnheader", { name: "Source" })).toBeNull();
@@ -520,7 +554,7 @@ describe("Proxy Rules page", () => {
     expect(within(stackSection).queryByRole("columnheader", { name: "Source" })).toBeNull();
   });
 
-  it("shows quiet empty strips on a fresh host, with Set Up Domain only when no domains exist", () => {
+  it("shows quiet empty strips on a fresh host, with a Domains & Web notice only when no domains exist", () => {
     render(ProxyRulesPageHarness, { props: { client: setupClient("image", []) } });
 
     const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
@@ -528,9 +562,9 @@ describe("Proxy Rules page", () => {
 
     expect(within(customSection).getByText("No custom proxy rules.")).toBeTruthy();
     expect(within(stackSection).getByText("No stack proxy rules.")).toBeTruthy();
-    const addBtn = within(customSection).getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
+    const addBtn = screen.getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
     expect(addBtn.disabled).toBe(false);
-    expect(screen.queryByRole("link", { name: "Set Up Domain" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Domains & Web" })).toBeNull();
 
     cleanup();
 
@@ -538,11 +572,10 @@ describe("Proxy Rules page", () => {
       props: { client: setupClient("image", [], undefined, undefined, undefined, []) },
     });
 
-    const emptyCustomSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
-    const disabledAddBtn = within(emptyCustomSection).getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
+    const disabledAddBtn = screen.getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
     expect(disabledAddBtn.disabled).toBe(true);
-    expect(disabledAddBtn.getAttribute("title")).toBe("Add a domain in Settings first.");
-    const setupLink = within(emptyCustomSection).getByRole("link", { name: "Set Up Domain" });
+    expect(disabledAddBtn.getAttribute("title")).toBe("Add a domain in Domains & Web first.");
+    const setupLink = screen.getByRole("link", { name: "Domains & Web" });
     expect(setupLink.getAttribute("href")).toBe("/settings/domain");
   });
 

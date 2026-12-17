@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+  import { untrack } from "svelte";
   import { api, call, type Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import { changed, joinList, splitList, type HostSettings } from "#lib/host.ts";
@@ -18,6 +18,24 @@
   let ipv4 = $state(untrack(storedIPv4));
   /** The wired network's subnet, offered while no LAN is set. */
   const wiredSubnet = $derived(settings.wired.flatMap((w) => w.subnets ?? [])[0] ?? "");
+
+  let copiedNic = $state("");
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function copyMac(name: string, mac: string) {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(mac);
+      copiedNic = name;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        if (copiedNic === name) copiedNic = "";
+      }, 2000);
+    } catch {
+      copiedNic = "";
+    }
+  }
+
+  $effect(() => () => clearTimeout(copyTimer));
 </script>
 
 <HostCard
@@ -32,32 +50,72 @@
     ipv4 = storedIPv4();
   }}
 >
+  {#snippet banner()}
+    {#if settings.wired.length > 0}
+      <div class="rounded-lg border border-line bg-surface px-4 py-3">
+        <div class="label">
+          <Help label={settings.wired.length === 1 ? "Wired Interface" : "Wired Interfaces"}>
+            Detected ethernet interface. A powered-off host starts on a Wake-on-LAN packet sent to its MAC address, where firmware allows it.
+          </Help>
+        </div>
+        <div class="mt-2 divide-y divide-line">
+          {#each settings.wired as nic (nic.name)}
+            {@const addressText = (nic.addresses ?? []).join(", ")}
+            {@const subnetText = (nic.subnets ?? []).join(", ")}
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0">
+              <div class="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1">
+                <span class="font-medium text-fg">{nic.name}</span>
+                <dl class="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
+                  {#if addressText}
+                    <div class="flex items-baseline gap-1.5">
+                      <dt class="text-muted">Address</dt>
+                      <dd class="tabular-nums">{addressText}</dd>
+                    </div>
+                  {/if}
+                  {#if subnetText}
+                    <div class="flex items-baseline gap-1.5">
+                      <dt class="text-muted">Subnet</dt>
+                      <dd class="tabular-nums">{subnetText}</dd>
+                    </div>
+                  {/if}
+                  {#if nic.mac}
+                    <div class="flex items-baseline gap-1.5">
+                      <dt class="text-muted">MAC</dt>
+                      <dd class="tabular-nums">{nic.mac}</dd>
+                    </div>
+                  {/if}
+                </dl>
+              </div>
+              {#if nic.mac}
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0"
+                  title="Copy MAC address"
+                  onclick={() => copyMac(nic.name, nic.mac)}
+                >
+                  {copiedNic === nic.name ? "Copied" : "Copy"}
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  {/snippet}
+
   <div class="grid gap-4">
     <Ipv4Fields bind:value={ipv4} disabled={readOnly} />
     <div class="grid gap-1">
       <label for="{id}-lan" class="text-muted">LAN Subnets</label>
-      <input id="{id}-lan" class="input" autocomplete="off" placeholder="192.168.1.0/24" bind:value={lan} />
+      <input id="{id}-lan" class="input max-w-md" autocomplete="off" placeholder="192.168.1.0/24" bind:value={lan} />
       {#if !lan.trim()}
-        <p class="flex flex-wrap items-center gap-2 text-muted">
-          Port grants from the LAN open nothing until the LAN subnets are set.
+        <div role="status" class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+          <p>LAN port grants stay idle until LAN subnets are set.</p>
           {#if wiredSubnet && !readOnly}
             <button type="button" class="btn btn-sm" onclick={() => (lan = wiredSubnet)}>Use {wiredSubnet}</button>
           {/if}
-        </p>
+        </div>
       {/if}
     </div>
-    {#if settings.wired.length > 0}
-      <div class="grid gap-1">
-        <div class="text-muted">
-          <Help label="MAC Addresses">A powered-off host starts on a Wake-on-LAN packet sent to this address, where its firmware allows it.</Help>
-        </div>
-        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-          {#each settings.wired as nic (nic.name)}
-            <dt class="text-muted">{nic.name}</dt>
-            <dd>{nic.mac}</dd>
-          {/each}
-        </dl>
-      </div>
-    {/if}
   </div>
 </HostCard>
