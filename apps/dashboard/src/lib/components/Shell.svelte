@@ -198,16 +198,11 @@
 <svelte:window {onkeydown} />
 
 {#snippet brandMark()}
-  <svg viewBox="0 0 18 18" class="size-4.5 shrink-0 text-fg" aria-hidden="true">
-    <circle cx="3.5" cy="3.5" r="1.4" fill="currentColor" />
-    <circle cx="9" cy="3.5" r="1.4" fill="currentColor" />
-    <circle cx="14.5" cy="3.5" r="1.4" fill="currentColor" opacity="0.32" />
-    <circle cx="3.5" cy="9" r="1.4" fill="currentColor" />
-    <circle cx="9" cy="9" r="1.4" fill="currentColor" />
-    <circle cx="14.5" cy="9" r="1.4" fill="currentColor" />
-    <circle cx="3.5" cy="14.5" r="1.4" fill="currentColor" opacity="0.32" />
-    <circle cx="9" cy="14.5" r="1.4" fill="currentColor" />
-    <circle cx="14.5" cy="14.5" r="1.4" fill="currentColor" opacity="0.32" />
+  <svg viewBox="0 0 64 64" class="size-4.5 shrink-0" aria-hidden="true">
+    <g fill="#6974F5">
+      <rect x="8" y="6" width="18" height="52" rx="9" />
+      <path d="M32 22h6c11 0 18 7 18 18v9a9 9 0 0 1-18 0v-9a4 4 0 0 0-4-4h-2Z" />
+    </g>
   </svg>
 {/snippet}
 
