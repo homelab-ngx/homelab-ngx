@@ -89,23 +89,7 @@
 
   const menu = $derived<MenuItem[]>([
     {
-      label: check.isPending ? "Checking…" : "Check for Updates",
-      disabled: check.isPending,
-      onSelect: (): void => {
-        check.mutate();
-      },
-    },
-    {
-      label: ready > 0 ? `Update ${ready} Stack${ready === 1 ? "" : "s"}` : "Update Stacks",
-      disabled: ready === 0 || updateAll.isPending || anyBusy,
-      title: ready === 0 ? "No approved updates are ready." : anyBusy ? "A stack is busy." : undefined,
-      onSelect: (): void => {
-        updateAll.mutate();
-      },
-    },
-    {
       label: "Backup Stacks",
-      separatorBefore: true,
       onSelect: (): void => {
         backingUp = true;
       },
@@ -113,6 +97,7 @@
     {
       label: "Restore Stacks",
       disabled: anyBusy,
+      title: anyBusy ? "A stack is busy." : undefined,
       onSelect: (): void => {
         restoring = true;
       },
@@ -132,18 +117,18 @@
 
 <div class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 sm:items-end">
   <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Stacks</h1>
-  <div class="flex shrink-0 items-center gap-2 sm:row-span-2">
-    <a class="btn" href="/settings/proxy-rules">Proxy Rules</a>
-    {#if list.length > 0}
-      <a class="btn btn-primary" href="/stacks/add">Add Stack</a>
-    {/if}
-  </div>
   {#if list.length > 0}
+    <div class="flex shrink-0 items-center gap-2 sm:row-span-2">
+      <button type="button" class="btn" disabled={check.isPending} onclick={() => check.mutate()}>
+        {check.isPending ? "Checking…" : "Check for Updates"}
+      </button>
+      <a class="btn btn-primary" href="/stacks/add">Add Stack</a>
+    </div>
     <ul class="col-span-2 flex flex-wrap gap-x-4 text-muted sm:col-span-1" aria-label="Summary">
       {#each summary as fact (fact)}<li>{fact}</li>{/each}
     </ul>
   {:else}
-    <p class="col-span-2 text-muted sm:col-span-1">Service stacks managed on this host.</p>
+    <p class="col-span-2 text-muted">Service stacks managed on this host.</p>
   {/if}
 </div>
 
@@ -200,9 +185,29 @@
 
 {#if activeTab === "installed"}
   <div id="panel-installed" role="tabpanel" aria-labelledby="tab-installed">
+    {#if ready > 0}
+      <div
+        role="status"
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent-soft px-4 py-2.5"
+      >
+        <p class="font-medium text-fg">
+          {ready} {ready === 1 ? "stack update is ready." : "stack updates are ready."}
+        </p>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          disabled={updateAll.isPending || anyBusy}
+          title={anyBusy ? "A stack is busy." : undefined}
+          onclick={() => updateAll.mutate()}
+        >
+          Update {ready} {ready === 1 ? "Stack" : "Stacks"}
+        </button>
+      </div>
+    {/if}
+
     {#if stacks.data && list.length > 0}
       <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
-        <label class="relative flex min-w-0 items-center sm:flex-[1_1_18rem]">
+        <label class="relative flex min-w-0 items-center sm:max-w-md sm:flex-1">
           <Search class="pointer-events-none absolute left-2.5 size-4 text-muted" aria-hidden="true" />
           <input
             type="search"
@@ -212,7 +217,7 @@
             bind:value={query}
           />
         </label>
-        <div class="flex items-center gap-2 sm:contents">
+        <div class="flex shrink-0 items-center justify-between gap-2 sm:ml-auto sm:justify-end">
           <div role="group" aria-label="Stacks View" class="inline-flex h-9 shrink-0 overflow-hidden rounded-md border border-line">
             <button
               type="button"
@@ -239,9 +244,7 @@
               <ListTree class="size-3.5 shrink-0" aria-hidden="true" /><span>Grid</span>
             </button>
           </div>
-          <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <RowMenu name="Stacks" items={menu} vertical />
-          </div>
+          <RowMenu name="Stacks" items={menu} vertical />
         </div>
       </div>
     {/if}

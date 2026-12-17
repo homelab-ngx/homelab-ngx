@@ -93,8 +93,9 @@ describe("Stacks page", () => {
     expect(await screen.findByRole("heading", { name: "Add your first Stack" })).toBeTruthy();
     expect(screen.getByText("Service stacks managed on this host.")).toBeTruthy();
 
-    const proxyLink = screen.getByRole("link", { name: "Proxy Rules" });
-    expect(proxyLink.getAttribute("href")).toBe("/settings/proxy-rules");
+    expect(screen.queryByRole("link", { name: "Proxy Rules" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check for Updates" })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
 
     // Only one Add Stack CTA on the empty page (inside the centered empty state).
     const addLinks = screen.getAllByRole("link", { name: "Add Stack" });
@@ -171,7 +172,9 @@ describe("Stacks page", () => {
 
     expect(await screen.findByRole("link", { name: /Media/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Installed\s*1/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Proxy Rules" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Proxy Rules" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("link", { name: "Add Stack" }).getAttribute("href")).toBe("/stacks/add");
 
     const summary = screen.getByRole("list", { name: "Summary" });
@@ -180,8 +183,18 @@ describe("Stacks page", () => {
 
     expect(screen.getByRole("group", { name: "Stacks View" })).toBeTruthy();
     const search = screen.getByRole("searchbox", { name: "Search stacks or services" });
+    const searchLabel = search.closest("label");
+    expect(searchLabel?.className).toContain("sm:max-w-md");
+    expect(searchLabel?.className).toContain("sm:flex-1");
     await fireEvent.input(search, { target: { value: "nonexistent" } });
     expect(screen.getByText("No stack matches the search.")).toBeTruthy();
+
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Stacks" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Backup Stacks" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Restore Stacks" })).toBeTruthy();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Hide Stopped Stacks" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Check for Updates" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Update.*Stack/ })).toBeNull();
 
     cleanup();
     vi.restoreAllMocks();
@@ -198,5 +211,69 @@ describe("Stacks page", () => {
     expect(await screen.findByText("All stacks are stopped.")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Show Stopped Stacks" }));
     expect(await screen.findByRole("link", { name: /stopped-app/ })).toBeTruthy();
+  });
+
+  it("checks for updates from the header and surfaces ready updates in an inline strip", async () => {
+    const res = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) });
+    let resolveCheck!: (value: ReturnType<typeof res>) => void;
+    const post = vi.spyOn(api, "POST").mockImplementation(((path: string) => {
+      if (path === "/stacks-check") {
+        return new Promise((resolve) => {
+          resolveCheck = resolve;
+        });
+      }
+      return Promise.resolve(res({}));
+    }) as never);
+
+    const readyMedia = makeStack("media", { label: "Media", update_state: "commits_available", variables_ready: true });
+    mockApi({ stacks: [readyMedia] });
+    render(Harness, { props: { client: makeClient() } });
+
+    const strip = await screen.findByRole("status");
+    expect(within(strip).getByText("1 stack update is ready.")).toBeTruthy();
+    const updateOneBtn = within(strip).getByRole("button", { name: "Update 1 Stack" }) as HTMLButtonElement;
+    expect(updateOneBtn.disabled).toBe(false);
+
+    const checkBtn = screen.getByRole("button", { name: "Check for Updates" }) as HTMLButtonElement;
+    await fireEvent.click(checkBtn);
+    expect(post).toHaveBeenCalledWith("/stacks-check");
+    const checkingBtn = await screen.findByRole("button", { name: "Checking…" }) as HTMLButtonElement;
+    expect(checkingBtn.disabled).toBe(true);
+
+    resolveCheck(res({}));
+    await vi.waitFor(() => {
+      const doneBtn = screen.getByRole("button", { name: "Check for Updates" }) as HTMLButtonElement;
+      expect(doneBtn.disabled).toBe(false);
+    });
+
+    await fireEvent.click(updateOneBtn);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/stacks-update"));
+
+    cleanup();
+    vi.restoreAllMocks();
+
+    const readyPhotos = makeStack("photos", { label: "Photos", update_state: "commits_available", variables_ready: true });
+    mockApi({ stacks: [readyMedia, readyPhotos] });
+    render(Harness, { props: { client: makeClient() } });
+
+    const twoStrip = await screen.findByRole("status");
+    expect(within(twoStrip).getByText("2 stack updates are ready.")).toBeTruthy();
+    expect(within(twoStrip).getByRole("button", { name: "Update 2 Stacks" })).toBeTruthy();
+
+    cleanup();
+    vi.restoreAllMocks();
+
+    const busyPhotos = makeStack("photos", {
+      label: "Photos",
+      operation: { kind: "update", phase: "", started_at: "2026-12-17T10:00:00Z" },
+    });
+    mockApi({ stacks: [readyMedia, busyPhotos] });
+    render(Harness, { props: { client: makeClient() } });
+
+    const busyStrip = await screen.findByRole("status");
+    expect(within(busyStrip).getByText("1 stack update is ready.")).toBeTruthy();
+    const disabledUpdateBtn = within(busyStrip).getByRole("button", { name: "Update 1 Stack" }) as HTMLButtonElement;
+    expect(disabledUpdateBtn.disabled).toBe(true);
+    expect(disabledUpdateBtn.title).toBe("A stack is busy.");
   });
 });
