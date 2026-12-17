@@ -2,13 +2,13 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { ExternalLink } from "@lucide/svelte";
   import { api, call, describe } from "#lib/api/client.ts";
   import { markStale, poll, routesQuery } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
+  import Switch from "#lib/components/Switch.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import DomainCard from "#lib/components/host/DomainCard.svelte";
   import SigninCard from "#lib/components/host/SigninCard.svelte";
@@ -20,7 +20,6 @@
     fetchTunnelLogin,
     fetchTunnelStatus,
     hostKeys,
-    routePill,
     tunnelPill,
     type HostSettings,
     type Login,
@@ -85,8 +84,6 @@
   const st = $derived(statusQuery.data);
   const l = $derived(loginQuery.data);
   const tunnelHeaderPill = $derived(s ? tunnelPill(st, l, s.tunnel.enabled, s.tunnel.credentials_set, s.managed) : null);
-  const publishedRoutes = $derived(st?.routes ?? []);
-  const tunnelOn = $derived(Boolean(s?.tunnel.enabled && (readOnly || s?.tunnel.credentials_set)));
   const callbackUrls = $derived(s?.signin.callback_urls ?? []);
 
   function onHostSaved(next: HostSettings) {
@@ -179,7 +176,7 @@
   }
 
   const tunnelHeaderItems = $derived.by((): MenuItem[] => {
-    if (!s || !s.tunnel.credentials_set) return [];
+    if (!s || (!s.tunnel.credentials_set && !(readOnly && s.tunnel.enabled))) return [];
     const items: MenuItem[] = [];
     if (!readOnly) {
       items.push({
@@ -218,70 +215,26 @@
           <h2 class="text-base font-semibold tracking-tight md:text-lg">Cloudflare Tunnel</h2>
           <p class="mt-1 text-xs text-muted">Publish selected proxy rules through Cloudflare without opening router ports.</p>
         </div>
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <div class="flex shrink-0 flex-wrap items-center gap-3">
           {#if tunnelHeaderPill}<Pill tone={tunnelHeaderPill.tone}>{tunnelHeaderPill.word}</Pill>{/if}
+          {#if s.tunnel.credentials_set && !readOnly}
+            <Switch checked={s.tunnel.enabled} label="Cloudflare Tunnel" disabled={tunnelPending} onChange={toggleEnabled} />
+          {/if}
           <RowMenu vertical name="Cloudflare Tunnel" items={tunnelHeaderItems} />
         </div>
       </div>
 
-      <div class="mt-4 space-y-4">
+      <div class="mt-4">
         <TunnelConnection
           tunnel={s.tunnel}
-          managed={s.managed}
           status={st}
           login={l}
           {readOnly}
           pending={tunnelPending}
           error={tunnelError}
-          onToggle={toggleEnabled}
           onConnect={connect}
           onCancel={cancelLogin}
         />
-
-        {#if readOnly}
-          <div>
-            <h3 class="label">Published Routes</h3>
-            {#if publishedRoutes.length === 0}
-              <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No routes are published.</p>
-            {:else}
-              <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
-                <table class="w-full border-collapse text-left">
-                  <thead>
-                    <tr class="border-b border-line bg-sunken">
-                      <th class="label px-3 py-2">Host</th>
-                      <th class="label px-3 py-2">State</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-line">
-                    {#each publishedRoutes as rs (rs.hostname)}
-                      {@const pill = routePill(rs, tunnelOn)}
-                      <tr>
-                        <td class="px-3 py-2.5">
-                          <a class="link inline-flex items-center gap-1" href="https://{rs.hostname}" target="_blank" rel="noopener noreferrer">
-                            {rs.hostname}<ExternalLink class="size-3 shrink-0" aria-hidden="true" />
-                          </a>
-                        </td>
-                        <td class="px-3 py-2.5">
-                          <Pill tone={pill.tone}>{pill.word}</Pill>
-                        </td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-            {/if}
-          </div>
-        {:else}
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface p-4">
-            <div>
-              <h3 class="font-semibold">Published Proxy Rules</h3>
-              <p class="mt-0.5 text-muted tabular-nums">
-                {publishedRoutes.length === 0 ? "No proxy rules are published." : `${publishedRoutes.length} ${publishedRoutes.length === 1 ? "proxy rule" : "proxy rules"}`}
-              </p>
-            </div>
-            <a class="btn" href="/settings/proxy-rules">Go to Proxy Rules</a>
-          </div>
-        {/if}
       </div>
     </section>
 
@@ -296,28 +249,32 @@
         />
       {/key}
 
-      <div class="mt-5 rounded-lg border border-line bg-surface p-4">
-        <h3 class="font-semibold">
-          <Help label="Callback URLs">Register these redirect URLs in your OIDC provider client, one per domain with sign-in proxy rules.</Help>
-        </h3>
-        {#if callbackUrls.length > 0}
-          <ul class="mt-3 divide-y divide-line">
-            {#each callbackUrls as u (u)}
-              <li class="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-                <span class="min-w-0 truncate" title={u}>{u}</span>
-                <button type="button" class="btn btn-sm" onclick={() => void copyUrl(u)}>
-                  {copiedUrl === u ? "Copied" : "Copy"}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-muted">
-            <p>No proxy rules require sign-in yet.</p>
-            <a class="link" href="/settings/proxy-rules">Go to Proxy Rules</a>
+      {#if s.signin.enabled || callbackUrls.length > 0}
+        <div class="mt-5 overflow-hidden rounded-lg border border-line bg-surface">
+          <div class="px-4 py-3">
+            <h3 class="font-semibold">
+              <Help label="Callback URLs">Register these redirect URLs in your OIDC provider client, one per domain with sign-in proxy rules.</Help>
+            </h3>
           </div>
-        {/if}
-      </div>
+          {#if callbackUrls.length > 0}
+            <ul class="divide-y divide-line border-t border-line">
+              {#each callbackUrls as u (u)}
+                <li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                  <span class="min-w-0 truncate" title={u}>{u}</span>
+                  <button type="button" class="btn btn-sm" onclick={() => void copyUrl(u)}>
+                    {copiedUrl === u ? "Copied" : "Copy"}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-muted">
+              <p>Turn on Require Sign-in on any proxy rule to see its callback URL.</p>
+              <a class="btn btn-sm" href="/settings/proxy-rules">Manage Proxy Rules</a>
+            </div>
+          {/if}
+        </div>
+      {/if}
 
       {#if (signinStatus.data?.recent_errors?.length ?? 0) > 0}
         <div class="mt-4 rounded-lg border border-line bg-surface p-4">

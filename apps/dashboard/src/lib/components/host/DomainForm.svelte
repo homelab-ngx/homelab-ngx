@@ -125,7 +125,10 @@
 
     {#if dnsProvider === "route53"}
       <div class="grid gap-1">
-        <label for="{id}-region" class="text-muted">Region</label>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="{id}-region" class="text-muted">Region</label>
+          <span class="text-xs text-muted">(optional)</span>
+        </div>
         <input
           id="{id}-region"
           class="input w-full"
@@ -140,7 +143,7 @@
       <div class="grid gap-1">
         <div class="flex items-baseline justify-between gap-2">
           <label for="{id}-email" class="text-muted">Contact Email</label>
-          <span class="text-xs text-muted">optional</span>
+          <span class="text-xs text-muted">(optional)</span>
         </div>
         <input
           id="{id}-email"
@@ -154,7 +157,8 @@
 
     {#if error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
-    {:else if problem}
+    {/if}
+    {#if problem}
       <p class="text-muted">{problem}</p>
     {/if}
   </form>

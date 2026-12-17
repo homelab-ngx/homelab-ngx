@@ -126,7 +126,65 @@ function setupClient(opts: {
 }
 
 describe("Settings → Domains & Web page", () => {
-  it("shows domains, Cloudflare Tunnel connector, and links to Proxy Rules on an image host", async () => {
+  it("shows Cloudflare Tunnel 3-step onboarding when not connected and starts login", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        state: "waiting",
+        url: "https://dash.cloudflare.com/login?tok=abc",
+        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    render(DomainPageHarness, { props: { client: setupClient({ settings: makeSettings() }) } });
+
+    const tunnel = within(document.getElementById("tunnel")!);
+    expect(tunnel.getAllByText("Off")).toHaveLength(1);
+    expect(tunnel.queryByText("Connection")).toBeNull();
+    expect(tunnel.queryByRole("switch", { name: "Cloudflare Tunnel" })).toBeNull();
+    expect(tunnel.queryByText("Published Proxy Rules")).toBeNull();
+    expect(tunnel.getByText("1. Sign in to Cloudflare")).toBeTruthy();
+    expect(tunnel.getByText("2. Pick your domain zone")).toBeTruthy();
+    expect(tunnel.getByText("3. Publish any Proxy Rule")).toBeTruthy();
+
+    await fireEvent.click(tunnel.getByRole("button", { name: "Connect to Cloudflare" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/host-settings/tunnel/login"));
+    const approveLink = await tunnel.findByRole("link", { name: /Approve at Cloudflare/ });
+    expect(approveLink.getAttribute("href")).toBe("https://dash.cloudflare.com/login?tok=abc");
+    expect(tunnel.getByRole("button", { name: "Cancel Login" })).toBeTruthy();
+  });
+
+  it("shows approval link, countdown, and cancel action while Cloudflare login is waiting", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { state: "idle" },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    render(DomainPageHarness, {
+      props: {
+        client: setupClient({
+          settings: makeSettings(),
+          tunnelLogin: {
+            state: "waiting",
+            url: "https://dash.cloudflare.com/approve",
+            expires_at: new Date(Date.now() + 8 * 60_000).toISOString(),
+          },
+        }),
+      },
+    });
+
+    const tunnel = within(document.getElementById("tunnel")!);
+    expect(tunnel.getAllByText("Connecting")).toHaveLength(1);
+    expect(tunnel.getByText("Waiting for approval at Cloudflare.")).toBeTruthy();
+    expect(tunnel.getByText(/The link expires in \d+ min\./)).toBeTruthy();
+    const approve = tunnel.getByRole("link", { name: /Approve at Cloudflare/ });
+    expect(approve.getAttribute("href")).toBe("https://dash.cloudflare.com/approve");
+
+    await fireEvent.click(tunnel.getByRole("button", { name: "Cancel Login" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/host-settings/tunnel/login/cancel"));
+  });
+
+  it("shows domains, Cloudflare Tunnel details, and links to Proxy Rules on an image host", async () => {
     const initial = makeSettings({ tunnel: tunnelConfigured });
     const toggled = makeSettings({ tunnel: { ...tunnelConfigured, enabled: false } });
     const put = vi.spyOn(api, "PUT").mockResolvedValue({
@@ -144,9 +202,17 @@ describe("Settings → Domains & Web page", () => {
     expect(screen.getByRole("heading", { name: "Domains & Web" })).toBeTruthy();
     expect(document.getElementById("domains")).toBeTruthy();
     const tunnel = within(document.getElementById("tunnel")!);
-    expect(tunnel.getByText("Connection")).toBeTruthy();
-    expect(tunnel.getByText("1 proxy rule")).toBeTruthy();
-    const link = tunnel.getByRole("link", { name: "Go to Proxy Rules" });
+    expect(tunnel.getAllByText("Connected")).toHaveLength(1);
+    expect(tunnel.queryByText("Connection")).toBeNull();
+    expect(tunnel.getByText("homelab")).toBeTruthy();
+    expect(tunnel.getByText("example.net")).toBeTruthy();
+    expect(tunnel.getByText("4 of 4")).toBeTruthy();
+    expect(tunnel.getByText("ams, fra")).toBeTruthy();
+    expect(tunnel.getByText("Added by the host")).toBeTruthy();
+    expect(tunnel.getByText("0f1e…e1f0")).toBeTruthy();
+    expect(tunnel.getByText("Published Proxy Rules")).toBeTruthy();
+    expect(tunnel.getByText("1 published")).toBeTruthy();
+    const link = tunnel.getByRole("link", { name: "Manage Proxy Rules" });
     expect(link.getAttribute("href")).toBe("/settings/proxy-rules");
     expect(tunnel.queryByRole("button", { name: "Add Proxy Rule" })).toBeNull();
 
@@ -157,17 +223,34 @@ describe("Settings → Domains & Web page", () => {
     expect(put.mock.calls[0]![1]).toEqual({ body: { enabled: false } });
   });
 
+  it("shows None published in the Cloudflare Tunnel footer when connected with zero published routes", () => {
+    render(DomainPageHarness, {
+      props: {
+        client: setupClient({
+          settings: makeSettings({ tunnel: tunnelConfigured }),
+          tunnelStatus: { ...baseTunnelStatus, routes: [] },
+        }),
+      },
+    });
+
+    const tunnel = within(document.getElementById("tunnel")!);
+    expect(tunnel.getByText("Published Proxy Rules")).toBeTruthy();
+    expect(tunnel.getByText("None published")).toBeTruthy();
+    expect(tunnel.getByRole("link", { name: "Manage Proxy Rules" }).getAttribute("href")).toBe("/settings/proxy-rules");
+  });
+
   it("shows read-only published routes on a NixOS host", () => {
     const nix = makeSettings({ managed: "nixos", tunnel: tunnelConfigured });
     render(DomainPageHarness, { props: { client: setupClient({ settings: nix }) } });
 
     const tunnel = within(document.getElementById("tunnel")!);
+    expect(tunnel.getByText("Published Proxy Rules")).toBeTruthy();
     expect(tunnel.getByRole("link", { name: "photos.example.net" })).toBeTruthy();
     expect(tunnel.getByText("Protected")).toBeTruthy();
     expect(tunnel.queryByRole("switch", { name: "Cloudflare Tunnel" })).toBeNull();
   });
 
-  it("configures a sign-in provider route, client ID, and client secret without env var names", async () => {
+  it("hides Callback URLs when Sign-in is off and configures provider route, client ID, secret, and gate label", async () => {
     const initial = makeSettings();
     const saved = makeSettings({
       signin: {
@@ -197,7 +280,9 @@ describe("Settings → Domains & Web page", () => {
     render(DomainPageHarness, { props: { client: setupClient({ settings: initial }) } });
 
     const signin = within(document.getElementById("signin")!);
-    expect(signin.getByText("No proxy rules require sign-in yet.")).toBeTruthy();
+    expect(signin.queryByText("Callback URLs")).toBeNull();
+    expect(signin.getByText(".home.example.com")).toBeTruthy();
+    expect(signin.getByText("https://signin.home.example.com")).toBeTruthy();
 
     await fireEvent.change(signin.getByLabelText("Provider Proxy Rule"), { target: { value: "1" } });
     expect(signin.getByText("https://auth.home.example.com")).toBeTruthy();
@@ -205,6 +290,7 @@ describe("Settings → Domains & Web page", () => {
     await fireEvent.input(signin.getByLabelText("Client ID"), { target: { value: "pocket-client" } });
     await fireEvent.input(signin.getByLabelText("Client Secret"), { target: { value: "super-secret" } });
     await fireEvent.input(signin.getByLabelText("Gate Label"), { target: { value: "gate" } });
+    expect(signin.getByText("https://gate.home.example.com")).toBeTruthy();
     await fireEvent.click(signin.getByRole("button", { name: "Apply" }));
 
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
@@ -216,6 +302,34 @@ describe("Settings → Domains & Web page", () => {
         gate_label: "gate",
       },
     });
+  });
+
+  it("shows guidance in Callback URLs when Sign-in is enabled without protected proxy rules", () => {
+    const enabledEmpty = makeSettings({
+      signin: {
+        enabled: true,
+        provider_route_id: 1,
+        provider_host: "auth.home.example.com",
+        issuer_url: "https://auth.home.example.com",
+        client_id: "pocket-client",
+        client_secret_set: true,
+        gate_label: "signin",
+        callback_urls: [],
+      },
+    });
+    render(DomainPageHarness, {
+      props: {
+        client: setupClient({
+          settings: enabledEmpty,
+          signinStatus: { state: "running", recent_errors: [] },
+        }),
+      },
+    });
+
+    const signin = within(document.getElementById("signin")!);
+    expect(signin.getByText("Callback URLs")).toBeTruthy();
+    expect(signin.getByText("Turn on Require Sign-in on any proxy rule to see its callback URL.")).toBeTruthy();
+    expect(signin.getByRole("link", { name: "Manage Proxy Rules" }).getAttribute("href")).toBe("/settings/proxy-rules");
   });
 
   it("shows sign-in callback URLs with copy buttons, live gate status, and recent errors", async () => {

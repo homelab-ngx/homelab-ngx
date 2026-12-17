@@ -3,7 +3,7 @@
   import { api, call } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
-  import { changed, signinPill, type HostSettings, type SigninStatus } from "#lib/host.ts";
+  import { changed, primaryDomain, signinPill, type HostSettings, type SigninStatus } from "#lib/host.ts";
   import type { HostRoute } from "#lib/routes.ts";
   import HostCard from "./HostCard.svelte";
 
@@ -43,6 +43,9 @@
   );
   const signinRouteCount = $derived(routes.filter((r) => r.require_signin).length);
   const gatePill = $derived(signinPill(status, settings.signin.enabled));
+  const primaryName = $derived(primaryDomain(settings.domain)?.name ?? "");
+  const effectiveGateLabel = $derived(draft.gateLabel.trim().toLowerCase() || "signin");
+  const gatePreview = $derived(primaryName ? `https://${effectiveGateLabel}.${primaryName}` : "");
 
   const problem = $derived.by(() => {
     const label = draft.gateLabel.trim().toLowerCase();
@@ -93,8 +96,8 @@
     <Pill tone={gatePill.tone}>{gatePill.word}</Pill>
   {/snippet}
 
-  <div class="grid gap-3 sm:grid-cols-2">
-    <div class="grid gap-1 sm:col-span-2">
+  <div class="grid gap-4">
+    <div class="grid max-w-md gap-1">
       <div class="text-muted">
         <Help label="Provider Proxy Rule">Proxy rule serving your OIDC provider stack. Its https:// address is used as the issuer.</Help>
       </div>
@@ -108,47 +111,57 @@
 
     {#if providerId > 0}
       {#if issuerPreview}
-        <div class="grid gap-0.5 sm:col-span-2">
+        <div class="grid gap-0.5">
           <span class="label">Issuer</span>
-          <span>{issuerPreview}</span>
+          <span class="truncate">{issuerPreview}</span>
         </div>
       {/if}
-      <div class="grid gap-1">
-        <label for="{id}-client-id" class="text-muted">Client ID</label>
-        <input
-          id="{id}-client-id"
-          class="input"
-          autocomplete="off"
-          bind:value={draft.clientId}
-        />
-      </div>
-      <div class="grid gap-1">
-        <label for="{id}-client-secret" class="text-muted">Client Secret</label>
-        <input
-          id="{id}-client-secret"
-          class="input"
-          type="password"
-          autocomplete="new-password"
-          placeholder={settings.signin.client_secret_set ? "Stored; type to replace" : ""}
-          bind:value={draft.clientSecret}
-        />
+      <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
+        <div class="grid gap-1">
+          <label for="{id}-client-id" class="text-muted">Client ID</label>
+          <input
+            id="{id}-client-id"
+            class="input"
+            autocomplete="off"
+            bind:value={draft.clientId}
+          />
+        </div>
+        <div class="grid gap-1">
+          <label for="{id}-client-secret" class="text-muted">Client Secret</label>
+          <input
+            id="{id}-client-secret"
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            placeholder={settings.signin.client_secret_set ? "Stored; type to replace" : ""}
+            bind:value={draft.clientSecret}
+          />
+        </div>
       </div>
     {/if}
 
-    <div class="grid gap-1 sm:col-span-2">
-      <div class="flex items-baseline justify-between gap-2">
+    <div class="grid gap-1">
+      <div class="flex max-w-xs items-baseline justify-between gap-2">
         <div class="text-muted">
           <Help label="Gate Label">Reserved DNS label in every domain for the sign-in gate, such as signin.example.com.</Help>
         </div>
-        <span class="text-xs text-muted">optional</span>
+        <span class="text-xs text-muted">(optional)</span>
       </div>
-      <input
-        aria-label="Gate Label"
-        class="input"
-        autocomplete="off"
-        placeholder="signin"
-        bind:value={draft.gateLabel}
-      />
+      <div class="flex flex-wrap items-center gap-1.5">
+        <input
+          aria-label="Gate Label"
+          class="input max-w-xs"
+          autocomplete="off"
+          placeholder="signin"
+          bind:value={draft.gateLabel}
+        />
+        {#if primaryName}
+          <span class="truncate text-xs text-muted">.{primaryName}</span>
+        {/if}
+      </div>
+      {#if gatePreview}
+        <p class="truncate text-xs text-muted">{gatePreview}</p>
+      {/if}
     </div>
   </div>
 </HostCard>

@@ -51,7 +51,11 @@ describe("DomainCard", () => {
     expect(screen.getByText("local.example.net")).toBeTruthy();
     expect(screen.getByText("Primary")).toBeTruthy();
     expect(screen.getByText("Secondary")).toBeTruthy();
-    expect(screen.getByText("homelab.home.example.com")).toBeTruthy();
+    expect(screen.getAllByText("Set").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Local").length).toBeGreaterThan(0);
+    expect(screen.getByText("https://homelab.home.example.com")).toBeTruthy();
+    expect(screen.getByText(".home.example.com")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "Add Domain" }));
     const domainInput = screen.getByLabelText("Domain");
@@ -131,7 +135,7 @@ describe("DomainCard", () => {
     render(DomainCard, { props: { settings: initial, readOnly: false, onSaved } });
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions for home.example.com" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Domain…" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Domain" }));
     expect(await screen.findByText(/The dashboard moves to lab\.pub\.example\.net\./)).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -162,9 +166,10 @@ describe("DomainCard", () => {
 
     render(DomainCard, { props: { settings: initial, readOnly: false, onSaved } });
 
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     await fireEvent.input(screen.getByLabelText("Dashboard Name"), { target: { value: "panel" } });
-    expect(screen.getByText("panel.home.example.com")).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByText("https://panel.home.example.com")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() =>
       expect(put).toHaveBeenCalledWith("/host-settings/domain", {
@@ -180,6 +185,22 @@ describe("DomainCard", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  it("renders sentence-case credentials pills for set, missing, and local domains", () => {
+    const initial = makeSettings({
+      dashboard_label: "homelab",
+      domains: [
+        { name: "home.example.com", dns_provider: "cloudflare", dns_credentials_set: true },
+        { name: "missing.example.org", dns_provider: "porkbun", dns_credentials_set: false },
+        { name: "local.example.net", dns_provider: "", dns_credentials_set: false },
+      ],
+    });
+    render(DomainCard, { props: { settings: initial, readOnly: false, onSaved: vi.fn() } });
+
+    expect(screen.getAllByText("Set").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Missing").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Local").length).toBeGreaterThan(0);
+  });
+
   it("hides mutation controls when NixOS-managed (readOnly)", () => {
     const nixSettings = makeSettings(
       {
@@ -191,7 +212,10 @@ describe("DomainCard", () => {
     render(DomainCard, { props: { settings: nixSettings, readOnly: true, onSaved: vi.fn() } });
 
     expect(screen.getByText("home.example.com")).toBeTruthy();
+    expect(screen.getByText("https://homelab.home.example.com")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add Domain" })).toBeNull();
     expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
+    expect(screen.queryByLabelText("Dashboard Name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 });

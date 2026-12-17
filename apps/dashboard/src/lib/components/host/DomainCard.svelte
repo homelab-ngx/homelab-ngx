@@ -14,7 +14,6 @@
     type HostSettings,
   } from "#lib/host.ts";
   import DomainForm from "./DomainForm.svelte";
-  import HostCard from "./HostCard.svelte";
 
   interface Props {
     settings: HostSettings;
@@ -39,6 +38,10 @@
 
   const storedLabel = () => settings.domain.dashboard_label;
   let dashboardLabel = $state(untrack(storedLabel));
+  let savingLabel = $state(false);
+  let labelError = $state("");
+  const primaryName = $derived(domains[0]?.name ?? "");
+  const labelDirty = $derived(changed(dashboardLabel, storedLabel()));
   const previewDashboard = $derived(dashboardHost({ domains, dashboard_label: dashboardLabel }));
 
   function openAdd() {
@@ -98,17 +101,27 @@
     }
   }
 
-  async function applyDashboardLabel() {
-    onSaved(
-      await call<HostSettings>(
-        api.PUT("/host-settings/domain", {
-          body: {
-            dashboard_label: dashboardLabel,
-            domains: domainPayload(domains),
-          },
-        }),
-      ),
-    );
+  async function applyDashboardLabel(e: SubmitEvent) {
+    e.preventDefault();
+    if (!labelDirty || savingLabel) return;
+    savingLabel = true;
+    labelError = "";
+    try {
+      onSaved(
+        await call<HostSettings>(
+          api.PUT("/host-settings/domain", {
+            body: {
+              dashboard_label: dashboardLabel,
+              domains: domainPayload(domains),
+            },
+          }),
+        ),
+      );
+    } catch (err) {
+      labelError = describe(err);
+    } finally {
+      savingLabel = false;
+    }
   }
 
   function rowItems(d: Domain, i: number): MenuItem[] {
@@ -121,123 +134,135 @@
         onSelect: () => void makePrimary(i),
       });
     }
-    items.push({ label: "Remove Domain…", danger: true, onSelect: () => (removeIndex = i) });
+    items.push({ label: "Remove Domain", danger: true, onSelect: () => (removeIndex = i) });
     return items;
   }
 
   function certPill(d: Domain): { tone: "ok" | "warn" | "idle"; word: string } {
-    if (!d.dns_provider) return { tone: "idle", word: "local" };
-    if (d.dns_credentials_set) return { tone: "ok", word: "set" };
-    return { tone: "warn", word: "missing" };
+    if (!d.dns_provider) return { tone: "idle", word: "Local" };
+    if (d.dns_credentials_set) return { tone: "ok", word: "Set" };
+    return { tone: "warn", word: "Missing" };
   }
 </script>
 
-<div class="grid gap-6">
-  <section>
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="text-base font-semibold tracking-tight md:text-lg">Domains</h2>
-        <p class="mt-1 text-xs text-muted">Wildcard domains and certificates served by Caddy.</p>
-      </div>
-      {#if !readOnly}
-        <button type="button" class="btn btn-primary btn-sm" onclick={openAdd}>Add Domain</button>
-      {/if}
+<section>
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 class="text-base font-semibold tracking-tight md:text-lg">Domains</h2>
+      <p class="mt-1 text-xs text-muted">Wildcard domains and certificates served by Caddy.</p>
     </div>
-
-    {#if error}
-      <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+    {#if !readOnly}
+      <button type="button" class="btn btn-primary btn-sm" onclick={openAdd}>Add Domain</button>
     {/if}
+  </div>
 
-    {#if domains.length === 0}
-      <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No domains have been added.</p>
-    {:else}
-      <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table class="w-full border-collapse text-left">
-          <thead>
-            <tr class="border-b border-line bg-sunken">
-              <th class="label px-3 py-2">Domain</th>
-              <th class="label px-3 py-2">
-                <Help label="Role">
-                  The primary domain serves the dashboard, the HTTP redirect, and stack routes. Other domains wait for routes.
-                </Help>
-              </th>
-              <th class="label px-3 py-2 max-sm:hidden">DNS Provider</th>
-              <th class="label px-3 py-2 max-sm:hidden">Credentials</th>
-              {#if !readOnly}<th class="w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
-            </tr>
-          </thead>
-          <tbody>
-            {#each domains as d, i (d.name)}
-              {@const cert = certPill(d)}
-              <tr class="border-t border-line first:border-t-0">
-                <td class="px-3 py-2.5">
-                  <div class="font-medium">{d.name}</div>
-                  <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs sm:hidden">
-                    <dt class="text-muted">DNS Provider</dt>
-                    <dd>{d.dns_provider ? DNS_LABEL[d.dns_provider] : "Local"}</dd>
-                    <dt class="text-muted">Credentials</dt>
-                    <dd><Pill tone={cert.tone}>{cert.word}</Pill></dd>
-                  </dl>
-                </td>
-                <td class="px-3 py-2.5">
-                  {#if i === 0}
-                    <span class="font-medium text-accent">Primary</span>
-                  {:else}
-                    <span class="text-muted">Secondary</span>
-                  {/if}
-                </td>
-                <td class="px-3 py-2.5 max-sm:hidden">
-                  {#if d.dns_provider}
-                    {DNS_LABEL[d.dns_provider]}
-                  {:else}
-                    <span class="text-muted">Local</span>
-                  {/if}
-                </td>
-                <td class="px-3 py-2.5 max-sm:hidden">
-                  <Pill tone={cert.tone}>{cert.word}</Pill>
-                </td>
-                {#if !readOnly}
-                  <td class="px-3 py-2.5 text-right">
-                    <RowMenu name={d.name} items={rowItems(d, i)} />
-                  </td>
+  {#if error}
+    <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+  {/if}
+
+  {#if domains.length === 0}
+    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No domains have been added.</p>
+  {:else}
+    <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
+      <table class="w-full border-collapse text-left">
+        <thead>
+          <tr class="border-b border-line bg-sunken">
+            <th class="label px-3 py-2">Domain</th>
+            <th class="label px-3 py-2">
+              <Help label="Role">
+                The primary domain serves the dashboard, the HTTP redirect, and stack routes. Other domains wait for routes.
+              </Help>
+            </th>
+            <th class="label px-3 py-2 max-sm:hidden">DNS Provider</th>
+            <th class="label px-3 py-2 max-sm:hidden">Credentials</th>
+            {#if !readOnly}<th class="w-10 px-3 py-2"><span class="sr-only">Actions</span></th>{/if}
+          </tr>
+        </thead>
+        <tbody>
+          {#each domains as d, i (d.name)}
+            {@const cert = certPill(d)}
+            <tr class="border-t border-line first:border-t-0">
+              <td class="px-3 py-2.5">
+                <div class="font-medium">{d.name}</div>
+                <dl class="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs sm:hidden">
+                  <dt class="text-muted">DNS Provider</dt>
+                  <dd>{d.dns_provider ? DNS_LABEL[d.dns_provider] : "Local"}</dd>
+                  <dt class="text-muted">Credentials</dt>
+                  <dd><Pill tone={cert.tone}>{cert.word}</Pill></dd>
+                </dl>
+              </td>
+              <td class="px-3 py-2.5">
+                {#if i === 0}
+                  <span class="font-medium text-accent">Primary</span>
+                {:else}
+                  <span class="text-muted">Secondary</span>
                 {/if}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-  </section>
-
-  {#if domains.length > 0 || dashboardLabel}
-    <div class="border-t border-line/60 pt-5">
-      <HostCard
-        flat
-        title="Dashboard Address"
-        subtitle="The dashboard is served only on the primary domain."
-        {readOnly}
-        dirty={changed(dashboardLabel, storedLabel())}
-        apply={applyDashboardLabel}
-        reset={() => (dashboardLabel = storedLabel())}
-      >
-        <div class="grid max-w-sm gap-1">
-          <div class="text-muted">
-            <Help label="Dashboard Name">The dashboard is served at this name under the primary domain.</Help>
-          </div>
-          <input
-            id="{id}-label"
-            aria-label="Dashboard Name"
-            class="input"
-            autocomplete="off"
-            placeholder="homelab"
-            bind:value={dashboardLabel}
-          />
-          {#if previewDashboard}<span class="text-xs text-muted">{previewDashboard}</span>{/if}
-        </div>
-      </HostCard>
+              </td>
+              <td class="px-3 py-2.5 max-sm:hidden">
+                {#if d.dns_provider}
+                  {DNS_LABEL[d.dns_provider]}
+                {:else}
+                  <span class="text-muted">Local</span>
+                {/if}
+              </td>
+              <td class="px-3 py-2.5 max-sm:hidden">
+                <Pill tone={cert.tone}>{cert.word}</Pill>
+              </td>
+              {#if !readOnly}
+                <td class="px-3 py-2.5 text-right">
+                  <RowMenu name={d.name} items={rowItems(d, i)} />
+                </td>
+              {/if}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
   {/if}
-</div>
+
+  {#if domains.length > 0 || dashboardLabel}
+    <div class="mt-4 rounded-lg border border-line bg-surface px-4 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="font-medium">
+            <Help label="Dashboard Address">The dashboard is served at this address under the primary domain.</Help>
+          </div>
+          {#if previewDashboard}
+            <p class="mt-0.5 truncate text-xs text-muted">https://{previewDashboard}</p>
+          {:else if readOnly && dashboardLabel}
+            <p class="mt-0.5 truncate text-xs text-muted">{dashboardLabel}</p>
+          {/if}
+        </div>
+        {#if !readOnly}
+          <form onsubmit={applyDashboardLabel} class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <input
+                id="{id}-label"
+                aria-label="Dashboard Name"
+                class="input w-40"
+                autocomplete="off"
+                placeholder="homelab"
+                disabled={savingLabel}
+                bind:value={dashboardLabel}
+              />
+              {#if primaryName}
+                <span class="truncate text-xs text-muted">.{primaryName}</span>
+              {/if}
+            </div>
+            {#if labelDirty}
+              <button type="submit" class="btn btn-primary btn-sm" disabled={savingLabel}>
+                {savingLabel ? "Saving…" : "Save"}
+              </button>
+            {/if}
+          </form>
+        {/if}
+      </div>
+      {#if labelError}
+        <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{labelError}</p>
+      {/if}
+    </div>
+  {/if}
+</section>
 
 {#if formOpen}
   <DomainForm
