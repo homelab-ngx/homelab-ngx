@@ -7,7 +7,6 @@
   import { busy, fetchUpdates, keys, markStale, poll, servicesQuery, stackQuery } from "#lib/api/queries.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import { GRANT_KIND_LABEL } from "#lib/components/GrantsTable.svelte";
-  import Help from "#lib/components/Help.svelte";
   import HistoryTable from "#lib/components/HistoryTable.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import OperationCard from "#lib/components/OperationCard.svelte";
@@ -15,7 +14,6 @@
   import ReviewDialog from "#lib/components/ReviewDialog.svelte";
   import ServicesTable from "#lib/components/ServicesTable.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
-  import Switch from "#lib/components/Switch.svelte";
   import { bytes, cpu, shortRev, stamp } from "#lib/format.ts";
   import { serviceDisplayName } from "#lib/stack-wizard.ts";
   import {
@@ -116,20 +114,6 @@
   const restart = op(() => call<Stack>(api.POST("/stacks/{name}/restart", path())));
   const update = op(() => call<Stack>(api.POST("/stacks/{name}/update", path())));
 
-  const autostart = createMutation(() => ({
-    mutationFn: (on: boolean) => call<Stack>(api.PATCH("/stacks/{name}", { ...path(), body: { autostart: on } })),
-    onMutate: () => (actionError = null),
-    onSuccess: (s: Stack) => client.setQueryData(keys.stack(name), s),
-    onError: setError,
-    onSettled: refresh,
-  }));
-  const quiet = createMutation(() => ({
-    mutationFn: (v: Stack["quiet_updates"]) => call<Stack>(api.PATCH("/stacks/{name}", { ...path(), body: { quiet_updates: v } })),
-    onMutate: () => (actionError = null),
-    onSuccess: (s: Stack) => client.setQueryData(keys.stack(name), s),
-    onError: setError,
-    onSettled: refresh,
-  }));
   const rollback = createMutation(() => ({
     mutationFn: (generation: number) => call(api.POST("/stacks/{name}/rollback", { ...path(), body: { generation } })),
     onMutate: () => (rollbackActionError = null),
@@ -412,18 +396,22 @@
     >
       <div class="px-4 py-3">
         <dt class="label">CPU</dt>
-        <dd class="mt-1 text-base font-semibold {s.running ? '' : 'text-muted'}">{s.running ? cpu(s.usage?.cpu_percent) : "–"}</dd>
+        <dd class="mt-1 text-lg md:text-xl font-semibold tracking-tight {s.running ? '' : 'text-muted'}">
+          {s.running ? cpu(s.usage?.cpu_percent) : "–"}
+        </dd>
+        {#if s.running && serviceCounts.total > 0}
+          <dd class="mt-0.5 text-xs text-muted">{serviceCounts.active} of {serviceCounts.total} active</dd>
+        {/if}
       </div>
       <div class="border-l border-line px-4 py-3">
         <dt class="label">Memory</dt>
-        <dd class="mt-1 text-base font-semibold {s.running ? '' : 'text-muted'}">{s.running ? bytes(s.usage?.memory_bytes) : "–"}</dd>
+        <dd class="mt-1 text-lg md:text-xl font-semibold tracking-tight {s.running ? '' : 'text-muted'}">
+          {s.running ? bytes(s.usage?.memory_bytes) : "–"}
+        </dd>
       </div>
       <div class="border-t border-line px-4 py-3 sm:border-t-0 sm:border-l">
         <dt class="label">Uptime</dt>
-        <dd
-          class="mt-1 text-base font-semibold {s.running && !s.frozen ? '' : 'text-muted'}"
-          title={s.running && !s.frozen && s.started_at ? `Started ${stamp(s.started_at)}` : undefined}
-        >
+        <dd class="mt-1 text-lg md:text-xl font-semibold tracking-tight {s.running && !s.frozen ? '' : 'text-muted'}">
           {#if s.frozen}
             Frozen
           {:else if !s.running}
@@ -432,10 +420,13 @@
             {stackUptime(s, nowMs) || "–"}
           {/if}
         </dd>
+        {#if s.running && !s.frozen && s.started_at}
+          <dd class="mt-0.5 truncate text-xs text-muted" title={`Started ${stamp(s.started_at)}`}>Started {stamp(s.started_at)}</dd>
+        {/if}
       </div>
       <div class="border-t border-l border-line px-4 py-3 sm:border-t-0">
         <dt class="label">Address</dt>
-        <dd class="mt-1 truncate text-base font-semibold {s.address ? '' : 'text-muted'}" title={s.address || undefined}>
+        <dd class="mt-1 truncate text-lg md:text-xl font-semibold tracking-tight {s.address ? '' : 'text-muted'}" title={s.address || undefined}>
           {s.address || "–"}
         </dd>
       </div>
@@ -456,14 +447,16 @@
 
     <section aria-labelledby="details-h" class="overflow-hidden rounded-lg border border-line bg-surface">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h2 id="details-h" class="text-base md:text-lg font-semibold tracking-tight">Details &amp; Runtime</h2>
+        <h2 id="details-h" class="text-base md:text-lg font-semibold tracking-tight">Details</h2>
         {#if showVersions}
-          <button type="button" class="link text-xs font-medium" onclick={() => (versionsOpen = true)}>View Versions</button>
+          <button type="button" class="link text-xs font-medium" onclick={() => (versionsOpen = true)}>
+            {gen ? `Versions (v${gen.id})` : "View Versions"}
+          </button>
         {/if}
       </div>
       <div class="grid grid-cols-1 divide-y divide-line md:grid-cols-2 md:divide-x md:divide-y-0">
         <div class="p-4">
-          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 tabular-nums" aria-labelledby="details-h">
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 tabular-nums">
             {#if src.name}
               <dt class="text-muted">Source</dt>
               <dd class="min-w-0 break-words">
@@ -495,48 +488,28 @@
           </dl>
         </div>
 
-        <div class="flex flex-col gap-4 p-4">
-          {#if s.app_data || s.app_versions?.length}
-            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 tabular-nums">
-              {#if s.app_data}
-                <dt class="text-muted">App Data</dt>
-                <dd class="min-w-0 break-words">
-                  {#if s.app_data.path}
-                    {s.app_data.path}{#if s.app_data.on_system}<span class="text-muted"> (system disk)</span>{/if}
-                  {:else if s.app_data.state === "waiting"}
-                    <span class="text-warn">Waiting for {s.app_data.array || "storage"}</span>
-                  {:else}
-                    <span class="text-bad">Missing</span>
-                  {/if}
-                </dd>
-              {/if}
-              {#if s.app_versions?.length}
-                <dt class="text-muted">Apps</dt>
-                <dd class="min-w-0 break-words">{s.app_versions.map((a) => `${a.name} ${a.version}`).join(", ")}</dd>
-              {/if}
-            </dl>
-          {/if}
-          <div class="flex flex-col gap-3 {s.app_data || s.app_versions?.length ? 'border-t border-line pt-3' : ''}">
-            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <Help label="Autostart">Automatically starts the stack when the host boots.</Help>
-              <Switch checked={s.autostart} label="Autostart" disabled={autostart.isPending} onChange={(on) => autostart.mutate(on)} />
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <Help label="Quiet Updates">Dependency-only updates, at night, at most weekly.</Help>
-              <select
-                id="quiet-updates"
-                aria-label="Quiet Updates"
-                class="input w-auto"
-                disabled={quiet.isPending}
-                value={s.quiet_updates}
-                onchange={(e) => quiet.mutate(e.currentTarget.value as Stack["quiet_updates"])}
-              >
-                <option value="default">Host setting</option>
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
-            </div>
-          </div>
+        <div class="p-4">
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 tabular-nums">
+            {#if s.app_data}
+              <dt class="text-muted">App Data</dt>
+              <dd class="min-w-0 break-words">
+                {#if s.app_data.path}
+                  {s.app_data.path}{#if s.app_data.on_system}<span class="text-muted"> (system disk)</span>{/if}
+                {:else if s.app_data.state === "waiting"}
+                  <span class="text-warn">Waiting for {s.app_data.array || "storage"}</span>
+                {:else}
+                  <span class="text-bad">Missing</span>
+                {/if}
+              </dd>
+            {/if}
+            <dt class="text-muted">Autostart</dt>
+            <dd class="flex flex-wrap items-baseline">
+              <span>{s.autostart ? "On" : "Off"}</span>
+              <a class="link ml-2 text-xs font-medium" href="/stacks/{name}/settings#runtime">Edit</a>
+            </dd>
+            <dt class="text-muted">Quiet Updates</dt>
+            <dd>{s.quiet_updates === "on" ? "On" : s.quiet_updates === "off" ? "Off" : "Host setting"}</dd>
+          </dl>
         </div>
       </div>
     </section>

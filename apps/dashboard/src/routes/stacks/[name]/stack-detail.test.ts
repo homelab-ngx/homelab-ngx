@@ -237,12 +237,13 @@ function setup(
 }
 
 describe("Stack detail (Version A)", () => {
-  it("renders breadcrumb, header controls, underlined tabs, 4-cell metrics strip, services card, and details & runtime", () => {
+  it("renders breadcrumb, header controls, text-only tabs, 4-cell metrics strip, services card, and read-only details", () => {
     setup(baseStack());
 
     // Breadcrumb & header identity
     const stacksLink = screen.getByRole("link", { name: "Stacks" });
     expect(stacksLink.getAttribute("href")).toBe("/stacks");
+    expect(stacksLink.closest("p")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Stacks /");
     const header = document.querySelector("header")!;
     expect(within(header).getByRole("heading", { level: 1, name: "Photos" })).toBeTruthy();
     expect(within(header).getByText("Running")).toBeTruthy();
@@ -256,22 +257,40 @@ describe("Stack detail (Version A)", () => {
     expect(screen.getByRole("button", { name: "Shell" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "More actions for Photos" })).toBeTruthy();
 
-    // Full-width tabs
+    // Full-width text-only tabs (no icons, no vertical divider)
     const navEl = screen.getByRole("navigation", { name: "Stack" });
     const tabLinks = within(navEl).getAllByRole("link");
-    expect(tabLinks.map((a) => a.textContent?.trim())).toEqual(["Overview", "Logs", "Settings", "Network & Grants", "Source Code"]);
+    expect(tabLinks.map((a) => a.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Overview",
+      "Logs",
+      "Settings",
+      "Network & Grants 1",
+      "Source Code",
+    ]);
+    expect(navEl.querySelectorAll("svg").length).toBe(0);
+    expect(navEl.querySelector(".border-l")).toBeNull();
     expect(within(navEl).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe("page");
 
-    // 4-cell metrics strip
+    // 4-cell metrics strip with scaled values and subtitles
     const metrics = screen.getByLabelText("Runtime metrics");
     expect(within(metrics).getByText("CPU")).toBeTruthy();
-    expect(within(metrics).getByText("4%")).toBeTruthy();
+    const cpuValue = within(metrics).getByText("4%");
+    expect(cpuValue.className).toContain("text-lg");
+    expect(cpuValue.className).toContain("md:text-xl");
+    expect(within(metrics).getByText("2 of 2 active")).toBeTruthy();
     expect(within(metrics).getByText("Memory")).toBeTruthy();
-    expect(within(metrics).getByText("2.4 GB")).toBeTruthy();
+    const memValue = within(metrics).getByText("2.4 GB");
+    expect(memValue.className).toContain("text-lg");
+    expect(memValue.className).toContain("md:text-xl");
     expect(within(metrics).getByText("Uptime")).toBeTruthy();
-    expect(within(metrics).getByText("3 h 15 min")).toBeTruthy();
+    const uptimeValue = within(metrics).getByText("3 h 15 min");
+    expect(uptimeValue.className).toContain("text-lg");
+    expect(uptimeValue.className).toContain("md:text-xl");
+    expect(within(metrics).getByText(/^Started /)).toBeTruthy();
     expect(within(metrics).getByText("Address")).toBeTruthy();
-    expect(within(metrics).getByText("10.99.0.10")).toBeTruthy();
+    const addrValue = within(metrics).getByText("10.99.0.10");
+    expect(addrValue.className).toContain("text-lg");
+    expect(addrValue.className).toContain("md:text-xl");
 
     // Services card with View Logs link
     const servicesHeading = screen.getByRole("heading", { level: 2, name: "Services" });
@@ -279,17 +298,24 @@ describe("Stack detail (Version A)", () => {
     expect(within(servicesSection).getByText("2 of 2 active")).toBeTruthy();
     expect(within(servicesSection).getByRole("link", { name: "View Logs" }).getAttribute("href")).toBe("/stacks/photos/logs");
 
-    // Details & Runtime 2-column card
-    const detailsHeading = screen.getByRole("heading", { level: 2, name: "Details & Runtime" });
+    // Read-only Details 2-column card
+    expect(screen.queryByRole("heading", { level: 2, name: "Details & Runtime" })).toBeNull();
+    const detailsHeading = screen.getByRole("heading", { level: 2, name: "Details" });
     const detailsSection = detailsHeading.closest("section")!;
-    expect(within(detailsSection).getByRole("button", { name: "View Versions" })).toBeTruthy();
+    expect(within(detailsSection).getByRole("button", { name: "Versions (v14)" })).toBeTruthy();
     expect(within(detailsSection).getByRole("link", { name: "homelab-ngx/stack-immich" })).toBeTruthy();
     expect(within(detailsSection).getByText("abcdef1")).toBeTruthy();
     expect(within(detailsSection).getByText("main")).toBeTruthy();
     expect(within(detailsSection).getByText("/cache/photos")).toBeTruthy();
-    expect(within(detailsSection).getByText("Immich 2.1.0")).toBeTruthy();
-    expect(within(detailsSection).getByRole("switch", { name: "Autostart" })).toBeTruthy();
-    expect(within(detailsSection).getByRole("combobox", { name: "Quiet Updates" })).toBeTruthy();
+    expect(within(detailsSection).queryByText("Apps")).toBeNull();
+    expect(within(detailsSection).queryByText("Immich 2.1.0")).toBeNull();
+    expect(within(detailsSection).getByText("Autostart")).toBeTruthy();
+    expect(within(detailsSection).getByText("On")).toBeTruthy();
+    expect(within(detailsSection).getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/stacks/photos/settings#runtime");
+    expect(within(detailsSection).getByText("Quiet Updates")).toBeTruthy();
+    expect(within(detailsSection).getByText("Host setting")).toBeTruthy();
+    expect(within(detailsSection).queryByRole("switch", { name: "Autostart" })).toBeNull();
+    expect(within(detailsSection).queryByRole("combobox", { name: "Quiet Updates" })).toBeNull();
   });
 
   it("shows the update band on Overview without duplicating UpdateChip in the header, and shows UpdateChip on other tabs", () => {
@@ -327,14 +353,19 @@ describe("Stack detail (Version A)", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Shell" })).toBeNull();
     expect(screen.getByRole("link", { name: /photos\.home\.example/ }).className).toContain("opacity-60");
-    expect(within(screen.getByLabelText("Runtime metrics")).getAllByText("Frozen").length).toBeGreaterThan(0);
+    const frozenMetrics = screen.getByLabelText("Runtime metrics");
+    expect(within(frozenMetrics).getAllByText("Frozen").length).toBeGreaterThan(0);
+    expect(within(frozenMetrics).queryByText(/^Started /)).toBeNull();
 
     cleanup();
     setup(baseStack({ running: false, frozen: false, health: { state: "stopped", active: 0, total: 2, failed: [] } }));
     expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Shell" })).toBeNull();
-    expect(within(screen.getByLabelText("Runtime metrics")).getAllByText("Stopped").length).toBeGreaterThan(0);
+    const stoppedMetrics = screen.getByLabelText("Runtime metrics");
+    expect(within(stoppedMetrics).getAllByText("Stopped").length).toBeGreaterThan(0);
+    expect(within(stoppedMetrics).queryByText(/active$/)).toBeNull();
+    expect(within(stoppedMetrics).queryByText(/^Started /)).toBeNull();
   });
 
   it("opens Freeze, Rename Stack, Remove Stack from header menu and Versions from ?versions=1", async () => {
@@ -363,28 +394,93 @@ describe("Stack detail (Version A)", () => {
     expect((screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("sends PATCH /stacks/{name} when toggling Autostart and changing Quiet Updates", async () => {
-    const patch = vi.spyOn(api, "PATCH").mockResolvedValue({
-      data: baseStack({ autostart: false, quiet_updates: "on" }),
-      response: new Response(null, { status: 200 }),
-    } as never);
-
+  it("opens the Versions modal from the Details header button for built and unbuilt attempts", async () => {
     setup(baseStack());
+    await fireEvent.click(screen.getByRole("button", { name: "Versions (v14)" }));
+    expect(await screen.findByText("Versions of Photos")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
-    await fireEvent.click(screen.getByRole("switch", { name: "Autostart" }));
-    await vi.waitFor(() =>
-      expect(patch).toHaveBeenCalledWith("/stacks/{name}", {
-        params: { path: { name: "photos" } },
-        body: { autostart: false },
-      }),
-    );
+    cleanup();
+    const unbuiltAttempt = {
+      id: 1,
+      stack: "photos",
+      kind: "install",
+      from_generation: 0,
+      to_generation: 0,
+      rev: "abcdef1234567890abcdef1234567890abcdef12",
+      started_at: "2026-12-10T10:00:00Z",
+      result: "build_failed",
+      reason: "build failed",
+      changes: [],
+    } as unknown as StackUpdate;
+    setup(baseStack({ generation: 0, generations: [] }), { updates: [unbuiltAttempt] });
+    const viewBtn = screen.getByRole("button", { name: "View Versions" });
+    await fireEvent.click(viewBtn);
+    expect(await screen.findByText("Versions of Photos")).toBeTruthy();
+  });
 
-    await fireEvent.change(screen.getByRole("combobox", { name: "Quiet Updates" }), { target: { value: "on" } });
-    await vi.waitFor(() =>
-      expect(patch).toHaveBeenCalledWith("/stacks/{name}", {
-        params: { path: { name: "photos" } },
-        body: { quiet_updates: "on" },
+  it("renders read-only Autostart and Quiet Updates values with an Edit link to settings", () => {
+    setup(baseStack({ autostart: false, quiet_updates: "on" }));
+    const details = screen.getByRole("heading", { level: 2, name: "Details" }).closest("section")!;
+    expect(within(details).getByText("Off")).toBeTruthy();
+    expect(within(details).getByText("On")).toBeTruthy();
+    expect(within(details).getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/stacks/photos/settings#runtime");
+
+    cleanup();
+    setup(baseStack({ autostart: true, quiet_updates: "off" }));
+    const detailsOff = screen.getByRole("heading", { level: 2, name: "Details" }).closest("section")!;
+    expect(within(detailsOff).getByText("On")).toBeTruthy();
+    expect(within(detailsOff).getByText("Off")).toBeTruthy();
+  });
+
+  it("shows Network & Grants count pill and Settings warn mark accurately", () => {
+    const stackWithAccess = baseStack({
+      approved: {
+        at: "2026-12-10T00:00:00Z",
+        rev: "abcdef1234567890abcdef1234567890abcdef12",
+        url: "github:homelab-ngx/stack-immich",
+        manifest: { name: "photos", version: "1.0", health: { units: ["immich.service"] } },
+        grants: [
+          { kind: "route", key: "route:photos", subject: "photos.home.example", fields: [] },
+          { kind: "gpu", key: "gpu", subject: "GPU", fields: [] },
+          { kind: "port", key: "port:2283/tcp", subject: "2283/tcp", fields: [] },
+        ],
+      } as Stack["approved"],
+      declined_grants: ["port:2283/tcp"],
+      links: [{ target: "proxy", direction: "outbound", running: true, updated_at: "2026-12-10T00:00:00Z" }],
+      added_egress: [{ to: "lan", port: 5432, proto: "tcp", updated_at: "2026-12-10T00:00:00Z" }],
+      variables_ready: false,
+    });
+
+    nav.url.href = "http://localhost/stacks/photos/access";
+    setup(stackWithAccess, { showOverview: false });
+    const navEl = screen.getByRole("navigation", { name: "Stack" });
+    const accessTab = within(navEl).getByRole("link", { name: /Network & Grants/ });
+    // 1 host route + 1 active non-route grant (gpu; port declined) + 1 link + 1 added_egress = 4
+    expect(accessTab.textContent?.replace(/\s+/g, " ").trim()).toBe("Network & Grants 4");
+    const countPill = accessTab.querySelector("span.rounded-full")!;
+    expect(countPill.className).toContain("bg-accent-soft");
+    expect(countPill.className).toContain("text-accent");
+    expect(within(navEl).getByRole("link", { name: /Settings/ }).textContent).toContain("needs values");
+
+    cleanup();
+    nav.url.href = "http://localhost/stacks/photos";
+    setup(
+      baseStack({
+        approved: {
+          at: "2026-12-10T00:00:00Z",
+          rev: "abcdef1234567890abcdef1234567890abcdef12",
+          url: "github:homelab-ngx/stack-immich",
+          manifest: { name: "photos", version: "1.0", health: { units: ["immich.service"] } },
+          grants: [],
+        } as Stack["approved"],
+        links: [],
+        added_egress: [],
       }),
+      { routes: [] },
     );
+    const navEmpty = screen.getByRole("navigation", { name: "Stack" });
+    const accessEmpty = within(navEmpty).getByRole("link", { name: "Network & Grants" });
+    expect(accessEmpty.querySelector("span.rounded-full")).toBeNull();
   });
 });

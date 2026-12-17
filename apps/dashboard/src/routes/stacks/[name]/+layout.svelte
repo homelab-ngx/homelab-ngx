@@ -1,17 +1,6 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import {
-    Code,
-    ExternalLink,
-    LayoutDashboard,
-    Play,
-    RotateCcw,
-    ScrollText,
-    Shield,
-    SlidersHorizontal,
-    Square,
-    SquareTerminal,
-  } from "@lucide/svelte";
+  import { ExternalLink, Play, RotateCcw, Square, SquareTerminal } from "@lucide/svelte";
   import { setContext, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
@@ -40,11 +29,11 @@
   const onOverview = $derived(normalizedPath === base);
 
   const tabs = $derived([
-    { href: base, label: "Overview", Icon: LayoutDashboard },
-    { href: `${base}/logs`, label: "Logs", Icon: ScrollText },
-    { href: `${base}/settings`, label: "Settings", Icon: SlidersHorizontal },
-    { href: `${base}/access`, label: "Network & Grants", Icon: Shield },
-    { href: `${base}/source`, label: "Source Code", Icon: Code, separated: true },
+    { href: base, label: "Overview" },
+    { href: `${base}/logs`, label: "Logs" },
+    { href: `${base}/settings`, label: "Settings" },
+    { href: `${base}/access`, label: "Network & Grants" },
+    { href: `${base}/source`, label: "Source Code" },
   ]);
   /** Settings carries a warn mark while a value is missing. */
   const needsValues = $derived(stack.data ? !stack.data.variables_ready : false);
@@ -60,6 +49,14 @@
       : [],
   );
   const routesDim = $derived(stack.data ? !stack.data.running || stack.data.frozen : false);
+  /** Active routes, non-route approved grants, stack links, and added outbound rules. */
+  const accessCount = $derived.by(() => {
+    const s = stack.data;
+    if (!s) return 0;
+    const declined = new Set(s.declined_grants ?? []);
+    const grants = (s.approved?.grants ?? []).filter((g) => g.kind !== "route" && !declined.has(g.key)).length;
+    return links.length + grants + (s.links?.length ?? 0) + (s.added_egress?.length ?? 0);
+  });
 
   let actionError = $state<{ stack: string; message: string } | null>(null);
   const shownError = $derived(actionError?.stack === name ? actionError.message : "");
@@ -150,7 +147,7 @@
   });
 </script>
 
-<p class="text-xs text-muted"><a class="link" href="/stacks">Stacks</a> / {title}</p>
+<p class="text-xs text-muted"><a class="link" href="/stacks">Stacks</a> /</p>
 
 <header class="mt-2 flex flex-wrap items-start justify-between gap-3">
   <div class="flex min-w-0 items-start gap-3">
@@ -246,16 +243,18 @@
   <div bind:this={tabsEl} class="-mb-px flex min-w-0 items-stretch overflow-x-auto">
     {#each tabs as t (t.href)}
       {@const on = normalizedPath === t.href}
-      {#if t.separated}<span class="my-2 mx-1 shrink-0 border-l border-line" aria-hidden="true"></span>{/if}
       <a
         href={t.href}
         aria-current={on ? "page" : undefined}
-        class="flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 font-medium whitespace-nowrap first:pl-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-3 sm:first:pl-0 {on
+        class="flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 font-medium whitespace-nowrap transition-colors first:pl-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-3 sm:first:pl-0 {on
           ? 'border-accent text-accent'
           : 'border-transparent text-muted hover:text-fg'}"
       >
-        <t.Icon class="size-4 max-sm:hidden" aria-hidden="true" />{t.label}
+        <span>{t.label}</span>
         {#if t.label === "Settings" && needsValues}<StatusMark tone="warn" /><span class="sr-only">, needs values</span>{/if}
+        {#if t.label === "Network & Grants" && accessCount > 0}
+          <span class="rounded-full px-1.5 py-px text-xs tabular-nums {on ? 'bg-accent-soft text-accent' : 'bg-sunken text-muted'}">{accessCount}</span>
+        {/if}
       </a>
     {/each}
   </div>
