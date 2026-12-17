@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beforeNavigate, goto } from "$app/navigation";
-import { api, type Draft } from "#lib/api/client.ts";
+import { api, type Draft, type DraftCheck } from "#lib/api/client.ts";
+import { keys } from "#lib/api/queries.ts";
 import Harness from "./DraftEditorHarness.test.svelte";
 
 vi.mock("$app/navigation", () => ({ beforeNavigate: vi.fn(), goto: vi.fn(async () => {}) }));
@@ -24,6 +25,20 @@ const baseDraft = (overrides: Partial<Draft> = {}): Draft =>
     ...overrides,
   }) as Draft;
 
+const largeDraft = () =>
+  baseDraft({
+    files: [
+      { path: "homelab-stack.json", size: manifest.length, binary: false, content: manifest },
+      { path: "flake.nix", size: 2, binary: false, content: "{}" },
+      { path: "modules/app.nix", size: 4, binary: false, content: "{ }\n" },
+      { path: "modules/db.nix", size: 4, binary: false, content: "{ }\n" },
+      { path: "modules/proxy.nix", size: 4, binary: false, content: "{ }\n" },
+      { path: "modules/worker.nix", size: 4, binary: false, content: "{ }\n" },
+      { path: "scripts/init.sh", size: 4, binary: false, content: "#!/bin/sh\n" },
+      { path: "README.md", size: 6, binary: false, content: "# demo\n" },
+    ],
+  });
+
 const ok = (data: unknown, status = 200) => ({ data, response: new Response(null, { status }) }) as never;
 
 beforeEach(() => {
@@ -42,32 +57,42 @@ afterEach(() => {
   vi.mocked(beforeNavigate).mockClear();
 });
 
-const show = (draft = baseDraft()) => render(Harness, { props: { client: new QueryClient(), draft } });
+const show = (draft = baseDraft(), embedded = false, client = new QueryClient()) =>
+  ({ client, ...render(Harness, { props: { client, draft, embedded } }) });
 const typeManifest = (text: string) => fireEvent.input(screen.getByLabelText("homelab-stack.json"), { target: { value: text } });
 
 describe("DraftEditor", () => {
-  it("keeps Install primary while clean and moves primary to Save when dirty", async () => {
+  it("renders standalone header, bottom Save/Discard bar, and moves primary to Save when dirty", async () => {
     show();
-    const saveBtn = screen.getByRole("button", { name: "Saved" });
-    const installBtn = screen.getByRole("button", { name: "Install Stack" });
+    expect(screen.getByRole("link", { name: "Stacks" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "demo" })).toBeTruthy();
+
+    const saveBtn = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    const discardBtn = screen.getByRole("button", { name: "Discard Changes" }) as HTMLButtonElement;
+    const installBtn = screen.getByRole("button", { name: "Install Stack" }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+    expect(discardBtn.disabled).toBe(true);
+    expect(installBtn.disabled).toBe(false);
     expect(installBtn.className).toContain("btn-primary");
-    expect(saveBtn.className).not.toContain("btn-primary");
+    expect(screen.queryByPlaceholderText("What changed")).toBeNull();
 
     await typeManifest('{ "version": 10, "name": "demo" }\n');
-    const dirtySave = screen.getByRole("button", { name: "Save" });
-    expect(dirtySave.className).toContain("btn-primary");
-    expect(screen.getByRole("button", { name: "Install Stack" }).className).not.toContain("btn-primary");
+    expect(saveBtn.disabled).toBe(false);
+    expect(discardBtn.disabled).toBe(false);
+    expect(installBtn.disabled).toBe(true);
+    expect(installBtn.className).not.toContain("btn-primary");
+    expect(screen.getByPlaceholderText("What changed")).toBeTruthy();
+    expect(screen.getByText("1 unsaved")).toBeTruthy();
   });
 
-  it("discards unsaved changes through a confirmation modal", async () => {
+  it("discards unsaved changes through a confirmation modal from the bottom action bar", async () => {
     show();
     await typeManifest('{ "changed": true }\n');
-    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for demo" }), { key: "Enter" });
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Discard Changes" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Discard Changes" }));
     expect(await screen.findByRole("heading", { name: 'Discard Changes to "demo"' })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect((screen.getByLabelText("homelab-stack.json") as HTMLTextAreaElement).value).toBe(manifest);
-    expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("confirms draft deletion in a modal before deleting", async () => {
@@ -122,6 +147,84 @@ describe("DraftEditor", () => {
       }),
     });
     expect((screen.getByLabelText("homelab-stack.json") as HTMLTextAreaElement).value).toBe(formatted);
-    expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("runs Check Draft and Build Draft in the right rail and opens the full log modal", async () => {
+    const checkResult: DraftCheck = {
+      checked_at: "2026-11-26T12:05:00Z",
+      ok: false,
+      saved: true,
+      rev: "abcdef0123",
+      problems: [{ file: "flake.nix", message: "missing output" }],
+    };
+    const builtDraft = baseDraft({
+      build: {
+        rev: "abcdef0123",
+        result: "built",
+        started_at: "2026-11-26T12:06:00Z",
+        finished_at: "2026-11-26T12:06:10Z",
+        log: "build complete line",
+      },
+    });
+    const post = vi.spyOn(api, "POST").mockImplementation(((route: string) => {
+      if (route === "/drafts/{name}/check") return Promise.resolve(ok(checkResult));
+      if (route === "/drafts/{name}/build") return Promise.resolve(ok(builtDraft));
+      return Promise.resolve(ok({}));
+    }) as never);
+
+    const view = show();
+    await fireEvent.click(screen.getByRole("button", { name: "Check Draft" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/drafts/{name}/check", expect.anything()));
+    expect(await screen.findByText("missing output")).toBeTruthy();
+
+    // Clicking the file problem opens flake.nix in the editor.
+    const rail = screen.getByRole("complementary", { name: "Draft tools" });
+    await fireEvent.click(within(rail).getByRole("button", { name: "flake.nix" }));
+    expect(screen.getByLabelText("flake.nix")).toBeTruthy();
+
+    // Build Draft triggers build when clean, updates query cache, and View Full Log shows build log in wide modal.
+    await fireEvent.click(screen.getByRole("button", { name: "Build Draft" }));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/drafts/{name}/build", expect.anything()));
+    await vi.waitFor(() => expect(view.client.getQueryData(keys.draft("demo"))).toEqual(builtDraft));
+    await view.rerender({ client: view.client, draft: builtDraft, embedded: false });
+    await fireEvent.click(screen.getByRole("button", { name: "View Full Log" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check and Build Log" });
+    expect(within(dialog).getByText(/build complete line/)).toBeTruthy();
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    // Dirty edits disable Build Draft.
+    await fireEvent.input(screen.getByLabelText("flake.nix"), { target: { value: "{ x = 1; }" } });
+    expect((screen.getByRole("button", { name: "Build Draft" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("caps attached tabs on large repos, supports quick-picker search, All Files filter, and New File modal", async () => {
+    show(largeDraft());
+    const tablist = screen.getByRole("tablist", { name: "Open files" });
+    expect(within(tablist).getAllByRole("tab")).toHaveLength(5);
+
+    // All Files (8) opens automatically for >4 files and renders a Filter files input.
+    expect(screen.getByRole("button", { name: "All Files (8)" }).getAttribute("aria-expanded")).toBe("true");
+    const railFilter = screen.getByLabelText("Filter files");
+    await fireEvent.input(railFilter, { target: { value: "worker" } });
+    const nav = screen.getByRole("navigation", { name: "Files" });
+    expect(within(nav).getByRole("button", { name: "worker.nix" })).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: "README.md" })).toBeNull();
+
+    // Quick-picker popover filters and switches directly to a file outside the initial 5 tabs.
+    await fireEvent.click(screen.getByRole("button", { name: "Files (8)" }));
+    const popoverFilter = await screen.findAllByLabelText("Filter files");
+    await fireEvent.input(popoverFilter.at(-1)!, { target: { value: "scripts/init" } });
+    await fireEvent.click(await screen.findByRole("button", { name: "scripts/init.sh" }));
+    expect(screen.getByLabelText("scripts/init.sh")).toBeTruthy();
+    expect(within(tablist).getByRole("tab", { name: "scripts/init.sh" }).getAttribute("aria-selected")).toBe("true");
+
+    // + button in tab bar opens New File modal and creates a new file inside the draft.
+    await fireEvent.click(within(tablist.parentElement!).getByRole("button", { name: "New File" }));
+    const newDialog = await screen.findByRole("dialog", { name: "New File" });
+    await fireEvent.input(within(newDialog).getByLabelText("File Path"), { target: { value: "modules/extra.nix" } });
+    await fireEvent.click(within(newDialog).getByRole("button", { name: "Create" }));
+    expect(await screen.findByLabelText("modules/extra.nix")).toBeTruthy();
+    expect(screen.getByText("1 unsaved")).toBeTruthy();
   });
 });

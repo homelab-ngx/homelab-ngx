@@ -1,7 +1,30 @@
+<script lang="ts" module>
+  import { REQUIRED } from "#lib/drafts.ts";
+
+  /** Pick up to maxTabs attached tabs, keeping entry files, changed files, and the open file visible. */
+  export function pickTabs(paths: string[], open: string, changed: string[] = [], maxTabs = 5): string[] {
+    const pathSet = new Set(paths);
+    const pinned = REQUIRED.filter((p) => pathSet.has(p));
+    const pinnedSet = new Set(pinned);
+    const rest = paths.filter((p) => !pinnedSet.has(p)).sort((a, b) => a.localeCompare(b));
+    if (pinned.length + rest.length <= maxTabs) {
+      return [...pinned, ...rest];
+    }
+    const changedSet = new Set(changed);
+    const changedRest = rest.filter((p) => changedSet.has(p));
+    const cleanRest = rest.filter((p) => !changedSet.has(p));
+    const picked = [...pinned, ...changedRest, ...cleanRest].slice(0, maxTabs);
+    if (open && pathSet.has(open) && !picked.includes(open) && maxTabs > 0) {
+      picked[maxTabs - 1] = open;
+    }
+    return picked;
+  }
+</script>
+
 <script lang="ts">
-    import { ChevronDown, ChevronRight, FilePlus } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, FilePlus } from "@lucide/svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
-  import { fileTree, pathProblem, REQUIRED, type Buffer, type TreeRow } from "#lib/drafts.ts";
+  import { fileTree, pathProblem, REQUIRED as DEFAULT_REQUIRED, type Buffer, type TreeRow } from "#lib/drafts.ts";
 
   interface Props {
     /** The editor's files. */
@@ -25,6 +48,8 @@
     onOpen: (path: string) => void;
     /** The files can be read, not made, renamed or deleted. */
     readonly?: boolean;
+    /** Embedded inside an accordion: omit duplicate top heading bar. */
+    embedded?: boolean;
     /** Make an empty file at path. */
     onNew?: (path: string) => void;
     onRename?: (from: string, to: string) => void;
@@ -36,10 +61,11 @@
     expanded,
     onToggle,
     problemOf,
-    required = REQUIRED,
+    required = DEFAULT_REQUIRED,
     open,
     changed,
     readonly = false,
+    embedded = false,
     onOpen,
     onNew,
     onRename,
@@ -47,6 +73,14 @@
   }: Props = $props();
 
   const rows = $derived(given ?? fileTree(Object.keys(buffer)));
+  const fileCount = $derived(rows.filter((r) => r.kind === "file").length);
+  let query = $state("");
+  const visibleRows = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    if (!given) return fileTree(Object.keys(buffer).filter((p) => p.toLowerCase().includes(q)));
+    return rows.filter((r) => r.kind === "file" && r.path.toLowerCase().includes(q));
+  });
 
   /** The name being typed: a new file, or a file's new name. */
   let naming = $state<{ from: string | null; path: string } | null>(null);
@@ -109,19 +143,48 @@
 {/snippet}
 
 <nav aria-label="Files" class="flex min-h-0 flex-1 flex-col">
-  <div class="flex items-center gap-2 border-b border-line bg-sunken px-3 py-1">
-    <h2 class="label">Files</h2>
-    {#if !readonly}
-      <button type="button" class="ml-auto rounded-md p-1 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="New File" title="New File" onclick={startNew}>
-        <FilePlus class="size-4" aria-hidden="true" />
-      </button>
-    {/if}
-  </div>
+  {#if !embedded}
+    <div class="flex items-center gap-2 border-b border-line bg-sunken px-3 py-1">
+      <h2 class="label">Files</h2>
+      {#if !readonly}
+        <button type="button" class="ml-auto rounded-md p-1 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="New File" title="New File" onclick={startNew}>
+          <FilePlus class="size-4" aria-hidden="true" />
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if fileCount > 6 || (embedded && !readonly)}
+    <div class="flex items-center gap-1.5 border-b border-line/70 px-2.5 py-1.5">
+      {#if fileCount > 6}
+        <input
+          type="search"
+          class="input min-w-0 flex-1 py-1 font-sans text-xs"
+          placeholder="Filter files…"
+          aria-label="Filter files"
+          bind:value={query}
+        />
+      {/if}
+      {#if embedded && !readonly}
+        <button
+          type="button"
+          class="btn btn-sm ml-auto shrink-0"
+          aria-label="New File"
+          title="New File"
+          onclick={startNew}
+        >
+          <FilePlus class="size-3.5" aria-hidden="true" />New File
+        </button>
+      {/if}
+    </div>
+  {/if}
   <ul class="min-h-0 flex-1 overflow-auto py-1 font-mono text-xs">
     {#if naming && naming.from === null}
       <li>{@render nameField("Path of New File")}</li>
     {/if}
-    {#each rows as row (row.kind + row.path)}
+    {#if visibleRows.length === 0 && query.trim()}
+      <li class="px-3 py-2 font-sans text-xs text-muted">No matching files.</li>
+    {/if}
+    {#each visibleRows as row (row.kind + row.path)}
       <li>
         {#if row.kind === "folder" && onToggle}
           {@const on = expanded?.has(row.path) ?? false}

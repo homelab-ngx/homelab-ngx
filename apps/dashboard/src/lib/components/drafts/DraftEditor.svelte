@@ -1,37 +1,36 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { Sparkles } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, Plus } from "@lucide/svelte";
+  import { Popover } from "bits-ui";
   import { onDestroy, untrack } from "svelte";
   import { beforeNavigate, goto } from "$app/navigation";
   import { api, call, describe, ProblemError, type Draft, type DraftCheck, type Stack } from "#lib/api/client.ts";
   import { fetchAssistant, keys, markStale } from "#lib/api/queries.ts";
   import CodeEditor from "#lib/components/CodeEditor.svelte";
   import Modal from "#lib/components/Modal.svelte";
+  import Pill, { type Tone } from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
-  import { bufferOf, changesOf, MANIFEST, type Buffer } from "#lib/drafts.ts";
+  import { bufferOf, changesOf, MANIFEST, pathProblem, type Buffer } from "#lib/drafts.ts";
   import { manifestAssist, type SchemaNode } from "#lib/manifest-assist.ts";
   import { NixLanguageServer } from "#lib/lsp.svelte.ts";
   import { isNix } from "#lib/editor.ts";
   import { ago, shortRev } from "#lib/format.ts";
   import AssistantPanel from "./AssistantPanel.svelte";
   import DraftOutput from "./DraftOutput.svelte";
-  import FileList from "./FileList.svelte";
+  import FileList, { pickTabs } from "./FileList.svelte";
 
   interface Props {
     /** The draft as saved; it changes on a save and while a build runs. */
     draft: Draft;
     /**
-     * Shown as a stack's Source code tab: the stack's page has the title and
-     * the way back, so the editor drops its own.
+     * Shown as a stack's Source Code tab: the stack's page has the title and
+     * the way back, so the editor drops its own header.
      */
     embedded?: boolean;
-    /** Files to start from instead of the saved ones: edits a save did not keep. */
-    initial?: Buffer;
-    /** Why those edits are not saved. */
-    initialError?: string;
   }
-  let { draft, embedded = false, initial, initialError = "" }: Props = $props();
+  let { draft, embedded = false }: Props = $props();
 
+  const id = $props.id();
   const client = useQueryClient();
   const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
   const assistantOn = $derived(!!assistant.data && assistant.data.provider !== "none");
@@ -43,35 +42,45 @@
   const path = $derived({ params: { path: { name: draft.name } } });
 
   /** The unsaved copy of the files the editor works on, by path. */
-  let buffer = $state<Buffer>(untrack(() => (initial ? { ...initial } : bufferOf(draft.files))));
+  let buffer = $state<Buffer>(untrack(() => bufferOf(draft.files)));
   /** The file the editor shows. */
   let open = $state(MANIFEST);
   let message = $state("");
-  let error = $state(untrack(() => initialError));
+  let error = $state("");
   let working = $state<"" | "save" | "check" | "build" | "install" | "delete">("");
   let confirmDelete = $state(false);
   let confirmDiscard = $state(false);
 
-  // The assistant's side bar stays as it was left, per browser.
-  const SIDEBAR_KEY = "draft-assistant-open";
-  let assistantOpen = $state(readOpen());
-  function readOpen(): boolean {
+  const ASSISTANT_KEY = "draft-assistant-open";
+  function readAssistantOpen(): boolean {
     try {
-      const saved = localStorage.getItem(SIDEBAR_KEY);
+      const saved = localStorage.getItem(ASSISTANT_KEY);
       if (saved !== null) return saved !== "0";
     } catch {
-      // A private window keeps it for this page only.
+      // Private mode keeps the toggle for this visit only.
     }
-    return typeof window !== "undefined" ? (window.matchMedia?.("(min-width: 1280px)").matches ?? true) : true;
+    return false;
   }
+  let assistantOpen = $state(readAssistantOpen());
   function toggleAssistant() {
     assistantOpen = !assistantOpen;
     try {
-      localStorage.setItem(SIDEBAR_KEY, assistantOpen ? "1" : "0");
+      localStorage.setItem(ASSISTANT_KEY, assistantOpen ? "1" : "0");
     } catch {
-      // A private window keeps it for this page only.
+      // Private mode keeps the toggle for this visit only.
     }
   }
+
+  let checkOpen = $state(true);
+  let filesOpen = $state(untrack(() => draft.files.length > 4));
+  let logModalOpen = $state(false);
+
+  let pickerOpen = $state(false);
+  let pickerQuery = $state("");
+
+  let newFileOpen = $state(false);
+  let newFilePath = $state("");
+  const newFileProblem = $derived(newFilePath.trim() ? pathProblem(newFilePath.trim(), buffer) : "");
 
   /** The last check, with the files it read (as JSON) to tell when it is stale. */
   let checked = $state<{ result: DraftCheck; files: string } | null>(
@@ -86,8 +95,31 @@
   /** The build the operator cleared from the output; a newer one shows again. */
   let clearedBuild = $state<string | null>(null);
   const shownBuild = $derived(draft.build && draft.build.started_at !== clearedBuild ? draft.build : undefined);
+  const buildStale = $derived(!!draft.build && (draft.build.rev !== draft.rev || dirty));
+  const hasOutput = $derived(Boolean(checked?.result || shownBuild));
   const installedAs = $derived(draft.installed_as[0]);
   const buildRunning = $derived(draft.build?.result === "running");
+
+  const filePaths = $derived(Object.keys(buffer).sort((a, b) => a.localeCompare(b)));
+  const fileCount = $derived(filePaths.length);
+  const tabs = $derived(pickTabs(filePaths, open, changed, 5));
+  const filteredPickerFiles = $derived.by(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    return q ? filePaths.filter((p) => p.toLowerCase().includes(q)) : filePaths;
+  });
+
+  const checkBuildStatus = $derived.by((): { tone: Tone; label: string } => {
+    if (working === "check") return { tone: "running", label: "Checking…" };
+    if (buildRunning || working === "build") return { tone: "running", label: "Building…" };
+    if (checked && !checked.result.ok) return { tone: "bad", label: "Failed" };
+    if (shownBuild?.result === "failed") return { tone: "bad", label: "Failed" };
+    if (shownBuild?.result === "interrupted") return { tone: "warn", label: "Interrupted" };
+    if (shownBuild?.result === "built" && !buildStale) return { tone: "ok", label: "Passed" };
+    if (checked?.result.ok && !checkStale) return { tone: "ok", label: "Passed" };
+    if ((checked && checkStale) || (shownBuild && buildStale)) return { tone: "idle", label: "Outdated" };
+    return { tone: "idle", label: "Not checked" };
+  });
+
   /** What Fix last error fixes: the check's problems and the failed build's error; "" for nothing. */
   const fixText = $derived(
     [
@@ -139,12 +171,18 @@
     const c = await act("check", () =>
       call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: dirty ? { changes } : {} })),
     );
-    if (c) checked = { result: c, files };
+    if (c) {
+      checked = { result: c, files };
+      checkOpen = true;
+    }
   }
 
   async function build() {
     const d = await act("build", () => call<Draft>(api.POST("/drafts/{name}/build", path)));
-    if (d) setDraft(d);
+    if (d) {
+      setDraft(d);
+      checkOpen = true;
+    }
   }
 
   /** Checks the saved files, adds the stack from the draft's repo and goes on to its grants. */
@@ -153,6 +191,7 @@
       const c = await call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: {} }));
       checked = { result: c, files: JSON.stringify(bufferOf(draft.files)) };
       if (!c.ok) {
+        checkOpen = true;
         error = "Fix what the check found, save, then install.";
         return;
       }
@@ -187,7 +226,13 @@
     message = "";
     error = "";
     confirmDiscard = false;
-    if (!(open in buffer)) open = MANIFEST;
+    if (!(open in buffer)) open = MANIFEST in buffer ? MANIFEST : (Object.keys(buffer)[0] ?? MANIFEST);
+  }
+
+  function clearOutput() {
+    checked = null;
+    clearedBuild = draft.build?.started_at ?? null;
+    logModalOpen = false;
   }
 
   /** nixd for the Nix files, started the first time one is shown. */
@@ -198,6 +243,7 @@
   function show(p: string) {
     if (!(p in buffer)) return;
     open = p;
+    pickerOpen = false;
     if (isNix(p) && !nixLsp) nixLsp = new NixLanguageServer(draft.name);
   }
 
@@ -209,7 +255,28 @@
 
   function deleteFile(p: string) {
     delete buffer[p];
-    if (open === p) open = MANIFEST;
+    if (open === p) open = MANIFEST in buffer ? MANIFEST : (Object.keys(buffer)[0] ?? MANIFEST);
+  }
+
+  function applyAssistant(files: Buffer) {
+    buffer = files;
+    if (!(open in buffer)) open = MANIFEST in buffer ? MANIFEST : (Object.keys(buffer)[0] ?? MANIFEST);
+  }
+
+  function openNewFileModal() {
+    const dir = open.includes("/") ? open.slice(0, open.lastIndexOf("/") + 1) : "";
+    newFilePath = dir;
+    newFileOpen = true;
+  }
+
+  function createNewFile(e: SubmitEvent) {
+    e.preventDefault();
+    const target = newFilePath.trim();
+    if (!target || newFileProblem) return;
+    buffer[target] = "";
+    newFileOpen = false;
+    newFilePath = "";
+    show(target);
   }
 
   /** Language help per file: the manifest's schema and a Check of the text being typed; nixd for Nix files. */
@@ -219,18 +286,18 @@
         ? [nixLsp.extension(p)]
         : []
       : p === MANIFEST
-      ? [
-          manifestAssist(
-            () => schema.data,
-            async (manifest) => {
-              const files: Buffer = { ...$state.snapshot(buffer), [MANIFEST]: manifest };
-              const c = await call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: { changes: changesOf(draft.files, files) } }));
-              checked = { result: c, files: JSON.stringify(files) };
-              return c.problems.filter((p) => p.file === MANIFEST).map((p) => p.message);
-            },
-          ),
-        ]
-      : [];
+        ? [
+            manifestAssist(
+              () => schema.data,
+              async (manifest) => {
+                const files: Buffer = { ...$state.snapshot(buffer), [MANIFEST]: manifest };
+                const c = await call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: { changes: changesOf(draft.files, files) } }));
+                checked = { result: c, files: JSON.stringify(files) };
+                return c.problems.filter((prob) => prob.file === MANIFEST).map((prob) => prob.message);
+              },
+            ),
+          ]
+        : [];
 
   let pendingNav = $state<string | null>(null);
   let allowLeave = false;
@@ -266,147 +333,367 @@
   }}
 />
 
-<!-- A light VS Code workbench: title bar and toolbar, the file list beside
-     the editor, one output panel under it, the assistant in a side bar opened from
-     the activity bar on the right, and a status bar. -->
-<div
-  class="flex flex-col overflow-hidden rounded-lg border border-line bg-surface xl:min-h-[36rem] {embedded
-    ? 'xl:h-[calc(100dvh-8.5rem)]'
-    : 'xl:h-[calc(100dvh-4.25rem)]'}"
->
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-sunken px-3 py-1.5">
-    {#if embedded}
-      <h1 class="sr-only">{draft.name} source code</h1>
-      <p class="min-w-0 truncate text-muted">Draft {draft.name}</p>
-    {:else}
-      <div class="flex min-w-0 items-baseline gap-1.5">
-        <a class="link text-muted" href="/stacks">Stacks</a>
-        <span class="text-muted" aria-hidden="true">/</span>
-        <h1 class="truncate font-semibold">{draft.name}</h1>
-      </div>
-    {/if}
-    <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="toolbar" aria-label="Draft">
-      {#if dirty}
-        <input class="input w-full px-2 py-0.5 text-xs sm:w-56" bind:value={message} aria-label="Change Note" placeholder="What changed" maxlength="500" />
-      {/if}
-      <button type="button" class="btn btn-sm {dirty ? 'btn-primary' : ''}" disabled={!dirty || !!working} onclick={save} title="Ctrl+S">
-        {working === "save" ? "Saving…" : dirty ? "Save" : "Saved"}
-      </button>
-      <button type="button" class="btn btn-sm" disabled={!!working} onclick={check}>{working === "check" ? "Checking…" : "Check Draft"}</button>
-      <button type="button" class="btn btn-sm" disabled={dirty || !!working || buildRunning} onclick={build} title={dirty ? "Save first." : undefined}>
-        {buildRunning ? "Building…" : "Build Draft"}
-      </button>
+{#if embedded}
+  <h1 class="sr-only">{draft.name} source code</h1>
+{:else}
+  <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="text-xs text-muted"><a class="link" href="/stacks">Stacks</a> / Drafts /</p>
+      <h1 class="mt-1 truncate text-2xl md:text-3xl font-semibold tracking-tight">{draft.name}</h1>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
       {#if installedAs}
-        {#if !embedded}<a class="btn btn-sm {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open Stack</a>{/if}
+        <a class="btn {dirty ? '' : 'btn-primary'}" href="/stacks/{installedAs}">Open Stack</a>
       {:else}
-        <button type="button" class="btn btn-sm {dirty ? '' : 'btn-primary'}" disabled={dirty || !!working} onclick={install} title={dirty ? "Save first." : undefined}>
+        <button
+          type="button"
+          class="btn {dirty ? '' : 'btn-primary'}"
+          disabled={dirty || !!working}
+          onclick={install}
+          title={dirty ? "Save first." : undefined}
+        >
           {working === "install" ? "Reading…" : "Install Stack"}
         </button>
       {/if}
       <RowMenu
         name={draft.name}
-        items={[
-          ...(dirty ? [{ label: "Discard Changes", danger: true, onSelect: () => (confirmDiscard = true) }] : []),
-          ...(installedAs ? [] : [{ label: "Delete Draft", danger: true, onSelect: () => (confirmDelete = true) }]),
-        ]}
+        vertical
+        items={installedAs ? [] : [{ label: "Delete Draft", danger: true, onSelect: () => (confirmDelete = true) }]}
       />
     </div>
   </div>
+{/if}
 
-  {#if error}
-    <p role="alert" class="border-b border-line bg-bad-soft px-3 py-1.5 text-bad">{error}</p>
-  {/if}
+{#if error}
+  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
+{/if}
 
-  <div class="flex min-h-0 flex-1 flex-col xl:flex-row">
-    <section aria-label="Editor" class="flex min-h-0 min-w-0 flex-1 flex-col max-xl:order-3">
-      <div class="flex min-h-0 flex-1 flex-col md:h-[65vh] md:min-h-80 md:flex-none md:flex-row xl:h-auto xl:flex-1">
-        <div class="flex max-h-48 min-h-0 shrink-0 flex-col border-b border-line md:max-h-none md:w-56 md:border-r md:border-b-0">
-          <FileList
-            {buffer}
-            {open}
-            {changed}
-            onOpen={show}
-            onNew={(p) => {
-              buffer[p] = "";
-              show(p);
-            }}
-            onRename={rename}
-            onDelete={deleteFile}
-          />
-        </div>
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div class="flex shrink-0 border-b border-line bg-sunken">
-            <span class="-mb-px min-w-0 truncate border-t-2 border-r border-t-accent border-r-line bg-surface px-3 py-1.5">
-              {open}{#if changed.includes(open)}<span class="ml-1 text-accent" aria-label="(changed)">•</span>{/if}
-            </span>
-          </div>
-          <div class="h-[60vh] min-h-72 md:h-auto md:min-h-0 md:flex-1">
-            {#if buffer[open] === null}
-              <p class="p-4 text-muted">This file is binary or over 256 KB. It is kept unchanged.</p>
-            {:else}
-              <!-- Made again once nixd is ready, so the editor takes its extension. -->
-              {#key `${open}:${isNix(open) && nixReady}`}
-                <CodeEditor bare extensions={extensionsFor(open)} value={buffer[open] ?? ""} file={open} label={open} onChange={(v) => (buffer[open] = v)} />
-              {/key}
+<div class="flex flex-col">
+  <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
+    <div class="relative z-10 -mb-px flex min-w-0 flex-wrap items-end gap-1">
+      <div role="tablist" aria-label="Open files" class="flex min-w-0 flex-wrap items-end gap-1">
+        {#each tabs as p (p)}
+          {@const active = open === p}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={active}
+            title={p}
+            onclick={() => show(p)}
+            class="flex max-w-44 items-center gap-1.5 rounded-t-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent sm:max-w-48 {active
+              ? 'border-line border-b-surface bg-surface text-accent'
+              : 'border-transparent bg-transparent text-muted hover:border-line/70 hover:bg-sunken/70 hover:text-fg'}"
+          >
+            <span class="truncate">{p}</span>
+            {#if changed.includes(p)}
+              <span class="shrink-0 text-accent" aria-hidden="true">•</span>
+              <span class="sr-only">(unsaved)</span>
             {/if}
-          </div>
-        </div>
+          </button>
+        {/each}
       </div>
-      <div class="h-64 shrink-0 border-t border-line xl:h-[30%]">
-        <DraftOutput
-          check={checked?.result}
-          {checkStale}
-          build={shownBuild}
-          onClear={() => {
-            checked = null;
-            clearedBuild = draft.build?.started_at ?? null;
-          }}
-          buildStale={!!draft.build && (draft.build.rev !== draft.rev || dirty)}
-          onShow={show}
-        />
-      </div>
-    </section>
 
-    {#if assistantOn && assistantOpen}
-      <aside class="min-h-0 border-line max-xl:order-2 max-xl:border-b xl:w-[26rem] xl:shrink-0 xl:overflow-auto xl:border-l 2xl:w-[30rem]">
-        <AssistantPanel name={draft.name} {buffer} unsaved={changes} {open} {fixText} model={assistant.data!.model} onApply={(f) => (buffer = f)} />
-      </aside>
-    {/if}
-    {#if assistantOn}
-      <div role="toolbar" aria-label="Side bar" class="flex shrink-0 items-center gap-2 border-line bg-sunken p-1 max-xl:order-1 max-xl:border-b max-xl:px-3 xl:flex-col xl:gap-1 xl:border-l">
-        <button
+      <button
+        type="button"
+        class="mb-px inline-flex items-center justify-center rounded-t-lg border border-transparent px-2 py-1.5 text-xs text-muted hover:border-line/70 hover:bg-sunken/70 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        aria-label="New File"
+        title="New File"
+        onclick={openNewFileModal}
+      >
+        <Plus class="size-3.5" aria-hidden="true" />
+      </button>
+
+      <Popover.Root
+        bind:open={pickerOpen}
+        onOpenChange={(o) => {
+          if (!o) pickerQuery = "";
+        }}
+      >
+        <Popover.Trigger
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md p-1.5 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-          aria-pressed={assistantOpen}
-          aria-label="Assistant"
-          title="Assistant"
-          onclick={toggleAssistant}
+          class="mb-1 ml-1 inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs font-medium text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <Sparkles class="size-5" aria-hidden="true" />
-          <span class="text-xs font-medium xl:hidden">Assistant</span>
-        </button>
-        {#if !assistantOpen}<span class="ml-auto truncate text-xs text-muted xl:hidden">{assistant.data!.model}</span>{/if}
-      </div>
-    {/if}
+          <span>Files ({fileCount})</span>
+          <ChevronDown class="size-3.5" aria-hidden="true" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            align="start"
+            sideOffset={6}
+            class="z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-1.5 rounded-md border border-line bg-surface p-2 shadow-lg"
+          >
+            <input
+              type="search"
+              class="input py-1 text-xs"
+              placeholder="Filter files…"
+              aria-label="Filter files"
+              bind:value={pickerQuery}
+              onkeydown={(e) => {
+                if (e.key === "Enter" && filteredPickerFiles.length > 0) {
+                  e.preventDefault();
+                  show(filteredPickerFiles[0]!);
+                }
+              }}
+            />
+            <ul class="max-h-64 overflow-y-auto py-0.5 text-xs">
+              {#if filteredPickerFiles.length === 0}
+                <li class="px-2 py-1.5 text-muted">No matching files.</li>
+              {/if}
+              {#each filteredPickerFiles as p (p)}
+                <li>
+                  <button
+                    type="button"
+                    title={p}
+                    onclick={() => show(p)}
+                    class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors {open === p
+                      ? 'bg-accent-soft font-medium text-accent'
+                      : 'text-fg hover:bg-sunken'}"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{p}</span>
+                    {#if changed.includes(p)}
+                      <span class="shrink-0 text-accent" aria-hidden="true">•</span>
+                    {/if}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 pb-1.5 text-xs text-muted">
+      <Pill tone="info">Draft</Pill>
+      {#if nixLsp}
+        <span title={nixLsp.status === "off" ? nixLsp.reason : undefined}>
+          {nixLsp.status === "ready" ? "nixd ready" : nixLsp.status === "starting" ? "nixd starting" : "nixd off"}
+        </span>
+      {/if}
+      {#if assistant.data && !assistantOn}
+        <a class="link text-xs" href="/settings/system#assistant">Set Up Assistant</a>
+      {/if}
+    </div>
   </div>
 
-  <div class="flex flex-wrap items-center gap-x-3 border-t border-line bg-sunken px-3 py-1 text-xs text-muted tabular-nums">
-    {#if dirty}<span>Unsaved {changed.length} {changed.length === 1 ? "file" : "files"}</span>{/if}
-    <span>Saved {ago(draft.saved_at)}</span>
-    <span>Revision {shortRev(draft.rev)}</span>
-    {#if installedAs && !embedded}
-      <span>Stack <a class="link" href="/stacks/{installedAs}">{installedAs}</a></span>
-    {/if}
-    {#if nixLsp}
-      <span title={nixLsp.status === "off" ? nixLsp.reason : undefined}>
-        Nix Language Server {nixLsp.status === "ready" ? "nixd" : nixLsp.status === "starting" ? "starting" : "off"}
-      </span>
-    {/if}
-    {#if assistant.data && !assistantOn}
-      <a class="link ml-auto" href="/settings/system#assistant">Set Up Assistant</a>
-    {/if}
+  <div class="overflow-hidden rounded-b-lg rounded-tr-lg border border-line bg-surface">
+    <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div class="min-w-0">
+        <div class="h-[56vh] min-h-[26rem] xl:h-[calc(100dvh-19rem)] xl:min-h-[28rem]">
+          {#if buffer[open] === null}
+            <p class="p-4 text-muted">This file is binary or over 256 KB. It is kept unchanged.</p>
+          {:else}
+            <!-- Made again once nixd is ready, so the editor takes its extension. -->
+            {#key `${open}:${isNix(open) && nixReady}`}
+              <CodeEditor bare extensions={extensionsFor(open)} value={buffer[open] ?? ""} file={open} label={open} onChange={(v) => (buffer[open] = v)} />
+            {/key}
+          {/if}
+        </div>
+      </div>
+
+      <aside
+        aria-label="Draft tools"
+        class="flex min-w-0 flex-col border-t border-line bg-surface xl:h-[calc(100dvh-19rem)] xl:min-h-[28rem] xl:overflow-y-auto xl:border-t-0 xl:border-l"
+      >
+        <section class="border-b border-line">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left font-semibold hover:bg-sunken/50 focus-visible:outline-2 focus-visible:outline-accent"
+            aria-expanded={checkOpen}
+            aria-controls="{id}-check"
+            onclick={() => (checkOpen = !checkOpen)}
+          >
+            <span>Check &amp; Build</span>
+            {#if checkOpen}
+              <ChevronDown class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            {:else}
+              <ChevronRight class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            {/if}
+          </button>
+          {#if checkOpen}
+            <div id="{id}-check" class="flex flex-col gap-3 px-4 pb-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs text-muted">Status</span>
+                <Pill tone={checkBuildStatus.tone}>{checkBuildStatus.label}</Pill>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" class="btn justify-center" disabled={!!working} onclick={check}>
+                  {working === "check" ? "Checking…" : "Check Draft"}
+                </button>
+                <button
+                  type="button"
+                  class="btn justify-center"
+                  disabled={dirty || !!working || buildRunning}
+                  onclick={build}
+                  title={dirty ? "Save first." : undefined}
+                >
+                  {buildRunning ? "Building…" : "Build Draft"}
+                </button>
+              </div>
+              {#if dirty}
+                <p class="text-xs text-muted">Save changes before building.</p>
+              {/if}
+              {#if hasOutput}
+                <DraftOutput
+                  mode="summary"
+                  check={checked?.result}
+                  {checkStale}
+                  build={shownBuild}
+                  {buildStale}
+                  onShow={show}
+                />
+                <div class="flex items-center gap-2">
+                  <button type="button" class="btn btn-sm" onclick={() => (logModalOpen = true)}>View Full Log</button>
+                  <button type="button" class="link ml-auto text-xs text-muted" onclick={clearOutput}>Clear Output</button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </section>
+
+        {#if assistantOn}
+          <section class="border-b border-line">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left font-semibold hover:bg-sunken/50 focus-visible:outline-2 focus-visible:outline-accent"
+              aria-expanded={assistantOpen}
+              aria-controls="{id}-assistant"
+              onclick={toggleAssistant}
+            >
+              <span>Assistant</span>
+              <span class="flex min-w-0 items-center gap-2">
+                {#if !assistantOpen}
+                  <span class="truncate text-xs font-normal text-muted">{assistant.data!.model}</span>
+                {/if}
+                {#if assistantOpen}
+                  <ChevronDown class="size-4 shrink-0 text-muted" aria-hidden="true" />
+                {:else}
+                  <ChevronRight class="size-4 shrink-0 text-muted" aria-hidden="true" />
+                {/if}
+              </span>
+            </button>
+            {#if assistantOpen}
+              <div id="{id}-assistant" class="border-t border-line/60">
+                <AssistantPanel
+                  name={draft.name}
+                  {buffer}
+                  unsaved={changes}
+                  {open}
+                  {fixText}
+                  model={assistant.data!.model}
+                  onApply={applyAssistant}
+                />
+              </div>
+            {/if}
+          </section>
+        {/if}
+
+        <section class="border-b border-line">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left font-semibold hover:bg-sunken/50 focus-visible:outline-2 focus-visible:outline-accent"
+            aria-expanded={filesOpen}
+            aria-controls="{id}-files"
+            onclick={() => (filesOpen = !filesOpen)}
+          >
+            <span>All Files ({fileCount})</span>
+            {#if filesOpen}
+              <ChevronDown class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            {:else}
+              <ChevronRight class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            {/if}
+          </button>
+          {#if filesOpen}
+            <div id="{id}-files" class="flex max-h-72 flex-col overflow-hidden border-t border-line/60 pb-1">
+              <FileList
+                {buffer}
+                {open}
+                {changed}
+                embedded
+                onOpen={show}
+                onNew={(p) => {
+                  buffer[p] = "";
+                  show(p);
+                }}
+                onRename={rename}
+                onDelete={deleteFile}
+              />
+            </div>
+          {/if}
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" class="btn btn-primary" disabled={!dirty || !!working} onclick={save} title="Ctrl+S">
+        {working === "save" ? "Saving…" : "Save"}
+      </button>
+      <button type="button" class="btn" disabled={!dirty || !!working} onclick={() => (confirmDiscard = true)}>
+        Discard Changes
+      </button>
+      {#if dirty}
+        <input
+          class="input w-full text-xs sm:w-56"
+          bind:value={message}
+          aria-label="Change Note"
+          placeholder="What changed"
+          maxlength="500"
+        />
+      {/if}
+    </div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+      {#if dirty}<span class="font-medium text-accent">{changed.length} unsaved</span>{/if}
+      <span>Saved {ago(draft.saved_at)}</span>
+      <span>rev {shortRev(draft.rev)}</span>
+    </div>
   </div>
 </div>
+
+<Modal
+  open={newFileOpen}
+  onOpenChange={(o) => {
+    newFileOpen = o;
+    if (!o) newFilePath = "";
+  }}
+  title="New File"
+>
+  <form id="{id}-new-file" class="flex flex-col gap-3" onsubmit={createNewFile}>
+    <label class="flex flex-col gap-1">
+      <span class="text-muted">File Path</span>
+      <input
+        class="input"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="256"
+        placeholder="modules/service.nix"
+        bind:value={newFilePath}
+        aria-invalid={!!newFileProblem}
+      />
+    </label>
+    {#if newFileProblem}
+      <p role="alert" class="text-xs text-bad">{newFileProblem}</p>
+    {/if}
+  </form>
+  {#snippet actions()}
+    <button type="submit" form="{id}-new-file" class="btn btn-primary" disabled={!newFilePath.trim() || !!newFileProblem}>Create</button>
+  {/snippet}
+</Modal>
+
+<Modal open={logModalOpen} onOpenChange={(o) => (logModalOpen = o)} title="Check and Build Log" wide>
+  <DraftOutput
+    mode="full"
+    check={checked?.result}
+    {checkStale}
+    build={shownBuild}
+    {buildStale}
+    onShow={(p) => {
+      show(p);
+      logModalOpen = false;
+    }}
+    onClear={clearOutput}
+  />
+</Modal>
 
 <Modal
   open={pendingNav !== null}
