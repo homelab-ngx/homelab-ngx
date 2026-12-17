@@ -11,6 +11,6 @@
   {#snippet card(p)}<SshCard {...p} />{/snippet}
 </HostSettingsPage>
 
-<div class="mt-4 max-w-4xl">
+<div class="mt-4">
   <StackKeysCard />
 </div>

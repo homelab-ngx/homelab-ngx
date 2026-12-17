@@ -164,7 +164,7 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>
 {:else if s}
   <AppliedStatus settings={s} />
-  <div class="mt-5 max-w-4xl space-y-6">
+  <div class="mt-5 space-y-6">
     <TunnelConnection
       tunnel={s.tunnel}
       managed={s.managed}

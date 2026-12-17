@@ -43,7 +43,7 @@
 <svelte:head><title>Security Audit · Settings · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted">System /</p>
-<h1 class="mt-1 text-xl font-semibold">Security Audit</h1>
+<h1 class="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Security Audit</h1>
 
 <div class="mt-4 flex flex-wrap items-center gap-2">
   <button type="button" class="btn btn-primary" disabled={!!blocked || start.isPending} title={blocked || undefined} onclick={() => start.mutate()}>
@@ -55,7 +55,7 @@
   {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/assistant">Set Up the Assistant</a>{/if}
 </div>
 
-<div class="mt-5 grid max-w-3xl gap-4">
+<div class="mt-5 grid gap-4">
   {#if start.error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(start.error)}</p>{/if}
   {#if audits.error}
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(audits.error)}</p>

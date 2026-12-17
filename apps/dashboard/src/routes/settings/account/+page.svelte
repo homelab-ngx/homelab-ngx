@@ -38,7 +38,7 @@
 
 <SettingsHead title="Account" />
 
-<div class="mt-5 grid max-w-4xl gap-4">
+<div class="mt-5 grid gap-4">
   <PasswordForm />
 
   <section class="card" aria-labelledby="browser-h">

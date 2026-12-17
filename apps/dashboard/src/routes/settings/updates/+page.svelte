@@ -213,7 +213,7 @@
   {/snippet}
 </SettingsHead>
 
-<div class="max-w-4xl">
+<div>
   {#if error}
     <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
   {/if}

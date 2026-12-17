@@ -92,7 +92,7 @@
   <AppliedStatus settings={h} />
 {/if}
 
-<div class="mt-5 grid max-w-4xl gap-4">
+<div class="mt-5 grid gap-4">
   {#if h}
     <!-- Keyed by the stored section: an Apply mounts the card afresh on the new values. -->
     {#key JSON.stringify([h.host.hostname, h.host.timezone])}<BasicsCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}

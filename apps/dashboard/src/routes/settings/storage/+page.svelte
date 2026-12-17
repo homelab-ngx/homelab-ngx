@@ -23,7 +23,7 @@
 {#if settings.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>
 {:else if settings.data}
-  <div class="mt-5 max-w-4xl">
+  <div class="mt-5">
     {#key JSON.stringify(settings.data)}<StorageSettingsCard settings={settings.data} {onSaved} />{/key}
   </div>
 {:else}

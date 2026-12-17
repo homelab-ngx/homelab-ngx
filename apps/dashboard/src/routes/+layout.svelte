@@ -4,7 +4,7 @@
   import { Tooltip } from "bits-ui";
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
-  import { NAV, current, wide } from "#lib/nav.ts";
+  import { NAV, current, narrow, wide } from "#lib/nav.ts";
   import { SECTIONS } from "#lib/settings.ts";
   import Shell from "#lib/components/Shell.svelte";
   import Installer from "#lib/components/installer/Installer.svelte";
@@ -67,7 +67,7 @@
     <!-- A stack shell's window holds the terminal and nothing else. -->
     <div class="h-dvh bg-sunken">{@render children()}</div>
   {:else if ready}
-    <Shell active={current(page.url.pathname)} nav={NAV} groups={SECTIONS} wide={wide(page.url.pathname)}>
+    <Shell active={current(page.url.pathname)} nav={NAV} groups={SECTIONS} wide={wide(page.url.pathname)} narrow={narrow(page.url.pathname)}>
       {@render children()}
     </Shell>
   {/if}

@@ -27,9 +27,9 @@
 <p class="text-muted">
   {#if sectionHref}<a class="link" href={sectionHref}>{context}</a>{:else}{context}{/if} /
 </p>
-<div class="mt-1 flex max-w-4xl flex-wrap items-start justify-between gap-x-3 gap-y-2">
+<div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
   <div class="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-    <h1 class="text-xl font-semibold {core ? 'text-core' : ''}">{title}</h1>
+    <h1 class="text-2xl font-semibold tracking-tight md:text-3xl {core ? 'text-core' : ''}">{title}</h1>
     {@render status?.()}
   </div>
   {#if actions}<div class="flex flex-wrap items-center gap-2">{@render actions()}</div>{/if}

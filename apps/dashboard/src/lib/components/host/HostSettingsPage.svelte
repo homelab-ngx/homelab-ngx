@@ -51,14 +51,14 @@
 {:else if s}
   <AppliedStatus settings={s} />
   {#if above}
-    <div class="mt-4 max-w-4xl empty:hidden">{@render above({ settings: s, readOnly, onSaved })}</div>
+    <div class="mt-4 empty:hidden">{@render above({ settings: s, readOnly, onSaved })}</div>
   {/if}
   <!-- Keyed by the stored section: an Apply mounts the card afresh on the new values. -->
-  <div class="mt-5 max-w-4xl">
+  <div class="mt-5">
     {#key JSON.stringify(section(s))}{@render card({ settings: s, readOnly, onSaved })}{/key}
   </div>
   {#if below}
-    <div class="mt-4 max-w-4xl empty:hidden">{@render below({ settings: s, readOnly, onSaved })}</div>
+    <div class="mt-4 empty:hidden">{@render below({ settings: s, readOnly, onSaved })}</div>
   {/if}
 {:else}
   <p class="mt-4 text-muted">Loading…</p>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import {
+    Activity,
     Bell,
     ChevronDown,
     ChevronRight,
@@ -16,11 +17,13 @@
   import { api, call, type Schema } from "#lib/api/client.ts";
   import { keys, poll, stacksQuery } from "#lib/api/queries.ts";
   import { clock, hostZone } from "#lib/clock.svelte.ts";
-  import JobsTopBar from "#lib/components/JobsTopBar.svelte";
+  import JobsDialog from "#lib/components/JobsDialog.svelte";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import { help, toggleHelp } from "#lib/help.svelte.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
+  import { badgeTotal, fetchJobs, jobKeys, type JobListResponse } from "#lib/jobs.ts";
+  import { jobsPanel, liveJobs } from "#lib/live-jobs.svelte.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
   import { uptime } from "#lib/metrics.ts";
   import { activeSettingsGroup, type NavItem } from "#lib/nav.ts";
@@ -45,9 +48,11 @@
     groups?: Section[];
     /** A workbench page (the stack editor): the full width, little margin. */
     wide?: boolean;
+    /** A settings form/card page: centered narrow column. */
+    narrow?: boolean;
     children: Snippet;
   }
-  let { active, nav, groups = SECTIONS, wide = false, children }: Props = $props();
+  let { active, nav, groups = SECTIONS, wide = false, narrow = false, children }: Props = $props();
 
   const GROUPS_KEY = "homelab-sidebar-groups";
   type GroupOpenState = Record<SettingsGroupId, boolean>;
@@ -150,6 +155,11 @@
     return () => liveNotifications.close();
   });
 
+  $effect(() => {
+    liveJobs.open(client);
+    return () => liveJobs.close();
+  });
+
   // The bell counts open problems, failing channels, and unread history entries.
   const notes = createQuery(() => ({
     queryKey: notificationKeys.snapshot,
@@ -161,6 +171,22 @@
   const notifLabel = $derived(
     count > 0 ? (problems > 0 ? `Notifications, ${count} need attention` : `Notifications, ${count} unread`) : "Notifications",
   );
+
+  const jobsSnapshot = createQuery(() => ({
+    queryKey: jobKeys.snapshot,
+    queryFn: (): Promise<JobListResponse> => fetchJobs("all"),
+    refetchInterval: () => (liveJobs.connected ? false : poll.normal),
+  }));
+  const jobCounts = $derived(jobsSnapshot.data?.counts ?? { running: 0, queued: 0, unread_failed: 0 });
+  const jobTotal = $derived(badgeTotal(jobCounts));
+  const jobsLabel = $derived.by(() => {
+    if (jobTotal === 0) return "Jobs";
+    const parts: string[] = [];
+    if (jobCounts.running > 0) parts.push(`${jobCounts.running} running`);
+    if (jobCounts.queued > 0) parts.push(`${jobCounts.queued} queued`);
+    if (jobCounts.unread_failed > 0) parts.push(`${jobCounts.unread_failed} unread failed`);
+    return `Jobs, ${parts.join(", ")}`;
+  });
 
   const settingsStatus = createQuery(() => ({
     queryKey: settingsStatusKey,
@@ -234,12 +260,12 @@
             href={item.href}
             aria-current={isActive ? "page" : undefined}
             onclick={onNavigate}
-            class="relative flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent {isActive
-              ? 'border-accent/45 bg-surface font-medium text-fg'
-              : 'border-transparent text-muted hover:bg-sunken hover:text-fg'}"
+            class="relative flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 font-semibold text-fg transition-colors focus-visible:outline-2 focus-visible:outline-accent {isActive
+              ? 'border-accent/45 bg-surface'
+              : 'border-transparent hover:bg-sunken'}"
           >
             {#if isActive}<span aria-hidden="true" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-accent"></span>{/if}
-            <item.icon class="size-4 shrink-0 {isActive ? 'text-accent' : ''}" aria-hidden="true" />
+            <item.icon class="size-4 shrink-0 {isActive ? 'text-accent' : 'text-muted'}" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate">{item.label}</span>
             {#if item.href === "/stacks" && pending > 0}
               <span
@@ -268,7 +294,7 @@
             onclick={() => toggleGroup(section.id)}
           >
             <section.icon class="size-4 shrink-0 text-muted" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate text-left font-medium">{section.title}</span>
+            <span class="min-w-0 flex-1 truncate text-left font-semibold">{section.title}</span>
             {#if groupTone}
               <StatusMark tone={groupTone} />
               <span class="sr-only">, {toneHint(groupTone)}</span>
@@ -292,11 +318,11 @@
                     aria-current={isActive ? "page" : undefined}
                     aria-label={st?.state || st?.count !== undefined ? tileLabel(t, st) : undefined}
                     onclick={onNavigate}
-                    class="relative flex items-center gap-2 rounded-md border px-2 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent {isActive
+                    class="relative flex items-center gap-2 rounded-md border px-2 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent {isActive
                       ? 'border-accent/45 bg-surface font-medium text-fg'
                       : 'border-transparent text-muted hover:bg-sunken hover:text-fg'}"
                   >
-                    {#if isActive}<span aria-hidden="true" class="absolute top-1 bottom-1 left-0 w-0.5 rounded-r bg-accent"></span>{/if}
+                    {#if isActive}<span aria-hidden="true" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-accent"></span>{/if}
                     <span class="min-w-0 flex-1 truncate">{t.name}</span>
                     {#if dot}<StatusMark tone={dot} />{/if}
                   </a>
@@ -313,6 +339,25 @@
 {#snippet expandedFooter(onAction?: () => void)}
   <div class="shrink-0 border-t border-line p-2.5">
     <div class="flex flex-col gap-0.5">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
+        aria-label={jobsLabel}
+        aria-expanded={jobsPanel.open}
+        onclick={() => {
+          onAction?.();
+          jobsPanel.open = !jobsPanel.open;
+        }}
+      >
+        <Activity class="size-4 shrink-0" aria-hidden="true" />
+        <span class="min-w-0 flex-1 truncate text-left">Jobs</span>
+        {#if jobTotal > 0}
+          <span
+            class="rounded-full px-1.5 py-0.5 text-xs leading-none font-semibold tabular-nums {jobCounts.unread_failed > 0 ? 'bg-bad-soft text-bad' : 'bg-accent-soft text-accent'}"
+            aria-hidden="true"
+          >{jobTotal}</span>
+        {/if}
+      </button>
       <button
         type="button"
         class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
@@ -438,6 +483,22 @@
         <button
           type="button"
           class="relative flex size-9 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
+          aria-label={jobsLabel}
+          aria-expanded={jobsPanel.open}
+          title="Jobs"
+          onclick={() => (jobsPanel.open = !jobsPanel.open)}
+        >
+          <Activity class="size-4" aria-hidden="true" />
+          {#if jobTotal > 0}
+            <span
+              class="absolute top-1 right-1 min-w-3.5 rounded-full px-0.5 text-center text-xs leading-none font-semibold tabular-nums {jobCounts.unread_failed > 0 ? 'bg-bad-soft text-bad' : 'bg-accent-soft text-accent'}"
+              aria-hidden="true"
+            >{jobTotal}</span>
+          {/if}
+        </button>
+        <button
+          type="button"
+          class="relative flex size-9 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
           aria-label={notifLabel}
           aria-expanded={notificationsTray.open}
           title="Notifications"
@@ -482,14 +543,10 @@
   </aside>
 
   <div class="flex min-w-0 flex-1 flex-col">
-    <header
-      class="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-sidebar/95 px-3 py-2 backdrop-blur md:static md:mx-auto md:w-full md:justify-end md:border-b-0 md:bg-transparent md:backdrop-blur-none {wide
-        ? 'md:px-3 md:pt-1.5 md:pb-0'
-        : 'md:max-w-6xl md:px-6 md:pt-3 md:pb-0'}"
-    >
+    <header class="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-sidebar/95 px-3 py-2 backdrop-blur md:hidden">
       <button
         type="button"
-        class="flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent md:hidden"
+        class="flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
         aria-label="Open navigation"
         aria-expanded={drawerOpen}
         aria-controls="mobile-nav-drawer"
@@ -500,7 +557,7 @@
 
       <a
         href="/"
-        class="flex min-w-0 items-center gap-2 rounded-md py-0.5 focus-visible:outline-2 focus-visible:outline-accent md:hidden"
+        class="flex min-w-0 items-center gap-2 rounded-md py-0.5 focus-visible:outline-2 focus-visible:outline-accent"
         title={hostname}
       >
         {@render brandMark()}
@@ -508,10 +565,26 @@
       </a>
 
       <div class="ml-auto flex shrink-0 items-center gap-1">
-        <JobsTopBar />
         <button
           type="button"
-          class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent md:hidden"
+          class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
+          aria-label={jobsLabel}
+          aria-expanded={jobsPanel.open}
+          onclick={() => (jobsPanel.open = !jobsPanel.open)}
+        >
+          <span class="relative">
+            <Activity class="size-4" aria-hidden="true" />
+            {#if jobTotal > 0}
+              <span
+                class="absolute -top-1.5 left-full ml-px text-xs leading-none font-semibold tabular-nums {jobCounts.unread_failed > 0 ? 'text-bad' : 'text-accent'}"
+                aria-hidden="true"
+              >{jobTotal}</span>
+            {/if}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="relative flex shrink-0 items-center rounded-md py-1 pr-3 pl-2 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-accent-soft aria-expanded:text-accent"
           aria-label={notifLabel}
           aria-expanded={notificationsTray.open}
           onclick={() => (notificationsTray.open = !notificationsTray.open)}
@@ -528,7 +601,7 @@
         </button>
         <button
           type="button"
-          class="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent md:hidden"
+          class="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
           aria-pressed={help.all}
           aria-label="Help (F1)"
           title="Show the help under every label (F1). A single label unfolds its own when clicked."
@@ -539,7 +612,13 @@
       </div>
     </header>
 
-    <main class="mx-auto w-full min-w-0 flex-1 {wide ? 'px-2 py-2 sm:px-3' : 'max-w-6xl px-4 pt-4 pb-8 md:px-6 md:pt-2'}">
+    <main
+      class="w-full min-w-0 flex-1 {wide
+        ? 'px-2 py-2 sm:px-3'
+        : narrow
+          ? 'mx-auto max-w-4xl px-4 pt-4 pb-10 md:px-8 md:pt-6'
+          : 'px-4 pt-4 pb-10 md:px-8 md:pt-6'}"
+    >
       {@render children()}
     </main>
   </div>
@@ -580,3 +659,4 @@
 {/if}
 
 {#if notificationsTray.open}<NotificationsDialog snapshot={notes.data} onClose={() => (notificationsTray.open = false)} />{/if}
+{#if jobsPanel.open}<JobsDialog snapshot={jobsSnapshot.data} onClose={() => (jobsPanel.open = false)} />{/if}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSettingsGroup, current, NAV, wide } from "./nav.ts";
+import { activeSettingsGroup, current, narrow, NAV, wide } from "./nav.ts";
 
 describe("current", () => {
   it("matches top-level items and sidebar settings sub-links", () => {
@@ -41,5 +41,34 @@ describe("wide", () => {
     expect(wide("/stacks/immich")).toBe(false);
     expect(wide("/stacks/immich/logs")).toBe(false);
     expect(wide("/stacks")).toBe(false);
+  });
+});
+
+describe("narrow", () => {
+  it("matches settings form and card pages except full-width proxy rules and logs", () => {
+    expect(narrow("/settings/domain")).toBe(true);
+    expect(narrow("/settings/system")).toBe(true);
+    expect(narrow("/settings/updates")).toBe(true);
+    expect(narrow("/settings/storage")).toBe(true);
+    expect(narrow("/settings/backups")).toBe(true);
+    expect(narrow("/settings/notifications")).toBe(true);
+    expect(narrow("/settings/security")).toBe(true);
+    expect(narrow("/settings/account")).toBe(true);
+    expect(narrow("/settings/ssh")).toBe(true);
+    expect(narrow("/settings/tunnel")).toBe(true);
+    expect(narrow("/settings/assistant")).toBe(true);
+
+    expect(narrow("/settings/proxy-rules")).toBe(false);
+    expect(narrow("/settings/proxy-rules/")).toBe(false);
+    expect(narrow("/settings/logs")).toBe(false);
+    expect(narrow("/settings/logs/")).toBe(false);
+
+    expect(narrow("/")).toBe(false);
+    expect(narrow("/stacks")).toBe(false);
+    expect(narrow("/stacks/immich")).toBe(false);
+    expect(narrow("/stacks/drafts/mine")).toBe(false);
+    expect(narrow("/storage")).toBe(false);
+    expect(narrow("/backups")).toBe(false);
+    expect(narrow("/jobs")).toBe(false);
   });
 });
