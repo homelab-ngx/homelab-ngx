@@ -11,11 +11,9 @@
     /** The bcachefs arrays no Cache or Pool records. */
     found: Found[];
     /** Disks in no array. */
-    disks: Schema<"Disk">[];
+    disks?: Schema<"Disk">[];
     /** Partitions that are not mounted. */
     partitions: Partition[];
-    /** Off shows the arrays alone. */
-    advanced: boolean;
     busy: boolean;
     /** The partition whose Mount is running, by uuid. */
     mounting: string;
@@ -23,14 +21,26 @@
     onErase: (f: Found) => void;
     onMount: (p: Partition, name: string, readOnly: boolean) => void;
   }
-  let { found, disks, partitions, advanced, busy, mounting, onImport, onErase, onMount }: Props = $props();
+  let { found, disks = [], partitions, busy, mounting, onImport, onErase, onMount }: Props = $props();
 
-  const empty = $derived(found.length === 0 && (!advanced || (disks.length === 0 && partitions.length === 0)));
+  const hasSpare = $derived(disks.length > 0 || partitions.length > 0);
+  const empty = $derived(found.length === 0 && !hasSpare);
+  const heading = $derived(
+    found.length > 0 && hasSpare
+      ? disks.length > 0
+        ? "Unassigned Disks and Arrays"
+        : "Found Arrays and Unassigned Partitions"
+      : found.length > 0
+        ? "Found Arrays"
+        : partitions.length > 0
+          ? "Unassigned Partitions"
+          : "Unassigned Disks and Arrays",
+  );
 </script>
 
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="unassigned-h">
   <h2 id="unassigned-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
-    <Help label="Unassigned Disks and Arrays">
+    <Help label={heading}>
       Disks, partitions and bcachefs arrays in no Cache or Pool. Import keeps an array's files; a new Cache or Pool erases its disks. A
       partition with another file system mounts under /var/mnt.
     </Help>
@@ -39,7 +49,7 @@
     {#if found.length > 0}
       <FoundBox {found} {busy} {onImport} {onErase} />
     {/if}
-    {#if advanced}
+    {#if hasSpare}
       <SpareBox {disks} {partitions} {busy} {mounting} {onMount} />
     {/if}
     {#if empty}

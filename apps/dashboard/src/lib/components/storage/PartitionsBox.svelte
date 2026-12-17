@@ -22,7 +22,7 @@
 
 <section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="partitions-h">
   <h2 id="partitions-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
-    <Help label="Partitions">
+    <Help label="Mounted Partitions">
       A partition with another file system, for copying files in a terminal. A stack's directories cannot be on it. Its data is on one disk.
     </Help>
   </h2>

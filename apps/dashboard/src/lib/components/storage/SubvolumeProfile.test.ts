@@ -128,13 +128,29 @@ describe("SubvolumeProfileDialog", () => {
   });
 });
 
-describe("PoolBox advanced cache, disk usage, and reconcile stats", () => {
-  it("shows per-disk usage, labels, cached bytes, and pending reconcile note in advanced view", () => {
+describe("PoolBox stats and PhysicalDisksBox disk details", () => {
+  it("shows cached bytes and pending reconcile note on PoolBox", () => {
     render(Harness, {
       props: {
         client: new QueryClient(),
         pool: tieredPool(),
-        advanced: true,
+      },
+    });
+
+    expect(screen.getByText("846 GB")).toBeTruthy();
+    expect(screen.getByText("4.9 GB")).toBeTruthy();
+    expect(screen.getByText("Waits for another SSD.")).toBeTruthy();
+  });
+
+  it("shows per-disk labels, usage, spare disks, and Remove Disk in PhysicalDisksBox", async () => {
+    const onRemoveDisk = vi.fn();
+    render(Harness, {
+      props: {
+        client: new QueryClient(),
+        pool: tieredPool(),
+        view: "disks",
+        spare: [{ ...disk("sdd", "hdd", ""), serial: "SN-SPARE", contents: "" }],
+        onRemoveDisk,
       },
     });
 
@@ -142,9 +158,12 @@ describe("PoolBox advanced cache, disk usage, and reconcile stats", () => {
     expect(screen.getByText("ssd.ssd1")).toBeTruthy();
     expect(screen.getByText(/920 GB/)).toBeTruthy();
     expect(screen.getByText("· 92%")).toBeTruthy();
-    expect(screen.getByText("846 GB")).toBeTruthy();
-    expect(screen.getByText("4.9 GB")).toBeTruthy();
-    expect(screen.getByText("Waits for another SSD.")).toBeTruthy();
+    expect(screen.getByText("SN-SPARE")).toBeTruthy();
+    expect(screen.getByText("Spare")).toBeTruthy();
+
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for sdb" }), { key: "Enter" });
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Disk" }));
+    expect(onRemoveDisk).toHaveBeenCalledTimes(1);
   });
 
   it("places Rename inside the array card's overflow menu", async () => {

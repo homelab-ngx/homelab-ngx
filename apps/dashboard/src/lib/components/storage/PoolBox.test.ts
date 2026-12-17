@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Schema } from "../../api/client.ts";
 import PoolBox from "./PoolBoxHarness.test.svelte";
@@ -21,7 +21,6 @@ const pool = (over: Partial<Schema<"Pool">> = {}): Schema<"Pool"> =>
 const props = (p: Schema<"Pool">, appDataPath?: string) => ({
   pool: p,
   folders: [],
-  advanced: false,
   busy: false,
   mounting: false,
   appDataPath,
@@ -29,7 +28,6 @@ const props = (p: Schema<"Pool">, appDataPath?: string) => ({
   onRename: vi.fn(),
   onAutoMount: vi.fn(),
   onAddDisk: vi.fn(),
-  onRemoveDisk: vi.fn(),
   onUnmount: vi.fn(),
   onDelete: vi.fn(),
   onEndRemoval: vi.fn(),
@@ -61,5 +59,40 @@ describe("PoolBox", () => {
     cleanup();
     render(PoolBox, { props: props(pool()) });
     expect(screen.queryByText("App Data")).toBeNull();
+  });
+
+  it("renders compact summary with segment breakdown, Manage menu items, and View Disks action", async () => {
+    const base = props(
+      pool({
+        data_replicas: 2,
+        disks: [
+          { name: "nvme0n1", path: "/dev/nvme0n1", kind: "ssd", size: 2e12, state: "rw" },
+          { name: "sda", path: "/dev/sda", kind: "hdd", size: 8e12, state: "rw" },
+        ] as Schema<"Disk">[],
+        usage: { total_bytes: 8e12, used_bytes: 2e12, available_bytes: 6e12, used_percent: 25 },
+      }),
+    );
+    const onViewDisks = vi.fn();
+    render(PoolBox, {
+      props: {
+        ...base,
+        folders: [{ id: "1", path: "/cache/media", used_bytes: 5e11 }],
+        onViewDisks,
+      },
+    });
+
+    expect(screen.getByText("Cache")).toBeTruthy();
+    expect(screen.getByText("2 disks (1 SSD, 1 HDD)")).toBeTruthy();
+    expect(screen.getByText("media")).toBeTruthy();
+    expect(screen.getByText("500 GB")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "View Disks" }));
+    expect(onViewDisks).toHaveBeenCalledTimes(1);
+
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for nvme" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Rename Cache" })).toBeTruthy();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Mount at Startup" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Add Disk" }));
+    expect(base.onAddDisk).toHaveBeenCalledTimes(1);
   });
 });

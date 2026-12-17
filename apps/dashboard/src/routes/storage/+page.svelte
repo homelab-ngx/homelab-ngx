@@ -1,28 +1,31 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import { fetchStacks, keys, markStale, poll } from "#lib/api/queries.ts";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
+  import Pill from "#lib/components/Pill.svelte";
   import AddDiskDialog from "#lib/components/storage/AddDiskDialog.svelte";
   import AppDataBox from "#lib/components/storage/AppDataBox.svelte";
   import AppDataDialog from "#lib/components/storage/AppDataDialog.svelte";
   import CreatePoolDialog from "#lib/components/storage/CreatePoolDialog.svelte";
-  import DeleteSubvolumeDialog from "#lib/components/storage/DeleteSubvolumeDialog.svelte";
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
+  import DeleteSubvolumeDialog from "#lib/components/storage/DeleteSubvolumeDialog.svelte";
   import ImportDialog from "#lib/components/storage/ImportDialog.svelte";
   import PartitionsBox from "#lib/components/storage/PartitionsBox.svelte";
+  import PhysicalDisksBox from "#lib/components/storage/PhysicalDisksBox.svelte";
   import PoolBox from "#lib/components/storage/PoolBox.svelte";
   import RemoveDiskDialog from "#lib/components/storage/RemoveDiskDialog.svelte";
   import RenameArrayDialog from "#lib/components/storage/RenameArrayDialog.svelte";
+  import StorageSettingsCard from "#lib/components/storage/StorageSettingsCard.svelte";
   import SubvolumeProfileDialog from "#lib/components/storage/SubvolumeProfileDialog.svelte";
   import SubvolumesBox from "#lib/components/storage/SubvolumesBox.svelte";
   import UnassignedBox from "#lib/components/storage/UnassignedBox.svelte";
-  import Switch from "#lib/components/Switch.svelte";
   import SystemDisk from "#lib/components/SystemDisk.svelte";
   import { stackTitles } from "#lib/stacks.ts";
-  import { byRole, disksSummary, folderGroups, foldersOf, roleNoun, running, usedBy } from "#lib/storage.ts";
-  import { setAdvanced, storageView } from "#lib/storageView.svelte.ts";
+  import { byRole, disksSummary, folderGroups, foldersOf, roleNoun, running, suggestedAppDataPool, usedBy } from "#lib/storage.ts";
 
   type Pool = Schema<"Pool">;
   type Disk = Schema<"Disk">;
@@ -30,6 +33,38 @@
   type Subvolume = Schema<"Subvolume">;
   type Found = Schema<"Found">;
   type StorageStatus = Schema<"StorageStatus">;
+  type StorageSettings = Schema<"StorageSettings">;
+
+  type Tab = "arrays" | "disks" | "settings";
+  const TABS: readonly Tab[] = ["arrays", "disks", "settings"];
+  function parseTab(raw: string | null): Tab {
+    return raw === "disks" || raw === "settings" ? raw : "arrays";
+  }
+
+  const activeTab = $derived<Tab>(parseTab(page.url.searchParams.get("tab")));
+  let tabButtons = $state<Record<Tab, HTMLButtonElement | null>>({ arrays: null, disks: null, settings: null });
+
+  function selectTab(next: Tab) {
+    const params = new URLSearchParams(page.url.search);
+    if (next === "arrays") params.delete("tab");
+    else params.set("tab", next);
+    const qs = params.toString();
+    void goto(qs ? `/storage?${qs}` : "/storage", { replace: true, reset: false });
+  }
+
+  function onTabKeydown(e: KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const i = TABS.indexOf(activeTab);
+    const next: Tab =
+      e.key === "Home"
+        ? TABS[0]!
+        : e.key === "End"
+          ? TABS[TABS.length - 1]!
+          : TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length]!;
+    selectTab(next);
+    tabButtons[next]?.focus();
+  }
 
   const client = useQueryClient();
   const storage = createQuery(() => ({
@@ -39,22 +74,31 @@
     refetchInterval: (q) => (q.state.data?.pools.some((p) => running(p.operation)) ? poll.live : poll.normal),
   }));
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
+  const storageSettings = createQuery(() => ({
+    queryKey: keys.storageSettings,
+    queryFn: () => call<StorageSettings>(api.GET("/storage-settings")),
+    enabled: activeTab === "settings",
+  }));
+  function onSavedStorageSettings(next: StorageSettings) {
+    client.setQueryData(keys.storageSettings, next);
+    void markStale(client, "storageSettings");
+  }
+
   const title = $derived(stackTitles(stacks.data));
 
   const pools = $derived(storage.data?.pools ?? []);
   const grouped = $derived(byRole(pools));
+  const orderedPools = $derived([...grouped.caches, ...grouped.pools]);
   const found = $derived(storage.data?.found ?? []);
   const subvolumes = $derived(storage.data?.subvolumes ?? []);
   const spare = $derived(storage.data?.unassigned ?? []);
-  // A partition is a file system that is not bcachefs, for copying files only: with Advanced
-  // on, the mounted ones are listed under the subvolumes, the others with the spare disks.
   const partitions = $derived(storage.data?.partitions ?? []);
   const mountedParts = $derived(partitions.filter((p) => p.state === "mounted"));
   const spareParts = $derived(partitions.filter((p) => p.state !== "mounted"));
   const allDisks = $derived([...pools.flatMap((p) => p.disks), ...spare]);
   const disks = $derived(disksSummary(allDisks));
-  const groups = $derived(folderGroups(pools, subvolumes));
-  const advanced = $derived(storageView.advanced);
+  const groups = $derived(folderGroups(orderedPools, subvolumes));
+  const appDataSuggested = $derived(storage.data ? suggestedAppDataPool(pools, storage.data.app_data.suggested_pool_uuid) : null);
 
   /** The header's summary: the disk count, then their health when it is known. */
   const status = $derived.by(() => {
@@ -166,16 +210,71 @@
     <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Storage</h1>
     <p class="mt-0.5 {toneText[disks.tone]}">{status}</p>
   </div>
-  <span class="flex flex-wrap items-center gap-3 pt-1">
-    <a class="btn" href="/settings/storage">Storage Settings</a>
-    {#if spare.length > 0}
+  {#if spare.length > 0 && (pools.length > 0 || activeTab !== "arrays")}
+    <span class="flex flex-wrap items-center gap-3 pt-1">
       <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
-    {/if}
-    <span class="flex items-center gap-2">
-      <span aria-hidden="true">Advanced</span>
-      <Switch checked={advanced} label="Advanced" onChange={setAdvanced} />
     </span>
-  </span>
+  {/if}
+</div>
+
+<div role="tablist" aria-label="Storage" class="mt-4 flex items-center gap-5 overflow-x-auto border-b border-line">
+  <button
+    bind:this={tabButtons.arrays}
+    id="tab-arrays"
+    type="button"
+    role="tab"
+    tabindex={activeTab === "arrays" ? 0 : -1}
+    aria-selected={activeTab === "arrays"}
+    aria-controls="panel-arrays"
+    onclick={() => selectTab("arrays")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'arrays'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Arrays & Subvolumes</span>
+  </button>
+  <button
+    bind:this={tabButtons.disks}
+    id="tab-disks"
+    type="button"
+    role="tab"
+    tabindex={activeTab === "disks" ? 0 : -1}
+    aria-selected={activeTab === "disks"}
+    aria-controls="panel-disks"
+    onclick={() => selectTab("disks")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'disks'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Disks & Drives</span>
+    {#if allDisks.length > 0}
+      <span
+        class="rounded-full px-1.5 py-0.5 text-xs tabular-nums {activeTab === 'disks'
+          ? 'bg-accent-soft text-accent'
+          : 'bg-sunken text-muted'}"
+      >
+        {allDisks.length}
+      </span>
+    {/if}
+  </button>
+  <button
+    bind:this={tabButtons.settings}
+    id="tab-settings"
+    type="button"
+    role="tab"
+    tabindex={activeTab === "settings" ? 0 : -1}
+    aria-selected={activeTab === "settings"}
+    aria-controls="panel-settings"
+    onclick={() => selectTab("settings")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'settings'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Settings</span>
+  </button>
 </div>
 
 {#if error}
@@ -185,22 +284,49 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(storage.error)}</p>
 {/if}
 
-<div class="mt-5 grid gap-5">
-  {#if storage.data && pools.length === 0}
-    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-      No Cache or Pool configured. <a class="link" href="/storage/browse">Browse Stack Directories</a>
-    </p>
-  {/if}
+{#if activeTab === "arrays"}
+  <div id="panel-arrays" role="tabpanel" aria-labelledby="tab-arrays" class="mt-5 grid gap-5">
+    {#if storage.data && pools.length === 0}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <p class="text-muted">
+          No Cache or Pool configured. <a class="link" href="/storage/browse">Browse Stack Directories</a>
+        </p>
+        {#if spare.length > 0}
+          <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
+        {/if}
+      </div>
+    {/if}
 
-  {#snippet arrays(heading: string, list: Pool[])}
-    {#if list.length > 0}
-      <section class="grid gap-3" aria-label={heading}>
-        <h2 class="font-semibold">{heading}</h2>
-        {#each list as p (p.uuid)}
+    {#if found.length > 0}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <Pill tone="info">{found.length} unimported {found.length === 1 ? "array" : "arrays"}</Pill>
+          <span class="text-muted">Existing bcachefs storage found on attached disks.</span>
+        </div>
+        <button type="button" class="btn btn-sm" onclick={() => selectTab("disks")}>Review Disks</button>
+      </div>
+    {/if}
+
+    {#if storage.data && !storage.data.app_data.path}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <Pill tone="warn">No snapshot support</Pill>
+          <span class="text-muted">App data is on the system disk. Backups cannot snapshot it.</span>
+        </div>
+        {#if appDataSuggested}
+          <button type="button" class="btn btn-sm" onclick={() => (dialog = { kind: "appdata" })}>Set Up App Data</button>
+        {:else}
+          <button type="button" class="btn btn-sm" onclick={() => selectTab("settings")}>Open Storage Settings</button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if orderedPools.length > 0}
+      <section aria-label="Arrays" class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {#each orderedPools as p (p.uuid)}
           <PoolBox
             pool={p}
             folders={foldersOf(p, subvolumes)}
-            {advanced}
             busy={op.isPending}
             mounting={mounting === p.uuid}
             appDataPath={p.uuid === storage.data?.app_data.pool_uuid ? storage.data.app_data.path : undefined}
@@ -208,56 +334,79 @@
             onRename={() => (dialog = { kind: "rename", pool: p })}
             onAutoMount={(on) => autoMount(p, on)}
             onAddDisk={() => (dialog = { kind: "add", pool: p })}
-            onRemoveDisk={(d) => (dialog = { kind: "remove", pool: p, disk: d })}
             onUnmount={() => askUnmount(p)}
             onDelete={() => (dialog = { kind: "delete", pool: p })}
             onEndRemoval={() => endRemoval(p)}
+            onViewDisks={() => selectTab("disks")}
           />
         {/each}
       </section>
     {/if}
-  {/snippet}
-  {@render arrays("Cache Arrays", grouped.caches)}
-  {@render arrays("Pool Arrays", grouped.pools)}
 
-  {#if groups.length > 0}
-    <SubvolumesBox
-      {groups}
-      stacks={stacks.data ?? []}
+    {#if groups.length > 0}
+      <SubvolumesBox
+        {groups}
+        stacks={stacks.data ?? []}
+        busy={op.isPending}
+        measuring={measure.isPending}
+        onMeasure={() => measure.mutate(groups.flatMap((g) => g.folders.map((f) => f.path)))}
+        onNew={(p) => (newSubvolume = p)}
+        onProfile={(pool, subvolume) => (dialog = { kind: "profile", pool, subvolume })}
+        onDelete={(path) => (dialog = { kind: "deleteSubvolume", path })}
+      />
+    {/if}
+
+    <SystemDisk />
+  </div>
+{:else if activeTab === "disks"}
+  <div id="panel-disks" role="tabpanel" aria-labelledby="tab-disks" class="mt-5 grid gap-5">
+    <PhysicalDisksBox
+      pools={orderedPools}
+      {spare}
       busy={op.isPending}
-      measuring={measure.isPending}
-      onMeasure={() => measure.mutate(groups.flatMap((g) => g.folders.map((f) => f.path)))}
-      onNew={(p) => (newSubvolume = p)}
-      onProfile={(pool, subvolume) => (dialog = { kind: "profile", pool, subvolume })}
-      onDelete={(path) => (dialog = { kind: "deleteSubvolume", path })}
+      onRemoveDisk={(pool, disk) => (dialog = { kind: "remove", pool, disk })}
+      onEndRemoval={endRemoval}
+      onCreateFromDisk={(path) => (dialog = { kind: "create", initial: [path] })}
     />
-  {/if}
 
-  <!-- App Data is an Advanced card, except while it is not set up: the Overview links here for that. -->
-  {#if storage.data && (advanced || !storage.data.app_data.path)}
-    <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
-  {/if}
+    {#if storage.data && (found.length > 0 || spareParts.length > 0)}
+      <UnassignedBox
+        {found}
+        partitions={spareParts}
+        busy={op.isPending}
+        {mounting}
+        onImport={(f) => (dialog = { kind: "import", found: f })}
+        onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
+        onMount={mountPartition}
+      />
+    {/if}
 
-  {#if advanced && mountedParts.length > 0}
-    <PartitionsBox partitions={mountedParts} stacks={stacks.data ?? []} busy={op.isPending} onAutoMount={partitionAutoMount} onUnmount={askUnmountPartition} />
-  {/if}
-
-  {#if storage.data && (advanced || found.length > 0)}
-    <UnassignedBox
-      {found}
-      disks={spare}
-      partitions={spareParts}
-      {advanced}
-      busy={op.isPending}
-      {mounting}
-      onImport={(f) => (dialog = { kind: "import", found: f })}
-      onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
-      onMount={mountPartition}
-    />
-  {/if}
-
-  <SystemDisk />
-</div>
+    {#if mountedParts.length > 0}
+      <PartitionsBox partitions={mountedParts} stacks={stacks.data ?? []} busy={op.isPending} onAutoMount={partitionAutoMount} onUnmount={askUnmountPartition} />
+    {/if}
+  </div>
+{:else}
+  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mx-auto mt-5 w-full max-w-4xl">
+    <div class="divide-y divide-line">
+      {#if storage.data}
+        <div class="pb-6">
+          <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
+        </div>
+      {/if}
+      <div class={storage.data ? "pt-6" : ""}>
+        {#if storageSettings.error}
+          <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(storageSettings.error)}</p>
+        {:else if storageSettings.data}
+          {#key JSON.stringify(storageSettings.data)}
+            <StorageSettingsCard settings={storageSettings.data} onSaved={onSavedStorageSettings} />
+          {/key}
+        {:else}
+          <p class="text-muted">Loading…</p>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if newSubvolume}
   {@const p = newSubvolume}

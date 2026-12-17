@@ -6,10 +6,11 @@
 
   type StorageSettings = Schema<"StorageSettings">;
   interface Props {
+    title?: string;
     settings: StorageSettings;
     onSaved: (s: StorageSettings) => void;
   }
-  let { settings, onSaved }: Props = $props();
+  let { title = "Storage Settings", settings, onSaved }: Props = $props();
   const id = $props.id();
 
   // A draft of the saved settings; the page mounts the card afresh after an Apply.
@@ -22,6 +23,7 @@
 </script>
 
 <HostCard
+  {title}
   subtitle="How the host watches its Caches and Pools. Applies at once."
   readOnly={false}
   {dirty}
