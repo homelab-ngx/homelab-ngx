@@ -11,7 +11,7 @@
   let { checked, label, disabled = false, title, onChange }: Props = $props();
 </script>
 
-<!-- The drawn toggle: 28 by 16px, accent when on. -->
+<!-- Toggle switch: h-5 w-9 track, accent-fill with white knob when on, sunken bordered track with muted knob when off. -->
 <button
   type="button"
   role="switch"
@@ -20,9 +20,12 @@
   {disabled}
   {title}
   onclick={() => onChange?.(!checked)}
-  class="relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 {checked
-    ? 'bg-accent'
-    : 'bg-line'}"
+  class="inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border px-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 {checked
+    ? 'border-accent-fill bg-accent-fill enabled:hover:border-accent-fill-hover enabled:hover:bg-accent-fill-hover'
+    : 'border-line bg-sunken enabled:hover:border-muted/60'}"
 >
-  <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {checked ? 'left-3.5' : 'left-0.5'}"></span>
+  <span
+    aria-hidden="true"
+    class="pointer-events-none size-3.5 rounded-full transition {checked ? 'translate-x-4 bg-accent-fg' : 'translate-x-0 bg-muted'}"
+  ></span>
 </button>

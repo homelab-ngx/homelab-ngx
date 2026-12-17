@@ -1,23 +1,26 @@
 <script lang="ts">
   import Pill from "#lib/components/Pill.svelte";
-  import { stamp } from "#lib/format.ts";
   import type { HostSettings } from "#lib/host.ts";
 
   /** Who keeps the host's settings, and how their last apply went. */
   let { settings: s }: { settings: HostSettings } = $props();
+  const errors = $derived(s.applied?.errors ?? []);
 </script>
 
-<div class="mt-1 flex flex-wrap items-center gap-2 text-muted">
-  {#if s.managed === "nixos"}
-    <Pill tone="info">nixos</Pill><span>Set in this host's NixOS configuration.</span>
-  {:else if s.applied.errors.length > 0}
-    <Pill tone="bad">not applied</Pill>
-  {:else if s.applied.at}
-    <Pill tone="ok">applied</Pill><span class="text-xs">{stamp(s.applied.at)}</span>
-  {/if}
-</div>
-{#if s.applied.errors.length > 0}
-  <ul role="alert" class="mt-3 max-w-4xl rounded-md bg-bad-soft px-3 py-2 text-bad">
-    {#each s.applied.errors as e (e)}<li class="break-words">{e}</li>{/each}
-  </ul>
+{#if s.managed === "nixos"}
+  <div class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 text-muted">
+    <Pill tone="idle">NixOS</Pill>
+    <span>Settings are managed by the host's NixOS configuration.</span>
+  </div>
+{:else if errors.length > 0}
+  <div role="alert" class="mt-4 rounded-lg border border-bad/30 bg-bad-soft px-4 py-3 text-bad">
+    <div class="flex flex-wrap items-center gap-2">
+      <Pill tone="bad">Apply failed</Pill>
+    </div>
+    <ul class="mt-2 space-y-1">
+      {#each errors as e, i (`${i}:${e}`)}
+        <li class="break-words">{e}</li>
+      {/each}
+    </ul>
+  </div>
 {/if}

@@ -161,7 +161,8 @@ body {
 
 @layer components {
   .btn {
-    @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-fg transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    @apply inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-fg transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    line-height: 1.5rem;
   }
   .btn-primary {
     @apply border-accent-fill bg-accent-fill text-accent-fg hover:border-accent-fill-hover hover:bg-accent-fill-hover;
@@ -179,7 +180,11 @@ body {
     @apply text-[11px] font-medium tracking-wider text-muted uppercase;
   }
   .input {
-    @apply w-full rounded-md border border-line bg-sunken px-2.5 py-1.5 text-fg placeholder:text-muted/70 focus-visible:outline-2 focus-visible:outline-accent;
+    @apply w-full rounded-md border border-line bg-sunken px-2.5 py-1.5 text-fg transition-colors placeholder:text-muted/70 hover:border-muted/60 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line focus-visible:outline-2 focus-visible:outline-accent;
+    line-height: 1.5rem;
+  }
+  .input[readonly]:not(:disabled) {
+    @apply opacity-75;
   }
   /* iOS zooms the page in when a focused field's text is under 16px, and
      stays zoomed. */
