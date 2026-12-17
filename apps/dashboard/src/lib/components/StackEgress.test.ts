@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Schema, type Stack } from "../api/client.ts";
 import Harness from "./StackEgressHarness.test.svelte";
@@ -48,6 +48,7 @@ describe("StackEgress", () => {
       },
     });
 
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("25/tcp")).toBeTruthy();
     expect(screen.getByText("8000-8100/udp")).toBeTruthy();
     expect(screen.getByText("192.0.2.0/24")).toBeTruthy();
@@ -75,16 +76,20 @@ describe("StackEgress", () => {
           stack: makeStack([]),
         },
       });
-      await fireEvent.change(screen.getByLabelText("Destination"), { target: { value: "custom" } });
-      await fireEvent.input(screen.getByLabelText("Custom address or CIDR"), { target: { value: "192.0.2.50" } });
-      await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "8000-8100" } });
-      await fireEvent.change(screen.getByLabelText("Protocol"), { target: { value: "udp" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+      expect(screen.getByText("No extra outbound rules.")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Add Rule" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add Outbound Rule" });
+      await fireEvent.change(within(dialog).getByLabelText("Destination"), { target: { value: "custom" } });
+      await fireEvent.input(within(dialog).getByLabelText("Address or CIDR"), { target: { value: "192.0.2.50" } });
+      await fireEvent.input(within(dialog).getByLabelText("Port or Range"), { target: { value: "8000-8100" } });
+      await fireEvent.change(within(dialog).getByLabelText("Protocol"), { target: { value: "udp" } });
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
 
       expect(put).toHaveBeenCalledWith("/stacks/{name}/egress", {
         params: { path: { name: "home" } },
         body: { egress: [{ to: "192.0.2.50", port: 8000, port_end: 8100, proto: "udp" }] },
       });
+      await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect((await screen.findByRole("status")).textContent).toBe("Allowed 192.0.2.50 8000-8100/udp.");
     } finally {
       put.mockRestore();
@@ -100,10 +105,13 @@ describe("StackEgress", () => {
           stack: makeStack([]),
         },
       });
-      await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "8100-8000" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Add Rule" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add Outbound Rule" });
+      await fireEvent.input(within(dialog).getByLabelText("Port or Range"), { target: { value: "8100-8000" } });
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
       expect(put).not.toHaveBeenCalled();
-      expect((await screen.findByRole("alert")).textContent).toContain("The range must not end before it starts.");
+      expect((await within(dialog).findByRole("alert")).textContent).toContain("The range must not end before it starts.");
+      expect(screen.getByRole("dialog")).toBeTruthy();
     } finally {
       put.mockRestore();
     }
@@ -149,11 +157,14 @@ describe("StackEgress", () => {
           stack: makeStack([]),
         },
       });
-      await fireEvent.change(screen.getByLabelText("Destination"), { target: { value: "custom" } });
-      await fireEvent.input(screen.getByLabelText("Custom address or CIDR"), { target: { value: "0.0.0.0/0" } });
-      await fireEvent.input(screen.getByLabelText("Port or range"), { target: { value: "80" } });
-      await fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-      expect((await screen.findByRole("alert")).textContent).toContain("covers every address");
+      await fireEvent.click(screen.getByRole("button", { name: "Add Rule" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add Outbound Rule" });
+      await fireEvent.change(within(dialog).getByLabelText("Destination"), { target: { value: "custom" } });
+      await fireEvent.input(within(dialog).getByLabelText("Address or CIDR"), { target: { value: "0.0.0.0/0" } });
+      await fireEvent.input(within(dialog).getByLabelText("Port or Range"), { target: { value: "80" } });
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
+      expect((await within(dialog).findByRole("alert")).textContent).toContain("covers every address");
+      expect(screen.getByRole("dialog")).toBeTruthy();
     } finally {
       put.mockRestore();
     }
@@ -162,10 +173,21 @@ describe("StackEgress", () => {
     render(Harness, {
       props: {
         client: new QueryClient(),
-        stack: makeStack([], { variables_error: "variables are sealed to another host's age key" }),
+        stack: makeStack(
+          [
+            {
+              to: "host",
+              port: 25,
+              proto: "tcp",
+              addresses: ["10.99.4.1"],
+              updated_at: "2026-12-01T10:00:00Z",
+            },
+          ],
+          { variables_error: "variables are sealed to another host's age key" },
+        ),
       },
     });
-    expect((screen.getByLabelText("Destination") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Add Rule" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Remove Host 25/tcp" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

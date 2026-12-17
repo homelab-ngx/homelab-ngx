@@ -86,14 +86,14 @@
 
 </script>
 
-<section class="card" aria-labelledby="{id}-h">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 id="{id}-h" class="font-semibold">
-      <Help label="Network">
+<section aria-labelledby="{id}-h">
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <h2 id="{id}-h" class="text-base md:text-lg font-semibold tracking-tight">
+      <Help label="Network Map">
         What this stack can reach and what reaches it, from its loaded firewall rules. Solid green lines are allowed; dashed lines are blocked. Each card counts its grants; hover it for their values, or read them in the tables below.
       </Help>
     </h2>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" aria-hidden="true">
+    <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" aria-hidden="true">
       <span class="inline-flex items-center gap-1.5">
         <svg viewBox="0 0 24 10" class="h-2.5 w-6 shrink-0">
           <line x1="0" y1="5" x2="18" y2="5" stroke="var(--ok)" stroke-width="2" />
@@ -121,10 +121,11 @@
   <p class="sr-only">{chartSummary}</p>
 
   {#if chart.nodes.length === 0}
-    <p class="mt-3 text-muted">No network data.</p>
+    <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No network data.</p>
   {:else}
-    <!-- Desktop: horizontal hand-drawn SVG diagram (stack on left, network nodes column on right). -->
-    <div class="mt-3 hidden md:block">
+    <div class="mt-3 rounded-lg border border-line bg-surface p-4">
+      <!-- Desktop: horizontal hand-drawn SVG diagram (stack on left, network nodes column on right). -->
+      <div class="hidden md:block">
       <svg
         viewBox="0 0 {chart.width} {chart.height}"
         class="block h-auto w-full select-none"
@@ -286,8 +287,8 @@
       </svg>
     </div>
 
-    <!-- Phone: stacked vertically, stack on top, no horizontal scroll. -->
-    <div class="mt-3 md:hidden">
+      <!-- Phone: stacked vertically, stack on top, no horizontal scroll. -->
+      <div class="md:hidden">
       <div class="rounded-lg border border-accent bg-surface px-3 py-2.5">
         <div class="font-semibold">{chart.stackLabel}</div>
         {#if chart.stackName !== chart.stackLabel || chart.stackAddress}
@@ -346,6 +347,7 @@
           </li>
         {/each}
       </ul>
+      </div>
     </div>
   {/if}
 </section>

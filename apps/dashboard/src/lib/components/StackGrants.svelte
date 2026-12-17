@@ -36,19 +36,22 @@
   const restartHint = $derived(session.restartNeeded);
 </script>
 
-<section id="grants" class="card mt-4 scroll-mt-16" aria-labelledby="{id}-h">
-  <h2 id="{id}-h" class="font-semibold">
-    <Help label="Grants">
-      What this stack may reach outside its container. Route, port, outbound, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
-    </Help>
-  </h2>
+<section id="grants" class="border-t border-line pt-6 scroll-mt-16" aria-labelledby="{id}-h">
+  <div>
+    <h2 id="{id}-h" class="text-base md:text-lg font-semibold tracking-tight">
+      <Help label="Grants">
+        What this stack may reach outside its container. Route, port, outbound, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
+      </Help>
+    </h2>
+    <p class="mt-0.5 text-muted">Permissions declared by the manifest.</p>
+  </div>
 
   {#if session.error}
-    <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{session.error}</p>
+    <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{session.error}</p>
   {/if}
 
   {#if rows.length > 0}
-    <div class="mt-2">
+    <div class="mt-3 overflow-hidden rounded-lg border border-line bg-surface">
       <GrantsTable
         {rows}
         mode="manage"
@@ -62,6 +65,6 @@
       </p>
     {/if}
   {:else if session.answer}
-    <p class="mt-2 text-muted">No grants.</p>
+    <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No grants.</p>
   {/if}
 </section>
