@@ -175,7 +175,7 @@
 
 <div class="flex flex-wrap items-center justify-between gap-3">
   <div>
-    <h1 class="text-xl font-semibold">Jobs</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Jobs</h1>
   </div>
   <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
     <div class="inline-flex items-center gap-1.5">

@@ -24,7 +24,7 @@
 
 {#if draft.error}
   <p class="text-muted"><a class="link" href="/stacks">Stacks</a> / Write a Stack</p>
-  <h1 class="mt-1 text-xl font-semibold">{name}</h1>
+  <h1 class="mt-1 text-2xl md:text-3xl font-semibold tracking-tight">{name}</h1>
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(draft.error)}</p>
 {:else if draft.data && !installed}
   <!-- The editor keeps its own unsaved copy of the files, made once per draft. -->

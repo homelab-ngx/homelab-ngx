@@ -163,7 +163,7 @@
 
 <div class="flex flex-wrap items-start justify-between gap-3">
   <div>
-    <h1 class="text-xl font-semibold">Storage</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Storage</h1>
     <p class="mt-0.5 {toneText[disks.tone]}">{status}</p>
   </div>
   <span class="flex flex-wrap items-center gap-3 pt-1">

@@ -261,7 +261,7 @@
 <svelte:head><title>Add Stack · Homelab-ngx</title></svelte:head>
 
 <p class="text-muted"><a class="link" href="/stacks">Stacks</a> /</p>
-<h1 class="mt-1 text-xl font-semibold">Add Stack</h1>
+<h1 class="mt-1 text-2xl md:text-3xl font-semibold tracking-tight">Add Stack</h1>
 
 <ol class="mt-4 flex flex-wrap gap-2" aria-label="Steps">
   {#each STEPS as label, i (label)}

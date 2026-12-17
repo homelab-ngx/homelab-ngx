@@ -131,7 +131,7 @@
 <svelte:head><title>Stacks · Homelab-ngx</title></svelte:head>
 
 <div class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-0.5 sm:items-end">
-  <h1 class="text-xl font-semibold">Stacks</h1>
+  <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Stacks</h1>
   <div class="flex shrink-0 items-center gap-2 sm:row-span-2">
     <a class="btn" href="/settings/proxy-rules">Proxy Rules</a>
     {#if list.length > 0}

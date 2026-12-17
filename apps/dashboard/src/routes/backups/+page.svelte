@@ -216,7 +216,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
-    <h1 class="text-xl font-semibold">Backups</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Backups</h1>
     <ul class="mt-0.5 flex flex-wrap gap-x-4 text-muted" aria-label="Summary">
       {#each summary as fact (fact)}<li>{fact}</li>{/each}
     </ul>

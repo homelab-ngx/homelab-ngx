@@ -207,7 +207,7 @@
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
     <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-xl font-semibold">Overview</h1>
+      <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Overview</h1>
       {#if health}
         {#if health.mood === "idle"}
           <span class="inline-flex items-center" title="Idle">

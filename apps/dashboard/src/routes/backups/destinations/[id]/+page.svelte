@@ -153,19 +153,19 @@
   <p class="mt-3 text-muted">Loading…</p>
 {:else if !destination}
   <div class="card mt-3">
-    <h1 class="font-semibold">This destination does not exist.</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">This destination does not exist.</h1>
     <p class="mt-3"><a class="btn" href="/backups">Go to Backups</a></p>
   </div>
 {:else if destination.kind !== "restic"}
   <div class="card mt-3">
-    <h1 class="text-xl font-semibold">{destination.name}</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">{destination.name}</h1>
     <p class="mt-2 text-muted">S3 destinations cannot be browsed or restored.</p>
     <p class="mt-3"><a class="btn" href="/backups">Go to Backups</a></p>
   </div>
 {:else}
   <div class="mt-1 flex flex-wrap items-end justify-between gap-3">
     <div class="min-w-0">
-      <h1 class="text-xl font-semibold">{heading}</h1>
+      <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">{heading}</h1>
       {#if !serverId && !askedSnapshot}
         <p class="mt-0.5 truncate text-muted" title={destinationWhere(destination)}>
           {destinationWhere(destination)}

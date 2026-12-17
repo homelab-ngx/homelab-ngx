@@ -159,7 +159,7 @@
     {/if}
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <h1 id="stack-h" class="truncate text-xl leading-tight font-semibold">{title}</h1>
+        <h1 id="stack-h" class="truncate text-2xl md:text-3xl leading-tight font-semibold tracking-tight">{title}</h1>
         {#if stack.data}
           {@const mark = stackMark(stack.data)}
           <Pill tone={mark.tone}>{mark.label}</Pill>

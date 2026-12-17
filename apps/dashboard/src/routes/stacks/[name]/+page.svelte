@@ -230,7 +230,7 @@
       <section aria-labelledby="update-h" class="rounded-lg border border-accent/40 bg-accent-soft px-4 py-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div class="min-w-48 flex-1">
-            <h2 id="update-h" class="font-semibold text-fg">{BANNER_HEADING[banner.kind]}</h2>
+            <h2 id="update-h" class="text-base md:text-lg font-semibold tracking-tight text-fg">{BANNER_HEADING[banner.kind]}</h2>
             <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
               {#if banner.definition}
                 {@const def = banner.definition}
@@ -444,7 +444,7 @@
     <section aria-labelledby="services-h" class="overflow-hidden rounded-lg border border-line bg-surface">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div class="flex items-baseline gap-2">
-          <h2 id="services-h" class="font-semibold">Services</h2>
+          <h2 id="services-h" class="text-base md:text-lg font-semibold tracking-tight">Services</h2>
           {#if serviceCounts.total > 0}
             <span class="text-xs text-muted tabular-nums">{serviceCounts.active} of {serviceCounts.total} active</span>
           {/if}
@@ -456,7 +456,7 @@
 
     <section aria-labelledby="details-h" class="overflow-hidden rounded-lg border border-line bg-surface">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h2 id="details-h" class="font-semibold">Details &amp; Runtime</h2>
+        <h2 id="details-h" class="text-base md:text-lg font-semibold tracking-tight">Details &amp; Runtime</h2>
         {#if showVersions}
           <button type="button" class="link text-xs font-medium" onclick={() => (versionsOpen = true)}>View Versions</button>
         {/if}

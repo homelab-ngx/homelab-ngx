@@ -108,14 +108,14 @@
   <p class="mt-3 text-muted">Loading…</p>
 {:else if !backup}
   <div class="card mt-3">
-    <h1 class="font-semibold">This backup does not exist.</h1>
+    <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">This backup does not exist.</h1>
     <p class="mt-3"><a class="btn" href="/backups">Go to Backups</a></p>
   </div>
 {:else}
   {@const b = backup}
   {@const st = backupState(b)}
   <div class="mt-1 flex flex-wrap items-center justify-between gap-3">
-    <h1 class="flex flex-wrap items-center gap-3 text-xl font-semibold">
+    <h1 class="flex flex-wrap items-center gap-3 text-2xl md:text-3xl font-semibold tracking-tight">
       {b.name}
       <Pill tone={st.tone}>{st.label}</Pill>
     </h1>
