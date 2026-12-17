@@ -17,6 +17,7 @@
     queryFn: fetchAudits,
     refetchInterval: (q) => (q.state.data?.some((a) => a.result === "running") ? poll.live : poll.normal),
   }));
+  const latest = $derived(audits.data?.[0]);
   const running = $derived(audits.data?.some((a) => a.result === "running") ?? false);
 
   /** The audit shown: one picked from the past ones, else the newest. */
@@ -41,24 +42,36 @@
   const blocked = $derived(!assistantOn ? "Set up the assistant first." : running ? "An audit is running." : "");
 </script>
 
-<SettingsHead title="Security Audit" />
+<SettingsHead title="Security Audit">
+  {#snippet actions()}
+    {#if (audits.data?.length ?? 0) > 1}
+      <button type="button" class="btn" onclick={() => (past = true)}>View Past Audits</button>
+    {/if}
+    <button
+      type="button"
+      class="btn btn-primary"
+      disabled={!!blocked || start.isPending}
+      title={blocked || undefined}
+      onclick={() => start.mutate()}
+    >
+      {start.isPending ? "Gathering…" : "Run Audit"}
+    </button>
+  {/snippet}
+</SettingsHead>
 
-<div class="mt-4 flex flex-wrap items-center gap-2">
-  <button type="button" class="btn btn-primary" disabled={!!blocked || start.isPending} title={blocked || undefined} onclick={() => start.mutate()}>
-    {start.isPending ? "Gathering…" : "Run Audit"}
-  </button>
-  {#if (audits.data?.length ?? 0) > 1}
-    <button type="button" class="btn" onclick={() => (past = true)}>View Past Audits</button>
-  {/if}
-  {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/system#assistant">Set Up the Assistant</a>{/if}
-</div>
+{#if !assistantOn && assistant.data}
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-surface px-4 py-3">
+    <p class="min-w-0 text-muted">Security Audit requires an Assistant to review the host.</p>
+    <a class="link shrink-0" href="/settings/system#assistant">Configure Assistant</a>
+  </div>
+{/if}
 
-<div class="mt-5 grid gap-4">
+<div class="mt-6 space-y-6">
   {#if start.error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(start.error)}</p>{/if}
   {#if audits.error}
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(audits.error)}</p>
-  {:else if audits.data && audits.data.length === 0}
-    <p class="text-muted">No audits have been run.</p>
+  {:else if audits.data && !latest && !running}
+    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No audits have been run.</p>
   {/if}
   {#if shown.data}
     {#if shown.data.result === "running"}<AuditProgress audit={shown.data} />{/if}

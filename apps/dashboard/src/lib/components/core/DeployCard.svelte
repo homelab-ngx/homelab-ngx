@@ -39,11 +39,11 @@
 
 <section class="card" aria-live="polite" aria-label="{title} progress">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="font-semibold">
+    <h2 class="font-semibold">
       <Help label={title}>
         Returns to the previous version if the health check fails. Keeps running if this page closes.
       </Help>
-    </h3>
+    </h2>
     <div class="flex items-center gap-2">
       {#if running}
         <Pill tone="running">{deploy.rolling_back ? "Rolling back" : deploy.step ? deployStepWord[deploy.step] : "Starting"}</Pill>
@@ -77,13 +77,13 @@
   {#if running && away}
     <p class="mt-1 text-xs text-muted">The daemon and dashboard are restarting. The health check continues.</p>
   {:else if !running && !ok}
-    <p class="mt-2 text-bad">{deployError(deploy)}.</p>
+    <p role="alert" class="mt-2 rounded-md bg-bad-soft px-3 py-2 text-bad">{deployError(deploy)}.</p>
   {/if}
   {#if deploy.reason}
     <pre class="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-bad-soft px-3 py-2 font-mono text-xs text-bad">{deploy.reason}</pre>
   {/if}
   {#if deploy.failed_units.length > 0}
-    <p class="mt-2 text-warn">
+    <p role="status" class="mt-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
       Did not start: {deploy.failed_units.join(", ")}. Update kept.
     </p>
   {/if}

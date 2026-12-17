@@ -61,7 +61,7 @@ const text = () => document.body.textContent ?? "";
 afterEach(cleanup);
 
 describe("ImageCard", () => {
-  it("shows Up to date, component versions, standalone changelog, and Check for Updates when current", () => {
+  it("shows Up to date, component versions, Release Notes after Versions on This Host, and default Check for Updates when current", () => {
     show(img(), { releases: sampleNotes });
     expect(text()).toContain("Up to date");
     expect(text()).toContain("Live Extension");
@@ -71,8 +71,26 @@ describe("ImageCard", () => {
     expect(text()).toContain("Show the active Live Extension version after a restart.");
     expect(text()).toContain("Versions on This Host");
     expect(text()).toContain("Earlier Releases");
-    expect(screen.getByRole("button", { name: "Check for Updates" })).toBeTruthy();
+    const checkBtn = screen.getByRole("button", { name: "Check for Updates" });
+    expect(checkBtn).toBeTruthy();
+    expect(checkBtn.className).not.toContain("btn-primary");
     expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+    expect(screen.queryByLabelText("Time of the automatic update")).toBeNull();
+
+    const versionsOnHost = screen.getByText("Versions on This Host");
+    const releaseNote = screen.getByText("Show the active Live Extension version after a restart.");
+    expect(versionsOnHost.compareDocumentPosition(releaseNote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("hides automatic update time when off and shows inline max-w-36 input when on", () => {
+    show(img({ auto_install_at: "" }));
+    expect(screen.queryByLabelText("Time of the automatic update")).toBeNull();
+    cleanup();
+
+    show(img({ auto_install_at: "04:00" }));
+    const timeInput = screen.getByLabelText("Time of the automatic update") as HTMLInputElement;
+    expect(timeInput.value).toBe("04:00");
+    expect(timeInput.className).toContain("max-w-36");
   });
 
   it("calls check-only endpoint without starting a download on Check for Updates", async () => {
@@ -121,8 +139,11 @@ describe("ImageCard", () => {
       expect(text()).toContain("Homelab-ngx v0.7.19");
       expect(text()).toContain("Update available");
       expect(text()).toContain("Reboot required");
-      expect(text()).toContain("Show which jobs are waiting for a backup to finish.");
+      const incomingNote = screen.getByText("Show which jobs are waiting for a backup to finish.");
+      const versionsHeading = screen.getByRole("heading", { name: "Versions" });
+      expect(incomingNote.compareDocumentPosition(versionsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const cta = screen.getByRole("button", { name: "Update to v0.7.19" });
+      expect(cta.className).toContain("btn-primary");
       await fireEvent.click(cta);
       await vi.waitFor(() =>
         expect(post).toHaveBeenCalledWith("/system-updates/image/download", { body: { version: "0.7.19" } }),
@@ -189,8 +210,14 @@ describe("ImageCard", () => {
         releases: sampleNotes,
       });
       expect(text()).toContain("Ready to install");
-      await fireEvent.click(screen.getByRole("button", { name: "Install v0.7.19" }));
+      const installBtn = screen.getByRole("button", { name: "Install v0.7.19" });
+      expect(installBtn.className).toContain("btn-primary");
+      await fireEvent.click(installBtn);
       expect(screen.getByRole("button", { name: "Install" })).toBeTruthy();
+      const timeInput = screen.getByLabelText("Reboot time") as HTMLInputElement;
+      expect(timeInput.disabled).toBe(true);
+      await fireEvent.click(screen.getByLabelText("At"));
+      expect(timeInput.disabled).toBe(false);
 
       await fireEvent.click(screen.getByLabelText("Now"));
       await vi.waitFor(() => expect(text()).toContain("backup Nightly"));

@@ -59,6 +59,7 @@ function mockApi(
   deploys: CoreDeploy[],
   opts: {
     image?: ImageStatus;
+    imageError?: { detail: string; status?: number };
     onPostCheck?: () => ImageStatus;
     jobsData?: unknown;
     onGetJobs?: (params: unknown) => void;
@@ -68,7 +69,15 @@ function mockApi(
   const get = vi.spyOn(api, "GET").mockImplementation(((path: string, reqOpts?: unknown) => {
     const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
     if (path === "/system-updates/deploys") return ok(deploys);
-    if (path === "/system-updates/image") return ok(currentImage);
+    if (path === "/system-updates/image") {
+      if (opts.imageError) {
+        return Promise.resolve({
+          error: { detail: opts.imageError.detail },
+          response: new Response(null, { status: opts.imageError.status ?? 500 }),
+        });
+      }
+      return ok(currentImage);
+    }
     if (path === "/system-updates/changelog") return ok({ releases: [] });
     if (path === "/settings/assistant") return ok({ configured: false });
     if (path === "/jobs") {
@@ -143,10 +152,58 @@ describe("Updates page", () => {
     try {
       renderPage();
       await vi.waitFor(() => expect(document.body.textContent).toContain("Building from main"));
+      expect(screen.getByRole("heading", { level: 2, name: /Building from main/ })).toBeTruthy();
       expect(document.body.textContent).toContain("build error");
+      expect(screen.getByRole("alert").className).toContain("bg-bad-soft");
 
       await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
       expect(document.body.textContent).not.toContain("Building from main");
+    } finally {
+      restore();
+    }
+  });
+
+  it("omits duplicate header Reboot Host button when pending_reboot hero CTA is shown", async () => {
+    const { restore } = mockApi([]);
+    try {
+      renderPage();
+      const headerBtn = await vi.waitFor(() => screen.getByRole("button", { name: "Reboot Host" }));
+      expect(headerBtn.className).not.toContain("btn-primary");
+    } finally {
+      restore();
+    }
+    cleanup();
+
+    const pending = mockApi([], {
+      image: {
+        ...baseImage(),
+        pending_reboot: true,
+        installed: [
+          { version: "0.7.19", state: "pending", tries_left: 3 },
+          { version: "0.7.12", state: "booted" },
+        ],
+      },
+    });
+    try {
+      renderPage();
+      const btns = await vi.waitFor(() => screen.getAllByRole("button", { name: "Reboot Host" }));
+      expect(btns).toHaveLength(1);
+      expect(btns[0]!.className).toContain("btn-primary");
+    } finally {
+      pending.restore();
+    }
+  });
+
+  it("renders image query error inside a bad alert box", async () => {
+    const { restore } = mockApi([], {
+      imageError: { detail: "Updates are only available on the OS Image.", status: 400 },
+    });
+    try {
+      renderPage();
+      const alert = await vi.waitFor(() => screen.getByRole("alert"));
+      expect(alert.textContent).toContain("Updates are only available on the OS Image.");
+      expect(alert.className).toContain("bg-bad-soft");
+      expect(alert.className).toContain("text-bad");
     } finally {
       restore();
     }

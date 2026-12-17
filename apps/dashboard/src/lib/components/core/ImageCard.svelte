@@ -398,7 +398,7 @@
     {#if hero.mode === "current"}
       <button
         type="button"
-        class="btn btn-primary shrink-0 max-sm:w-full max-sm:justify-center"
+        class="btn shrink-0 max-sm:w-full max-sm:justify-center"
         disabled={checkDisabled}
         onclick={checkUpdates}
       >
@@ -565,12 +565,12 @@
   {/if}
 </section>
 
-<!-- 2. Independent Component Versions Card -->
-<section class="card mt-4" aria-labelledby="{id}-versions">
-  <h2 id="{id}-versions" class="font-semibold">Versions</h2>
-  <div class="mt-2 divide-y divide-line">
+<!-- 2. Independent Component Versions -->
+<section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-versions">
+  <h2 id="{id}-versions" class="text-base font-semibold tracking-tight md:text-lg">Versions</h2>
+  <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
     <!-- Live Extension Row -->
-    <div class="grid grid-cols-1 gap-y-1.5 py-2.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4">
+    <div class="grid grid-cols-1 gap-y-1.5 px-4 py-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4">
       <div class="flex items-center justify-between gap-2 sm:contents">
         <span class="inline-flex items-center gap-2 font-medium">
           <Layers class="size-4 shrink-0 text-muted" aria-hidden="true" />
@@ -605,7 +605,7 @@
     </div>
 
     <!-- OS Image Row -->
-    <div class="grid grid-cols-1 gap-y-1.5 py-2.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4">
+    <div class="grid grid-cols-1 gap-y-1.5 px-4 py-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4">
       <div class="flex items-center justify-between gap-2 sm:contents">
         <span class="inline-flex items-center gap-2 font-medium">
           <HardDrive class="size-4 shrink-0 text-muted" aria-hidden="true" />
@@ -648,132 +648,141 @@
   {/if}
 </section>
 
-<!-- 3. Standalone Changelog Card (shown when Up to date / Check failed) -->
-{#if isCurrentView}
-  <section class="card mt-4" aria-labelledby="{id}-changelog">
-    <div class="flex items-center justify-between gap-2">
-      <h2 id="{id}-changelog" class="font-semibold">
-        Changelog{#if activeNote}<span class="ml-2 font-normal text-muted tabular-nums">v{activeNote.version}</span>{/if}
+<!-- 3. Automatic Updates, Versions on This Host, Development -->
+<section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-auto">
+  <h2 id="{id}-auto" class="text-base font-semibold tracking-tight md:text-lg">Automatic Updates</h2>
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3">
+    <Help label="Update Automatically" class="font-medium">Downloads and installs new releases at this time of day and reboots when needed. Off: checks every two hours without downloading.</Help>
+    <div class="flex items-center gap-2.5">
+      {#if auto}
+        <input
+          type="time"
+          class="input max-w-36 tabular-nums"
+          aria-label="Time of the automatic update"
+          value={autoAt}
+          oninput={(e) => (autoAtDraft = e.currentTarget.value)}
+          onchange={(e) => saveAuto(auto, e.currentTarget.value)}
+          disabled={op.isPending}
+        />
+      {/if}
+      <Switch checked={auto} label="Update Automatically" disabled={op.isPending} onChange={(on) => saveAuto(on, autoAt)} />
+    </div>
+  </div>
+
+  <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+    <div class="px-4 py-3">
+      <Disclosure section label="Versions on This Host" summary={slotSummary || undefined} remember="updates-versions">
+        {#snippet help()}Keeps the active OS Image and one fallback slot. Boots the fallback automatically if an update fails.{/snippet}
+        <p class="label mt-1">OS Image Slots</p>
+        <ul class="mt-1 flex flex-col divide-y divide-line">
+          {#each image.installed as v (v.version)}
+            {@const role = VERSION_ROLE[v.state] ?? { tone: "idle" as const, label: v.state }}
+            <li class="flex min-h-10 items-center gap-x-3 py-1.5">
+              <span class="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-0.5">
+                <StatusMark tone={role.tone} />
+                <span>{role.label}</span>
+                {#if image.oneshot === v.version}<span class="text-xs text-muted">boots once</span>{/if}
+                {#if image.default === v.version}<span class="text-xs text-muted">boots by default</span>{/if}
+              </span>
+              <span class="shrink-0 tabular-nums text-muted">{v.version}</span>
+              <span class="flex w-8 shrink-0 justify-end">
+                {#if v.version !== image.booted}<RowMenu name={v.version} items={bootMenu(v.version)} />{/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+        {#if image.default}
+          <div class="mt-2 flex justify-end">
+            <button type="button" class="btn btn-sm" disabled={busy || op.isPending} onclick={() => boot("", "default")}>
+              Boot Newest by Default
+            </button>
+          </div>
+        {/if}
+        {#if image.core.installed.length > 0}
+          <p class="label mt-3">Live Extensions</p>
+          <ul class="mt-1 flex flex-col divide-y divide-line">
+            {#each image.core.installed as ver (ver)}
+              {@const isRunning = ver === comp.extension.active}
+              {@const isFailed = (image.core.failed ?? []).includes(ver) || ver === image.core.fell_back_from}
+              {@const isPending = ver === image.core.pending_restart}
+              <li class="flex min-h-10 items-center gap-x-3 py-1.5">
+                <span class="flex min-w-0 grow items-center gap-2">
+                  <StatusMark tone={isFailed ? "bad" : isRunning ? "ok" : isPending ? "warn" : "idle"} />
+                  <span>{isFailed ? "Failed" : isRunning ? "Active" : isPending ? "Pending restart" : "Fallback"}</span>
+                </span>
+                <span class="shrink-0 tabular-nums text-muted">{ver}</span>
+                <span class="w-8 shrink-0" aria-hidden="true"></span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </Disclosure>
+    </div>
+
+    {#if image.source}
+      <div class="px-4 py-3">
+        <Disclosure section label="Development" summary={image.source} remember="updates-development">
+          {#snippet help()}Builds main on this host when newer commits exist and prepares it as an update.{/snippet}
+          <div class="flex justify-end">
+            <button type="button" class="btn" disabled={busy || op.isPending} onclick={build}>Build from Main</button>
+          </div>
+        </Disclosure>
+      </div>
+    {/if}
+  </div>
+</section>
+
+<!-- 4. Release Notes -->
+{#if isCurrentView || earlierReleases.length > 0}
+  <section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-changelog">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="{id}-changelog" class="text-base font-semibold tracking-tight md:text-lg">
+        Release Notes{#if isCurrentView && activeNote}<span class="ml-2 font-normal text-muted tabular-nums">v{activeNote.version}</span>{/if}
       </h2>
-      {#if activeNote?.url}
+      {#if isCurrentView && activeNote?.url}
         <a class="link inline-flex items-center gap-1 text-xs" href={activeNote.url} target="_blank" rel="noreferrer">
           View Release Notes<ExternalLink class="size-3" aria-hidden="true" />
         </a>
       {/if}
     </div>
-    <div class="mt-3">
-      {#if changelogLoading && !activeNote}
-        <p class="text-xs text-muted">Loading…</p>
-      {:else if activeNote}
-        <ReleaseChanges note={activeNote} hideLink />
-      {:else}
-        <p class="text-xs text-muted">No release notes yet.</p>
+    <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+      {#if isCurrentView}
+        <div class="px-4 py-3.5">
+          {#if changelogLoading && !activeNote}
+            <p class="text-xs text-muted">Loading…</p>
+          {:else if activeNote}
+            <ReleaseChanges note={activeNote} hideLink />
+          {:else}
+            <p class="text-xs text-muted">No release notes yet.</p>
+          {/if}
+        </div>
+      {/if}
+      {#if earlierReleases.length > 0}
+        <div class="px-4 py-3">
+          <Disclosure
+            section
+            label="Earlier Releases"
+            summary="{earlierReleases.length} {earlierReleases.length === 1 ? 'release' : 'releases'}"
+          >
+            <div class="divide-y divide-line">
+              {#each earlierReleases as r (r.version)}
+                {@const badge = releaseBadge(r.version, image)}
+                <div class="py-3 first:pt-1 last:pb-0">
+                  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span class="font-semibold tabular-nums">v{r.version}</span>
+                    {#if badge}<Pill tone={badge.tone}>{badge.label}</Pill>{/if}
+                    {#if r.date}<span class="text-xs text-muted tabular-nums">{r.date}</span>{/if}
+                  </div>
+                  <div class="mt-2"><ReleaseChanges note={r} /></div>
+                </div>
+              {/each}
+            </div>
+          </Disclosure>
+        </div>
       {/if}
     </div>
   </section>
 {/if}
-
-<!-- 4. Update Automatically, Versions on This Host, Earlier Releases, Development -->
-<section class="card mt-4 divide-y divide-line py-0" aria-label="Update settings and history">
-  <div class="flex flex-wrap items-center justify-between gap-2 py-3.5">
-    <Help label="Update Automatically">Downloads and installs new releases at this time of day and reboots when needed. Off: checks every two hours without downloading.</Help>
-    <div class="flex items-center gap-2.5">
-      <input
-        type="time"
-        class="input w-32 tabular-nums"
-        aria-label="Time of the automatic update"
-        value={autoAt}
-        oninput={(e) => (autoAtDraft = e.currentTarget.value)}
-        onchange={(e) => saveAuto(auto, e.currentTarget.value)}
-        disabled={!auto || op.isPending}
-      />
-      <Switch checked={auto} label="Update Automatically" disabled={op.isPending} onChange={(on) => saveAuto(on, autoAt)} />
-    </div>
-  </div>
-
-  <div class="py-3.5">
-    <Disclosure section label="Versions on This Host" summary={slotSummary || undefined} remember="updates-versions">
-      {#snippet help()}Keeps the active OS Image and one fallback slot. Boots the fallback automatically if an update fails.{/snippet}
-      <p class="label mt-1">OS Image Slots</p>
-      <ul class="mt-1 flex flex-col divide-y divide-line">
-        {#each image.installed as v (v.version)}
-          {@const role = VERSION_ROLE[v.state] ?? { tone: "idle" as const, label: v.state }}
-          <li class="flex min-h-10 items-center gap-x-3 py-1.5">
-            <span class="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-0.5">
-              <StatusMark tone={role.tone} />
-              <span>{role.label}</span>
-              {#if image.oneshot === v.version}<span class="text-xs text-muted">boots once</span>{/if}
-              {#if image.default === v.version}<span class="text-xs text-muted">boots by default</span>{/if}
-            </span>
-            <span class="shrink-0 tabular-nums text-muted">{v.version}</span>
-            <span class="flex w-8 shrink-0 justify-end">
-              {#if v.version !== image.booted}<RowMenu name={v.version} items={bootMenu(v.version)} />{/if}
-            </span>
-          </li>
-        {/each}
-      </ul>
-      {#if image.default}
-        <div class="mt-2 flex justify-end">
-          <button type="button" class="btn btn-sm" disabled={busy || op.isPending} onclick={() => boot("", "default")}>
-            Boot Newest by Default
-          </button>
-        </div>
-      {/if}
-      {#if image.core.installed.length > 0}
-        <p class="label mt-3">Live Extensions</p>
-        <ul class="mt-1 flex flex-col divide-y divide-line">
-          {#each image.core.installed as ver (ver)}
-            {@const isRunning = ver === comp.extension.active}
-            {@const isFailed = (image.core.failed ?? []).includes(ver) || ver === image.core.fell_back_from}
-            {@const isPending = ver === image.core.pending_restart}
-            <li class="flex min-h-9 items-center justify-between gap-x-3 py-1">
-              <span class="inline-flex items-center gap-2">
-                <StatusMark tone={isFailed ? "bad" : isRunning ? "ok" : isPending ? "warn" : "idle"} />
-                <span>{isFailed ? "Failed" : isRunning ? "Active" : isPending ? "Pending restart" : "Fallback"}</span>
-              </span>
-              <span class="tabular-nums text-muted">{ver}</span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </Disclosure>
-  </div>
-
-  {#if earlierReleases.length > 0}
-    <div class="py-3.5">
-      <Disclosure
-        section
-        label="Earlier Releases"
-        summary="{earlierReleases.length} {earlierReleases.length === 1 ? 'release' : 'releases'}"
-      >
-        <div class="divide-y divide-line">
-          {#each earlierReleases as r (r.version)}
-            {@const badge = releaseBadge(r.version, image)}
-            <div class="py-3 first:pt-1 last:pb-0">
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <span class="font-semibold tabular-nums">v{r.version}</span>
-                {#if badge}<Pill tone={badge.tone}>{badge.label}</Pill>{/if}
-                {#if r.date}<span class="text-xs text-muted tabular-nums">{r.date}</span>{/if}
-              </div>
-              <div class="mt-2"><ReleaseChanges note={r} /></div>
-            </div>
-          {/each}
-        </div>
-      </Disclosure>
-    </div>
-  {/if}
-
-  {#if image.source}
-    <div class="py-3.5">
-      <Disclosure section label="Development" summary={image.source} remember="updates-development">
-        {#snippet help()}Builds main on this host when newer commits exist and prepares it as an update.{/snippet}
-        <div class="flex justify-end">
-          <button type="button" class="btn" disabled={busy || op.isPending} onclick={build}>Build from Main</button>
-        </div>
-      </Disclosure>
-    </div>
-  {/if}
-</section>
 
 <!-- Install / Reboot Choices Modal -->
 <Modal
@@ -788,12 +797,39 @@
     {#if update?.reboot}
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-muted">Reboot</legend>
-        <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="later" /> Later</label>
-        <label class="flex items-center gap-2"><input type="radio" class="accent-accent" bind:group={when} value="now" /> Now</label>
-        <label class="flex items-center gap-2">
-          <input type="radio" class="accent-accent" bind:group={when} value="at" /> At
-          <input type="time" class="input w-32" aria-label="Reboot time" bind:value={at} disabled={when !== "at"} />
+        <label
+          class="flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 transition-colors {when === 'later'
+            ? 'border-accent bg-accent-soft'
+            : 'border-line bg-surface hover:bg-sunken'}"
+        >
+          <input type="radio" class="accent-accent" bind:group={when} value="later" />
+          <span class="font-medium">Later</span>
         </label>
+        <label
+          class="flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 transition-colors {when === 'now'
+            ? 'border-accent bg-accent-soft'
+            : 'border-line bg-surface hover:bg-sunken'}"
+        >
+          <input type="radio" class="accent-accent" bind:group={when} value="now" />
+          <span class="font-medium">Now</span>
+        </label>
+        <div
+          class="flex flex-wrap items-center justify-between gap-2.5 rounded-md border px-3 py-2 transition-colors {when === 'at'
+            ? 'border-accent bg-accent-soft'
+            : 'border-line bg-surface hover:bg-sunken'}"
+        >
+          <label class="flex grow cursor-pointer items-center gap-2.5">
+            <input type="radio" class="accent-accent" bind:group={when} value="at" />
+            <span class="font-medium">At</span>
+          </label>
+          <input
+            type="time"
+            class="input max-w-36 tabular-nums"
+            aria-label="Reboot time"
+            bind:value={at}
+            disabled={when !== "at"}
+          />
+        </div>
       </fieldset>
     {/if}
     {#if criticalJobs.length > 0 && interrupts}
@@ -821,7 +857,7 @@
       </div>
     {/if}
     {#if interrupts}
-      <p class="mt-3 text-sm text-muted">New scheduled jobs stay on hold while waiting.</p>
+      <p class="mt-3 text-xs text-muted">New scheduled jobs stay on hold while waiting.</p>
     {/if}
   {/snippet}
   {#snippet actions()}
@@ -856,7 +892,7 @@
         <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-bad-soft px-3 py-2 font-mono text-xs text-bad">{logModalDeploy.reason}</pre>
       {/if}
       {#if logModalDeploy.failed_units.length > 0}
-        <p class="mt-3 text-warn">Did not start: {logModalDeploy.failed_units.join(", ")}.</p>
+        <p role="status" class="mt-3 rounded-md bg-warn-soft px-3 py-2 text-warn">Did not start: {logModalDeploy.failed_units.join(", ")}.</p>
       {/if}
       {#if logModalDeploy.log}
         <pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-sunken p-3 font-mono text-xs">{logModalDeploy.log}</pre>

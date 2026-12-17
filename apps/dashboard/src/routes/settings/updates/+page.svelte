@@ -8,7 +8,7 @@
   import { changelogKey, fetchChangelog } from "#lib/components/core/changelog.ts";
   import DeployCard from "#lib/components/core/DeployCard.svelte";
   import ImageCard from "#lib/components/core/ImageCard.svelte";
-  import { type CoreDeploy, type DeployNotice, deployNotice, pendingVersion, typicalSeconds } from "#lib/components/core/core.ts";
+  import { type CoreDeploy, type DeployNotice, deployNotice, heroState, pendingVersion, typicalSeconds } from "#lib/components/core/core.ts";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime, shortRev } from "#lib/format.ts";
   import { cancelJob, fetchJobs, jobKeys } from "#lib/jobs.ts";
@@ -202,12 +202,20 @@
   // An update restarts the daemon; that is expected, so the page waits and
   // does not report an error.
   const away = $derived(deploying && (!!image.error || !!deploys.error));
+  const heroActiveDeploy = $derived(heroDeploy?.result === "running" ? heroDeploy : undefined);
+  const heroFailedDeploy = $derived(
+    heroDeploy && heroDeploy.result !== "running" && heroDeploy.result !== "healthy" ? heroDeploy : undefined,
+  );
+  const pendingRebootHero = $derived(
+    !!image.data &&
+      heroState(image.data, heroActiveDeploy, heroFailedDeploy, !!queuedUpdate, away).mode === "pending_reboot",
+  );
   const rebootDisabled = $derived(deploying || !!queuedUpdate || !!image.data?.core.pending_restart);
 </script>
 
 <SettingsHead title="Updates" core>
   {#snippet actions()}
-    {#if image.data}
+    {#if image.data && !pendingRebootHero}
       <button type="button" class="btn" disabled={rebootDisabled} onclick={() => (confirmReboot = true)}>Reboot Host</button>
     {/if}
   {/snippet}
@@ -267,7 +275,7 @@
       {onStarted}
     />
   {:else if image.error && !deploying}
-    <p class="mt-5 text-muted">{describe(image.error)}</p>
+    <p role="alert" class="mt-5 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(image.error)}</p>
   {/if}
 
   {#if stackSettings.data}
